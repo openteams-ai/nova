@@ -2922,7 +2922,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert edges["send-back"]["label"] == "Send back to the SME" and dos["send-back"][0] == "Write the note as a comment on the submission"
     assert edges["submitted"]["label"] == "Submitted to the agency" and works["answer"]["title"] == "Record the result when the agency tells you"
     assert [edges[e]["label"] for e in ("accept", "reject")] == ["Selected for award", "Not selected"]
-    assert all(dos[e][-2:] == ["Say why it was withdrawn", "Tell the lead it was withdrawn"]
+    assert all(dos[e][0] == "Say why it was withdrawn" and dos[e][-1] == "Tell the lead and managers it was withdrawn"
                for e in ("withdraw", "withdraw-review", "withdraw-control", "withdraw-submitted", "withdraw-agency"))
     def stops(wid, ids):
         labels = {st["id"]: st["label"] for st in defs.meaning(OVERLAY / "workflows" / wid)["state"]}

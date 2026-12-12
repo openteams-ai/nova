@@ -3,7 +3,7 @@
     "The stops (filling, next, controller, with-agency, selected, not-selected, withdrawn-after) are not values of a package's status:",
     "a submission is drafting through filling, next and drafting, in review through review and controller, and released from its release to",
     "the agency's answer. The lifecycle states are the package's (drafting, review, approved, released, withdrawn). Withdrawn before it is",
-    "released it is the package's own withdrawal (written with its reason, here from the edge before the move); withdrawn once released, it stays",
+    "released it is the package's own withdrawal (dms.withdraw-package on the edge, before the move: it writes the reason and closes the work open on the package's documents); withdrawn once released, it stays",
     "released and says so in its result.",
     "fill: the analyst agent's step is a task given to the SME as a person (people_role), taken by the agent when it can; its one edge writes what it",
     "filled and marks what it could not (openteams.sbir-fill-document, unread: nothing else reads the agent's words but the work that decides on them,",
@@ -373,9 +373,17 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "withdrawn_reason": "{{finish.reason}}",
-              "withdrawn_because": "{{finish.reason}}"
+              "withdrawn_reason": "{{finish.reason}}"
             }
+          }
+        },
+        {
+          "id": "withdraw-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{finish.reason}}"
           }
         },
         {
@@ -451,9 +459,17 @@
             "ref": "{{run.record}}",
             "set": {
               "withdrawn_reason": "{{manage.comment}}",
-              "withdrawn_because": "{{manage.comment}}",
               "manager": "{{manage.by}}"
             }
+          }
+        },
+        {
+          "id": "withdraw-review-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{manage.comment}}"
           }
         },
         {
@@ -515,9 +531,17 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "withdrawn_reason": "{{control.comment}}",
-              "withdrawn_because": "{{control.comment}}"
+              "withdrawn_reason": "{{control.comment}}"
             }
+          }
+        },
+        {
+          "id": "withdraw-control-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{control.comment}}"
           }
         },
         {

@@ -1001,7 +1001,7 @@ def test_the_outcome_words_are_the_agencies_and_the_ids_stay(firm):
     # the move dialog reads each automation's title before the person confirms
     titles = {e["id"]: [d["title"] for d in e.get("do", [])] for e in edges.values()}
     for eid in ("withdraw", "withdraw-review", "withdraw-control", "withdraw-submitted", "withdraw-agency"):
-        assert "Tell the lead it was withdrawn" in titles[eid]
+        assert "Tell the lead and managers it was withdrawn" in titles[eid]
     for eid in ("accept", "reject"):
         assert "Tell the lead and managers the answer" in titles[eid]
     view = defs.meaning(OVERLAY / "views" / "openteams-sbir-submissions")
@@ -1104,7 +1104,8 @@ def test_a_decision_s_dialog_tells_what_follows_from_where_the_record_is_and_no_
     assert lis(dlg) == ["Write down which manager approved it", "Move to With document control", "Approve the submission&#x27;s documents for release"]
     assert len(asked(dlg)) == 1 and "Required" not in dlg    # the controller is picked by name; an approval needs no reason
     code, dlg = call(web, "GET", f"/items/{iid}/decide?outcome=withdraw-review", tok)
-    assert lis(dlg) == ["Say why it was withdrawn", "Tell the lead it was withdrawn", "Move to Withdrawn"] and "Required: say why." in dlg
+    assert lis(dlg) == ["Say why it was withdrawn", "Withdraw the package and close the work on its documents",
+                        "Tell the lead and managers it was withdrawn", "Move to Withdrawn"] and "Required: say why." in dlg
     follows = lambda o: [s.id for s in firm.engine.outcome_follows(run, firm.workflow(WF)[0].step("manage"), o)]
     assert "send-back--to" not in follows("approve") and "to-management--to" not in follows("send-back")
 
@@ -1116,7 +1117,7 @@ def test_the_dialogs_of_the_answer_and_of_a_withdrawal_list_the_telling_in_the_a
     lis = lambda o: re.findall(r"<li>(.*?)</li>", call(web, "GET", f"/items/{iid}/answer?outcome={o}", tok)[1])   # noqa: E731
     assert lis("accept") == ["Write down the answer", "Tell the lead and managers the answer", "Move to Selected for award"]
     assert lis("reject") == ["Write down the answer", "Tell the lead and managers the answer", "Move to Not selected"]
-    assert lis("withdraw-agency") == ["Say why it was withdrawn", "Tell the lead it was withdrawn", "Move to Withdrawn after it was submitted"]
+    assert lis("withdraw-agency") == ["Say why it was withdrawn", "Tell the lead and managers it was withdrawn", "Move to Withdrawn after it was submitted"]
 
 
 def test_the_submit_dialog_asks_the_confirmation_and_says_what_follows(fielded, firm, web):

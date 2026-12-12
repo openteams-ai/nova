@@ -2,7 +2,8 @@
   "version": "16",
   "changes": [
     "16: a withdrawal tells the managers as well as the lead.",
-    "16: a withdrawn submission shows its reason once: the package's own Why withdraw it is kept off the submission's page and forms (still written by the package's withdrawal), and Why it was withdrawn is the one shown."
+    "16: a withdrawn submission shows its reason once: the package's own Why withdraw it is kept off the submission's page and forms (still written by the package's withdrawal), and Why it was withdrawn is the one shown.",
+    "16: a withdrawal before release (by the SME, in management review or at document control) calls dms.withdraw-package on its edge: the package is withdrawn with the reason and any work open on its documents (a fill-in) is closed, instead of only the submission's own work. One withdrawn after release leaves its released package as it is."
   ],
   "base": "base",
   "requires": ["dms>=53"],
