@@ -31,6 +31,7 @@ MAX_SHEET = 1000     # characters of one answer for a workbook's ``fill_`` name
 MAX_GAPS = 4000
 FILLED_BY = "Filled by the analyst agent"
 PROVIDER = "provider:dms-next-to-fill"
+GUIDANCE = re.compile(r' \u2014 guidance: "(.*)"\s*$')
 
 
 def _lib(hub):
@@ -66,6 +67,30 @@ def _shown(ctx) -> dict:
     return ((ctx or {}).get("context") or {}).get(PROVIDER) or {}
 
 
+def _guidance_of(shown: dict) -> dict[str, str]:
+    """The guidance the form shows for each tag, folded (case and spacing) for comparing: the words after `` \u2014 guidance: "`` up to
+    the closing quote at the end of the field's line. A tag whose line has no guidance is left out."""
+    out = {}
+    for tag in (str(t) for t in shown.get("tags") or []):
+        for line in str(shown.get("form") or "").splitlines():
+            if line.startswith(f"- {tag}: ") and (m := GUIDANCE.search(line)):
+                out[tag] = _one(m.group(1)).casefold()
+                break
+    return out
+
+
+def _copies(value: str, guidance: str) -> bool:
+    """Whether an answer only copies the field's guidance: it is the guidance, or the guidance was cut short (it ends in an
+    ellipsis) and the answer begins with the words that were left. Sharing a few words with it is not copying."""
+    value = _one(value).casefold()
+    if not guidance or not value:
+        return False
+    if value == guidance:
+        return True
+    words = guidance[:-1].rstrip() if guidance.endswith("\u2026") else ""
+    return bool(words) and value.startswith(words)
+
+
 def _is_sheet(hub, shown: dict) -> bool:
     """Whether the document the chunk is of is a workbook (its answers are shorter)."""
     ref = str(shown.get("document") or "")
@@ -79,7 +104,7 @@ def guard_fill(values, ctx, hub=None):
     """``GUARDS["openteams-sbir-fill"]``: what the analyst hands in for one chunk (``fields``: one ``TAG | value`` line for each tag
     it was shown, ``provider:dms-next-to-fill``'s ``tags`` in ``ctx["context"]``; ``gaps``). Refused, in words naming the tags: a
     line that does not read, a tag missing, a tag it was not shown, a tag given twice, a placeholder ({REQUIRES INPUT}, TBD, TODO,
-    "to be confirmed", [...], or the form's own guidance words), an address or HTML, an answer too long (4,000 characters, 1,000 for
+    "to be confirmed", [...], or the form's own guidance words: an answer that is a field's guidance, or begins with the words of one that was cut short), an address or HTML, an answer too long (4,000 characters, 1,000 for
     a workbook's ``fill_`` name). A line ``TAG |`` with no value is the way to say it cannot answer, and is allowed. A person's
     decision on the step (``outcome``) has no rule of its own."""
     if "outcome" in (values or {}):
@@ -112,13 +137,14 @@ def guard_fill(values, ctx, hub=None):
                         + ", ".join(missing[:15]) + (f" and {len(missing) - 15} more" if len(missing) > 15 else ""))
     limit = MAX_SHEET if _is_sheet(hub, shown) else MAX_FIELD
     form = {_one(x).casefold() for x in str(shown.get("form") or "").splitlines() if len(_one(x)) >= 12}
+    guidance = _guidance_of(shown)
     placeholders, shown_back, addresses, tagged, long = [], [], [], [], []
     for tag, value in seen.items():
         if not value:
             continue
         if _placeholder(value):
             placeholders.append(tag)
-        elif value.casefold() in form:
+        elif value.casefold() in form or _copies(value, guidance.get(tag, "")):
             shown_back.append(tag)
         if ADDRESS.search(value):
             addresses.append(tag)
