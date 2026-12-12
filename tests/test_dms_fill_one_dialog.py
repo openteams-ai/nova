@@ -6,10 +6,10 @@ import urllib.parse
 
 import pytest
 
-from conftest import snapshot_onto
+from conftest import M, snapshot_onto
 from dmstree import build_dms, doc, ref, space
 from nova.web.server import App
-from test_dms_templates import docx, para, sdt
+from test_dms_templates import docx, fake, para, sdt  # noqa: F401 - fake: a Collabora that reads and fills
 from test_work_handoff import as_
 
 OFFER = 'name="_workflow" value="dms-document-fill"'
@@ -38,9 +38,9 @@ def test_a_start_with_no_input_and_a_form_next_for_the_starter_opens_the_form_di
     assert not eng.start_opens_form(dataclasses.replace(wf, steps=plain))
 
 
-def test_the_offer_on_a_draft_starts_the_work_in_one_click_and_lands_on_its_form(dms, monkeypatch):
+def test_the_offer_on_a_draft_starts_the_work_in_one_click_and_lands_on_its_form(dms, fake):
     h = dms
-    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:1")   # set up: the guard asks, it never calls
+    fake()                                                                    # the start reads the draft's fields through it
     one = ref(doc(h, "sam", "Brief", space(h, "Work"), ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
     app = App(h, dev=True)
     code, _, body = app.handle("GET", f"/records/{one}", as_("sam"), b"")
@@ -48,6 +48,25 @@ def test_the_offer_on_a_draft_starts_the_work_in_one_click_and_lands_on_its_form
     assert code == 200 and OFFER in page and f"/start/dms-document-fill?record=" not in page   # a button, not the dialog's link
     form = urllib.parse.urlencode({"_workflow": "dms-document-fill", "_record": one, "_fixed": "1"}).encode()
     code, head, _ = app.handle("POST", "/start", {**as_("sam"), "content-type": "application/x-www-form-urlencoded"}, form)
-    assert code in (302, 303) and head["Location"].startswith(f"/records/{one}")      # the record's page, where the form is
     runs = h.db.runs.find({"workflow_id": "dms-document-fill", "record": one})
     assert len(runs) == 1 and runs[0]["started_by"] == "sam"                         # started by that one click
+    (supply,) = [i for i in h.db.items.find({"run_id": runs[0]["id"]}) if i["step_id"] == "supply" and i["kind"] == "task"]
+    where = urllib.parse.urlsplit(head["Location"])
+    assert code in (302, 303) and where.path == f"/items/{supply['id']}/answer"      # the form itself, not the Work tab or a second button
+    assert urllib.parse.parse_qs(where.query)["_back"] == [f"/records/{one}"]       # and Cancel or Done come back to the record
+    code, _, body = app.handle("GET", head["Location"], as_("sam"), b"")
+    assert code == 200 and 'name="client"' in body.decode() and 'action="/items/' in body.decode()   # the field is there to type in
+
+
+def test_only_a_start_that_asked_nothing_goes_straight_to_the_starters_own_form(dms, fake):
+    """Any other start goes where it always did (the record's page, on its Work tab), and the form is only the starter's to
+    open. Undo: in ``_own_form_href`` drop the ``start_opens_form`` test."""
+    h = dms
+    fake()
+    one = ref(doc(h, "sam", "Brief", space(h, "Work"), ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
+    app, wf = App(h, dev=True), h.workflow("dms-document-fill")[0]
+    run = h.engine.start(M(h, "sam"), "dms-document-fill", record=one)
+    assert app._own_form_href(M(h, "sam"), wf, run).startswith("/items/item-")             # the form, for the person who started it
+    with_input = dataclasses.replace(wf, inputs=[{"name": "why", "type": "text", "label": "Why"}])
+    assert app._own_form_href(M(h, "sam"), with_input, run) is None                        # it asks something first: its dialog
+    assert app._own_form_href(M(h, "rana"), wf, run) is None                               # not their work to open
