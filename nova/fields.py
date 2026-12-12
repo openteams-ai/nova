@@ -192,8 +192,8 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
             elif typ == "boolean":
                 val = val if isinstance(val, bool) else str(val).lower() in ("1", "true", "yes", "on")
             elif typ == "list":
-                if isinstance(val, str):
-                    val = [v.strip() for v in re.split(r"[\n,]", val) if v.strip()]
+                if isinstance(val, str):  # typed as text: one item to a line, and a line may hold commas
+                    val = [v.strip() for v in val.splitlines() if v.strip()]
                 val = [str(v).strip() for v in val if str(v).strip()]
             elif typ == "date":
                 val = date.fromisoformat(str(val)[:10]).isoformat()
@@ -217,7 +217,7 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
         except (TypeError, ValueError):
             problems.append(f"{f['label']}: {str(val)[:40]!r} is not a valid {typ}")
             continue
-        if f.get("required") and typ == "list" and not val:  # a list of only commas and spaces says nothing
+        if f.get("required") and typ == "list" and not val:  # a list of only blank lines says nothing
             problems.append(f"{f['label']} is required")
         out[name] = val
     if problems:

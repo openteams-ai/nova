@@ -1795,7 +1795,7 @@ each type the input takes both have, with one value (a reference such as `projec
 with the same value of it as the record the work is about is offered in the picker, and a start naming any other is refused
 before anything runs ("Pick a task of its own project"); a task's "Link this task to a document" says
 `"same": "project"`. The load check refuses a `same` that names a field either side lacks, or on any other input.
-A `list` with `choices` or `choices_from` is a choice of
+A `list` without choices is typed as text, one item to a line (a line may hold commas, and is kept whole). A `list` with `choices` or `choices_from` is a choice of
 several: its form ticks or picks any number, and sends each one. A `default` may be one placeholder read from the run
 as it is now: `"default": "{{record.documents}}"` starts the answer with what the record holds (ticked in the form),
 and is the answer where none is given for the field (an agent's that leaves it out), so an investigation names
