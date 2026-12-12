@@ -440,7 +440,8 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     """``dms-next-to-fill``: the next chunk of the run's document package to fill (the run's record is a document package, or a
     kind of one): one document's next fields, as a form to read, with what the package says so far. ``{found, package,
     document, document_key, form, tags, digest, left}``. ``form`` is plain text: a header naming the document by its key and
-    title, then one line for each field, ``- <tag>: <title> (<empty | shows the template's guidance>) \u2014 near: "<words>"``;
+    title, then one line for each field, ``- <tag>: <title> (<empty | shows the template's guidance>) \u2014 near: "<words>"``, and,
+    for a field whose guidance can be read, `` \u2014 guidance: "<its guidance words>"`` after it;
     ``tags`` are the fields' tags in order; ``digest`` the values filled so far, by document (cut at 12,000 characters);
     ``left`` the fields still to fill in the whole package. ``found`` is False, and ``form`` says every field is filled, when
     none is left, and False for a record that is not a document package.
@@ -460,7 +461,8 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     lines = [f"Document {got['key']} {got['title']}".strip() + f": {len(got['fields'])} of its fields to fill."]
     for f in got["fields"]:
         near = f' \u2014 near: "{f["context"]}"' if f.get("context") else ""
-        lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])}){near}")
+        guide = f' \u2014 guidance: "{f["guidance"]}"' if f.get("guidance") else ""
+        lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])}){near}{guide}")
     return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
             "form": "\n".join(lines), "tags": [f["key"] for f in got["fields"]],
             "digest": lib.package_fields.package_digest(hub, ref), "left": got["left"]}   # noqa: F821
