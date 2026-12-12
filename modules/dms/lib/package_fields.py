@@ -12,6 +12,7 @@ dms 22 (the provider dms-still-to-fill). Standard library only."""
 import hashlib
 import json
 import zipfile
+from html import unescape
 
 from nova import schema
 
@@ -36,12 +37,32 @@ def _word_parts(zf) -> list[str]:
     return out
 
 
-def file_fields(data: bytes, ext: str, context: bool = False) -> list[dict] | None:
+GUIDANCE_CHARS = 400   # characters of one field's guidance a chunk carries: a longer one is cut at a word, ending in an ellipsis
+
+
+def trimmed(words, limit: int = GUIDANCE_CHARS) -> str:
+    """``words`` on one line, at most ``limit`` characters: a longer text is cut at the last whole word that fits and ends in an
+    ellipsis (a cut that would leave no word is made mid-word)."""
+    text = " ".join(str(words or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[:max(limit - 1, 0)]
+    if text[len(cut)] != " " and " " in cut:
+        cut = cut[:cut.rindex(" ")]
+    return cut.rstrip() + "…"
+
+
+def file_fields(data: bytes, ext: str, context: bool = False, guidance: bool = False) -> list[dict] | None:
     """Each field of a Word document (``docx``) or a workbook (``xlsx``) once, in order: ``{key, title, state}``, ``key``
     the tag (or the ``fill_`` name without ``fill_``), ``state`` filled, empty, guidance or marked (a field that is in more
     than one place is unfilled when any of them is). With ``context``, each also has ``context``: the words around its first
     place (a Word field's label or the paragraph above it; the label cell beside a workbook name, else the one above it).
-    None when the file is neither, or cannot be read."""
+    With ``guidance``, each whose guidance can be read also has ``guidance``: the words it shows while unfilled, on one line
+    and at most :data:`GUIDANCE_CHARS` characters (see :func:`trimmed`). A Word field's guidance is its placeholder, which is
+    in the file only while the field shows it (state ``guidance``): once a field is empty, holds an answer or is marked, the
+    placeholder is gone from the file and the key is left out. A workbook name's guidance is the input message of the data
+    validation over its cells, so it is read in any state, when the cells have one. None when the file is neither, or cannot be
+    read."""
     flat = lib.office_flip   # noqa: F821
     rank = {"filled": 0, "empty": 1, "marked": 2, "guidance": 3}
     out: dict[str, dict] = {}
@@ -60,10 +81,13 @@ def file_fields(data: bytes, ext: str, context: bool = False) -> list[dict] | No
                         st = wc.state(c)
                         if rank[st] > rank[got["state"]]:
                             got["state"] = st
+                        if guidance and st == "guidance" and "guidance" not in got and (words := trimmed(unescape(c.shown))):
+                            got["guidance"] = words
         elif ext == "xlsx":
             for fd, st in lib.xlsx_fill.field_states(data):   # noqa: F821
                 out.setdefault(fd.alias, {"key": fd.alias, "title": fd.title, "state": st,
-                                          **({"context": fd.labels.get("left") or fd.labels.get("above") or ""} if context else {})})
+                                          **({"context": fd.labels.get("left") or fd.labels.get("above") or ""} if context else {}),
+                                          **({"guidance": words} if guidance and (words := trimmed(fd.guidance)) else {})})
         else:
             return None
     except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):
@@ -324,7 +348,7 @@ def unfilled_fields(hub, pkg: str) -> list[dict]:
 
 # ------------------------------------------------------------------------------------------------------------- a chunk at a time
 CHUNK_FIELDS = 30        # fields in one chunk
-CHUNK_CHARS = 24000      # characters of titles and context in one chunk
+CHUNK_CHARS = 24000      # characters of titles, context and guidance in one chunk
 DIGEST_CHARS = 12000     # characters of the digest of what is filled
 DIGEST_VALUE = 300       # characters of one value in the digest
 
@@ -333,16 +357,18 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
     """The next chunk of a package to fill, for a person or a model that fills a long package a piece at a time; None when no
     field is left to fill. It comes from the first draft document of the package, in the order the package holds them, that
     has a field which is empty or still shows the template's guidance (a marked field is passed over, so each pass leaves
-    fewer): its first fields, at most ``limit`` of them, while their titles and context total at most ``max_chars`` (one
-    field is always given). ``{document, key, title, fields: [{key, title, state, context}], left, documents_left}``;
-    ``context`` is the words around the field in the document, ``left`` the fields to fill in the whole package and
+    fewer): its first fields, at most ``limit`` of them, while their titles, context and guidance total at most ``max_chars``
+    (one field is always given). ``{document, key, title, fields: [{key, title, state, context, guidance}], left,
+    documents_left}``; ``context`` is the words around the field in the document; ``guidance`` is the text the field shows
+    while unfilled, its placeholder (at most :data:`GUIDANCE_CHARS` characters, on one line), and is left out of a field that
+    shows none, such as one that is empty (see :func:`file_fields`); ``left`` the fields to fill in the whole package and
     ``documents_left`` the documents that have any."""
     chunk, left, documents = None, 0, 0
     for ref, doc in package_documents(hub, pkg):
         if doc.get("status") != "draft":
             continue
         got = _file(hub, doc)
-        todo = [f for f in (file_fields(*got, context=True) if got else None) or [] if f["state"] in ("empty", "guidance")]
+        todo = [f for f in (file_fields(*got, context=True, guidance=True) if got else None) or [] if f["state"] in ("empty", "guidance")]
         if not todo:
             continue
         left += len(todo)
@@ -350,10 +376,11 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
         if chunk is None:
             fields, used = [], 0
             for f in todo:
-                used += len(f["title"]) + len(f.get("context") or "")
+                used += len(f["title"]) + len(f.get("context") or "") + len(f.get("guidance") or "")
                 if fields and (len(fields) >= limit or used > max_chars):
                     break
-                fields.append({"key": f["key"], "title": f["title"], "state": f["state"], "context": f.get("context") or ""})
+                fields.append({"key": f["key"], "title": f["title"], "state": f["state"], "context": f.get("context") or "",
+                               **({"guidance": f["guidance"]} if f.get("guidance") else {})})
             chunk = {"document": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": fields}
     if chunk is None:
         return None

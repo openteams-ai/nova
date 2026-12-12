@@ -345,9 +345,12 @@ A workflow that has an agent fill a big package, such as one of 350 fields, hand
 - **`package_fields.next_to_fill`** (`hub`, `pkg`, `limit` 30, `max_chars` 24,000) finds the first chunk to fill, or says there is none.
   The chunk comes from the first draft document of the package, in the package's order, that has a field still empty or still
   showing the template's guidance. A field that is marked `{REQUIRES INPUT}` is passed over, so each pass leaves fewer to fill. It holds
-  that document's first fields, at most `limit` of them while their titles and the words around them total at most `max_chars`: each
-  field's tag, title, state (empty or guidance) and the words around it, with how many fields and documents are still left in the
-  package. `package_fields.package_digest` (`cap` 12,000) gives the values filled so far, one `tag: value` line each, grouped by
+  that document's first fields, at most `limit` of them while their titles, the words around them and their guidance total at most
+  `max_chars`: each field's tag, title, state (empty or guidance), the words around it and its guidance (`guidance`), with how many
+  fields and documents are still left in the package. A field's guidance is the text it shows while unfilled: a Word field's
+  placeholder, a workbook name's input message. It is on one line and cut at 400 characters (at a word, ending in an ellipsis). It is
+  left out of a field that shows none: once a Word field is empty, written or marked its placeholder is gone from the file.
+  `package_fields.package_digest` (`cap` 12,000) gives the values filled so far, one `tag: value` line each, grouped by
   document and cut at `cap`, so that what is written next agrees with what is written already.
 - **The context provider `dms-next-to-fill`**, for a run whose record is a document package or a kind of one, shows that chunk to a
   step: whether one was found, the package and document, the form as words, the tags, the digest and the number of fields left.

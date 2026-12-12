@@ -71,7 +71,7 @@ def test_a_chunk_is_at_most_limit_fields_and_max_chars_of_titles_and_context_and
     assert got["document"] == long and len(got["fields"]) == 30 and got["fields"][-1]["key"] == "f30"
     assert got["left"] == 42 and got["documents_left"] == 2                                # the whole package, not the chunk
     assert [f["key"] for f in pf(h).next_to_fill(h, pkg, limit=5)["fields"]] == ["f01", "f02", "f03", "f04", "f05"]
-    each = len("Field 01") + len("Question 01")                                          # a field's title and context
+    each = len("Field 01") + len("Question 01") + len("Click to enter")                 # a field's title, context and guidance
     assert len(pf(h).next_to_fill(h, pkg, max_chars=3 * each)["fields"]) == 3
     assert len(pf(h).next_to_fill(h, pkg, max_chars=3 * each - 1)["fields"]) == 2
     assert [f["key"] for f in pf(h).next_to_fill(h, pkg, max_chars=1)["fields"]] == ["f01"]   # one is always given
@@ -92,6 +92,77 @@ def test_a_marked_field_is_passed_over_a_document_with_only_marked_fields_is_ski
     h.records.update("Document", long.split("/", 1)[1], {**read(h, long), "status": "released"})
     got = pf(h).next_to_fill(h, pkg)
     assert got["document"] == short and got["left"] == 2 and got["documents_left"] == 1   # the released one is not a draft
+
+
+def guided_package(h, shown: dict[str, str], n: int = 0) -> tuple[str, str]:
+    """A package "Guided pack" holding "Guided form": a field for each tag in ``shown`` (its placeholder the words given, the
+    tags Introduction 1... of one heading), then ``n`` more with the usual placeholder: ``(package ref, the form's ref)``."""
+    pkg = package(h, "Guided pack", space(h, "Work"))
+    rows = [para("Introduction")]
+    for i, (tag, words) in enumerate(shown.items(), 1):
+        rows.append(para(sdt(i, tag, f"Introduction {i}", shown=words)))
+    for j in range(n):
+        rows.append(para(sdt(100 + j, f"more{j}", f"More {j}")))
+    form = doc(h, "sam", "Guided form", pkg, ("Guided.docx", docx(*rows)))
+    return ref(pkg), ref(form)
+
+
+def test_a_chunk_gives_each_field_the_guidance_it_shows_on_one_line_cut_at_its_bound_and_leaves_it_out_of_a_field_that_shows_none(dms):
+    h = dms
+    pf_ = pf(h)
+    long_words = " ".join(f"word{i:03d}" for i in range(120))                              # 959 characters
+    pkg, form = guided_package(h, {"one": "Say what the work is,   in two lines.", "two": long_words, "three": "Name the lead"})
+    got = pf_.next_to_fill(h, pkg)
+    by = {f["key"]: f for f in got["fields"]}
+    assert by["one"]["guidance"] == "Say what the work is, in two lines." and by["three"]["guidance"] == "Name the lead"
+    assert [f["title"] for f in got["fields"]] == ["Introduction 1", "Introduction 2", "Introduction 3"]   # the titles alone do not tell them apart
+    cut = by["two"]["guidance"]
+    assert len(cut) <= pf_.GUIDANCE_CHARS and cut.endswith("…") and long_words.startswith(cut[:-1].rstrip())
+    assert not cut[:-1].endswith(" ") and cut[:-1].split()[-1] in long_words.split()       # at a whole word
+    assert pf_.trimmed("short") == "short" and pf_.trimmed("a b c", 3) == "a…" and pf_.trimmed("abcdef", 4) == "abc…"
+    # a field that holds an answer, is marked or is empty shows no placeholder: the key is left out
+    fillm(h, pkg, {"one": "The depot move"}, {"three"})
+    rows = {f["key"]: f for f in pf_.file_fields(file_of(h, form), "docx", context=True, guidance=True)}
+    assert (rows["one"]["state"], rows["three"]["state"], rows["two"]["state"]) == ("filled", "marked", "guidance")
+    assert "guidance" not in rows["one"] and "guidance" not in rows["three"] and rows["two"]["guidance"] == cut
+    assert "guidance" not in pf_.file_fields(file_of(h, form), "docx")[1]                  # only when asked for
+    assert [f["key"] for f in pf_.next_to_fill(h, pkg)["fields"]] == ["two"]
+
+
+def test_the_guidance_is_counted_in_the_chunk_s_size(dms):
+    h = dms
+    words = "x" * 50
+    pkg, _ = guided_package(h, {f"g{i}": words for i in range(6)})
+    each = len("Introduction 1") + len("Introduction") + len(words)                        # title, context and guidance of a field
+    assert len(pf(h).next_to_fill(h, pkg, max_chars=3 * each)["fields"]) == 3
+    assert len(pf(h).next_to_fill(h, pkg, max_chars=3 * each - 1)["fields"]) == 2
+    assert [f["key"] for f in pf(h).next_to_fill(h, pkg, max_chars=1)["fields"]] == ["g0"]
+    # a field whose guidance is long is cut, so thirty such fields still fit the chunk's 24,000 characters
+    big, _ = guided_package(h, {f"b{i}": "y" * 5000 for i in range(30)})
+    got = pf(h).next_to_fill(h, big)
+    assert len(got["fields"]) == 30 and all(len(f["guidance"]) == pf(h).GUIDANCE_CHARS for f in got["fields"])
+    assert sum(len(f["title"]) + len(f["context"]) + len(f["guidance"]) for f in got["fields"]) <= pf(h).CHUNK_CHARS
+
+
+def test_a_workbook_name_s_guidance_is_its_input_message_read_in_any_state(dms):
+    h = dms
+    pkg = made(h)
+    costs = docs_of(h, pkg)["Costs"][0]
+    got = {f["key"]: f for f in pf(h).file_fields(file_of(h, costs), "xlsx", guidance=True)}
+    assert got["rate"]["state"] == "empty" and got["rate"]["guidance"] == "Rate: The hourly rate in dollars, numbers only."
+    fillm(h, pkg, {"rate": 120}, {"start"})
+    got = {f["key"]: f for f in pf(h).file_fields(file_of(h, costs), "xlsx", guidance=True)}
+    assert (got["rate"]["state"], got["start"]["state"]) == ("filled", "marked")
+    assert got["rate"]["guidance"].startswith("Rate:") and "guidance" not in got["start"]   # still readable once written; none to read
+    assert "guidance" not in pf(h).file_fields(file_of(h, costs), "xlsx")[0]
+
+
+def test_the_form_the_provider_shows_carries_each_field_s_guidance(dms):
+    h = dms
+    pkg, _ = guided_package(h, {"one": "Say what the work is.", "two": "Name the lead"}, n=0)
+    got = h.pack.providers["dms-next-to-fill"](h.engine, run_on(pkg), None, M(h, "sam"))
+    assert got["form"].splitlines()[1:] == ['- one: Introduction 1 (shows the template\'s guidance) — near: "Introduction" — guidance: "Say what the work is."',
+                                          '- two: Introduction 2 (shows the template\'s guidance) — near: "Introduction" — guidance: "Name the lead"']
 
 
 def test_the_digest_lists_the_values_filled_so_far_by_document_leaves_out_the_rest_and_is_cut_at_its_cap(dms):
@@ -171,10 +242,11 @@ def test_the_provider_gives_the_form_the_tags_the_digest_and_what_is_left_and_sa
     assert len(lines) == len(got["tags"]) and all(l.startswith("- ") for l in lines)
     if title == "Cover letter":
         assert got["tags"] == ["theme", "lead"]
-        assert lines == ['- theme: Theme (shows the template\'s guidance) — near: "Theme:"',
-                         '- lead: Lead (shows the template\'s guidance) — near: "Lead:"']
-    else:
-        assert lines == ['- rate: Rate (empty) — near: "Rate"', '- start: Start (empty) — near: "Start"']
+        assert lines == ['- theme: Theme (shows the template\'s guidance) — near: "Theme:" — guidance: "Click to enter"',
+                         '- lead: Lead (shows the template\'s guidance) — near: "Lead:" — guidance: "Click to enter"']
+    else:   # a workbook name's guidance is the input message over its cells, read though the field is empty
+        assert [l.split(" — guidance: ")[0] for l in lines] == ['- rate: Rate (empty) — near: "Rate"', '- start: Start (empty) — near: "Start"']
+        assert lines[0].endswith(' — guidance: "Rate: The hourly rate in dollars, numbers only."')
     assert "client: Acme (invented)" in got["digest"]
     fill(h, pkg, {"theme": "Moving the depot", "lead": "Sam", "rate": 120, "start": "2027-01-04"})
     done = provide(h.engine, run_on(pkg), None, M(h, "sam"))
