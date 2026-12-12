@@ -4,7 +4,8 @@
     "16: a withdrawal tells the managers as well as the lead.",
     "16: a withdrawn submission shows its reason once: the package's own Why withdraw it is kept off the submission's page and forms (still written by the package's withdrawal), and Why it was withdrawn is the one shown.",
     "16: a withdrawal before release (by the SME, in management review or at document control) calls dms.withdraw-package on its edge: the package is withdrawn with the reason and any work open on its documents (a fill-in) is closed, instead of only the submission's own work. One withdrawn after release leaves its released package as it is.",
-    "16: the submission's own SME and the manager who approved it for the agency are not offered the document control of it and are refused it (the control step's not_by now names record.sme and the manage step, beside record.editors): the SME wrote no document by hand when the analyst agent filled every field, so record.editors alone did not keep him off."
+    "16: the submission's own SME and the manager who approved it for the agency are not offered the document control of it and are refused it (the control step's not_by now names record.sme and the manage step, beside record.editors): the SME wrote no document by hand when the analyst agent filled every field, so record.editors alone did not keep him off.",
+    "16: wording only, in the docs: the states table says what the flow does (a chunk the agent cannot fill becomes the SME's task, a send-back and a return go to With the SME, the on-screen names, the managers are told); the plan has a Progress table."
   ],
   "base": "base",
   "requires": ["dms>=53"],

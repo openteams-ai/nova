@@ -44,16 +44,16 @@ The workflow `openteams-sbir-submission` starts when the submission is made, in 
 
 | State | Status | Who | What happens |
 |---|---|---|---|
-| Being filled | Draft | the analyst agent (skill `openteams-sbir-fill`) | Fills one chunk of one document (below), then goes to Checking what is left. If it cannot, the run goes to Drafting, for people |
+| Being filled | Draft | the analyst agent (skill `openteams-sbir-fill`) | Fills one chunk of one document (below), then goes to Checking what is left. A chunk it cannot fill, or hands up, stays here as the SME's task, due in two hours and shown with the agent's draft: **Filled…** hands in the draft (or the SME's own words) and **Ask the agent again…** sends it back to the agent. What each chunk could not establish is a comment on the submission |
 | Checking what is left | Draft | automations only | Looks for the next chunk (`dms.package-fields`): more to fill goes back to Being filled; none left goes to With the SME, where the SME's task waits |
 | With the SME | Draft | the SME, a task due ten days before the topic closes | The SME writes what is left and reads the rest. **Send to management** is refused, in words, while any field is empty, still shows the template's guidance or is marked `{REQUIRES INPUT}`. The SME may also withdraw it, with a reason |
-| Management review | In review (locked) | a manager, due three days before the topic closes, then the lead | **Approve** (signed: "I approve this submission for the agency") records the manager and goes on. **Send back** (unsigned, with a comment) goes to Drafting. **Withdraw** ends it |
-| Document control | In review | a document controller who wrote none of it | **Approve** (signed: "I approve these documents for release") goes on. **Return** (unsigned, with a comment) goes to Drafting. **Withdraw** ends it |
+| Management review | In review (locked) | a manager, due three days before the topic closes, then the lead | **Approve** (signed: "I approve this submission for the agency") records the manager and goes to With document control. **Send back** (unsigned, with a comment) goes to With the SME, with the SME's task open and the manager's note on it. **Withdraw** (signed: "I withdraw this submission") ends it |
+| With document control | In review | a document controller who wrote none of it, and is neither the submission's SME nor the manager who approved it | **Approve** (signed: "I approve these documents for release") goes to Approved. **Return** (unsigned, with a comment) goes to With the SME, with the SME's task open and the controller's note on it. **Withdraw** (signed: "I withdraw this submission") ends it |
 | Approved | Approved | automation | Releases every document of the package (`dms.release-package`) and goes on |
-| Released, to submit | Released | the lead who accepted the batch (the submission's `lead`), a task "To submit" | **Submitted to the agency** asks for the portal's confirmation, sets the day submitted and goes to With the agency. **Withdraw** goes to Withdrawn after it was submitted |
-| With the agency | Released | the same lead, a task for the answer | **Selected for award** records the result "selected" and the day, tells the managers and ends. **Not selected** records "not selected" and ends. **Withdraw** records "withdrawn" and goes to Withdrawn after it was submitted |
+| Released, to submit | Released | the lead who accepted the batch (the submission's `lead`), a task "Submit it to the agency and write down the confirmation" | **Submitted to the agency** asks for the portal's confirmation, sets the day submitted and goes to With the agency. **Withdraw** (unsigned, with a reason) is a withdrawal of a released submission that was not sent: it ends in the same place as one withdrawn later, Withdrawn after it was submitted, with the result "withdrawn", though nothing was ever sent |
+| With the agency | Released | the same lead, a task for the answer | **Selected for award** records the result "selected" and the day, tells the lead and the managers, and ends. **Not selected** records "not selected" and the day, tells the lead and the managers, and ends. **Withdraw** (unsigned, with a reason) records "withdrawn", tells the lead and the managers, and goes to Withdrawn after it was submitted |
 | Selected for award, Not selected, Withdrawn after it was submitted | Released | (end) | |
-| Withdrawn | Withdrawn | (end) | Withdrawn before release: the package is withdrawn (`dms.withdraw-package`) with the reason, and the lead is told |
+| Withdrawn | Withdrawn | (end) | Withdrawn before release, by the SME, in management review or at document control: the package is withdrawn (`dms.withdraw-package`) with the reason, any work open on its documents (a fill-in) is closed, and the lead and the managers are told. A withdrawal after release does not come here: the package stays released |
 
 Send back and Return are declines, so they are not signed and keep their comment; the approvals are signed. Each exit lists the groups that may take it.
 
@@ -303,8 +303,8 @@ The batch then goes back to assigning. After the accept, each submission runs by
 
 A submission can always leave its wait:
 
-- **Before release** (the SME in Drafting, management in Management review, document control in Document control): it ends Withdrawn, with a reason that becomes a comment on the submission. Its package is withdrawn too (`dms.withdraw-package`, with the same reason), so no one is left with work on it, and the lead is told.
-- **After release** (the lead, from Released or With the agency): it ends Withdrawn after release, and the result is recorded as withdrawn. The package was released, so it stays released, and the history says so.
+- **Before release** (the SME in With the SME, management in Management review, document control in With document control): it ends Withdrawn, with a reason shown on the submission as Why it was withdrawn. Its package is withdrawn too (`dms.withdraw-package`, with the same reason), so no one is left with work on it, and the lead and the managers are told. The SME's withdrawal is unsigned; management's and document control's are signed ("I withdraw this submission").
+- **After release** (the lead, from Released, to submit or With the agency, unsigned): it ends in Withdrawn after it was submitted (the name of that end is the same when nothing was sent yet), and the result is recorded as withdrawn. The lead and the managers are told. The package was released, so it stays released, and the history says so.
 
 A released submission is never withdrawn by hand outside its workflow: the check `openteams.sbir-final-once-released` refuses it, and the workflow's withdrawal asks why (`withdrawn_reason`).
 
