@@ -226,7 +226,8 @@ def act_fill_document(engine, run, step, params, actor):
     left empty marked ``{REQUIRES INPUT}`` in red, the document's history saying the analyst agent filled them. What a field
     already holds is never written over. What it could not establish (``gaps``) is a comment on the submission, one for each chunk
     that has gaps, written by the workflow itself (the analyst agent is a web agent: Nova refuses it a comment), and marked as words
-    written after reading words from outside when an agent said them. When no chunk is left (a template with no fields), it writes nothing and says so: the workflow's next step finds nothing left and goes on to the SME. It
+    written after reading words from outside when an agent said them (a person's hand-in says "what is still not known", and names no agent).
+    When no chunk is left (a template with no fields), it writes nothing and says so: the workflow's next step finds nothing left and goes on to the SME. It
     raises, in words, when a chunk is shown and it writes and marks nothing (the chunk is already as the answers would make it), so
     the workflow's ``on_fail`` takes the run to the SME and the run never loops.
     ``{"written": n, "marked": m, "document": "Document/<id>", "summary"}``."""
@@ -268,9 +269,10 @@ def act_fill_document(engine, run, step, params, actor):
         try:
             from nova.hub import Denied, Invalid, NotFound
             from nova.live import live_of
-            live_of(hub).comment(engine.automation_actor(run), ref,
-                                 f"{chunk.get('key') or docref}: what the analyst agent could not establish. {gaps}"[:MAX_GAPS + 200],
-                                 run=str(run.get("id") or ""), outside=str(params.get("by_kind") or "") != "person")
+            by_person = str(params.get("by_kind") or "") == "person"   # a person handed the chunk in: the note does not name the agent
+            heading = "what is still not known" if by_person else "what the analyst agent could not establish"
+            live_of(hub).comment(engine.automation_actor(run), ref, f"{chunk.get('key') or docref}: {heading}. {gaps}"[:MAX_GAPS + 200],
+                                 run=str(run.get("id") or ""), outside=not by_person)
             commented = " Its gaps are a comment on the submission."
         except (Denied, Invalid, NotFound):   # the fields are written whatever happens to a note
             commented = " Its gaps could not be written as a comment."

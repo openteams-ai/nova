@@ -5,13 +5,40 @@ so a demo never shows a number someone could look up and find is not theirs."""
 from datetime import date, timedelta
 
 
+FIRST_MONTH = (2026, 12)   # the month whose numbers are the bare ones (DEMO-C01-01): the docs, the demo and the tests name them
+
+
+def month_tag(today: date) -> str:
+    """What a month adds to the numbers of its solicitations and topics, so each month's feed holds topics no earlier batch holds
+    (a batch never reviews a topic twice, by its solicitation's number and its own): nothing for the first month, ``-2701`` for
+    January 2027."""
+    return "" if (today.year, today.month) == FIRST_MONTH else f"-{today:%y%m}"
+
+
 def solicitations(today: date) -> list[dict]:
-    """The stand-in's open solicitations, closing from six to ten weeks after ``today``: this month's three, then the one of
-    the month before (``earlier``), whose two topics the feed still offers."""
+    """The stand-in's open solicitations, closing from six to ten weeks after ``today``: this month's three, each numbered for
+    the month (:func:`month_tag`), then the one of the month before (``earlier``), whose two topics the feed still offers, with
+    the same numbers every month, as a real feed does: a month whose earlier batch held them leaves them out."""
     def closes(days):
         return (today + timedelta(days=days)).isoformat()
     opened = (today - timedelta(days=10)).isoformat()
-    return [*_this_month(today, closes, opened), *earlier(today)]
+    return [*_numbered(_this_month(today, closes, opened), month_tag(today)), *earlier(today)]
+
+
+def _numbered(sols: list[dict], tag: str) -> list[dict]:
+    """The solicitations with ``tag`` after each number (a solicitation's, a topic's, a subtopic's) and in the address that
+    names it."""
+    if not tag:
+        return sols
+    out = []
+    for sol in sols:
+        sol = {**sol, "solicitation_number": sol["solicitation_number"] + tag, "solicitation_agency_url": sol["solicitation_agency_url"] + tag.lower()}
+        sol["solicitation_topics"] = [
+            {**t, "topic_number": t["topic_number"] + tag, "sbir_topic_link": t["sbir_topic_link"] + tag.lower(),
+             "subtopics": [{**x, "subtopic_number": x["subtopic_number"] + tag} for x in t["subtopics"]]}
+            for t in sol["solicitation_topics"]]
+        out.append(sol)
+    return out
 
 
 def earlier(today: date) -> list[dict]:
