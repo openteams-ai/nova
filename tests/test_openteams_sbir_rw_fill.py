@@ -17,14 +17,17 @@ def _instructions() -> str:
 
 def test_the_fill_skill_says_missing_data_is_no_reason_to_escalate_and_a_field_carries_its_guidance():
     """The core prompt tells every agent to pass work up when data is missing; the skill must say that does not hold here, say what
-    to do instead (leave the tag empty, list it in gaps), and name the guidance key of a field. Undo: take the
+    to do instead (leave the tag empty, list it in gaps), and name the guidance key of a field. Undo: take either
     "NOT A REASON TO ESCALATE" paragraph, or the word guidance, out of the skill and this fails."""
     text = _instructions()
     assert "MISSING DATA IS NOT A REASON TO ESCALATE" in text
     assert "TAG |" in text and "gaps" in text                                   # the empty value and where it is said
     assert "weak fit" in text                                                    # a topic that fits badly is no reason either
     assert "guidance key" in text and "template's own instructions" in text
-    assert "only for these" in text and "contradicts itself" in text            # what a chunk is passed up for
+    assert "A JUDGEMENT THE ORGANIZATION RESERVES TO ITS PEOPLE IS NOT A REASON TO ESCALATE EITHER" in text
+    assert "a decision for the subject-matter expert" in text and "a price cap in the" in text   # left empty and named; a figure that is a fact is filled
+    assert "only when the data contradicts itself or looks suspicious" in text                  # what a chunk is passed up for
+    assert "only for these" not in text and "a price to quote, a claim about eligibility" in text.split("Escalate (set")[0]   # not in the escalate list
 
 
 # ------------------------------------------------------------------------------------------------- the gaps comment
