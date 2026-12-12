@@ -1,4 +1,4 @@
-"""Telling people about an SBIR submission: the SBIR lead when it is withdrawn, the lead and the managers when the agency answers.
+"""Telling people about an SBIR submission: the SBIR lead, and with ``managers`` the managers too, when it is withdrawn or when the agency answers.
 
 Notices go to people only (``alert`` and the board never reach an agent). Each says the submission's key and title and, for a
 withdrawal, the reason the person typed (else the one written on the submission, ``withdrawn_reason``), or the agency's answer;
@@ -42,8 +42,8 @@ def _name(hub, ref: str) -> str:
 
 
 def act_tell(engine, run, step, params, actor):
-    """``openteams.sbir-tell``: tells the SBIR lead, by a notice, that a submission was withdrawn and why, or, with ``managers``, tells the
-    lead and each manager the agency's answer. ``reason`` is the person's own words (the submission's ``withdrawn_reason`` when it is
+    """``openteams.sbir-tell``: tells the SBIR lead, by a notice, that a submission was withdrawn and why, or what the agency answered; with
+    ``managers`` it tells each active manager as well (every withdrawal and the agency's answer do). ``reason`` is the person's own words (the submission's ``withdrawn_reason`` when it is
     not given); ``answer`` is what the agency said, in words. People only: a notice is never sent to an agent."""
     hub = engine.hub
     from nova import schema

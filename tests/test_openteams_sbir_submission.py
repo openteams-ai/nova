@@ -939,7 +939,7 @@ def test_the_configured_lead_is_told_which_submission_was_withdrawn_and_why_at_e
     withdraw(firm, ref, WHY)
     told = told_about(firm, ref, "withdrawn")
     title = read(firm, ref)["title"]
-    assert list(told) == ["priya"]                                   # the configured lead, and nobody else (not the managers)
+    assert sorted(told) == ["daniel", "priya", "sophie"]             # the configured lead and each manager, each told once
     (words,) = told["priya"]
     assert firm.key_of(ref) in words and title in words and "withdrawn" in words and WHY in words
     row = next(r for r in firm.db.items.find({"kind": "notice", "assignee": "priya"}) if r["title"] == words)
@@ -960,7 +960,7 @@ def test_with_no_lead_set_each_person_holding_sbir_lead_is_told_of_a_withdrawal_
     ref = to_review(firm, fielded["DEMO-C01-01"])
     decide(firm, "daniel", ref, WF, "manage", "withdraw-review", reason="Not worth the effort.")
     told = told_about(firm, ref, "withdrawn")
-    assert sorted(told) == ["jacob", "priya"] and all("Not worth the effort." in w[0] for w in told.values())
+    assert sorted(told) == ["daniel", "jacob", "priya", "sophie"] and all("Not worth the effort." in w[0] for w in told.values())
     assert not firm.db.items.find_one({"kind": "notice", "assignee": AGENT})
 
 
@@ -970,7 +970,7 @@ def test_a_lead_who_is_not_an_active_person_falls_back_to_the_lead_role_holders(
     firm.db.members.set("jacob", {"status": "inactive"})
     ref = fielded["DEMO-C01-01"]
     decide(firm, "ethan", ref, WF, "finish", "withdraw", reason="Dropped.")
-    assert list(told_about(firm, ref, "withdrawn")) == ["priya"]
+    assert sorted(told_about(firm, ref, "withdrawn")) == ["daniel", "priya", "sophie"]   # the lead's role holders, and the managers
 
 
 @pytest.mark.parametrize("outcome,answer,status", [("accept", "Selected for award", "selected"), ("reject", "Not selected", "not-selected")])

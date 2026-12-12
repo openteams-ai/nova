@@ -1,5 +1,6 @@
 {
-  "version": "15",
+  "version": "16",
+  "changes": "16: a withdrawal tells the managers as well as the lead.",
   "base": "base",
   "requires": ["dms>=53"],
   "leave_out": {

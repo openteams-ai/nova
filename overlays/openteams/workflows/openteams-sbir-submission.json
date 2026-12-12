@@ -380,10 +380,11 @@
         },
         {
           "id": "withdraw-told",
-          "title": "Tell the lead it was withdrawn",
+          "title": "Tell the lead and managers it was withdrawn",
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
+            "managers": true,
             "reason": "{{finish.reason}}"
           }
         }
@@ -457,10 +458,11 @@
         },
         {
           "id": "withdraw-review-told",
-          "title": "Tell the lead it was withdrawn",
+          "title": "Tell the lead and managers it was withdrawn",
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
+            "managers": true,
             "reason": "{{manage.comment}}"
           }
         }
@@ -520,10 +522,11 @@
         },
         {
           "id": "withdraw-control-told",
-          "title": "Tell the lead it was withdrawn",
+          "title": "Tell the lead and managers it was withdrawn",
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
+            "managers": true,
             "reason": "{{control.comment}}"
           }
         }
@@ -588,10 +591,11 @@
         },
         {
           "id": "withdrawn-submitted-told",
-          "title": "Tell the lead it was withdrawn",
+          "title": "Tell the lead and managers it was withdrawn",
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
+            "managers": true,
             "reason": "{{submit.reason}}"
           }
         }
@@ -679,10 +683,11 @@
         },
         {
           "id": "withdrawn-agency-told",
-          "title": "Tell the lead it was withdrawn",
+          "title": "Tell the lead and managers it was withdrawn",
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
+            "managers": true,
             "reason": "{{answer.reason}}"
           }
         }
