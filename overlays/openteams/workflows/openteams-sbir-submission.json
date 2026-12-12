@@ -3,7 +3,7 @@
     "The stops (filling, next, controller, with-agency, selected, not-selected, withdrawn-after) are not values of a package's status:",
     "a submission is drafting through filling, next and drafting, in review through review and controller, and released from its release to",
     "the agency's answer. The lifecycle states are the package's (drafting, review, approved, released, withdrawn). Withdrawn before it is",
-    "released it is the package's own withdrawal (written with its reason, here from the edge before the move); withdrawn once released, it stays",
+    "released it is the package's own withdrawal (dms.withdraw-package on the edge, before the move: it writes the reason and closes the work open on the package's documents); withdrawn once released, it stays",
     "released and says so in its result.",
     "fill: the analyst agent's step is a task given to the SME as a person (people_role), taken by the agent when it can; its one edge writes what it",
     "filled and marks what it could not (openteams.sbir-fill-document, unread: nothing else reads the agent's words but the work that decides on them,",
@@ -176,14 +176,15 @@
       "work": [
         {
           "remark": [
-            "not_by: whoever wrote a document in the package never approves it (record.editors reads the package's writers too).",
+            "not_by: whoever wrote a document in the package never approves it (record.editors reads the package's writers too), nor does the submission's own SME",
+            "(record.sme: who finishes it may not have written a word by hand, as when the agent filled everything) nor the manager who approved it for the agency (manage).",
             "say_why: a return says why (the comment is required, and is written on the submission as Returned because)."
           ],
           "id": "control",
           "title": "Approve the submission's documents for release",
           "kind": "gate",
           "signer": "person",
-          "not_by": ["record.editors"],
+          "not_by": ["record.editors", "record.sme", "manage"],
           "meaning": "I approve these documents for release",
           "unsigned": ["return"],
           "meanings": {
@@ -373,17 +374,26 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "withdrawn_reason": "{{finish.reason}}",
-              "withdrawn_because": "{{finish.reason}}"
+              "withdrawn_reason": "{{finish.reason}}"
             }
           }
         },
         {
+          "id": "withdraw-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{finish.reason}}"
+          }
+        },
+        {
           "id": "withdraw-told",
-          "title": "Tell the lead it was withdrawn",
+          "title": "Tell the lead and managers it was withdrawn",
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
+            "managers": true,
             "reason": "{{finish.reason}}"
           }
         }
@@ -450,17 +460,26 @@
             "ref": "{{run.record}}",
             "set": {
               "withdrawn_reason": "{{manage.comment}}",
-              "withdrawn_because": "{{manage.comment}}",
               "manager": "{{manage.by}}"
             }
           }
         },
         {
+          "id": "withdraw-review-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{manage.comment}}"
+          }
+        },
+        {
           "id": "withdraw-review-told",
-          "title": "Tell the lead it was withdrawn",
+          "title": "Tell the lead and managers it was withdrawn",
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
+            "managers": true,
             "reason": "{{manage.comment}}"
           }
         }
@@ -513,17 +532,26 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "withdrawn_reason": "{{control.comment}}",
-              "withdrawn_because": "{{control.comment}}"
+              "withdrawn_reason": "{{control.comment}}"
             }
           }
         },
         {
+          "id": "withdraw-control-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{control.comment}}"
+          }
+        },
+        {
           "id": "withdraw-control-told",
-          "title": "Tell the lead it was withdrawn",
+          "title": "Tell the lead and managers it was withdrawn",
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
+            "managers": true,
             "reason": "{{control.comment}}"
           }
         }
@@ -588,10 +616,11 @@
         },
         {
           "id": "withdrawn-submitted-told",
-          "title": "Tell the lead it was withdrawn",
+          "title": "Tell the lead and managers it was withdrawn",
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
+            "managers": true,
             "reason": "{{submit.reason}}"
           }
         }
@@ -679,10 +708,11 @@
         },
         {
           "id": "withdrawn-agency-told",
-          "title": "Tell the lead it was withdrawn",
+          "title": "Tell the lead and managers it was withdrawn",
           "action": "openteams.sbir-tell",
           "params": {
             "ref": "{{run.record}}",
+            "managers": true,
             "reason": "{{answer.reason}}"
           }
         }

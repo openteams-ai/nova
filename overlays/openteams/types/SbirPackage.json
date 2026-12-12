@@ -199,6 +199,11 @@
       "show": true
     },
     {
+      "remark": "its parent's, narrowed: the package's own Why withdraw it is kept off the page and its forms, because Why it was withdrawn (below) says the same and also holds the reason for one withdrawn after it was submitted",
+      "name": "withdrawn_because",
+      "show": false
+    },
+    {
       "name": "withdrawn_reason",
       "label": "Why it was withdrawn",
       "type": "text",

@@ -56,12 +56,12 @@ Record SbirPackage. It starts when the package is made, in state `filling` (Bein
 | Checking what is left (`next`) | drafting | automations only | `dms.package-fields` with `package: {{run.record}}`. Edge `more` (when its result's `next` is true) goes back to `filling`. Edge `done` goes to `drafting` and tells the SME. |
 | With the SME (`drafting`) | drafting | task for `record.sme` (people only), due close_date − 10 days | Edge `to-management` goes to `review`. The lifecycle's `dms.package-filled` check refuses it while any field is empty, still shows guidance, or is marked. Edge `withdraw` goes to `withdrawn` (asks why). |
 | Management review (`review`) | review (locked) | signed gate for sbir-manager, due close_date − 3 days, escalating to sbir-lead | `approve` (signed "I approve this submission for the agency") records `manager` and goes to `controller`. `send-back` (unsigned, with a comment) goes to `drafting`. `withdraw` goes to `withdrawn`. |
-| With document control (`controller`) | review | signed gate for document-controller, not_by record.editors | `approve` (signed "I approve these documents for release") goes to `approved`. `return` (unsigned, with a comment) goes to `drafting`. `withdraw` goes to `withdrawn`. |
+| With document control (`controller`) | review | signed gate for document-controller, not_by record.editors, record.sme and the `manage` step (the submission's SME and the manager who approved it never control it) | `approve` (signed "I approve these documents for release") goes to `approved`. `return` (unsigned, with a comment) goes to `drafting`. `withdraw` goes to `withdrawn`. |
 | Approved (`approved`) | approved | automation | `dms.release-package`, then `released`. |
 | Released, to submit (`released`) | released | task "To submit" for sbir-lead (people only) | `submitted` (asks `confirmation`, sets `submitted_on`) goes to `with-agency`. `withdraw` goes to `withdrawn-after`. |
 | With the agency (`with-agency`) | released | task `answer` for sbir-lead | `accept` sets result `selected` and `result_on`, tells the managers, and goes to `selected`. `reject` sets result `not-selected` and goes to `not-selected`. `withdraw` sets result `withdrawn` and goes to `withdrawn-after`. |
 | Selected for award (`selected`), Not selected (`not-selected`), Withdrawn after it was submitted (`withdrawn-after`) | released | (end) | |
-| Withdrawn (`withdrawn`) | withdrawn | (end) | `dms.withdraw-package` with the reason, and the lead is told (`openteams.sbir-tell`). |
+| Withdrawn (`withdrawn`) | withdrawn | (end) | `dms.withdraw-package` with the reason (called on the withdraw edge before the move, for a withdrawal before release only), and the lead and the managers are told (`openteams.sbir-tell`, `managers`). A withdrawal after release is told the same way, and leaves the package released. |
 
 Send-back and return are unsigned moves with a comment, as the declining rule requires. Approvals are signed. Groups are what
 exits list. "Role" means group throughout.
@@ -232,3 +232,15 @@ After the integration:
 - L7c covers the other tests that name proposals;
 - then CI, then one walk: the lead accepts a topic, the analyst passes run, the SME finishes, the manager signs, the controller
   signs, the lead submits, and the outcome is recorded.
+
+## 7. Progress
+
+| Part | State |
+| --- | --- |
+| 1. One record: SbirPackage | Shipped on main db612165 (PRs #48–#64) |
+| 2. Workflow `openteams-sbir-submission` | Shipped on main db612165 (PRs #48–#64) |
+| 3. How the analyst fills about 350 fields | Shipped on main db612165 (PRs #48–#64) |
+| 4. Overlay scripts after the change | Shipped on main db612165 (PRs #48–#64) |
+| 5. Generic dms additions (dms 53) | Shipped on main db612165 (PRs #48–#64) |
+| 6. Lanes, tests and docs | Shipped on main db612165 (PRs #48–#64) |
+| Fixes from the re-walk: withdrawal (the managers are told, the reason shows once, `dms.withdraw-package` is called before release, the SME and the approving manager do not control their own submission's documents, the docs' rows) | In review |

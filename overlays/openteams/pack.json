@@ -39,10 +39,15 @@
     "escalation_role": "director",
     "requires_core": "1.38",
     "changes": [
-      "16: the analyst agent's fill skill says a missing fact is no reason to pass a chunk up: it leaves that tag empty ({REQUIRES INPUT} in red) and names it in gaps, and escalates only for a judgement reserved to people or data that contradicts itself or looks suspicious; it is also told that a field may carry the template's guidance.",
+      "16: the analyst agent's fill skill says a missing fact is no reason to pass a chunk up: it leaves that tag empty ({REQUIRES INPUT} in red) and names it in gaps, and handles a judgement reserved to people (a commitment, a price to quote, an eligibility claim, a legal or security statement) the same way, naming it in gaps as a decision for the SME, fills a figure the documents state like any other fact, and escalates only for data that contradicts itself or looks suspicious; it is also told that a field may carry the template's guidance.",
       "16: when the SME hands in a chunk, the gaps comment says what is still not known and no longer names the analyst agent.",
       "16: the analyst agent's answer to a field may not just copy that field's guidance (the whole of it, or the start of one the form cut short with an ellipsis): it is refused, naming the tags, as an answer that repeats the form's own words; the overlay needs dms 54, which shows each field's guidance in the form.",
-      "16: the stand-in topic feed numbers each month's solicitations and topics after the month (DEMO-C01-01 stays December 2026's), so a second month's batch gets topics; the two topics the feed offers again every month are still left out once an earlier batch holds them."
+      "16: the stand-in topic feed numbers each month's solicitations and topics after the month (DEMO-C01-01 stays December 2026's), so a second month's batch gets topics; the two topics the feed offers again every month are still left out once an earlier batch holds them.",
+      "16: a withdrawal tells the managers as well as the lead.",
+      "16: a withdrawn submission shows its reason once: the package's own Why withdraw it is kept off the submission's page and forms (still written by the package's withdrawal), and Why it was withdrawn is the one shown.",
+      "16: a withdrawal before release (by the SME, in management review or at document control) calls dms.withdraw-package on its edge: the package is withdrawn with the reason and any work open on its documents (a fill-in) is closed, instead of only the submission's own work. One withdrawn after release leaves its released package as it is.",
+      "16: the submission's own SME and the manager who approved it for the agency are not offered the document control of it and are refused it (the control step's not_by now names record.sme and the manage step, beside record.editors): the SME wrote no document by hand when the analyst agent filled every field, so record.editors alone did not keep him off.",
+      "16: wording only, in the docs: the states table says what the flow does (a chunk the agent cannot fill becomes the SME's task, a send-back and a return go to With the SME, the on-screen names, the managers are told); the plan has a Progress table."
     ],
     "timezone": "America/Toronto",
     "jurisdiction": "",
