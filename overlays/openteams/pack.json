@@ -1,6 +1,9 @@
 {
   "version": "16",
-  "changes": "16: a withdrawal tells the managers as well as the lead.",
+  "changes": [
+    "16: a withdrawal tells the managers as well as the lead.",
+    "16: a withdrawn submission shows its reason once: the package's own Why withdraw it is kept off the submission's page and forms (still written by the package's withdrawal), and Why it was withdrawn is the one shown."
+  ],
   "base": "base",
   "requires": ["dms>=53"],
   "leave_out": {

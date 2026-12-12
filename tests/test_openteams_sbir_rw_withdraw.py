@@ -31,3 +31,26 @@ def test_a_withdrawal_tells_the_lead_and_every_active_manager_once_and_no_agent_
     assert sorted(told) == ["daniel", "priya", "sophie"]
     assert all(len(words) == 1 and WHY in words[0] for words in told.values())
     assert not firm.db.items.find_one({"kind": "notice", "assignee": AGENT})
+
+
+# ================================================================================================ the reason is shown once
+def _page(firm, ref, who="priya"):
+    from nova.web.server import App
+    return str(App(firm, dev=False).page_record({"me": firm.member(who), "query": {}, "path": f"/records/{ref}"}, *ref.split("/", 1)))
+
+
+@pytest.mark.parametrize("where", ["drafting", "review", "controller", "released"])
+def test_a_withdrawn_submission_shows_its_reason_once_on_its_page(fielded, firm, where):
+    """The edges write the reason in two fields (the submission's own and the package's); Details showed both, "Why withdraw it" and
+    "Why it was withdrawn". The page says it once, whether it was withdrawn before release (the package is withdrawn) or after."""
+    ref = to_stage(firm, fielded["DEMO-C01-01"], where)
+    withdraw(firm, ref, WHY)
+    page = _page(firm, ref)
+    assert page.count("Why it was withdrawn") == 1 and "Why withdraw it" not in page
+    assert page.count(WHY) >= 1
+    assert read(firm, ref)["withdrawn_reason"] == WHY      # the one the page shows is kept for every way of withdrawing
+
+
+def test_the_package_s_own_why_withdraw_it_is_kept_off_the_submission_and_still_written(fielded, firm):
+    field = firm.record_type("SbirPackage").field("withdrawn_because")
+    assert field["show"] is False and field["label"] == "Why withdraw it"      # narrowed, not renamed or dropped: the package's action writes it
