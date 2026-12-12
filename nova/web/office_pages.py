@@ -126,6 +126,19 @@ EDITOR_JS = r"""(() => {
       else tell({nova: 'saved'});   // no document open yet: nothing typed, nothing to save
     }
   });
+  // Collabora's short tour of its screen opens by itself the first time a browser opens a document of each kind. It has no
+  // coolwsd setting, no ``ui_defaults`` key and no CheckFileInfo property in CODE 26.04: it is a stored preference of the
+  // browser, ``<kind>.onboardingTourSeen``, which is what the tour writes when it starts. Where Collabora is on Nova's own
+  // origin (the pod), the editor page writes it first, so no one meets the tour; the Help menu still starts it on request.
+  // (The first-run welcome dialog is a coolwsd setting: ``home_mode.enable``.)
+  if (origin === location.origin) {
+    try {
+      for (const kind of ['text', 'spreadsheet', 'presentation', 'drawing']) {
+        const key = kind + '.onboardingTourSeen';
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, 'true');
+      }
+    } catch (_) { /* storage refused: the tour shows */ }
+  }
   // Collabora opens in Nova's theme. A chosen theme is already in the form's address (the server put it there); with
   // none chosen Nova follows the system, so the frame is told what the system says now.
   if (!/[?&]ui_defaults=/.test(form.action)) {

@@ -574,6 +574,22 @@ def test_collabora_opens_in_the_theme_nova_shows(docs, mock_cool, monkeypatch):
     assert "prefers-color-scheme: dark" in js and "UITheme=" in js and js.index("UITheme=") < js.index("form.submit()")
 
 
+def test_the_editor_page_marks_collaboras_first_run_tour_seen_before_it_opens_the_document(docs, mock_cool, monkeypatch):
+    """CODE 26.04 starts a tour of its screen on a browser's first document of each kind unless the browser's stored
+    preference ``<kind>.onboardingTourSeen`` is set (it has no coolwsd, ``ui_defaults`` or CheckFileInfo setting; checked
+    against the real editor). The page's script sets it for the four kinds, only on Collabora's own origin (the pod), only
+    where nothing is stored, and before the form that opens the document is submitted."""
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    js = _page(App(hub, dev=True), "/static/office.js")[2].decode()
+    assert "origin === location.origin" in js
+    for kind in ("text", "spreadsheet", "presentation", "drawing"):
+        assert f"'{kind}'" in js
+    assert "kind + '.onboardingTourSeen'" in js and "localStorage.getItem(key) === null" in js
+    assert "localStorage.setItem(key, 'true')" in js
+    assert js.index("onboardingTourSeen") < js.index("form.submit()")
+
+
 def test_the_editor_page_leaves_every_comment_control_in_collabora_on(docs, mock_cool, monkeypatch):
     """Comments may be written in the file: the page's script hides nothing, and answers Collabora's @ in a comment."""
     hub, _, _ = docs
