@@ -2870,6 +2870,20 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             return self.record_href(made)
         return None
 
+    def _own_form_href(self, me, wf, run) -> str | None:
+        """Where a start that asks nothing and leads straight to a form (``Engine.start_opens_form``: the page offered it as
+        one click) goes next: that form, the one piece of work it set going for the person who started it, with the record's
+        page (or the run's) as where it returns. None when the work is not theirs to open, or it already went on."""
+        if not self.hub.engine.start_opens_form(wf):
+            return None
+        eng = self.hub.engine
+        mine = [it for it in self.hub.db.items.find({"run_id": run["id"], "status": {"$in": ["open", "claimed"]}})
+                if it.get("kind") == "task" and eng.holder(it) == me["id"] and eng.eligibility(me, it)[0]]
+        if len(mine) != 1:
+            return None
+        back = self.record_href(run["record"]) if run.get("record") else f"/runs/{run['id']}"
+        return f"/items/{mine[0]['id']}/answer?_back={urllib.parse.quote(back, safe='')}"
+
     def _start_from(self, req, f: dict):
         wid, rec = f.pop("_workflow", ""), f.pop("_record", "") or None
         f.pop("_fixed", None)
@@ -2888,7 +2902,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         tell = self.tell_the_caller(run["id"], me=req["me"])
         booked = self.booked_confirmation(run["id"])
         if not tell and not booked:
-            raise Redirect(self._opened_href(req["me"], wf, run) or self.run_href(run))
+            raise Redirect(self._opened_href(req["me"], wf, run) or self._own_form_href(req["me"], wf, run)
+                           or self.run_href(run))
         # what the checks say to tell the caller is the page itself, not a link on a run page that may show nothing
         waiting = self.hub.db.items.find({"run_id": run["id"], "status": {"$in": ["open", "claimed"]}})
         roles = sorted({it.get("role") or "" for it in waiting} - {""})
