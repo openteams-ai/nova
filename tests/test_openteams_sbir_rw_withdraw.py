@@ -5,9 +5,9 @@ The helpers and the two submissions (Ethan's and Chloe's, filled by the stand-in
 import pytest
 
 from conftest import snapshot_onto
-from test_openteams_sbir import AGENT, firm, read  # noqa: F401  (the fixture and helpers shared with the other SBIR tests)
+from test_openteams_sbir import AGENT, firm, read, refused  # noqa: F401  (the fixture and helpers shared with the other SBIR tests)
 from test_openteams_sbir_submission import (  # noqa: F401
-    CONTROL, accepted, analyst_leaving, fill_loop, pf, MANAGE, STAGES, WF, WHY, NOON, _build, decide, documents_of, member_ref, open_work_about, run_of, stage, told_about, to_stage, withdraw,
+    CONTROL, accepted, analyst_leaving, approve, fill_loop, pf, release, to_review, MANAGE, STAGES, WF, WHY, NOON, _build, decide, documents_of, member_ref, open_work_about, run_of, stage, told_about, to_stage, withdraw,
 )
 
 
@@ -101,3 +101,43 @@ def test_withdrawing_after_release_does_not_call_the_package_s_withdrawal(fielde
     withdraw(firm, ref, WHY)
     steps = {s for s, v in run_of(firm, ref, WF)["steps"].items() if v["state"] in ("done", "failed")}
     assert not {s for s in steps if s.endswith("-closed")} and read(firm, ref)["status"] == "released"
+
+
+# ============================================================================== who may control the documents of a submission
+def _offered_as_controller(firm, ref, manager):
+    """The people the manager is offered to give the document control to, as the dialog of Approve lists them."""
+    wf = firm.workflow(WF)[0]
+    (ask,) = [n for n in firm.engine.assignments_needed(run_of(firm, ref, WF, status="running"), wf.step("manage"), "approve", firm.member(manager))
+              if n["key"] == CONTROL]
+    return sorted(p["id"] for p in ask["people"])
+
+
+def test_the_submission_s_own_sme_is_not_offered_the_document_control_of_it_and_is_refused_it(fielded, firm):
+    """Ethan is the SME of his submission and a document controller. The agent wrote every field, so he wrote no document by hand and
+    ``record.editors`` alone did not keep him off: the control step also names the submission's SME."""
+    ref = to_review(firm, fielded["DEMO-C01-01"])
+    assert "ethan" in [m["id"] for m in firm.active_holders("document-controller", persons_only=True)]
+    assert _offered_as_controller(firm, ref, "daniel") == ["priya"]
+    assert refused(lambda: approve(firm, ref, controller="ethan"), Exception)             # nor can he be picked by hand
+    assert stage(firm, ref) == "review"
+    approve(firm, ref, controller="priya")
+    assert "whoever is its sme" in firm.engine.not_by_bar(run_of(firm, ref, WF, status="running"), firm.workflow(WF)[0].step("control"), firm.member("ethan"))
+    assert refused(lambda: decide(firm, "ethan", ref, WF, "control", "approve-release", comment="Mine."), Exception)
+    assert refused(lambda: decide(firm, "ethan", ref, WF, "control", "withdraw-control", comment="Mine."), Exception)
+    assert stage(firm, ref) == "controller"
+    release(firm, ref, "priya")
+    assert read(firm, ref)["status"] == "released"
+    # another SME's submission may still be controlled by him: it is only his own that he does not control
+    other = to_review(firm, fielded["DEMO-N02-01"])
+    assert _offered_as_controller(firm, other, "daniel") == ["ethan", "priya"]
+
+
+def test_the_manager_who_approved_it_for_the_agency_is_not_offered_its_document_control_and_is_refused_it(fielded, firm):
+    firm.authz.write([("group:document-controller", "member", member_ref("sophie"))])   # a manager who is also a document controller
+    ref = to_review(firm, fielded["DEMO-C01-01"], manager="sophie")
+    assert _offered_as_controller(firm, ref, "sophie") == ["priya"]                      # not herself
+    assert _offered_as_controller(firm, ref, "daniel") == ["priya", "sophie"]           # another manager's approval may be controlled by her
+    assert refused(lambda: approve(firm, ref, "sophie", controller="sophie"), Exception)
+    approve(firm, ref, "sophie", controller="priya")
+    assert refused(lambda: decide(firm, "sophie", ref, WF, "control", "approve-release", comment="Mine."), Exception)
+    assert stage(firm, ref) == "controller"

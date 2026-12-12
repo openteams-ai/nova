@@ -176,14 +176,15 @@
       "work": [
         {
           "remark": [
-            "not_by: whoever wrote a document in the package never approves it (record.editors reads the package's writers too).",
+            "not_by: whoever wrote a document in the package never approves it (record.editors reads the package's writers too), nor does the submission's own SME",
+            "(record.sme: who finishes it may not have written a word by hand, as when the agent filled everything) nor the manager who approved it for the agency (manage).",
             "say_why: a return says why (the comment is required, and is written on the submission as Returned because)."
           ],
           "id": "control",
           "title": "Approve the submission's documents for release",
           "kind": "gate",
           "signer": "person",
-          "not_by": ["record.editors"],
+          "not_by": ["record.editors", "record.sme", "manage"],
           "meaning": "I approve these documents for release",
           "unsigned": ["return"],
           "meanings": {
