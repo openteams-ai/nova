@@ -219,11 +219,15 @@ or anyone who may write documents, starts **Fill in its fields** (`dms-document-
 while the document is a draft whose own Word file has a field still to fill, read from the file whatever way it came (made
 from a template, attached later, saved in the office editor), by the workflow's `offer_by_guard`: the page offers the start
 only where its start guard would let this person start it. A card on the page, **Fields still to fill**, names each field
-and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx` file, has no field
-left to fill, or Collabora is not set up: the start is refused in a sentence.
+and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx` or `.xlsx` file, has no field
+left to fill, or (for a Word file) Collabora is not set up: the start is refused in a sentence.
 
 1. **Its fields are read** (`dms.document-fields`): the same tag, name, kind, count and surrounding words as for a template,
-   from the draft's own file.
+   from the draft's own file. A workbook is read the same way: one form field for each `fill_` name of a single cell (titled by the
+   name in words, with where the cell is, the words beside it and the sheet's own input message), and its cells are written by Nova
+   itself (no Collabora). A `fill_` name that is a table of rows is not asked: it is said, and written in the office editor. A cell
+   marked {REQUIRES INPUT} is asked like an empty one, and its red goes when it is given words. A number or date cell refuses words
+   that are not one, in the dialog.
 2. **The values are supplied**: a document author, or an agent in the document authors' group and the skill
    `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds below it (and, for a value Nova filled when the package was made, where it came
    from: "Filled from SBIR-12"; the mark goes once a person writes different words in the field), as for a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused

@@ -297,9 +297,9 @@
     },
     {
       "remark": [
-        "to_fill: made from a Word or Excel template, whose fields are still to be filled. For a Word file, Fill in its fields",
-        "(dms-document-fill) and dms.fill-document write the values into the draft and clear it once no field is left empty;",
-        "an Excel file is not filled yet, and keeps it. Said only while it holds: it is set only for a copy made from a template. A file",
+        "to_fill: made from a Word or Excel template, whose fields are still to be filled. Fill in its fields",
+        "(dms-document-fill) and dms.fill-document write the values into the draft (a workbook's single-cell fill_ names too; a table",
+        "of rows is written in the office editor) and clear it once no field is left empty. Said only while it holds: it is set only for a copy made from a template. A file",
         "attached or saved later is read for its own fields, whatever this says: the page's card Fields still to fill (dms.fields-to-fill)",
         "names them, Fill in its fields is offered beside the moves (the workflow's offer_by_guard), and the approval warns"
       ],

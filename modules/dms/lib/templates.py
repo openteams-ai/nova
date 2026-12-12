@@ -19,6 +19,7 @@ from html import unescape
 from nova import filetext, schema
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 KINDS = {"plain-text": "text", "rich-text": "text (its words only, no formatting)", "drop-down-list": "one of its choices",
          "combo-box": "one of its choices, or other words", "date": "a date as it should read in the document"}
 MAX_TEXT = 6000  # characters of the template's words handed to whoever fills it
@@ -225,6 +226,68 @@ def read_fields(data: bytes, ext: str = "docx", prefilled: dict | None = None) -
             "text": words[:MAX_TEXT] + (" ..." if len(words) > MAX_TEXT else "")}
 
 
+SHEET_TAKES = {"text": "text", "number": "a number", "date": "a date (like 2026-12-31)"}
+
+
+def read_sheet_fields(data: bytes, prefilled: dict | None = None) -> dict:
+    """What a doer is told of a workbook, in the shape :func:`read_fields` gives for a Word document, so one form and one check
+    serve both: a field for each ``fill_`` name of one cell (its ``tag`` is the name without ``fill_``; ``takes`` says whether
+    its cell takes text, a number or a date), labelled by the name in words, with where the cell is (``Inputs!B2``), the words
+    beside it, what the sheet's own input message says and what it holds or is marked as now, below it. A name that is a table
+    is ``skipped`` in words: it is written in the office editor. A field Nova filled when the document was made says where
+    the words came from, as a Word field does. No call is made to Collabora."""
+    xf = lib.xlsx_fill   # noqa: F821
+    flat = lib.office_flip   # noqa: F821
+    data, _ = flat.template_to_document(data, "xltx")
+    got = xf.read_fields(data)
+    every = xf.field_states(data)
+    states = {fd.alias: st for fd, st in every}
+    held = xf.field_words(data)
+    ranges = {fd.alias: fd for fd, _ in every if fd.is_range}
+    fields, form = [], []
+    names = form_names([f["alias"] for f in got["fields"] if f["alias"] not in ranges])
+    skipped = list(got["skipped"]) + [
+        f"{fd.title} is a table ({fd.cells}): its rows are written in the office editor (Edit)." for fd in ranges.values()]
+    for f, name in zip((f for f in got["fields"] if f["alias"] not in ranges), names):
+        tag, kind = f["alias"], f["kind"]
+        around = [w for w in (f["labels"].get("left"), f["labels"].get("above")) if w]
+        fields.append({"tag": tag, "name": name, "alias": xf.human(tag), "kind": SHEET_TAKES.get(kind, kind), "takes": kind,
+                       "times": 1, "guidance": f["guidance"], "around": around[:3], "cell": f["cells"]})
+        said = []
+        pre = tag in (prefilled or {}) and bool(held.get(tag))
+        src = (prefilled or {}).get(tag)
+        if pre:
+            said.append(f"Filled from {src}: change it here if it is not right." if src else
+                        "Filled when the document was made: change it here if it is not right.")
+        elif states.get(tag) == "marked":
+            said.append(f"Marked {lib.package_fields.MARK}: it needs your input.")   # noqa: F821
+        elif held.get(tag):
+            said.append(f"The cell holds: {held[tag][:200]}.")
+        if f["labels"].get("left"):
+            said.append(f"The cell beside it says: {f['labels']['left']}.")
+        if f["guidance"]:
+            said.append(f"The sheet says: {f['guidance'].rstrip('.')}.")
+        said.append(f"It is {f['cells']} and takes {SHEET_TAKES.get(kind, kind)}.")
+        spec = {"name": name, "label": xf.human(tag)[:200], "type": "string", "help": " ".join(said), "max_length": 500}
+        if pre:
+            spec["default"] = held[tag][:500]
+        form.append(spec)
+    return {"fields": fields, "form": form, "skipped": list(dict.fromkeys(skipped)), "text": got["text"]}
+
+
+def fill_sheet(data: bytes, values: dict) -> bytes:
+    """The workbook with ``values`` (``{tag: text}``, the tag the name without ``fill_``) written into its cells: a blank text
+    leaves its cell as it is, and so does a text the cell already holds (it is not written again, which would turn a number
+    into text). A cell that was marked {REQUIRES INPUT} given words has its red taken off. A ValueError in words, before
+    anything is written, when nothing is given, or a value is not of the kind its cell takes."""
+    xf = lib.xlsx_fill   # noqa: F821
+    held = xf.field_words(data)
+    todo = {k: v for k, v in values.items() if str(v).strip() and " ".join(str(v).split()) != held.get(k)}
+    if not any(str(v).strip() for v in values.values()):
+        raise ValueError("There is nothing to put in the workbook: every field was left empty.")
+    return xf.fill(data, todo) if todo else data
+
+
 def fill_template(data: bytes, ext: str, values: dict) -> bytes:
     """The ``.docx`` a Word template makes once filled: ``values`` is ``{tag: text}`` (a tag that is not the template's, or
     a template with nothing to write, is a ValueError in words; a blank text leaves its field as it is). ``ext``: ``docx``
@@ -343,6 +406,12 @@ def guard_values(values, ctx, hub=None) -> list[str]:
     if fields is None:
         return ["The template's fields were not read, so the values cannot be checked."]
     got, problems = answer_values(values, [f["tag"] for f in fields])
+    for f in fields if got is not None else []:   # a workbook's cell takes text, a number or a date: said before it is written
+        if f.get("takes") in ("number", "date") and str(got.get(f["tag"]) or "").strip():
+            try:
+                lib.xlsx_fill.convert_value(got[f["tag"]], f["takes"], False, False)   # noqa: F821
+            except ValueError as why:
+                problems.append(f"{f.get('alias') or f['tag']} takes {why}, not {got[f['tag']].strip()[:60]}.")
     if got is not None and not any(v.strip() for v in got.values()):
         problems.append("Every value is empty, so nothing would be filled: give words for at least one field.")
     return problems
@@ -396,9 +465,9 @@ def act_fill(engine, run, step, params, actor):
 # ------------------------------------------------------------------------------------------ a draft's own fields
 def document_problems(hub, doc: dict | None) -> list[str]:
     """Why ``doc`` (a Document record) is not a draft whose own fields can be filled in place now, in words; [] when it can.
-    Only a draft is changed (a document in review or in force is what was approved), only a Word document (.docx), and
-    never a template (a template is filled into a new document, and keeps its fields); nothing is filled where Collabora is
-    not set up."""
+    Only a draft is changed (a document in review or in force is what was approved), only a Word document (.docx) or a
+    workbook (.xlsx), and never a template (a template is filled into a new document, and keeps its fields); a Word document
+    is not filled where Collabora is not set up (a workbook's cells are written by Nova itself)."""
     if doc is None:
         return ["There is no such document."]
     name = hub.short_title(doc)
@@ -408,10 +477,13 @@ def document_problems(hub, doc: dict | None) -> list[str]:
         return [f"{name} is a template: it is filled into a new document (Fill a document template), and keeps its fields."]
     att = doc.get("file") if isinstance(doc.get("file"), dict) else None
     if not att or not att.get("blob"):
-        return [f"{name} has no file: a Word document (.docx) with fill-in fields is filled."]
-    if _ext(att) != "docx":
-        return [f"{name}'s file is not a Word document (.docx): only a Word document's fields are filled in place."]
-    if not _cool().convert_url():
+        return [f"{name} has no file: a Word document (.docx) with fill-in fields, or a workbook (.xlsx) with fill_ names, is "
+                f"filled."]
+    ext = _ext(att)
+    if ext not in ("docx", "xlsx"):
+        return [f"{name}'s file is not a Word document (.docx) or a workbook (.xlsx): only these have their fields filled in "
+                f"place."]
+    if ext == "docx" and not _cool().convert_url():
         return [_cool().NOT_CONFIGURED]
     return []
 
@@ -427,6 +499,16 @@ def _own(hub, ref: str) -> tuple[dict, bytes]:
     if got is None:
         raise ValueError(f"{hub.short_title(doc)}'s file is not there.")
     return doc, got[0]
+
+
+def _sheet_fields(data: bytes) -> list[tuple]:
+    """The ``fill_`` names of a workbook a form can ask, each with what it holds (``(Field, state)``): the names of one cell
+    each. A name that is a table (a rectangle of cells, filled with a list of rows) is not asked: it is written in the
+    office editor. Empty when the file cannot be read."""
+    try:
+        return [(fd, st) for fd, st in lib.xlsx_fill.field_states(data) if not fd.is_range]   # noqa: F821
+    except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):   # noqa: F821
+        return []
 
 
 def fields_left(data: bytes) -> list[str]:
@@ -458,6 +540,9 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
     if not doc.get("to_fill") and not lib.package_fields.has_unfilled(hub, doc):   # noqa: F821 - a file attached later has them too
         return [f"{name} has no fields still to fill."]
     if not _has_fields(hub, doc):
+        if _ext(doc["file"]) == "xlsx":
+            return [f"{name} has no fill_ name of a single cell in its workbook, so there is nothing to ask: write in it on "
+                    f"its page (Edit in Collabora). Its author names the cells to fill, fill_ and a word (Formulas, Name Manager)."]
         return [f"{name} has no fill-in fields (content controls with a tag) in its Word file, so there is nothing to fill "
                 f"in: write in it on its page (Edit in Collabora). Its author gives a template's fields a tag in Word "
                 f"(Developer, Properties)."]
@@ -473,10 +558,12 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
 
 def _has_fields(hub, doc: dict) -> bool:
     """Whether the draft's Word file has a fill-in field with a tag, read from the document part itself (no call is made to
-    Collabora). A file that cannot be read is taken as having some: the fill-in then says what is wrong with it."""
+    Collabora), or its workbook a ``fill_`` name of one cell. A file that cannot be read is taken as having some: the fill-in then says what is wrong with it."""
     got = hub.db.get_file(doc["file"]["blob"])
     if got is None:
         return True
+    if _ext(doc["file"]) == "xlsx":
+        return bool(_sheet_fields(got[0]))
     try:
         flat = lib.office_flip   # noqa: F821
         zf = flat.open_zip(got[0])
@@ -503,10 +590,25 @@ def _unmarked(data: bytes, tags: list) -> bytes:
 def act_document_fields(engine, run, step, params, actor):
     """``dms.document-fields``: the draft's own fields and its words, for whoever supplies the values."""
     doc, data = _own(engine.hub, params.get("document") or run.get("record"))
-    got = read_fields(data, "docx", lib.package_fields.still_prefilled(doc, data))   # noqa: F821
+    if _ext(doc["file"]) == "xlsx":
+        got = read_sheet_fields(data, lib.package_fields.prefilled_of(doc))   # noqa: F821
+    else:
+        got = read_fields(data, "docx", lib.package_fields.still_prefilled(doc, data))   # noqa: F821
     got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
                       + (f" and {len(got['skipped'])} it leaves alone." if got["skipped"] else "."))
     return got
+
+
+def _unmark_sheet(doc: dict, data: bytes, values: dict) -> str | None:
+    """``prefilled`` once a person has written ``values`` into a workbook: each field they gave words different from what its
+    cell held (what Nova filled) loses its mark, as :func:`lib.package_fields.unmark_written` does for a Word document.
+    None when no mark is lost."""
+    pf = lib.package_fields   # noqa: F821
+    held = pf._prefilled_lines(doc)
+    now = lib.xlsx_fill.field_words(data)   # noqa: F821
+    lost = [k for k in held if k in values and " ".join(str(values[k] or "").split())
+            and " ".join(str(values[k]).split()) != now.get(k)]
+    return pf._prefilled_text({k: v for k, v in held.items() if k not in lost}) if lost else None
 
 
 def act_fill_document(engine, run, step, params, actor):
@@ -518,18 +620,28 @@ def act_fill_document(engine, run, step, params, actor):
     hub = engine.hub
     cool = _cool()
     doc, data = _own(hub, params.get("document") or run.get("record"))
-    controls = cool.structure(data, "docx")
-    tags = list(dict.fromkeys(c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE))
+    sheet = _ext(doc["file"]) == "xlsx"
+    if sheet:
+        tags = [fd.alias for fd, _ in _sheet_fields(data)]
+    else:
+        controls = cool.structure(data, "docx")
+        tags = list(dict.fromkeys(c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE))
     values, problems = _given(params, tags, partial=True)
     if problems:
         raise ValueError(" ".join(problems))
-    made = _fill_controls(data, controls, values)
-    made = _unmarked(made, [t for t, v in values.items() if str(v).strip()])
+    if sheet:   # a workbook's cells are written by Nova itself; the file stays a workbook
+        made = fill_sheet(data, values)
+        left = [f["key"] for f in lib.package_fields.file_fields(made, "xlsx") or [] if f["state"] != "filled"]   # noqa: F821
+        lost = _unmark_sheet(doc, data, values)
+    else:
+        made = _fill_controls(data, controls, values)
+        made = _unmarked(made, [t for t, v in values.items() if str(v).strip()])
+        left = fields_left(made)
+        lost = lib.package_fields.unmark_written(doc, data, values)   # noqa: F821 - a field a person changed is no longer Nova's
     att = doc["file"]
-    new = hub.add_file(actor, doc["resourceType"], made, att.get("name") or f"{hub.short_title(doc)}.docx", DOCX)
-    left = fields_left(made)
+    new = hub.add_file(actor, doc["resourceType"], made, att.get("name") or f"{hub.short_title(doc)}.{'xlsx' if sheet else 'docx'}",
+                       XLSX if sheet else DOCX)
     ref = f"{doc['resourceType']}/{doc['id']}"
-    lost = lib.package_fields.unmark_written(doc, data, values)   # noqa: F821 - a field a person changed is no longer Nova's
     hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **({"prefilled": lost} if lost is not None else {})},
                       run_id=run.get("id"),
                       comment="Filled in its fields" + (f"; still to fill: {', '.join(left)}." if left else "."))

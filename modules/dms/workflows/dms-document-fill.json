@@ -9,17 +9,18 @@
   "id": "dms-document-fill",
   "title": "Fill in its fields",
   "summary": [
-    "A Word draft's fill-in fields may be empty, still hold the template's guidance, or be marked {REQUIRES INPUT}. Its owner,",
+    "A Word draft's fill-in fields, or a workbook draft's fill_ cells, may be empty, still hold the template's guidance, or be marked {REQUIRES INPUT}. Its owner,",
     "or anyone who may write documents, starts this on it: a person, or an agent in the group, supplies the value of each",
-    "field, Nova has Collabora fill the draft's own file, and the document then holds the words and is no longer marked as having",
+    "field, Nova has Collabora fill a Word draft's own file (a workbook's named cells Nova writes itself; a table of rows is left to",
+    "the office editor), and the document then holds the words and is no longer marked as having",
     "fields to fill, once none is left. Its review and release go on as for any draft."
   ],
   "record": "Document",
   "trigger": {
     "remark": [
-      "Started by hand from a draft's page, and refused in words when it is not one, its file is not a Word document, it has no",
-      "field left to fill, it is a template, the person starting it is not its keeper and may not write documents, or Collabora",
-      "is not set up (the start guard: no run is made).",
+      "Started by hand from a draft's page, and refused in words when it is not one, its file is not a Word document or a workbook, it has no",
+      "field left to fill, it is a template, the person starting it is not its keeper and may not write documents, or (a Word file)",
+      "Collabora is not set up (the start guard: no run is made).",
       "where: only a draft. Which draft has fields still to fill is read from its file, however the file came (made from a template,",
       "attached, or saved in the office editor), and not from to_fill, which only a copy made from a template carries:",
       "offer_by_guard makes the page offer the start only where the guard would let this person start it"
