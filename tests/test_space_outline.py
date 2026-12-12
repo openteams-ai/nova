@@ -246,12 +246,34 @@ def test_a_count_says_what_it_counts_keeping_acronyms_and_counts_each_tree_once(
         rt.label, rt.plural = saved
 
 
-def test_a_package_hold_is_marked_locked_for_now_or_for_good(dms):
+def test_a_package_hold_is_marked_locked_for_now_or_names_the_state_it_is_locked_for_good_in(dms):
     from nova.web.outline import _hold_mark
-    assert "Locked for good" in _hold_mark(("TPL-1", "frozen", True)) and "for good" in _hold_mark(("TPL-1", "frozen", True))
-    now = _hold_mark(("TPL-1", "locked", True))
+    gone = _hold_mark(("TPL-1", "frozen", True, "Withdrawn"))
+    assert ">Withdrawn</span>" in gone and "TPL-1 is withdrawn, and locked for good: nothing below it can be changed" in gone
+    assert "Locked for good" not in gone
+    now = _hold_mark(("TPL-1", "locked", True, "In review"))
     assert ">Locked</span>" in now and "locked for now" in now and "for good" not in now
-    assert _hold_mark(("TPL-1", "frozen", False)) == _hold_mark(("TPL-1", "editable", True)) == _hold_mark(None) == ""
+    assert _hold_mark(("TPL-1", "frozen", False, "Withdrawn")) == _hold_mark(("TPL-1", "editable", True, "Draft")) \
+        == _hold_mark(("TPL-1", "let_go", True, "Released")) == _hold_mark(None) == ""
+
+
+def test_a_withdrawn_package_is_marked_withdrawn_in_the_tree_as_its_page_says_it_not_locked_for_good(dms, server):
+    """Walk 5: the tree marked a withdrawn submission "Locked for good" where its page says Withdrawn. A package's mark
+    names its state when nothing below it can change again (withdrawn), says "Locked" while its hold ends (in review), and
+    says nothing once it has let go (released: its row's dot says Released)."""
+    from dmstree import package, space as a_space
+    hub = dms
+    rana = M(hub, "rana")
+    pkg = package(hub, "March review", a_space(hub, "Monthly"), "rana")
+    mark = lambda: re.findall(r'<span class="loz moved ot-lock" title="[^"]*">([^<]*)</span>',
+                              _page(server, hub, "rana", "/records/DocumentSpace"))
+    assert mark() == []   # drafting: editable
+    hub.update_record(rana, ref_of(pkg), {"status": "review"})
+    assert mark() == ["Locked"]
+    hub.update_record(rana, ref_of(pkg), {"status": "withdrawn", "withdrawn_because": "Not needed this month"})
+    html = _page(server, hub, "rana", "/records/DocumentSpace")
+    assert mark() == ["Withdrawn"] and "Locked for good" not in html
+    assert f'title="{hub.title(pkg)} is withdrawn, and locked for good: nothing below it can be changed"' in html
 
 
 def test_a_tree_types_page_is_its_record_pages_layout_with_the_content_pane_empty(dms, server):

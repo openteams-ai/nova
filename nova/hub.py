@@ -9646,6 +9646,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         hold = f" ({pkg.hold.replace('_', ' ')})" if pkg.hold in ("editable", "locked") else ""
         name, state = self._package_name(pkg), schema.mid_sentence(pkg.rt.state_label(pkg.state))
         kept = f". Kept as it was when {name} was {state}: nothing in it changes" if pkg.hold == "frozen" else ""
+        ptype, pid = pkg.ref.split("/", 1)
+        # where the package is, as its own page says it (its status, then the stop its work is at), not its status alone
+        stage = self.stage_of(member, [{**pec, "resourceType": ptype, "id": pid}]).get(pkg.ref)
+        if stage:
+            state = schema.mid_sentence(stage)
         return (f"Part of {name}, {state}{shown}{hold}" + (f", held by {holder}" if holder else "") + kept)
 
     def _package_picks_up(self, member: dict, ref: str, cause: int | None) -> None:

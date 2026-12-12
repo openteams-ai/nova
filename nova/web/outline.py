@@ -74,15 +74,21 @@ def _dot_html(tone: str, name: str) -> str:
 
 
 def _hold_mark(gov) -> str:
-    """"Locked", once, on the package that limits what may be done below it (``gov``: ``(the package's title, its hold,
-    whether this node is the package)``): "Locked" for a hold that ends (only its own run may change what is below it
-    now), "Locked for good" for a hold that does not (nothing may). The rows inside it say nothing: they are under the
-    package's hold, not each a lock of their own. Where it has let go, or is editable, nothing is said."""
+    """The mark of a hold, once, on the package that limits what may be done below it (``gov``: ``(the package's title,
+    its hold, whether this node is the package, where it is in words)``): "Locked" for a hold that ends (only its own run
+    may change what is below it now). For a hold that does not (nothing may), the state it is in, in the words its own
+    page gives it (Withdrawn, Released), the lock said in its tooltip: a state is more than that it cannot be changed. The
+    rows inside it say nothing: they are under the package's hold, not each a lock of their own. Where it has let go, or
+    is editable, nothing is said."""
     if not gov or gov[1] not in ("locked", "frozen") or not gov[2]:
         return ""
-    word, why = ("Locked", "locked for now: it is changed again once it is moved on or back") if gov[1] == "locked" else \
-        ("Locked for good", "locked for good: nothing below it can be changed")
-    return f'<span class="loz moved ot-lock" title="{e(gov[0])} is {why}">{word}</span>'
+    if gov[1] == "locked":
+        word, why = "Locked", "locked for now: it is changed again once it is moved on or back"
+    else:
+        word = gov[3] or "Locked for good"
+        why = (f"{schema.mid_sentence(gov[3])}, and locked for good" if gov[3] else "locked for good") + \
+            ": nothing below it can be changed"
+    return f'<span class="loz moved ot-lock" title="{e(gov[0])} is {why}">{e(word)}</span>'
 
 
 def _kinds_below(nodes: list[dict], out: dict[str, dict[str, int]] | None = None) -> dict[str, dict[str, int]]:
@@ -157,13 +163,15 @@ class Tree:
         return _kind(self.pages, self.spaces, rec["resourceType"], self.kinds)
 
     def governs(self, node: dict, above):
-        """The package that holds the node, for its mark and for what is below it: ``(title, hold, is the node itself)``."""
+        """The package that holds the node, for its mark and for what is below it: ``(title, hold, is the node itself, where
+        the package is in words)``."""
         hub = self.hub
         rt = hub.record_type(node["rec"]["resourceType"])
         if rt is not None and rt.package:
             st = schema.first(node["rec"], rt.lifecycle["path"]) if rt.lifecycle else None
-            return hub.title(node["rec"]), hub.package_hold(rt, st), True
-        return (above[0], above[1], False) if above and node["rec"]["resourceType"] in self.held else None
+            where = schema.stage_words(rt.status_label(st), rt.state_label(st)) if st is not None else ""   # as its page says it
+            return hub.title(node["rec"]), hub.package_hold(rt, st), True, where
+        return (above[0], above[1], False, above[3]) if above and node["rec"]["resourceType"] in self.held else None
 
     def row(self, node: dict, tag: str, gov=None) -> str:
         pages, hub = self.pages, self.hub

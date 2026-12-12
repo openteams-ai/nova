@@ -3,6 +3,9 @@ prepares them (editable while it is drafting), a document controller who wrote n
 signature, and approving releases every document in it (dms.release-package, through the same publish a document's own
 release makes). There is no ``issued`` status. Made from a template, it says which revision it was made from."""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from conftest import M, item_for, snapshot_onto
@@ -289,3 +292,37 @@ def test_approving_says_which_documents_still_have_fields_to_fill_and_stops_noth
     h.records.update("Document", own["id"], {**read(h, ref(own)), "to_fill": False})
     page = app.handle("GET", f"/items/{i}/decide?outcome=approve", amara, b"")[2].decode()
     assert "step-warning" not in page  # nothing to say: nothing is shown
+
+
+def _a_package_workflow_with_a_check_after_review(h) -> None:
+    """The package workflow with a stop its status has no value for: approving sends the package to a check (a stop inside
+    ``review``), and the check's own move takes it on to approved."""
+    wf = json.loads((Path(__file__).parent.parent / "modules/dms/workflows/dms-package.json").read_text())
+    next(e for e in wf["edge"] if e["id"] == "approve")["to"] = "checking"
+    wf["state"].append({"id": "checking", "label": "Being checked", "tone": "waiting",
+                        "work": [{"id": "check", "title": "Check the documents", "kind": "gate", "meaning": "I checked the documents"}]})
+    wf["edge"] += [{"id": "checked", "label": "Checked", "from": "checking", "to": "approved"},
+                   {"id": "unchecked", "label": "Failed the check", "from": "checking", "to": "withdrawn"}]
+    try:
+        v = h.propose_workflow(M(h, "rana"), json.dumps(wf), "a check")["version"]
+    except Invalid as exc:
+        raise AssertionError(exc.problems) from None
+    h.approve_workflow(M(h, "amara"), "dms-package", v)
+
+
+def test_a_document_says_where_its_package_is_as_the_package_does_the_stop_after_its_status(dms):
+    """Walk 5: a document said "Part of SBIR-3, with the SME" while the package was at a stop its status has no value for.
+    Its banner says where the package is as the package's own page, lists and strip do: its status, then the stop."""
+    h = dms
+    _a_package_workflow_with_a_check_after_review(h)
+    p = a_package(h)
+    sam, doc_rt = M(h, "sam"), h.record_type("Document")
+    key = h.key_of(p["package"])
+    assert h.package_words(sam, p["two"], read(h, p["two"]), doc_rt).startswith(f"Part of {key}, drafting (editable)")   # no stop: its status
+    send(h, p)
+    decide(h, p["package"], "approve", workflow="dms-package")
+    assert status(h, p["package"]) == "review"   # the stop is inside review
+    said_by_page = h.stage_of(sam, [read(h, p["package"]) | {"resourceType": "DocumentPackage"}])[p["package"]]
+    assert said_by_page == "In review · Being checked"
+    words = h.package_words(sam, p["two"], read(h, p["two"]), doc_rt)
+    assert words.startswith(f"Part of {key}, in review · being checked (locked)"), words
