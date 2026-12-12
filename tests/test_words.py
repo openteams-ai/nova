@@ -16,7 +16,17 @@ def test_a_required_text_of_only_spaces_is_refused_in_words():
 def test_a_required_list_of_only_spaces_is_refused():
     spec = [{"name": "tags", "label": "Tags", "type": "list", "required": True}]
     with pytest.raises(fields.FieldError):
-        fields.coerce(spec, {"tags": " , "})
+        fields.coerce(spec, {"tags": " \n  \n"})
+
+
+def test_a_list_typed_as_text_is_read_one_item_to_a_line_and_a_line_keeps_its_commas():
+    """Rule: a list field's text holds one item to a line, and an item may hold commas (a line of prose, a "tag | value" line): the
+    text is never cut at a comma. Blank lines and edges are dropped; a list that is sent as a list is taken as it is."""
+    spec = [{"name": "tags", "label": "Tags", "type": "list"}]
+    text = "alpha | one, two, and three\r\n\n  beta | plain  \ngamma |"
+    assert fields.coerce(spec, {"tags": text})["tags"] == ["alpha | one, two, and three", "beta | plain", "gamma |"]
+    assert fields.coerce(spec, {"tags": "a, b"})["tags"] == ["a, b"]
+    assert fields.coerce(spec, {"tags": [" a, b ", "", "c"]})["tags"] == ["a, b", "c"]
 
 
 def test_a_tool_argument_of_only_spaces_is_missing():
