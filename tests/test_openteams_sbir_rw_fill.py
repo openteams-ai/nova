@@ -1,9 +1,9 @@
 """Fixes of the re-walk of the SBIR submission, lane "fill": the analyst agent's skill (a missing fact is no reason to pass a chunk up),
 the gaps comment of a person's hand-in, and the stand-in topic feed (a second month gets topics of its own)."""
 import json
+from datetime import datetime
 
-
-from test_openteams_sbir import OVERLAY, firm  # noqa: F401  (the fixture and helpers shared with the batch tests)
+from test_openteams_sbir import NOON, OVERLAY, batches, firm  # noqa: F401  (the fixture and helpers shared with the batch tests)
 from test_openteams_sbir_submission import (  # noqa: F401
     _given_up, accepted, analyst_leaving, comments_on, fill_loop, running,
 )
@@ -48,3 +48,39 @@ def test_the_analyst_agent_s_gaps_comment_still_names_the_agent_and_is_marked_as
     fill_loop(firm, ref)
     said = [n for n in comments_on(firm, ref) if "principal investigator was not shown" in n["body"]]
     assert said and all("what the analyst agent could not establish" in n["body"] and n["outside"] for n in said)
+
+
+# ------------------------------------------------------------------------------------------------- the stand-in feed
+JANUARY = datetime(2027, 1, 1, 9, 0)
+
+
+def collect_month(h, when):
+    """The month's batch opened by the clock and collected from the stand-in; the batch's record."""
+    h.engine._now = when
+    h.engine.tick(when)
+    h._lib.collect.collect(h, when)
+    return [b for b in batches(h) if b["period"] == f"{when:%Y-%m}"][0]
+
+
+def test_each_month_s_stand_in_topics_carry_their_own_numbers_so_a_second_month_is_not_empty(firm):
+    """December keeps the bare numbers; January gets topics of its own, and the two the feed still offers from the month before are
+    left out because December's batch holds them. Undo: give every month the same numbers and January comes out empty."""
+    december = collect_month(firm, NOON)
+    january = collect_month(firm, JANUARY)
+    assert december["topic_count"] == 10 and december["left_out"] == 0
+    assert january["topic_count"] == 8 and january["left_out"] == 2                    # this month's eight; the earlier two were held
+    dec, jan = ({r["topic_number"] for r in b["topics"]} for b in (december, january))
+    assert "DEMO-C01-01" in dec and not dec & jan                                         # no topic number is in both months
+    assert all(n.startswith("DEMO-") for n in jan)
+    sols = lambda b: {r["solicitation_number"] for r in b["topics"]}                      # noqa: E731
+    assert not sols(december) & sols(january) - {"DEMO-DOE-2026-00"}
+
+
+def test_a_feed_that_repeats_its_topics_from_month_to_month_still_leaves_out_what_an_earlier_batch_holds(firm, monkeypatch):
+    """A real feed offers an open topic again every month: the second month's batch leaves it out, as it did before the stand-in
+    numbered its months. Undo: stop leaving out what an earlier batch holds and the second batch is as full as the first."""
+    same = firm._lib.standin.solicitations(NOON.date())
+    monkeypatch.setattr(firm._lib.standin, "solicitations", lambda today: same)
+    december = collect_month(firm, NOON)
+    january = collect_month(firm, JANUARY)
+    assert december["topic_count"] == 10 and january["topic_count"] == 0 and january["left_out"] == 10

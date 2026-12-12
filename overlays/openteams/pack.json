@@ -1,5 +1,5 @@
 {
-  "version": "15",
+  "version": "16",
   "base": "base",
   "requires": ["dms>=53"],
   "leave_out": {
@@ -38,6 +38,11 @@
     "name": "OpenTeams",
     "escalation_role": "director",
     "requires_core": "1.38",
+    "changes": [
+      "16: the analyst agent's fill skill says a missing fact is no reason to pass a chunk up: it leaves that tag empty ({REQUIRES INPUT} in red) and names it in gaps, and escalates only for a judgement reserved to people or data that contradicts itself or looks suspicious; it is also told that a field may carry the template's guidance.",
+      "16: when the SME hands in a chunk, the gaps comment says what is still not known and no longer names the analyst agent.",
+      "16: the stand-in topic feed numbers each month's solicitations and topics after the month (DEMO-C01-01 stays December 2026's), so a second month's batch gets topics; the two topics the feed offers again every month are still left out once an earlier batch holds them."
+    ],
     "timezone": "America/Toronto",
     "jurisdiction": "",
     "data_residency": "",
