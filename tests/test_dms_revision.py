@@ -11,7 +11,7 @@ from nova.hub import Denied
 from nova.web.server import App
 
 from conftest import M, item_for, snapshot_onto
-from dmstree import MIME, build_dms, decide, doc, office, pdf, read, ref, space
+from dmstree import MIME, NOVA, build_dms, decide, doc, office, pdf, read, ref, space
 from test_office import _page, mock_cool  # noqa: F401 - mock_cool is a fixture
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
@@ -508,3 +508,23 @@ def test_an_earlier_revision_s_page_shows_its_office_file_in_the_read_only_viewe
     assert f"/records/{d}/revisions/{older}" in editor                                          # the way back
     assert _page(app, f"/records/{d}/office/file/{first}?revision=x", "sam")[0] == 404
     assert _page(app, f"/records/{d}/office/file/{new['blob']}?revision={older}", "sam")[0] == 404
+
+
+def test_a_revision_released_again_under_its_number_with_another_file_keeps_the_first_readable(dms):
+    """A corrective action sends a released revision back without numbering a new one; it is returned, corrected and
+    approved again. What was in force before stays in the list, with its own file and address."""
+    h = dms
+    d, _first, second = _released_twice(h)
+    before = h.revisions(M(h, "liam"), d)[0]
+    h.update_record(NOVA, d, {"status": "review"})                                   # sent back, nothing written yet
+    assert _listed(h, d, "sam") == [(1, "draft"), (1, "in_force"), (0, "superseded")]
+    assert _listed(h, d, "liam") == [(1, "in_force"), (0, "superseded")]
+    decide(h, d, "return", "amara", note="Fix it", workflow="dms-document")
+    third = h.add_file(M(h, "sam"), "Document", pdf("sharps three"), "Sharps v3.pdf", "application/pdf")
+    h.update_record(M(h, "sam"), d, {"file": third, "change_summary": "Corrected"})
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    revs = h.revisions(M(h, "liam"), d)
+    assert [(r["number"], r["state"]) for r in revs] == [(1, "in_force"), (1, "superseded"), (0, "superseded")]
+    assert revs[0]["data"]["file"]["blob"] == third["blob"]
+    assert revs[1]["data"]["file"]["blob"] == second and revs[1]["version"] == before["version"]

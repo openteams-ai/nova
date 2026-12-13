@@ -398,7 +398,8 @@ class OfficePages:
         if past is not None:
             got = self.wopi.past_revision(me, ref, field, blob, past)
             back = f"{back}/revisions/{past}"
-            notes.append(f"Revision {got['number']}: read only.")
+            n = got["number"]
+            notes.append("An earlier revision: read only." if n in (None, "") else f"Revision {n}: read only.")
         if not want_view and not write:
             notes.append(f"Read only: {self._why_read_only(me, rec)}")
         if write and any(s["current"] for s in hub.signatures(me, ref)):

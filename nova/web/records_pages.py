@@ -3441,6 +3441,11 @@ class RecordPages:
         f = next((x for x in rt.fields if x["path"] == rt.version), None)
         return f["label"] if f else "Revision"
 
+    @staticmethod
+    def _revision_name(word: str, number) -> str:
+        """"Revision 2"; the word alone for one with no number."""
+        return word if number in (None, "") else f"{word} {number}"
+
     def with_revisions(self, me, rt, ref: str, url: str, body: str, viewing: int | None = None) -> str:
         """``body`` with the record's revisions in a column on its left, newest first (``Hub.revisions``); ``body`` as
         it is for a record never released. ``url``: the record's page, which is the draft where there is one the
@@ -3453,7 +3458,7 @@ class RecordPages:
         drafted = revs[0]["state"] == "draft"
         rows = []
         for x in revs:
-            name = word if x["number"] in (None, "") else f"{word} {x['number']}"
+            name = self._revision_name(word, x["number"])
             if x["state"] == "draft":
                 st = rt.state_label(schema.first(x["data"], rt.lifecycle["path"]))
                 href, said, tone, when = url, f"{st}, not in force", "moved", ""
@@ -3485,14 +3490,14 @@ class RecordPages:
         hub.note_view(me, ref, how="history")
         unseen = visibility.hidden_fields(hub, me, rt)
         word, url = self._revision_word(rt), f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}"
-        name = f"{word} {got['number']}"
+        name = self._revision_name(word, got["number"])
         force = next((x for x in revs if x["state"] == "in_force"), None)
         superseded = got["state"] == "superseded"
         said = "superseded: it is no longer in force" if superseded else "in force"
         onward = ""
         if superseded and force:
             href = url if revs[0]["state"] != "draft" else f"{url}/revisions/{force['version']}"
-            onward = f' <a href="{e(href)}">Go to {e(word.lower())} {e(str(force["number"]))}, in force</a>'
+            onward = f' <a href="{e(href)}">Go to {e(self._revision_name(word.lower(), force["number"]))}, in force</a>'
         banner = (f'<div class="flash rev-banner" role="status"><b>{e(name)}</b> is {said}. Released {self._at(got["at"])}. '
                   f'You are reading it; it cannot be changed.{onward}</div>')
         prose = [f for f in rt.fields if f["type"] == "markdown" and f.get("show", True) is not False and f not in unseen]
@@ -3507,7 +3512,7 @@ class RecordPages:
         if superseded and force:
             diff = self._draft_changes(rt, force["data"], data, unseen)
             if diff:
-                changes = (f'<h2>Changed since, up to {e(word.lower())} {e(str(force["number"]))}</h2>'
+                changes = (f'<h2>Changed since, up to {e(self._revision_name(word.lower(), force["number"]))}</h2>'
                            f'<table class="kv">{diff}</table>')
         body = banner + f'<div class="rec-page">{text}{files}</div>' + details + changes
         title = hub.short_title(data, seen=True)
@@ -3914,7 +3919,7 @@ class RecordPages:
             head_ = alerts + strip + reasons + loose + "".join(notes)
         # the page: a refusal, alerts, the strip with its moves, the content, the step to do under it, the tabs, the comments
         body = refused + head_ + withheld + f'<div class="rec-page" id="content">{content}</div>' + work + tabbed + comments
-        body = self.with_revisions(me, rt, ref, url, body)
+        body = self.with_revisions(me, rt, ref, html.unescape(url), body)
         return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
                            above=banner, actions=edit_btn, status=status)
 

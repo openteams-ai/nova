@@ -6393,29 +6393,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             else:
                 spans.append({"at": row["at"], "first": row["version"], "last": row})
             within, drafted = True, False
-        released: dict[str, dict] = {}
-        for span in spans:  # a stretch that left use and came back with the same number is the same revision
-            n = schema.first(span["last"]["data"], rt.version)
-            key = f"v{span['last']['version']}" if n in (None, "") else str(n)
-            if key in released:
-                released[key]["last"] = span["last"]
+        # A record that left use and came back saying the same, under the same number (proposed for withdrawal and
+        # kept), is the same revision. One released again with another file or text under that number (sent back and
+        # corrected) is listed beside it: what was in force stays readable.
+        said = [f["path"] for f in rt.fields if f["type"] in ("markdown", "attachment")]
+        content = lambda span: [schema.get(span["last"]["data"], schema.locate(span["last"]["data"], p, None))
+                                for p in said]
+        number = lambda span: schema.first(span["last"]["data"], rt.version)
+        released: list[dict] = []
+        for span in spans:
+            if released and number(released[-1]) == number(span) and content(released[-1]) == content(span):
+                released[-1]["last"] = span["last"]
             else:
-                released[key] = span
+                released.append(span)
         if not released:
             return []
         state = schema.first(raw, path)
         current = state == live or state in lc.get("revising", [])  # else it has left use: nothing is in force
         out = []
-        for i, span in enumerate(reversed(list(released.values()))):
+        for i, span in enumerate(reversed(released)):
             data = self.redact(member, span["last"]["data"])
             if (visibility.withheld(data) or {}).get("whole"):
                 continue
             out.append({"number": schema.first(data, rt.version), "version": span["first"], "at": span["at"],
                         "state": "in_force" if current and i == 0 else "superseded", "data": data})
-        if drafted and state != live and current and self.sees_draft(member, ref):
+        under_review = state in ((lc.get("comment_by") or {}).get("states") or [])  # sent back, no draft written since
+        if (drafted or under_review) and state != live and current and self.sees_draft(member, ref):
             data = self.redact(member, raw)
             n = schema.first(data, rt.version)
-            if out and n == out[0]["number"]:
+            if drafted and out and n == out[0]["number"]:
                 n = None  # a type that numbers a revision only as it is released (a template)
             out.insert(0, {"number": n, "version": None, "at": None, "state": "draft", "data": data})
         return out
