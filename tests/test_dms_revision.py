@@ -8,9 +8,11 @@ import re
 import pytest
 
 from nova.hub import Denied
+from nova.web.server import App
 
 from conftest import M, item_for, snapshot_onto
-from dmstree import build_dms, decide, doc, pdf, read, ref, space
+from dmstree import MIME, build_dms, decide, doc, office, pdf, read, ref, space
+from test_office import _page, mock_cool  # noqa: F401 - mock_cool is a fixture
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
@@ -89,6 +91,7 @@ def test_the_page_of_a_document_being_revised_shows_the_revision_in_force_with_t
     assert code == 200
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert "Released" in strip.split('class="wfs-also', 1)[1] and "Revision 1 (draft, not in force)" in strip   # its face, and the draft named beside it
+    page = re.sub(r'<nav class="revs".*?</nav>', "", page, flags=re.S)   # the revisions column names each one's state
     assert "In force:" in strip and 'class="loz' not in page.split('<div class="pagehead">', 1)[1].split('id="content"', 1)[0].split('class="wf-strip"', 1)[0]
     assert "Revision 1 (draft, not in force)" in page
     assert "Draft" not in re.search(r'<table class=.kv.>.*?</table>', page, re.S).group(0)
@@ -357,3 +360,151 @@ def test_a_list_says_a_document_is_being_revised_to_who_is_shown_the_draft_and_t
     assert h.in_force_refs("Document") == {d: "released"}             # every one, however many: no limit to give up at
     import inspect
     assert "limit" not in inspect.signature(h.in_force_refs).parameters
+
+
+# ----------------------------------------------------------------------------- the revisions, in a column beside the page
+def _released_twice(h):
+    """Sharps released as revision 0 ("sharps one"), then revised and released as revision 1 ("sharps two")."""
+    d, first, second = _released_then_revised(h)
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    return d, first, second
+
+
+def _listed(h, d, who):
+    return [(r["number"], r["state"]) for r in h.revisions(M(h, who), d)]
+
+
+def _column(page: str) -> str:
+    return page.split('<nav class="revs"', 1)[1].split("</nav>", 1)[0] if '<nav class="revs"' in page else ""
+
+
+def test_revisions_list_a_draft_only_to_those_shown_it_and_earlier_ones_as_superseded(dms):
+    h = dms
+    d, _first, _draft = _released_then_revised(h)
+    assert _listed(h, d, "liam") == [(0, "in_force")]                       # a reader is told of no draft
+    assert _listed(h, d, "sam") == [(1, "draft"), (0, "in_force")]
+    h.update_record(M(h, "sam"), d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    assert _listed(h, d, "liam") == [(1, "in_force"), (0, "superseded")]
+    assert h.revisions(M(h, "liam"), d)[1]["data"]["revision"] == 0
+
+
+def test_a_revision_proposed_for_withdrawal_and_kept_is_one_revision_under_one_name(dms):
+    h = dms
+    d, _first, _second = _released_twice(h)
+    before = [r["version"] for r in h.revisions(M(h, "liam"), d)]
+    h.update_record(M(h, "sam"), d, {"status": "retiring", "obsolete_reason": "Replaced"})   # leaves use, then comes back
+    assert _listed(h, d, "liam") == [(1, "in_force"), (0, "superseded")]                      # no draft is being written
+    assert _listed(h, d, "sam") == [(1, "in_force"), (0, "superseded")]
+    decide(h, d, "keep", "amara", note="Still needed", workflow="dms-document", step="retire")
+    assert h.records.read(*d.split("/"))["status"] == "released"
+    assert _listed(h, d, "liam") == [(1, "in_force"), (0, "superseded")]
+    assert [r["version"] for r in h.revisions(M(h, "liam"), d)] == before
+
+
+def test_a_document_never_released_has_no_revisions(dms):
+    h = dms
+    d = ref(doc(h, "sam", "Unreleased", space(h, "Drafts"), ("A.pdf", pdf("a")), keeper="sam"))
+    assert h.revisions(M(h, "sam"), d) == []
+
+
+def test_the_page_lists_the_revisions_and_an_earlier_one_is_read_only(dms, server):
+    h = dms
+    d, first, second = _released_twice(h)
+    older = h.revisions(M(h, "liam"), d)[1]["version"]
+    code, page = call(server, "GET", f"/records/{d}", token(h, "liam"))
+    assert code == 200
+    column = _column(page)
+    assert "Revision 1" in column and "Revision 0" in column and f"/records/{d}/revisions/{older}" in column
+    assert "In force" in column and "Superseded" in column
+    code, old = call(server, "GET", f"/records/{d}/revisions/{older}", token(h, "liam"))
+    assert code == 200 and "it is no longer in force" in old and "it cannot be changed" in old
+    assert f"/files/{first}" in old and f"/files/{second}" not in old         # its own file, not the current one
+    assert "/edit" not in old.split('<div class="revs-main">', 1)[1]          # nothing on it edits
+    assert 'aria-current=page' in _column(old)
+    code, got = call(server, "GET", f"/records/{d}/files/{first}", token(h, "liam"))
+    assert code == 200 and "sharps one" in got
+
+
+def test_a_reader_s_column_never_names_the_draft_and_no_address_opens_it(dms, server):
+    h = dms
+    d, _first, draft = _released_then_revised(h)
+    code, page = call(server, "GET", f"/records/{d}", token(h, "liam"))
+    assert code == 200 and "not in force" not in _column(page) and "Revision 1" not in _column(page)
+    code, mine = call(server, "GET", f"/records/{d}", token(h, "sam"))
+    assert "Revision 1" in _column(mine) and "not in force" in _column(mine)
+    newest = max(r["version"] for r in h.record_history(M(h, "sam"), d))
+    code, _ = call(server, "GET", f"/records/{d}/revisions/{newest}", token(h, "liam"))
+    assert code == 404
+
+
+def test_the_office_viewer_opens_an_earlier_revision_read_only(dms):
+    from nova.hub import NotFound
+    from nova.integrations.wopi import Wopi
+    h = dms
+    d, first, second = _released_twice(h)
+    w = Wopi(h, None)
+    liam, sam = M(h, "liam"), M(h, "sam")
+    older = h.revisions(liam, d)[1]["version"]
+    for who in (liam, sam):                                                  # a writer too: it is never written
+        sess = w.open(who, d, "file", first, past=older)
+        token_, _ = w.issue(who, sess["_id"], write=True, origin="")          # even a token that says write
+        claims = w.verify(token_, sess["_id"])
+        info = w.check_file_info(who, claims, sess)
+        assert info["UserCanWrite"] is False and info["WatermarkText"] == "SUPERSEDED" and info["Version"] == first
+        assert w.get_file(who, sess)[2] == pdf("sharps one")
+        with pytest.raises(Denied):
+            w.put_file(who, claims, sess, {}, pdf("changed"))
+    assert h.records.read(*d.split("/"))["file"]["blob"] == second            # the record is as it was
+    with pytest.raises(NotFound):                                            # not by way of another file of the record
+        w.open(liam, d, "file", second, past=older)
+    with pytest.raises(NotFound):                                            # nor a version that is no released revision
+        w.open(liam, d, "file", first, past=older + 1000)
+    with pytest.raises(NotFound):                                            # nor without asking for the revision
+        w.open(liam, d, "file", first)
+
+
+def test_an_earlier_revision_opens_while_the_next_is_drafted_and_the_draft_never_as_one(dms):
+    from nova.hub import NotFound
+    from nova.integrations.wopi import Wopi
+    h = dms
+    d, first, draft = _released_then_revised(h)
+    w = Wopi(h, None)
+    liam = M(h, "liam")
+    released = h.revisions(liam, d)[0]["version"]
+    sess = w.open(liam, d, "file", first, past=released)
+    assert w.get_file(liam, sess)[2] == pdf("sharps one") and "WatermarkText" not in w.check_file_info(liam, {"w": 0}, sess)
+    with pytest.raises(NotFound):
+        w.open(liam, d, "file", draft, past=released)
+
+
+def test_an_earlier_revision_s_page_shows_its_office_file_in_the_read_only_viewer(dms, mock_cool, monkeypatch):
+    """Over the web, with Collabora set up: the earlier revision's page frames its own file for the read-only session,
+    and that address neither follows the record to its newer file nor offers editing, even to whoever may write."""
+    h = dms
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
+    sam, amara = M(h, "sam"), M(h, "amara")
+    d = ref(doc(h, "sam", "Sharps", space(h, "Policies"), ("Sharps.docx", office("docx", "one")), keeper="sam"))
+    first = read(h, d)["file"]["blob"]
+    h.update_record(sam, d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    h.update_record(sam, d, {"status": "draft", "revision_reason": "Gloves"})
+    new = h.add_file(sam, "Document", office("docx", "two"), "Sharps.docx", MIME["docx"])
+    h.update_record(sam, d, {"file": new, "change_summary": "Gloves are now required"})
+    h.update_record(sam, d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    older = h.revisions(sam, d)[1]["version"]
+
+    app = App(h, dev=True)
+    code, _, page = _page(app, f"/records/{d}/revisions/{older}", "sam")
+    page = page.decode()
+    viewer = f"/records/{d}/office/file/{first}?view=1&amp;revision={older}"
+    assert code == 200 and viewer in page and f"{viewer}&amp;embed=1" in page and "Edit together" not in page
+    code, _, editor = _page(app, f"/records/{d}/office/file/{first}?revision={older}", "sam")   # no view=1 asked
+    editor = editor.decode()
+    assert code == 200 and "permission=readonly" in editor and "Revision 0: read only." in editor
+    assert f"/records/{d}/revisions/{older}" in editor                                          # the way back
+    assert _page(app, f"/records/{d}/office/file/{first}?revision=x", "sam")[0] == 404
+    assert _page(app, f"/records/{d}/office/file/{new['blob']}?revision={older}", "sam")[0] == 404

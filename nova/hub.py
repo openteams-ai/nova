@@ -6364,6 +6364,62 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             data = filetext.stamp_pdf(data, "OBSOLETE") or data
         return data, {**meta, "name": name, "size": len(data)}
 
+    def revisions(self, member: dict, ref: str) -> list[dict]:
+        """The revisions of a record whose type numbers them (``version``) and has a state in use (``in_use``): a
+        document's, a template's. Newest first, each ``{number, state, version, at, data}``.
+
+        A released revision is one stretch of the record's history in the in-use state, read as its last version there
+        (what was in force, whatever was written on the way in); ``version`` is the record version the stretch began
+        with, which names the revision for good (a later write to it changes no address), and ``at`` when. Its ``state`` is ``in_force`` (the latest, unless the record has since left use) or
+        ``superseded``. A revision being written is ``draft`` (no ``version``), listed only for a member who is shown
+        it (``sees_draft``). ``data`` is the version as the member may see it. Empty for a record never released."""
+        rtype, _, rid = ref.partition("/")
+        rt = self.record_type(rtype)
+        lc = rt.lifecycle if rt else None
+        if not rid or not lc or not lc.get("in_use") or not rt.version:
+            return []
+        self.read_record(member, ref, stored=True)  # refused as the record itself is
+        raw = self.records.read(rtype, rid)
+        path, live = lc["path"], lc["in_use"]
+        spans: list[dict] = []
+        within = drafted = False
+        for row in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", ASC)]):
+            state = schema.first(row["data"], path)
+            if state != live:
+                within, drafted = False, drafted or state == lc["initial"]
+                continue
+            if within:
+                spans[-1]["last"] = row
+            else:
+                spans.append({"at": row["at"], "first": row["version"], "last": row})
+            within, drafted = True, False
+        released: dict[str, dict] = {}
+        for span in spans:  # a stretch that left use and came back with the same number is the same revision
+            n = schema.first(span["last"]["data"], rt.version)
+            key = f"v{span['last']['version']}" if n in (None, "") else str(n)
+            if key in released:
+                released[key]["last"] = span["last"]
+            else:
+                released[key] = span
+        if not released:
+            return []
+        state = schema.first(raw, path)
+        current = state == live or state in lc.get("revising", [])  # else it has left use: nothing is in force
+        out = []
+        for i, span in enumerate(reversed(list(released.values()))):
+            data = self.redact(member, span["last"]["data"])
+            if (visibility.withheld(data) or {}).get("whole"):
+                continue
+            out.append({"number": schema.first(data, rt.version), "version": span["first"], "at": span["at"],
+                        "state": "in_force" if current and i == 0 else "superseded", "data": data})
+        if drafted and state != live and current and self.sees_draft(member, ref):
+            data = self.redact(member, raw)
+            n = schema.first(data, rt.version)
+            if out and n == out[0]["number"]:
+                n = None  # a type that numbers a revision only as it is released (a template)
+            out.insert(0, {"number": n, "version": None, "at": None, "state": "draft", "data": data})
+        return out
+
     def in_use_version(self, member: dict, ref: str) -> dict | None:
         """While a record is being revised, the last version of it in its lifecycle's ``in_use`` state (the approved
         document staff keep working from). None when the record is in that state now, or never was, or says just

@@ -12,7 +12,9 @@ Collabora calls these (``/wopi/files/<file_id>``, every call with ``?access_toke
 who opens that attachment while a session on it is open joins the same ``file_id``, so Collabora puts them in one
 editing session. A record being revised is the exception: someone who has no part in the draft (``Hub.sees_draft``) is
 given the released file in a session of its own (the id says ``@in_force``), read only, and never the author's, which
-may hold the same blob; their open does not touch the author's session. The **access token** is short-lived (10 hours; a page load issues a new one), an HMAC with the hub's
+may hold the same blob; their open does not touch the author's session. An earlier released revision
+(``Hub.revisions``) is opened the same way, in a read-only session of its own (``@rev<version>``), and only its own
+file. The **access token** is short-lived (10 hours; a page load issues a new one), an HMAC with the hub's
 secret over the member, the ``file_id``, whether it may write and the hub's origin, and is checked on every call. The
 member must still be active and still pass the hub's read (and write) checks: a kill switch or a role taken away
 stops the next call.
@@ -123,10 +125,12 @@ class Wopi:
         return self.hub.db[DRAFTS]
 
     # ------------------------------------------------------------------------------------------ ids and tokens
-    def file_id(self, ref: str, field: str, blob: str, *, in_force: bool = False) -> str:
+    def file_id(self, ref: str, field: str, blob: str, *, in_force: bool = False, past: int | None = None) -> str:
         """``in_force``: the id of the released file's own, read-only session, while the record is revised (its draft may
-        hold the same blob, and a session of the draft is never a reader's)."""
-        return hmac.new(self.key, f"file|{ref}|{field}{'@in_force' if in_force else ''}|{blob}".encode(),
+        hold the same blob, and a session of the draft is never a reader's). ``past``: that of a released revision's
+        file, read only."""
+        kind = f"@rev{past}" if past is not None else "@in_force" if in_force else ""
+        return hmac.new(self.key, f"file|{ref}|{field}{kind}|{blob}".encode(),
                         hashlib.sha256).hexdigest()[:40]
 
     def issue(self, member: dict, file_id: str, *, write: bool, origin: str, ttl: int = TOKEN_TTL) -> tuple[str, int]:
@@ -174,6 +178,14 @@ class Wopi:
         used = self.hub.in_use_version(member, ref)
         return self.attachment(used["data"], field, blob) if used else None
 
+    def past_revision(self, member: dict, ref: str, field: str, blob: str, version: int) -> dict | None:
+        """The released revision ``version`` of the record (``Hub.revisions``, so as the member may see it), when its
+        ``field`` holds this blob; None for any other version or file, a draft's included."""
+        rtype = ref.partition("/")[0]
+        self._field(rtype, field)
+        return next((r for r in self.hub.revisions(member, ref) if r["version"] == version and r["state"] != "draft"
+                     and self.attachment({**r["data"], "resourceType": rtype}, field, blob)), None)
+
     def only_in_force(self, member: dict, ref: str) -> bool:
         """Whether this member is given only the released file of the record: it is being revised, and they read it
         rather than write it (``Hub.only_in_force_files``, the rule ``read_file`` keeps). The draft's file is not
@@ -182,7 +194,12 @@ class Wopi:
         return self.hub.only_in_force_files(member, rtype, rid) is not None
 
     def refuse_draft(self, member: dict, sess: dict) -> None:
-        """Refuse a member who is given only the released file the session's current file, when that is the draft's."""
+        """Refuse a member who is given only the released file the session's current file, when that is the draft's.
+        A session of a released revision's file is asked whether the member is still shown that revision's file."""
+        if sess.get("past") is not None:
+            if not self.past_revision(member, sess["ref"], sess["field"], sess["base"], sess["past"]):
+                raise Denied("that revision's file is not open to you")
+            return
         if self.only_in_force(member, sess["ref"]) \
                 and not self.in_force_attachment(member, sess["ref"], sess["field"], self.current_blob(sess)):
             raise Denied("this is the draft of a document being revised: it is shown to the people who write it. The "
@@ -240,10 +257,22 @@ class Wopi:
         raw = self.hub.records.read(rtype, rec["id"]) or rec  # the record whole: who a field names is not redacted
         return self.hub.edit_by_refusal(member, self.hub.type_for(self.hub.record_type(rtype), raw), f"{rtype}/{rec['id']}", raw)
 
-    def open(self, member: dict, ref: str, field: str, blob: str) -> dict:
+    def open(self, member: dict, ref: str, field: str, blob: str, *, past: int | None = None) -> dict:
         """The session for this attachment: the open one whose current blob this is, else a new one. Reading the
-        record is checked here; the attachment must be the one the record holds now."""
+        record is checked here; the attachment must be the one the record holds now. ``past``: the released revision
+        of that version, whose file is opened to read and never written (``in_force`` on its session, so no save, commit
+        or move ever takes it up)."""
         rec = self.hub.read_record(member, ref)
+        if past is not None:
+            got = self.past_revision(member, ref, field, blob, past)
+            if not got:
+                raise NotFound("no released revision of this record holds that file")
+            fid = self.file_id(ref, field, blob, past=past)
+            sess = self.db.get(fid)
+            if not sess:
+                a = self.attachment({**got["data"], "resourceType": ref.partition("/")[0]}, field, blob)
+                sess = self._session(fid, ref, field, blob, a, in_force=True, past=past)
+            return sess
         # a reader of a record being revised is given the released file, never the draft's, as a download is
         mine = None if self.only_in_force(member, ref) else self.attachment(rec, field, blob)
         a = mine or self.in_force_attachment(member, ref, field, blob)
@@ -263,10 +292,13 @@ class Wopi:
             if sess:
                 return sess
             fid = self.file_id(ref, field, blob)  # a session on this blob that moved on, and is back: it starts again
+        return self._session(fid, ref, field, blob, a, **({"in_force": True} if reading else {}))
+
+    def _session(self, fid: str, ref: str, field: str, blob: str, a: dict, **marks) -> dict:
+        """A new editing session on the attachment, kept."""
         sess = {"_id": fid, "ref": ref, "field": field, "origin": blob, "base": blob, "working": None,
                 "name": a.get("name") or f"{blob[:12]}", "contentType": a.get("contentType") or "",
-                "modified": _iso(_now()), "editors": [], "lock": None, "updated_at": _iso(_now()),
-                **({"in_force": True} if reading else {})}
+                "modified": _iso(_now()), "editors": [], "lock": None, "updated_at": _iso(_now()), **marks}
         self.db.replace(sess)
         return sess
 
@@ -536,8 +568,12 @@ class Wopi:
         self.hub.note_view(member, sess["ref"], how="office")
         rt = self.hub.record_type(rtype)
         out_of_use = bool(rt) and self.hub.obsolete_state(self.hub.type_for(rt, rec), rec)
+        past = sess.get("past")
+        old = past is not None and (self.past_revision(member, sess["ref"], sess["field"], sess["base"], past) or {}
+                                    ).get("state") == "superseded"
+        mark = "OBSOLETE" if out_of_use else "SUPERSEDED" if old else ""
         return {
-            **({"WatermarkText": "OBSOLETE"} if out_of_use else {}),  # on the view, print and export of what is out of use
+            **({"WatermarkText": mark} if mark else {}),  # on the view, print and export of what is no longer in force
             "BaseFileName": sess["name"], "Size": int(meta.get("size") or 0), "Version": blob,
             "OwnerId": (first or {}).get("actor") or "organization", "UserId": member["id"],
             "UserFriendlyName": member["name"], "UserCanWrite": write, "ReadOnly": not write,
@@ -630,7 +666,8 @@ class Wopi:
         rec = self.hub.read_record(member, sess["ref"])
         if not claims.get("w") or sess.get("in_force") or not self.may_edit(member, rec, sess["field"], name=sess["name"],
                                                                             ctype=sess.get("contentType") or ""):
-            if self.locked(rec) and self.hub.may_write(member, rec["resourceType"]) and not self.edit_by_refusal(member, rec) \
+            if sess.get("past") is None and self.locked(rec) and self.hub.may_write(member, rec["resourceType"]) \
+                    and not self.edit_by_refusal(member, rec) \
                     and len(body) <= self.hub.MAX_FILE:
                 try:  # the record locked while they were typing: the text they sent is kept, and the track says so
                     kept = self.hub.add_file(member, rec["resourceType"], body, sess["name"],

@@ -182,6 +182,7 @@ class RecordPages:
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/export", self.page_export_record)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/trace", self.get_trace)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)", self.page_record)
+        R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/revisions/(?P<version>\d{1,9})", self.page_revision)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/activity", self.page_record_activity)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/journey", self.page_record_journey)
         R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/(?P<verb>edit|move|sign)", self.post_record)
@@ -3433,6 +3434,123 @@ class RecordPages:
             raise Rendered(304, "", headers={"ETag": tag})  # a 304 names the version it confirms
         return ({"Content-Type": "text/html; charset=utf-8", "ETag": tag}, body.encode())  # the script sends it back
 
+    # ------------------------------------------------------------------------------------------ revisions
+    @staticmethod
+    def _revision_word(rt) -> str:
+        """What a type calls its revisions: the label of the field that numbers them ("Revision")."""
+        f = next((x for x in rt.fields if x["path"] == rt.version), None)
+        return f["label"] if f else "Revision"
+
+    def with_revisions(self, me, rt, ref: str, url: str, body: str, viewing: int | None = None) -> str:
+        """``body`` with the record's revisions in a column on its left, newest first (``Hub.revisions``); ``body`` as
+        it is for a record never released. ``url``: the record's page, which is the draft where there is one the
+        reader is shown, else the revision in force; an earlier one has a page of its own. ``viewing``: the revision
+        whose page this is (None: the record's page)."""
+        revs = self.hub.revisions(me, ref)
+        if not any(x["state"] != "draft" for x in revs):
+            return body
+        word, (rtype, rid) = self._revision_word(rt), ref.split("/", 1)
+        drafted = revs[0]["state"] == "draft"
+        rows = []
+        for x in revs:
+            name = word if x["number"] in (None, "") else f"{word} {x['number']}"
+            if x["state"] == "draft":
+                st = rt.state_label(schema.first(x["data"], rt.lifecycle["path"]))
+                href, said, tone, when = url, f"{st}, not in force", "moved", ""
+            else:
+                on_page = x["state"] == "in_force" and not drafted
+                href = url if on_page else f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}/revisions/{x['version']}"
+                said, tone = ("In force", "success") if x["state"] == "in_force" else ("Superseded", "default")
+                when = f'<span class="muted small">Released {self._at(x["at"])}</span>'
+            here = (viewing is None and href == url) or (viewing is not None and viewing == x["version"])
+            rows.append(f'<li><a href="{e(href)}"{" aria-current=page" if here else ""}><b>{e(name)}</b>'
+                        f'<span class="loz {tone}">{e(said)}</span>{when}</a></li>')
+        return (f'<div class="with-revs"><nav class="revs" aria-label="{e(word)}s"><h2>{e(word)}s</h2>'
+                f'<ol>{"".join(rows)}</ol></nav><div class="revs-main">{body}</div></div>')
+
+    def page_revision(self, req, rtype, rid, version):
+        """One released revision of a record, to read: its fields and text as they were, its file (an office file in the
+        office viewer, read only), and what has changed since, up to the revision in force. Nothing on it edits."""
+        me, hub = req["me"], self.hub
+        ref, version = f"{rtype}/{rid}", int(version)
+        rt = hub.record_type(rtype) or hub.record_type_for_reading(rtype)
+        if not rt:
+            raise NotFound("That revision is not there.")
+        revs = hub.revisions(me, ref)
+        got = next((x for x in revs if x["version"] == version and x["state"] != "draft"), None)
+        if not got:
+            raise NotFound("That revision is not there.")
+        data = got["data"]
+        rt = hub.type_for(rt, data)
+        hub.note_view(me, ref, how="history")
+        unseen = visibility.hidden_fields(hub, me, rt)
+        word, url = self._revision_word(rt), f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}"
+        name = f"{word} {got['number']}"
+        force = next((x for x in revs if x["state"] == "in_force"), None)
+        superseded = got["state"] == "superseded"
+        said = "superseded: it is no longer in force" if superseded else "in force"
+        onward = ""
+        if superseded and force:
+            href = url if revs[0]["state"] != "draft" else f"{url}/revisions/{force['version']}"
+            onward = f' <a href="{e(href)}">Go to {e(word.lower())} {e(str(force["number"]))}, in force</a>'
+        banner = (f'<div class="flash rev-banner" role="status"><b>{e(name)}</b> is {said}. Released {self._at(got["at"])}. '
+                  f'You are reading it; it cannot be changed.{onward}</div>')
+        prose = [f for f in rt.fields if f["type"] == "markdown" and f.get("show", True) is not False and f not in unseen]
+        text = self._prose_html(prose, data)
+        files = self._revision_files(rt, rtype, rid, data, unseen, version)
+        lc = rt.lifecycle
+        rows = "".join(self._kv_row(f, data) for f in rt.fields
+                       if f not in unseen and f not in prose and f["type"] != "attachment" and f["path"] != lc["path"]
+                       and f.get("show", True) is not False and not f.get("advanced") and self._has_value(f, data))
+        details = f'<h2>Details</h2><table class="kv">{rows}</table>' if rows else ""
+        changes = ""
+        if superseded and force:
+            diff = self._draft_changes(rt, force["data"], data, unseen)
+            if diff:
+                changes = (f'<h2>Changed since, up to {e(word.lower())} {e(str(force["number"]))}</h2>'
+                           f'<table class="kv">{diff}</table>')
+        body = banner + f'<div class="rec-page">{text}{files}</div>' + details + changes
+        title = hub.short_title(data, seen=True)
+        return self.layout(req, title, self.with_revisions(me, rt, ref, url, body, viewing=version),
+                           crumbs=[*self.location_crumbs(me, rt, ref), (url, title), (None, name)],
+                           subnav=self.navigator(me, rtype, ref))
+
+    def _revision_files(self, rt, rtype: str, rid: str, data: dict, unseen, version: int) -> str:
+        """The files a released revision held, each to download, and shown read only: a PDF or picture as it is, an
+        office file in the office viewer's read-only session of that revision (never the record's editor)."""
+        from ..integrations import collabora as cool
+        out = []
+        for f in rt.fields:
+            if f["type"] != "attachment" or f.get("show", True) is False or f in unseen:
+                continue
+            for v in schema.get(data, schema.locate(data, f["path"], f.get("with"))):
+                for a in (v if isinstance(v, list) else [v]):
+                    if not (isinstance(a, dict) and re.fullmatch(r"[0-9a-f]{64}", str(a.get("blob") or ""))):
+                        continue
+                    base = f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}"
+                    href = f"{base}/files/{a['blob']}"
+                    name = str(a.get("name") or a.get("title") or "file")
+                    ctype = str(a.get("contentType") or "").split(";", 1)[0].strip().lower()
+                    ext = cool.extension(name, ctype)
+                    viewer = ""
+                    if (ext in self.OFFICE_VIEWED and getattr(self, "wopi", None) and self.office_ready()
+                            and self.collabora.action(ext, "view")):
+                        viewer = f"{base}/office/{urllib.parse.quote(f['name'])}/{a['blob']}?view=1&revision={version}"
+                    opens = f' <a class="btn secondary" href="{e(viewer)}">Open read only</a>' if viewer else ""
+                    head = (f'<figure class="rec-file"><p class="rec-file-head"><b>{e(name)}</b> '
+                            f'<a href="{e(href)}" download>Download</a>{opens}</p>')
+                    if ctype == "application/pdf":
+                        out.append(f'{head}<iframe class="doc-frame" src="{e(href)}" title="{e(name)}" loading="lazy"></iframe></figure>')
+                    elif ctype in self.IMAGES:
+                        out.append(f'{head}<img class="doc-image" src="{e(href)}" alt="{e(name)}"></figure>')
+                    elif viewer:
+                        out.append(f'{head}<div class="doc-wrap"><iframe class="doc-frame doc-office" src="{e(viewer)}&amp;embed=1" '
+                                   f'title="{e(name)}" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen">'
+                                   f'</iframe></div></figure>')
+                    else:
+                        out.append(f"{head}</figure>")
+        return f'<section class="rec-files" aria-label="Its file">{"".join(out)}</section>' if out else ""
+
     def page_record(self, req, rtype, rid, kept: dict | None = None, error: Exception | None = None):
         me, hub = req["me"], self.hub
         if rtype in hub.member_types():
@@ -3796,6 +3914,7 @@ class RecordPages:
             head_ = alerts + strip + reasons + loose + "".join(notes)
         # the page: a refusal, alerts, the strip with its moves, the content, the step to do under it, the tabs, the comments
         body = refused + head_ + withheld + f'<div class="rec-page" id="content">{content}</div>' + work + tabbed + comments
+        body = self.with_revisions(me, rt, ref, url, body)
         return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
                            above=banner, actions=edit_btn, status=status)
 

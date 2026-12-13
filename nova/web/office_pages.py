@@ -360,19 +360,23 @@ class OfficePages:
             raise NotFound("office documents are not set up here")
         ref = f"{rtype}/{rid}"
         self.wopi.settle(ref)
+        asked = str(req["query"].get("revision") or "")   # an earlier released revision's file, by its version: read only
+        if asked and not re.fullmatch(r"[0-9]{1,9}", asked):
+            raise NotFound("that revision is not there")
+        past = int(asked) if asked else None
         # an address from before the editor saved, followed to the record's file as it is now (a view too), but not the
         # revision in force beside a draft, whose file the draft's session once began from
-        now = None if self.wopi.in_force_attachment(me, ref, field, blob) \
+        now = None if past is not None or self.wopi.in_force_attachment(me, ref, field, blob) \
             else self.wopi.successor(hub.read_record(me, ref), field, blob)
         if now:
             ask = urllib.parse.urlencode({k: v for k, v in req["query"].items()})
             raise self._redirect(f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}/office/"
                                  f"{urllib.parse.quote(field)}/{now}" + (f"?{ask}" if ask else ""))
-        sess = self.wopi.open(me, ref, field, blob)
+        sess = self.wopi.open(me, ref, field, blob, past=past)
         rec = hub.read_record(me, ref)
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
         embed = bool(req["query"].get("embed"))  # only the document, for a record's page to frame
-        want_view = bool(req["query"].get("view"))  # (an embedded one edits where the person may, else it reads)
+        want_view = past is not None or bool(req["query"].get("view"))  # (an embedded one edits where the person may)
         write = not want_view and self.wopi.may_edit(me, rec, field, name=sess["name"], ctype=sess.get("contentType") or "") \
             and self.wopi.attachment(rec, field, blob) is not None  # the revision in force beside a draft is read only
         commenting = write and self.wopi.comment_state(rec)  # in review: opened to comment, only comments are kept
@@ -390,6 +394,11 @@ class OfficePages:
         back = f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}"
         pfx = prefixmod.taken(req.get("headers") or {})  # "" outside Tapas mode and in subdomain mode
         notes = []
+        comments_at = f"{back}#comments"
+        if past is not None:
+            got = self.wopi.past_revision(me, ref, field, blob, past)
+            back = f"{back}/revisions/{past}"
+            notes.append(f"Revision {got['number']}: read only.")
         if not want_view and not write:
             notes.append(f"Read only: {self._why_read_only(me, rec)}")
         if write and any(s["current"] for s in hub.signatures(me, ref)):
@@ -426,7 +435,7 @@ class OfficePages:
                 + "".join(f'<span class="office-note" role="status">{e(n)}</span>' for n in notes)
                 + said + ('' if write else '<span class="muted" data-office-reader-hint>To comment, use the comments on this record.</span>')
                 + '<span id="office-users" aria-live="polite"></span>'
-                f'<a class="btn secondary" href="{e(back)}#comments">Comments on the record</a></header>'
+                f'<a class="btn secondary" href="{e(comments_at)}">Comments on the record</a></header>'
                 f'<div class="office-main">'
                 f'<form id="office-form" method="post" target="office-frame" action="{e(action_url)}">'
                 f'<input type="hidden" name="access_token" value="{e(token)}">'

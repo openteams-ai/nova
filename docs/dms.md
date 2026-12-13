@@ -147,6 +147,12 @@ keeping it, a decline of the proposal, is not signed).
   lists, tables, trees, the status filter and boards, and in the office suite (the draft's file does not open for them).
   The draft is beside it; whoever writes it, or holds work on it (the approver at its review), is shown there what it changes,
   each field as it was and as it is now.
+- revisions: a document or template that was released has its revisions in a column on the left of its page, newest
+  first: a draft (only to those shown it), the revision in force and the superseded ones. An earlier revision has a page
+  to read (`/records/<Type>/<id>/revisions/<version>`): its fields, text and file as released, and what has changed
+  since. Its Word, Excel, PowerPoint or OpenDocument file opens in Collabora read only, in a session of its own that no
+  save reaches, watermarked SUPERSEDED. Everyone who reads the record reads its released revisions; the draft's address
+  opens to nobody as a revision.
 - superseded: no longer in force; nothing walks it. Its page says "Superseded on <date> by <key> <title>" (linked; *Superseded
   on* and *Replaced by*, with the proposal's *Proposed by*, who does not decide it), its badge is muted, its *Review by* is
   cleared, and what it holds is marked OBSOLETE (`obsolete`, contract 1.32): a PDF download is stamped on every page (a PDF of more than

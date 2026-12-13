@@ -140,7 +140,7 @@ SHAPES = {
     # type's ``followers`` names and who never chose has no row
     "follows": ('"member|Type/id"', "member ref how at"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
-                                                        "editors lock joined was refused updated_at in_force saves save_result conflict words"),
+                                                        "editors lock joined was refused updated_at in_force past saves save_result conflict words"),
     "live_sessions": ('"Type/id#field"', "ref field base_version base_text base_seq text seq members contributors "
                                          "pv started last_op checkpoints saved_at saved_reason outside_at ended"),
     "live_ops": ('"session@seq"', "session seq cid op by at outside"),
