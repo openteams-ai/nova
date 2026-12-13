@@ -3446,14 +3446,10 @@ class RecordPages:
         """"Revision 2"; the word alone for one with no number."""
         return word if number in (None, "") else f"{word} {number}"
 
-    def with_revisions(self, me, rt, ref: str, url: str, body: str, viewing: int | None = None) -> str:
-        """``body`` with the record's revisions in a column on its left, newest first (``Hub.revisions``); ``body`` as
-        it is for a record never released. ``url``: the record's page, which is the draft where there is one the
-        reader is shown, else the revision in force; an earlier one has a page of its own. ``viewing``: the revision
-        whose page this is (None: the record's page)."""
-        revs = self.hub.revisions(me, ref)
-        if not any(x["state"] != "draft" for x in revs):
-            return body
+    def _revisions_table(self, rt, ref: str, url: str, revs: list[dict], viewing: int | None = None) -> str:
+        """The record's revisions as a table, newest first (``revs``: ``Hub.revisions``). ``url``: the record's page, which
+        is the draft where there is one the reader is shown, else the revision in force; an earlier one has a page of its
+        own. ``viewing``: the revision whose page this is (None: the record's page)."""
         word, (rtype, rid) = self._revision_word(rt), ref.split("/", 1)
         drafted = revs[0]["state"] == "draft"
         rows = []
@@ -3461,17 +3457,18 @@ class RecordPages:
             name = self._revision_name(word, x["number"])
             if x["state"] == "draft":
                 st = rt.state_label(schema.first(x["data"], rt.lifecycle["path"]))
-                href, said, tone, when = url, f"{st}, not in force", "moved", ""
+                href, said, tone, when = url, f"{st}, not in force", "moved", "<span class='muted'>Not released</span>"
             else:
                 on_page = x["state"] == "in_force" and not drafted
                 href = url if on_page else f"/records/{urllib.parse.quote(rtype)}/{urllib.parse.quote(rid)}/revisions/{x['version']}"
                 said, tone = ("In force", "success") if x["state"] == "in_force" else ("Superseded", "default")
-                when = f'<span class="muted small">Released {self._at(x["at"])}</span>'
-            here = (viewing is None and href == url) or (viewing is not None and viewing == x["version"])
-            rows.append(f'<li><a href="{e(href)}"{" aria-current=page" if here else ""}><b>{e(name)}</b>'
-                        f'<span class="loz {tone}">{e(said)}</span>{when}</a></li>')
-        return (f'<div class="with-revs"><nav class="revs" aria-label="{e(word)}s"><h2>{e(word)}s</h2>'
-                f'<ol>{"".join(rows)}</ol></nav><div class="revs-main">{body}</div></div>')
+                when = self._at(x["at"])
+            here = viewing is not None and viewing == x["version"]
+            link = f'<a href="{e(href)}"{" aria-current=page" if here else ""}>{e(name)}</a>'
+            rows.append(f'<tr><td>{f"<b>{link}</b>" if here else link}</td><td><span class="loz {tone}">{e(said)}</span></td>'
+                        f'<td class="muted">{when}</td></tr>')
+        return (f'<div class="tablewrap"><table class="rows revisions"><thead><tr><th>{e(word)}</th><th>State</th>'
+                f'<th>Released</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
     def page_revision(self, req, rtype, rid, version):
         """One released revision of a record, to read: its fields and text as they were, its file (an office file in the
@@ -3514,9 +3511,10 @@ class RecordPages:
             if diff:
                 changes = (f'<h2>Changed since, up to {e(self._revision_name(word.lower(), force["number"]))}</h2>'
                            f'<table class="kv">{diff}</table>')
-        body = banner + f'<div class="rec-page">{text}{files}</div>' + details + changes
+        body = (banner + f'<div class="rec-page">{text}{files}</div>' + details + changes
+                + f'<h2>{e(word)}s</h2>' + self._revisions_table(rt, ref, url, revs, viewing=version))
         title = hub.short_title(data, seen=True)
-        return self.layout(req, title, self.with_revisions(me, rt, ref, url, body, viewing=version),
+        return self.layout(req, title, body,
                            crumbs=[*self.location_crumbs(me, rt, ref), (url, title), (None, name)],
                            subnav=self.navigator(me, rtype, ref))
 
@@ -3595,7 +3593,7 @@ class RecordPages:
                     } if not gone_whole else {}
         lead = next((t for t, v in of_views.items() if v.lead), None)  # a view that leads: it is the page's content
         tab = req["query"].get("tab") or "details"
-        if tab == lead or tab not in ("details", "signatures", "links", "history", "work", *of_views):
+        if tab == lead or tab not in ("details", "revisions", "signatures", "links", "history", "work", *of_views):
             tab = "details"  # the lead view is above the tabs already
         # a record being revised shows the version in force: its values, status and file are the face everyone reads; the
         # draft is beside it (``_draft_beside``). Editing it is of the draft itself.
@@ -3867,7 +3865,8 @@ class RecordPages:
         comments = lp.get("after", "") if is_page else self.comments_section(me, rt, rec, ref)
         content = "".join(c for c in content if c)
 
-        # the tabs, at the bottom: Details, then Signatures, Linked, History, Work and the module's other views
+        # the tabs, at the bottom: Details, Revisions (of a record that has released one), Signatures, Linked, History,
+        # Work and the module's other views
         views_tabs = [(t, v.title) for t, v in of_views.items() if t != lead]
         from ..following import FOLLOW_WORKFLOW
         from ..mentions import MENTION_WORKFLOW
@@ -3882,7 +3881,11 @@ class RecordPages:
             links_html, n_links = "", self._links_count(me, rt, rec, ref)
         n_versions = int(str((rec.get("meta") or {}).get("versionId") or 0) or 0)
         # a count on each tab that lists things: what is in it before it is opened
-        tabs = [("details", "Details"), ("signatures", f"Signatures ({len(sigs)})"), ("links", f"Linked ({n_links})"),
+        revs = hub.revisions(me, ref)
+        if not any(x["state"] != "draft" for x in revs):
+            revs = []
+        tabs = [("details", "Details"), *([("revisions", f"{self._revision_word(rt)}s ({len(revs)})")] if revs else []),
+                ("signatures", f"Signatures ({len(sigs)})"), ("links", f"Linked ({n_links})"),
                 ("history", f"History ({n_versions})" if n_versions else "History"), ("work", f"Work ({len(runs)})"),
                 *views_tabs]
         if tab not in dict(tabs):
@@ -3892,6 +3895,8 @@ class RecordPages:
             + "</nav>")
         if tab == "details":
             panel = details + read_only + attach
+        elif tab == "revisions":
+            panel = self._revisions_table(rt, ref, html.unescape(url), revs)
         elif tab in of_views:  # a view's tab is the view
             panel = self.view_of_html(req, me, of_views[tab], ref, keep={"tab": tab})
         elif tab == "signatures":
@@ -3919,7 +3924,6 @@ class RecordPages:
             head_ = alerts + strip + reasons + loose + "".join(notes)
         # the page: a refusal, alerts, the strip with its moves, the content, the step to do under it, the tabs, the comments
         body = refused + head_ + withheld + f'<div class="rec-page" id="content">{content}</div>' + work + tabbed + comments
-        body = self.with_revisions(me, rt, ref, html.unescape(url), body)
         return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
                            above=banner, actions=edit_btn, status=status)
 

@@ -7208,24 +7208,6 @@ COLS_CSS = r"""
 """
 CSS = CSS + COLS_CSS
 
-# A record's revisions, in a column on the left of its page (``RecordPages.with_revisions``).
-REVISIONS_CSS = r"""
-.with-revs{display:grid;grid-template-columns:184px minmax(0,1fr);gap:24px;align-items:start}
-.revs-main{min-width:0}
-.revs{position:sticky;top:72px;max-height:calc(100vh - 88px);overflow-y:auto;border-right:1px solid var(--border);padding-right:12px}
-.revs h2{margin:0 0 8px;font-size:12px;line-height:16px;font-weight:600;color:var(--subtlest)}
-.revs ol{list-style:none;margin:0;padding:0;display:grid;gap:4px}
-.revs a{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:8px;border-radius:var(--radius-md);color:var(--fg)}
-.revs a:hover{background:var(--neutral);text-decoration:none}
-.revs a[aria-current=page]{background:var(--selected,var(--neutral))}
-@media (max-width:1100px){
-  .with-revs{grid-template-columns:minmax(0,1fr);gap:12px}
-  .revs{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--border);padding:0 0 8px}
-  .revs ol{display:flex;overflow-x:auto}.revs li{flex:none}
-}
-"""
-CSS = CSS + REVISIONS_CSS
-
 # Narrow screens (UI 7.4). The sidebar is a rail of icons when it is collapsed (the script sets ``side-icons`` on the page;
 # each link keeps its name in its title and for a screen reader): by itself from 901 px to RAIL_MAX, by the person's choice at any
 # width (the button on its edge, or the resizer dragged narrow). The navigator starts folded under TREE_MIN. Under 900 px the

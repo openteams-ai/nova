@@ -91,7 +91,6 @@ def test_the_page_of_a_document_being_revised_shows_the_revision_in_force_with_t
     assert code == 200
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert "Released" in strip.split('class="wfs-also', 1)[1] and "Revision 1 (draft, not in force)" in strip   # its face, and the draft named beside it
-    page = re.sub(r'<nav class="revs".*?</nav>', "", page, flags=re.S)   # the revisions column names each one's state
     assert "In force:" in strip and 'class="loz' not in page.split('<div class="pagehead">', 1)[1].split('id="content"', 1)[0].split('class="wf-strip"', 1)[0]
     assert "Revision 1 (draft, not in force)" in page
     assert "Draft" not in re.search(r'<table class=.kv.>.*?</table>', page, re.S).group(0)
@@ -375,8 +374,9 @@ def _listed(h, d, who):
     return [(r["number"], r["state"]) for r in h.revisions(M(h, who), d)]
 
 
-def _column(page: str) -> str:
-    return page.split('<nav class="revs"', 1)[1].split("</nav>", 1)[0] if '<nav class="revs"' in page else ""
+def _table(page: str) -> str:
+    mark = '<table class="rows revisions">'
+    return page.split(mark, 1)[1].split("</table>", 1)[0] if mark in page else ""
 
 
 def test_revisions_list_a_draft_only_to_those_shown_it_and_earlier_ones_as_superseded(dms):
@@ -414,26 +414,28 @@ def test_the_page_lists_the_revisions_and_an_earlier_one_is_read_only(dms, serve
     d, first, second = _released_twice(h)
     older = h.revisions(M(h, "liam"), d)[1]["version"]
     code, page = call(server, "GET", f"/records/{d}", token(h, "liam"))
-    assert code == 200
-    column = _column(page)
-    assert "Revision 1" in column and "Revision 0" in column and f"/records/{d}/revisions/{older}" in column
-    assert "In force" in column and "Superseded" in column
+    assert code == 200 and "?tab=revisions#tabs" in page and "Revisions (2)" in page
+    code, page = call(server, "GET", f"/records/{d}?tab=revisions", token(h, "liam"))
+    table = _table(page)
+    assert "Revision 1" in table and "Revision 0" in table and f"/records/{d}/revisions/{older}" in table
+    assert "In force" in table and "Superseded" in table
     code, old = call(server, "GET", f"/records/{d}/revisions/{older}", token(h, "liam"))
     assert code == 200 and "it is no longer in force" in old and "it cannot be changed" in old
     assert f"/files/{first}" in old and f"/files/{second}" not in old         # its own file, not the current one
-    assert "/edit" not in old.split('<div class="revs-main">', 1)[1]          # nothing on it edits
-    assert 'aria-current=page' in _column(old)
+    assert "/edit" not in old.split('id="main"', 1)[1]                         # nothing on it edits
+    assert "aria-current=page" in _table(old)
     code, got = call(server, "GET", f"/records/{d}/files/{first}", token(h, "liam"))
     assert code == 200 and "sharps one" in got
 
 
-def test_a_reader_s_column_never_names_the_draft_and_no_address_opens_it(dms, server):
+def test_a_reader_s_revisions_never_name_the_draft_and_no_address_opens_it(dms, server):
     h = dms
     d, _first, draft = _released_then_revised(h)
-    code, page = call(server, "GET", f"/records/{d}", token(h, "liam"))
-    assert code == 200 and "not in force" not in _column(page) and "Revision 1" not in _column(page)
-    code, mine = call(server, "GET", f"/records/{d}", token(h, "sam"))
-    assert "Revision 1" in _column(mine) and "not in force" in _column(mine)
+    code, page = call(server, "GET", f"/records/{d}?tab=revisions", token(h, "liam"))
+    assert code == 200 and "Revision 0" in _table(page)
+    assert "not in force" not in _table(page) and "Revision 1" not in _table(page)
+    code, mine = call(server, "GET", f"/records/{d}?tab=revisions", token(h, "sam"))
+    assert "Revision 1" in _table(mine) and "not in force" in _table(mine)
     newest = max(r["version"] for r in h.record_history(M(h, "sam"), d))
     code, _ = call(server, "GET", f"/records/{d}/revisions/{newest}", token(h, "liam"))
     assert code == 404
