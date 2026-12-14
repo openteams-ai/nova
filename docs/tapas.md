@@ -22,6 +22,7 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_BACKUP_DATABASE` | the address of the backup user (MongoDB's `backup` role: it reads and writes nothing). `nova backup` runs as it, and makes no index and no event. The start script does not pass it to Nova: it keeps it in a 0600 file, `/tmp/nova-run/backup-database`, for a backup job | **secret** |
 | `NOVA_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_PATH_STYLE` | where backups go (an S3 bucket, or a server that speaks S3). Not secrets. Their values on the laptop are in `docs/tapas-laptop.md` | |
 | `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` | the bucket's key pair | **secret** |
+| `NOVA_SEED` | a seed to load into an empty database instead of `nova init` (below, "Starting from a seed"): a path inside the app's home folder, or `s3://<bucket>/<key>`. Not with `NOVA_DEMO=1` | |
 | `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed | |
 | `NOVA_DEMO` | `1`: set the overlay up with its demo records and work (`nova init --demo`) | |
 | `NOVA_DEMO_PICKER` | `1`: a viewer picks which of the demo's people they act as. Only for a hub made with `--demo`; Nova will not start with it set on any other, or outside Tapas mode. Never set in production | |
@@ -103,7 +104,8 @@ A workflow that needs one fails in words; none of the shipped modules does.
 2. starts SearXNG on `127.0.0.1:8888`. mongod and SearXNG are started with `env -i` and a short list (PATH, HOME, the locale and
    time zone, the cache and config folders, SearXNG's own settings path and key, and a web proxy if the pod has one), so
    they never hold `NOVA_SECRET`, `ANTHROPIC_API_KEY` or a database address;
-3. runs `nova init --if-new` for `NOVA_OVERLAY` (with `--demo` where `NOVA_DEMO=1`);
+3. loads the seed `NOVA_SEED` names into an empty database, or else runs `nova init --if-new` for `NOVA_OVERLAY` (with
+   `--demo` where `NOVA_DEMO=1`);
 4. starts `nova serve --agents` on 8200 last, since Tapas counts the app ready once its port takes connections;
 5. runs `nova selfcheck` once Nova answers, and on a stop stops it, then Nova, then Collabora, then SearXNG, then mongod.
 
@@ -113,6 +115,42 @@ Collabora (below) is started between steps 2 and 3, when the image has it, and w
 is therefore always a clean one: it removes `/scratch/mongo` and `/tmp/nova-run` (the old keyfile and the users' data, whose
 passwords are gone) and makes the replica set, the users and the organization again. With `NOVA_DATABASE` set, nothing of
 the database is touched. A database kept in the pod is for staging and demos only.
+
+### Starting from a seed
+
+A seed is an organization's whole state saved as data (`nova seed save <dir>`): its records, documents, workflows and
+track, with no secret and no anchors. With `NOVA_SEED` set, a start whose database is empty loads it (`nova seed load`)
+in place of `nova init`.
+
+- **Only an empty database is seeded.** With mongod in the pod that is every start, so the app comes back to the seeded
+  state each time. With `NOVA_DATABASE` outside the pod it is the first start: after that the database holds something,
+  the seed is not fetched or loaded, the log says it was skipped, and Nova starts on what is there. Nothing is
+  overwritten. To seed again, empty the database yourself.
+- **A seed that is missing, changed, made by newer code or does not verify stops the start,** with words saying which,
+  and the database is left empty, so the next start tries again. Nova never serves a failed load. One exception: if the
+  container is killed in the middle of a load into an outside database, what was written stays, and the next start takes
+  it for the database's own; empty that database before starting again.
+- `NOVA_OVERLAY`, when set, is the overlay the seed is loaded on; unset, the seed's own. `NOVA_DEMO=1` with `NOVA_SEED`
+  is refused.
+- The seed keeps the source's people as they were. The self-check writes nothing to a seeded organization.
+- A load seals the track under this app's `NOVA_SECRET`. A seed holds real records and files: treat it as you would a
+  backup, and never put one in a repository.
+
+**In the app's home folder** (no setting besides `NOVA_SEED`; an upload through Tapas is limited to 100 MiB). Set
+`NOVA_SEED=seeds/staging` and upload the folder `nova seed save` wrote, as a tar, with Tapas's archive call
+(`PUT /api/files/archive?path=seeds/staging`). The path is relative to the home folder: an absolute one, or one with
+`..`, is refused. Nova only reads it.
+
+**In the bucket** (for a larger seed). Put it beside the backups, or in a bucket the same key pair can read, and set
+`NOVA_SEED` to its address: `s3://<bucket>/<folder>/` (ending in `/`) for a seed folder, `s3://<bucket>/<key>` for a seed
+that is one file.
+
+    rclone copy ./staging-seed <remote>:<bucket>/seeds/staging
+    # NOVA_SEED=s3://<bucket>/seeds/staging/
+
+The start fetches it with the image's rclone, using `NOVA_BACKUP_S3_ENDPOINT` (empty on AWS), `_REGION`, `_PATH_STYLE`,
+`_KEY_ID` and `_SECRET` (the bucket is the one in the address). The keys are handed to rclone in its environment, never
+on a command line or in the log. It is downloaded under `/scratch`, and removed once loaded.
 
 ### Collabora in the app
 

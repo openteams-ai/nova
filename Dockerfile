@@ -51,7 +51,7 @@ COPY overlays ./overlays
 COPY modules ./modules
 COPY connectors ./connectors
 COPY base ./base
-COPY scripts/tapas-start.sh scripts/tapas_mongo_setup.py scripts/tapas_cool_setup.py /app/scripts/
+COPY scripts/tapas-start.sh scripts/tapas_mongo_setup.py scripts/tapas_cool_setup.py scripts/tapas_seed.py /app/scripts/
 RUN /opt/nova/.pixi/envs/default/bin/python -m compileall -q -j 0 --invalidation-mode unchecked-hash \
         /app/overlays /app/modules /app/connectors /app/scripts \
     && echo "${NOVA_COMMIT}" > /app/COMMIT \

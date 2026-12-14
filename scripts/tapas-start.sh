@@ -5,7 +5,8 @@
 #   2b. Collabora (coolwsd) on 127.0.0.1:9982, when the image has it (it is built with NOVA_COLLABORA=1) and
 #       NOVA_COLLABORA_IN_POD is not 0: Nova passes the browser through at /cool/ (nova/web/coolpass.py). If it cannot
 #       start or does not answer, the log says why and Nova starts without it: its office buttons stay off;
-# then sets the organization up (`nova init --if-new`), and starts Nova last, on 0.0.0.0:8200: Tapas counts the app ready
+# then loads the seed NOVA_SEED names into an empty database, or sets the organization up (`nova init --if-new`),
+# and starts Nova last, on 0.0.0.0:8200: Tapas counts the app ready
 # once that port takes connections. Once Nova answers, `nova selfcheck` writes its one line to the log. A stop (SIGTERM)
 # stops Nova, then Collabora, then SearXNG, then mongod.
 #
@@ -18,6 +19,8 @@
 #   NOVA_ANCHORS         the track's anchors; made here when mongod runs here and it is unset
 #   NOVA_OVERLAY         the overlay `nova init --if-new` sets up (a name under overlays/, or a path)
 #   NOVA_DEMO=1          init with --demo
+#   NOVA_SEED            a seed to load into an empty database instead of init (scripts/tapas_seed.py): a path under the
+#                        app's home folder, or s3://<bucket>/<key> (with the NOVA_BACKUP_S3_* settings). Not with NOVA_DEMO=1
 #   NOVA_PORT            Nova's port (8200)
 #   NOVA_COLLABORA_IN_POD  0 turns Collabora off in an image that has it (default 1); it also needs NOVA_PUBLIC_URL
 set -u
@@ -29,7 +32,11 @@ say() { printf 'nova start: %s\n' "$*"; }
 
 umask 077
 if [ -d /scratch ] && [ -w /scratch ]; then SCRATCH=/scratch; else SCRATCH=/tmp; fi
-RUN="/tmp/nova-run"
+# (NOVA_SCRATCH, NOVA_RUN_DIR and NOVA_SEARXNG_PYTHON are for tests that run this script outside the image)
+SCRATCH="${NOVA_SCRATCH:-$SCRATCH}"
+RUN="${NOVA_RUN_DIR:-/tmp/nova-run}"
+SCRIPTS="$(dirname "$0")"
+TAPAS_HOME="${HOME:-}"   # the app's home folder as given, where NOVA_SEED is looked for; HOME is moved below
 # /tmp and /scratch are emptyDirs: they outlive a restart of this container within the pod. A start with its own mongod
 # is a clean one: the data folder holds users whose passwords are gone and no organization is kept in it, and the run
 # folder holds the old 0400 keyfile. (With a database outside the pod only a keyfile, if one is left, is removed.)
@@ -92,6 +99,10 @@ trap on_signal TERM INT
 
 fail() { say "$*"; shutdown; exit 1; }
 
+if [ -n "${NOVA_SEED:-}" ] && [ "${NOVA_DEMO:-}" = "1" ]; then
+    fail "NOVA_SEED and NOVA_DEMO=1 are both set: a seed holds its own records, so set one or the other"
+fi
+
 # ------------------------------------------------------------------------------------------- 1. mongod
 if [ -z "${NOVA_DATABASE:-}" ]; then
     DATA="$SCRATCH/mongo"
@@ -141,7 +152,7 @@ YML
 say "starting SearXNG on 127.0.0.1:$SEARX_PORT"
 SEARXNG_SECRET="$(python -c "import secrets; print(secrets.token_hex(32))")"
 env -i "${CLEAN_ENV[@]}" "${NET_ENV[@]}" SEARXNG_SECRET="$SEARXNG_SECRET" SEARXNG_SETTINGS_PATH="$SX/settings.yml" \
-    PYTHONPATH=/opt/searxng/src /opt/searxng/.pixi/envs/searxng/bin/python -m searx.webapp &
+    PYTHONPATH=/opt/searxng/src "${NOVA_SEARXNG_PYTHON:-/opt/searxng/.pixi/envs/searxng/bin/python}" -m searx.webapp &
 SEARX_PID=$!
 unset SEARXNG_SECRET
 export NOVA_SEARCH_URL="${NOVA_SEARCH_URL:-http://127.0.0.1:$SEARX_PORT}"
@@ -213,11 +224,26 @@ PY
 
 start_collabora
 
-# ------------------------------------------------------------------------------------------ 3. nova init
+# ----------------------------------------------------------------------------------------------- 3. seed
+# An empty database is seeded in place of `nova init`; one that holds anything is left alone and started as always. Any
+# other outcome stops the start: Nova never serves half a seed.
+SEEDED=""
+if [ -n "${NOVA_SEED:-}" ]; then
+    python "$SCRIPTS/tapas_seed.py" "$SCRATCH/seed" "$TAPAS_HOME"
+    case $? in
+        0) SEEDED=1 ;;
+        10) ;;
+        *) fail "the seed was not loaded: Nova does not start" ;;
+    esac
+fi
+
+# ------------------------------------------------------------------------------------------ 4. nova init
 # FRESH: this start made the demo (mongod here, and `nova init` set up a new organization), so the self-check may write to
 # it. A demo kept from an earlier start, in a database outside the pod, is written nothing.
 FRESH=()
-if [ -n "${NOVA_OVERLAY:-}" ]; then
+if [ -n "$SEEDED" ]; then
+    :   # the seed is the organization; the self-check writes nothing to it
+elif [ -n "${NOVA_OVERLAY:-}" ]; then
     DEMO=()
     [ "${NOVA_DEMO:-}" = "1" ] && DEMO=(--demo)
     say "nova init --if-new --overlay $NOVA_OVERLAY ${DEMO[*]:-}"
@@ -232,7 +258,7 @@ else
     say "NOVA_OVERLAY is not set: no organization is set up here"
 fi
 
-# ----------------------------------------------------------------------------- 4. Nova, last, and 5. selfcheck
+# ----------------------------------------------------------------------------- 5. Nova, last, and 6. selfcheck
 cool_wait
 say "starting nova on 0.0.0.0:$PORT"
 nova serve --host 0.0.0.0 --port "$PORT" --agents &
@@ -251,7 +277,7 @@ PY
 ) &
 CHECK_PID=$!
 
-# ------------------------------------------------------------------------------------------- 6. until a stop
+# ------------------------------------------------------------------------------------------- 7. until a stop
 # if Nova, SearXNG or mongod ends by itself, the rest are stopped in order and the start fails. coolwsd ending is not
 # that: Nova goes on without it (its viewer then fails, and the self-check says so at its next run).
 PIDS=("$NOVA_PID" "$SEARX_PID")

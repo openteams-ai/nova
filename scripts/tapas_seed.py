@@ -1,0 +1,160 @@
+"""Load the seed NOVA_SEED names when the database is empty (scripts/tapas-start.sh, before ``nova init``).
+
+One rule, whether mongod runs in the pod or the database is outside it: the database is looked at first. Only an empty
+one is seeded; one that holds anything is left as it is, and nothing is fetched for it.
+
+NOVA_SEED is a path relative to the app's home folder (as the start script was given it, ``argv[2]``; it may be read
+only), or ``s3://<bucket>/<key>``, fetched with rclone into ``argv[1]`` (a folder under scratch, removed after a load
+that worked). A key that ends in ``/`` is a folder of files; any other names one file. The bucket is reached with the
+NOVA_BACKUP_S3_ENDPOINT, _REGION, _PATH_STYLE, _KEY_ID and _SECRET settings. rclone is told them in its environment:
+never on a command line, and nothing here prints one.
+
+The seed is loaded by ``nova seed load`` (with NOVA_OVERLAY, when set). A load that fails leaves the database empty, so
+the next start tries again.
+
+Exit code: 0 the seed was loaded; 10 the database is not empty, so it was not; anything else, the start must stop.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from nova import cli
+
+SKIPPED = 10
+REMOTE = "novaseed"
+# what rclone may see of this start's environment, besides the bucket's own settings below: never NOVA_SECRET and the rest
+PASSED_ON = ("PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "RCLONE_CACHE_DIR", "HTTP_PROXY",
+             "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+             "SSL_CERT_FILE", "SSL_CERT_DIR")
+
+
+class Refused(Exception):
+    """The words the start stops with."""
+
+
+def say(words: str) -> None:
+    print(f"nova start: {words}", flush=True)
+
+
+def check_name(spec: str) -> None:
+    """NOVA_SEED's shape, before anything is read or fetched."""
+    if spec.startswith("s3://"):
+        bucket, slash, _ = spec[len("s3://"):].partition("/")
+        if not bucket or not slash:
+            raise Refused(f"NOVA_SEED={spec}: write it s3://<bucket>/<key>, or s3://<bucket>/<folder>/")
+    elif "://" in spec or spec.startswith("/") or ".." in spec.split("/"):
+        raise Refused(f"NOVA_SEED={spec}: it is a path inside the app's home folder (not absolute, no ..), or "
+                      f"s3://<bucket>/<key>")
+
+
+def rclone_env(environ) -> dict[str, str]:
+    """The environment rclone gets: the bucket as a remote of its own, made of environment variables."""
+    key_id, secret = environ.get("NOVA_BACKUP_S3_KEY_ID"), environ.get("NOVA_BACKUP_S3_SECRET")
+    if not key_id or not secret:
+        raise Refused("NOVA_SEED is in a bucket, and NOVA_BACKUP_S3_KEY_ID and NOVA_BACKUP_S3_SECRET are not both set "
+                      "(they are Tapas secrets)")
+    endpoint = environ.get("NOVA_BACKUP_S3_ENDPOINT", "")
+    env = {k: environ[k] for k in PASSED_ON if k in environ}
+    remote = {
+        "TYPE": "s3",
+        "PROVIDER": "Other" if endpoint else "AWS",
+        "ACCESS_KEY_ID": key_id,
+        "SECRET_ACCESS_KEY": secret,
+        "ENDPOINT": endpoint,
+        "REGION": environ.get("NOVA_BACKUP_S3_REGION", ""),
+        "FORCE_PATH_STYLE": "true" if environ.get("NOVA_BACKUP_S3_PATH_STYLE") == "1" else "false",
+    }
+    env.update({f"RCLONE_CONFIG_{REMOTE.upper()}_{k}": v for k, v in remote.items() if v})
+    env["RCLONE_CONFIG"] = "/dev/null"  # no file: the remote is the variables above
+    return env
+
+
+def fetch(spec: str, into: Path) -> Path:
+    """The seed at an s3:// address, downloaded into ``into``: a folder for a key ending in ``/``, else one file, which
+    keeps its name."""
+    bucket, _, key = spec[len("s3://"):].partition("/")
+    folder = not key or key.endswith("/")
+    name = key.rstrip("/").rsplit("/", 1)[-1] or "seed"
+    if name in (".", ".."):
+        raise Refused(f"NOVA_SEED={spec}: the key must end in a name")
+    dest = into / name
+    env = rclone_env(os.environ)
+    into.mkdir(parents=True)
+    say(f"fetching the seed {spec}")
+    try:
+        done = subprocess.run(["rclone", "copy" if folder else "copyto", f"{REMOTE}:{bucket}/{key}", str(dest)], env=env)
+    except OSError as exc:
+        raise Refused(f"the seed could not be fetched: rclone did not run ({exc.strerror})") from None
+    if done.returncode != 0:
+        raise Refused(f"the seed could not be fetched from {spec} (rclone ended with {done.returncode}; its words are "
+                      f"above)")
+    if folder:
+        if not dest.is_dir() or not any(dest.iterdir()):
+            raise Refused(f"there is no seed at {spec}: the folder is empty or not there")
+    elif not dest.is_file():
+        raise Refused(f"there is no file at {spec} (a seed that is a folder is named with a / at its end)")
+    return dest
+
+
+def clear(store) -> None:
+    """Empty the database, collection by collection: the app's own database user may not drop a database."""
+    for name in store.db.list_collection_names():
+        if not name.startswith("system."):
+            store.db.drop_collection(name)
+
+
+def load(seed: Path) -> None:
+    """``nova seed load``. The database was empty when this began, so after a failure whatever it holds is half a seed
+    and is taken out again (but never when the load refused because something else had written there meanwhile)."""
+    overlay = os.environ.get("NOVA_OVERLAY")
+    command = ["nova", "seed", "load", str(seed)] + (["--overlay", overlay] if overlay else [])
+    done = subprocess.run(command, stderr=subprocess.PIPE, text=True)
+    sys.stderr.write(done.stderr)
+    sys.stderr.flush()
+    if done.returncode == 0:
+        return
+    if "is not empty: a seed is loaded only into" not in done.stderr:
+        with cli.database() as store:
+            if not cli._is_empty(store):
+                clear(store)
+                say(f"the database {store.name} is emptied of the half-loaded seed: the next start tries again")
+    raise Refused(f"`nova seed load` ended with {done.returncode} (its words are above)")
+
+
+def seed(spec: str, scratch: Path, home: str) -> int:
+    check_name(spec)
+    shutil.rmtree(scratch, ignore_errors=True)  # what an earlier start left when it failed
+    with cli.database(read_only=True) as store:
+        if not cli._is_empty(store):
+            say(f"the database {store.name} is not empty: the seed NOVA_SEED names is skipped (nothing is "
+                f"overwritten), and Nova starts on what the database holds")
+            return SKIPPED
+    if spec.startswith("s3://"):
+        source = fetch(spec, scratch)
+    else:
+        source = Path(home) / spec
+        if not home or not source.exists():
+            raise Refused(f"there is no seed at {source} (NOVA_SEED={spec}, under the app's home folder)")
+    say(f"loading the seed {spec}")
+    load(source)
+    shutil.rmtree(scratch, ignore_errors=True)
+    say("the seed is loaded: `nova init` is not run")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    scratch, home = Path(argv[1]), argv[2]
+    try:
+        return seed(os.environ["NOVA_SEED"], scratch, home)
+    except Refused as why:
+        say(str(why))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

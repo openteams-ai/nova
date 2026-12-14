@@ -1,0 +1,337 @@
+"""The start script's seed (``NOVA_SEED``, ``scripts/tapas_seed.py``): ``scripts/tapas-start.sh`` itself is run, as with a
+database outside the pod (the test Mongo), with a folder for the app's home. ``nova seed load`` and ``nova serve`` are the
+real ones; SearXNG, rclone and the self-check are stubs."""
+
+import json
+import os
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from conftest import TEST_URI, M, workshop_overlay
+from nova import cli
+from nova.hub import Hub
+from nova.store import client_for
+from test_seed import FILE, FILE_ID, seeded  # noqa: F401  (``seeded``: a saved seed of a workshop with a record and a file)
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import tapas_seed  # noqa: E402
+
+KEY_ID, KEY_SECRET = "seed-key-id-7f3a", "seed-bucket-secret-91bd"
+NEW_SECRET = "the-new-hubs-own-secret"
+SEEDED_LINE = "seeded the database"
+SKIPPED_LINE = "is not empty: the seed NOVA_SEED names is skipped"
+
+
+def _script(path: Path, text: str) -> Path:
+    path.write_text(text)
+    path.chmod(0o755)
+    return path
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _database(name: str):
+    return client_for(TEST_URI)[name]
+
+
+def _count(name: str) -> int:
+    """How many documents the database holds, in any collection."""
+    db = _database(name)
+    return sum(db[c].count_documents({}) for c in db.list_collection_names() if not c.startswith("system."))
+
+
+class Pod:
+    """What the start script finds: a home folder, a scratch folder, a bucket (a folder, reached by a stub rclone), and
+    stubs on PATH."""
+
+    def __init__(self, top: Path, seeded):
+        self.top, self.seeded = top, seeded
+        self.home, self.scratch, self.run = top / "home", top / "scratch", top / "run"
+        self.bucket, self.bin, self.state = top / "bucket", top / "bin", top / "state-new"
+        for d in (self.home, self.scratch, self.bin, self.bucket / "seeds"):
+            d.mkdir(parents=True)
+        shutil.copytree(seeded["seed"], self.home / "seeds" / "staging")
+        self.database = seeded["target"]()
+        self.nova_calls, self.rclone_calls = top / "nova-calls", top / "rclone-calls"
+        _script(self.bin / "nova", f'#!/bin/sh\necho "$@" >> "{self.nova_calls}"\n'
+                                   f'[ "$1" = selfcheck ] && exec sleep 600\nexec "{sys.executable}" -m nova.cli "$@"\n')
+        _script(self.bin / "searx", "#!/bin/sh\nexec sleep 600\n")
+        # rclone copy|copyto novaseed:<bucket>/<key> <dest>, from the folder; what it was told is written down
+        _script(self.bin / "rclone", f"""#!{sys.executable}
+import json, os, shutil, sys
+from pathlib import Path
+with open({str(self.rclone_calls)!r}, "a") as fh:
+    fh.write(json.dumps({{"argv": sys.argv[1:], "env": dict(os.environ)}}) + "\\n")
+verb, source, dest = sys.argv[1:4]
+source = Path({str(self.bucket)!r}) / source.split(":", 1)[1]
+if not source.exists():
+    if verb == "copy":   # as rclone on S3: a prefix with nothing under it copies nothing, and is no error
+        sys.exit(0)
+    print("ERROR : object not found", file=sys.stderr)
+    sys.exit(3)
+if source.is_dir():
+    shutil.copytree(source, dest, dirs_exist_ok=True)
+else:
+    Path(dest).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, dest)
+""")
+
+    def env(self, seed: str, **extra) -> dict:
+        env = {"PATH": f"{self.bin}:{Path(sys.executable).parent}:{os.environ['PATH']}", "HOME": str(self.home),
+               "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
+               "NOVA_DATABASE": TEST_URI, "NOVA_DATABASE_NAME": self.database, "NOVA_STATE": str(self.state),
+               "NOVA_SECRET": NEW_SECRET, "NOVA_DEFAULT_MODEL": "standin", "OLLAMA_URL": "http://127.0.0.1:9",
+               "NOVA_SEED": seed, "NOVA_SCRATCH": str(self.scratch), "NOVA_RUN_DIR": str(self.run),
+               "NOVA_SEARXNG_PYTHON": str(self.bin / "searx"), "NOVA_PORT": str(_free_port()),
+               "NOVA_BACKUP_S3_ENDPOINT": "http://127.0.0.1:9", "NOVA_BACKUP_S3_REGION": "us-east-2",
+               "NOVA_BACKUP_S3_PATH_STYLE": "1", "NOVA_BACKUP_S3_KEY_ID": KEY_ID, "NOVA_BACKUP_S3_SECRET": KEY_SECRET}
+        env.update(extra)
+        return env
+
+    def start(self, seed: str, serving=None, **extra) -> tuple[int, str]:
+        """Run the start script: to its end when it stops by itself, else until Nova takes connections, when
+        ``serving(env)`` runs and the script is stopped. Returns its exit code and its log."""
+        env, log = self.env(seed, **extra), self.top / "start.log"
+        with open(log, "w") as out:
+            proc = subprocess.Popen(["bash", str(ROOT / "scripts" / "tapas-start.sh")], env=env, stdout=out,
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            deadline = time.monotonic() + 120
+            while proc.poll() is None:
+                assert time.monotonic() < deadline, log.read_text()
+                try:
+                    socket.create_connection(("127.0.0.1", int(env["NOVA_PORT"])), timeout=1).close()
+                except OSError:
+                    time.sleep(0.1)
+                    continue
+                if serving:
+                    serving(env)
+                proc.send_signal(signal.SIGTERM)
+                proc.wait(timeout=90)
+            return proc.returncode, log.read_text()
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)  # whatever a failed test left of this start's own processes
+            except ProcessLookupError:
+                pass
+
+    def calls(self, path: Path) -> list[str]:
+        return path.read_text().splitlines() if path.exists() else []
+
+
+@pytest.fixture
+def pod(seeded, tmp_path, monkeypatch):  # noqa: F811
+    return Pod(tmp_path / "pod", seeded)
+
+
+def _get(env, path: str, token: str) -> dict:
+    req = urllib.request.Request(f"http://127.0.0.1:{env['NOVA_PORT']}{path}",
+                                 headers={"Authorization": f"Bearer {token}"})
+    with urllib.request.urlopen(req, timeout=60) as answer:
+        return json.load(answer)
+
+
+def _serves_the_seed(pod, monkeypatch, seen: dict):
+    def look(env):
+        monkeypatch.setenv("NOVA_SECRET", NEW_SECRET)
+        monkeypatch.setenv("NOVA_DATABASE_NAME", pod.database)
+        hub = Hub(pod.state)
+        token = hub.issue_token(M(hub, "jo"), "jo", "test")
+        seen["me"] = _get(env, "/api/me", token)
+        seen["record"] = _get(env, f"/api/records/{pod.seeded['ref']}", token)
+        seen["file"] = hub.db.get_file(FILE_ID)[0]
+        seen["organization"] = hub.organization.get("name")
+    return look
+
+
+def test_a_seed_in_the_home_folder_is_loaded_into_an_empty_database_and_served(pod, monkeypatch):
+    seen = {}
+    pod.home.chmod(0o555)  # as a shared app's home is
+    try:
+        code, log = pod.start("seeds/staging", _serves_the_seed(pod, monkeypatch, seen),
+                              NOVA_OVERLAY=workshop_overlay())
+    finally:
+        pod.home.chmod(0o755)
+    assert code == 0, log
+    assert SEEDED_LINE in log and "track verifies" in log, log
+    assert seen["me"]["organization"] == seen["organization"] and seen["record"]["id"] in pod.seeded["ref"]
+    assert seen["file"] == FILE
+    calls = pod.calls(pod.nova_calls)
+    assert f"seed load {pod.home}/seeds/staging --overlay {workshop_overlay()}" in calls, calls
+    assert not [c for c in calls if c.startswith("init")], calls
+    assert not pod.calls(pod.rclone_calls)
+
+
+@pytest.mark.parametrize("seed", ["seeds/staging", "s3://nova-backups/seeds/staging/"])
+def test_a_database_that_is_not_empty_is_neither_fetched_for_nor_loaded(pod, seed):
+    _database(pod.database)["of_its_own"].insert_one({"_id": "kept"})
+    shutil.copytree(pod.seeded["seed"], pod.bucket / "nova-backups" / "seeds" / "staging")
+    code, log = pod.start(seed, lambda env: None, NOVA_OVERLAY=workshop_overlay())
+    assert code == 0 and SKIPPED_LINE in log, log
+    assert not pod.calls(pod.rclone_calls), log
+    calls = pod.calls(pod.nova_calls)
+    assert not [c for c in calls if c.startswith("seed")], calls
+    assert [c for c in calls if c.startswith("init --if-new")] and [c for c in calls if c.startswith("serve")], calls
+    assert _database(pod.database)["of_its_own"].find_one({"_id": "kept"})
+
+
+def test_a_seeded_database_is_started_again_as_it_is(pod):
+    code, log = pod.start("seeds/staging", lambda env: None)
+    assert code == 0 and SEEDED_LINE in log, log
+    _database(pod.database)["of_its_own"].insert_one({"_id": "made-since"})
+    code, log = pod.start("seeds/staging", lambda env: None)
+    assert code == 0 and SKIPPED_LINE in log and SEEDED_LINE not in log, log
+    assert _database(pod.database)["of_its_own"].find_one({"_id": "made-since"})
+
+
+def test_a_seed_with_the_demo_is_refused(pod):
+    code, log = pod.start("seeds/staging", NOVA_DEMO="1", NOVA_OVERLAY=workshop_overlay())
+    assert code != 0 and "NOVA_SEED and NOVA_DEMO=1 are both set" in log, log
+    assert not pod.calls(pod.nova_calls) and _count(pod.database) == 0, log
+
+
+def test_a_changed_seed_stops_the_start(pod):
+    events = pod.home / "seeds" / "staging" / "events.jsonl"
+    events.write_text(events.read_text() + "\n")
+    code, log = pod.start("seeds/staging", NOVA_OVERLAY=workshop_overlay())
+    assert code != 0 and "does not match its manifest's digest" in log, log
+    assert "the seed was not loaded: Nova does not start" in log and "starting nova" not in log, log
+    assert _count(pod.database) == 0
+
+
+@pytest.mark.parametrize("seed,words", [("seeds/not-there", "there is no seed at {home}/seeds/not-there"),
+                                        ("../home/seeds/staging", "it is a path inside the app's home folder"),
+                                        ("{home}/seeds/staging", "it is a path inside the app's home folder")])
+def test_a_missing_or_outside_seed_stops_the_start(pod, seed, words):
+    code, log = pod.start(seed.format(home=pod.home), NOVA_OVERLAY=workshop_overlay())
+    assert code != 0 and words.format(home=pod.home) in log, log
+    assert "starting nova" not in log and _count(pod.database) == 0
+
+
+def test_a_load_that_does_not_verify_leaves_the_database_empty(pod, monkeypatch):
+    """A failure after ``seed load`` has put everything in (here: the state folder holds another track's anchors)."""
+    other = pod.top / "state-other"
+    monkeypatch.setenv("NOVA_DATABASE_NAME", pod.seeded["target"]())
+    cli.main(["--state", str(other), "init", "--overlay", workshop_overlay()])
+    Hub(other).track.anchor()
+    pod.state.mkdir()
+    shutil.copy(other / "track.anchors", pod.state / "track.anchors")
+    code, log = pod.start("seeds/staging")
+    assert code != 0 and "the track does NOT verify" in log, log
+    assert "emptied of the half-loaded seed" in log and "starting nova" not in log, log
+    assert _count(pod.database) == 0
+
+
+def test_a_seed_folder_in_a_bucket_is_fetched_loaded_and_removed(pod):
+    shutil.copytree(pod.seeded["seed"], pod.bucket / "nova-backups" / "seeds" / "staging")
+    left = pod.scratch / "seed" / "staging"   # a download an earlier, failed start left
+    left.mkdir(parents=True)
+    (left / "stale").write_text("stale")
+    code, log = pod.start("s3://nova-backups/seeds/staging/", lambda env: None)
+    assert code == 0 and SEEDED_LINE in log and "track verifies" in log, log
+    assert _count(pod.database) > 0 and not (pod.scratch / "seed").exists()
+    (call,) = [json.loads(line) for line in pod.calls(pod.rclone_calls)]
+    assert call["argv"] == ["copy", "novaseed:nova-backups/seeds/staging/", f"{pod.scratch}/seed/staging"]
+    told = call["env"]
+    assert told["RCLONE_CONFIG_NOVASEED_ACCESS_KEY_ID"] == KEY_ID
+    assert told["RCLONE_CONFIG_NOVASEED_SECRET_ACCESS_KEY"] == KEY_SECRET
+    assert told["RCLONE_CONFIG_NOVASEED_ENDPOINT"] == "http://127.0.0.1:9"
+    assert told["RCLONE_CONFIG_NOVASEED_REGION"] == "us-east-2"
+    assert told["RCLONE_CONFIG_NOVASEED_FORCE_PATH_STYLE"] == "true"
+    assert "NOVA_SECRET" not in told and "NOVA_DATABASE" not in told
+    assert KEY_SECRET not in log and KEY_ID not in log
+
+
+def test_a_single_file_in_a_bucket_is_fetched_and_handed_to_seed_load(pod):
+    (pod.bucket / "nova-backups" / "seeds").mkdir(parents=True)
+    (pod.bucket / "nova-backups" / "seeds" / "staging.h5").write_bytes(b"one file")
+    kept = pod.top / "kept"
+    # the load here only keeps what it was given: what a single file holds is `seed load`'s affair
+    _script(pod.bin / "nova", f'#!/bin/sh\necho "$@" >> "{pod.nova_calls}"\n'
+                              f'if [ "$1" = seed ]; then cp "$3" "{kept}"; fi\n')   # `serve` ends at once
+    code, log = pod.start("s3://nova-backups/seeds/staging.h5")
+    assert "the seed is loaded" in log, log
+    assert kept.read_bytes() == b"one file"
+    assert f"seed load {pod.scratch}/seed/staging.h5" in pod.calls(pod.nova_calls)
+    assert json.loads(pod.calls(pod.rclone_calls)[0])["argv"][0] == "copyto"
+
+
+@pytest.mark.parametrize("seed,words", [
+    ("s3://nova-backups/seeds/nothing", "the seed could not be fetched from s3://nova-backups/seeds/nothing"),
+    ("s3://nova-backups/seeds/nothing/", "there is no seed at s3://nova-backups/seeds/nothing/"),
+    ("s3://nova-backups/seeds", "there is no file at s3://nova-backups/seeds")])   # a folder, named with no /
+def test_a_fetch_that_fails_stops_the_start_in_words(pod, seed, words):
+    (pod.bucket / "nova-backups" / "seeds").mkdir(parents=True)
+    (pod.bucket / "nova-backups" / "seeds" / "a-file").write_text("x")
+    code, log = pod.start(seed, NOVA_OVERLAY=workshop_overlay())
+    assert code != 0 and words in log, log
+    assert "starting nova" not in log and not [c for c in pod.calls(pod.nova_calls) if c.startswith("seed")], log
+    assert _count(pod.database) == 0 and KEY_SECRET not in log
+
+
+def test_a_bucket_needs_its_key_pair(pod):
+    code, log = pod.start("s3://nova-backups/seeds/staging/", NOVA_BACKUP_S3_SECRET="")
+    assert code != 0 and "are not both set" in log and not pod.calls(pod.rclone_calls), log
+
+
+def test_a_bucket_on_aws_is_asked_by_its_own_addresses():
+    env = tapas_seed.rclone_env({"NOVA_BACKUP_S3_KEY_ID": "a", "NOVA_BACKUP_S3_SECRET": "b", "PATH": "/bin",
+                                 "ANTHROPIC_API_KEY": "c"})
+    assert env["RCLONE_CONFIG_NOVASEED_PROVIDER"] == "AWS"
+    assert env["RCLONE_CONFIG_NOVASEED_FORCE_PATH_STYLE"] == "false"  # rclone's own default is true
+    assert "RCLONE_CONFIG_NOVASEED_ENDPOINT" not in env and "ANTHROPIC_API_KEY" not in env
+
+
+@pytest.mark.parametrize("seed", ["/etc/passwd", "../elsewhere", "seeds/../../x", "https://example.org/seed",
+                                  "s3://bucket-only", "s3:///no-bucket"])
+def test_a_seed_name_that_leaves_the_home_folder_or_is_no_address_is_refused(seed):
+    with pytest.raises(tapas_seed.Refused):
+        tapas_seed.check_name(seed)
+
+
+def test_a_database_is_emptied_without_dropping_it(seeded, monkeypatch):  # noqa: F811
+    """The app's database user may write and drop collections, and may not drop the database."""
+    def refused(*_):
+        raise AssertionError("not authorized to drop the database")
+    monkeypatch.setenv("NOVA_DATABASE_NAME", seeded["target"]())
+    with cli.database() as store, monkeypatch.context() as patched:  # the client is shared: put back at once
+        store.db["records"].insert_one({"_id": "half"})
+        store.put_file(FILE_ID, FILE, {"filename": "a.txt"})
+        patched.setattr(store.client, "drop_database", refused, raising=False)
+        tapas_seed.clear(store)
+        assert cli._is_empty(store)
+
+
+@pytest.mark.parametrize("words,left", [("OperationFailure: not authorized", 0),
+                                        ("the database x is not empty: a seed is loaded only into a new one", 1)])
+def test_after_a_failed_load_only_what_the_load_put_there_is_taken_out(seeded, monkeypatch, tmp_path, words, left):  # noqa: F811
+    """A ``seed load`` that could not undo itself leaves documents behind; one that refused because something else had
+    written there has put nothing in, and nothing is taken out."""
+    name = seeded["target"]()
+    monkeypatch.setenv("NOVA_DATABASE_NAME", name)
+    failing = tmp_path / "nova"
+    _script(failing, f"""#!{sys.executable}
+import sys
+import pymongo
+pymongo.MongoClient({TEST_URI!r})[{name!r}]["records"].insert_one({{"_id": "there"}})
+sys.exit({words!r})
+""")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    with pytest.raises(tapas_seed.Refused):
+        tapas_seed.load(seeded["seed"])
+    # (NOVA_DATABASE_NAME is one of this process's databases, by the name the stub was given)
+    assert _database(name)["records"].count_documents({}) == left
