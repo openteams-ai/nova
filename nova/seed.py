@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import sys
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from . import cli
 from . import definitions
 from . import pack as packmod
 from .contract import CORE_CONTRACT
+from .store import OWN_LOAD
 from .track import GENESIS, Track, hub_secret, with_older
 
 SEED_FORMAT = "nova-seed/1"
@@ -430,13 +432,22 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None) -> dict:
                          "--overlay <path or name> (or NOVA_OVERLAY)")
     sd.mkdir(parents=True, exist_ok=True)
     secret = hub_secret(sd)  # made here (state/.secret) when there is none: the seed never carries one
+    # named by whoever must know whether a mark left behind is this load's (scripts/tapas_seed.py)
+    token = os.environ.get("NOVA_SEED_LOAD_TOKEN") or secrets.token_hex(16)
     with cli.database() as store:
-        if not cli._is_empty(store):
-            raise SystemExit(f"the database {store.name} is not empty: a seed is loaded only into a new, empty "
-                             f"database (name another with --database)")
         name = store.name
-        track = Track(store, secret, cli._anchor_store(sd))
-        stale = bool(track.anchors) and track.has_anchors()  # anchors of a track this database does not have
+        if not store.claim_load(token):  # before the look: of two loads at once, one goes on
+            raise SystemExit(store.unfinished_load())
+        try:
+            if not cli._is_empty(store):
+                raise SystemExit(f"the database {store.name} is not empty: a seed is loaded only into a new, empty "
+                                 f"database (name another with --database)")
+            track = Track(store, secret, cli._anchor_store(sd))
+            stale = bool(track.anchors) and track.has_anchors()  # anchors of a track this database does not have
+        except BaseException:
+            store.release_load(token)
+            raise
+    own = OWN_LOAD.set(token)  # this load's own hub may open the marked database
     try:
         with cli.database() as store:
             with source(src) as seed:
@@ -462,9 +473,13 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None) -> dict:
             for p in v["problems"]:
                 print("  -", p, file=sys.stderr)
             raise SystemExit(1)
+        with cli.database() as store:
+            store.release_load(token)
     except BaseException:
-        _empty_again(sd, stale)
+        _empty_again(sd, stale, token)
         raise
+    finally:
+        OWN_LOAD.reset(own)
     print(f"seeded the database {name} from {said(src)} (seed {manifest['digest'][:12]}): the track's "
           f"{manifest['head']['seq']} events are sealed under this hub's secret, and one more says so.")
     _say_upgrades(hub, manifest)
@@ -472,20 +487,26 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None) -> dict:
     return v
 
 
-def _empty_again(sd: Path, stale: bool) -> None:
+def _empty_again(sd: Path, stale: bool, token: str) -> None:
     """After a load that failed: the database, empty when it began, has its collections dropped, so no half-loaded seed
-    is left behind. Collections and not the database, which Nova's own user (MongoDB's ``readWrite``) may not drop.
+    is left behind, while the mark on it is still this load's; ``locks`` stays. Collections and not the database, which
+    Nova's own user (MongoDB's ``readWrite``) may not drop.
     Anchors this load wrote are set aside first, or the next load would not verify against them; where there were
     anchors before it (``stale``) they are left as they are. A failure here is said, and the load's own is raised."""
     try:
         with cli.database(read_only=True) as store:  # opened with no index made: that would make collections again
+            if (store.load_mark() or {}).get("token") != token:
+                print(f"the database {store.name} is left as it is: this load's mark is gone from it, so it is no longer "
+                      f"this load's to empty.", file=sys.stderr)
+                return
             try:
                 if not stale:
                     cli._set_aside_anchors(store, sd)
             finally:
                 for name in store.db.list_collection_names():
-                    if not name.startswith("system."):
+                    if not name.startswith("system.") and name != "locks":
                         store.db.drop_collection(name)
+                store.release_load(token)
                 print(f"the database {store.name} is empty again.", file=sys.stderr)
     except Exception as exc:  # noqa: BLE001
         print(f"warning: the half-loaded database could not be cleared ({exc}): drop its collections before loading "

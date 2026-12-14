@@ -49,9 +49,11 @@ def _database(name: str):
 
 
 def _count(name: str) -> int:
-    """How many documents the database holds, in any collection."""
+    """How many documents the database holds, in any collection but ``locks`` (the writer's lease stays), and a mark a
+    load left there."""
     db = _database(name)
-    return sum(db[c].count_documents({}) for c in db.list_collection_names() if not c.startswith("system."))
+    return (sum(db[c].count_documents({}) for c in db.list_collection_names() if not c.startswith("system.") and c != "locks")
+            + db["locks"].count_documents({"_id": "seed-load"}))
 
 
 class Pod:
@@ -313,26 +315,31 @@ def test_a_database_is_emptied_without_dropping_it(seeded, monkeypatch):  # noqa
         store.db["records"].insert_one({"_id": "half"})
         store.put_file(FILE_ID, FILE, {"filename": "a.txt"})
         patched.setattr(store.client, "drop_database", refused, raising=False)
+        store.db["locks"].insert_one({"_id": "another", "owner": "the writer's lease, say"})
         tapas_seed.clear(store)
-        assert cli._is_empty(store)
+        assert cli._is_empty(store) and store.db["locks"].find_one({"_id": "another"})
 
 
-@pytest.mark.parametrize("words,left", [("OperationFailure: not authorized", 0),
-                                        ("the database x is not empty: a seed is loaded only into a new one", 1)])
-def test_after_a_failed_load_only_what_the_load_put_there_is_taken_out(seeded, monkeypatch, tmp_path, words, left):  # noqa: F811
-    """A ``seed load`` that could not undo itself leaves documents behind; one that refused because something else had
-    written there has put nothing in, and nothing is taken out."""
+@pytest.mark.parametrize("mark,left", [("this start's", 0), ("another's", 1), ("none", 1)])
+def test_after_a_load_that_was_killed_only_what_it_put_there_is_taken_out(seeded, monkeypatch, tmp_path, mark, left):  # noqa: F811
+    """A ``seed load`` that could not undo itself leaves its mark and documents behind; without this start's mark,
+    whatever is there is someone else's, and nothing is taken out."""
     name = seeded["target"]()
     monkeypatch.setenv("NOVA_DATABASE_NAME", name)
+    token = {"this start's": 'os.environ["NOVA_SEED_LOAD_TOKEN"]', "another's": '"another"', "none": "None"}[mark]
     failing = tmp_path / "nova"
     _script(failing, f"""#!{sys.executable}
-import sys
+import os
 import pymongo
-pymongo.MongoClient({TEST_URI!r})[{name!r}]["records"].insert_one({{"_id": "there"}})
-sys.exit({words!r})
+db = pymongo.MongoClient({TEST_URI!r})[{name!r}]
+if {token}:
+    db["locks"].insert_one({{"_id": "seed-load", "token": {token}}})
+db["records"].insert_one({{"_id": "there"}})
+os.kill(os.getpid(), 9)
 """)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     with pytest.raises(tapas_seed.Refused):
         tapas_seed.load(seeded["seed"])
     # (NOVA_DATABASE_NAME is one of this process's databases, by the name the stub was given)
     assert _database(name)["records"].count_documents({}) == left
+    assert _database(name)["locks"].count_documents({"_id": "seed-load"}) == (1 if mark == "another's" else 0)

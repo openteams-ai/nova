@@ -37,7 +37,9 @@ def app(server, seeded, monkeypatch, tmp_path):  # noqa: F811  (the seed is made
 
 
 def _left(db) -> list:
-    return [n for n in db.list_collection_names() if not n.startswith("system.")]
+    """What is left but ``locks``, which holds no mark of a load."""
+    assert not db["locks"].find_one({"_id": "seed-load"})
+    return [n for n in db.list_collection_names() if not n.startswith("system.") and n != "locks"]
 
 
 def _load(how, seeded, state):  # noqa: F811

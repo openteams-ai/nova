@@ -197,9 +197,9 @@ in place of `nova init`.
   the seed is not fetched or loaded, the log says it was skipped, and Nova starts on what is there. Nothing is
   overwritten. To seed again, empty the database yourself.
 - **A seed that is missing, changed, made by newer code or does not verify stops the start,** with words saying which,
-  and the database is left empty, so the next start tries again. Nova never serves a failed load. One exception: if the
-  container is killed in the middle of a load into an outside database, what was written stays, and the next start takes
-  it for the database's own; empty that database before starting again.
+  and the database is left empty, so the next start tries again. Nova never serves a failed load. A load killed half way (the container
+  stopped in the middle, into an outside database) leaves its mark on the database, and Nova then refuses to start on it,
+  saying so: empty that database (drop its collections, `locks` among them) and start again.
 - `NOVA_OVERLAY`, when set, is the overlay the seed is loaded on; unset, the image's overlay of the same name as the
   seed's. The load never takes a place or a module from the seed: only Nova's own modules, by name, and no file the
   seed's manifest does not name. `NOVA_DEMO=1` with `NOVA_SEED` is refused.

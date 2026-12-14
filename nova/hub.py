@@ -37,7 +37,7 @@ from . import overlay_scripts
 from . import workflows as wfmod
 from .authz import Authorizer, LocalAuthorizer, OLDER_NAMES, SCHEME_RELATIONS, newer
 from .db import Database, open_database, utcnow
-from .store import ASC, DESC, RUNS_NEWEST
+from .store import ASC, DESC, OWN_LOAD, RUNS_NEWEST
 from .catalog import CatalogMixin, lifecycle_fit
 from .credentials import CredentialsMixin
 from .outbox import OutboxMixin
@@ -53,6 +53,7 @@ from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
 from .records import LocalRecordStore, RecordStore, new_id
+from .anchors import SetupError
 from .anchors import choose as anchors_for
 from .track import Track, hub_secret, with_older
 from . import decimals
@@ -289,6 +290,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.state_dir = Path(state_dir) if state_dir else None
         # the organization's database (NOVA_DATABASE); a hub with no state directory gets a scratch one
         self.db = open_database() if self.state_dir else open_database(database=f"nova_{secrets.token_hex(6)}")
+        mark = self.db.load_mark()
+        if mark and mark.get("token") != OWN_LOAD.get():
+            raise SetupError(self.db.unfinished_load())  # half a seed, or one still being loaded
         self.db.memoized |= {t for t, _ in self.KINDS.values()} | {"settings"}  # every write reads them: once in a transaction
         self.db.memoized_gets |= {"records"}  # a write's checks read the same few records (what owns it, what it sits under) again and again
         self.db.on_write.append(self._definition_written)  # a request that writes one reads them afresh from then on

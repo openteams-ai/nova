@@ -18,6 +18,7 @@ Exit code: 0 the seed was loaded; 10 the database is not empty, so it was not; a
 from __future__ import annotations
 
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -102,27 +103,29 @@ def fetch(spec: str, into: Path) -> Path:
 
 
 def clear(store) -> None:
-    """Empty the database, collection by collection: the app's own database user may not drop a database."""
+    """Empty the database, collection by collection: the app's own database user may not drop a database. ``locks``,
+    where the writer's lease and a load's mark are, stays."""
     for name in store.db.list_collection_names():
-        if not name.startswith("system."):
+        if not name.startswith("system.") and name != "locks":
             store.db.drop_collection(name)
 
 
 def load(seed: Path) -> None:
-    """``nova seed load``. The database was empty when this began, so after a failure whatever it holds is half a seed
-    and is taken out again (but never when the load refused because something else had written there meanwhile)."""
+    """``nova seed load``. One that fails empties the database itself; one that was killed leaves its mark, and only then,
+    the mark being this start's own, is what it left taken out here. Anything else is never touched."""
     overlay = os.environ.get("NOVA_OVERLAY")
     command = ["nova", "seed", "load", str(seed)] + (["--overlay", overlay] if overlay else [])
-    done = subprocess.run(command, stderr=subprocess.PIPE, text=True)
+    token = secrets.token_hex(16)
+    done = subprocess.run(command, stderr=subprocess.PIPE, text=True, env={**os.environ, "NOVA_SEED_LOAD_TOKEN": token})
     sys.stderr.write(done.stderr)
     sys.stderr.flush()
     if done.returncode == 0:
         return
-    if "is not empty: a seed is loaded only into" not in done.stderr:
-        with cli.database() as store:
-            if not cli._is_empty(store):
-                clear(store)
-                say(f"the database {store.name} is emptied of the half-loaded seed: the next start tries again")
+    with cli.database() as store:
+        if (store.load_mark() or {}).get("token") == token:
+            clear(store)
+            store.release_load(token)
+            say(f"the database {store.name} is emptied of the half-loaded seed: the next start tries again")
     raise Refused(f"`nova seed load` ended with {done.returncode} (its words are above)")
 
 

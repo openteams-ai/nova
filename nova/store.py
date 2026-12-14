@@ -34,6 +34,7 @@ thread's first write to the collection. A page that names three hundred records 
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import os
 import random
 import re
@@ -346,6 +347,13 @@ def _alive(pid) -> bool:
     return True
 
 
+# A seed load marks the database before it looks whether it is empty, and takes the mark off when it has finished, so
+# that a load that was killed half way shows: nothing is served from a database that holds a mark, except to the load
+# whose mark it is (``OWN_LOAD``). In ``locks``, which no dump, seed or emptiness check looks at.
+LOAD_MARK = "seed-load"
+OWN_LOAD: contextvars.ContextVar = contextvars.ContextVar("nova_own_load", default=None)
+
+
 class Store:
     """One MongoDB database."""
 
@@ -417,6 +425,30 @@ class Store:
     def collections(self) -> list[str]:
         return sorted(n for n in self.db.list_collection_names()
                       if not n.startswith(("files.", "system.")) and n != "locks")
+
+    # the mark of a seed load --------------------------------------------------------------------------------------------
+    def load_mark(self) -> dict | None:
+        return self.db["locks"].find_one({"_id": LOAD_MARK})
+
+    def claim_load(self, token: str) -> bool:
+        """Mark that the load ``token`` names has begun. False where a mark is there already."""
+        try:
+            self.db["locks"].insert_one({"_id": LOAD_MARK, "token": token, "at": datetime.now(timezone.utc)})
+        except DuplicateKeyError:
+            return False
+        return True
+
+    def release_load(self, token: str) -> None:
+        """Take the mark off, where it is still that load's."""
+        self.db["locks"].delete_one({"_id": LOAD_MARK, "token": token})
+
+    def unfinished_load(self) -> str:
+        """What to say of a database that holds a load's mark."""
+        at = (self.load_mark() or {}).get("at")
+        return (f"a seed load into the database {self.name} began{f' at {at:%Y-%m-%d %H:%M} UTC' if at else ''} and did "
+                f"not finish: it was stopped, or is still running. What is there is part of a seed, so Nova does not "
+                f"serve it. When no load is running, empty the database (drop its collections, `locks` among them) and "
+                f"load the seed again, or load it into another database.")
 
     # counters and settings ------------------------------------------------------------------------------------------
     def next_seq(self, name: str) -> int:

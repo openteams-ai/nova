@@ -188,7 +188,8 @@ def test_a_seed_that_was_changed_is_refused(seeded, monkeypatch, tmp_path):
     with pytest.raises(SystemExit) as why:
         _load_into(seeded, monkeypatch, tmp_path, name, seed=changed)
     assert "changed after it was recorded" in str(why.value)
-    assert not client_for(TEST_URI)[name].list_collection_names()
+    db = client_for(TEST_URI)[name]  # but ``locks``, the writer's lease, with no mark of a load left on it
+    assert set(db.list_collection_names()) <= {"locks"} and not db["locks"].find_one({"_id": "seed-load"})
 
 
 def test_init_with_a_seed_sets_up_from_it_and_verifies(seeded, monkeypatch, tmp_path, capsys):

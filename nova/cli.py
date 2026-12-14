@@ -62,6 +62,7 @@ from pathlib import Path
 
 from .anchors import SetupError
 from .hub import Hub, HubError
+from .store import LOAD_MARK
 from . import definitions
 from . import pack as packmod
 from . import remarks
@@ -162,6 +163,8 @@ def cmd_init(args):
             raise SystemExit("a seed holds its own records: pass --seed or --demo, not both")
         manifest = seedmod.read(Path(seed_dir), path)  # refused before anything is dropped
     with database() as store:
+        if store.load_mark() and not args.force:  # half a seed is neither there already nor to be replaced unasked
+            raise SystemExit(store.unfinished_load())
         if _has_hub(store) and getattr(args, "if_new", False) and not args.force:
             print(f"the database {store.name} already holds an organization: nothing to set up")
             return
@@ -718,7 +721,7 @@ def _name_problem(entry: dict) -> str | None:
 def _collection_problem(name) -> str | None:
     """What is wrong with the name a seed or a backup gives a collection, or None. Its rows are read from a file of that
     name, so it is a plain name."""
-    if isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_]*", name):
+    if isinstance(name, str) and name != "locks" and re.fullmatch(r"[a-z][a-z0-9_]*", name):
         return None
     return f"it names a collection {name!r} Nova does not have"
 
@@ -856,6 +859,9 @@ def cmd_restore(args):
     if manifest.get("format") != BACKUP_FORMAT:
         raise SystemExit(f"{src}/ is not a backup this version of Nova can restore (format {manifest.get('format')!r})")
     with database() as store:
+        if store.load_mark() and not args.force:
+            raise SystemExit(store.unfinished_load())
+        store.db["locks"].delete_one({"_id": LOAD_MARK})  # --force: what a stopped load left is replaced
         if not _is_empty(store):
             if not args.force:
                 raise SystemExit(f"the database {store.name} is not empty; stop Nova, then pass --force (the "
