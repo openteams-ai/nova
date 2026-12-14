@@ -23,6 +23,7 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_PATH_STYLE` | where backups go (an S3 bucket, or a server that speaks S3). Not secrets. Their values on the laptop are in `docs/tapas-laptop.md` | |
 | `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` | the bucket's key pair | **secret** |
 | `NOVA_SEED` | a seed to load into an empty database instead of `nova init` (below, "Starting from a seed"): a path inside the app's home folder, or `s3://<bucket>/<key>`. Not with `NOVA_DEMO=1` | |
+| `NOVA_SEED_SHA256` | the sha256 of that seed (`nova seed save` prints it): any other is refused before it is read | |
 | `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed | |
 | `NOVA_DEMO` | `1`: set the overlay up with its demo records and work (`nova init --demo`) | |
 | `NOVA_DEMO_PICKER` | `1`: a viewer picks which of the demo's people they act as. Only for a hub made with `--demo`; Nova will not start with it set on any other, or outside Tapas mode. Never set in production | |
@@ -196,7 +197,10 @@ in place of `nova init`.
   state each time. With `NOVA_DATABASE` outside the pod it is the first start: after that the database holds something,
   the seed is not fetched or loaded, the log says it was skipped, and Nova starts on what is there. Nothing is
   overwritten. To seed again, empty the database yourself.
-- **A seed that is missing, changed, made by newer code or does not verify stops the start,** with words saying which,
+- **Set `NOVA_SEED_SHA256`** to the sha256 `nova seed save` printed, and only that seed is loaded. Without it the seed's
+  own checks show that it is whole and agrees with itself, not that nobody rewrote it: whoever can write it can make it
+  agree again, signatures' names included.
+- **A seed that is missing, damaged, made by newer code or does not verify stops the start,** with words saying which,
   and the database is left empty, so the next start tries again. Nova never serves a failed load. A load killed half way (the container
   stopped in the middle, into an outside database) leaves its mark on the database, and Nova then refuses to start on it,
   saying so: empty that database (drop its collections, `locks` among them) and start again.

@@ -101,7 +101,7 @@ def test_loading_records_that_it_was_seeded_from_the_seed_with_its_versions(seed
     state = _load_into(seeded, monkeypatch, tmp_path, seeded["target"]())
     manifest = json.loads((seeded["seed"] / "manifest.json").read_text())
     hub = Hub(state)
-    ev = [e for e in hub.track.list(limit=5000) if e["action"] == "track.seeded"]
+    ev = [e for e in hub.track.list(limit=5000) if e["action"] == "seed.loaded"]
     assert len(ev) == 1 and ev[0]["seq"] == seeded["events"] + 1 and hub.track.authentic(ev[0])
     d = ev[0]["data"]
     assert d["seed"] == manifest["digest"] and d["core"] == manifest["core"] and d["events"] == seeded["events"]

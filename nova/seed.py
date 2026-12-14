@@ -9,9 +9,14 @@ whole, and ``nova seed convert`` turns one form into the other, both without a d
 
 A seed never carries a secret, and the track is sealed with the hub's. So a load **re-signs the track** under the new
 hub's secret: every event keeps its content and its hash (the chain is the seed's own) and gets a new seal and, where it
-is an electronic signature, a new signature over the same words. Before that each event's chain and content hash are
-checked, so a seed whose events were changed after they were recorded is refused rather than sealed. Then one event
-says the track was seeded, from which seed and with what versions, and the track is anchored afresh.
+is an electronic signature, a new signature over the same words. Then one event (``seed.loaded``) says from which seed
+and with what versions the track was loaded and that its signatures were carried and re-keyed, and the track is anchored
+afresh.
+
+The chain, the content hashes and the digest are not keyed: they show a seed is whole and agrees with itself, which
+catches damage and careless edits. **Whoever can write a seed can change anything in it, a signer's name included, and
+make them agree again**, and a load seals the result as this hub's own. To know a seed is the one that was saved, pin it:
+``seed save`` and ``seed check`` print its sha256, and ``seed load --sha256`` refuses any other before reading it.
 """
 
 from __future__ import annotations
@@ -87,6 +92,29 @@ class _Directory(cli._DirSource):
 
     def __exit__(self, *exc):
         return False
+
+
+def pin_of(src: Path) -> str:
+    """The sha256 that pins a seed: an HDF5 file's own; a directory's over every file's place and bytes, the manifest
+    among them. Nothing is parsed to make it."""
+    def sha(p: Path) -> str:
+        with open(p, "rb") as fh:
+            return hashlib.file_digest(fh, "sha256").hexdigest()
+    if src.is_file():
+        return sha(src)
+    return digest_of((p.relative_to(src).as_posix(), sha(p)) for p in src.rglob("*") if p.is_file())
+
+
+def verify_pin(src: Path, pin: str) -> None:
+    """Refuse a seed that is not the one pinned, before any of it is read as a seed."""
+    if src.is_dir():
+        if bad := cli._irregular(src):
+            raise SystemExit(f"{src}/ is not loaded:\n  - " + "\n  - ".join(bad))
+    elif not src.is_file():
+        raise SystemExit(f"there is no seed at {src}")
+    got = pin_of(src)
+    if got != pin.strip().lower():
+        raise SystemExit(f"{said(src)} is not the seed that was pinned: its sha256 is {got}, not {pin}. It is not loaded.")
 
 
 def source(src: Path):
@@ -290,8 +318,9 @@ def checked(rows):
 
 def resign(store, secret: str) -> int:
     """Seal every event of the track under ``secret`` (``mac``, and the signature of a signed event), in order, keeping
-    each one's content and hash. An event whose chain or content hash does not hold is not sealed: the seed was
-    changed after it was recorded. Returns how many events there are."""
+    each one's content and hash. An event whose chain or content hash does not hold is not sealed: the seed is damaged
+    or was edited carelessly (the hashes are not keyed, so one edited with care agrees with itself; the pin is what
+    tells them apart). Returns how many events there are."""
     from pymongo import UpdateOne
     track, n, ops = Track(store, secret), 0, []
     raw = store.db["events"]
@@ -420,7 +449,7 @@ def convert(src: Path, dest: Path) -> dict:
     return manifest
 
 
-def load(args, src: Path, manifest: dict, overlay: str | None = None) -> dict:
+def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bool = False) -> dict:
     """Load a seed (already read) into this database, which must be empty; seal its track, record where it came from,
     anchor it, open the hub (the upgrades Nova runs as it opens run) and verify. Returns the verified result. A load
     that fails anywhere after writing began, a track that does not verify included, leaves the database empty again."""
@@ -456,9 +485,13 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None) -> dict:
             store.del_setting("track_verified")  # sealed by the old secret: a result this hub did not write
             store.set_setting("pack", where)
             store.set_setting("overlay", where)
+            signed = store.db["events"].count_documents({"signature": {"$nin": [None, ""]}})
             Track(store, secret, cli._anchor_store(sd)).append(
-                HUB, "track.seeded", "track",
-                data={"seed": manifest["digest"], "saved_at": manifest.get("saved_at"), "core": manifest["core"],
+                HUB, "seed.loaded", "track",
+                # the signatures are the seed's word: each was made again here, under this hub's secret
+                data={"seed": manifest["digest"], "sha256": pin_of(src), "pinned": pinned,
+                      "signatures_carried_and_rekeyed": signed,
+                      "saved_at": manifest.get("saved_at"), "core": manifest["core"],
                       "loaded_with_core": CORE_CONTRACT, "events": manifest["head"]["seq"],
                       "overlay": manifest.get("overlay"), "modules": manifest.get("modules"),
                       "connectors": manifest.get("connectors")})
@@ -536,7 +569,7 @@ def cmd_seed_save(args):
     print(f"saved a seed to {said(dest)}: the track up to event {manifest['head']['seq']}, "
           f"{sum(manifest['collections'].values())} documents and {manifest['files']} file(s); seed "
           f"{manifest['digest'][:12]}. No secret and no anchors are in it: a load seals the track under the new "
-          f"hub's secret.")
+          f"hub's secret.\nTo load only this seed: nova seed load {dest} --sha256 {pin_of(dest)}")
 
 
 def cmd_seed_check(args):
@@ -548,7 +581,9 @@ def cmd_seed_check(args):
             print("  -", p, file=sys.stderr)
         raise SystemExit(1)
     print(f"{said(src)} is sound: seed {manifest['digest'][:12]}, {sum(manifest['collections'].values())} documents, "
-          f"{manifest['files']} file(s), and a track of {manifest['head']['seq']} events whose chain holds.")
+          f"{manifest['files']} file(s), and a track of {manifest['head']['seq']} events whose chain holds.\n"
+          f"That shows it is whole and agrees with itself, not who wrote it. Its sha256, to pin it with `nova seed load "
+          f"--sha256`: {pin_of(src)}")
 
 
 def cmd_seed_convert(args):
@@ -559,12 +594,15 @@ def cmd_seed_convert(args):
 
 def cmd_seed_load(args):
     src = Path(args.src)
+    pin = getattr(args, "sha256", None)
+    if pin is not None:
+        verify_pin(src, pin)
     manifest = read(src, getattr(args, "overlay", None))
     previous = os.environ.get("NOVA_DATABASE_NAME")
     if args.database:
         os.environ["NOVA_DATABASE_NAME"] = args.database
     try:
-        load(args, src, manifest, getattr(args, "overlay", None))
+        load(args, src, manifest, getattr(args, "overlay", None), pinned=pin is not None)
     finally:
         if args.database:
             if previous is None:

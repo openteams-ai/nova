@@ -9,7 +9,8 @@ that worked). A key that ends in ``/`` is a folder of files; any other names one
 NOVA_BACKUP_S3_ENDPOINT, _REGION, _PATH_STYLE, _KEY_ID and _SECRET settings. rclone is told them in its environment:
 never on a command line, and nothing here prints one.
 
-The seed is loaded by ``nova seed load`` (with NOVA_OVERLAY, when set). A load that fails leaves the database empty, so
+The seed is loaded by ``nova seed load`` (with NOVA_OVERLAY, when set, and --sha256 NOVA_SEED_SHA256, when set, so that
+only that seed is loaded). A load that fails leaves the database empty, so
 the next start tries again.
 
 Exit code: 0 the seed was loaded; 10 the database is not empty, so it was not; anything else, the start must stop.
@@ -114,7 +115,9 @@ def load(seed: Path) -> None:
     """``nova seed load``. One that fails empties the database itself; one that was killed leaves its mark, and only then,
     the mark being this start's own, is what it left taken out here. Anything else is never touched."""
     overlay = os.environ.get("NOVA_OVERLAY")
-    command = ["nova", "seed", "load", str(seed)] + (["--overlay", overlay] if overlay else [])
+    pin = os.environ.get("NOVA_SEED_SHA256")
+    command = (["nova", "seed", "load", str(seed)] + (["--overlay", overlay] if overlay else [])
+               + (["--sha256", pin] if pin else []))
     token = secrets.token_hex(16)
     done = subprocess.run(command, stderr=subprocess.PIPE, text=True, env={**os.environ, "NOVA_SEED_LOAD_TOKEN": token})
     sys.stderr.write(done.stderr)

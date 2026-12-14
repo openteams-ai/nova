@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from conftest import TEST_URI, M, workshop_overlay
-from nova import cli
+from nova import cli, seed as seedmod
 from nova.hub import Hub
 from nova.store import client_for
 from test_seed import FILE, FILE_ID, seeded  # noqa: F401  (``seeded``: a saved seed of a workshop with a record and a file)
@@ -205,6 +205,17 @@ def test_a_seed_with_the_demo_is_refused(pod):
     code, log = pod.start("seeds/staging", NOVA_DEMO="1", NOVA_OVERLAY=workshop_overlay())
     assert code != 0 and "NOVA_SEED and NOVA_DEMO=1 are both set" in log, log
     assert not pod.calls(pod.nova_calls) and _count(pod.database) == 0, log
+
+
+@pytest.mark.parametrize("right", [True, False])
+def test_the_start_loads_only_the_seed_nova_seed_sha256_names(pod, right):
+    pin = seedmod.pin_of(pod.home / "seeds" / "staging") if right else "0" * 64
+    code, log = pod.start("seeds/staging", lambda env: None, NOVA_SEED_SHA256=pin, NOVA_OVERLAY=workshop_overlay())
+    if right:
+        assert code == 0 and SEEDED_LINE in log, log
+    else:
+        assert code != 0 and "is not the seed that was pinned" in log and "starting nova" not in log, log
+        assert _count(pod.database) == 0
 
 
 def test_a_changed_seed_stops_the_start(pod):

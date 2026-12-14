@@ -1539,8 +1539,9 @@ def main(argv=None):
     p = sd_.add_parser("load", help="put a seed into a new, empty database: its track is sealed under this hub's secret")
     p.add_argument("src")
     p.add_argument("--database", help="the database to load into (default NOVA_DATABASE_NAME); it must be empty")
-    p.add_argument("--overlay", help="the overlay to run it on (a directory, or the name of an example); default: the "
-                                     "one the seed was made on")
+    p.add_argument("--overlay", help="the overlay to run it on (a directory, or the name of an example); default: "
+                                     "NOVA_OVERLAY, else Nova's own overlay of the same name as the seed's")
+    p.add_argument("--sha256", help="load only the seed with this sha256 (`seed save` and `seed check` print it)")
     p.set_defaults(fn=cmd_seed_load)
     p = sd_.add_parser("check", help="show that a seed is whole (digest, files, counts, the track's chain); needs no "
                                      "database")

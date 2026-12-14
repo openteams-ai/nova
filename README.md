@@ -309,15 +309,20 @@ nova seed save /seeds/demo                       # a new directory; no secret, n
 nova seed save --hdf5 /seeds/demo.h5             # the same as one HDF5 file (pip install 'nova[hdf5]')
 nova seed check /seeds/demo.h5                   # digest, files, counts and the track's chain; no database
 nova seed convert /seeds/demo.h5 /seeds/demo2    # HDF5 to a directory, or back, with the same digest
-nova seed load /seeds/demo --database demo       # into a new, empty database only
+nova seed load /seeds/demo --database demo       # into a new, empty database only (--sha256 pins it)
 nova init --overlay <overlay> --seed /seeds/demo # init and load in one command (--force replaces a hub)
 ```
 
 A seed never carries the hub's secret, and the track is sealed with it, so a load **re-signs the track** under the new
-hub's secret: each event keeps its content and hash (and its chain is checked first, so a seed changed after it was
-recorded is refused) and gets a new seal and, for a signature, a new signature over the same words. One more event,
-`track.seeded`, says which seed (its digest) and which versions the track was seeded from, and the track is anchored
-afresh. A seed from newer code (the core, a module or the overlay) is refused. For one from older code, the upgrades
+hub's secret: each event keeps its content and hash and gets a new seal and, for a signature, a new signature over the
+same words. One more event, `seed.loaded`, says which seed (its digest and sha256) and which versions the track was
+loaded from and that its signatures were carried and re-keyed, and the track is anchored afresh.
+
+**What the checks do not show.** The chain, the content hashes and the digest are not keyed: they show a seed is whole
+and agrees with itself, which catches damage and careless edits. Whoever can write a seed can change anything in it, a
+signer's name included, make them agree again, and the load seals the result under your secret. Pin a seed to be sure it
+is the one that was saved: `seed save` and `seed check` print its sha256, and `seed load --sha256 <it>` (on Tapas,
+`NOVA_SEED_SHA256`) refuses any other before reading it. A seed from newer code (the core, a module or the overlay) is refused. For one from older code, the upgrades
 Nova runs as it opens run at load; a module's or the overlay's new version still waits for `nova module upgrade` or
 `nova overlay upgrade`, which a policy owner signs after another reviews it. Files are in the database (GridFS), so a
 seed holds them all; an S3 bucket is only where a finished backup is sent, never where Nova keeps a file.
