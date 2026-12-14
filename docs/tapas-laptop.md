@@ -49,9 +49,16 @@ scripts/tapas-twin.sh
 scripts/tapas-local.sh up all            # or: up staging | up nova [--owner alice]
 scripts/tapas-local.sh status
 scripts/tapas-local.sh logs nova
+
+# 5. Tapas's chat reaching Nova over MCP (docs/tapas.md, "Nova over MCP from Tapas"): first, in Nova, two policy
+#    owners switch on the servers the chat may reach for the members who may connect and the client nova-connector
+#    (Settings, Connections); alice must be a member of Nova. Then:
+scripts/tapas-local.sh connect           # registers the connector (as alice), connects her account, sets tool modes
 ```
 
-Every script is safe to run again.
+Every script is safe to run again. Keycloak's realm is in memory, so after a restart of its pod `scripts/tapas-twin.sh`
+makes the `nova-connector` client again, with the same secret (`~/.config/nova/twin/nova-connector.secret`); the
+connections people made are then refused by Keycloak until they connect again (`connect --reconnect`).
 
 ## Bring it down
 

@@ -12,7 +12,12 @@
 #     signed-in person; its public /api/openapi.json lists the picture route);
 #   - networkPolicy.egress.allowClusterCIDRs = exactly the laptop data services' addresses, each a /32;
 #   - the twin's k3s container joined to the data network (the addresses pods reach);
-#   - the test accounts in Keycloak, passwords in ~/.config/nova/twin/ (0600), never printed.
+#   - connectors on (Nova over MCP from Tapas, docs/tapas.md): Tapas may call Nova's apps and Keycloak inside the
+#     cluster (connectors.internalHosts), a connector rules file that refuses nothing (with none, Tapas refuses every
+#     call), and a NetworkPolicy that lets the apps reach Keycloak's Service (Nova reads its signing keys there);
+#   - the test accounts in Keycloak, passwords in ~/.config/nova/twin/ (0600), never printed;
+#   - the Keycloak client nova-connector (audience mapper, basic scope), its secret in ~/.config/nova/twin/ (0600).
+# scripts/tapas-local.sh connect then registers the connector in Tapas and connects a person.
 # Until powershift's own Helm values come (Phase 4G), these are the settings its API shows.
 set -euo pipefail
 
@@ -33,6 +38,11 @@ cidrs='[]'
 if [ -z "${NOVA_TWIN_NO_DATA_ALLOW:-}" ]; then
   cidrs="[$(for a in $("$here/laptop-data.sh" addrs); do printf '"%s/32",' "$a"; done | sed 's/,$//')]"
 fi
+
+# the hosts a connector may call inside the cluster: Nova's apps, and Keycloak (the token URL the connector uses, and
+# the issuer's host, which Tapas's gateway dials to Keycloak's Service)
+hosts=$("$PY" "$here/tapas-twin-users.py" --app-hosts "$JAVO_KEYCLOAK_PORT" nova nova-staging)
+internal="[$(for h in $hosts keycloak.localhost keycloak.javo-keycloak.svc.cluster.local; do printf '"%s",' "$h"; done | sed 's/,$//')]"
 
 values=$(umask 077; mktemp)
 trap 'rm -f "$values"' EXIT
@@ -66,11 +76,46 @@ config:
       enabled: false
   thumbnails:
     enabled: true
+  connectors:
+    enabled: true
+    internalHosts: $internal
+connectorPolicy:
+  rules:
+    nova.rego: |
+      # METADATA
+      # title: Nova twin rules
+      # description: Nothing is refused on the laptop twin.
+      package tapas.rules.nova
+
+      # METADATA
+      # title: Never
+      # description: Never fires.
+      deny contains rego.metadata.rule() if false
 YAML
 
 helm upgrade javo "$TWIN/deploy/helm/javo" --namespace javo-system --reuse-values -f "$values" \
   --force-conflicts --wait --timeout 4m >/dev/null
-echo "twin settings applied; pods may reach: $cidrs"
+echo "twin settings applied; pods may reach: $cidrs; connectors may call: $internal"
 
-"$PY" "$here/tapas-twin-users.py" "$TWIN" "$JAVO_KEYCLOAK_PORT" "$PASSWORDS"
+# the apps reach Keycloak's Service (Nova checks a connector's tokens against its signing keys)
+kubectl apply -f - >/dev/null <<YAML
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nova-keycloak-egress
+  namespace: javo-apps
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: javo-keycloak
+      ports:
+        - {protocol: TCP, port: 8080}
+YAML
+echo "apps may reach Keycloak's Service (NetworkPolicy nova-keycloak-egress)"
+
+"$PY" "$here/tapas-twin-users.py" "$TWIN" "$JAVO_KEYCLOAK_PORT" "$PASSWORDS" "$JAVO_HTTP_PORT"
 echo "twin: http://javo.localhost:$JAVO_HTTP_PORT (apps on http://apps.localhost:$JAVO_HTTP_PORT), API port $JAVO_API_PORT"

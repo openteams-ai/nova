@@ -4620,10 +4620,11 @@ class Engine:
     DRAFT_MOST = 20000  # characters of an escalating agent's draft kept for whoever takes over
 
     def release(self, member: dict, item_id: str, note: str = "", *, escalate: bool = False,
-                draft: dict | None = None) -> dict:
+                draft: dict | None = None, cause: int | None = None) -> dict:
         """Give an item back. ``escalate`` (what an agent does when it cannot do the work well) hands it to people.
         ``draft``: the answer such an agent had so far, kept on the item (``agent_draft``) for whoever takes over
-        beside its reason: the work is theirs to finish, not to start again."""
+        beside its reason: the work is theirs to finish, not to start again. ``cause``: the track event that gave it
+        back (an MCP call); else the event that made the item."""
         from .hub import Denied
         from .hub import Invalid
         item = self.item(item_id)
@@ -4646,7 +4647,8 @@ class Engine:
         # said while the agent still holds it: a web agent's event is allowed only on work it holds (``web_work_ok``), and
         # once given to a named person the work is no longer its own
         self.hub.track.append(member, "item.escalated" if escalate else "item.released", f"item:{item_id}",
-                              run_id=item["run_id"], cause=item["cause"], data={"note": note, "step": item["step_id"]})
+                              run_id=item["run_id"], cause=cause or item["cause"],
+                              data={"note": note, "step": item["step_id"]})
         self.hub.db.items.set(item_id, change)
         return self.item(item_id)
 
@@ -4692,10 +4694,11 @@ class Engine:
                              f"ask someone to turn one on, or do it yourself")
         return None
 
-    def ask_agent_again(self, member: dict, item_id: str, note: str) -> dict:
+    def ask_agent_again(self, member: dict, item_id: str, note: str, *, cause: int | None = None) -> dict:
         """A person who holds work an agent passed up to people sends it back to the agents, with what changed or what
         to do differently (``note``, required): the item is as the step made it (its role, its assignee, people only
-        only if the step says), open, and the agent's next try is given the person's words and its own earlier ones."""
+        only if the step says), open, and the agent's next try is given the person's words and its own earlier ones.
+        ``cause``: the track event that sent it (an MCP call); else the event that made the item."""
         from .hub import Invalid
         note = (note or "").strip()
         if not note:
@@ -4714,7 +4717,7 @@ class Engine:
                 "status": "open", "claimed_by": None, "note": note, "asked_again": then, "role": route["role"],
                 "assignee": route["assignee"], "persons_only": route["persons_only"], "updated_at": utcnow()})
             self.hub.track.append(member, "item.asked_again", f"item:{item_id}", run_id=item["run_id"],
-                                  cause=item["cause"], data={"note": note, "step": item["step_id"],
+                                  cause=cause or item["cause"], data={"note": note, "step": item["step_id"],
                                                              "agent": before["actor"]})
         self.hub.wake_agents()
         return self.item(item_id)
@@ -5865,14 +5868,15 @@ class Engine:
 
     @_as_reader
     def complete(self, member: dict, item_id: str, output: dict, *, assign: dict | None = None,
-                 assign_required: bool = False) -> dict:
+                 assign_required: bool = False, cause: int | None = None) -> dict:
         """Finish a task with its fields. ``assign``: who does each piece of work it sets going (``check_picks``).
-        An agent's answer refused is on the track (``_answer_refused``)."""
+        An agent's answer refused is on the track (``_answer_refused``). ``cause``: the track event that finished it
+        (an MCP call), so what the answer changes follows from it; else the event that made the item."""
         from .hub import Invalid
         out = dict(output or {})
         try:
             with self._picking(item_id, str(out.get("outcome") or ""), assign, assign_required, member):
-                return self._complete(member, item_id, out)
+                return self._complete(member, item_id, out, cause)
         except Invalid as exc:
             self._answer_refused(member, item_id, exc)
             raise
@@ -5919,7 +5923,7 @@ class Engine:
             self.pick_problems([], assign)
         return self.holding(picks)
 
-    def _complete(self, member: dict, item_id: str, output: dict) -> dict:
+    def _complete(self, member: dict, item_id: str, output: dict, cause: int | None = None) -> dict:
         from .hub import Invalid
         hub = self.hub
         with hub.db:
@@ -5979,11 +5983,11 @@ class Engine:
                 raise Invalid(self.cant(step, why))
             if item["status"] == "open":  # Done on an open item takes it first, on the record: nobody presses
                 # Assign to me only to be allowed to finish
-                hub.track.append(member, "item.claimed", f"item:{item_id}", run_id=item["run_id"], cause=item["cause"],
-                                 data={"step": item["step_id"], "how": "taken by finishing it"})
+                hub.track.append(member, "item.claimed", f"item:{item_id}", run_id=item["run_id"],
+                                 cause=cause or item["cause"], data={"step": item["step_id"], "how": "taken by finishing it"})
             if member["kind"] == "agent" and step.risk == "high":
                 return self._hold(member, item, run, step, values, action="item.completed")
-            return self._finish(member, item, run, step, values, action="item.completed")
+            return self._finish(member, item, run, step, values, action="item.completed", cause=cause)
 
     def _pick_problems(self, fields: list[dict], values: dict) -> list[str]:
         """A member field with ``roles`` names only someone switched on who holds one of them (a job's lead, a

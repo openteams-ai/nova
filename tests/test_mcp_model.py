@@ -419,6 +419,32 @@ def test_a_gate_and_work_for_people_only_are_refused_to_a_model_and_done_by_the_
     assert hub.engine.decide(M(hub, "mel"), gate["id"], "go-ahead")["step_id"] == "work"  # the person may
 
 
+def test_the_call_is_the_cause_of_what_it_does_to_work(harbour):
+    """Taking, giving back and finishing work over MCP each follow from the call on the track, as a record the call
+    writes does: what the answer changes follows from it in turn."""
+    hub, ids = harbour
+    run = _job(hub, ids)
+    estimate = item_of(hub, run)
+
+    def called(after, tool):
+        return next(e for e in events(hub, after) if e["action"] == "mcp.called" and e["data"]["tool"] == tool)
+
+    start = last_seq(hub)
+    ok(call(hub, "bo", "claim_item", {"item": estimate["id"]}))
+    took = next(e for e in events(hub, start) if e["action"] == "item.claimed")
+    assert took["cause"] == called(start, "claim_item")["seq"]
+    start = last_seq(hub)
+    ok(call(hub, "bo", "release_item", {"item": estimate["id"], "note": "back to the pool"}))
+    gave = next(e for e in events(hub, start) if e["action"] == "item.released")
+    assert gave["cause"] == called(start, "release_item")["seq"]
+    start = last_seq(hub)  # an open item is taken by finishing it: both follow from the call
+    ok(call(hub, "bo", "complete_item", {"item": estimate["id"], "output": _estimate(hub, estimate)}))
+    seq = called(start, "complete_item")["seq"]
+    after = events(hub, start)
+    assert [e["cause"] for e in after if e["action"] in ("item.claimed", "item.completed")] == [seq, seq]
+    assert all(e["data"].get("via") == "model" for e in after if e["action"].startswith("item."))
+
+
 def _estimate(hub, item):
     """An answer the estimating step takes (its skill's schema, asked for as the person)."""
     ctx = hub.engine.context(M(hub, "bo"), item["id"])

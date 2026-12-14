@@ -658,9 +658,10 @@ servers (JSON-RPC 2.0, revision 2025-06-18 and later, negotiated at `initialize`
 
 | server     | tools |
 |------------|-------|
-| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, and for people `ask_agent_again` |
+| `core`     | `list_inbox`, `read_item`, `claim_item`, `complete_item`, `release_item`, `find_by_key`, `sources_search`, `sources_read`, and for people `ask_agent_again` |
 | `organization` | the overlay's own record types, workflows and views |
 | `<module>` | each installed module's (`/mcp/dms`) |
+| `all`      | every server the member may connect to, at one address, each tool named `<server>__<tool>` (each call is admitted against its own server) |
 
 Tools are never written by hand. They are generated on every call from the approved, versioned definitions in force:
 `search_<type>`, `read_<type>`, `create_<type>`, `update_<type>`, `move_<type>` (an enum of the lifecycle's moves,
@@ -677,8 +678,12 @@ Nothing signs: there is no signature tool, and a decision is never offered to an
 signature from any agent, on any path). Moves that put a record into force are not offered to agents and are refused if called. Arguments are data,
 checked against the schema and never evaluated.
 
-The `Origin` header is checked: another site gets a 403 (allow more with `NOVA_MCP_ORIGINS`). A member's token
-is required as `Authorization: Bearer nova_...`, and cookies are not accepted (401). A server that is switched off is a
+The `Origin` header is checked: another site gets a 403 (allow more with `NOVA_MCP_ORIGINS`). A token is required as
+`Authorization: Bearer`, and cookies are not accepted (401): a member's own (`nova_...`), or, when the four
+`NOVA_OIDC_ISSUER`, `NOVA_MCP_AUDIENCE`, `NOVA_MODEL_CLIENTS`, `NOVA_MCP_RESOURCE` settings are set, a Keycloak access
+token from Tapas's connector, which is a model acting for the person: it reads without the person's `people_only`
+groups, what it writes is marked as an agent's words, and the track says `via: "model"` with the client (see
+[docs/tapas.md](docs/tapas.md), "Nova over MCP from Tapas"). A server that is switched off is a
 404. **Settings → Connections (MCP)** lists each server's URL and tool count, shows how to connect, and lets a policy
 owner switch servers on and off, which is tracked. For clients that start a command:
 
