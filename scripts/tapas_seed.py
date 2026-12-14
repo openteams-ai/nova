@@ -13,7 +13,8 @@ The seed is loaded by ``nova seed load`` (with NOVA_OVERLAY, when set, and --sha
 only that seed is loaded). A load that fails leaves the database empty, so
 the next start tries again.
 
-Exit code: 0 the seed was loaded; 10 the database is not empty, so it was not; anything else, the start must stop.
+Exit code: 0 the seed was loaded; 10 the database is not empty, so it was not; anything else, the start must stop (a
+database that holds half a load among them).
 """
 
 from __future__ import annotations
@@ -136,6 +137,9 @@ def seed(spec: str, scratch: Path, home: str) -> int:
     check_name(spec)
     shutil.rmtree(scratch, ignore_errors=True)  # what an earlier start left when it failed
     with cli.database(read_only=True) as store:
+        if store.load_mark():
+            raise Refused(f"{store.unfinished_load()} (On Tapas: see that no other copy of the app is starting, empty "
+                          f"the database NOVA_DATABASE names, then start the app again; NOVA_SEED is loaded then.)")
         if not cli._is_empty(store):
             say(f"the database {store.name} is not empty: the seed NOVA_SEED names is skipped (nothing is "
                 f"overwritten), and Nova starts on what the database holds")
