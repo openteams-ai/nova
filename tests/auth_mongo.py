@@ -56,7 +56,9 @@ def auth_mongo():
         port = s.getsockname()[1]
     name = f"nova-auth-mongo-{secrets.token_hex(3)}"
     try:
-        docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:27017", "--entrypoint", "bash", IMAGE, "-c",
+        # as many open files as the test MongoDB has (scripts/test-mongo.sh): each organization made is hundreds
+        docker("run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:27017", "--ulimit", "nofile=1048576:1048576",
+               "--entrypoint", "bash", IMAGE, "-c",
                "openssl rand -base64 756 > /tmp/kf; chown mongodb:mongodb /tmp/kf; chmod 400 /tmp/kf; "
                "exec docker-entrypoint.sh mongod --replSet rs0 --keyFile /tmp/kf --bind_ip 0.0.0.0")
         server = AuthMongo(name, port)

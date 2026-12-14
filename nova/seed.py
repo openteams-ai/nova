@@ -252,7 +252,8 @@ def resign(store, secret: str) -> int:
 
 def load(args, src: Path, manifest: dict, overlay: str | None = None) -> dict:
     """Load a seed (already read) into this database, which must be empty; seal its track, record where it came from,
-    anchor it, open the hub (the upgrades Nova runs as it opens run) and verify. Returns the verified result."""
+    anchor it, open the hub (the upgrades Nova runs as it opens run) and verify. Returns the verified result. A load
+    that fails anywhere after writing began, a track that does not verify included, leaves the database empty again."""
     sd = cli.state_dir(args)
     with source(src) as seed:
         where = overlay_path(seed, overlay)
@@ -264,40 +265,62 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None) -> dict:
         if not cli._is_empty(store):
             raise SystemExit(f"the database {store.name} is not empty: a seed is loaded only into a new, empty "
                              f"database (name another with --database)")
-        try:
+        name = store.name
+        track = Track(store, secret, cli._anchor_store(sd))
+        stale = bool(track.anchors) and track.has_anchors()  # anchors of a track this database does not have
+    try:
+        with cli.database() as store:
             with source(src) as seed:
                 cli._load_from(store, seed, manifest)
             resign(store, secret)
             store.del_setting("track_verified")  # sealed by the old secret: a result this hub did not write
             store.set_setting("pack", where)
             store.set_setting("overlay", where)
-            track = Track(store, secret, cli._anchor_store(sd))
-            stale = bool(track.anchors) and track.has_anchors()
-            track.append(HUB, "track.seeded", "track",
-                         data={"seed": manifest["digest"], "saved_at": manifest.get("saved_at"),
-                               "core": manifest["core"], "loaded_with_core": CORE_CONTRACT,
-                               "events": manifest["head"]["seq"], "overlay": manifest.get("overlay"),
-                               "modules": manifest.get("modules"), "connectors": manifest.get("connectors")})
-        except BaseException:
-            store.drop_database()  # it was empty when this began: a half-loaded seed is never left behind
-            raise
-        name = store.name
-    hub = cli.build_hub(args)  # the upgrades Nova runs as it opens (names, a pack's UPGRADES, sweeps) run now
-    hub.track.anchor()
-    v = hub.verify()
+            Track(store, secret, cli._anchor_store(sd)).append(
+                HUB, "track.seeded", "track",
+                data={"seed": manifest["digest"], "saved_at": manifest.get("saved_at"), "core": manifest["core"],
+                      "loaded_with_core": CORE_CONTRACT, "events": manifest["head"]["seq"],
+                      "overlay": manifest.get("overlay"), "modules": manifest.get("modules"),
+                      "connectors": manifest.get("connectors")})
+        hub = cli.build_hub(args)  # the upgrades Nova runs as it opens (names, a pack's UPGRADES, sweeps) run now
+        hub.track.anchor()
+        v = hub.verify()
+        if stale:
+            print(f"warning: {hub.track.anchors} holds anchors of a track this database did not have, so the track "
+                  f"here will not verify against them: use a state folder of its own, or move them aside.")
+        if not v["ok"]:
+            print(f"the track does NOT verify ({v['events']} events):", file=sys.stderr)
+            for p in v["problems"]:
+                print("  -", p, file=sys.stderr)
+            raise SystemExit(1)
+    except BaseException:
+        _empty_again(sd, stale)
+        raise
     print(f"seeded the database {name} from {said(src)} (seed {manifest['digest'][:12]}): the track's "
           f"{manifest['head']['seq']} events are sealed under this hub's secret, and one more says so.")
-    if stale:
-        print(f"warning: {hub.track.anchors} holds anchors of a track this database did not have, so the track here "
-              f"will not verify against them: use a state folder of its own, or move them aside.")
     _say_upgrades(hub, manifest)
-    if not v["ok"]:
-        print(f"the track does NOT verify ({v['events']} events):", file=sys.stderr)
-        for p in v["problems"]:
-            print("  -", p, file=sys.stderr)
-        raise SystemExit(1)
     print(f"track verifies: {v['events']} events; head {v['head']['seq']} {v['head']['hash'][:16]}")
     return v
+
+
+def _empty_again(sd: Path, stale: bool) -> None:
+    """After a load that failed: the database, empty when it began, has its collections dropped, so no half-loaded seed
+    is left behind. Collections and not the database, which Nova's own user (MongoDB's ``readWrite``) may not drop.
+    Anchors this load wrote are set aside first, or the next load would not verify against them; where there were
+    anchors before it (``stale``) they are left as they are. A failure here is said, and the load's own is raised."""
+    try:
+        with cli.database(read_only=True) as store:  # opened with no index made: that would make collections again
+            try:
+                if not stale:
+                    cli._set_aside_anchors(store, sd)
+            finally:
+                for name in store.db.list_collection_names():
+                    if not name.startswith("system."):
+                        store.db.drop_collection(name)
+                print(f"the database {store.name} is empty again.", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(f"warning: the half-loaded database could not be cleared ({exc}): drop its collections before loading "
+              f"again.", file=sys.stderr)
 
 
 def _say_upgrades(hub, manifest: dict) -> None:

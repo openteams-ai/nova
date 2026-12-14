@@ -232,7 +232,7 @@ def test_a_load_that_does_not_verify_leaves_the_database_empty(pod, monkeypatch)
     shutil.copy(other / "track.anchors", pod.state / "track.anchors")
     code, log = pod.start("seeds/staging")
     assert code != 0 and "the track does NOT verify" in log, log
-    assert "emptied of the half-loaded seed" in log and "starting nova" not in log, log
+    assert "is empty again" in log and "starting nova" not in log, log  # ``seed load`` empties it itself
     assert _count(pod.database) == 0
 
 
