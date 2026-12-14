@@ -38,7 +38,7 @@ import math
 import re
 from collections import Counter
 
-from . import filetext, schema, visibility
+from . import filetext, keep, schema, visibility
 from .records import fold
 
 KINDS = ("record", "files", "tree", "type")
@@ -305,8 +305,12 @@ def _refs(hub, spec: dict, limit: int) -> list[str]:
     return out
 
 
+def _files_in(rec: dict) -> list[dict]:
+    from .hub import _files_in as files_in  # the hub imports this module
+    return files_in(rec)
+
+
 def _docs_of(hub, ref: str, rec: dict, *, text: bool, files: bool) -> list[dict]:
-    from .hub import _files_in
     rt = hub.record_type_for_reading(ref.split("/", 1)[0])
     with hub.reading_as(None):  # the index keeps it for every reader: it names only what is open to everyone
         title = hub.title(rec) or ref
@@ -332,10 +336,11 @@ def _docs_of(hub, ref: str, rec: dict, *, text: bool, files: bool) -> list[dict]
     return out
 
 
-def resolve(hub, specs: list[dict], memo: dict | None = None) -> list[dict]:
+def resolve(hub, specs: list[dict], memo: dict | None = None, *, cut: list | None = None) -> list[dict]:
     """The documents the sources name now: one for each text field that has words and each file on the records they
     name, in order, once each. Records that are gone, of a type no longer in force, or retired are left out. This is
-    the hub's own reading of them, not a person's: :func:`readable` is what a person may be shown."""
+    the hub's own reading of them, not a person's: :func:`readable` is what a person may be shown. More than
+    :data:`MAX_DOCS` is refused, or, given a list as ``cut``, the rest are left out and ``True`` is put in it."""
     memo = {} if memo is None else memo
     out, seen = [], set()
     for spec in specs:
@@ -349,6 +354,9 @@ def resolve(hub, specs: list[dict], memo: dict | None = None) -> list[dict]:
                     seen.add(d["key"])
                     out.append(d)
             if len(out) > MAX_DOCS:
+                if cut is not None:
+                    cut.append(True)
+                    return out[:MAX_DOCS]
                 raise SourceError(f"these sources name more than {MAX_DOCS} documents: name fewer, or a narrower one")
     return out
 
@@ -372,7 +380,11 @@ def readable(hub, person: dict, d: dict, memo: dict, reach=None, *, but_model: b
         return False
     rec = _record(hub, ref, memo["rec"])
     if d["kind"] == "file":
-        return hub.may_read_file(person, ref, d["blob"], but_model=but_model)
+        if not hub.may_read_file(person, ref, d["blob"], but_model=but_model):
+            return False
+        # a file in a field of a data class they may not read is not theirs either
+        hidden = visibility.hidden_fields(hub, person, hub.record_type(rtype))
+        return not hidden or any(a["blob"] == d["blob"] for a in _files_in(visibility.strip(rec, hidden)))
     seen = hub.face_of(person, rec, reach=reach)  # a record being revised, as they may see it: the revision in force, not the draft
     if not seen or visibility.withheld(seen):
         return False
@@ -514,16 +526,16 @@ def _fresh(hub, d: dict) -> dict | None:
 
 
 def search_specs(hub, person: dict, specs: list[dict], query: str, limit: int = 6, *, also: dict | None = None,
-                 budget: float | None = None) -> dict:
+                 budget: float | None = None, cut: list | None = None) -> dict:
     """The passages of a workflow step's sources that answer ``query`` and that ``person`` may be shown now. ``also``: a
     second member, an agent working for ``person``, who must be allowed to read each document too, so a step is shown
     nothing that either may not read. ``budget``: seconds the index may take to read documents not read yet; the rest
-    are left out of this answer and counted in ``late``. Each hit also says how it is cited (``cite``: the record's
+    are left out of this answer and counted in ``late``. ``cut``: as for :func:`resolve`. Each hit also says how it is cited (``cite``: the record's
     key and its identifier, as they stand now)."""
     import time
     stop = time.monotonic() + budget if budget else None
     memo: dict = {}
-    docs = resolve(hub, specs, memo)
+    docs = resolve(hub, specs, memo, cut=cut)
     reach = hub.reach(person)
     areach = hub.reach(also) if also else None
     mine = [d for d in docs if readable(hub, person, d, memo, reach)
@@ -689,3 +701,80 @@ def step_read(hub, person: dict, agent: dict, specs: list[dict], key: str, part:
     body = framed(f"Document: {cite_words(got['cite'], got['title'])} {got['title']}{where}{more}\n\n"
                   f"{got['text'][:READ_LIMIT]}{cut}")
     return {"body": body[:LIMIT], "got": got}
+
+
+# ------------------------------------------------------------------------------------------------ a member's own tools
+# The MCP core server's ``sources_search`` and ``sources_read`` (``nova/mcp.py``): the same index, over every record the
+# calling member may read now. Inside ``acting.acting_for`` that is what the model holds of them, no more.
+def own_types(hub, member: dict) -> list[str]:
+    """The record types the member may view whose records hold text or files (not the members' own records)."""
+    members = hub.member_types()
+
+    def holds(rt) -> bool:
+        return any(f["type"] in ("markdown", "text", "attachment")
+                   or any(c["type"] == "attachment" for c in f.get("columns") or []) for f in rt.fields)
+    return [tid for tid, rt in sorted(hub.record_types().items())
+            if tid not in members and not rt.abstract and holds(rt) and hub.may_read(member, tid)]
+
+
+def _shown(hub, member: dict, ref: str, memo: dict) -> tuple[dict, str, dict]:
+    """(the stored record, its title as the member may see it, how it is cited) for a passage about to be shown."""
+    rec = _record(hub, ref, memo)
+    face = hub.face_of(member, rec)
+    rt = hub.record_type(ref.split("/", 1)[0])
+    ident = next((f["path"] for f in rt.fields if f.get("identifier")), None)
+    number = str(schema.first(face, ident) or "").strip() if ident else ""
+    return rec, hub.title(face) or ref, {"key": hub.key_of(ref) or "", "number": number}
+
+
+def own_search(hub, member: dict, query: str, limit: int | None) -> dict:
+    """``{"body", "hits", "documents", "late"}``: the passages that answer ``query`` among all the member may read.
+    Each hit's ``text`` is framed as content, and first as ``keep.framed_for`` would where its record holds words
+    written after outside ones were read. ``body`` says the same in one text, whole passages only."""
+    specs = [{"kind": "type", "type": t} for t in own_types(hub, member)]
+    cut: list = []
+    got = search_specs(hub, member, specs, query, limit or 6, budget=WARM_BUDGET, cut=cut)
+    memo, hits, blocks, size = {}, [], [], 0
+    for h in got["hits"]:
+        rec, title, cite = _shown(hub, member, h["ref"], memo)
+        text = keep.framed_words(member, rec, h["text"])
+        where = f", {h['where']}" if h["where"] else ""
+        name = f", file {h['name']}" if h["name"] else ""
+        block = (f"Document: {cite_words(cite, title)} {title}{name}{where}\n(record {h['ref']}; for sources_read: ref "
+                 f"{h['doc']}, part {h['n']} of {h['of']})\n{text}")
+        if blocks and size + len(block) > LIMIT:
+            break
+        size += len(block)
+        blocks.append(block)
+        hits.append({"ref": h["doc"], "part": h["n"], "parts": h["of"], "record": h["ref"], "title": title,
+                     "where": h["where"], "cite": cite, **({"file": h["name"]} if h["name"] else {}),
+                     "text": framed(text)})
+    notes = []
+    if got["late"]:
+        notes.append(f"{got['late']} document(s) are still being read: ask again in a moment.")
+    if cut:
+        notes.append(f"Only the first {MAX_DOCS} documents were searched.")
+    body = framed("\n\n---\n\n".join(blocks)) if blocks else "No passage in the documents you may read matches this."
+    return {"body": "\n\n".join([*notes, body]), "hits": hits, "documents": got["documents"], "late": got["late"]}
+
+
+def own_read(hub, member: dict, key: str, part: int) -> dict | None:
+    """``{"body", "doc"}``: one passage of a document the member may read, with the ones beside it; None when there is
+    no such document for them, whether it does not exist or they may not read it."""
+    ref = str(key).partition("#")[0]
+    if not re.fullmatch(r"[A-Z][A-Za-z0-9]*/[A-Za-z0-9_.-]+", ref) or ref.split("/", 1)[0] not in own_types(hub, member):
+        return None
+    got = read_specs(hub, member, [{"kind": "record", "ref": ref}], key, part)
+    if got is None:
+        return None
+    rec, title, cite = _shown(hub, member, ref, {})
+    text = got["text"][:LIMIT - 1000]
+    if got["cut"] and got["part"] >= got["parts"] - 1:
+        text += "\n(the end of this document was not read: it is longer than Nova indexes)"
+    text = keep.framed_words(member, rec, text)
+    where = f", {got['where']}" if got["where"] else ""
+    head = (f"Document: {cite_words(cite, title)} {title}{where} (part {got['part']} of {got['parts']}; the passages "
+            f"beside it are shown too)")
+    doc = {"ref": key, "part": got["part"], "parts": got["parts"], "record": ref, "title": title,
+           "where": got["where"], "cite": cite, "file": key.partition("#")[2].startswith("file:"), "text": framed(text)}
+    return {"body": framed(f"{head}\n\n{text}"), "doc": doc}

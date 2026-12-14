@@ -10,7 +10,8 @@ Set by the environment, all four or none:
 * ``NOVA_OIDC_ISSUER``: the provider, exactly as its tokens name it (``iss``).
 * ``NOVA_MCP_AUDIENCE``: the name a token's ``aud`` must hold.
 * ``NOVA_MODEL_CLIENTS``: the client ids (``azp``) accepted, separated by commas.
-* ``NOVA_MCP_RESOURCE``: Nova's MCP address, exactly as it is registered with the client.
+* ``NOVA_MCP_RESOURCE``: Nova's MCP address, exactly as it is registered with the client: the one that ends
+  ``/mcp/all``, for every server.
 
 ``NOVA_OIDC_JWKS_URL`` (optional): where the keys are read from, when Nova cannot reach the issuer's own address.
 Without it, the address is the ``jwks_uri`` of the issuer's OpenID metadata. The keys are kept, and read again when a

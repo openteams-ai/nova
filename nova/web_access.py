@@ -99,7 +99,7 @@ MAX_COMMENT = 5000     # characters of one answer in a thread (the comment cap)
 WRITE_RELATIONS = frozenset({"writer", "editor", "creator", "deleter", "mover", "policy_owner", "member_admin", "break_glass",
                              "owner", "starter", "sender"})
 # the MCP tool calls that only read (``nova/mcp.py``: ``_call``)
-READ_CALLS = frozenset({"search", "read", "view", "key"})
+READ_CALLS = frozenset({"search", "read", "view", "key", "sources_search", "sources_read"})
 
 WHY = ("an agent with internet access writes nothing in Nova but the draft of a step a "
        "person then decides: what it reads from the web cannot be trusted with a change")
