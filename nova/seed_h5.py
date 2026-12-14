@@ -2,7 +2,8 @@
 
 Layout, readable with h5py, HDFView or h5dump without Nova or MongoDB:
 
-* root attributes ``format`` and ``digest``;
+* root attributes ``format`` and ``digest``; every text attribute is a UTF-8 string of a fixed length (h5py gives its
+  bytes: ``.decode()``), so that it is held where the attribute is and takes no more to read than it is long;
 * ``/manifest``: one UTF-8 string, the seed's manifest as JSON;
 * ``/collections/<name>``: a one-dimensional dataset of UTF-8 strings, one document a row in MongoDB canonical extended
   JSON (every BSON type comes back as it was), ordered by ``_id``; attribute ``count``;
@@ -97,11 +98,16 @@ class Sink:
         from bson import json_util
         ds = self.files.create_dataset(f"{number:06d}", data=memoryview(data).cast("B"), dtype="u1",
                                        track_times=False)
-        ds.attrs["id"] = entry["id"]
-        ds.attrs["sha256"] = entry["sha256"]
+        self._say(ds, "id", entry["id"])
+        self._say(ds, "sha256", entry["sha256"])
         ds.attrs["size"] = entry["size"]
-        ds.attrs["metadata"] = json_util.dumps(entry["metadata"], json_options=cli._json_options())
+        self._say(ds, "metadata", json_util.dumps(entry["metadata"], json_options=cli._json_options()))
         self.parts.append((f"files/{entry['file']}", entry["sha256"]))
+
+    def _say(self, obj, name: str, text: str) -> None:
+        """An attribute holding ``text`` in place (one of variable length is a reference, with a length of its own)."""
+        data = text.encode()
+        obj.attrs.create(name, data, dtype=self.h5py.string_dtype(length=max(len(data), 1)))
 
     def index(self, index: list) -> None:
         self.parts.append(("files/index.json", hashlib.sha256(cli._index_text(index).encode()).hexdigest()))
@@ -111,8 +117,8 @@ class Sink:
 
     def finish(self, manifest: str, digest: str) -> None:
         self.f.create_dataset("manifest", data=manifest, dtype=self.h5py.string_dtype(), track_times=False)
-        self.f.attrs["format"] = FORMAT
-        self.f.attrs["digest"] = digest
+        self._say(self.f, "format", FORMAT)
+        self._say(self.f, "digest", digest)
         self.f.close()
         os.replace(self.part, self.dest)
 
@@ -167,6 +173,20 @@ class Source:
             raise SystemExit(f"{self.path} is not laid out as a seed (at {obj.name}), so it is not loaded")
         return obj
 
+    def _attr(self, obj, name: str):
+        """The attribute ``name`` of ``obj``, or None; read only once it is shown to be one number, or one string held in
+        place."""
+        if name not in obj.attrs:
+            return None
+        made = obj.attrs.get_id(name)
+        kind = made.get_type()
+        if made.shape != () or not (kind.get_class() == self.h5py.h5t.INTEGER
+                                    or kind.get_class() == self.h5py.h5t.STRING and not kind.is_variable_str()):
+            raise SystemExit(f"{self.path} is not laid out as a seed (the {name} attribute of {obj.name}), so it is not "
+                             f"loaded")
+        value = obj.attrs[name]
+        return value.decode() if isinstance(value, bytes) else value
+
     def _is_text(self, ds) -> bool:
         """Whether ``ds`` holds strings of variable length, as a seed's text is written. One of a fixed length takes
         that much memory to read, written or not."""
@@ -209,9 +229,8 @@ class Source:
         return total
 
     def _check_layout(self) -> None:
-        if self.f.attrs.get("format") != FORMAT:
-            raise SystemExit(f"{self.path} is not a seed this version of Nova can load (format "
-                             f"{self.f.attrs.get('format')!r})")
+        if (said := self._attr(self.f, "format")) != FORMAT:
+            raise SystemExit(f"{self.path} is not a seed this version of Nova can load (format {said!r})")
         made = self.f.id.get_create_plist()
         if made.get_sizes() != (8, 8) or made.get_userblock():  # the strings are looked at where they are stored
             raise SystemExit(f"{self.path} is not laid out as a seed, so it is not loaded")
@@ -231,8 +250,8 @@ class Source:
             if text > size:
                 raise SystemExit(f"{self.path}: its rows come to more than the file's {size} bytes (at {ds.name}), so "
                                  f"it is not loaded")
-            if ds.attrs.get("count") != len(ds):
-                raise SystemExit(f"{self.path}: {ds.name} has {len(ds)} rows and says {ds.attrs.get('count')}: a row "
+            if (count := self._attr(ds, "count")) != len(ds):
+                raise SystemExit(f"{self.path}: {ds.name} has {len(ds)} rows and says {count}: a row "
                                  f"was added or lost, so the seed is not loaded")
         ids = set()
         for name in files:
@@ -241,19 +260,25 @@ class Source:
             if not _NUMBER.fullmatch(name) or name != f"{int(name):06d}" or ds.ndim != 1 or ds.dtype != "uint8":
                 raise SystemExit(f"{self.path} is not laid out as a seed (at {ds.name}), so it is not loaded")
             # not chunked, so never filtered (a filter needs chunks); and no byte of it left unwritten
-            size = int(ds.attrs.get("size", -1))
+            size = self._attr(ds, "size")
             if ds.chunks is not None or size != len(ds) or size > cli.MAX_STORED or ds.id.get_storage_size() != size:
                 raise SystemExit(f"{self.path}: {ds.name} is not stored as a seed stores a file (as it is, all {size} "
                                  f"bytes it is said to have), so it is not loaded")
-            if ds.attrs.get("id") in ids:
-                raise SystemExit(f"{self.path} holds the file {ds.attrs.get('id')} twice, so it is not loaded")
-            ids.add(ds.attrs.get("id"))
+            fid = self._attr(ds, "id")
+            if fid in ids:
+                raise SystemExit(f"{self.path} holds the file {fid} twice, so it is not loaded")
+            ids.add(fid)
+            self._attr(ds, "sha256")
+            text += len(self._attr(ds, "metadata") or "")
+            if text > self.path.stat().st_size:
+                raise SystemExit(f"{self.path}: its text comes to more than the file holds (at {ds.name}), so it is not "
+                                 f"loaded")
 
     def manifest_text(self) -> str:
         return self.f["manifest"].asstr()[()]
 
     def stated_digest(self) -> str:
-        return str(self.f.attrs.get("digest"))
+        return str(self._attr(self.f, "digest"))
 
     def unnamed(self, collections: dict, index: list) -> list[str]:
         """The collections the manifest does not name (every file dataset is in the list of files by being there)."""
@@ -277,15 +302,16 @@ class Source:
         from bson import json_util
         out = []
         for number, name in self._numbered():
-            a = self.f["files"][name].attrs
-            out.append({"id": a["id"], "file": cli._file_name(number, a["id"]), "size": int(a["size"]),
-                        "sha256": a["sha256"],
-                        "metadata": json_util.loads(a["metadata"], json_options=cli._json_options())})
+            ds = self.f["files"][name]
+            fid = self._attr(ds, "id")
+            out.append({"id": fid, "file": cli._file_name(number, fid), "size": int(self._attr(ds, "size")),
+                        "sha256": self._attr(ds, "sha256"),
+                        "metadata": json_util.loads(self._attr(ds, "metadata"), json_options=cli._json_options())})
         return out
 
     def file_bytes(self, entry: dict) -> bytes:
         if self._names is None:
-            self._names = {self.f["files"][name].attrs["id"]: name for _, name in self._numbered()}
+            self._names = {self._attr(self.f["files"][name], "id"): name for _, name in self._numbered()}
         name = self._names.get(entry["id"])
         if name is None:
             raise SystemExit(f"{self.path} has no file {entry['id']}: the seed is damaged")

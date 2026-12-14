@@ -144,9 +144,9 @@ def test_a_directory_and_an_hdf5_save_carry_the_same_digest_and_manifest(seeded)
     from nova import seed as seedmod
     of_dir = json.loads((seeded["dir"] / "manifest.json").read_text())
     with h5py.File(seeded["seed"]) as f:
-        assert f.attrs["format"] == "nova-seed-h5/1"
+        assert f.attrs["format"] == b"nova-seed-h5/1"
         of_file = json.loads(f["manifest"].asstr()[()])
-        assert f.attrs["digest"] == of_file["digest"]
+        assert f.attrs["digest"].decode() == of_file["digest"]
     assert of_file["digest"] == of_dir["digest"] == seedmod.contents_digest(seeded["dir"])
     assert {k: v for k, v in of_file.items() if k != "saved_at"} == {k: v for k, v in of_dir.items() if k != "saved_at"}
     with seedmod.source(seeded["seed"]) as seed:
@@ -160,11 +160,11 @@ def test_the_file_is_laid_out_as_documented(seeded):
         assert exotics.attrs["count"] == len(exotics) == ROWS + 1
         assert (exotics.compression, exotics.compression_opts) == ("gzip", 4) and exotics.chunks
         assert json.loads(exotics.asstr()[0]) == {"_id": {"$numberInt": "0"}, "n": {"$numberInt": "0"}}
-        ids = [f["files"][n].attrs["id"] for n in sorted(f["files"])]
+        ids = [f["files"][n].attrs["id"].decode() for n in sorted(f["files"])]
         assert ids == sorted([FILE_ID, UNSAFE_ID, "zz-big"])
         stored = f["files"][sorted(f["files"])[ids.index(FILE_ID)]]
         assert stored.dtype == "uint8" and stored.compression is None and stored[()].tobytes() == FILE
-        assert stored.attrs["sha256"] == FILE_ID and stored.attrs["size"] == len(FILE)
+        assert stored.attrs["sha256"].decode() == FILE_ID and stored.attrs["size"] == len(FILE)
         assert json.loads(stored.attrs["metadata"]) == {"filename": "a.txt"}
 
 
@@ -188,7 +188,7 @@ def test_two_saves_of_one_database_are_the_same_bytes_and_record_no_times(seeded
 def test_one_byte_changed_in_a_file_is_refused_before_anything_is_written(seeded, monkeypatch, tmp_path):
     def change(f):
         for name in f["files"]:
-            if f["files"][name].attrs["id"] == FILE_ID:
+            if f["files"][name].attrs["id"] == FILE_ID.encode():
                 f["files"][name][0] ^= 1
     assert "digest" in _refused(seeded, monkeypatch, tmp_path, _changed(seeded, tmp_path, change))
 
@@ -208,13 +208,13 @@ def test_a_row_deleted_from_a_collection_is_refused(seeded, monkeypatch, tmp_pat
 
 def test_a_digest_attribute_that_is_not_the_manifest_s_is_refused(seeded, monkeypatch, tmp_path):
     def change(f):
-        f.attrs["digest"] = "0" * 64
+        f.attrs.modify("digest", b"0" * 64)
     assert "digest" in _refused(seeded, monkeypatch, tmp_path, _changed(seeded, tmp_path, change))
 
 
 def test_a_wrong_format_is_refused(seeded, monkeypatch, tmp_path):
     def change(f):
-        f.attrs["format"] = "nova-seed-h5/9"
+        f.attrs.modify("format", b"nova-seed-h5/9")
     words = _refused(seeded, monkeypatch, tmp_path, _changed(seeded, tmp_path, change))
     assert "format 'nova-seed-h5/9'" in words
 
@@ -345,6 +345,17 @@ def test_a_manifest_that_says_it_is_longer_than_a_manifest_is_refused(seeded, mo
         fh.write(struct.pack("<I", 4_000_000_000))
     words = _refused(seeded, monkeypatch, tmp_path, path)
     assert "/manifest says it is 4000000000 bytes" in words
+
+
+@pytest.mark.parametrize("where,name", [("/", "format"), ("/", "digest"), ("/files/000000", "id"),
+                                        ("/files/000000", "metadata"), ("/collections/exotics", "count")])
+def test_an_attribute_held_as_a_reference_is_refused_unread(seeded, monkeypatch, tmp_path, where, name):
+    """A string of variable length says for itself how long it is, and HDF5 takes that much to read it."""
+    def change(f):
+        del f[where].attrs[name]
+        f[where].attrs[name] = "words"
+    words = _refused(seeded, monkeypatch, tmp_path, _changed(seeded, tmp_path, change))
+    assert f"the {name} attribute of {where}" in words
 
 
 def test_a_cut_off_file_and_a_file_that_is_no_seed_are_said_to_be_so(seeded, monkeypatch, tmp_path):
