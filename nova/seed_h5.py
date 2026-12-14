@@ -117,7 +117,8 @@ class Sink:
 
 class Source:
     """A seed file, open to be read. Refuses a file that is not laid out as above, or that points outside itself (a
-    link, external storage or a virtual dataset would have a load read some other file)."""
+    link, external storage or a virtual dataset would have a load read some other file). A stored file is held as it is,
+    every byte of its size in the file, so that reading it takes no more memory than the file has bytes."""
 
     def __init__(self, path: Path):
         self.h5py = _h5py()
@@ -174,13 +175,26 @@ class Source:
             ds = self._own(collections, name, self.h5py.Dataset)
             if not _NAME.fullmatch(name) or ds.ndim != 1 or self.h5py.check_string_dtype(ds.dtype) is None:
                 raise SystemExit(f"{self.path} is not laid out as a seed (at {ds.name}), so it is not loaded")
+            made = ds.id.get_create_plist()
+            if any(made.get_filter(i)[0] != self.h5py.h5z.FILTER_DEFLATE for i in range(made.get_nfilters())):
+                raise SystemExit(f"{self.path}: {ds.name} has a filter a seed does not use, so it is not loaded")
             if ds.attrs.get("count") != len(ds):
                 raise SystemExit(f"{self.path}: {ds.name} has {len(ds)} rows and says {ds.attrs.get('count')}: a row "
                                  f"was added or lost, so the seed is not loaded")
+        ids = set()
         for name in files:
             ds = self._own(files, name, self.h5py.Dataset)
-            if not _NUMBER.fullmatch(name) or ds.ndim != 1 or ds.dtype != "uint8":
+            # one name a number (``000001``, never ``0000001`` too)
+            if not _NUMBER.fullmatch(name) or name != f"{int(name):06d}" or ds.ndim != 1 or ds.dtype != "uint8":
                 raise SystemExit(f"{self.path} is not laid out as a seed (at {ds.name}), so it is not loaded")
+            # not chunked, so never filtered (a filter needs chunks); and no byte of it left unwritten
+            size = int(ds.attrs.get("size", -1))
+            if ds.chunks is not None or size != len(ds) or size > cli.MAX_STORED or ds.id.get_storage_size() != size:
+                raise SystemExit(f"{self.path}: {ds.name} is not stored as a seed stores a file (as it is, all {size} "
+                                 f"bytes it is said to have), so it is not loaded")
+            if ds.attrs.get("id") in ids:
+                raise SystemExit(f"{self.path} holds the file {ds.attrs.get('id')} twice, so it is not loaded")
+            ids.add(ds.attrs.get("id"))
 
     def manifest_text(self) -> str:
         return self.f["manifest"].asstr()[()]
@@ -197,7 +211,10 @@ class Source:
             raise SystemExit(f"{self.path} has no {name} collection: the seed is damaged")
         rows = self.f["collections"][name]
         for at in range(0, len(rows), BATCH):
-            yield from rows.asstr()[at:at + BATCH]
+            for row in rows.asstr()[at:at + BATCH]:
+                if not row:  # a row never written reads as empty, and there could be any number of them
+                    raise SystemExit(f"{self.path}: {rows.name} has a row that holds nothing: the seed is damaged")
+                yield row
 
     def _numbered(self) -> list[tuple[int, str]]:
         return sorted((int(name), name) for name in self.f["files"])
