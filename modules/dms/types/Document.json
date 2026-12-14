@@ -71,7 +71,7 @@
       "name": "revision",
       "by": "workflow",
       "type": "number",
-      "help": "its first issue is 0, numbered when it is first approved; its workflow adds one when it is revised after approval"
+      "help": "its first issue is 1, numbered when it is first approved; its workflow adds one when it is revised after approval"
     },
     {
       "name": "status",

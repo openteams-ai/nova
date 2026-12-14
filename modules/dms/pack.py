@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from nova import schema
+from nova import office_write, schema
+from nova.store import utcnow
 
 READ = "I have read and understood this document"   # the document's signature, and the training record's move
 DAYS = 30                                            # how long a person has to read a revision, unless it says
@@ -289,7 +290,7 @@ def _a_year_on(day: date) -> date:
 
 def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
     """Release one draft document, as dms-document's approve edge does for the one it walks: its status is released, its
-    first issue is revision 0 (a revision it has keeps its number), it is in force from today and due for review a year
+    first issue is revision 1 (a revision it has keeps its number), it is in force from today and due for review a year
     on, what it was returned for is cleared, and whoever it names is asked to read it (``ask``, unless the organization
     runs no training). A document already released is left as it is. It is written as the run that releases the package it
     is in: the one write that package's lock lets through. Returns ``{"reference", "released", "asked"}``."""
@@ -299,7 +300,8 @@ def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
     if doc.get("status") == "released":
         return {"reference": ref, "released": False, "asked": []}
     today = _today(engine)
-    new = {**doc, "status": "released", "revision": _revision(doc), "effective": today.isoformat(),
+    number = 1 if doc.get("revision") in (None, "") else _revision(doc)   # a first issue is revision 1, as approved by hand
+    new = {**doc, "status": "released", "revision": number, "effective": today.isoformat(),
            "review_by": _a_year_on(today).isoformat(), "returned_because": "", "revise_asked": False}
     hub.update_record(actor, ref, new, run_id=run["id"])
     asked = ask(hub, engine, run, actor, ref, hub.records.read(*ref.split("/", 1)), days)["asked"] if _training_run(hub) else []
@@ -865,7 +867,7 @@ def _work_groups(hub, module) -> list[str]:
 
 
 def demo(hub) -> None:
-    """Demo only: the organization's policy owners are in the groups its access lists give the module's workflows, and there is one released procedure."""
+    """Demo only: the organization's policy owners are in the groups its access lists give the module's workflows, and there is one released procedure, in its third revision, the two before it kept."""
     from nova.hub import member_ref
 
     owners = [m for m in hub.members("person") if hub.is_policy_owner(m)]
@@ -879,8 +881,42 @@ def demo(hub) -> None:
         "name": "Quality manual", "description": "The procedures and forms everyone here works under."})
     procedures = hub.create_record(installer, "DocumentFolder", {
         "title": "Procedures", "owned_by": {"reference": f"DocumentSpace/{manual['id']}"}})
-    hub.create_record(installer, "Document", {
-        "title": "Handling a critical lab result", "number": "SOP-014", "revision": 3, "status": "released",
-        "owned_by": {"reference": f"DocumentFolder/{procedures['id']}"},
-        "keeper": owners[0]["id"], "effective": "2026-09-01",
-        "body": "Call the patient the same day. If the physician is away, the covering physician decides."})
+    _demo_procedure(hub, installer, procedures["id"], owners[0]["id"])
+
+
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+# the demo procedure as each of its revisions was released: (on, what changed, what it says)
+_DEMO_REVISIONS = [
+    ("2025-09-01", "", ["Call the patient the same day."]),
+    ("2026-03-02", "Says who decides when the physician is away",
+     ["Call the patient the same day.", "If the physician is away, the covering physician decides."]),
+    ("2026-09-01", "The call is written in the patient's record",
+     ["Call the patient the same day. If the physician is away, the covering physician decides.",
+      "Write the time of the call, and who took it, in the patient's record."]),
+]
+
+
+def _demo_procedure(hub, installer: dict, folder: str, keeper: str) -> None:
+    """The demo's released procedure with its history: released, then revised and released again, each revision with
+    its own Word file, so there is something to look back at."""
+    title, ref = "Handling a critical lab result", ""
+    for number, (on, changed, says) in enumerate(_DEMO_REVISIONS, start=1):
+        data = office_write.docx(title, [("h1", title), *(("p", line) for line in says)])
+        file = hub.add_file(installer, "Document", data, f"SOP-014 revision {number}.docx", DOCX)
+        released = {"revision": number, "status": "released", "effective": on, "change_summary": changed,
+                    "file": file, "body": "\n\n".join(says)}
+        if not ref:
+            made = hub.create_record(installer, "Document", {
+                "title": title, "number": "SOP-014", "owned_by": {"reference": f"DocumentFolder/{folder}"},
+                "keeper": keeper, **released})
+            ref = f"Document/{made['id']}"
+            continue
+        # out of use first (a revision is what one release held). The history is written, not walked: the run on the
+        # procedure is closed before each move, so nobody is left a task, and its workflow takes it up where it lands.
+        for move in ({"status": "draft", "revision": number, "revision_reason": changed}, released):
+            for run in hub.db.runs.find({"record": ref, "status": "running"}, fields=["id"]):
+                hub.engine.stop(installer, run["id"], "the demo's history of this procedure is written", None)
+            hub.update_record(installer, ref, {**hub.records.read(*ref.split("/", 1)), **move})
+    hub.db.items.update({"kind": "notice", "output.follows": ref, "status": "open"},   # nothing here is news to its keeper
+                        {"$set": {"status": "cancelled", "updated_at": utcnow()}}, many=True)

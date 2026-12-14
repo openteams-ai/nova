@@ -9370,7 +9370,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         "4"); else, or where they may not read that field, by the hub's own count of the record's writes ("version",
         "3"), which is what a pin keeps. ``signed``: the version is one a signature was given on: a revision is numbered
         by the move the signature approves, so where that version holds no number yet it is the one the record held at
-        the next version that does (the first approval of a document signs what becomes its revision 0)."""
+        the next version that does (the first approval of a document signs what becomes its revision 1)."""
         n = self.record_version(ref) if version is None else version
         rtype, rid = ref.split("/", 1)
         rt = self.record_type_for_reading(rtype)

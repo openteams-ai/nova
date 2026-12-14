@@ -188,18 +188,24 @@
       "to": "released",
       "do": [
         {
+          "remark": "a first issue is revision 1; a document that has a number keeps it (each later one is numbered when opened)",
+          "id": "first-number",
+          "title": "Number the first issue",
+          "action": "record.update",
+          "when": "record.revision == null",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "revision": 1
+            }
+          }
+        },
+        {
           "id": "publish",
           "title": "Publish the approved document",
           "action": "record.update",
           "params": {
-            "remark": [
-              "A first issue is revision 0, on the document as on its training records: up by nothing, a document with no",
-              "revision yet is numbered 0 and one with a number keeps it. Each revision after it is numbered when it is opened."
-            ],
             "ref": "{{run.record}}",
-            "increment": {
-              "revision": 0
-            },
             "set": {
               "effective": "{{run.today}}",
               "review_by": "{{run.today + 1y}}",

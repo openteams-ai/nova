@@ -530,3 +530,20 @@ def test_a_revision_released_again_under_its_number_with_another_file_keeps_the_
     assert [(r["number"], r["state"]) for r in revs] == [(1, "in_force"), (1, "superseded"), (0, "superseded")]
     assert revs[0]["data"]["file"]["blob"] == third["blob"]
     assert revs[1]["data"]["file"]["blob"] == second and revs[1]["version"] == before["version"]
+
+
+def test_the_demo_procedure_comes_with_its_earlier_revisions_each_with_its_own_file(dms):
+    h = dms
+    sop = next(r for r in h.records.search("Document") if r.get("number") == "SOP-014")
+    d = f"Document/{sop['id']}"
+    assert sop["status"] == "released" and sop["revision"] == 3 and sop["effective"] == "2026-09-01"
+    got = h.revisions(M(h, "liam"), d)
+    assert [(r["number"], r["state"]) for r in got] == [(3, "in_force"), (2, "superseded"), (1, "superseded")]
+    assert len({r["data"]["file"]["blob"] for r in got}) == 3
+    assert "covering physician" not in got[2]["data"]["body"] and "patient's record" in got[0]["data"]["body"]
+    ids = [r["id"] for r in h.db.runs.find({"record": d})]
+    assert not list(h.db.items.find({"run_id": {"$in": [r["id"] for r in h.db.runs.find({"record": d})]},
+                                     "status": {"$in": ["open", "claimed"]}}))        # nobody is left a task
+    keeper = M(h, sop["keeper"])
+    h.update_record(keeper, d, {"status": "draft", "revision_reason": "Add the night rota"})          # revised as any is
+    assert [(r["number"], r["state"]) for r in h.revisions(keeper, d)][:2] == [(4, "draft"), (3, "in_force")]
