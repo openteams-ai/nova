@@ -219,26 +219,36 @@ in place of `nova init`.
   backup, and never put one in a repository.
 
 **Who the people are.** A seed carries each member with the Tapas name they had where it was saved. A load keeps every
-one of them as it was, so a seed loaded on the same Tapas brings the state back as it was. The first-owner rule of
+one of them as it was, with their tokens, so a seed loaded on the same Tapas brings the state back as it was. The first-owner rule of
 `NOVA_TAPAS_OWNER` acts only on a fresh install, which a seeded organization is not, so where the names differ (another
 Tapas, or a seed from a Nova that was not on Tapas) name an owner:
 
     NOVA_SEED_OWNER=<member id>   NOVA_TAPAS_OWNER=<your Tapas name>
     nova seed load <seed> --owner <member id> [--tapas-name <Tapas name>]     # the same by hand
 
-- That Tapas name is linked to that member, who must be a person who is switched on. The member's id is the end of their
-  page's address (`/team/<id>`); their name as the Team page prints it also does, if only one member has it (the log
-  says who was linked).
+- That Tapas name is linked to that member, who must be a person who is switched on, a policy owner **and** a member
+  admin. The member's id is the end of their page's address (`/team/<id>`); their name as the Team page prints it also
+  does, if only one member has it (the log says who was linked).
 - **Every other member's Tapas name is cleared** (and the hash kept of it for MCP calls, the owner's own old one
-  included): those names no longer sign anyone in. Admit those people again the usual way (invite, then admit). On a
-  demo with the picker they are listed there once more. An open access request or demo pick under the owner's name,
-  if the seed carries one, is removed.
-- The change is on the track as one `member.linked_at_seed` event, with the owner's old and new name and the names
-  cleared.
-- No member of that id or name, one who is not a person or is switched off, or `NOVA_SEED_OWNER` without
-  `NOVA_TAPAS_OWNER`, refuses the load: the database is left empty and Nova does not start.
+  included): those names no longer sign anyone in.
+- **A cleared person cannot be given their old record back.** When they ask and an admin admits them, that makes a
+  **new** member (for Jo Tremblay, whose seeded record is `jo`, the new one is `jo-tremblay`), with the groups chosen
+  then. The old record keeps its history, its groups and whatever is assigned to it, has no Tapas name, and no page or
+  command links a Tapas name to it. Hand its work on to the new member, and switch the old one off. To keep people on
+  their own records, load on the same Tapas with no owner named. On a demo with the picker the old records are listed
+  there.
+- **Everything the seed carried that signs someone in is ended,** the owner's own too: every API and MCP token is
+  revoked, and sign-in sessions, setup codes, passphrases and the portal's sign-ins are deleted. All demo picks and
+  access requests are deleted. So each API or MCP client, a `nova agents run --url` process and a separate portal
+  process needs a new token. The agents that `nova serve --agents` runs (the start script's) use no token and go on
+  working.
+- The change is on the track as one `member.linked_at_seed` event: the owner's old and new name, the names cleared, and
+  how many of each thing were ended.
+- No member of that id or name, one who is not a person, is switched off, or is not both a policy owner and a member
+  admin, or `NOVA_SEED_OWNER` without `NOVA_TAPAS_OWNER`, refuses the load: the database is left empty and Nova does not
+  start.
 - Like the seed, this acts only on a load into an empty database. On a database that already holds something, the
-  seed is skipped and no name is changed.
+  seed is skipped and nothing is changed.
 
 **In the app's home folder** (no setting besides `NOVA_SEED`; an upload through Tapas is limited to 100 MiB). Set
 `NOVA_SEED=seeds/staging` and upload the folder `nova seed save` wrote, as a tar, with Tapas's archive call

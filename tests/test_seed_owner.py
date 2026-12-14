@@ -1,5 +1,6 @@
 """The people of a seed on a new host (``nova seed load --owner``, ``nova/seed.py`` ``link_owner``): a load keeps every
-Tapas name; with an owner named, the owner's Tapas name is linked to that member and every other name is cleared."""
+Tapas name; with an owner named, the owner's Tapas name is linked to that member, every other name is cleared and every
+credential the seed carried is ended."""
 
 import os
 import secrets
@@ -7,17 +8,19 @@ from pathlib import Path
 
 import pytest
 
-from conftest import TEST_URI, workshop_overlay
+from conftest import TEST_URI, M, workshop_overlay
 from nova import pack as packmod
 from nova import seed as seedmod
-from nova.hub import Hub
+from nova.hub import Denied, Hub
 from nova.store import client_for
 from nova.web.server import App
 from test_seed import SECRET_ONE, _load_into, _run
 from test_tapas_auth import ALICE, BOB, Viewer, tapas_env, tapas_id  # noqa: F401
 
 NEW = tapas_id("new-owner", "sub-new-owner")
+CAROL = tapas_id("carol", "sub-carol")
 SAMS_HASH, JOS_HASH = "a" * 64, "b" * 64
+PHRASE = "maple kettle harbour violet"
 
 
 @pytest.fixture
@@ -33,8 +36,22 @@ def people(monkeypatch, tmp_path):
     hub = Hub(state)
     hub.db.members.set("jo", {"external_id": ALICE, "tapas_hash": JOS_HASH})
     hub.db.members.set("sam", {"external_id": BOB, "tapas_hash": SAMS_HASH})
-    others = [m["id"] for m in hub.members("person") if m["id"] not in ("jo", "sam")]
-    off, twin_a, twin_b = others[:3]
+    agent = hub.members("agent")[0]
+    # one of every credential: tokens (the owner's, another person's, an agent's, an MCP one), a session, a setup code,
+    # a passphrase, the portal's, and a pick and a request under names that are nobody's on the new host
+    tokens = {"rana": hub.issue_token(M(hub, "rana"), "rana", "cli"), "jo": hub.issue_token(M(hub, "jo"), "jo", "cli"),
+              "agent": hub.issue_token(M(hub, agent["sponsor"]), agent["id"], "remote"),
+              "mcp": hub.issue_token(M(hub, "sam"), "sam", "mcp", scope="mcp", servers=[], client={"name": "a client"})}
+    session = hub.start_session(M(hub, "jo"))
+    code = hub.issue_setup_code({"id": "cli", "kind": "installer"}, "jo")["code"]  # `nova member passphrase-link`
+    hub.db.passphrases.replace({"_id": "sam", "member": "sam", "hash": "scrypt$x", "set_at": "2026-01-01T00:00:00Z"})
+    hub.db.portal_sessions.insert({"_id": "s", "record": "Customer/x", "created_at": "2026-01-01T00:00:00Z",
+                                   "expires_at": "2099-01-01T00:00:00Z", "revoked": 0})
+    hub.db.portal_codes.insert({"_id": "c", "record": "Customer/x", "code_hash": "h",
+                                "created_at": "2026-01-01T00:00:00Z", "expires_at": "2099-01-01T00:00:00Z"})
+    hub.db.demo_picks.replace({"_id": CAROL, "id": CAROL, "member": "noor", "at": "2026-01-01T00:00:00Z"})
+    hub.db.access_requests.insert({"_id": CAROL, "id": CAROL, "at": "2026-01-01T00:00:00Z"})
+    off, twin_a, twin_b = "liam", "noor", "amara"
     hub.db.members.set(off, {"status": "disabled"})
     for mid in (twin_a, twin_b):
         hub.db.members.set(mid, {"name": "Pat Doe"})
@@ -46,7 +63,7 @@ def people(monkeypatch, tmp_path):
         return targets[-1]
     yield {"seed": seed, "target": target, "off": off, "twins": (twin_a, twin_b),
            "people": [m["id"] for m in hub.members("person")],
-           "agent": hub.members("agent")[0]["id"]}
+           "agent": agent["id"], "tokens": tokens, "session": session, "code": code}
     for name in targets:
         client_for(TEST_URI).drop_database(name)
 
@@ -63,24 +80,54 @@ def test_without_an_owner_every_name_stays_as_it_was(people, monkeypatch, tmp_pa
     hub = Hub(_load_into(people, monkeypatch, tmp_path, name))
     assert _names(hub) == {"jo": (ALICE, JOS_HASH), "sam": (BOB, SAMS_HASH)}
     assert not hub.db.events.exists({"action": "member.linked_at_seed"})
+    # the state is restored as it was: what signed in still does
+    assert hub.authenticate(people["tokens"]["jo"])["id"] == "jo" and hub.session_member(people["session"])
+    assert hub.has_passphrase("sam") and hub.db.demo_picks.get(CAROL) and hub.db.access_requests.get(CAROL)
+
+
+def test_nothing_the_seed_carried_signs_anyone_in_once_an_owner_is_named(
+        people, monkeypatch, tmp_path, tapas_env, capsys):  # noqa: F811
+    monkeypatch.setenv("NOVA_TAPAS_OWNER", NEW)
+    hub = Hub(_load_into(people, monkeypatch, tmp_path, people["target"](), extra=("--owner", "rana")))
+    said = capsys.readouterr().out
+    assert "4 tokens, 1 sessions, 1 setup codes, 1 passphrases" in said, said
+    for who, token in people["tokens"].items():
+        assert hub.credential(token) is None, who
+    nobody = Viewer(App(hub), who=None)
+    for who in ("rana", "jo", "agent"):   # a Bearer token is looked at before Tapas's headers
+        code, out, _ = nobody.get("/api/me", headers={"authorization": f"Bearer {people['tokens'][who]}"})
+        assert code == 401, (who, out)
+    code, out, _ = nobody.post("/mcp/organization", headers={"authorization": f"Bearer {people['tokens']['mcp']}"})
+    assert code == 401, out
+    assert hub.session_member(people["session"]) is None
+    with pytest.raises(Denied):
+        hub.redeem_setup_code("jo", people["code"], PHRASE)
+    for collection in ("sessions", "setup_codes", "passphrases", "portal_sessions", "portal_codes", "demo_picks",
+                       "access_requests"):
+        assert hub.db[collection].count() == 0, collection
+    (ev,) = list(hub.db.events.find({"action": "member.linked_at_seed"}))
+    assert ev["data"]["ended"] == {"tokens": 4, "sessions": 1, "setup_codes": 1, "passphrases": 1,
+                                   "portal_sessions": 1, "portal_codes": 1, "demo_picks": 1, "access_requests": 1}
+    assert hub.verify()["ok"]
 
 
 def test_the_named_owner_signs_in_as_that_member_and_the_old_names_sign_no_one_in(
         people, monkeypatch, tmp_path, tapas_env, capsys):  # noqa: F811
     monkeypatch.setenv("NOVA_TAPAS_OWNER", NEW)
     name = people["target"]()
-    state = _load_into(people, monkeypatch, tmp_path, name, extra=("--owner", "sam"))
+    state = _load_into(people, monkeypatch, tmp_path, name, extra=("--owner", "rana"))
     said = capsys.readouterr().out
-    assert f"linked the Tapas name {NEW} to Sam Comeau (member sam)" in said and "1 other member(s)" in said, said
+    assert f"linked the Tapas name {NEW} to Rana Haddad (member rana)" in said and "2 other member(s)" in said, said
     hub = Hub(state)
-    assert _names(hub) == {"sam": (NEW, None)}
+    assert _names(hub) == {"rana": (NEW, None)}
     (ev,) = list(hub.db.events.find({"action": "member.linked_at_seed"}))
-    assert ev["subject"] == "member:sam" and ev["data"] == {
-        "tapas_id": NEW, "was": BOB, "cleared": [{"member": "jo", "tapas_id": ALICE}]}
+    assert ev["subject"] == "member:rana" and {k: v for k, v in ev["data"].items() if k != "ended"} == {
+        "tapas_id": NEW, "was": None,
+        "cleared": [{"member": "jo", "tapas_id": ALICE}, {"member": "sam", "tapas_id": BOB}]}
     assert hub.verify()["ok"]
     app = App(hub)
     code, me, _ = Viewer(app, who=NEW).get("/api/me")
-    assert code == 200 and '"sam"' in me, me
+    assert code == 200 and '"rana"' in me, me
     for old in (ALICE, BOB):
         assert Viewer(app, who=old).get("/api/me")[0] != 200
         assert hub.member_by_tapas(old) is None
@@ -96,42 +143,39 @@ def test_the_owner_is_linked_while_the_database_is_marked_as_loading(people, mon
         return real(hub, *args)
     monkeypatch.setattr(seedmod, "link_owner", look)
     name = people["target"]()
-    _load_into(people, monkeypatch, tmp_path, name, extra=("--owner", "sam"))
+    _load_into(people, monkeypatch, tmp_path, name, extra=("--owner", "rana"))
     assert len(marks) == 1 and marks[0] and not client_for(TEST_URI)[name]["locks"].find_one({"_id": "seed-load"})
 
 
 def test_the_picker_lists_the_seeded_people_whose_names_were_cleared(people, monkeypatch, tmp_path, tapas_env):  # noqa: F811
     monkeypatch.setenv("NOVA_TAPAS_OWNER", NEW)
     monkeypatch.setenv("NOVA_DEMO_PICKER", "1")
-    hub = Hub(_load_into(people, monkeypatch, tmp_path, people["target"](), extra=("--owner", "sam")))
+    hub = Hub(_load_into(people, monkeypatch, tmp_path, people["target"](), extra=("--owner", "rana")))
     listed = {m["id"] for m in hub.demo_people()}
-    assert listed == set(people["people"]) - {"sam", people["off"]} and "jo" in listed
+    assert listed == set(people["people"]) - {"rana", people["off"]} and "jo" in listed
     code, page, _ = Viewer(App(hub), who=ALICE).get("/pick")
-    assert code == 200 and "Jo Tremblay" in page and "Sam Comeau" not in page, page
+    assert code == 200 and "Jo Tremblay" in page and "Rana Haddad" not in page, page
 
 
-def test_the_owner_may_be_named_by_name_and_a_tapas_name_by_option(people, monkeypatch, tmp_path, capsys):
-    name = people["target"]()
-    hub = Hub(_load_into(people, monkeypatch, tmp_path, name, extra=("--owner", "jo tremblay", "--tapas-name", NEW)))
-    assert "to Jo Tremblay (member jo)" in capsys.readouterr().out
-    assert _names(hub) == {"jo": (NEW, None)}
-
-
-def test_a_request_and_a_pick_under_the_owners_name_do_not_stand_in_the_way(people, monkeypatch, tmp_path):
+def test_the_owner_may_be_named_by_name_and_loses_their_old_name_and_hash(people, monkeypatch, tmp_path, capsys):
     source = client_for(TEST_URI)[os.environ["NOVA_DATABASE_NAME"]]
-    source["access_requests"].insert_one({"_id": NEW, "id": NEW, "at": "2026-01-01T00:00:00Z"})
-    source["demo_picks"].insert_one({"_id": NEW, "id": NEW, "member": "jo", "at": "2026-01-01T00:00:00Z"})
+    source["members"].update_one({"_id": "rana"}, {"$set": {"external_id": CAROL, "tapas_hash": "c" * 64}})
     seed = tmp_path / "seed-two"
     _run("--state", str(tmp_path / "state-one"), "seed", "save", str(seed))
-    monkeypatch.setenv("NOVA_TAPAS_OWNER", NEW)
-    hub = Hub(_load_into(people, monkeypatch, tmp_path, people["target"](), seed=seed, extra=("--owner", "sam")))
-    assert hub.db.access_requests.get(NEW) is None and hub.db.demo_picks.get(NEW) is None
+    hub = Hub(_load_into(people, monkeypatch, tmp_path, people["target"](), seed=seed,
+                         extra=("--owner", "rana haddad", "--tapas-name", NEW)))
+    assert "to Rana Haddad (member rana)" in capsys.readouterr().out
+    assert _names(hub) == {"rana": (NEW, None)}
+    assert hub.db.events.find_one({"action": "member.linked_at_seed"})["data"]["was"] == CAROL
 
 
 @pytest.mark.parametrize("who,words", [("nobody-here", "has no member 'nobody-here'"),
                                        ("{agent}", "is not a person"),
                                        ("{off}", "is switched off"),
-                                       ("Pat Doe", "more than one member of the seed is named 'Pat Doe'")])
+                                       ("Pat Doe", "more than one member of the seed is named 'Pat Doe'"),
+                                       ("jo", "is not a policy owner or a member admin, so cannot be the owner"),
+                                       ("amara", "is not a member admin, so cannot be the owner: the owner is both. "
+                                                 "In this seed: rana.")])
 def test_an_owner_that_cannot_be_linked_refuses_the_load_and_leaves_the_database_empty(
         people, monkeypatch, tmp_path, who, words):
     monkeypatch.setenv("NOVA_TAPAS_OWNER", NEW)
@@ -145,8 +189,8 @@ def test_an_owner_that_cannot_be_linked_refuses_the_load_and_leaves_the_database
 
 
 @pytest.mark.parametrize("owner_name,extra,words", [
-    ("", ("--owner", "sam"), "set NOVA_TAPAS_OWNER"),
-    ("Not A Name", ("--owner", "sam"), "is not a Tapas name"),
+    ("", ("--owner", "rana"), "set NOVA_TAPAS_OWNER"),
+    ("Not A Name", ("--owner", "rana"), "is not a Tapas name"),
     ("", ("--tapas-name", NEW), "--tapas-name is for --owner")])
 def test_an_owner_without_a_usable_tapas_name_is_refused_before_anything_is_written(
         people, monkeypatch, tmp_path, owner_name, extra, words):

@@ -19,7 +19,8 @@ make them agree again**, and a load seals the result as this hub's own. To know 
 ``seed save`` and ``seed check`` print its sha256, and ``seed load --sha256`` refuses any other before reading it.
 
 The people keep the Tapas names they had. Only where a load names an owner (``--owner``) does that change: the owner's
-Tapas name on this host is linked to that member, and every other member's Tapas name is cleared (``link_owner``).
+Tapas name on this host is linked to that member, who must be a policy owner and a member admin, every other member's
+Tapas name is cleared, and every credential, demo pick and access request the seed carried is ended (``link_owner``).
 """
 
 from __future__ import annotations
@@ -474,7 +475,8 @@ def _owner_asked(args) -> tuple[str, str]:
 
 def owner_member(hub, said: str) -> dict:
     """The member ``--owner`` means: the one with that id, else the only one with that name as the Team page shows it.
-    A person who is switched on; anything else is refused in words."""
+    A person who is switched on, a policy owner and a member admin, so that whoever is linked can run the organization;
+    anything else is refused in words."""
     rows = hub.db.members.find(fields=["id", "name", "kind", "status"])
     found = [r for r in rows if r["id"] == said] or [r for r in rows if r["name"].casefold() == said.casefold()]
     if not found:
@@ -487,14 +489,40 @@ def owner_member(hub, said: str) -> dict:
         raise SystemExit(f"{member['name']} (member {member['id']}) is not a person, so cannot be the owner")
     if member["status"] != "active":
         raise SystemExit(f"{member['name']} (member {member['id']}) is switched off, so cannot be the owner")
+
+    def lacks(mid: str) -> list[str]:
+        who = hub.member(mid)
+        return [words for relation, words in (("policy_owner", "a policy owner"), ("member_admin", "a member admin"))
+                if not hub.can(who, relation, "organization:main")]
+    missing = lacks(member["id"])
+    if missing:
+        able = sorted(m["id"] for m in hub.members("person") if m["status"] == "active" and not lacks(m["id"]))
+        raise SystemExit(f"{member['name']} (member {member['id']}) is not {' or '.join(missing)}, so cannot be the "
+                         f"owner: the owner is both. " + (f"In this seed: {', '.join(able)}." if able else
+                         "No one in this seed is: give someone those groups where it was saved, and save it again."))
     return member
+
+
+def _end_carried(hub) -> dict:
+    """Every way in, and every choice or request tied to a Tapas name, that a seed carried from where it was saved,
+    ended: tokens revoked (a Bearer token signs in before Tapas's headers are looked at); sign-in sessions, setup codes
+    and passphrases, the portal's sign-ins, demo picks and access requests deleted. Returns how many of each."""
+    db = hub.db
+    return {"tokens": db.tokens.update({"revoked": 0}, {"$set": {"revoked": 1}}, many=True),
+            "sessions": db.sessions.delete({}),
+            "setup_codes": db.setup_codes.delete({}),
+            "passphrases": db.passphrases.delete({}),
+            "portal_sessions": db.portal_sessions.delete({}),
+            "portal_codes": db.portal_codes.delete({}),
+            "demo_picks": db.demo_picks.delete({}),
+            "access_requests": db.access_requests.delete({})}
 
 
 def link_owner(hub, said: str, tapas_name: str) -> str:
     """Link ``tapas_name`` to the member ``said`` names and take every other member's Tapas name (and the hash kept of
-    it) away: the names a seed carries are the old host's. The owner's own old hash goes too. An open access request or
-    demo pick of the new name, carried by the seed, goes: either would stand in the way of the link. Recorded as one
-    ``member.linked_at_seed`` event; returns what happened in words."""
+    it) away: the names a seed carries are the old host's. The owner's own old hash goes too, and so does every
+    credential, demo pick and access request the seed carried (``_end_carried``), the owner's among them. Recorded as
+    one ``member.linked_at_seed`` event; returns what happened in words."""
     member = owner_member(hub, said)
     mid = member["id"]
     with hub.db:
@@ -506,12 +534,12 @@ def link_owner(hub, said: str, tapas_name: str) -> str:
         for who in [mid, *(c["member"] for c in cleared)]:
             hub.db.members.update({"_id": who}, {"$unset": {"external_id": "", "tapas_hash": ""}})
         hub.db.members.set(mid, {"external_id": tapas_name})
-        hub.db.access_requests.delete({"_id": tapas_name})
-        hub.db.demo_picks.delete({"_id": tapas_name})
+        ended = _end_carried(hub)
         hub.track.append(HUB, "member.linked_at_seed", f"member:{mid}",
-                         data={"tapas_id": tapas_name, "was": old, "cleared": cleared})
+                         data={"tapas_id": tapas_name, "was": old, "cleared": cleared, "ended": ended})
     return (f"linked the Tapas name {tapas_name} to {member['name']} (member {mid}); the Tapas names of "
-            f"{len(cleared)} other member(s) were cleared")
+            f"{len(cleared)} other member(s) were cleared\nended what the seed carried: "
+            + ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in ended.items()))
 
 
 def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bool = False) -> dict:
