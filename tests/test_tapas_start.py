@@ -317,6 +317,20 @@ def test_a_seed_name_that_leaves_the_home_folder_or_is_no_address_is_refused(see
         tapas_seed.check_name(seed)
 
 
+@pytest.mark.parametrize("held", [0, 1], ids=["only the mark", "half a seed"])
+def test_a_database_that_holds_half_a_load_stops_the_start_and_says_what_to_do(seeded, monkeypatch, tmp_path, held):  # noqa: F811
+    name = seeded["target"]()
+    monkeypatch.setenv("NOVA_DATABASE_NAME", name)
+    _database(name)["locks"].insert_one({"_id": "seed-load", "token": "another"})
+    if held:
+        _database(name)["records"].insert_one({"_id": "half"})
+    with pytest.raises(tapas_seed.Refused) as why:
+        tapas_seed.seed("seeds/staging", tmp_path / "scratch", str(tmp_path))
+    said = str(why.value)
+    assert "did not finish" in said and "empty the database NOVA_DATABASE names" in said and name in said
+    assert _database(name)["records"].count_documents({}) == held
+
+
 def test_a_database_is_emptied_without_dropping_it(seeded, monkeypatch):  # noqa: F811
     """The app's database user may write and drop collections, and may not drop the database."""
     def refused(*_):

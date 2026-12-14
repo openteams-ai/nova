@@ -95,7 +95,11 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
   relation gives it nothing. In openteams the SBIR batches and submissions (the private SBIR document space, reached only
   through the three people-only SBIR groups) are never read from the chat, because their text comes from strangers.
 - What it writes is marked as an agent's words, so a later reader gets it framed as content.
-- A move that puts a record into force is not offered, and is refused, as for agents.
+- A move that puts a record into force is not offered, and is refused, as for agents. It is also refused where a call
+  would set it going (a task whose finishing moves the record on, a workflow that does so at once): the whole call is
+  undone. Where it would follow later, from a queued job or a wait the clock ends, the step stops there for a person to
+  try again.
+- A server admits a model on the groups it holds: one turned on only for a `people_only` group does not let it in.
 - Each call and each change it causes is on the track with `via: "model"` and the client.
 
 ### Setting it up
@@ -203,7 +207,8 @@ in place of `nova init`.
 - **A seed that is missing, damaged, made by newer code or does not verify stops the start,** with words saying which,
   and the database is left empty, so the next start tries again. Nova never serves a failed load. A load killed half way (the container
   stopped in the middle, into an outside database) leaves its mark on the database, and Nova then refuses to start on it,
-  saying so: empty that database (drop its collections, `locks` among them) and start again.
+  saying so (`nova seed save` and `nova backup` refuse it too): empty that database (drop its collections, `locks` among
+  them) and start again.
 - `NOVA_OVERLAY`, when set, is the overlay the seed is loaded on; unset, the image's overlay of the same name as the
   seed's. The load never takes a place or a module from the seed: only Nova's own modules, by name, and no file the
   seed's manifest does not name. `NOVA_DEMO=1` with `NOVA_SEED` is refused.

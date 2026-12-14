@@ -82,6 +82,34 @@ def test_no_load_or_restore_goes_over_what_a_stopped_load_left(new, monkeypatch,
     assert db["records"].count_documents({}) == before
 
 
+@pytest.mark.parametrize("save", [["seed", "save"], ["seed", "save", "--hdf5"], ["backup"]])
+def test_what_a_stopped_load_left_is_not_saved_as_whole(new, monkeypatch, tmp_path, save):
+    db, state, load = new
+    if "--hdf5" in save:
+        pytest.importorskip("h5py")
+    killed(monkeypatch, load)
+    out = tmp_path / "saved"
+    with pytest.raises(SystemExit) as why:
+        cli.main(["--state", str(state), *save, str(out)])
+    assert "did not finish" in str(why.value) and "Nothing is saved" in str(why.value) and not out.exists()
+
+
+def test_a_restore_over_a_stopped_load_keeps_it_but_not_as_a_backup(new, monkeypatch, tmp_path, capsys):
+    db, state, load = new
+    load()
+    backup = tmp_path / "backup"
+    cli.main(["--state", str(state), "backup", str(backup)])
+    db["locks"].insert_one({"_id": "seed-load", "token": "stopped"})
+    capsys.readouterr()
+    cli.main(["--state", str(state), "restore", str(backup), "--force"])
+    (kept,) = state.glob("before-restore-*")
+    assert (kept / "half-a-load.json").exists() and not (kept / "backup.json").exists()
+    assert "it is not a backup to restore" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="there is no backup"):
+        cli.main(["--state", str(state), "restore", str(kept), "--force"])
+    assert mark(db) is None
+
+
 def test_the_mark_alone_stops_a_load_into_an_empty_database(new):
     db, _, load = new
     db["locks"].insert_one({"_id": "seed-load", "token": "another"})

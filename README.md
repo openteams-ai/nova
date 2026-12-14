@@ -339,6 +339,9 @@ credentials**: API tokens, passphrases, setup codes, sessions, sign-in failure c
 counts, the hash of each member's Tapas identity, and the code in any sign-in message. Load it as any seed, then issue
 them anew: `nova member passphrase-link <id> --as <id>` for the first person, and new tokens for agents and services.
 
+A load that was stopped half way leaves a mark on the database: Nova does not serve it, and `seed save` and `backup`
+refuse it, so that half a seed is never saved as a whole one. Empty the database and load again.
+
 Searches ignore accents and case: "cote" and "helene" find "Hélène Côté". Records are stored as written, with a folded copy for searching.
 
 ### Office documents

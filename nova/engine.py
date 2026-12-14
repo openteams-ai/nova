@@ -2445,7 +2445,7 @@ class Engine:
                                data={"step": step.id, "block": block.id, "engine": engine, "attempt": attempt,
                                      "block_version": (run["ctx"]["run"].get("blocks") or {}).get(block.id)})
         run["steps"][step.id] = {"state": "queued", "queued_at": utcnow(), "engine": engine, "attempt": attempt,
-                                 "cause": seq}
+                                 "cause": seq, **acting.mark()}
         self._save(run)
         hub.wake_jobs()
 
@@ -2477,9 +2477,10 @@ class Engine:
                 params = self._render(step.params, self._live_ctx(run))
                 block, engine, inputs, meta = self._block_call(run, step, params)
             except Exception as exc:
-                seq = self._step_failed(run, wf, step, actor, exc, st.get("cause"),
-                                        {k: st[k] for k in ("queued_at", "engine", "attempt") if k in st})
-                self.advance(run_id, seq)
+                with acting.caused_by(st.get("model")):
+                    seq = self._step_failed(run, wf, step, actor, exc, st.get("cause"),
+                                            {k: st[k] for k in ("queued_at", "engine", "attempt") if k in st})
+                    self.advance(run_id, seq)
                 return None
             token = secrets.token_hex(8)
             run["steps"][step_id] = {**st, "state": "running", "started_at": utcnow(), "job": token,
@@ -2515,6 +2516,11 @@ class Engine:
         run_id, sid = job["run"], job["step"]
 
         def write():
+            st = (self.run(run_id).get("steps") or {}).get(sid) or {}
+            with acting.caused_by(st.get("model")):  # what follows the job follows whoever set it going
+                finish()
+
+        def finish():
             run = self.run(run_id)
             st = (run.get("steps") or {}).get(sid) or {}
             wf, _ = hub.workflow(run["workflow_id"], run["version"])
@@ -2611,16 +2617,18 @@ class Engine:
                                    data={"step": sid, "attempt": attempt + 1,
                                          "why": "the worker running it stopped before it finished"})
             run["steps"][sid] = {"state": "queued", "queued_at": utcnow(), "engine": "local",
-                                 "attempt": attempt + 1, "cause": seq}
+                                 "attempt": attempt + 1, "cause": seq,
+                                 **({"model": st["model"]} if st.get("model") else {})}
             self._save(run)
             hub.wake_jobs()
             return
         why = ("it was cut short and did not finish" if st.get("engine") == "local" else
                "it was cut short: whether it finished on its engine is not known. Check there, then try it again")
-        seq = self._step_failed(run, wf, step, actor, RuntimeError(why), st.get("cause"),
-                                {**{k: st[k] for k in ("queued_at", "started_at", "engine", "attempt") if k in st},
-                                 "interrupted": True})
-        self.advance(run_id, seq)
+        with acting.caused_by(st.get("model")):
+            seq = self._step_failed(run, wf, step, actor, RuntimeError(why), st.get("cause"),
+                                    {**{k: st[k] for k in ("queued_at", "started_at", "engine", "attempt") if k in st},
+                                     "interrupted": True})
+            self.advance(run_id, seq)
 
     def _advance(self, run_id: str, cause: int | None) -> None:
         hub = self.hub
@@ -2661,7 +2669,7 @@ class Engine:
                                      cause=cause, data={"step": step.id, "when": step.when})
                     break
                 if step.kind == "wait":
-                    st.update(state="waiting", **({"each": True} if step.for_each else {}))
+                    st.update(state="waiting", **({"each": True} if step.for_each else {}), **acting.mark())
                     self._save(run)
                     self._hist_note(run, step, done=False)
                     hub.track.append(self.automation_actor(run), "step.waiting", f"step:{step.id}", run_id=run_id,
@@ -2911,7 +2919,13 @@ class Engine:
                 continue  # that run is advancing now and checks its waits itself
             try:
                 with self.hub.db:  # a savepoint: one run that cannot go on never fails the write that woke it
-                    self.advance(r["id"], cause)
+                    model = None
+                    if not ref:  # the clock, not a person's change, ends these: a wait a model set going stays its own
+                        steps = self.run(r["id"]).get("steps") or {}
+                        model = next((s["model"] for s in steps.values()
+                                      if s.get("state") == "waiting" and s.get("model")), None)
+                    with acting.caused_by(model):
+                        self.advance(r["id"], cause)
             except Exception as exc:  # noqa: BLE001
                 self.hub.track.append({"id": "engine", "kind": "automation"}, "run.stuck", r["id"], cause=cause,
                                       data={"error": str(exc)})

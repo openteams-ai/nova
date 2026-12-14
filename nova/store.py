@@ -377,6 +377,7 @@ class Store:
         self._survivors: list[list] = []  # [depth, fn, rolled_back]
         self._colls: dict[str, Collection] = {}
         self._doomed = False  # the open transaction was lost (Transient): nothing more is written into it
+        self._veto = None  # a refusal of the whole open transaction (``veto``)
         self._token = f"{_HOST}:{os.getpid()}:{secrets.token_hex(6)}"
         self._lease_ms = None
         self.memoized: set[str] = set()  # collections read once in a transaction (see the module's notes)
@@ -590,6 +591,13 @@ class Store:
             return True
         return False
 
+    def veto(self, exc: Exception) -> None:
+        """Refuse the whole open transaction, whatever catches ``exc`` on the way out: when its outermost block ends
+        nothing is kept and ``exc`` is raised. For a refusal that must not leave part of a call done (a failed
+        workflow step is caught and noted, and the work around it goes on)."""
+        if self.in_transaction():
+            self._veto = exc
+
     def __enter__(self):
         self.lock.acquire()
         try:
@@ -606,6 +614,7 @@ class Store:
                 self._owner = threading.get_ident()
                 self._undo = []
                 self._doomed = False
+                self._veto = None
                 self._memo = {}
             elif self._doomed and self._owner == threading.get_ident():
                 raise Transient("the transaction was lost; the work is run again")
@@ -633,21 +642,22 @@ class Store:
     def __exit__(self, exc_type, exc, tb):
         self._depth -= 1
         replay = []
-        lost = None
+        lost = veto = None
         if exc is not None and is_transient(exc) and self._owner == threading.get_ident():
             self._doomed = True
         try:
             if self._depth == 0:
                 s, self._session = self._session, None
                 doomed, self._doomed = self._doomed, False
+                veto, self._veto = self._veto, None
                 try:
-                    if exc_type or doomed:
+                    if exc_type or doomed or veto:
                         if s.in_transaction:
                             try:
                                 s.abort_transaction()
                             except PyMongoError:
                                 pass  # the server dropped it already
-                        if doomed and not isinstance(exc, Transient):
+                        if doomed and not veto and not isinstance(exc, Transient):
                             # the body caught what lost the transaction and went on: what it did is not there
                             lost = Transient("the transaction was lost (another writer, or a failover); the work "
                                              "is run again")
@@ -662,7 +672,7 @@ class Store:
                     self._give_lease()
                 # a lost transaction is run again by atomic(), which records its refusals afresh
                 if not doomed:
-                    replay = [x[1] for x in survivors if exc_type or x[2]]
+                    replay = [x[1] for x in survivors if exc_type or veto or x[2]]
             elif exc_type:
                 log = self._undo.pop()
                 if not self._doomed:  # in a lost transaction there is nothing to undo, and nothing can be written
@@ -686,6 +696,8 @@ class Store:
             self.lock.release()
         if lost is not None:
             raise lost
+        if veto is not None and exc is None:  # the body caught the refusal and went on: the caller still gets it
+            raise veto
         if exc is not None and not isinstance(exc, Transient) and is_transient(exc):
             raise Transient(str(exc)) from exc
         return False
