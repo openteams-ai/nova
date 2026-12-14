@@ -1554,6 +1554,9 @@ def main(argv=None):
     p.add_argument("--overlay", help="the overlay to run it on (a directory, or the name of an example); default: "
                                      "NOVA_OVERLAY, else Nova's own overlay of the same name as the seed's")
     p.add_argument("--sha256", help="load only the seed with this sha256 (`seed save` and `seed check` print it)")
+    p.add_argument("--owner", help="a person of the seed (member id, or name) to link a Tapas name to; every other "
+                                   "member's Tapas name is cleared. Without it every name stays as it was")
+    p.add_argument("--tapas-name", help="the Tapas name --owner links (default NOVA_TAPAS_OWNER)")
     p.set_defaults(fn=cmd_seed_load)
     p = sd_.add_parser("check", help="show that a seed is whole (digest, files, counts, the track's chain); needs no "
                                      "database")

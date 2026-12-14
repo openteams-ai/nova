@@ -368,3 +368,24 @@ os.kill(os.getpid(), 9)
     # (NOVA_DATABASE_NAME is one of this process's databases, by the name the stub was given)
     assert _database(name)["records"].count_documents({}) == left
     assert _database(name)["locks"].count_documents({"_id": "seed-load"}) == (1 if mark == "another's" else 0)
+
+
+def test_the_start_links_the_named_owner_and_leaves_names_alone_without_one(pod):
+    owner = "new-owner-1a2b3c4d"
+    code, log = pod.start("seeds/staging", lambda env: None, NOVA_SEED_OWNER="jo", NOVA_TAPAS_OWNER=owner)
+    assert code == 0 and f"linked the Tapas name {owner} to Jo Tremblay (member jo)" in log, log
+    assert _database(pod.database)["members"].find_one({"_id": "jo"})["external_id"] == owner
+    assert f"seed load {pod.home}/seeds/staging --owner=jo" in pod.calls(pod.nova_calls)
+
+
+def test_a_seed_owner_without_a_tapas_owner_stops_the_start_with_the_database_empty(pod):
+    code, log = pod.start("seeds/staging", NOVA_SEED_OWNER="jo")
+    assert code != 0 and "NOVA_SEED_OWNER is set and NOVA_TAPAS_OWNER is not" in log, log
+    assert "starting nova" not in log and _count(pod.database) == 0
+    assert not [c for c in pod.calls(pod.nova_calls) if c.startswith("seed")]
+
+
+def test_a_seed_owner_who_is_not_there_stops_the_start_with_the_database_empty(pod):
+    code, log = pod.start("seeds/staging", NOVA_SEED_OWNER="nobody-here", NOVA_TAPAS_OWNER="new-owner-1a2b3c4d")
+    assert code != 0 and "has no member 'nobody-here'" in log, log
+    assert "starting nova" not in log and _count(pod.database) == 0

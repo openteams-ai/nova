@@ -76,6 +76,11 @@ _HEX = re.compile(r"[0-9a-f]{8,64}")
 SHOWN = 200  # the longest a display value is kept
 
 
+def is_name(text: str) -> bool:
+    """Whether ``text`` has the shape of a Tapas name: one that has not can never sign anyone in."""
+    return bool(_NAME.fullmatch(text))
+
+
 @dataclass(frozen=True)
 class Viewer:
     """The person Tapas's gateway says is looking: ``id`` is their Tapas name (the key); the rest is for display."""

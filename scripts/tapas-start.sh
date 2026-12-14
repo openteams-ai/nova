@@ -22,6 +22,8 @@
 #   NOVA_SEED            a seed to load into an empty database instead of init (scripts/tapas_seed.py): a path under the
 #                        app's home folder, or s3://<bucket>/<key> (with the NOVA_BACKUP_S3_* settings). Not with NOVA_DEMO=1
 #   NOVA_SEED_SHA256     the seed's sha256 (`nova seed save` prints it): any other seed is refused
+#   NOVA_SEED_OWNER      with NOVA_SEED and NOVA_TAPAS_OWNER: the member of the seed (id or name) that Tapas name is linked
+#                        to as it is loaded; every other member's Tapas name is cleared. Unset, the names stay as they are
 #   NOVA_PORT            Nova's port (8200)
 #   NOVA_COLLABORA_IN_POD  0 turns Collabora off in an image that has it (default 1); it also needs NOVA_PUBLIC_URL
 set -u

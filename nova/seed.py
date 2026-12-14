@@ -17,6 +17,9 @@ The chain, the content hashes and the digest are not keyed: they show a seed is 
 catches damage and careless edits. **Whoever can write a seed can change anything in it, a signer's name included, and
 make them agree again**, and a load seals the result as this hub's own. To know a seed is the one that was saved, pin it:
 ``seed save`` and ``seed check`` print its sha256, and ``seed load --sha256`` refuses any other before reading it.
+
+The people keep the Tapas names they had. Only where a load names an owner (``--owner``) does that change: the owner's
+Tapas name on this host is linked to that member, and every other member's Tapas name is cleared (``link_owner``).
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from . import cli
 from . import definitions
 from . import pack as packmod
 from .contract import CORE_CONTRACT
+from .integrations import tapas
 from .store import OWN_LOAD
 from .track import GENESIS, Track, hub_secret, with_older
 
@@ -450,10 +454,72 @@ def convert(src: Path, dest: Path) -> dict:
     return manifest
 
 
+def _owner_asked(args) -> tuple[str, str]:
+    """The member ``--owner`` names and the Tapas name to link to them, or two empty strings when no owner is named.
+    The name is ``--tapas-name``, else ``NOVA_TAPAS_OWNER``. Refused here, before anything is written."""
+    who = getattr(args, "owner", None)
+    if who is None:
+        if getattr(args, "tapas_name", None):
+            raise SystemExit("--tapas-name is for --owner: name the member it is linked to")
+        return "", ""
+    name = (getattr(args, "tapas_name", None) or tapas.owner_name()).strip()
+    if not name:
+        raise SystemExit("an owner is named for this seed and no Tapas name to link to them: set NOVA_TAPAS_OWNER (or "
+                         "give --tapas-name)")
+    if not tapas.is_name(name):
+        raise SystemExit(f"{name!r} is not a Tapas name (lower-case letters, digits and dashes): "
+                         "it would sign no one in")
+    return who.strip(), name
+
+
+def owner_member(hub, said: str) -> dict:
+    """The member ``--owner`` means: the one with that id, else the only one with that name as the Team page shows it.
+    A person who is switched on; anything else is refused in words."""
+    rows = hub.db.members.find(fields=["id", "name", "kind", "status"])
+    found = [r for r in rows if r["id"] == said] or [r for r in rows if r["name"].casefold() == said.casefold()]
+    if not found:
+        raise SystemExit(f"the seed has no member {said!r} (neither an id nor a name), so no owner can be linked")
+    if len(found) > 1:
+        raise SystemExit(f"more than one member of the seed is named {said!r}: name one by id "
+                         f"({', '.join(sorted(r['id'] for r in found))})")
+    member = found[0]
+    if member["kind"] != "person":
+        raise SystemExit(f"{member['name']} (member {member['id']}) is not a person, so cannot be the owner")
+    if member["status"] != "active":
+        raise SystemExit(f"{member['name']} (member {member['id']}) is switched off, so cannot be the owner")
+    return member
+
+
+def link_owner(hub, said: str, tapas_name: str) -> str:
+    """Link ``tapas_name`` to the member ``said`` names and take every other member's Tapas name (and the hash kept of
+    it) away: the names a seed carries are the old host's. The owner's own old hash goes too. An open access request or
+    demo pick of the new name, carried by the seed, goes: either would stand in the way of the link. Recorded as one
+    ``member.linked_at_seed`` event; returns what happened in words."""
+    member = owner_member(hub, said)
+    mid = member["id"]
+    with hub.db:
+        rows = hub.db.members.find(fields=["id", "external_id", "tapas_hash"])
+        old = next(r for r in rows if r["id"] == mid).get("external_id")
+        cleared = [{"member": r["id"], "tapas_id": r.get("external_id")}
+                   for r in sorted(rows, key=lambda r: r["id"])
+                   if r["id"] != mid and (r.get("external_id") or r.get("tapas_hash"))]
+        for who in [mid, *(c["member"] for c in cleared)]:
+            hub.db.members.update({"_id": who}, {"$unset": {"external_id": "", "tapas_hash": ""}})
+        hub.db.members.set(mid, {"external_id": tapas_name})
+        hub.db.access_requests.delete({"_id": tapas_name})
+        hub.db.demo_picks.delete({"_id": tapas_name})
+        hub.track.append(HUB, "member.linked_at_seed", f"member:{mid}",
+                         data={"tapas_id": tapas_name, "was": old, "cleared": cleared})
+    return (f"linked the Tapas name {tapas_name} to {member['name']} (member {mid}); the Tapas names of "
+            f"{len(cleared)} other member(s) were cleared")
+
+
 def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bool = False) -> dict:
     """Load a seed (already read) into this database, which must be empty; seal its track, record where it came from,
     anchor it, open the hub (the upgrades Nova runs as it opens run) and verify. Returns the verified result. A load
-    that fails anywhere after writing began, a track that does not verify included, leaves the database empty again."""
+    that fails anywhere after writing began, a track that does not verify included, leaves the database empty again.
+    With ``args.owner``, a Tapas name is linked to that member first (``link_owner``)."""
+    owner, tapas_name = _owner_asked(args)
     sd = cli.state_dir(args)
     with source(src) as seed:
         where = overlay_path(seed, overlay)
@@ -497,6 +563,7 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
                       "overlay": manifest.get("overlay"), "modules": manifest.get("modules"),
                       "connectors": manifest.get("connectors")})
         hub = cli.build_hub(args)  # the upgrades Nova runs as it opens (names, a pack's UPGRADES, sweeps) run now
+        linked = link_owner(hub, owner, tapas_name) if getattr(args, "owner", None) is not None else ""
         hub.track.anchor()
         v = hub.verify()
         if stale:
@@ -516,6 +583,8 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
         OWN_LOAD.reset(own)
     print(f"seeded the database {name} from {said(src)} (seed {manifest['digest'][:12]}): the track's "
           f"{manifest['head']['seq']} events are sealed under this hub's secret, and one more says so.")
+    if linked:
+        print(linked)
     _say_upgrades(hub, manifest)
     print(f"track verifies: {v['events']} events; head {v['head']['seq']} {v['head']['hash'][:16]}")
     return v

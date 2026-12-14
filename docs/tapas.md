@@ -24,11 +24,12 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` | the bucket's key pair | **secret** |
 | `NOVA_SEED` | a seed to load into an empty database instead of `nova init` (below, "Starting from a seed"): a path inside the app's home folder, or `s3://<bucket>/<key>`. Not with `NOVA_DEMO=1` | |
 | `NOVA_SEED_SHA256` | the sha256 of that seed (`nova seed save` prints it): any other is refused before it is read | |
+| `NOVA_SEED_OWNER` | with `NOVA_SEED` and `NOVA_TAPAS_OWNER`: the member of the seed (id, or name) that Tapas name is linked to as the seed is loaded (below, "Who the people are") | |
 | `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed | |
 | `NOVA_DEMO` | `1`: set the overlay up with its demo records and work (`nova init --demo`) | |
 | `NOVA_DEMO_PICKER` | `1`: a viewer picks which of the demo's people they act as. Only for a hub made with `--demo`; Nova will not start with it set on any other, or outside Tapas mode. Never set in production | |
 | `NOVA_SHARED_ORIGIN_OK` | `1`: accept serving an organization that is not a demo while `NOVA_PUBLIC_URL` has a path. In path mode every app on the host shares one origin, so another app's page can act in Nova as whoever opens it; `nova serve` refuses that for any hub not made with `--demo` unless this is set. For test apps with no real data only (the twin's `nova-signin`). Never set in production | |
-| `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses) | |
+| `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses); with `NOVA_SEED_OWNER`, the name linked to that member of a seed | |
 | `NOVA_SEARCH_URL` | the web search agents use (SearXNG: the image runs one on `127.0.0.1:8888` and sets this) | |
 | `NOVA_ALLOW_INTERNET` | `1`: agents the organization names may read the web. Without it a step that reads the web is people's work | |
 | `NOVA_ALLOW_EXTERNAL_MODELS` | `1`: agents may use a model hosted outside the premises, if the organization approved it for that agent | |
@@ -212,9 +213,32 @@ in place of `nova init`.
 - `NOVA_OVERLAY`, when set, is the overlay the seed is loaded on; unset, the image's overlay of the same name as the
   seed's. The load never takes a place or a module from the seed: only Nova's own modules, by name, and no file the
   seed's manifest does not name. `NOVA_DEMO=1` with `NOVA_SEED` is refused.
-- The seed keeps the source's people as they were. The self-check writes nothing to a seeded organization.
+- The seed keeps the source's people as they were, unless an owner is named for it (below). The self-check writes
+  nothing to a seeded organization.
 - A load seals the track under this app's `NOVA_SECRET`. A seed holds real records and files: treat it as you would a
   backup, and never put one in a repository.
+
+**Who the people are.** A seed carries each member with the Tapas name they had where it was saved. A load keeps every
+one of them as it was, so a seed loaded on the same Tapas brings the state back as it was. The first-owner rule of
+`NOVA_TAPAS_OWNER` acts only on a fresh install, which a seeded organization is not, so where the names differ (another
+Tapas, or a seed from a Nova that was not on Tapas) name an owner:
+
+    NOVA_SEED_OWNER=<member id>   NOVA_TAPAS_OWNER=<your Tapas name>
+    nova seed load <seed> --owner <member id> [--tapas-name <Tapas name>]     # the same by hand
+
+- That Tapas name is linked to that member, who must be a person who is switched on. The member's id is the end of their
+  page's address (`/team/<id>`); their name as the Team page prints it also does, if only one member has it (the log
+  says who was linked).
+- **Every other member's Tapas name is cleared** (and the hash kept of it for MCP calls, the owner's own old one
+  included): those names no longer sign anyone in. Admit those people again the usual way (invite, then admit). On a
+  demo with the picker they are listed there once more. An open access request or demo pick under the owner's name,
+  if the seed carries one, is removed.
+- The change is on the track as one `member.linked_at_seed` event, with the owner's old and new name and the names
+  cleared.
+- No member of that id or name, one who is not a person or is switched off, or `NOVA_SEED_OWNER` without
+  `NOVA_TAPAS_OWNER`, refuses the load: the database is left empty and Nova does not start.
+- Like the seed, this acts only on a load into an empty database. On a database that already holds something, the
+  seed is skipped and no name is changed.
 
 **In the app's home folder** (no setting besides `NOVA_SEED`; an upload through Tapas is limited to 100 MiB). Set
 `NOVA_SEED=seeds/staging` and upload the folder `nova seed save` wrote, as a tar, with Tapas's archive call
