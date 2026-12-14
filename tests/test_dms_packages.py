@@ -89,7 +89,7 @@ def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_appro
     assert status(h, p["package"]) == "released" and h.engine.run(run["id"])["status"] == "completed"
     for r in (p["one"], p["two"]):
         d = read(h, r)
-        assert d["status"] == "released" and d["revision"] == 0 and d["effective"] and d["review_by"]
+        assert d["status"] == "released" and d["revision"] == 1 and d["effective"] and d["review_by"]
         assert d["review_by"].startswith(str(h.engine.now().year + 1)) or d["review_by"] > d["effective"]
         assert runs(h, "dms-document", r, "running")     # let go: each follows its own workflow, from released
         assert step_state(h, runs(h, "dms-document", r, "running")[0], "in-force") == "waiting"
@@ -97,7 +97,7 @@ def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_appro
     assert sigs and sigs[0]["valid"] and sigs[0]["current"] and set(sigs[0]["manifest"]) >= {p["one"], p["two"], p["folder"]}
     # let go: a released document is now revised by its own workflow, not the package's
     h.update_record(M(h, "sam"), p["two"], {"status": "draft", "revision_reason": "Revised"})
-    assert read(h, p["two"])["revision"] == 1
+    assert read(h, p["two"])["revision"] == 2
 
 
 def test_a_package_release_makes_the_same_writes_as_a_document_s_own_release(dms):

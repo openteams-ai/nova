@@ -46,10 +46,10 @@ def test_revising_a_released_document_clears_the_draft_s_dates_and_its_release_s
     h = dms
     d, _first, _draft = _released_then_revised(h)
     rec = read(h, d)
-    assert rec["status"] == "draft" and rec["revision"] == 1
+    assert rec["status"] == "draft" and rec["revision"] == 2
     assert not rec.get("effective") and not rec.get("review_by")        # the draft has none
     used = h.in_use_version(M(h, "liam"), d)["data"]
-    assert used["revision"] == 0 and used["effective"] and used["review_by"]   # the one in force keeps its own
+    assert used["revision"] == 1 and used["effective"] and used["review_by"]   # the one in force keeps its own
     h.update_record(M(h, "sam"), d, {"status": "review"})
     decide(h, d, "approve", "amara", workflow="dms-document")
     rec = read(h, d)
@@ -77,11 +77,11 @@ def test_the_released_card_of_a_document_being_revised_shows_the_revision_in_for
     from nova import views as viewmod
     h = dms
     d, _first, _draft = _released_then_revised(h)
-    assert read(h, d)["revision"] == 1                                    # the draft beside it is revision 1
+    assert read(h, d)["revision"] == 2                                    # the draft beside it is revision 2
     board = next(w for w in viewmod.compute(h, M(h, "sam"), h.view("dms-documents")) if w["kind"] == "board")
     card = next(r for r in board["groups"]["released"] if f"Document/{r['id']}" == d)
-    assert board["value"](card, "revision") == 0                          # the card is in the Released column: its revision
-    assert read(h, d)["revision"] == 1                                    # and the stored draft is untouched
+    assert board["value"](card, "revision") == 1                          # the card is in the Released column: its revision
+    assert read(h, d)["revision"] == 2                                    # and the stored draft is untouched
 
 
 def test_the_page_of_a_document_being_revised_shows_the_revision_in_force_with_the_draft_beside_it(dms, server):
@@ -90,9 +90,9 @@ def test_the_page_of_a_document_being_revised_shows_the_revision_in_force_with_t
     code, page = call(server, "GET", f"/records/{d}", token(h, "liam"))
     assert code == 200
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
-    assert "Released" in strip.split('class="wfs-also', 1)[1] and "Revision 1 (draft, not in force)" in strip   # its face, and the draft named beside it
+    assert "Released" in strip.split('class="wfs-also', 1)[1] and "Revision 2 (draft, not in force)" in strip   # its face, and the draft named beside it
     assert "In force:" in strip and 'class="loz' not in page.split('<div class="pagehead">', 1)[1].split('id="content"', 1)[0].split('class="wf-strip"', 1)[0]
-    assert "Revision 1 (draft, not in force)" in page
+    assert "Revision 2 (draft, not in force)" in page
     assert "Draft" not in re.search(r'<table class=.kv.>.*?</table>', page, re.S).group(0)
     assert re.search(r"Released on</th><td[^>]*>\d{4}-\d\d-\d\d", page)           # the date of the revision in force
     assert "Review by" in page
@@ -100,7 +100,7 @@ def test_the_page_of_a_document_being_revised_shows_the_revision_in_force_with_t
     assert "Gloves are now required" in page                                          # what the draft changes
     code, page = call(server, "GET", f"/records/{d}", token(h, "sam"))
     assert f"/files/{first}" in page and f"/files/{draft}" in page                    # who writes it has the draft's file too
-    assert "Revision 1 (draft, not in force)" in page
+    assert "Revision 2 (draft, not in force)" in page
 
 
 def test_a_reader_is_given_the_released_file_of_a_document_being_revised_and_not_the_draft_s(dms, server):
@@ -264,7 +264,7 @@ def test_read_record_gives_a_reader_the_revision_in_force_and_who_writes_it_the_
     d, first, draft = _released_then_revised(h)
     liam, sam = M(h, "liam"), M(h, "sam")
     got = h.read_record(liam, d)
-    assert got["file"]["blob"] == first and got["status"] == "released" and got["revision"] == 0
+    assert got["file"]["blob"] == first and got["status"] == "released" and got["revision"] == 1
     assert "change_summary" not in got or got["change_summary"] != "Gloves are now required"
     assert draft not in json.dumps(got, default=str)                  # none of the draft's file, anywhere in it
     mine = h.read_record(sam, d)
@@ -363,7 +363,7 @@ def test_a_list_says_a_document_is_being_revised_to_who_is_shown_the_draft_and_t
 
 # ----------------------------------------------------------------------------- the revisions, in a column beside the page
 def _released_twice(h):
-    """Sharps released as revision 0 ("sharps one"), then revised and released as revision 1 ("sharps two")."""
+    """Sharps released as revision 1 ("sharps one"), then revised and released as revision 2 ("sharps two")."""
     d, first, second = _released_then_revised(h)
     h.update_record(M(h, "sam"), d, {"status": "review"})
     decide(h, d, "approve", "amara", workflow="dms-document")
@@ -382,12 +382,12 @@ def _table(page: str) -> str:
 def test_revisions_list_a_draft_only_to_those_shown_it_and_earlier_ones_as_superseded(dms):
     h = dms
     d, _first, _draft = _released_then_revised(h)
-    assert _listed(h, d, "liam") == [(0, "in_force")]                       # a reader is told of no draft
-    assert _listed(h, d, "sam") == [(1, "draft"), (0, "in_force")]
+    assert _listed(h, d, "liam") == [(1, "in_force")]                       # a reader is told of no draft
+    assert _listed(h, d, "sam") == [(2, "draft"), (1, "in_force")]
     h.update_record(M(h, "sam"), d, {"status": "review"})
     decide(h, d, "approve", "amara", workflow="dms-document")
-    assert _listed(h, d, "liam") == [(1, "in_force"), (0, "superseded")]
-    assert h.revisions(M(h, "liam"), d)[1]["data"]["revision"] == 0
+    assert _listed(h, d, "liam") == [(2, "in_force"), (1, "superseded")]
+    assert h.revisions(M(h, "liam"), d)[1]["data"]["revision"] == 1
 
 
 def test_a_revision_proposed_for_withdrawal_and_kept_is_one_revision_under_one_name(dms):
@@ -395,11 +395,11 @@ def test_a_revision_proposed_for_withdrawal_and_kept_is_one_revision_under_one_n
     d, _first, _second = _released_twice(h)
     before = [r["version"] for r in h.revisions(M(h, "liam"), d)]
     h.update_record(M(h, "sam"), d, {"status": "retiring", "obsolete_reason": "Replaced"})   # leaves use, then comes back
-    assert _listed(h, d, "liam") == [(1, "in_force"), (0, "superseded")]                      # no draft is being written
-    assert _listed(h, d, "sam") == [(1, "in_force"), (0, "superseded")]
+    assert _listed(h, d, "liam") == [(2, "in_force"), (1, "superseded")]                      # no draft is being written
+    assert _listed(h, d, "sam") == [(2, "in_force"), (1, "superseded")]
     decide(h, d, "keep", "amara", note="Still needed", workflow="dms-document", step="retire")
     assert h.records.read(*d.split("/"))["status"] == "released"
-    assert _listed(h, d, "liam") == [(1, "in_force"), (0, "superseded")]
+    assert _listed(h, d, "liam") == [(2, "in_force"), (1, "superseded")]
     assert [r["version"] for r in h.revisions(M(h, "liam"), d)] == before
 
 
@@ -417,7 +417,7 @@ def test_the_page_lists_the_revisions_and_an_earlier_one_is_read_only(dms, serve
     assert code == 200 and "?tab=revisions#tabs" in page and "Revisions (2)" in page
     code, page = call(server, "GET", f"/records/{d}?tab=revisions", token(h, "liam"))
     table = _table(page)
-    assert "Revision 1" in table and "Revision 0" in table and f"/records/{d}/revisions/{older}" in table
+    assert "Revision 2" in table and "Revision 1" in table and f"/records/{d}/revisions/{older}" in table
     assert "In force" in table and "Superseded" in table
     code, old = call(server, "GET", f"/records/{d}/revisions/{older}", token(h, "liam"))
     assert code == 200 and "it is no longer in force" in old and "it cannot be changed" in old
@@ -432,10 +432,10 @@ def test_a_reader_s_revisions_never_name_the_draft_and_no_address_opens_it(dms, 
     h = dms
     d, _first, draft = _released_then_revised(h)
     code, page = call(server, "GET", f"/records/{d}?tab=revisions", token(h, "liam"))
-    assert code == 200 and "Revision 0" in _table(page)
-    assert "not in force" not in _table(page) and "Revision 1" not in _table(page)
+    assert code == 200 and "Revision 1" in _table(page)
+    assert "not in force" not in _table(page) and "Revision 2" not in _table(page)
     code, mine = call(server, "GET", f"/records/{d}?tab=revisions", token(h, "sam"))
-    assert "Revision 1" in _table(mine) and "not in force" in _table(mine)
+    assert "Revision 2" in _table(mine) and "not in force" in _table(mine)
     newest = max(r["version"] for r in h.record_history(M(h, "sam"), d))
     code, _ = call(server, "GET", f"/records/{d}/revisions/{newest}", token(h, "liam"))
     assert code == 404
@@ -506,7 +506,7 @@ def test_an_earlier_revision_s_page_shows_its_office_file_in_the_read_only_viewe
     assert code == 200 and viewer in page and f"{viewer}&amp;embed=1" in page and "Edit together" not in page
     code, _, editor = _page(app, f"/records/{d}/office/file/{first}?revision={older}", "sam")   # no view=1 asked
     editor = editor.decode()
-    assert code == 200 and "permission=readonly" in editor and "Revision 0: read only." in editor
+    assert code == 200 and "permission=readonly" in editor and "Revision 1: read only." in editor
     assert f"/records/{d}/revisions/{older}" in editor                                          # the way back
     assert _page(app, f"/records/{d}/office/file/{first}?revision=x", "sam")[0] == 404
     assert _page(app, f"/records/{d}/office/file/{new['blob']}?revision={older}", "sam")[0] == 404
@@ -519,15 +519,15 @@ def test_a_revision_released_again_under_its_number_with_another_file_keeps_the_
     d, _first, second = _released_twice(h)
     before = h.revisions(M(h, "liam"), d)[0]
     h.update_record(NOVA, d, {"status": "review"})                                   # sent back, nothing written yet
-    assert _listed(h, d, "sam") == [(1, "draft"), (1, "in_force"), (0, "superseded")]
-    assert _listed(h, d, "liam") == [(1, "in_force"), (0, "superseded")]
+    assert _listed(h, d, "sam") == [(2, "draft"), (2, "in_force"), (1, "superseded")]
+    assert _listed(h, d, "liam") == [(2, "in_force"), (1, "superseded")]
     decide(h, d, "return", "amara", note="Fix it", workflow="dms-document")
     third = h.add_file(M(h, "sam"), "Document", pdf("sharps three"), "Sharps v3.pdf", "application/pdf")
     h.update_record(M(h, "sam"), d, {"file": third, "change_summary": "Corrected"})
     h.update_record(M(h, "sam"), d, {"status": "review"})
     decide(h, d, "approve", "amara", workflow="dms-document")
     revs = h.revisions(M(h, "liam"), d)
-    assert [(r["number"], r["state"]) for r in revs] == [(1, "in_force"), (1, "superseded"), (0, "superseded")]
+    assert [(r["number"], r["state"]) for r in revs] == [(2, "in_force"), (2, "superseded"), (1, "superseded")]
     assert revs[0]["data"]["file"]["blob"] == third["blob"]
     assert revs[1]["data"]["file"]["blob"] == second and revs[1]["version"] == before["version"]
 

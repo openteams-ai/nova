@@ -84,7 +84,7 @@ def test_a_revision_coming_into_force_asks_each_person_it_names_and_never_an_age
     sam, noor = got["sam"][0], got["noor"][0]
     assert sam["asked_as"] == "Billing" and noor["asked_as"] == "Named on the document"
     for rec, name in ((sam, "Sam"), (noor, "Noor")):
-        assert rec["status"] == "assigned" and rec["revision"] == 0 and rec["document"] in (ref, {"reference": ref})
+        assert rec["status"] == "assigned" and rec["revision"] == 1 and rec["document"] in (ref, {"reference": ref})
         assert rec["due_on"] == (today + timedelta(days=30)).isoformat()   # 30 days, the module's
         assert rec["document_title"] == "Cold chain" and rec["trainee_name"].startswith(name)
     # each reading is walked by its own run, one item, given to that person alone: nobody else, no agent, takes it
@@ -163,9 +163,9 @@ def test_training_records_are_made_only_by_document_control(dms):
         hub.update_record(M(hub, "rana"), rec["ref"], {"status": "withdrawn", "withdrawn_because": "no"})
 
 
-def test_a_first_issue_is_revision_0_on_the_document_as_on_its_training_records(dms):
+def test_a_first_issue_is_revision_1_on_the_document_as_on_its_training_records(dms):
     """A document approved with no revision is numbered 0 by that approval, the revision its readers are asked to read:
-    its page says "Revision 0", never that its revision is not filled in, beside training records titled "revision 0".
+    its page says "Revision 1", never that its revision is not filled in, beside training records titled "revision 1".
     One whose revision was given keeps it."""
     import re
     from nova.web.server import App
@@ -173,11 +173,11 @@ def test_a_first_issue_is_revision_0_on_the_document_as_on_its_training_records(
     rana = M(hub, "rana")
     ref = _in_force(hub, "Eyewash", ["noor"])
     doc, rec = hub.records.read(*ref.split("/", 1)), _one(hub, ref, "noor")
-    assert doc["revision"] == 0 and rec["revision"] == 0
-    assert hub.short_title(rec) == f"Eyewash, revision 0: {rec['trainee_name']}"
+    assert doc["revision"] == 1 and rec["revision"] == 1
+    assert hub.short_title(rec) == f"Eyewash, revision 1: {rec['trainee_name']}"
     page = str(App(hub, dev=False).page_record({"me": rana, "query": {}, "path": "/records/" + ref},
                                                *ref.split("/", 1)))
-    assert "<tr><th>Revision</th><td>0</td></tr>" in page
+    assert "<tr><th>Revision</th><td>1</td></tr>" in page
     assert "Revision" not in "".join(re.findall(r"<th>Not filled in</th><td[^>]*>([^<]*)</td>", page))
     # brought under control at its own revision: only a workflow writes one (no person types it), here an import
     importer = {"id": "import:dms", "kind": "automation", "name": "Import", "status": "active"}
@@ -188,7 +188,7 @@ def test_a_first_issue_is_revision_0_on_the_document_as_on_its_training_records(
     _approve(hub, given)
     assert hub.records.read(*given.split("/", 1))["revision"] == 3 and _one(hub, given, "noor")["revision"] == 3
     hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})   # revised: the next revision is 1
-    assert hub.records.read(*ref.split("/", 1))["revision"] == 1
+    assert hub.records.read(*ref.split("/", 1))["revision"] == 2
 
 
 def test_no_page_offers_new_training_record_since_document_control_makes_them(dms):
@@ -280,29 +280,29 @@ def test_a_new_revision_withdraws_what_was_not_read_and_asks_everyone_to_read_it
     rana = M(hub, "rana")
     ref = _in_force(hub, "Autoclave", ["workshop-billing", "noor"])
     first = {who: rows[0] for who, rows in _trainings(hub, ref).items()}
-    hub.sign_record(M(hub, "noor"), ref, READ)   # noor read revision 0; sam did not
-    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})   # revision 1 is written: revision 0 is still in force
-    assert hub.records.read(*ref.split("/", 1))["revision"] == 1
+    hub.sign_record(M(hub, "noor"), ref, READ)   # noor read revision 1; sam did not
+    hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})   # revision 2 is written: revision 1 is still in force
+    assert hub.records.read(*ref.split("/", 1))["revision"] == 2
     assert hub.records.read(*first["sam"]["ref"].split("/", 1))["status"] == "assigned"
     _approve(hub, ref)
     old = hub.records.read(*first["sam"]["ref"].split("/", 1))
-    assert old["status"] == "withdrawn" and "revision 1" in old["withdrawn_because"]
+    assert old["status"] == "withdrawn" and "revision 2" in old["withdrawn_because"]
     assert not runs(hub, "dms-training", first["sam"]["ref"], "running")   # its reading is over
     assert hub.records.read(*first["noor"]["ref"].split("/", 1))["status"] == "completed"   # what was read is kept
     for who in ("sam", "noor"):   # both read the new revision
-        new = _one(hub, ref, who, revision=1)
+        new = _one(hub, ref, who, revision=2)
         assert new["status"] == "assigned"
         assert open_run(hub, "dms-training", new["ref"])
     # asked again (the morning's sweep), nobody is asked twice
     hub.engine.tick(_morning(hub, 1))
-    assert {w: len(rows) for w, rows in _trainings(hub, ref, revision=1).items()} == {"sam": 1, "noor": 1}
+    assert {w: len(rows) for w, rows in _trainings(hub, ref, revision=2).items()} == {"sam": 1, "noor": 1}
     # the Training view says what the withdrawn one came to, and shows no due date for it as if it were still owed
     from nova import views as viewmod
     w = {x["title"]: x for x in viewmod.compute(hub, rana, hub.view("dms-training"))}
     table = w["Training records, by document"]
     assert "due_on" not in [c["path"] for c in table["columns"]]
     gone = next(r for r in table["rows"] if f"TrainingRecord/{r['id']}" == first["sam"]["ref"])
-    assert gone["status"] == "withdrawn" and "revision 1" in gone["withdrawn_because"]
+    assert gone["status"] == "withdrawn" and "revision 2" in gone["withdrawn_because"]
     assert all(r["status"] in ("assigned", "overdue")   # when one is due is said only where it is still owed
                for b in ("Still to read, by person", "Still to read, by document")
                for g in w[b]["groups"].values() for r in g)
@@ -402,7 +402,7 @@ def test_whoever_is_given_a_role_later_is_asked_the_next_morning_unless_they_sig
     got = _trainings(hub, ref)
     assert sorted(got) == ["jo", "noor"]   # liam signed this revision already; an agent is never asked
     jo = got["jo"][0]
-    assert jo["asked_as"] == "Assistant" and jo["revision"] == 0
+    assert jo["asked_as"] == "Assistant" and jo["revision"] == 1
     assert jo["due_on"] == (_morning(hub, 1).date() + timedelta(days=30)).isoformat()
     assert open_run(hub, "dms-training", jo["ref"])
 

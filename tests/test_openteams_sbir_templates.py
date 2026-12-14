@@ -79,7 +79,7 @@ def test_the_demo_has_the_summary_template_released_by_someone_who_did_not_keep_
     space = next(s for s in demo.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Templates")
     assert not [f for f in demo.records.search("DocumentFolder", limit=None) if f["title"] == "Templates"]   # no folder: it sits in the space
     (d,) = got
-    assert d["status"] == "released" and d["revision"] == 0 and d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent")
+    assert d["status"] == "released" and d["revision"] == 1 and d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent")
     who = [by for by, _ in signed_meanings(demo, ref_of_record(d))]
     assert len(who) == 1 and who[0] != d["keeper"]                          # nobody released what they kept
     lib = dms(demo)
@@ -133,7 +133,7 @@ def test_a_batch_s_review_draft_is_made_from_the_monthly_template_with_its_field
     assert states(templated, ref)["review"] == "filled" and "nova_note" in states(templated, ref)
     assert note_of(templated, ref).startswith("Drafted by SBIR analyst agent on 2026-12-01 from the agencies' own words")
     assert words.index("Drafted by") < words.index("SBIR monthly summary")            # the note first
-    assert "Made from SBIR monthly summary template, revision 0." in " ".join(history_comments(templated, ref))
+    assert "Made from SBIR monthly summary template, revision 1." in " ".join(history_comments(templated, ref))
     assert not b.get("programs")                                                           # the close's mark is not written by a draft
     assert read(templated, ref)["status"] == "draft"
 
@@ -208,8 +208,8 @@ def test_a_batch_with_no_topics_gets_the_template_with_its_summary_fields_filled
     assert got["summary"] == "No new topics were found this month, so there was nothing to review or assign."
     assert got["review"] == "No topics were reviewed this month."
     assert note_of(templated, ref) == "Written by Nova on 2026-12-01 when the batch closed."
-    assert "Made from SBIR monthly summary template, revision 0." in " ".join(history_comments(templated, ref))
-    assert said_by(templated, ref, "none-summary").endswith("Made from SBIR monthly summary template, revision 0.")
+    assert "Made from SBIR monthly summary template, revision 1." in " ".join(history_comments(templated, ref))
+    assert said_by(templated, ref, "none-summary").endswith("Made from SBIR monthly summary template, revision 1.")
 
 
 def test_a_new_released_revision_is_used_next_time_and_a_draft_revision_is_not(templated):
@@ -224,15 +224,15 @@ def test_a_new_released_revision_is_used_next_time_and_a_draft_revision_is_not(t
     att = templated.add_file(templated.member(keeper), "Document", renamed, "SBIR monthly summary template.docx", word(templated).DOCX)
     templated.update_record(templated.member(keeper), tref, {"file": att})
     assert read(templated, tref)["status"] == "draft"
-    draft_review(templated, ref)                                                       # the revision is still a draft: revision 0 is used
+    draft_review(templated, ref)                                                       # the revision is still a draft: revision 1 is used
     assert "Monthly report two" not in words_of(templated, ref) and "SBIR monthly summary" in words_of(templated, ref)
-    assert "Made from SBIR monthly summary template, revision 0." in " ".join(history_comments(templated, ref))
+    assert "Made from SBIR monthly summary template, revision 1." in " ".join(history_comments(templated, ref))
     release(templated, tref, keeper, controller)
-    assert read(templated, tref)["revision"] == 1
+    assert read(templated, tref)["revision"] == 2
     draft_review(templated, ref)                                                       # released: the next one is made from it
     words = words_of(templated, ref)
     assert "Monthly report two" in words and "Last words." in words
-    assert "Made from SBIR monthly summary template, revision 1." in " ".join(history_comments(templated, ref))
+    assert "Made from SBIR monthly summary template, revision 2." in " ".join(history_comments(templated, ref))
     assert held(templated, ref)["month"] == "December 2026"
 
 
