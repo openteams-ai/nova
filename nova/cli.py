@@ -665,9 +665,9 @@ def _dump(store, dest: Path) -> dict:
     return _dump_to(store, _DirSink(dest))
 
 
-def _dump_to(store, sink) -> dict:
+def _dump_to(store, sink, keep=None) -> dict:
     """``_dump`` into any sink. The collections are read from one snapshot, so a hub that is serving is copied
-    consistently."""
+    consistently. ``keep(collection, document)``: the document as it is to be written, or None to leave it out."""
     from bson import json_util
     from .db import utcnow
     opts = _json_options()
@@ -676,6 +676,8 @@ def _dump_to(store, sink) -> dict:
     with store.client.start_session(snapshot=True) as s:
         for name in store.collections():
             docs = raw[name].find({}, session=s).sort("_id", 1)
+            if keep:
+                docs = (kept for doc in docs if (kept := keep(name, doc)) is not None)
             counts[name] = sink.collection(name, (json_util.dumps(doc, json_options=opts) for doc in docs))
         head = store.db["events"].find_one({}, {"seq": 1, "hash": 1}, sort=[("seq", -1)], session=s)
     # files are content-addressed and written outside transactions: one newer than the snapshot is harmless

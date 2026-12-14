@@ -276,6 +276,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         R("GET", r"/settings/organization", self.page_organization)
         R("GET", r"/settings/practice", self.page_practice_moved)  # the older address of the organization's settings
         R("POST", r"/settings/organization", self.post_organization)
+        R("POST", r"/settings/organization/export", self.post_organization_export)
         R("POST", r"/settings/organization/logo", self.post_organization_logo)
         R("GET", r"/organization/logo", self.get_organization_logo)
         R("GET", r"/team", self.page_team)
@@ -1173,6 +1174,17 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        ("address", "Address", "textarea", ""), ("website", "Website", "url", "starting https://"),
                        ("timezone", "Time zone", "text", "a name like America/Halifax: when the day starts and ends"))
 
+    # posted by script and saved as a file (``assets.py``, ``data-download``); with no script, the form's own post
+    EXPORT_CARD = (
+        '<section class="card settings stack organization-export" style="max-width:760px"><h2>Export everything</h2>'
+        '<p class="muted">Downloads the whole organization as one file: every record, document, draft, piece of work and '
+        'the track, as they are now. Loaded into a new, empty Nova, work carries on there. It holds everything people '
+        'wrote, so keep it as you would the organization itself. Passphrases, tokens, sign-in codes and sessions are not '
+        'in it: they are issued anew where it is loaded.</p>'
+        '<form method="post" action="/settings/organization/export" class="filters" data-download>'
+        '<button class="primary">Export everything</button>'
+        '<span class="muted" role="status" data-download-status></span></form></section>')
+
     def page_practice_moved(self, req):
         raise Redirect("/settings/organization")
 
@@ -1251,7 +1263,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                   if starts else "")
                 + '<input type="hidden" name="_shortcuts" value="1"><div class="filters"><button class="primary">'
                 f'Save the organization\'s settings</button><a class="btn" href="/settings">Cancel</a></div></form>'
-                + logo_card +
+                + logo_card + self.EXPORT_CARD +
                 f'<section class="admin-group"><h2>Who the organization is</h2><p class="muted">From its overlay: these change '
                 f'only when a policy owner reviews an upgrade of it and another puts it into force.</p>'
                 f'<table class="kv">{rows}</table>'
@@ -1273,6 +1285,25 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         except Invalid as exc:
             raise Rendered(422, self.page_organization(req, error=str(exc), kept=changes)) from None
         return self.page_organization(req, done=True)
+
+    def post_organization_export(self, req):
+        """The whole state as one HDF5 seed, downloaded (``seed.export``). For a person in the browser only: never a
+        token (an agent, a service, an API or MCP client), nor a demo viewer acting as someone they picked."""
+        from .. import seed
+        me = req["me"]
+        picked = self.picker and (self.hub.demo_pick(self.tapas_viewer(req["headers"]).id) or {}).get("id") == me["id"]
+        if not req.get("cookie_session") or picked:
+            why = ("a picked demo person exports nothing: sign in as yourself" if picked else
+                   "everything is exported from the page, by a person signed in, never with a token")
+            self.hub.track.append(me, "access.denied", req["path"],
+                                  data={"relation": "policy_owner", "what": "export everything"})
+            raise Denied(why)
+        try:
+            data, name = seed.export(self.hub, me)
+        except Invalid as exc:
+            raise Rendered(422, self.page_organization(req, error=str(exc))) from None
+        return Download(({"Content-Type": "application/x-hdf5",
+                          "Content-Disposition": f'attachment; filename="{name}"'}, data))
 
     def post_organization_logo(self, req):
         """Set or remove the organization's logo. Upload: multipart/form-data with the file in the field ``logo``.

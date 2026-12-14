@@ -331,6 +331,14 @@ A load never takes a path from the seed. The overlay, whose code then runs, is t
 names, else Nova's own overlay of the same name; modules are Nova's own, by name; and a seed holding a file its manifest
 does not name is refused.
 
+**Export everything.** A policy owner downloads the whole organization as one HDF5 seed from its settings page
+(*Export everything*), at any moment, from one snapshot: runs in flight and drafts included, so work carries on where the
+file is loaded. It needs the `hdf5` extra, is for a person signed in (never an agent, a service or a token), and is on the
+track: who, when and the file's digest. Unlike `seed save`, which copies every collection, the download **leaves out
+credentials**: API tokens, passphrases, setup codes, sessions, sign-in failure counts, the portal's codes, sessions and
+counts, the hash of each member's Tapas identity, and the code in any sign-in message. Load it as any seed, then issue
+them anew: `nova member passphrase-link <id> --as <id>` for the first person, and new tokens for agents and services.
+
 Searches ignore accents and case: "cote" and "helene" find "Hélène Côté". Records are stored as written, with a folded copy for searching.
 
 ### Office documents

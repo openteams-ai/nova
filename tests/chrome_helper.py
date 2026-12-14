@@ -17,15 +17,20 @@ asks for a frame, and waits on the state the code leaves, never on the event."""
 from __future__ import annotations
 
 import base64
+import contextlib
 import functools
 import glob
 import html as htmllib
 import json
 import os
 import re
+import select
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
+import time
 
 import pytest
 
@@ -141,3 +146,112 @@ def after_load(script: str) -> str:
             "setTimeout(() => {" + script + "}, 0);"
             "}).catch((e) => { const o = document.getElementById('out'); if (o) o.textContent = JSON.stringify({error: String(e)}); });"
             "});")
+
+
+# ------------------------------------------------------------------------------------------------ downloads
+# ``--dump-dom`` shows a page and cannot say that a file was saved, so a download is watched through Chrome's DevTools
+# protocol, over two pipes (``--remote-debugging-pipe``: descriptors 3 and 4, messages ended by a zero byte). Time is
+# real here; every wait is for an event, with a deadline that only a broken page reaches.
+
+_ONTO_3_AND_4 = ("import fcntl, os, sys\n"
+                 "a, b = (fcntl.fcntl(int(fd), fcntl.F_DUPFD_CLOEXEC, 20) for fd in sys.argv[1:3])\n"
+                 "os.dup2(a, 3); os.dup2(b, 4)\n"
+                 "os.execv(sys.argv[3], sys.argv[3:])\n")
+
+
+class _DevTools:
+    def __init__(self, exe: str, tmp: str, deadline: float):
+        theirs_in, self.out = os.pipe()
+        self.inp, theirs_out = os.pipe()
+        env = dict(os.environ)
+        if os.environ.get("NOVA_TEST_CHROME_LIBS"):
+            env["LD_LIBRARY_PATH"] = os.environ["NOVA_TEST_CHROME_LIBS"]
+        self.proc = subprocess.Popen(
+            [sys.executable, "-c", _ONTO_3_AND_4, str(theirs_in), str(theirs_out), exe, "--headless", "--disable-gpu",
+             "--no-sandbox", "--remote-debugging-pipe", f"--user-data-dir={tmp}/profile"],
+            pass_fds=(theirs_in, theirs_out), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)  # its own process group, so close() ends its children too
+        os.close(theirs_in)
+        os.close(theirs_out)
+        self.deadline, self.buffer, self.events, self.n = deadline, b"", [], 0
+
+    def close(self) -> None:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(self.proc.pid, signal.SIGKILL)
+        self.proc.wait()
+        os.close(self.out)
+        os.close(self.inp)
+
+    def _read(self, waiting_for: str) -> dict:
+        while b"\0" not in self.buffer:
+            left = self.deadline - time.monotonic()
+            if left <= 0 or not select.select([self.inp], [], [], left)[0]:
+                pytest.fail(f"Chrome: timed out waiting for {waiting_for}", pytrace=False)
+            got = os.read(self.inp, 1 << 16)
+            if not got:
+                _unavailable(f"Chrome ended while waiting for {waiting_for}")
+            self.buffer += got
+        one, self.buffer = self.buffer.split(b"\0", 1)
+        return json.loads(one)
+
+    def call(self, method: str, params: dict | None = None, session: str | None = None) -> dict:
+        self.n += 1
+        message = {"id": self.n, "method": method, "params": params or {}, **({"sessionId": session} if session else {})}
+        os.write(self.out, json.dumps(message).encode() + b"\0")
+        while True:
+            got = self._read(method)
+            if got.get("id") == self.n:
+                if "error" in got:
+                    pytest.fail(f"Chrome: {method}: {got['error'].get('message')}", pytrace=False)
+                return got.get("result") or {}
+            self.events.append(got)
+
+    def event(self, method: str, where=lambda p: True) -> dict:
+        while True:
+            for i, got in enumerate(self.events):
+                if got.get("method") == method and where(got.get("params") or {}):
+                    del self.events[i]
+                    return got.get("params") or {}
+            self.events.append(self._read(method))
+
+
+def chrome_download(url: str, *, click: str, status: str, done: str, into: str, cookie: tuple[str, str] | None = None,
+                    timeout: int = 180) -> dict:
+    """The page at ``url``, with ``click`` (a selector) pressed, and the file the browser then saves into ``into``.
+    ``status``: the selector of the element that says how it is going; ``done``: how its words begin once it is done.
+    Returns ``{name, path, during, after}``: the name the browser gave the file, where it is, and the status right after
+    the press and at the end. Skips when no Chrome is expected and none is found."""
+    exe = find_chrome()
+    if not exe:
+        pytest.skip("no headless Chrome here")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # a killed child may still be writing
+        chrome = _DevTools(exe, tmp, time.monotonic() + timeout)
+        try:
+            chrome.call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": into,
+                                                        "eventsEnabled": True})
+            target = chrome.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+            tab = chrome.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+            chrome.call("Page.enable", session=tab)
+            if cookie:
+                chrome.call("Network.setCookie", {"name": cookie[0], "value": cookie[1], "url": url}, tab)
+            chrome.call("Page.navigate", {"url": url}, tab)
+            chrome.event("Page.loadEventFired")
+
+            def run(script: str):
+                got = chrome.call("Runtime.evaluate", {"expression": script, "awaitPromise": True,
+                                                       "returnByValue": True, "userGesture": True}, tab)
+                if "exceptionDetails" in got:
+                    pytest.fail(f"the page's script failed: {got['exceptionDetails']}", pytrace=False)
+                return got["result"].get("value")
+            says = f"document.querySelector({json.dumps(status)}).textContent"
+            during = run(f"document.querySelector({json.dumps(click)}).click(); {says}")
+            begun = chrome.event("Browser.downloadWillBegin")
+            ended = chrome.event("Browser.downloadProgress",
+                                 lambda p: p["guid"] == begun["guid"] and p["state"] != "inProgress")
+            assert ended["state"] == "completed", ended
+            after = run("new Promise((go) => { const look = () => { const t = " + says + "; "
+                        f"if (t.startsWith({json.dumps(done)})) go(t); else setTimeout(look, 20); }}; look(); }})")
+        finally:
+            chrome.close()
+    name = begun["suggestedFilename"]
+    return {"name": name, "path": os.path.join(into, name), "during": during, "after": after}
