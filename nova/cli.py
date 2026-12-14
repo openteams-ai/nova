@@ -19,6 +19,8 @@
     nova seed save --hdf5 /seeds/demo.h5         the same seed as one HDF5 file
     nova seed load /seeds/demo --database demo   a seed into a new, empty database; the track is sealed under this hub's secret
     nova init --overlay <name or path> --seed /seeds/demo   init from a seed
+    nova seed check /seeds/demo.h5               show a seed is whole, without a database
+    nova seed convert /seeds/demo /seeds/demo.h5   a directory seed into an HDF5 file, or back
     nova export --as daniel --type Client --format csv --out clients.csv  every record of a type (a policy owner)
     nova export --as daniel --all --out /exports/2026-11-21  the whole hub: one .ndjson per type and a manifest
     nova owners recover --grant sophie           the server holder grants policy_owner when too few are left
@@ -830,6 +832,16 @@ def cmd_seed_load(args):
     seed.cmd_seed_load(args)
 
 
+def cmd_seed_check(args):
+    from . import seed
+    seed.cmd_seed_check(args)
+
+
+def cmd_seed_convert(args):
+    from . import seed
+    seed.cmd_seed_convert(args)
+
+
 def cmd_track_restored(args):
     sd = state_dir(args)
     if not os.environ.get("NOVA_SECRET") and not (sd / ".secret").exists():
@@ -1470,6 +1482,14 @@ def main(argv=None):
     p.add_argument("--overlay", help="the overlay to run it on (a directory, or the name of an example); default: the "
                                      "one the seed was made on")
     p.set_defaults(fn=cmd_seed_load)
+    p = sd_.add_parser("check", help="show that a seed is whole (digest, files, counts, the track's chain); needs no "
+                                     "database")
+    p.add_argument("seed")
+    p.set_defaults(fn=cmd_seed_check)
+    p = sd_.add_parser("convert", help="a directory seed into an HDF5 file, or back, with the same digest")
+    p.add_argument("src")
+    p.add_argument("dest")
+    p.set_defaults(fn=cmd_seed_convert)
     ow = sub.add_parser("owners", help="policy owners").add_subparsers(dest="sub", required=True)
     p = ow.add_parser("recover", help="the server holder grants policy_owner to a person, when fewer than two "
                                       "active policy owners are left (needs the secret)")

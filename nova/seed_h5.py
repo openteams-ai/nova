@@ -188,6 +188,10 @@ class Source:
     def stated_digest(self) -> str:
         return str(self.f.attrs.get("digest"))
 
+    def unnamed(self, collections: dict, index: list) -> list[str]:
+        """The collections the manifest does not name (every file dataset is in the list of files by being there)."""
+        return sorted(f"/collections/{n}" for n in self.f["collections"] if n not in collections)
+
     def lines(self, name: str):
         if name not in self.f["collections"]:
             raise SystemExit(f"{self.path} has no {name} collection: the seed is damaged")
