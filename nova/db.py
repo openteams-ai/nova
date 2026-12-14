@@ -45,7 +45,8 @@ store has none. ``records.workflow`` is the workflow a record follows when its t
 record (``workflow.from``), kept in its data too (``meta.workflow``); a record of any other type has none. A record made
 of an agent's kept words has ``meta.kept`` (``{by, at, outside}``): written by the core alone, carried by every version.
 ``records.by_model`` is the model client that changed the record (or set going what did), until a person writes it or
-tries its failed step again; a wait ending or a scheduled sweep does not put such a record into force (``nova/acting.py``).
+tries its failed step again; a wait ending, a scheduled sweep or work a later write starts does not put such a record
+into force (``nova/acting.py``).
 ``records.number`` is a numbered type's number (INV-2026-0012), the same as in its data, unique within its series'
 types (``records.number_of``, the type that numbers them). ``outbox.status`` is queued,
 sending, sent, delivered, failed, refused or withdrawn; ``outbox.address`` is where a message to an outside party's

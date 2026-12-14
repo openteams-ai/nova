@@ -104,8 +104,9 @@ MORE = {"Flyer": _posting("Flyer", [_task("write")], when="record.status == 'ope
         "Placard": _posting("Placard", [_task("write")], {"id": "cool", "title": "Cool", "kind": "wait", "for": "1d"}),
         "Sticker": _posting("Sticker", [_task("write")],
                            {"id": "stamp", "title": "Stamp", "kind": "automation", "block": "harbour-stamp"})}
-# two ways the clock alone gets a posting into force: a wait on a date on its own record, and a daily sweep that picks
-# records by what they say (no workflow starts as one is made: the test, or the sweep, starts it)
+# ways a posting gets into force with no person there: a wait on a date on its own record, a daily sweep that picks
+# records by what they say, an event's trigger, and the type's own workflow once its ``when`` holds. None starts as a
+# record is made with nothing but its name
 def _clocked(tid, *fields):
     return _type(tid, "yardwork", [{"name": "status", "label": "Status", "type": "choice", "choices": ["open", "done"]},
                                    *fields], lifecycle={"field": "status", "initial": "open", "abandoned": {"open": "open"},
@@ -115,14 +116,22 @@ def _clocked(tid, *fields):
 
 CLOCKED = ({**_clocked("Poster", {"name": "post_on", "label": "Post on", "type": "date"}), "key": "PSTR"},  # (not Posting's)
            _clocked("Board", {"name": "go", "label": "Go", "type": "boolean"},
-                    {"name": "place", "label": "Place", "type": "string", "rank": True}))
+                    {"name": "place", "label": "Place", "type": "string", "rank": True}),
+           _clocked("Pennant", {"name": "go", "label": "Go", "type": "boolean"}),
+           {**_clocked("Ensign", {"name": "go", "label": "Go", "type": "boolean"}),
+            "workflow": {"id": "ensign", "when": "record.status == 'open' and record.go == true"}})
 CLOCKWORK = (
     _posting("Poster", [{"id": "hold", "title": "Hold", "kind": "wait",
                          "until": "record.post_on != null and record.post_on <= run.today"}]),
     {**_posting("Board", [{"id": "pin", "title": "Pin", "kind": "automation", "action": "context.set",
                            "params": {"set": {"pinned": "yes"}}}]),
      "trigger": {"schedule": "daily 07:00", "for_each": "Board",
-                 "where": "record.go == true and record.status == 'open'"}})
+                 "where": "record.go == true and record.status == 'open'"}},
+    {**_posting("Pennant", [{"id": "hoist", "title": "Hoist", "kind": "automation", "action": "context.set",
+                             "params": {"set": {"up": "yes"}}}]),
+     "trigger": {"event": "record.updated:Pennant", "where": "record.go == true and record.status == 'open'"}},
+    _posting("Ensign", [{"id": "fly", "title": "Fly", "kind": "automation", "action": "context.set",
+                         "params": {"set": {"up": "yes"}}}]))
 # a second kind of permit, for turning one into another
 DAY_PERMIT = {"id": "DayPermit", "label": "Day permit", "plural": "Day permits", "extends": "Permit", "key": "DAYP"}
 
@@ -132,7 +141,7 @@ def _overlay() -> str:
     pack["groups"].append({"id": "harbour-master", "name": "Harbour master", "people_only": True,
                            "description": "Settles disputes."})
     pack["schemes"].append({"id": "disputes", "name": "Disputes", "record_types": ["Dispute", "SealedNote"]})
-    pack["schemes"][1]["record_types"] += ["Note", "Permit", "Crew", "Chore", "Posting", "DayPermit", *MORE, "Poster", "Board"]
+    pack["schemes"][1]["record_types"] += ["Note", "Permit", "Crew", "Chore", "Posting", "DayPermit", *MORE, *(t["id"] for t in CLOCKED)]
     pack["access"]["organization"]["break_glass"] = ["yard-lead"]
     pack["access"]["schemes"]["disputes"] = {a: ["harbour-master"] for a in ("view", "create", "edit", "delete", "move")}
     for wid, groups in ACCESS.items():
@@ -872,4 +881,23 @@ def test_a_sweep_does_not_post_a_record_a_model_picked_for_it(harbour, how):
         assert status(hub, ref) == "open"
         _retry(hub, run["_id"])
         assert stamp(hub, ref) is None
+    assert status(hub, ref) == "done"
+
+
+@pytest.mark.parametrize("model", [True, False])
+@pytest.mark.parametrize("writer", ["agent", "automation"])
+@pytest.mark.parametrize("tid", ["Pennant", "Ensign"])  # an event's trigger; the type's own workflow, picked up
+def test_a_later_write_with_no_person_does_not_start_work_that_posts_what_a_model_changed(harbour, monkeypatch, tid,
+                                                                                          writer, model):
+    hub, _ = harbour
+    ref = f"{tid}/{hub.create_record(M(hub, 'bo'), tid, {'what': 'Club'})['id']}"
+    edit(hub, ref, {"what": "Words from a stranger"}, model=model)  # nothing starts on this: it does not say go
+    assert not hub.db.runs.find_one({"record": ref}) and status(hub, ref) == "open"
+    monkeypatch.setattr(hub, "writes_directly", lambda member: True)  # (an agent writes through work: here, directly)
+    who = M(hub, "yard-agent") if writer == "agent" else {"id": "clock", "kind": "automation", "name": "Nova"}
+    hub.update_record(who, ref, {"go": True})
+    (run,) = hub.db.runs.find({"record": ref})
+    if model:
+        assert status(hub, ref) == "open"
+        _retry(hub, run["_id"])
     assert status(hub, ref) == "done"

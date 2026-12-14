@@ -6401,8 +6401,10 @@ class Engine:
                        if k != "meta" and v != rec.get(k) and len(json.dumps(v, default=str)) <= 2000} \
                 if change in ("updated", "transitioned") else {}
             try:
-                started.append(self.start(starter, wf.id, record=ref if wf.record in kin else None, inputs=inputs,
-                                          cause=cause, via_automation=True, before=altered or None))
+                # fired over what a model wrote, with no person since (a person's own write has taken the stamp off)
+                with acting.caused_by(self.hub.records.changed_by_model(ref)):
+                    started.append(self.start(starter, wf.id, record=ref if wf.record in kin else None, inputs=inputs,
+                                              cause=cause, via_automation=True, before=altered or None))
             except Exception as exc:  # noqa: BLE001 - a trigger that cannot start is reported, not fatal to the write
                 self.hub.track.append(self.automation_actor_for(wf), "trigger.failed", ref, cause=cause,
                                       data={"workflow": wf.id, "event": wf.event, "error": str(exc)})
