@@ -33,6 +33,11 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_ALLOW_EXTERNAL_MODELS` | `1`: agents may use a model hosted outside the premises, if the organization approved it for that agent | |
 | `ANTHROPIC_API_KEY` | the key for hosted Claude agents. Without it those agents cannot run (the self-check says so, as a note) | **secret** |
 | `NOVA_PORT` | Nova's port (8200) | |
+| `NOVA_OIDC_ISSUER` | the Keycloak realm, exactly as its tokens name it (`iss`), for Tapas's connector (below, "Nova over MCP from Tapas"). This and the next three are set together or not at all; with none, `/mcp` takes only Nova's own tokens | |
+| `NOVA_MCP_AUDIENCE` | the name a token's `aud` must hold (`nova`: the client's audience mapper puts it there) | |
+| `NOVA_MODEL_CLIENTS` | the Keycloak client ids (`azp`) whose tokens are accepted, separated by commas: Tapas's connector client (`nova-connector`). A token from one of them is a model acting for the person | |
+| `NOVA_MCP_RESOURCE` | Nova's MCP address exactly as it is registered in Tapas: the Service address ending in `/mcp/all`. Tapas refuses a server whose metadata names any other | |
+| `NOVA_OIDC_JWKS_URL` | where the realm's signing keys are read, when the pod cannot reach the issuer's own address (on the twin, Keycloak's Service). Optional: without it they are read from the issuer's metadata | |
 
 ## Signing in
 
@@ -55,7 +60,7 @@ The others are for display. A request without it is a 401, and so is a name that
 - **Signing** asks for no passphrase. The signature event itself records the person's Tapas name and that they signed in
   through Tapas (`through`), and the signature covers it. Nova holds no token of theirs to check, so this is what it can
   say.
-- **The same person over MCP** (a later phase) is found by the hash Tapas puts on a name; if that stops matching, MCP calls
+- **The same person over MCP** (below) is found by the hash Tapas puts on a name; if that stops matching, MCP calls
   are refused, never given to someone else.
 
 Nova's own `/login`, `/setup`, dev sign-in and passphrases are off in Tapas mode.
@@ -68,6 +73,71 @@ first owner), and acts as the one they pick. The pick is kept per
 Tapas name in the database, so it lasts as long as the demo does, and signing out clears it (a POST to `/logout`, from the "Act as someone else"
 menu item: opening `/logout` only shows the button). Signing asks for a passphrase only if the picked person has set one,
 and the signature's `through` says `picked` only for a picked person (a member who signs as themselves did not pick).
+
+## Nova over MCP from Tapas
+
+Tapas's chat reaches Nova through a **connector**: Tapas calls Nova's MCP address inside the cluster with the person's
+own Keycloak access token, and Nova answers as that person, read through a model. Nova serves every server it has at one
+address, `/mcp/all` (a Tapas connector is one address), each tool named `<server>__<tool>`; Tapas shows them as
+`nova__<server>__<tool>`.
+
+**What Nova checks.** A Keycloak token on `/mcp` is accepted only with all four settings above. Its RS256 signature is
+checked against the realm's keys (the JWKS, read once and again when a new key id arrives); then `iss`, `exp` and `nbf`
+(60 seconds' leeway), an `aud` that holds `NOVA_MCP_AUDIENCE`, an `azp` that is one of `NOVA_MODEL_CLIENTS`, and a `sub`.
+The person is the member whose Tapas name the token's `iss` and `sub` make (the hash Tapas puts on a name); none, or more
+than one, is refused. `X-Tapas-*` headers are ignored on `/mcp`, and Nova's own member tokens (`nova_…`) work as before.
+Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_RESOURCE` and the issuer, and a 401 on
+`/mcp` points to it.
+
+**What a model may read and do for the person.**
+- It reads with the person's groups, minus every group marked `"people_only": true`; the organization's `owner`
+  relation gives it nothing. In openteams the SBIR batches and submissions (the private SBIR document space, reached only
+  through the three people-only SBIR groups) are never read from the chat, because their text comes from strangers.
+- What it writes is marked as an agent's words, so a later reader gets it framed as content.
+- A move that puts a record into force is not offered, and is refused, as for agents.
+- Each call and each change it causes is on the track with `via: "model"` and the client.
+
+### Setting it up
+
+1. **The Keycloak client** (a Keycloak admin, in the realm Tapas signs people in with):
+   - a confidential OpenID Connect client, for example `nova-connector`: standard flow (the code flow) on, PKCE `S256`,
+     direct access grants (passwords) off;
+   - its one redirect address is Tapas's callback for the connector, `https://<tapas host>/settings/connections/callback/nova`
+     (`nova` is the connector's short name; Tapas shows the address as `redirectUri` once the connector exists);
+   - an **audience mapper** (`oidc-audience-mapper`, "Included Custom Audience" `nova`, added to the access token);
+   - the realm's **`basic` client scope** among its default scopes. Keycloak 25 and later put `sub` in a token only
+     through it, and Nova refuses a token that names no one (it says the client needs the basic scope).
+2. **Nova's settings**: `NOVA_OIDC_ISSUER` (the realm's address as its tokens name it), `NOVA_MCP_AUDIENCE=nova`,
+   `NOVA_MODEL_CLIENTS=nova-connector`, `NOVA_MCP_RESOURCE=http://<owner>-<app>.<apps namespace>.svc:8200/mcp/all`, and
+   `NOVA_OIDC_JWKS_URL` if the pod cannot reach the issuer's address.
+3. **Registering the connector in Tapas** (a Tapas platform admin, Settings, Connectors, a custom MCP server):
+   - short name `nova`; address the same `/mcp/all` Service address as `NOVA_MCP_RESOURCE`, whose host must be in
+     Tapas's `connectors.internalHosts`;
+   - the client id and secret from step 1, and the realm's authorize and token endpoints when Tapas cannot discover them
+     from the issuer (scope `openid`);
+   - the groups that may use it;
+   - each tool's mode: `read` for the tools Nova marks read-only (`readOnlyHint`), `write` for the rest. Tapas asks the
+     person before each write (it becomes a plan they approve).
+4. **Attesting the client in Nova** (two policy owners, Settings, Connections): for each server the chat may reach (core,
+   and the modules', such as dms), a policy owner names the groups or members who may connect and, under Clients, the
+   connector's client with where its model runs (`nova-connector | <where the chat's model runs>`), ticks that they
+   checked where it sends what it reads, and asks; a second policy owner approves. No client connects to a server until it
+   is named there.
+5. **Each person connects their account once**, in Tapas, Settings, Connected accounts. They must be a member of Nova
+   already (an admin added them, or they were admitted through Tapas).
+
+**On powershift** these are asks of its admins: connectors switched on (`connectors.enabled`); Nova's Service host in
+`connectors.internalHosts`; a connector rules file (`connectorPolicy`: with none, Tapas refuses every call); the OAuth
+client of step 1 in its Keycloak; and, if the pod cannot reach the issuer's address, a way to its keys.
+
+**On the laptop twin** `scripts/tapas-twin.sh` does the Tapas and Keycloak side (connectors on, the internal hosts: the
+`nova` and `nova-staging` apps and Keycloak, a rules file that refuses nothing, a NetworkPolicy that lets the apps reach
+Keycloak's Service, and the `nova-connector` client with its mapper and the basic scope, its secret in
+`~/.config/nova/twin/nova-connector.secret`); `scripts/tapas-local.sh up` gives the apps the settings;
+`scripts/tapas-local.sh connect` registers the connector as alice (a platform admin on the twin), connects her account,
+and sets the tool modes from Nova's `readOnlyHint`. The twin's Tapas cannot reach `keycloak.localhost` (it is the
+laptop's loopback), so the connector names the authorize endpoint at that address (the browser follows it) and the token
+endpoint at Keycloak's Service. The policy owners' step is done in Nova (step 4); `docs/tapas-laptop.md` has the order.
 
 ## The prefix
 

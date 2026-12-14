@@ -764,26 +764,30 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
 
 ## Phase 5: Tapas as Nova's chat, through MCP; Nova's chat removed (branch `mcp-chat`, after Phases 3 and 4)
 
-**A. Nova as an OAuth-protected MCP server** (`nova/web/mcp_pages.py`, `nova/mcp.py`, new `nova/integrations/oidc.py`)
+**A. Nova as an OAuth-protected MCP server** (done, issue #103: `nova/web/mcp_pages.py`, `nova/mcp.py`,
+`nova/integrations/oidc.py`, `nova/integrations/rsa.py`; set up as in `docs/tapas.md`, "Nova over MCP from Tapas")
 - **Metadata.** `/.well-known/oauth-protected-resource` (RFC 9728) names Nova's MCP address as the resource and the
   realm's issuer as its authorization server. The core may serve `/.well-known/`; only definitions are kept off it
   (`pack.py:482`).
-- **Keycloak tokens on `/mcp/<server>`.** Today only `Bearer nova_…` is accepted (`mcp_pages.py:56-60`). Nova also
-  accepts Keycloak access tokens:
+- **Keycloak tokens on `/mcp/<server>`.** Before this phase only `Bearer nova_…` was accepted. Nova now also accepts
+  Keycloak access tokens:
   - the RS256 signature, against the realm's keys (JWKS, cached and fetched again when an unknown key id arrives),
     verified with Python's `pow()` and no new dependency (`AGENTS.md`);
   - `iss` (`NOVA_OIDC_ISSUER`), `exp`, and an `aud` that names Nova (`NOVA_MCP_AUDIENCE`);
-  - the member found by Phase 3A's hash.
+  - the member found by Phase 3A's hash; a token with no `sub` is refused (the client needs Keycloak's `basic` scope).
 
-  The RSA parts (a DER key reader, `pow()`) live in `nova/integrations/rsa.py`, written by whichever of this phase
-  and Phase 6 comes first.
+  The RSA parts (a DER key reader, `pow()`) live in `nova/integrations/rsa.py`. The keys are read from
+  `NOVA_OIDC_JWKS_URL` when the pod cannot reach the issuer's own address.
 - **`/mcp` takes only the token.** Tapas's connector calls Nova's Service directly, with no `X-Tapas-*` headers; Nova
   ignores those headers on `/mcp`.
 - **Tapas's OAuth client.**
-  - Tapas finds the authorization server from this metadata.
+  - Tapas finds the authorization server from this metadata, or, where the issuer's address means something else
+    inside the cluster (the laptop twin's `keycloak.localhost`), is given the sign-in address and the token address
+    (the Keycloak Service) by hand.
   - A Keycloak admin makes a confidential client for Tapas's connector. Its redirect address is
-    `https://<tapas host>/settings/connections/callback/<short name>`, and an audience mapper adds Nova's audience.
-    The admin pastes its id and secret into Tapas (Tapas `admin/connectors.md:32-33`).
+    `https://<tapas host>/settings/connections/callback/<short name>`, an audience mapper adds Nova's audience, and the
+    realm's `basic` client scope is among its defaults (it puts `sub` in the token). The admin pastes its id and secret
+    into Tapas (Tapas `admin/connectors.md:32-33`).
   - `docs/tapas.md` gives the steps.
 - **`/mcp/all`.** One server with every server's tools, each named with its server, because a Tapas connector is one
   address.
@@ -792,32 +796,36 @@ writes it down in `docs/tapas.md`. Anything that differs from this plan is a che
     in `connectors.internalHosts` (Tapas `admin/connectors.md:41-51`). On powershift this
     is an ask (Phase 4G).
   - Tapas's gateway makes the call, and the app namespace's policy admits it.
-  - Each tool is set to read, write or off. Tapas asks the person before each write, and sends the person's token with
-    each call.
+  - Each tool is set to read, write or off (read where Nova marks it `readOnlyHint`). Tapas asks the person before each
+    write, and sends the person's token with each call.
   - Each person connects their account once, in **Settings, Connected accounts**.
 
-**B. A model reading for the person**
-- A token issued to a listed model client (`NOVA_MODEL_CLIENTS`: Tapas's connector client) means a model is reading
-  and writing for that person.
-- **`people_only` data classes** (core). A data class may say it is read by people only. Such a class is never
-  returned to a model client or to an agent.
-  - This replaces the workaround of never granting such classes to agents. That workaround fails once a model calls as
-    the person: the github connector's pull-request titles, and the SBIR topic text written by strangers, would reach
-    Tapas's model, which may hold Gmail or Slack write tools.
-  - The github connector and the openteams overlay mark their classes this way.
+**B. A model reading for the person** (done, issue #103; the plan's "people_only data classes" restated in today's
+access terms, since groups and access schemes replaced data classes)
+- **Every Keycloak token on `/mcp` is a model acting for a person.** `NOVA_MODEL_CLIENTS` lists the client ids (`azp`)
+  accepted (Tapas's connector client); a token from any other is refused. The client must also be one a policy owner
+  attested for the server (its `clients` list, with where it runs), so the two-person control on letting a client reach
+  the organization's data holds. Nova builds an in-memory credential and puts it through `admit` unchanged.
+- **Reads.** A model reads with the person's groups minus every group marked `"people_only": true`, the rule that already
+  keeps such groups from agents. The organization's `owner` relation gives it nothing: only groups do.
+  - The consequence: in openteams the SBIR records (the private SBIR document space, reached only through the three
+    people-only SBIR groups) are never read from the Tapas chat, because their text comes from strangers and may carry
+    instructions, and Tapas's model may hold Gmail or Slack write tools. Documents (`documents`, held by `everyone`) are
+    read.
+  - Not built: the plan's `mcp.model_classes`, an organization-wide limit on what models may read. Nobody needs it yet;
+    it can come later as a list of schemes.
 - **Writes are marked.** Records a model client writes are marked as an agent's words (`keep.mark_kept`, with
   `outside: true`). Agents that read them later get them framed as content to read, not instructions.
-- **No move into force.** A move that puts a record into force isn't offered, as for agents (`nova/mcp.py`, header).
-- **Limiting by class.** An organization may limit which data classes model clients may read (`mcp.model_classes`),
-  for example where data must stay in one country. OpenTeams sets none.
+- **No move into force.** A move that puts a record into force isn't offered, and is refused, as for agents
+  (`acts_as_agent(member)`).
+- **The track** shows `via: "model"` with the client, on `mcp.called` and on every change the call causes.
 
-**C. Chat features that become tools**
-- **Keeping a page.** A tool makes a draft record of a type that has `[keep]` (a wiki page). The person publishes it in
-  Nova.
-- **Setup changes.** Propose tools on the organization's server wrap the existing proposals (`propose_workflow`
-  `hub.py:8679`, `propose_agent_profile` `:4200`, …). Another policy owner approves in Nova, as now.
-- **Reading sources.** `sources_search` and `sources_read` become core tools over the sources the person may read
-  (today they are a chat extension for document agents, `sources.py:684-711`).
+**C. Chat features that become tools** (done, issue #103)
+- **Keeping a draft.** No new tool: the create and edit tools on the module servers (dms's documents) make a draft in
+  the type's start state, marked as an agent's words; the person moves it on in Nova.
+- **Setup changes.** Propose tools on the organization's server are issue #82.
+- **Reading sources.** `sources_search` and `sources_read` are core tools over the documents the person may read (B's
+  rule), through the existing index.
 
 **D. Remove Nova's chat** (the last step, once Tapas works against Nova in staging)
 - **Removed:**
