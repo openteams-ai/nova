@@ -73,7 +73,8 @@ from .store import Store, utcnow  # noqa: F401  (utcnow is imported from here ac
 SHAPES = {
     "settings": ("the key", "value"),
     "counters": ("the sequence's name", "n holder"),
-    "locks": ('"writer": the lease of the one writer (store.py)', "owner until host pid"),
+    "locks": ('"writer": the lease of the one writer (store.py); "seed-load": the mark of a seed load not finished',
+              "owner until host pid token at"),
     # members, roles and what they may do
     # external_id: the Tapas name of the person (unique; ``Hub.member_by_tapas``). tapas_hash: the full sha256 of their
     # Tapas identity (iss, newline, sub), kept once an MCP call matched it to them (``Hub.member_by_tapas_hash``)
