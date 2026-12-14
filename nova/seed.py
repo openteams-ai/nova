@@ -165,6 +165,7 @@ def save(dest: Path, hdf5: bool = False) -> dict:
     elif dest.exists() and any(dest.iterdir()):
         raise SystemExit(f"{dest}/ is not empty; save a seed into a new directory")
     with cli.database(read_only=True) as store:
+        cli._refuse_half_a_load(store)
         if not cli._has_hub(store):
             raise SystemExit(f"there is no organization in the database {store.name}")
         if hdf5:

@@ -331,6 +331,9 @@ A load never takes a path from the seed. The overlay, whose code then runs, is t
 names, else Nova's own overlay of the same name; modules are Nova's own, by name; and a seed holding a file its manifest
 does not name is refused.
 
+A load that was stopped half way leaves a mark on the database: Nova does not serve it, and `seed save` and `backup`
+refuse it, so that half a seed is never saved as a whole one. Empty the database and load again.
+
 Searches ignore accents and case: "cote" and "helene" find "Hélène Côté". Records are stored as written, with a folded copy for searching.
 
 ### Office documents

@@ -788,6 +788,12 @@ def _load_from(store, source, manifest: dict) -> dict:
     return got
 
 
+def _refuse_half_a_load(store) -> None:
+    """Before a database is saved: what a seed load left half done, saved as whole, would load cleanly elsewhere."""
+    if store.load_mark():
+        raise SystemExit(f"{store.unfinished_load()} Nothing is saved.")
+
+
 def cmd_backup(args):
     """A consistent copy of the hub's database (every collection and file) and of the anchors, from wherever they are
     kept (a file, or the anchors database). The secret is not copied: keep it in your secret store. A backup without
@@ -800,6 +806,7 @@ def cmd_backup(args):
     if dest.exists() and any(dest.iterdir()):
         raise SystemExit(f"{dest}/ is not empty; back up into a new directory")
     with database(read_only=True) as store:  # as MongoDB's `backup` role may be: nothing is made or written
+        _refuse_half_a_load(store)
         if not _has_hub(store):
             raise SystemExit(f"there is no organization in the database {store.name}")
         manifest = _dump(store, dest)
@@ -859,7 +866,8 @@ def cmd_restore(args):
     if manifest.get("format") != BACKUP_FORMAT:
         raise SystemExit(f"{src}/ is not a backup this version of Nova can restore (format {manifest.get('format')!r})")
     with database() as store:
-        if store.load_mark() and not args.force:
+        half = store.load_mark()
+        if half and not args.force:
             raise SystemExit(store.unfinished_load())
         store.db["locks"].delete_one({"_id": LOAD_MARK})  # --force: what a stopped load left is replaced
         if not _is_empty(store):
@@ -869,8 +877,12 @@ def cmd_restore(args):
             kept = sd / f"before-restore-{time.strftime('%Y%m%d-%H%M%S')}"
             before = _dump(store, kept)
             before["anchors"] = False
-            (kept / "backup.json").write_text(json.dumps(before, indent=2, default=decimals.jsonable))
-            print(f"the current database is kept in {kept}/ (restore it like any backup)")
+            # part of a seed is kept as it is, under a name `restore` does not take for a whole backup
+            (kept / ("half-a-load.json" if half else "backup.json")).write_text(
+                json.dumps(before, indent=2, default=decimals.jsonable))
+            print(f"the current database, which holds a seed load that did not finish, is kept in {kept}/ for looking "
+                  f"at; it is not a backup to restore" if half else
+                  f"the current database is kept in {kept}/ (restore it like any backup)")
             store.drop_database()
     sd.mkdir(parents=True, exist_ok=True)
     with database() as store:  # opened again: its indexes are made before the documents go in
