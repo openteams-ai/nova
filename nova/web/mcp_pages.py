@@ -6,18 +6,26 @@ nova_...``, never a cookie: 401), the server must exist and be switched on (404)
 server, its member one a policy owner let connect, and its client one that runs where the organization keeps its data or
 was attested (403, on the track as ``mcp.refused``). Replies are JSON, or a short event stream when a
 ``tools/list_changed`` notification goes first and the client accepts one.
+
+Where the environment names a sign-in provider (``nova.integrations.oidc``), a bearer that is not a ``nova_`` token is
+an access token of that provider: a listed client, a model, acting for the person it names. A bad one is a 401, and a
+person not found here a 403; then the server, member and client checks are the ones above, the client being the
+token's ``azp``. ``X-Tapas-*`` headers are not read here. A 401 then says where the metadata is (RFC 9728).
 """
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
 import urllib.parse
+from contextlib import nullcontext
 
-from .. import mcp
+from .. import acting, mcp
 from ..hub import Denied, Invalid, NotFound
 from .. import decimals
+from ..integrations import oidc
 from . import prefix as prefixmod
 
 e = html.escape
@@ -31,6 +39,11 @@ def _rpc(code: int, message: str, mid=None) -> bytes:
 
 class McpPages:
     def mcp_routes(self, R):
+        try:
+            conf = oidc.config()
+        except oidc.StartupError as exc:
+            raise SystemExit(str(exc)) from None
+        self.mcp_oidc = oidc.Verifier(conf) if conf else None
         self.mcp_sessions = mcp.Sessions()
         R("GET", r"/settings/connections", self.page_connections)
         R("POST", r"/settings/connections/token", self.post_connection_token)
@@ -48,6 +61,26 @@ class McpPages:
         host = urllib.parse.urlsplit(origin).netloc
         return bool(host) and host == headers.get("host", "")
 
+    def mcp_metadata(self, method: str):
+        """``GET /.well-known/oauth-protected-resource`` (RFC 9728): who signs people in to the MCP servers."""
+        if not self.mcp_oidc:
+            return 404, JSON, json.dumps({"error": "no sign-in provider is set up for MCP here"}).encode()
+        if method != "GET":
+            return 405, {**JSON, "Allow": "GET"}, json.dumps({"error": "read this with GET"}).encode()
+        return 200, JSON, json.dumps(self.mcp_oidc.config.metadata()).encode()
+
+    def _mcp_unauthorized(self, message: str):
+        challenge = (f'Bearer resource_metadata="{self.mcp_oidc.config.metadata_url}"' if self.mcp_oidc
+                     else 'Bearer realm="nova"')
+        return 401, {**JSON, "WWW-Authenticate": challenge}, _rpc(mcp.INVALID_REQUEST, message)
+
+    def _model_credential(self, claims: dict) -> dict:
+        """What ``mcp.admit`` asks about, for a token of the sign-in provider: kept nowhere. It names every server that
+        is on; whether this person and this client may open one is still the server's policy."""
+        who = "\n".join(("oidc", claims["iss"], claims["sub"], claims["azp"]))
+        return {"scope": "mcp", "servers": [s["id"] for s in mcp.servers(self.hub) if s["enabled"]],
+                "client": {"name": claims["azp"]}, "token_hash": hashlib.sha256(who.encode()).hexdigest()}
+
     def handle_mcp(self, method: str, raw_path: str, headers: dict, body: bytes):
         path = urllib.parse.urlsplit(raw_path).path.rstrip("/")
         sid = path[len("/mcp/"):]
@@ -55,11 +88,23 @@ class McpPages:
         if not self._origin_ok(headers):
             return 403, JSON, _rpc(mcp.INVALID_REQUEST, "this origin may not call Nova's MCP servers")
         auth = headers.get("authorization", "")
-        got = self.hub.credential(auth[7:].strip()) if auth.lower().startswith("bearer ") else None
-        if not got:
-            return 401, {**JSON, "WWW-Authenticate": 'Bearer realm="nova"'}, _rpc(
-                mcp.INVALID_REQUEST, "a member's MCP token is needed (Authorization: Bearer nova_...)")
-        member, cred = got
+        bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        model = ""  # the sign-in provider's client that acts for the member, when it is one that does
+        if self.mcp_oidc and bearer and not bearer.startswith("nova_"):
+            try:
+                claims = self.mcp_oidc.verify(bearer)
+            except oidc.Refused as exc:
+                return self._mcp_unauthorized(str(exc))
+            try:
+                member = self.hub.member_by_tapas_hash(claims["iss"], claims["sub"])
+            except Denied as exc:
+                return 403, JSON, _rpc(mcp.INVALID_REQUEST, str(exc))
+            cred, model = self._model_credential(claims), claims["azp"]
+        else:
+            got = self.hub.credential(bearer) if bearer else None
+            if not got:
+                return self._mcp_unauthorized("a member's MCP token is needed (Authorization: Bearer nova_...)")
+            member, cred = got
         if "/" in sid or not mcp.server(self.hub, sid):
             return 404, JSON, _rpc(mcp.INVALID_REQUEST, "there is no such MCP server here, or it is switched off")
         conn = {"client": cred.get("client") or {}, "credential": cred["token_hash"][:12]}
@@ -82,14 +127,17 @@ class McpPages:
             return 400, JSON, _rpc(mcp.PARSE_ERROR, "Parse error")
         if isinstance(msg, list):
             return 400, JSON, _rpc(mcp.INVALID_REQUEST, "send one message per request (no batches)")
+        if model:  # the client as the policy owners attested it: its name, and where it sends what it reads
+            conn["client"] = dict(mcp.attested(mcp.server(self.hub, sid)["policy"], model))
         session = headers.get("mcp-session-id")
         if session:
             row = self.mcp_sessions.get(session)
             if not row or row["member"] != member["id"] or row["server"] != sid:
                 return 404, JSON, _rpc(mcp.INVALID_REQUEST, "this session is not known (initialize again)")
-        with self.hub.reading_as(member):  # the titles its answers name are for this member
-            resp, notes, new = mcp.handle(self.hub, sid, member, msg, session=session, sessions=self.mcp_sessions,
-                                          conn=conn)
+        with (acting.acting_for(self.hub, member, model) if model else nullcontext(member)) as member:
+            with self.hub.reading_as(member):  # the titles its answers name are for this member
+                resp, notes, new = mcp.handle(self.hub, sid, member, msg, session=session,
+                                              sessions=self.mcp_sessions, conn=conn)
         h = dict(JSON)
         if new:
             h["Mcp-Session-Id"] = new

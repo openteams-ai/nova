@@ -39,7 +39,7 @@ from .. import reach as reachmod
 from .. import schema
 from .. import web_access
 from ..track import SIGNED_IN_THROUGH
-from ..integrations import tapas
+from ..integrations import oidc as oidc_mcp, tapas
 from .. import workflows as wfmod
 from ..backends import engines
 from ..engine import handed_at
@@ -350,6 +350,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 return self.handle_wopi(method, raw_path, headers, body)
             if path.startswith("/mcp/"):  # MCP servers, with a member's token (mcp_pages, mcp.py)
                 return self.handle_mcp(method, raw_path, headers, body)
+            if path == oidc_mcp.METADATA_PATH:  # who signs people in to them: asked before there is a token
+                return self.mcp_metadata(method)
             if path.startswith("/api/portal/"):  # the portal's own process, with its portal-scoped token
                 from . import portal_api
                 return portal_api.handle(self, method, path, headers, body)

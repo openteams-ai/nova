@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import hmac
 import io
 import json
 import logging
@@ -55,6 +54,9 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
+
+from .rsa import PublicKey as ProofKey
+from .rsa import rsa_verify
 
 # Formats the record page offers to open, when discovery has an action for them.
 OFFICE_EXTENSIONS = {"odt", "ods", "odp", "odg", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "rtf", "csv", "txt",
@@ -91,12 +93,6 @@ def mime_of(ext: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------- discovery
-@dataclass
-class ProofKey:
-    modulus: int
-    exponent: int
-
-
 @dataclass
 class Discovery:
     actions: dict[str, dict[str, str]] = field(default_factory=dict)  # ext -> {"view"|"edit"|...: urlsrc}
@@ -534,28 +530,8 @@ def clear_placeholders(docx: bytes, filled: dict | None = None) -> bytes:
 
 
 # ---------------------------------------------------------------------------------------------------- proof keys
-_SHA256_INFO = bytes.fromhex("3031300d060960864801650304020105000420")  # DER DigestInfo prefix for SHA-256
 _EPOCH_TICKS = 621355968000000000  # .NET ticks (100 ns since 0001-01-01) at the Unix epoch
 PROOF_WINDOW = 20 * 60  # seconds: a proof older (or newer) than this is a replay
-
-
-def rsa_verify(key: ProofKey, message: bytes, signature_b64: str) -> bool:
-    """RSASSA-PKCS1-v1_5 with SHA-256: sig^e mod n is the padded digest of the message."""
-    try:
-        sig = base64.b64decode(signature_b64 or "", validate=True)
-    except ValueError:
-        return False
-    k = (key.modulus.bit_length() + 7) // 8
-    if not sig or len(sig) != k:
-        return False
-    s = int.from_bytes(sig, "big")
-    if s >= key.modulus:
-        return False
-    em = pow(s, key.exponent, key.modulus).to_bytes(k, "big")
-    t = _SHA256_INFO + hashlib.sha256(message).digest()
-    if k < len(t) + 11:
-        return False
-    return hmac.compare_digest(em, b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t)
 
 
 def proof_message(access_token: str, url: str, ticks: int) -> bytes:
