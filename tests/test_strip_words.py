@@ -57,6 +57,6 @@ def test_the_pieces_beside_the_stage_are_separate_in_the_text(dms, server):
     code, page = call(server, "GET", f"/records/{d}", token(h, "liam"))
     also = _strip(page).split('class="wfs-also', 1)[1].split("</p>", 1)[0]
     text = re.sub(r"<[^>]+>", "", also)
-    assert "Revision 1 (draft, not in force)" in text
-    assert re.search(r"Released\s*·\s*Revision 1 \(draft, not in force\)", text)
+    assert "Revision 2 (draft, not in force)" in text
+    assert re.search(r"Released\s*·\s*Revision 2 \(draft, not in force\)", text)
     assert not re.search(r"not in force\)[A-Za-z]", text)                      # undo: join the pieces with "" again

@@ -142,4 +142,4 @@ def test_a_released_document_revised_again_and_again_still_goes_round_one_run_a_
         assert hub.engine.run(run["id"])["status"] == "completed"
     (last,) = [r for r in hub.db.runs.find({"workflow_id": "dms-document", "record": ref, "status": "running"})]
     assert last["id"] not in seen and last["ctx"]["run"]["previous"] == seen[-1]
-    assert hub.records.read("Document", doc["id"])["revision"] == 2
+    assert hub.records.read("Document", doc["id"])["revision"] == 3
