@@ -56,6 +56,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -646,7 +647,11 @@ class _DirSource:
         return json_util.loads(path.read_text(), json_options=_json_options()) if path.exists() else []
 
     def file_bytes(self, entry: dict) -> bytes:
-        return (self.src / "files" / entry["file"]).read_bytes()
+        with open(self.src / "files" / entry["file"], "rb") as fh:
+            data = fh.read(entry["size"] + 1)  # never more than it is listed with, whatever is there
+        if len(data) > entry["size"]:
+            raise SystemExit(f"file {entry['id']} is longer than the {entry['size']} bytes it is listed with")
+        return data
 
 
 def _dump(store, dest: Path) -> dict:
@@ -692,6 +697,46 @@ def _dump_to(store, sink) -> dict:
 def _file_name(number: int, fid) -> str:
     """The name a stored file has under ``files/``: its id where that is safe as a file name, else its number."""
     return fid if isinstance(fid, str) and _SAFE_NAME.fullmatch(fid) else f"file-{number:06d}"
+
+
+MAX_STORED = 1 << 30  # no stored file of a seed or a backup is read beyond this
+
+
+def _name_problem(entry: dict) -> str | None:
+    """What is wrong with a stored file's entry in ``files/index.json``, or None. It has one right name (``_file_name``:
+    its id, or ``file-<number>``), so no other, a path out of the folder included, is ever opened; and it says its size,
+    which is all that is read."""
+    fid, name, size = entry.get("id"), entry.get("file"), entry.get("size")
+    safe = isinstance(fid, str) and _SAFE_NAME.fullmatch(fid)
+    if not (isinstance(name, str) and (name == fid if safe else re.fullmatch(r"file-[0-9]{6,}", name))):
+        return f"file {fid} is listed under the name {name!r}, which is not its own"
+    if type(size) is not int or not 0 <= size <= MAX_STORED:
+        return f"file {fid} is listed with a size of {size!r}, which no stored file has"
+    return None
+
+
+def _irregular(src: Path) -> list[str]:
+    """What in the folder ``src`` is neither a folder nor a regular file (a link, a device, a pipe), each in words.
+    Nothing is opened. ``src`` itself may be named through a link."""
+    out = []
+    for top, folders, names in os.walk(src):  # a link to a folder is listed, never gone into
+        for name in folders + names:
+            p = Path(top) / name
+            mode = os.lstat(p).st_mode
+            if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+                what = "a link" if stat.S_ISLNK(mode) else "not a regular file"
+                out.append(f"{p.relative_to(src).as_posix()} is {what}")
+    return sorted(out)
+
+
+def _refuse_outside(src: Path) -> None:
+    """Refuse a folder to be loaded (a directory seed, a backup) that would have Nova read anything but its own regular
+    files. Called before anything in it is parsed and before anything is written."""
+    problems = _irregular(src)
+    if not problems:
+        problems = [bad for e in _DirSource(src).index() if (bad := _name_problem(e))]
+    if problems:
+        raise SystemExit(f"{src}/ is not loaded:\n  - " + "\n  - ".join(problems))
 
 
 def _load(store, src: Path, manifest: dict) -> dict:
@@ -798,6 +843,7 @@ def cmd_restore(args):
     sd, src = state_dir(args), Path(args.src)
     if not (src / "backup.json").exists():
         raise SystemExit(f"there is no backup in {src}/ (no backup.json)")
+    _refuse_outside(src)  # before any of it is read, and before the database is dropped or written
     manifest = json.loads((src / "backup.json").read_text())
     if manifest.get("format") != BACKUP_FORMAT:
         raise SystemExit(f"{src}/ is not a backup this version of Nova can restore (format {manifest.get('format')!r})")

@@ -176,6 +176,8 @@ def _manifest(seed, src: Path) -> dict:
 def read(src: Path, overlay: str | None = None) -> dict:
     """The seed's manifest, once it is shown fit to load: the right format, contents that are the ones saved, and made
     by code no newer than this (the core's data contract, each module and the overlay). Refuses, in words, otherwise."""
+    if src.is_dir():
+        cli._refuse_outside(src)
     with source(src) as seed:
         manifest = _manifest(seed, src)
         if seed.digest() != manifest.get("digest") or seed.stated_digest() not in (None, manifest.get("digest")):
@@ -287,6 +289,8 @@ def check(src: Path) -> tuple[dict, list[str]]:
     there that the seed does not name, and the whole matches the digest. Returns the manifest and what is wrong, part by
     part; nothing wrong is an empty list. A file that is no seed at all is refused (``SystemExit``)."""
     problems: list[str] = []
+    if src.is_dir() and (bad := cli._irregular(src)):
+        return {}, bad  # none of them is opened
     with source(src) as seed:
         manifest = _manifest(seed, src)
         counts = manifest.get("collections") or {}
@@ -329,14 +333,16 @@ def _check_files(seed, index: list, manifest: dict, problems: list) -> None:
     if len(index) != manifest.get("files"):
         problems.append(f"the seed lists {len(index)} file(s), the manifest says {manifest.get('files')}")
     for e in index:
-        safe = cli._SAFE_NAME.fullmatch(e["id"])
-        if not (e["file"] == e["id"] if safe else re.fullmatch(r"file-[0-9]{6,}", e["file"])):
-            problems.append(f"file {e['id']} is listed under the name {e['file']!r}, which is not its own")
+        if bad := cli._name_problem(e):
+            problems.append(bad)
             continue  # such a name is never opened: it could lead outside the seed
         try:
             data = seed.file_bytes(e)
         except FileNotFoundError:
             problems.append(f"file {e['id']} is missing")
+            continue
+        except SystemExit as exc:
+            problems.append(str(exc))
             continue
         if len(data) != e["size"]:
             problems.append(f"file {e['id']} has {len(data)} bytes, its size is given as {e['size']}")

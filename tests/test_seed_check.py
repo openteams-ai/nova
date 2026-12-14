@@ -117,8 +117,12 @@ def test_check_names_a_changed_file_and_a_wrong_size(seeded, tmp_path, capsys, f
             _file_of(f, FILE_ID)[0] ^= 1
             _file_of(f, "zz-big").attrs["size"] = 99
     said = _checked(path, capsys)
-    assert f"file {FILE_ID} does not match its checksum" in said
-    assert (f"file {FILE_ID} has" if form == "dir" else "file zz-big has 3 bytes, its size is given as 99") in said
+    if form == "dir":  # read no further than it is listed, and the rest of the seed is still checked
+        assert f"file {FILE_ID} is longer than the {len(data)} bytes it is listed with" in said
+        assert "the contents do not match the manifest's digest" in said
+    else:
+        assert f"file {FILE_ID} does not match its checksum" in said
+        assert "file zz-big has 3 bytes, its size is given as 99" in said
 
 
 def test_check_names_a_lost_file_an_extra_one_and_a_name_that_leads_outside(seeded, tmp_path, capsys):
