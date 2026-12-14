@@ -306,6 +306,7 @@ it was saved, and a digest of the seed's contents.
 
 ```sh
 nova seed save /seeds/demo                       # a new directory; no secret, no anchors
+nova seed save --hdf5 /seeds/demo.h5             # the same as one HDF5 file (pip install 'nova[hdf5]')
 nova seed load /seeds/demo --database demo       # into a new, empty database only
 nova init --overlay <overlay> --seed /seeds/demo # init and load in one command (--force replaces a hub)
 ```
