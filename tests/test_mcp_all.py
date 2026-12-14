@@ -13,7 +13,7 @@ import pytest
 from conftest import snapshot_hub
 from nova import acting, keep, mcp, sources
 from nova.web.server import App
-from test_mcp_model import CLIENT as MODEL, PACK as HARBOUR, M, _type, bare, events, last_seq, ok
+from test_mcp_model import CLIENT as MODEL, PACK as HARBOUR, M, _type, bare, events, item_of, last_seq, ok
 from test_mcp_oidc import CLIENT, claims, jwt, provider, tapas_name  # noqa: F401 - provider is a fixture
 
 ORG = "organization"
@@ -448,3 +448,52 @@ def test_a_model_over_the_one_address_searches_as_it_is_held(tapas):
     assert {h["record"] for h in res["structuredContent"]["hits"]} == {ids["note"], ids["chart"]}
     res = run(app, model_of("una"), "core__sources_read", {"ref": f"{ids['log']}#body", "part": 0})["result"]
     assert res["isError"] and res["structuredContent"]["error"] == "not_found"
+
+
+# ------------------------------------------------------------------------------------------ the data, as text too
+def test_reading_a_document_over_the_one_address_gives_its_words_as_text(tapas):
+    hub, ids = tapas
+    both(hub)
+    app = App(hub)
+    for tok in (token(hub, "bo"), model_of("bo")):
+        res = run(app, tok, "organization__read_note", {"id": bare(ids["note"])})["result"]
+        line, data = [c["text"] for c in res["content"]]
+        assert "greased monthly" not in line
+        assert "greased monthly" in data and json.loads(data) == res["structuredContent"]
+    res = run(app, model_of("bo"), "core__sources_search", {"query": "capstan greased"})["result"]
+    assert len(res["content"]) == 1  # the passages are in its words already
+    res = run(app, model_of("bo"), "organization__read_note", {"id": "nothing"})["result"]
+    assert res["isError"] and len(res["content"]) == 1
+
+
+def test_one_servers_own_address_says_the_data_to_a_model_only(tapas):
+    hub, ids = tapas
+    both(hub)
+    app, args = App(hub), {"name": "read_note", "arguments": {"id": bare(ids["note"])}}
+    said = rpc(app, model_of("bo"), "tools/call", args, sid=ORG)["result"]["content"]
+    assert len(said) == 2 and "greased monthly" in said[1]["text"]
+    assert len(rpc(app, token(hub, "bo"), "tools/call", args, sid=ORG)["result"]["content"]) == 1
+    with acting.acting_for(hub, M(hub, "bo"), MODEL) as me:  # a caller inside the hub has the data itself
+        assert len(mcp.call_tool(hub, ORG, me, "read_note", args["arguments"])["content"]) == 1
+
+
+def test_data_too_long_to_say_is_cut_and_says_how_to_ask_for_less(yard, monkeypatch):
+    hub, ids = yard
+    both(hub)
+    monkeypatch.setattr(mcp, "CONTENT_MAX", 40)
+    res = run(App(hub), token(hub, "bo"), "organization__read_note", {"id": bare(ids["note"])})["result"]
+    data = res["content"][1]["text"]
+    assert data.index("\n[Cut here") == 40 and "a smaller limit" in data and "sources_read" in data
+    assert res["structuredContent"]["record"]["body"].endswith("monthly.")
+
+
+def test_a_model_reading_an_item_is_not_given_its_kept_answer_or_notes(yard):
+    hub, ids = yard
+    run_ = hub.engine.start(M(hub, "bo"), "errand", record=ids["note"])
+    item = item_of(hub, run_["id"])["id"]
+    hub.db.items.set(item, {"agent_draft": {"step": "run-errand", "by": "yard-agent", "answer": {"notes": "Gannet"}},
+                            "asked_again": {"step": "run-errand", "by": "una", "note": "Gannet again"}})
+    own = ok(tool(hub, "bo", "read_item", {"item": item}, model=False))
+    assert own["agent_draft"] and own["sent_back"]  # the person's own client has both
+    got = ok(tool(hub, "bo", "read_item", {"item": item}))
+    assert not {"agent_draft", "sent_back"} & set(got) and "Gannet" not in json.dumps(got)

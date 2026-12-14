@@ -65,6 +65,7 @@ SCALAR = ("string", "text", "markdown", "date", "datetime", "choice", "number", 
 # a move worded like one of these puts something into force: a person does it, never an agent
 INTO_FORCE = re.compile(r"\b(approv|releas|sign|authori[sz]|certif|effective|publish)", re.I)
 MAX_LIMIT = 200
+CONTENT_MAX = 20000  # characters of a result's data given again as text (``_with_data``)
 
 
 class RpcError(Exception):
@@ -909,7 +910,9 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
     if what == "context":
         ctx = eng.context(member, a["item"])
         if acting.is_model(member):  # never the item's history, answers or notes; no words beside a hidden reference
-            ctx = {**ctx, "item": acting.brief_item(hub, member, ctx["item"]),
+            # the item's kept answer and notes, which brief_item leaves off the item, are not given beside it either
+            ctx = {**{k: v for k, v in ctx.items() if k not in ("agent_draft", "sent_back")},
+                   "item": acting.brief_item(hub, member, ctx["item"]),
                    "context": acting.without_hidden_refs(hub, member, ctx["context"])}
         return {**json.loads(json.dumps(ctx, default=str)), "seen": eng.shown_digest(member, a["item"]),
                 "_text": f"{ctx['step']['title']} ({ctx['step']['kind']})"}
@@ -1243,6 +1246,9 @@ def handle(hub, sid: str, member: dict, msg, *, session: str | None = None, sess
                                    conn={**opened[its], **{k: v for k, v in conn.items() if k == "client_info"}})
             else:
                 result = call_tool(hub, sid, member, name, args, ts=mine(), conn=conn)
+            if tool is not None and (sid == ALL or acting.is_model(member)) \
+                    and not tool["_call"][0].startswith("sources_"):  # their words hold the passages already
+                result = _with_data(result)
         elif method == "resources/list":
             result = {"resources": [r for s in (opened if sid == ALL else [sid]) for r in resources(hub, s, member)]}
         elif method == "resources/templates/list":
@@ -1267,6 +1273,20 @@ def handle(hub, sid: str, member: dict, msg, *, session: str | None = None, sess
         if sessions.get(session) and sessions.shown(session, fingerprint(mine())):
             notes.append({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
     return {"jsonrpc": "2.0", "id": mid, "result": result}, notes, new_session
+
+
+def _with_data(result: dict) -> dict:
+    """A tool's result with its data as text too, after the one line that sums it up: a chat client may give its model
+    the text alone. A refusal's text says it all already."""
+    data = result.get("structuredContent")
+    if result.get("isError") or data is None:
+        return result
+    text = json.dumps(data, default=str, ensure_ascii=False)
+    if len(text) > CONTENT_MAX:
+        text = (f"{text[:CONTENT_MAX]}\n[Cut here: the first {CONTENT_MAX} of {len(text)} characters. Ask for less at "
+                f"once: a smaller limit, or text or a state on a search. A long document is read passage by passage with "
+                f"sources_search and sources_read.]")
+    return {**result, "content": [*result["content"], {"type": "text", "text": text}]}
 
 
 def _refused_server(hub, member: dict, sid: str, name: str, why: str, conn: dict) -> dict:
