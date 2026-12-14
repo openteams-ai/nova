@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import threading
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -71,24 +72,66 @@ POSTING["edge"][0]["label"] = "Approve and post"
 ACCESS = {"hearing": ["shipwright"], "inspect": ["harbour-master"], "errand": ["shipwright"], "posting": ["shipwright"]}
 
 
+# other ways a posting gets into force: an edge with a condition, two tasks in the state, no work at all (an automation
+# takes the edge at once), and, after a task, a wait for the clock or a block a worker runs
+def _posted(tid, later=False):
+    return _type(tid, "yardwork", [{"name": "status", "label": "Status", "type": "choice",
+                                    "choices": ["open", *(["cooling"] if later else []), "done"]}],
+                 lifecycle={"field": "status", "initial": "open",
+                            "abandoned": {"open": "open", **({"cooling": "cooling"} if later else {})}},
+                 workflow={"id": tid.lower(), "when": "record.status == 'open'"})
+
+
+def _posting(tid, work, later=None, **edge):
+    wid = tid.lower()
+    states = [{"id": "open", "label": "Open", "tone": "active", "work": work}]
+    if later:  # a stop between the task and the move
+        states.append({"id": "cooling", "label": "Cooling", "tone": "waiting", "work": [later]})
+    states.append({"id": "done", "label": "Done", "tone": "done"})
+    stops = [s["id"] for s in states]
+    edges = [{"id": f"{wid}-{to}", "from": frm, "to": to} for frm, to in zip(stops, stops[1:])]
+    edges[-1].update(label="Approve and post", **edge)
+    return {"id": wid, "title": wid, "record": tid, "summary": wid, "start": {"to": "open"}, "state": states,
+            "edge": edges}
+
+
+STAMP = {"id": "harbour-stamp", "title": "Stamp", "runtime": "python", "summary": "Stamps.",
+         "code": ["def run(input):", "    return {\"mark\": \"seen\"}"], "output": [{"name": "mark", "type": "string"}]}
+MORE = {"Flyer": _posting("Flyer", [_task("write")], when="record.status == 'open'"),
+        "Bulletin": _posting("Bulletin", [_task("write"), _task("check")]),
+        "Banner": _posting("Banner", [{"id": "hang", "title": "Hang", "kind": "automation", "action": "context.set",
+                                       "params": {"set": {"hung": "yes"}}}]),
+        "Placard": _posting("Placard", [_task("write")], {"id": "cool", "title": "Cool", "kind": "wait", "for": "1d"}),
+        "Sticker": _posting("Sticker", [_task("write")],
+                           {"id": "stamp", "title": "Stamp", "kind": "automation", "block": "harbour-stamp"})}
+# a second kind of permit, for turning one into another
+DAY_PERMIT = {"id": "DayPermit", "label": "Day permit", "plural": "Day permits", "extends": "Permit", "key": "DAYP"}
+
+
 def _overlay() -> str:
     pack = json.loads((NEUTRAL / "pack.json").read_text())
     pack["groups"].append({"id": "harbour-master", "name": "Harbour master", "people_only": True,
                            "description": "Settles disputes."})
     pack["schemes"].append({"id": "disputes", "name": "Disputes", "record_types": ["Dispute", "SealedNote"]})
-    pack["schemes"][1]["record_types"] += ["Note", "Permit", "Crew", "Chore", "Posting"]
+    pack["schemes"][1]["record_types"] += ["Note", "Permit", "Crew", "Chore", "Posting", "DayPermit", *MORE]
     pack["access"]["organization"]["break_glass"] = ["yard-lead"]
     pack["access"]["schemes"]["disputes"] = {a: ["harbour-master"] for a in ("view", "create", "edit", "delete", "move")}
     for wid, groups in ACCESS.items():
         pack["access"]["workflows"][wid] = {"start": ["harbour-master", "shipwright"],
                                             "exits": {f"{wid}-done": groups}}
+    for w in MORE.values():
+        pack["access"]["workflows"][w["id"]] = {"start": ["shipwright"],
+                                                "exits": {e["id"]: ["shipwright"] for e in w["edge"]}}
     who = {m["id"]: m for m in pack["members"]}
     who["una"]["groups"] = ["yard-lead", "shipwright", "harbour-master"]
     pack["members"].append({"id": "olive", "name": "Olive Ash", "groups": ["dock-office"], "owner": True})
     files = {"pack.json": pack}
     for t in (DISPUTE, NOTE, SEALED, PERMIT, CREW, CHORE, NOTICE):
         files[f"types/{t['id']}.json"] = t
-    for w in (HEARING, INSPECT, ERRAND, POSTING):
+    for t in (DAY_PERMIT, *(_posted(t, len(w["state"]) > 2) for t, w in MORE.items())):
+        files[f"types/{t['id']}.json"] = t
+    files["blocks/harbour-stamp.json"] = STAMP
+    for w in (HEARING, INSPECT, ERRAND, POSTING, *MORE.values()):
         files[f"workflows/{w['id']}.json"] = w
     files["views/yard-desk.json"] = {
         "id": "yard-desk", "title": "Yard desk", "summary": "Everything.", "nav": True,
@@ -566,3 +609,144 @@ def test_a_models_read_is_not_folded_into_the_persons_own(harbour):
     ok(call(hub, "bo", "read_note", {"id": bare(ids["note"])}))
     seen = [e for e in events(hub, start) if e["action"] == "record.viewed"]
     assert len(seen) == 1 and seen[0]["data"]["via"] == "model"
+
+
+# ------------------------------------------------------------------------------------------ never into force, however
+def status(hub, ref):
+    return hub.records.read(*ref.split("/"))["status"]
+
+
+def open_items(hub, run_id):
+    return {i["step_id"]: i for i in hub.db.items.find({"run_id": run_id})
+            if i["status"] in ("open", "claimed") and i["kind"] != "notice"}
+
+
+def posted(hub, tid):
+    """A new one, made by a model (which is allowed: its workflow waits on a task): its run and its record."""
+    ok(call(hub, "bo", f"create_{tid.lower()}", {"what": "Spring hours"}))
+    run = hub.db.runs.find_one({"workflow_id": tid.lower()})
+    return run["id"], run["record"]
+
+
+def complete(hub, item, *, model=True):
+    if not model:
+        return hub.engine.complete(M(hub, "bo"), item["id"], {"notes": "ready"})
+    return call(hub, "bo", "complete_item", {"item": item["id"], "output": {"notes": "ready"}})
+
+
+def assert_nothing_done(hub, run_id, ref, items, after):
+    assert status(hub, ref) == "open"
+    assert open_items(hub, run_id) == items  # not finished, not even taken
+    assert hub.engine.run(run_id)["status"] == "running"
+    acts = [e["action"] for e in events(hub, after)]
+    assert acts == ["mcp.called", "mcp.refused"] or acts == ["mcp.refused", "mcp.called"], acts
+
+
+@pytest.mark.parametrize("tid,first", [("Flyer", ()), ("Bulletin", ("write",)), ("Bulletin", ("check",))])
+def test_a_task_that_would_put_a_record_into_force_as_it_is_made_is_undone(harbour, tid, first):
+    """An edge with a condition, and a state with two tasks: the move the up-front check does not foresee."""
+    hub, _ = harbour
+    run, ref = posted(hub, tid)
+    for sid in first:  # moves nothing while the other task is open
+        ok(complete(hub, open_items(hub, run)[sid]))
+    items = open_items(hub, run)
+    (last,) = items.values()
+    start = last_seq(hub)
+    assert "into force" in refused(complete(hub, last), "denied")
+    assert_nothing_done(hub, run, ref, items, start)
+    complete(hub, last, model=False)
+    assert status(hub, ref) == "done"
+
+
+def test_a_record_whose_workflow_takes_it_into_force_at_once_is_not_made_by_a_model(harbour):
+    hub, _ = harbour
+    before = (hub.db.records.count({"type": "Banner"}), hub.db.runs.count({}), hub.db.items.count({}))
+    start = last_seq(hub)
+    assert "into force" in refused(call(hub, "bo", "create_banner", {"what": "Regatta"}), "denied")
+    assert (hub.db.records.count({"type": "Banner"}), hub.db.runs.count({}), hub.db.items.count({})) == before
+    assert not [e for e in events(hub, start) if e["action"].startswith(("record.", "run.", "step."))]
+    loose = hub.create_record(M(hub, "bo"), "Banner", {"what": "Regatta"}, start_workflow=False)
+    ref = f"Banner/{loose['id']}"
+    with acting.acting_for(hub, M(hub, "bo"), CLIENT) as me:  # started on a record that is there already
+        with pytest.raises(Denied, match="into force"):
+            hub.engine.start(me, "banner", record=ref)
+    assert status(hub, ref) == "open" and hub.db.runs.count({}) == before[1]
+    hub.engine.start(M(hub, "bo"), "banner", record=ref)
+    assert status(hub, ref) == "done"
+
+
+def test_no_write_of_a_models_call_puts_a_record_into_force(harbour):
+    """The writes themselves, as an action or a tool would reach them: an edit, a move, a record made in that state,
+    and a record turned into another kind."""
+    hub, _ = harbour
+    permit = hub.create_record(M(hub, "una"), "Permit", {"what": "Crane"})
+    ref, automation = f"Permit/{permit['id']}", {"id": "clock", "kind": "automation", "name": "Nova"}
+    count = hub.db.records.count({})
+    approved = {"what": "Hoist", "status": "approved"}
+    writes = {
+        "edit": lambda me: hub.update_record(me, ref, {"status": "approved"}),
+        "made": lambda me: hub.create_record(automation, "Permit", dict(approved)),
+        "kind": lambda me: hub.convert_record(me, ref, "DayPermit", approved),
+    }
+    for name, write in writes.items():
+        with acting.acting_for(hub, M(hub, "una"), CLIENT) as me:
+            with pytest.raises(Denied, match="into force"):
+                write(me)
+        assert hub.records.read("Permit", permit["id"])["status"] == "draft", name
+        assert hub.db.records.count({}) == count, name
+    writes["made"](None)  # outside a model's call, each is made as it was
+    writes["edit"](M(hub, "una"))
+    assert hub.records.read("Permit", permit["id"])["status"] == "approved"
+
+
+def test_a_refusal_caught_on_the_way_out_still_undoes_the_call(harbour):
+    hub, _ = harbour
+    permit = hub.create_record(M(hub, "una"), "Permit", {"what": "Crane"})
+    with pytest.raises(Denied, match="into force"):
+        with acting.acting_for(hub, M(hub, "una"), CLIENT) as me:
+            with hub.db:
+                hub.create_record(me, "Permit", {"what": "Hoist"})
+                try:
+                    hub.update_record(me, f"Permit/{permit['id']}", {"status": "approved"})
+                except Denied:
+                    pass
+    assert hub.db.records.count({"type": "Permit"}) == 1
+    with hub.db:  # the next transaction is not refused
+        hub.create_record(M(hub, "una"), "Permit", {"what": "Winch"})
+    assert hub.db.records.count({"type": "Permit"}) == 2
+
+
+def _retry(hub, run_id):
+    """The person tries the step that failed again, and it is done."""
+    (failed,) = [s for s, st in hub.engine.run(run_id)["steps"].items() if st["state"] == "failed"]
+    assert "into force" in hub.engine.run(run_id)["steps"][failed]["error"]
+    hub.engine.retry(M(hub, "una"), run_id, failed, "seen")
+
+
+@pytest.mark.parametrize("model", [True, False])
+def test_the_clock_does_not_finish_a_move_into_force_that_a_model_set_going(harbour, model):
+    hub, _ = harbour
+    run, ref = posted(hub, "Placard")
+    item = open_items(hub, run)["write"]
+    ok(complete(hub, item)) if model else complete(hub, item, model=False)
+    assert status(hub, ref) == "cooling"
+    hub.engine.tick(hub.engine.now() + timedelta(days=2))
+    if model:
+        assert status(hub, ref) == "cooling"
+        _retry(hub, run)
+    assert status(hub, ref) == "done"
+
+
+@pytest.mark.parametrize("model", [True, False])
+def test_a_worker_does_not_finish_a_move_into_force_that_a_model_set_going(harbour, model):
+    hub, _ = harbour
+    hub.jobs_async = True  # as under ``nova serve``: the block runs outside the call
+    run, ref = posted(hub, "Sticker")
+    item = open_items(hub, run)["write"]
+    ok(complete(hub, item)) if model else complete(hub, item, model=False)
+    assert hub.engine.run(run)["steps"]["stamp"]["state"] == "queued" and status(hub, ref) == "cooling"
+    assert hub.engine.run_jobs() == 1
+    if model:
+        assert status(hub, ref) == "cooling"
+        _retry(hub, run)
+    assert status(hub, ref) == "done"

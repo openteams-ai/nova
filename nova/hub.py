@@ -958,6 +958,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 body = schema.put(body, rt.number["path"], numbered)
                 self._check_number_kept(rt, before, body)
             self._check_record(rt, {"resourceType": rtype, **body}, member=actor)
+            if rt.lifecycle:
+                was = schema.first(before, old_rt.lifecycle["path"]) if old_rt and old_rt.lifecycle else None
+                state = schema.first(body, rt.lifecycle["path"])
+                if state is not None and state != was:
+                    self._no_model_into_force(rt, was, state)
             key = (before.get("meta") or {}).get("key")
             code = self.scope_code(rt, body) if rt.key_from else rt.key
             kept = key if kin and key and code and key.rsplit("-", 1)[0] == code else None
@@ -8373,6 +8378,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._check_record(rt, {"resourceType": rtype, **data}, member=member)
         named = self._check_files_named(member, data, None)
         with self.db:  # the clash check and the write are one step: two people booking one time are never both told yes
+            born = schema.first(data, lc["path"]) if lc else None
+            if born is not None and born != lc.get("initial"):  # made in a state: a move as much as any other
+                self._no_model_into_force(rt, None, born)
             data = self._take_number(rt, None, data)
             data = self._ranked_last(rt, data)
             data = self._pinned(rt, None, data)
@@ -8635,6 +8643,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             v.get("actor") == member["id"] and set(v.get("authors") or [member["id"]]) <= held
             and str(v.get("comment") or "").startswith(EDITED_BY) for v in later)
 
+    def _no_model_into_force(self, rt, old, new) -> None:
+        """A model never puts anything into force (``nova/acting.py``). Held here, where a record's state is written,
+        so it holds however the write was reached: by the model's own call or by anything that call set going (the
+        whole call is then undone), or by later work it set going (refused as any write is: the step fails and a
+        person tries it again)."""
+        if not acting.cause():
+            return
+        from .mcp import puts_in_force
+        if not puts_in_force(rt, rt.transition(old, new) or {"to": new, "label": ""}):
+            return
+        exc = Denied(acting.INTO_FORCE)
+        if acting.current():
+            self.db.veto(exc)
+        raise exc
+
     def update_record(self, member: dict, ref: str, data: dict, *, cause: int | None = None,
                       run_id: str | None = None, _signature: int | None = None,
                       expected_version: str | None = None, comment: str | None = None,
@@ -8786,6 +8809,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         if why:
                             raise Invalid(why)
                     self._move_signed(rt, t, _signature)
+                    if _signature is None:  # a signature is a person's own act
+                        self._no_model_into_force(rt, old, new)
                     moved = (old, new)
             clashes, over = [], None
             if rt.is_a("Booking"):

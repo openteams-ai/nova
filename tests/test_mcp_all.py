@@ -497,3 +497,26 @@ def test_a_model_reading_an_item_is_not_given_its_kept_answer_or_notes(yard):
     assert own["agent_draft"] and own["sent_back"]  # the person's own client has both
     got = ok(tool(hub, "bo", "read_item", {"item": item}))
     assert not {"agent_draft", "sent_back"} & set(got) and "Gannet" not in json.dumps(got)
+
+
+# ------------------------------------------------------------------------------------------ who is let in
+def test_a_model_is_let_in_on_what_it_holds_not_on_a_group_for_people_only(tapas):
+    hub, _ = tapas
+    both(hub, roles=["harbour-master"])
+    app = App(hub)
+    assert tool_names(app, token(hub, "una"))  # the person's own client: una is a harbour master
+    for sid in ("all", "core", ORG):
+        status, _, payload = send(app, model_of("una"), "tools/list", sid=sid)
+        assert status == 403 and "not one of those a policy owner let connect" in payload, (sid, payload)
+
+
+def test_a_model_on_the_one_address_gets_only_the_servers_its_own_groups_open(tapas):
+    hub, _ = tapas
+    enable(hub, "core", roles=["shipwright"])
+    enable(hub, ORG, roles=["harbour-master"])
+    app = App(hub)
+    got = tool_names(app, model_of("una"))
+    assert got and all(n.startswith("core__") for n in got)
+    assert any(n.startswith("organization__") for n in tool_names(app, token(hub, "una")))
+    res = run(app, model_of("una"), "organization__search_note")["result"]
+    assert res["isError"] and "not one of those" in res["content"][0]["text"]

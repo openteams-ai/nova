@@ -10,7 +10,8 @@ a model reads them and acts, so:
 * what it writes is marked as an agent's words (``Records``, ``nova/keep.py``), and every event says ``via: "model"``.
 
 It is otherwise the person: it is not an agent, and it creates, changes, moves (never into force) and finishes
-ordinary work. Everything here is by member id and held in a context variable, so it follows the call's thread, nests
+ordinary work. "Never into force" is held where a record's state is written (``Hub._no_model_into_force``), so it
+covers what the model's call sets going too: the whole call is undone. Everything here is by member id and held in a context variable, so it follows the call's thread, nests
 without ever widening, and ends with the block. Outside the block nothing is changed.
 """
 
@@ -22,6 +23,33 @@ from contextvars import ContextVar
 
 # (member id, client) for each block open in this context, the innermost last
 _ACTING: ContextVar[tuple] = ContextVar("nova_acting_for", default=())
+# the model client that set going the background work running here (a queued job, a wait the clock ends), or None
+_CAUSED: ContextVar[str | None] = ContextVar("nova_caused_by_model", default=None)
+
+INTO_FORCE = "it would put a record into force: a person does that, in Nova"
+
+
+def cause() -> str | None:
+    """The model client behind what runs here: one acting now, or the one that set this later work going."""
+    got = current()
+    return got[1] if got else _CAUSED.get()
+
+
+def mark() -> dict:
+    """What work left for later keeps of the model that set it going (``{"model": client}``), else nothing."""
+    client = cause()
+    return {"model": client} if client else {}
+
+
+@contextmanager
+def caused_by(client: str | None):
+    """Run later work that a model set going (nothing for None). It is nobody's standing: it only keeps what follows
+    from putting a record into force."""
+    token = _CAUSED.set(client or _CAUSED.get())
+    try:
+        yield
+    finally:
+        _CAUSED.reset(token)
 
 
 def client_for(mid: str | None) -> str | None:

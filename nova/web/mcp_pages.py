@@ -108,6 +108,13 @@ class McpPages:
             if not got:
                 return self._mcp_unauthorized("a member's MCP token is needed (Authorization: Bearer nova_...)")
             member, cred = got
+        # everything from here, who is let in included, is as the member holds it: a model, less than the person (a
+        # server turned on for a group for people only does not admit it on the strength of theirs)
+        with (acting.acting_for(self.hub, member, model) if model else nullcontext(member)) as member:
+            return self._serve_mcp(method, headers, body, sid, member, cred, model)
+
+    def _serve_mcp(self, method: str, headers: dict, body: bytes, sid: str, member: dict, cred: dict, model: str):
+        """A message from a caller that is signed in: whether the server admits them, then the answer."""
         every = sid == mcp.ALL
         if not every and ("/" in sid or not mcp.server(self.hub, sid)):
             return 404, JSON, _rpc(mcp.INVALID_REQUEST, "there is no such MCP server here, or it is switched off")
@@ -156,11 +163,10 @@ class McpPages:
             row = self.mcp_sessions.get(session)
             if not row or row["member"] != member["id"] or row["server"] != sid:
                 return 404, JSON, _rpc(mcp.INVALID_REQUEST, "this session is not known (initialize again)")
-        with (acting.acting_for(self.hub, member, model) if model else nullcontext(member)) as member:
-            with self.hub.reading_as(member):  # the titles its answers name are for this member
-                resp, notes, new = mcp.handle(self.hub, sid, member, msg, session=session,
-                                              sessions=self.mcp_sessions, conn=conn, opened=opened,
-                                              refused={k: why for k, (_, why) in denied.items()})
+        with self.hub.reading_as(member):  # the titles its answers name are for this member
+            resp, notes, new = mcp.handle(self.hub, sid, member, msg, session=session,
+                                          sessions=self.mcp_sessions, conn=conn, opened=opened,
+                                          refused={k: why for k, (_, why) in denied.items()})
         h = dict(JSON)
         if new:
             h["Mcp-Session-Id"] = new
