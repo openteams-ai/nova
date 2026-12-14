@@ -917,16 +917,16 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
         return {**json.loads(json.dumps(ctx, default=str)), "seen": eng.shown_digest(member, a["item"]),
                 "_text": f"{ctx['step']['title']} ({ctx['step']['kind']})"}
     if what == "claim":
-        return {"item": _item(hub, member, eng.claim(member, a["item"])), "_text": "claimed"}
+        return {"item": _item(hub, member, eng.claim(member, a["item"], cause=seq)), "_text": "claimed"}
     if what == "complete":
-        it = eng.complete(member, a["item"], a.get("output") or {})
+        it = eng.complete(member, a["item"], a.get("output") or {}, cause=seq)
         _mark_run(hub, member, eng.run(it["run_id"]))
         return {"item": _item(hub, member, it), "_text": f"the item is {it['status']}"}
     if what == "ask_again":
-        it = eng.ask_agent_again(member, a["item"], a.get("note") or "")
+        it = eng.ask_agent_again(member, a["item"], a.get("note") or "", cause=seq)
         return {"item": it, "_text": "sent back to the agents"}
     if what == "release":
-        it = eng.release(member, a["item"], a.get("note") or "", escalate=bool(a.get("escalate")))
+        it = eng.release(member, a["item"], a.get("note") or "", escalate=bool(a.get("escalate")), cause=seq)
         if a.get("note"):
             _mark_run(hub, member, eng.run(it["run_id"]))
         return {"item": _item(hub, member, it), "_text": "given back"}
