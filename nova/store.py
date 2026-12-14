@@ -751,6 +751,14 @@ class Store:
     def file_ids(self) -> list[str]:
         return sorted(d["_id"] for d in self.db["files.files"].find({}, {"_id": 1}))
 
+    def files_at(self, session):
+        """Every stored file as ``session``'s snapshot has it, ``(id, bytes, metadata)`` by id: one deleted since is
+        still there, one added since is not."""
+        ids = sorted(d["_id"] for d in self.db["files.files"].find({}, {"_id": 1}, session=session))
+        for fid in ids:
+            got = self.fs.open_download_stream(fid, session=session)
+            yield fid, got.read(), dict(got.metadata or {})
+
 
 def scratch_store(prefix: str = "ph") -> Store:
     """A new, empty database on the configured server, for a test or a throwaway hub."""

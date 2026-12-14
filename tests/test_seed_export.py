@@ -6,12 +6,13 @@ import re
 import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
 from auth_mongo import auth_mongo
 from conftest import TEST_URI, M, workshop_overlay
-from nova import cli, db as dbmod, seed as seedmod, seed_h5
+from nova import cli, db as dbmod, pack as packmod, seed as seedmod, seed_h5
 from nova.hub import Denied, Hub
 from nova.store import client_for
 from nova.web import prefix as pfx
@@ -61,6 +62,7 @@ def exported(app, headers, tmp_path) -> tuple:
 def restore(path, monkeypatch, tmp_path, name) -> Hub:
     """``path`` loaded into a new database under another secret, as another instance would."""
     monkeypatch.setenv("NOVA_SECRET", SECRET_TWO)
+    monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent])  # where its overlay is found
     state = tmp_path / f"state-{name}"
     cli.main(["--state", str(state), "seed", "load", str(path), "--database", name])
     monkeypatch.setenv("NOVA_DATABASE_NAME", name)
@@ -106,6 +108,23 @@ def test_the_button_downloads_the_whole_state_and_another_instance_finishes_the_
     restored.engine.complete(M(restored, "amara"), second["_id"],
                              {"outcome": "called-emergency-contact", "notes": "reached the contact"})
     assert restored.db.runs.get(run)["status"] == "completed"
+
+
+def test_the_files_are_those_of_the_snapshot_the_records_were_read_from(hub, tmp_path, monkeypatch):
+    hub.db.put_file("gone-during", b"there when the export began", {"filename": "a.txt"})
+    real, done = seed_h5.Sink.collection, []
+
+    def while_it_is_read(self, name, rows):
+        n = real(self, name, rows)
+        if not done:  # the snapshot is taken; the hub goes on serving
+            done.append(hub.db.delete_file("gone-during"))
+            hub.db.put_file("came-during", b"added since", {"filename": "b.txt"})
+        return n
+    monkeypatch.setattr(seed_h5.Sink, "collection", while_it_is_read)
+    path, _ = exported(App(hub, dev=True), cookie("rana"), tmp_path)
+    with seed_h5.Source(path) as source:
+        held = {e["id"]: source.file_bytes(e) for e in source.index()}
+    assert held.get("gone-during") == b"there when the export began" and "came-during" not in held
 
 
 def test_the_export_is_on_the_track_and_the_file_verifies_without_that_record(hub, tmp_path, monkeypatch, target):
@@ -217,6 +236,7 @@ def test_every_stored_field_that_looks_like_a_credential_is_accounted_for():
                    ("events", "hash"),                  # the track's chain
                    ("source_docs", "hash"),             # a document's content hash
                    ("live_ops", "session"),             # which live editing session an edit belongs to
+                   ("locks", "token"),                  # `locks` is never in a dump or a seed
                    }
     looks = re.compile(r"hash|secret|token|passphrase|password|session|code|api_key")
     held = {(c, f) for c, (_, fields) in dbmod.SHAPES.items() for f in fields.split()
