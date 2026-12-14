@@ -19,6 +19,7 @@ import logging
 import re
 import threading
 
+from . import acting
 from . import definitions, remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
@@ -242,6 +243,15 @@ class CatalogMixin:
             return False
         ref = f"{t}/{rec.get('id')}"
         return not (hasattr(self, "restrictions") and self.kept_from(member, ref, reach=reach))
+
+    def _unnamed_to_model(self, rec: dict) -> bool:
+        """Whether the reader is a person a model acts for and ``rec`` is one the model may not be told of. Words kept
+        for everyone (``reading_as(None)``) and the title index (``ALL_READERS``) are not a model's."""
+        who = getattr(self.__dict__.get("_once"), "reader", None)
+        member = who[0] if who else None
+        if member is None or member is ALL_READERS or not acting.client_for(member.get("id")):
+            return False
+        return not self.reader_may_name(rec)
 
     def _title_memo_get(self, ref: str) -> str | None:
         once = self.__dict__.get("_once")
@@ -802,6 +812,8 @@ class CatalogMixin:
         if not rec:
             return ""
         rtype = rec.get("resourceType") or ""
+        if self._unnamed_to_model(rec):
+            return "a record you may not read"
         if ((rec.get("meta") or {}).get("withheld") or {}).get("scope"):  # out of its reader's reach: names nothing
             from . import reach
             return reach.neutral_title(self, rec)
@@ -874,7 +886,7 @@ class CatalogMixin:
         as :meth:`title` says."""
         if not rec:
             return ""
-        if ((rec.get("meta") or {}).get("withheld") or {}).get("scope"):
+        if self._unnamed_to_model(rec) or ((rec.get("meta") or {}).get("withheld") or {}).get("scope"):
             return self.title(rec)
         if hasattr(self, "restrictions") and self.restrictions.restricted(rec) and not (
                 seen and not ((rec.get("meta") or {}).get("withheld") or {}).get("whole")):
@@ -907,7 +919,7 @@ class CatalogMixin:
     def key_shown(self, rec: dict | None, *, seen: bool = False) -> str:
         """The key a list shows for a record (WEB-3): its own, or "" when its type keys none or a restriction
         withholds the record (the key would say more than its neutral name does)."""
-        if not rec:
+        if not rec or self._unnamed_to_model(rec):
             return ""
         if ((rec.get("meta") or {}).get("withheld") or {}).get("scope"):
             return ""  # a record out of its reader's reach has no key to show: that would name it

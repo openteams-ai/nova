@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 
+from . import acting
 from . import expr, schema, visibility
 from . import fields as fieldmod
 from .journey import _Journey
@@ -76,7 +77,7 @@ class MovesMixin:
         if t["by"] == "workflow":
             return f"only its workflow moves it to {where}"
         if t.get("sign"):
-            if actor.get("kind") != "person":
+            if actor.get("kind") != "person" or acting.is_model(actor):
                 return f"moving it to {where} is signed {t['sign']!r}, and only a person signs (an agent never does)"
             kind = rt.signature(t["sign"])
             if kind is None and rt.signatures:   # never a pass: a signature its type does not carry has no roles to check
@@ -104,7 +105,7 @@ class MovesMixin:
         opened = self.open_step(rt, ref) if opened is None else opened
         if opened and "*" not in t["from"]:
             run, wf, step, item = opened
-            if to in step.moves and not self.step_makes_move(step, to) and actor.get("kind") == "agent":
+            if to in step.moves and not self.step_makes_move(step, to) and acting.reads_as_model(actor):
                 # ``moves`` are a person's by hand (a correction, stepping out): an agent doing the work makes only
                 # the moves of its own edges, by its answer
                 return f"moving it to {where} while '{step.title}' is open is a person's to do, by hand"

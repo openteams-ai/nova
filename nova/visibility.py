@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 import re
 
+from . import acting
 from . import schema
 from .workflows import Step, Workflow
 
@@ -366,6 +367,8 @@ def may_see_item(hub, me: dict, item: dict, run: dict, reach=None) -> bool:
     content, and points to emergency access). Work about a record out of the member's reach (under a scope they are not
     a member of) is not seen by anyone out of it, the one it is assigned to included."""
     reach = reach or hub.reach(me)
+    if acting.is_model(me) and acting.hides_item(hub, me, item, run):
+        return False
     if run.get("record") and kept_by_reach(hub, me, run["record"], reach):
         return False  # work about a record out of reach is not theirs to see, even where it is addressed to them
     if item["kind"] == "notice":

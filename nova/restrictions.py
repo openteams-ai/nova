@@ -38,6 +38,7 @@ from __future__ import annotations
 import time
 from datetime import datetime, timedelta
 
+from . import acting
 from . import clock
 from . import schema
 from .workflows import acts_only_source
@@ -142,7 +143,7 @@ class Restrictions:
             return False
         if member.get("id") in d["members"]:
             return True
-        roles = member.get("roles")
+        roles = None if acting.is_model(member) else member.get("roles")
         if roles is None and member.get("id"):
             roles = self.hub.roles_of(member["id"])
         return bool(set(roles or []) & d["roles"])
@@ -343,7 +344,8 @@ class Restrictions:
 
     # ------------------------------------------------------------------ the emergency override
     def may_override(self, member: dict | None) -> bool:
-        return bool(member) and member.get("kind") == "person" and self.hub.can(member, "break_glass", "organization:main")
+        return bool(member) and member.get("kind") == "person" and not acting.is_model(member) \
+            and self.hub.can(member, "break_glass", "organization:main")
 
     def reaches_withheld(self, m: dict, d: dict) -> bool:
         """Whether the member could read some of what the directive withholds, were it not for the directive."""

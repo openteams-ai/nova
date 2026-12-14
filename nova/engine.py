@@ -31,6 +31,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta
 
+from . import acting
 from . import blocks as blockmod
 from . import clock
 from . import ids as newid
@@ -1215,7 +1216,7 @@ class Engine:
             # not there is refused the same where it falls under a scope: the call says nothing of which ids exist
             got = hub.records.read(*at.split("/", 1)) if via_automation \
                 else hub.reached_record(actor, at, f"start work on this {hub._label_of(at.split('/')[0])}")
-            if not got:
+            if not got or not via_automation and acting.is_model(actor) and not acting.may_see_ref(hub, actor, at):
                 raise Invalid(f"there is no {at}")
             if record:
                 subject = hub.subject_of(got)
@@ -2115,6 +2116,28 @@ class Engine:
             return empty
         moved = self.hub.stamped(rt, t, moved, member or {})  # as the move would stamp it, made by whoever does it
         return self.hub.move_check_refusal(rt, ref, t, schema.exact(rt, moved), bare=True)
+
+    def _into_force(self, run: dict, step, values: dict) -> str | None:
+        """Why finishing a task would put its record into force (``mcp.puts_in_force``), in words, or None: by the
+        state the step moves it to, or the edge its outcome chose and that edge's automations."""
+        from .mcp import puts_in_force
+        ref = run.get("record") or ""
+        rt = self.hub.record_type(ref.split("/", 1)[0]) if "/" in ref else None
+        rec = self.hub.records.read(*ref.split("/", 1)) if rt is not None and rt.lifecycle else None
+        if rec is None:
+            return None
+        rt = self.hub.type_for(rt, rec)
+        now = schema.first(rec, rt.lifecycle["path"])
+        targets = [step.state] if step.state else []
+        wf = self.hub.workflow(run["workflow_id"], run["version"])[0]
+        for e in (wf.shape or {}).get("edges", []):
+            if e.get("from") == step.at_state and e.get("id") == values.get("outcome"):
+                targets += [e.get("to"), *(s.state for s in wf.steps if s.on_edge == e["id"])]
+        for to in targets:
+            if to and to != now and to in rt.states() \
+                    and puts_in_force(rt, rt.transition(now, to) or {"to": to, "label": ""}):
+                return "it would put the record into force: a person does that, in Nova"
+        return None
 
     def _edge_move(self, run: dict, step, values: dict, member: dict | None = None):
         """For a person's work in a state with several ways out, the move the way its answer chose makes: ``(a step
@@ -4251,6 +4274,9 @@ class Engine:
             yield f"{member['name']} is not active"
             return
         web = hub.is_web_agent(member)  # reads outside words: only a step it drafts, for a person to decide on
+        if acting.is_model(member) and (why := acting.why_not(hub, member, item)):
+            yield why  # wherever a person is required, a model acting for one is not that person
+            return
         if item["status"] == "waiting":
             yield item.get("waiting") or "it is waiting for the workflow to go on"
             return
@@ -4567,6 +4593,8 @@ class Engine:
             self.hub.track.append(member, "item.refused", f"item:{item['id']}", run_id=item["run_id"],
                                   cause=item["cause"], data={"reason": why})
             self.require_in_reach(member, item)  # out of reach, said without the step or the scope
+            if acting.is_model(member) and why == acting.HIDDEN:
+                raise Denied(why)  # nothing of it is said to a model, not its name
             raise Denied(f"{member['name']} may not take '{self.what(item)}': {why}")
 
     def claim(self, member: dict, item_id: str, *, cause: int | None = None) -> dict:
@@ -4599,6 +4627,8 @@ class Engine:
         from .hub import Denied
         from .hub import Invalid
         item = self.item(item_id)
+        if acting.is_model(member) and (why := acting.why_not(self.hub, member, item)):
+            raise Denied(why)
         if item["status"] != "claimed":
             raise Invalid("only an item someone is working on can be given back")
         if item["claimed_by"] != member["id"]:
@@ -4636,7 +4666,7 @@ class Engine:
         """Why ``member`` may not send this item back to the agents that escalated it, as (error class, words); None
         when they may (the note, which they must give, apart)."""
         from .hub import Denied, Invalid
-        if member["kind"] != "person":
+        if member["kind"] != "person" or acting.is_model(member):
             return Denied, "only a person sends work back to an agent"
         if item["status"] not in ("open", "claimed"):
             return Invalid, "this item is finished"
@@ -5344,6 +5374,8 @@ class Engine:
         let them do, or about a record withheld from them, is refused (and the refusal is on the track)."""
         from .hub import Denied
         item = self.item(item_id)
+        if acting.is_model(member) and acting.hides_item(self.hub, member, item):
+            raise Denied(acting.HIDDEN)  # before anything of it is read, or said in a refusal
         run, wf, step = self.step_of(item)
         hub = self.hub
         if run["record"] and kept_by_reach(hub, member, run["record"]):
@@ -5904,7 +5936,7 @@ class Engine:
             fields = self.fields_for(step, run)
             try:
                 values = coerce(fields, output or {}, self._choice_ctx(fields, ctxview["context"], run),
-                                model=member.get("kind") == "agent")
+                                model=acting.reads_as_model(member))
             except FieldError as exc:
                 raise Invalid("the answer has problems", exc.problems) from None
             picked = self._pick_problems(fields, values)
@@ -5932,7 +5964,9 @@ class Engine:
                         raise Invalid("the answer cannot be checked now, so it is not taken: the code that checks "
                                       f"this step is not running ({why})")
             if guard:  # it sees what the answerer was shown, and who answers (a person or an agent)
-                problems = guard(values, {**ctxview, "by": {"id": member["id"], "kind": member["kind"]}},
+                # a model is not the person a guard may ask for
+                by = {"id": member["id"], "kind": "agent" if acting.is_model(member) else member["kind"]}
+                problems = guard(values, {**ctxview, "by": by},
                                  **taken(guard, hub=hub)) or []
                 if problems:
                     raise Invalid("the answer does not pass the step's checks", problems)
@@ -5941,6 +5975,8 @@ class Engine:
             if refused:  # finished, its move would fail after it: the record would stay where it is
                 raise Invalid(self.cant(step, refused))
             self._require_links(run, step)
+            if acting.is_model(member) and (why := self._into_force(run, step, values)):
+                raise Invalid(self.cant(step, why))
             if item["status"] == "open":  # Done on an open item takes it first, on the record: nobody presses
                 # Assign to me only to be allowed to finish
                 hub.track.append(member, "item.claimed", f"item:{item_id}", run_id=item["run_id"], cause=item["cause"],
@@ -6121,7 +6157,7 @@ class Engine:
         caller passes."""
         from .hub import Denied
         hub = self.hub
-        if signed is not None and member.get("kind") != "person":
+        if signed is not None and (member.get("kind") != "person" or acting.is_model(member)):
             raise Denied("only a person signs: agents never sign")
         values = self._outside_marked(member, item, run, step, values)
         # the run's own item waits for its next step; a child is done

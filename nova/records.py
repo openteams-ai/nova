@@ -14,6 +14,7 @@ import re
 import unicodedata
 from typing import Protocol
 
+from . import acting
 from .db import Database, utcnow
 from . import clock, decimals
 from . import ids as newid
@@ -160,6 +161,7 @@ class LocalRecordStore:
         never sets it. ``version``: the number it is made at, when its history goes on from earlier versions (a record
         whose kind was changed: ``Hub.convert_record``)."""
         rec = {**data, "resourceType": rtype, "id": data.get("id") or new_id()}
+        kept = self._model_mark() or kept
         rec["meta"] = {"versionId": str(version), "lastUpdated": utcnow(), **({"kept": kept} if kept else {})}
         if workflow:
             rec["meta"]["workflow"] = workflow
@@ -176,6 +178,14 @@ class LocalRecordStore:
                                 "subject": self.subject_fn(rec), "data": rec, "version": version,
                                 "updated_at": stamped(), **self._indexed(rec)})
         return rec
+
+    def _model_mark(self) -> dict | None:
+        """The mark of an agent's words for a record a model writes for a person (``nova/acting.py``), or None."""
+        got = acting.current()
+        if not got:
+            return None
+        row = self.db.members.get(got[0]) or {}
+        return {"by": f"{row.get('name') or got[0]} ({got[1]})"[:80], "at": utcnow(), "outside": True, "model": True}
 
     def pin(self, rtype: str, rid: str, workflow: str) -> None:
         """The workflow a record follows from now on, with no new version: the record says nothing different."""
@@ -296,7 +306,7 @@ class LocalRecordStore:
             version = row["version"] + 1
             key_kept = key or row.get("key")
             follows = workflow or row.get("workflow")
-            marked = kept or ((row.get("data") or {}).get("meta") or {}).get("kept")
+            marked = self._model_mark() or kept or ((row.get("data") or {}).get("meta") or {}).get("kept")
             rec = {**data, "resourceType": rtype, "id": rid, "meta": {"versionId": str(version), "lastUpdated": utcnow(),
                                                                       **({"key": key_kept} if key_kept else {}),
                                                                       **({"workflow": follows} if follows else {}),
