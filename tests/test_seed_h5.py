@@ -16,7 +16,7 @@ import pytest
 from bson import Binary, Decimal128, Int64, ObjectId
 
 from conftest import TEST_URI, M, workshop_overlay
-from nova import cli
+from nova import cli, pack as packmod
 from nova.hub import Hub
 from nova.store import client_for
 
@@ -44,6 +44,7 @@ def seeded(monkeypatch, tmp_path):
     """A hub with a record, stored files, a signed event and a collection of every kind of value, saved as a directory
     seed and as an HDF5 one under SECRET_ONE. Databases made by ``target()`` are dropped afterwards."""
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
+    monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent])  # where its overlay is found by name
     monkeypatch.setenv("NOVA_SECRET", SECRET_ONE)
     src_db = os.environ["NOVA_DATABASE_NAME"]
     state = tmp_path / "state-one"
@@ -287,7 +288,7 @@ def test_init_takes_an_hdf5_seed(seeded, monkeypatch, tmp_path, capsys):
 
 
 def test_an_hdf5_seed_finds_its_own_overlay(seeded, monkeypatch, tmp_path):
-    """No ``--overlay``: the one the seed's own settings name is used."""
+    """No ``--overlay``: the one of Nova's overlays with the name of the seed's is used."""
     state = _load_into(seeded, monkeypatch, tmp_path, seeded["target"]())
     assert Hub(state).db.get_setting("overlay") == str(Path(workshop_overlay()))
 

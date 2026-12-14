@@ -5,11 +5,12 @@ import json
 import os
 import secrets
 import shutil
+from pathlib import Path
 
 import pytest
 
 from conftest import TEST_URI, M, workshop_overlay
-from nova import cli
+from nova import cli, pack as packmod
 from nova.hub import Hub
 from nova.store import client_for
 from nova.track import Track
@@ -29,6 +30,7 @@ def seeded(monkeypatch, tmp_path):
     environment is left as the source hub had it (its own scratch database and secret). A second database for a
     target is dropped afterwards."""
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
+    monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent])  # where its overlay is found by name
     monkeypatch.setenv("NOVA_SECRET", SECRET_ONE)
     src_db = os.environ["NOVA_DATABASE_NAME"]
     state, seed = tmp_path / "state-one", tmp_path / "seed"

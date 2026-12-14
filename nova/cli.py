@@ -715,6 +715,14 @@ def _name_problem(entry: dict) -> str | None:
     return None
 
 
+def _collection_problem(name) -> str | None:
+    """What is wrong with the name a seed or a backup gives a collection, or None. Its rows are read from a file of that
+    name, so it is a plain name."""
+    if isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        return None
+    return f"it names a collection {name!r} Nova does not have"
+
+
 def _irregular(src: Path) -> list[str]:
     """What in the folder ``src`` is neither a folder nor a regular file (a link, a device, a pipe), each in words.
     Nothing is opened. ``src`` itself may be named through a link."""
@@ -749,8 +757,8 @@ def _load_from(store, source, manifest: dict) -> dict:
     from bson import json_util
     opts = _json_options()
     for name, want in sorted((manifest.get("collections") or {}).items()):
-        if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
-            raise SystemExit(f"the backup names a collection {name!r} Nova does not have")
+        if bad := _collection_problem(name):
+            raise SystemExit(f"the backup cannot be loaded: {bad}")
         coll, batch, n = store.db[name], [], 0
         for line in source.lines(name):
             if not line.strip():

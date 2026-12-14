@@ -96,6 +96,7 @@ else:
                "NOVA_DATABASE": TEST_URI, "NOVA_DATABASE_NAME": self.database, "NOVA_STATE": str(self.state),
                "NOVA_SECRET": NEW_SECRET, "NOVA_DEFAULT_MODEL": "standin", "OLLAMA_URL": "http://127.0.0.1:9",
                "NOVA_SEED": seed, "NOVA_SCRATCH": str(self.scratch), "NOVA_RUN_DIR": str(self.run),
+               "NOVA_OVERLAYS": str(Path(workshop_overlay()).parent),  # where the seed's overlay is found by name
                "NOVA_SEARXNG_PYTHON": str(self.bin / "searx"), "NOVA_PORT": str(_free_port()),
                "NOVA_BACKUP_S3_ENDPOINT": "http://127.0.0.1:9", "NOVA_BACKUP_S3_REGION": "us-east-2",
                "NOVA_BACKUP_S3_PATH_STYLE": "1", "NOVA_BACKUP_S3_KEY_ID": KEY_ID, "NOVA_BACKUP_S3_SECRET": KEY_SECRET}

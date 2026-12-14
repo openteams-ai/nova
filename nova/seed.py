@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 from . import cli
+from . import definitions
 from . import pack as packmod
 from .contract import CORE_CONTRACT
 from .track import GENESIS, Track, hub_secret, with_older
@@ -184,6 +185,8 @@ def read(src: Path, overlay: str | None = None) -> dict:
             raise SystemExit(f"{said(src)} does not match its manifest's digest: a file of the seed was changed, added "
                              f"or lost, so it is not loaded")
         _not_newer(manifest)
+        if problems := _refused_contents(seed, manifest):
+            raise SystemExit(f"{said(src)} is not loaded:\n  - " + "\n  - ".join(problems))
         where = overlay_path(seed, overlay)
     ov = manifest.get("overlay") or {}
     if where is not None and ov.get("version") is not None:
@@ -216,23 +219,53 @@ def _not_newer(manifest: dict) -> None:
                              f"version {disk}: load it with newer code")
 
 
-def overlay_path(seed, overlay: str | None) -> str | None:
-    """The overlay to load the seed on: the one named, else the one the seed's own settings point at (or, where that
-    place is gone, one of that name in the overlays directories). None where none is found."""
-    if overlay:
-        return cli._resolve_overlay(overlay)
+_PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # a name, never a path
+
+
+def _settings(seed) -> dict:
+    """The seed's settings by key."""
     from bson import json_util
+    rows = (json_util.loads(line, json_options=cli._json_options()) for line in seed.lines("settings") if line.strip())
+    return {doc.get("_id"): doc.get("value") for doc in rows}
+
+
+def overlay_path(seed, overlay: str | None) -> str | None:
+    """The overlay to load the seed on, whose code then runs: the one named (``--overlay``, else ``NOVA_OVERLAY``), else
+    the one in the overlays directories that has the name of the folder the seed's overlay was in. A place the seed
+    states is never used. None where none is found."""
+    named = overlay or os.environ.get("NOVA_OVERLAY")
+    if named:
+        return cli._resolve_overlay(named)
     try:
-        for line in seed.lines("settings"):
-            doc = json_util.loads(line, json_options=cli._json_options()) if line.strip() else {}
-            if doc.get("_id") == "pack" and isinstance(doc.get("value"), str):
-                stored = Path(doc["value"])
-                if stored.is_dir():
-                    return str(stored)
-                return str(packmod.find(stored.name))
-    except (OSError, FileNotFoundError, ValueError):
+        name = Path(str(_settings(seed).get("pack") or "")).name
+    except (OSError, ValueError):
         return None
-    return None
+    if not _PLAIN.fullmatch(name):
+        return None
+    found = {(top / name).resolve() for top in packmod.OVERLAYS_DIRS if definitions.has_unit_file(top / name, "pack")}
+    return str(found.pop()) if len(found) == 1 else None
+
+
+def _refused_contents(seed, manifest: dict) -> list[str]:
+    """What a seed may not hold, found before anything is written: a part the manifest does not name, or a module or
+    connector that is not one of Nova's own (its code would be run)."""
+    counts = manifest.get("collections") or {}
+    problems = [bad for name in counts if (bad := cli._collection_problem(name))]
+    if problems:
+        return problems
+    index = seed.index()
+    if len(index) != manifest.get("files"):
+        problems.append(f"it lists {len(index)} file(s), the manifest says {manifest.get('files')}")
+    problems += [f"it holds {what}, which the seed does not name" for what in seed.unnamed(counts, index)]
+    held = _settings(seed)
+    for key in ("modules", "connectors"):
+        ids = held.get(key) or []
+        if not isinstance(ids, list) or not all(isinstance(i, str) and re.fullmatch(r"[a-z][a-z0-9_-]*", i) for i in ids):
+            problems.append(f"its {key} are not a list of names: {ids!r}")
+        elif key == "modules":
+            problems += [f"it installs the module {i}, which is not one of Nova's (in {packmod.MODULES_DIR})"
+                         for i in ids if not definitions.has_unit_file(packmod.MODULES_DIR / i, "module")]
+    return problems
 
 
 def checked(rows):
@@ -295,6 +328,9 @@ def check(src: Path) -> tuple[dict, list[str]]:
         manifest = _manifest(seed, src)
         counts = manifest.get("collections") or {}
         for name, want in sorted(counts.items()):
+            if bad := cli._collection_problem(name):
+                problems.append(bad)  # never opened: it could lead outside the seed
+                continue
             n, last = 0, None
             try:
                 rows = _rows(seed, name)
@@ -390,7 +426,8 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None) -> dict:
     with source(src) as seed:
         where = overlay_path(seed, overlay)
     if where is None:
-        raise SystemExit("the overlay this seed was made on is not found here: name it with --overlay <path or name>")
+        raise SystemExit("there is no overlay here by the name of the one this seed was made on: name it with "
+                         "--overlay <path or name> (or NOVA_OVERLAY)")
     sd.mkdir(parents=True, exist_ok=True)
     secret = hub_secret(sd)  # made here (state/.secret) when there is none: the seed never carries one
     with cli.database() as store:

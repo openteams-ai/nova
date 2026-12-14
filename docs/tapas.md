@@ -200,8 +200,9 @@ in place of `nova init`.
   and the database is left empty, so the next start tries again. Nova never serves a failed load. One exception: if the
   container is killed in the middle of a load into an outside database, what was written stays, and the next start takes
   it for the database's own; empty that database before starting again.
-- `NOVA_OVERLAY`, when set, is the overlay the seed is loaded on; unset, the seed's own. `NOVA_DEMO=1` with `NOVA_SEED`
-  is refused.
+- `NOVA_OVERLAY`, when set, is the overlay the seed is loaded on; unset, the image's overlay of the same name as the
+  seed's. The load never takes a place or a module from the seed: only Nova's own modules, by name, and no file the
+  seed's manifest does not name. `NOVA_DEMO=1` with `NOVA_SEED` is refused.
 - The seed keeps the source's people as they were. The self-check writes nothing to a seeded organization.
 - A load seals the track under this app's `NOVA_SECRET`. A seed holds real records and files: treat it as you would a
   backup, and never put one in a repository.

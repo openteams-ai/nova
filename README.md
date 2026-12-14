@@ -322,6 +322,10 @@ Nova runs as it opens run at load; a module's or the overlay's new version still
 `nova overlay upgrade`, which a policy owner signs after another reviews it. Files are in the database (GridFS), so a
 seed holds them all; an S3 bucket is only where a finished backup is sent, never where Nova keeps a file.
 
+A load never takes a path from the seed. The overlay, whose code then runs, is the one `--overlay` or `NOVA_OVERLAY`
+names, else Nova's own overlay of the same name; modules are Nova's own, by name; and a seed holding a file its manifest
+does not name is refused.
+
 Searches ignore accents and case: "cote" and "helene" find "Hélène Côté". Records are stored as written, with a folded copy for searching.
 
 ### Office documents

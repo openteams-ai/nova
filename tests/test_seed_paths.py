@@ -6,11 +6,12 @@ import json
 import os
 import secrets
 import shutil
+from pathlib import Path
 
 import pytest
 
 from conftest import TEST_URI, workshop_overlay
-from nova import cli, seed as seedmod
+from nova import cli, pack as packmod, seed as seedmod
 from nova.hub import Hub
 from nova.store import client_for
 
@@ -22,6 +23,7 @@ DATA = b"held by the hub"
 def saved(tmp_path, monkeypatch):
     """A hub with one stored file, saved as a directory seed and backed up; ``target()``: a database to load into."""
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
+    monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent])  # where its overlay is found by name
     monkeypatch.setenv("NOVA_SECRET", "seed-paths-secret")
     state = tmp_path / "state"
     cli.main(["--state", str(state), "init", "--overlay", workshop_overlay()])
