@@ -13,6 +13,8 @@ Notes for anyone, human or agent, changing this code.
 - **The runtime is the standard library, pymongo and pypdf.** pypdf reads a PDF's words and stamps OBSOLETE across a superseded record's PDF, in `nova/filetext.py`
   only. The database is MongoDB only (a replica set, for
   transactions; files in GridFS); there is no SQLite, not even for tests. pytest is for tests only.
+  h5py is an optional extra (`nova[hdf5]`, in the image), imported only in `nova/seed_h5.py` and only when a seed is
+  written or read as one HDF5 file.
   mongod, SearXNG, rclone and Collabora (CODE, `--build-arg NOVA_COLLABORA=0` leaves it out) ship in the image beside Nova
   (`pixi.toml`, `Dockerfile`, `scripts/tapas-start.sh`) and are not part of its runtime.
 - **The core knows nothing about any one organization.** Anything of one trade belongs in that trade's own module. There are no packs: the layers are core, modules, connectors, the base

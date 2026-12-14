@@ -12,7 +12,8 @@ requires-python = ">=3.12"
 dependencies = ["pymongo>=4.10,<5", "pypdf>=7.2,<8"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+hdf5 = ["h5py>=3.12"]          # `nova seed save --hdf5` and loading such a file (nova/seed_h5.py); in the image
+dev = ["pytest>=8", "h5py>=3.12"]
 
 [project.scripts]
 nova = "nova.cli:main"

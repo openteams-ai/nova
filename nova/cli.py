@@ -16,8 +16,11 @@
     nova backup /backups/2026-11-21              a consistent copy of the database, its files and the anchors (not the secret)
     nova restore /backups/2026-11-21 --force     put a backup back; then `track restored` records what was lost
     nova seed save /seeds/demo                   the whole state as a seed: no secret, no anchors, a manifest of versions
+    nova seed save --hdf5 /seeds/demo.h5         the same seed as one HDF5 file
     nova seed load /seeds/demo --database demo   a seed into a new, empty database; the track is sealed under this hub's secret
     nova init --overlay <name or path> --seed /seeds/demo   init from a seed
+    nova seed check /seeds/demo.h5               show a seed is whole, without a database
+    nova seed convert /seeds/demo /seeds/demo.h5   a directory seed into an HDF5 file, or back
     nova export --as daniel --type Client --format csv --out clients.csv  every record of a type (a policy owner)
     nova export --as daniel --all --out /exports/2026-11-21  the whole hub: one .ndjson per type and a manifest
     nova owners recover --grant sophie           the server holder grants policy_owner when too few are left
@@ -596,70 +599,128 @@ def _json_options():
     return json_util.CANONICAL_JSON_OPTIONS
 
 
+def _index_text(index: list) -> str:
+    """``files/index.json`` as it is written: the same words in every form of a seed, so their digest is the same."""
+    from bson import json_util
+    return json_util.dumps(index, json_options=_json_options(), indent=2)
+
+
+class _DirSink:
+    """Where ``_dump_to`` writes, as a directory: ``<collection>.jsonl``, ``files/<name>``, ``files/index.json``.
+    ``nova/seed_h5.py`` has the other one, a single HDF5 file."""
+
+    def __init__(self, dest: Path):
+        self.dest = dest
+        dest.mkdir(parents=True, exist_ok=True)
+
+    def collection(self, name: str, rows) -> int:
+        n = 0
+        with open(self.dest / f"{name}.jsonl", "w", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(row + "\n")
+                n += 1
+        return n
+
+    def file(self, number: int, entry: dict, data: bytes) -> None:
+        (self.dest / "files").mkdir(exist_ok=True)
+        (self.dest / "files" / entry["file"]).write_bytes(data)
+
+    def index(self, index: list) -> None:
+        (self.dest / "files").mkdir(exist_ok=True)
+        (self.dest / "files" / "index.json").write_text(_index_text(index))
+
+
+class _DirSource:
+    """What ``_load_from`` reads, from a directory ``_DirSink`` wrote."""
+
+    def __init__(self, src: Path):
+        self.src = src
+
+    def lines(self, name: str):
+        with open(self.src / f"{name}.jsonl", encoding="utf-8") as fh:
+            yield from fh
+
+    def index(self) -> list:
+        from bson import json_util
+        path = self.src / "files" / "index.json"
+        return json_util.loads(path.read_text(), json_options=_json_options()) if path.exists() else []
+
+    def file_bytes(self, entry: dict) -> bytes:
+        return (self.src / "files" / entry["file"]).read_bytes()
+
+
 def _dump(store, dest: Path) -> dict:
-    """Write the whole database into ``dest``: each collection as JSON Lines (MongoDB canonical extended JSON, so
-    every type comes back as it was), every file under ``files/`` with ``files/index.json``, and ``backup.json``
-    last, so a backup that stopped half way has no manifest and is never restored. The collections are read from one
-    snapshot, so a hub that is serving is copied consistently. Returns the manifest."""
+    """Write the whole database into the directory ``dest``: each collection as JSON Lines (MongoDB canonical extended
+    JSON, so every type comes back as it was), every file under ``files/`` with ``files/index.json``. The caller writes
+    ``backup.json`` (or a seed's manifest) last, so a copy that stopped half way has none and is never loaded. Returns
+    the manifest."""
+    return _dump_to(store, _DirSink(dest))
+
+
+def _dump_to(store, sink) -> dict:
+    """``_dump`` into any sink. The collections are read from one snapshot, so a hub that is serving is copied
+    consistently."""
     from bson import json_util
     from .db import utcnow
     opts = _json_options()
-    dest.mkdir(parents=True, exist_ok=True)
     counts, head = {}, None
     raw = store.client.get_database(store.name)  # exact numbers read as Decimal128: written as $numberDecimal
     with store.client.start_session(snapshot=True) as s:
         for name in store.collections():
-            n = 0
-            with open(dest / f"{name}.jsonl", "w", encoding="utf-8") as fh:
-                for doc in raw[name].find({}, session=s).sort("_id", 1):
-                    fh.write(json_util.dumps(doc, json_options=opts) + "\n")
-                    n += 1
-            counts[name] = n
+            docs = raw[name].find({}, session=s).sort("_id", 1)
+            counts[name] = sink.collection(name, (json_util.dumps(doc, json_options=opts) for doc in docs))
         head = store.db["events"].find_one({}, {"seq": 1, "hash": 1}, sort=[("seq", -1)], session=s)
     # files are content-addressed and written outside transactions: one newer than the snapshot is harmless
-    (dest / "files").mkdir(exist_ok=True)
     index = []
     for i, fid in enumerate(store.file_ids()):
         got = store.get_file(fid)
         if got is None:
             continue
         data, meta = got
-        fname = fid if isinstance(fid, str) and _SAFE_NAME.fullmatch(fid) else f"file-{i:06d}"
-        (dest / "files" / fname).write_bytes(data)
-        index.append({"id": fid, "file": fname, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-                      "metadata": meta})
-    (dest / "files" / "index.json").write_text(json_util.dumps(index, json_options=opts, indent=2))
+        fname = _file_name(i, fid)
+        entry = {"id": fid, "file": fname, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                 "metadata": meta}
+        sink.file(i, entry, data)
+        index.append(entry)
+    sink.index(index)
     manifest = {"format": BACKUP_FORMAT, "at": utcnow(), "database": store.name,
                 "head": {"seq": head["seq"], "hash": head["hash"]} if head else {"seq": 0, "hash": ""},
                 "collections": counts, "files": len(index)}
     return manifest
 
 
+def _file_name(number: int, fid) -> str:
+    """The name a stored file has under ``files/``: its id where that is safe as a file name, else its number."""
+    return fid if isinstance(fid, str) and _SAFE_NAME.fullmatch(fid) else f"file-{number:06d}"
+
+
 def _load(store, src: Path, manifest: dict) -> dict:
     """Load a backup written by ``_dump`` into an empty database. Returns the restored head of the track."""
+    return _load_from(store, _DirSource(src), manifest)
+
+
+def _load_from(store, source, manifest: dict) -> dict:
+    """``_load`` from any source."""
     from bson import json_util
     opts = _json_options()
     for name, want in sorted((manifest.get("collections") or {}).items()):
         if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
             raise SystemExit(f"the backup names a collection {name!r} Nova does not have")
         coll, batch, n = store.db[name], [], 0
-        with open(src / f"{name}.jsonl", encoding="utf-8") as fh:
-            for line in fh:
-                if not line.strip():
-                    continue
-                batch.append(json_util.loads(line, json_options=opts))
-                if len(batch) >= 1000:
-                    coll.insert_many(batch, ordered=True)
-                    n, batch = n + len(batch), []
+        for line in source.lines(name):
+            if not line.strip():
+                continue
+            batch.append(json_util.loads(line, json_options=opts))
+            if len(batch) >= 1000:
+                coll.insert_many(batch, ordered=True)
+                n, batch = n + len(batch), []
         if batch:
             coll.insert_many(batch, ordered=True)
             n += len(batch)
         if n != want:
             raise SystemExit(f"the backup's {name} has {n} documents, its manifest says {want}: it is damaged")
-    index_file = src / "files" / "index.json"
-    index = json_util.loads(index_file.read_text(), json_options=opts) if index_file.exists() else []
-    for e in index:
-        data = (src / "files" / e["file"]).read_bytes()
+    for e in source.index():
+        data = source.file_bytes(e)
         if hashlib.sha256(data).hexdigest() != e.get("sha256"):
             raise SystemExit(f"the backup's file {e['id']} does not match its checksum: it is damaged")
         store.put_file(e["id"], data, e.get("metadata") or {})
@@ -769,6 +830,16 @@ def cmd_seed_save(args):
 def cmd_seed_load(args):
     from . import seed
     seed.cmd_seed_load(args)
+
+
+def cmd_seed_check(args):
+    from . import seed
+    seed.cmd_seed_check(args)
+
+
+def cmd_seed_convert(args):
+    from . import seed
+    seed.cmd_seed_convert(args)
 
 
 def cmd_track_restored(args):
@@ -1401,8 +1472,9 @@ def main(argv=None):
     sd_ = sub.add_parser("seed", help="a hub's whole state saved as data, to start a new hub from").add_subparsers(
         dest="sub", required=True)
     p = sd_.add_parser("save", help="write the database and its files, with a manifest of versions, into a new "
-                                    "directory (no secret, no anchors)")
+                                    "directory, or with --hdf5 one new file (no secret, no anchors)")
     p.add_argument("dest")
+    p.add_argument("--hdf5", action="store_true", help="write one HDF5 file instead of a directory (needs h5py)")
     p.set_defaults(fn=cmd_seed_save)
     p = sd_.add_parser("load", help="put a seed into a new, empty database: its track is sealed under this hub's secret")
     p.add_argument("src")
@@ -1410,6 +1482,14 @@ def main(argv=None):
     p.add_argument("--overlay", help="the overlay to run it on (a directory, or the name of an example); default: the "
                                      "one the seed was made on")
     p.set_defaults(fn=cmd_seed_load)
+    p = sd_.add_parser("check", help="show that a seed is whole (digest, files, counts, the track's chain); needs no "
+                                     "database")
+    p.add_argument("seed")
+    p.set_defaults(fn=cmd_seed_check)
+    p = sd_.add_parser("convert", help="a directory seed into an HDF5 file, or back, with the same digest")
+    p.add_argument("src")
+    p.add_argument("dest")
+    p.set_defaults(fn=cmd_seed_convert)
     ow = sub.add_parser("owners", help="policy owners").add_subparsers(dest="sub", required=True)
     p = ow.add_parser("recover", help="the server holder grants policy_owner to a person, when fewer than two "
                                       "active policy owners are left (needs the secret)")

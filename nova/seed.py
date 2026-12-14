@@ -3,7 +3,9 @@
 ``nova seed save <dir>`` writes what ``nova backup`` writes (every collection as JSON Lines and every stored file, from
 one snapshot), without the anchors, and a ``manifest.json``: the core's data contract, each module's, connector's and
 the overlay's id, version and digest as they were put into force, when it was saved, and a digest of the seed's
-contents. ``nova seed load <dir>`` puts a seed into a new, empty database.
+contents. ``nova seed save --hdf5 <file>`` writes the same contents as one HDF5 file (``seed_h5.py``), with the same
+digest. ``nova seed load <dir or file>`` puts a seed into a new, empty database. ``nova seed check`` shows a seed is
+whole, and ``nova seed convert`` turns one form into the other, both without a database.
 
 A seed never carries a secret, and the track is sealed with the hub's. So a load **re-signs the track** under the new
 hub's secret: every event keeps its content and its hash (the chain is the seed's own) and gets a new seal and, where it
@@ -17,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -34,13 +37,68 @@ def _core_key(version: str) -> tuple:
     return tuple(int(x) for x in str(version).split("."))
 
 
+def digest_of(parts) -> str:
+    """One digest over (place, sha256 of its bytes) pairs, places as a directory seed names them, in the order a
+    directory's paths sort (part by part). Every form of a seed uses it, so the same contents have the same digest."""
+    h = hashlib.sha256()
+    for place, sha in sorted(parts, key=lambda p: p[0].split("/")):
+        h.update(f"{place}\0{sha}\n".encode())
+    return h.hexdigest()
+
+
 def contents_digest(src: Path) -> str:
     """One digest over every file of the seed but its manifest: each file's place and the digest of its bytes."""
-    h = hashlib.sha256()
-    for p in sorted(x for x in src.rglob("*") if x.is_file() and x.relative_to(src).as_posix() != MANIFEST):
-        with open(p, "rb") as fh:
-            h.update(f"{p.relative_to(src).as_posix()}\0{hashlib.file_digest(fh, 'sha256').hexdigest()}\n".encode())
-    return h.hexdigest()
+    def parts():
+        for p in src.rglob("*"):
+            if p.is_file() and p.relative_to(src).as_posix() != MANIFEST:
+                with open(p, "rb") as fh:
+                    yield p.relative_to(src).as_posix(), hashlib.file_digest(fh, "sha256").hexdigest()
+    return digest_of(parts())
+
+
+class _Directory(cli._DirSource):
+    """A directory seed, to be read: ``_DirSource`` with its manifest and digest. ``seed_h5.Source`` has the same
+    methods for a single file."""
+
+    def manifest_text(self) -> str:
+        if not (self.src / MANIFEST).exists():
+            raise SystemExit(f"there is no seed in {self.src}/ (no {MANIFEST}); `nova seed save` makes one")
+        return (self.src / MANIFEST).read_text()
+
+    def digest(self) -> str:
+        return contents_digest(self.src)
+
+    def stated_digest(self) -> str | None:
+        """What the seed says its digest is, beside the manifest's: a directory says it nowhere else."""
+        return None
+
+    def unnamed(self, collections: dict, index: list) -> list[str]:
+        """What is in the directory that neither the manifest nor the list of files names."""
+        named = {MANIFEST, "files/index.json", *(f"{n}.jsonl" for n in collections),
+                 *(f"files/{e['file']}" for e in index)}
+        found = (p.relative_to(self.src).as_posix() for p in self.src.rglob("*") if p.is_file())
+        return sorted(p for p in found if p not in named)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def source(src: Path):
+    """The seed at ``src``, open to be read: an HDF5 file (known by its first bytes), else a directory."""
+    from . import seed_h5
+    if seed_h5.is_hdf5(src):
+        return seed_h5.Source(src)
+    if src.is_file():
+        raise SystemExit(f"{src} is not a seed: a seed is a directory, or an HDF5 file `nova seed save --hdf5` made")
+    return _Directory(src)
+
+
+def said(src: Path) -> str:
+    """The seed as a message names it: a directory with its slash, a file without."""
+    return f"{src}" if src.is_file() else f"{src}/"
 
 
 def _put_in_force(store) -> dict:
@@ -66,39 +124,79 @@ def _put_in_force(store) -> dict:
                            if f"connector:{c}" in connectors}}
 
 
-def save(dest: Path) -> dict:
-    """Write a seed of this hub's database into ``dest`` (a new, empty directory); returns its manifest."""
+def save(dest: Path, hdf5: bool = False) -> dict:
+    """Write a seed of this hub's database into ``dest`` (a new, empty directory; with ``hdf5``, a new file); returns
+    its manifest."""
     from .db import utcnow
-    if dest.exists() and any(dest.iterdir()):
+    if hdf5:
+        if dest.exists():
+            raise SystemExit(f"{dest} is there already; save a seed into a new file")
+    elif dest.exists() and any(dest.iterdir()):
         raise SystemExit(f"{dest}/ is not empty; save a seed into a new directory")
     with cli.database(read_only=True) as store:
         if not cli._has_hub(store):
             raise SystemExit(f"there is no organization in the database {store.name}")
-        dumped = cli._dump(store, dest)
-        force = _put_in_force(store)
-    dumped.pop("database", None)
-    dumped.pop("at", None)
-    manifest = {"format": SEED_FORMAT, "core": CORE_CONTRACT, **force, "saved_at": utcnow(),
-                "head": dumped["head"], "collections": dumped["collections"], "files": dumped["files"],
-                "digest": contents_digest(dest)}
-    (dest / MANIFEST).write_text(json.dumps(manifest, indent=2))
+        if hdf5:
+            from . import seed_h5
+            sink = seed_h5.Sink(dest)
+        else:
+            sink = cli._DirSink(dest)
+        try:
+            dumped = cli._dump_to(store, sink)
+            force = _put_in_force(store)
+            dumped.pop("database", None)
+            dumped.pop("at", None)
+            manifest = {"format": SEED_FORMAT, "core": CORE_CONTRACT, **force, "saved_at": utcnow(),
+                        "head": dumped["head"], "collections": dumped["collections"], "files": dumped["files"],
+                        "digest": sink.digest() if hdf5 else contents_digest(dest)}
+            text = json.dumps(manifest, indent=2)
+            if hdf5:
+                sink.finish(text, manifest["digest"])
+            else:
+                (dest / MANIFEST).write_text(text)
+        except BaseException:
+            if hdf5:
+                sink.abort()  # no half-written file is left under any name
+            raise
+    return manifest
+
+
+def _manifest(seed, src: Path) -> dict:
+    """The manifest of an open seed, once it reads and names the format this Nova knows."""
+    try:
+        manifest = json.loads(seed.manifest_text())
+    except ValueError:
+        raise SystemExit(f"the manifest of {said(src)} is not readable: the seed is damaged") from None
+    if manifest.get("format") != SEED_FORMAT:
+        raise SystemExit(f"{said(src)} is not a seed this version of Nova can load (format "
+                         f"{manifest.get('format')!r})")
     return manifest
 
 
 def read(src: Path, overlay: str | None = None) -> dict:
     """The seed's manifest, once it is shown fit to load: the right format, contents that are the ones saved, and made
     by code no newer than this (the core's data contract, each module and the overlay). Refuses, in words, otherwise."""
-    if not (src / MANIFEST).exists():
-        raise SystemExit(f"there is no seed in {src}/ (no {MANIFEST}); `nova seed save` makes one")
-    try:
-        manifest = json.loads((src / MANIFEST).read_text())
-    except ValueError:
-        raise SystemExit(f"{src}/{MANIFEST} is not readable: the seed is damaged") from None
-    if manifest.get("format") != SEED_FORMAT:
-        raise SystemExit(f"{src}/ is not a seed this version of Nova can load (format {manifest.get('format')!r})")
-    if contents_digest(src) != manifest.get("digest"):
-        raise SystemExit(f"{src}/ does not match its manifest's digest: a file of the seed was changed, added or "
-                         f"lost, so it is not loaded")
+    with source(src) as seed:
+        manifest = _manifest(seed, src)
+        if seed.digest() != manifest.get("digest") or seed.stated_digest() not in (None, manifest.get("digest")):
+            raise SystemExit(f"{said(src)} does not match its manifest's digest: a file of the seed was changed, added "
+                             f"or lost, so it is not loaded")
+        _not_newer(manifest)
+        where = overlay_path(seed, overlay)
+    ov = manifest.get("overlay") or {}
+    if where is not None and ov.get("version") is not None:
+        try:
+            disk = packmod.load(where, run_code=False).version
+        except (FileNotFoundError, ValueError) as exc:
+            raise SystemExit(f"the overlay {where} does not read: {exc}") from None
+        if packmod.version_key(disk) < packmod.version_key(ov["version"]):
+            raise SystemExit(f"this seed was made on the overlay {ov.get('id')} at version {ov['version']}; the one "
+                             f"at {where} is version {disk}: load it with newer code")
+    return manifest
+
+
+def _not_newer(manifest: dict) -> None:
+    """Refuse a seed made with a core or a module newer than the code here."""
     try:
         newer = _core_key(manifest.get("core") or "0") > _core_key(CORE_CONTRACT)
     except ValueError:
@@ -114,37 +212,43 @@ def read(src: Path, overlay: str | None = None) -> dict:
         if packmod.version_key(disk) < packmod.version_key(m.get("version") or "0"):
             raise SystemExit(f"this seed was made with the {mid} module at version {m['version']}; this Nova has "
                              f"version {disk}: load it with newer code")
-    ov = manifest.get("overlay") or {}
-    where = overlay_path(src, overlay)
-    if where is not None and ov.get("version") is not None:
-        try:
-            disk = packmod.load(where, run_code=False).version
-        except (FileNotFoundError, ValueError) as exc:
-            raise SystemExit(f"the overlay {where} does not read: {exc}") from None
-        if packmod.version_key(disk) < packmod.version_key(ov["version"]):
-            raise SystemExit(f"this seed was made on the overlay {ov.get('id')} at version {ov['version']}; the one "
-                             f"at {where} is version {disk}: load it with newer code")
-    return manifest
 
 
-def overlay_path(src: Path, overlay: str | None) -> str | None:
+def overlay_path(seed, overlay: str | None) -> str | None:
     """The overlay to load the seed on: the one named, else the one the seed's own settings point at (or, where that
     place is gone, one of that name in the overlays directories). None where none is found."""
     if overlay:
         return cli._resolve_overlay(overlay)
     from bson import json_util
     try:
-        with open(src / "settings.jsonl", encoding="utf-8") as fh:
-            for line in fh:
-                doc = json_util.loads(line, json_options=cli._json_options()) if line.strip() else {}
-                if doc.get("_id") == "pack" and isinstance(doc.get("value"), str):
-                    stored = Path(doc["value"])
-                    if stored.is_dir():
-                        return str(stored)
-                    return str(packmod.find(stored.name))
+        for line in seed.lines("settings"):
+            doc = json_util.loads(line, json_options=cli._json_options()) if line.strip() else {}
+            if doc.get("_id") == "pack" and isinstance(doc.get("value"), str):
+                stored = Path(doc["value"])
+                if stored.is_dir():
+                    return str(stored)
+                return str(packmod.find(stored.name))
     except (OSError, FileNotFoundError, ValueError):
         return None
     return None
+
+
+def checked(rows):
+    """A seed's events, in the order they are given, each yielded once its chain, its content hash and, for a signed
+    one, what it signed are shown to be there. Refuses (``SystemExit``) at the first that is not."""
+    prev = GENESIS
+    for row in rows:
+        body = {k: row[k] for k in ("at", "actor", "actor_kind", "action", "subject", "run_id", "cause", "data",
+                                    "prev")}
+        if row["prev"] != prev:
+            raise SystemExit(f"the seed's event {row['seq']} does not follow the event before it: the seed was "
+                             f"changed after it was recorded, so it is not loaded")
+        if Track._hash(body) != row["hash"]:
+            raise SystemExit(f"the seed's event {row['seq']} was changed after it was recorded, so it is not loaded")
+        if row["signature"] and (row["data"] or {}).get("signed") is None:
+            raise SystemExit(f"the seed's event {row['seq']} has a signature and nothing it signed: it is damaged")
+        yield row
+        prev = row["hash"]
 
 
 def resign(store, secret: str) -> int:
@@ -152,25 +256,15 @@ def resign(store, secret: str) -> int:
     each one's content and hash. An event whose chain or content hash does not hold is not sealed: the seed was
     changed after it was recorded. Returns how many events there are."""
     from pymongo import UpdateOne
-    track, prev, n, ops = Track(store, secret), GENESIS, 0, []
+    track, n, ops = Track(store, secret), 0, []
     raw = store.db["events"]
-    for row in track.rows_after(0):
-        body = {"at": row["at"], "actor": row["actor"], "actor_kind": row["actor_kind"], "action": row["action"],
-                "subject": row["subject"], "run_id": row["run_id"], "cause": row["cause"], "data": row["data"],
-                "prev": row["prev"]}
-        if row["prev"] != prev:
-            raise SystemExit(f"the seed's event {row['seq']} does not follow the event before it: the seed was "
-                             f"changed after it was recorded, so it is not loaded")
-        if track._hash(body) != row["hash"]:
-            raise SystemExit(f"the seed's event {row['seq']} was changed after it was recorded, so it is not loaded")
+    for row in checked(track.rows_after(0)):
         sets = {"mac": track.seal(row["hash"])}
         if row["signature"]:
-            signed = (row["data"] or {}).get("signed")
-            if signed is None:
-                raise SystemExit(f"the seed's event {row['seq']} has a signature and nothing it signed: it is damaged")
-            sets["signature"] = track.sign({**signed, "by": row["actor"], "at": row["at"], "event_hash": row["hash"]})
+            sets["signature"] = track.sign({**row["data"]["signed"], "by": row["actor"], "at": row["at"],
+                                            "event_hash": row["hash"]})
         ops.append(UpdateOne({"_id": row["_id"]}, {"$set": sets}))
-        prev, n = row["hash"], n + 1
+        n += 1
         if len(ops) >= 500:
             raw.bulk_write(ops, ordered=True)
             ops = []
@@ -179,11 +273,116 @@ def resign(store, secret: str) -> int:
     return n
 
 
+def _rows(seed, name: str):
+    """A collection's documents, read from a seed."""
+    from bson import json_util
+    for line in seed.lines(name):
+        if line.strip():
+            yield json_util.loads(line, json_options=cli._json_options())
+
+
+def check(src: Path) -> tuple[dict, list[str]]:
+    """What can be told of a seed without a database: every collection reads and has the manifest's count, every file
+    has its size and checksum, the track's chain and content hashes hold and end where the manifest says, nothing is
+    there that the seed does not name, and the whole matches the digest. Returns the manifest and what is wrong, part by
+    part; nothing wrong is an empty list. A file that is no seed at all is refused (``SystemExit``)."""
+    problems: list[str] = []
+    with source(src) as seed:
+        manifest = _manifest(seed, src)
+        counts = manifest.get("collections") or {}
+        for name, want in sorted(counts.items()):
+            n, last = 0, None
+            try:
+                rows = _rows(seed, name)
+                for row in checked(rows) if name == "events" else rows:
+                    n, last = n + 1, row
+            except SystemExit as exc:
+                problems.append(str(exc))
+                continue
+            except FileNotFoundError:
+                problems.append(f"the {name} collection is missing")
+                continue
+            except Exception as exc:  # noqa: BLE001 - a damaged part says so in many ways
+                problems.append(f"the {name} collection does not read ({type(exc).__name__}: {exc})")
+                continue
+            if n != want:
+                problems.append(f"the {name} collection has {n} documents, the manifest says {want}")
+            if name == "events":
+                head = {"seq": last["seq"], "hash": last["hash"]} if last else {"seq": 0, "hash": ""}
+                if head != manifest.get("head"):
+                    problems.append(f"the track ends at event {head['seq']}, the manifest at "
+                                    f"{(manifest.get('head') or {}).get('seq')}")
+        try:
+            index = seed.index()
+            _check_files(seed, index, manifest, problems)
+            problems += [f"it holds {what}, which the seed does not name" for what in seed.unnamed(counts, index)]
+            if seed.digest() != manifest.get("digest") or seed.stated_digest() not in (None, manifest.get("digest")):
+                problems.append("the contents do not match the manifest's digest: a part was changed, added or lost")
+        except SystemExit as exc:
+            problems.append(str(exc))
+        except Exception as exc:  # noqa: BLE001
+            problems.append(f"the list of files does not read ({type(exc).__name__}: {exc})")
+    return manifest, problems
+
+
+def _check_files(seed, index: list, manifest: dict, problems: list) -> None:
+    if len(index) != manifest.get("files"):
+        problems.append(f"the seed lists {len(index)} file(s), the manifest says {manifest.get('files')}")
+    for e in index:
+        safe = cli._SAFE_NAME.fullmatch(e["id"])
+        if not (e["file"] == e["id"] if safe else re.fullmatch(r"file-[0-9]{6,}", e["file"])):
+            problems.append(f"file {e['id']} is listed under the name {e['file']!r}, which is not its own")
+            continue  # such a name is never opened: it could lead outside the seed
+        try:
+            data = seed.file_bytes(e)
+        except FileNotFoundError:
+            problems.append(f"file {e['id']} is missing")
+            continue
+        if len(data) != e["size"]:
+            problems.append(f"file {e['id']} has {len(data)} bytes, its size is given as {e['size']}")
+        if hashlib.sha256(data).hexdigest() != e["sha256"]:
+            problems.append(f"file {e['id']} does not match its checksum")
+
+
+def convert(src: Path, dest: Path) -> dict:
+    """A directory seed written as an HDF5 file at ``dest``, or an HDF5 one as a directory: the same manifest and the
+    same contents, so the same digest. Only a seed that passes ``check`` is converted; returns its manifest."""
+    from . import seed_h5
+    manifest, problems = check(src)
+    if problems:
+        raise SystemExit(f"{said(src)} does not pass the check, so it is not converted:\n  - " + "\n  - ".join(problems))
+    to_file = src.is_dir()
+    if dest.exists() and (to_file or dest.is_file() or any(dest.iterdir())):
+        raise SystemExit(f"{dest} is there already; convert into a new {'file' if to_file else 'directory'}")
+    with source(src) as seed:
+        text = seed.manifest_text()
+        sink = seed_h5.Sink(dest) if to_file else cli._DirSink(dest)
+        try:
+            for name in sorted(manifest["collections"]):
+                sink.collection(name, (line.rstrip("\n") for line in seed.lines(name) if line.strip()))
+            index, number = seed.index(), -1
+            for e in index:  # a file with no name of its own keeps its number, the others follow the one before
+                number = number + 1 if e["file"] == e["id"] else int(e["file"].removeprefix("file-"))
+                sink.file(number, e, seed.file_bytes(e))
+            sink.index(index)
+            if to_file:
+                sink.finish(text, manifest["digest"])
+            else:
+                (dest / MANIFEST).write_text(text)
+        except BaseException:
+            if to_file:
+                sink.abort()
+            raise
+    return manifest
+
+
 def load(args, src: Path, manifest: dict, overlay: str | None = None) -> dict:
     """Load a seed (already read) into this database, which must be empty; seal its track, record where it came from,
-    anchor it, open the hub (the upgrades Nova runs as it opens run) and verify. Returns the verified result."""
+    anchor it, open the hub (the upgrades Nova runs as it opens run) and verify. Returns the verified result. A load
+    that fails anywhere after writing began, a track that does not verify included, leaves the database empty again."""
     sd = cli.state_dir(args)
-    where = overlay_path(src, overlay)
+    with source(src) as seed:
+        where = overlay_path(seed, overlay)
     if where is None:
         raise SystemExit("the overlay this seed was made on is not found here: name it with --overlay <path or name>")
     sd.mkdir(parents=True, exist_ok=True)
@@ -192,39 +391,62 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None) -> dict:
         if not cli._is_empty(store):
             raise SystemExit(f"the database {store.name} is not empty: a seed is loaded only into a new, empty "
                              f"database (name another with --database)")
-        try:
-            cli._load(store, src, manifest)
+        name = store.name
+        track = Track(store, secret, cli._anchor_store(sd))
+        stale = bool(track.anchors) and track.has_anchors()  # anchors of a track this database does not have
+    try:
+        with cli.database() as store:
+            with source(src) as seed:
+                cli._load_from(store, seed, manifest)
             resign(store, secret)
             store.del_setting("track_verified")  # sealed by the old secret: a result this hub did not write
             store.set_setting("pack", where)
             store.set_setting("overlay", where)
-            track = Track(store, secret, cli._anchor_store(sd))
-            stale = bool(track.anchors) and track.has_anchors()
-            track.append(HUB, "track.seeded", "track",
-                         data={"seed": manifest["digest"], "saved_at": manifest.get("saved_at"),
-                               "core": manifest["core"], "loaded_with_core": CORE_CONTRACT,
-                               "events": manifest["head"]["seq"], "overlay": manifest.get("overlay"),
-                               "modules": manifest.get("modules"), "connectors": manifest.get("connectors")})
-        except BaseException:
-            store.drop_database()  # it was empty when this began: a half-loaded seed is never left behind
-            raise
-        name = store.name
-    hub = cli.build_hub(args)  # the upgrades Nova runs as it opens (names, a pack's UPGRADES, sweeps) run now
-    hub.track.anchor()
-    v = hub.verify()
-    print(f"seeded the database {name} from {src}/ (seed {manifest['digest'][:12]}): the track's "
+            Track(store, secret, cli._anchor_store(sd)).append(
+                HUB, "track.seeded", "track",
+                data={"seed": manifest["digest"], "saved_at": manifest.get("saved_at"), "core": manifest["core"],
+                      "loaded_with_core": CORE_CONTRACT, "events": manifest["head"]["seq"],
+                      "overlay": manifest.get("overlay"), "modules": manifest.get("modules"),
+                      "connectors": manifest.get("connectors")})
+        hub = cli.build_hub(args)  # the upgrades Nova runs as it opens (names, a pack's UPGRADES, sweeps) run now
+        hub.track.anchor()
+        v = hub.verify()
+        if stale:
+            print(f"warning: {hub.track.anchors} holds anchors of a track this database did not have, so the track "
+                  f"here will not verify against them: use a state folder of its own, or move them aside.")
+        if not v["ok"]:
+            print(f"the track does NOT verify ({v['events']} events):", file=sys.stderr)
+            for p in v["problems"]:
+                print("  -", p, file=sys.stderr)
+            raise SystemExit(1)
+    except BaseException:
+        _empty_again(sd, stale)
+        raise
+    print(f"seeded the database {name} from {said(src)} (seed {manifest['digest'][:12]}): the track's "
           f"{manifest['head']['seq']} events are sealed under this hub's secret, and one more says so.")
-    if stale:
-        print(f"warning: {hub.track.anchors} holds anchors of a track this database did not have, so the track here "
-              f"will not verify against them: use a state folder of its own, or move them aside.")
     _say_upgrades(hub, manifest)
-    if not v["ok"]:
-        print(f"the track does NOT verify ({v['events']} events):", file=sys.stderr)
-        for p in v["problems"]:
-            print("  -", p, file=sys.stderr)
-        raise SystemExit(1)
     print(f"track verifies: {v['events']} events; head {v['head']['seq']} {v['head']['hash'][:16]}")
     return v
+
+
+def _empty_again(sd: Path, stale: bool) -> None:
+    """After a load that failed: the database, empty when it began, has its collections dropped, so no half-loaded seed
+    is left behind. Collections and not the database, which Nova's own user (MongoDB's ``readWrite``) may not drop.
+    Anchors this load wrote are set aside first, or the next load would not verify against them; where there were
+    anchors before it (``stale``) they are left as they are. A failure here is said, and the load's own is raised."""
+    try:
+        with cli.database(read_only=True) as store:  # opened with no index made: that would make collections again
+            try:
+                if not stale:
+                    cli._set_aside_anchors(store, sd)
+            finally:
+                for name in store.db.list_collection_names():
+                    if not name.startswith("system."):
+                        store.db.drop_collection(name)
+                print(f"the database {store.name} is empty again.", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(f"warning: the half-loaded database could not be cleared ({exc}): drop its collections before loading "
+              f"again.", file=sys.stderr)
 
 
 def _say_upgrades(hub, manifest: dict) -> None:
@@ -246,11 +468,29 @@ def _say_upgrades(hub, manifest: dict) -> None:
 
 def cmd_seed_save(args):
     dest = Path(args.dest)
-    manifest = save(dest)
-    print(f"saved a seed to {dest}/: the track up to event {manifest['head']['seq']}, "
+    manifest = save(dest, args.hdf5)
+    print(f"saved a seed to {said(dest)}: the track up to event {manifest['head']['seq']}, "
           f"{sum(manifest['collections'].values())} documents and {manifest['files']} file(s); seed "
           f"{manifest['digest'][:12]}. No secret and no anchors are in it: a load seals the track under the new "
           f"hub's secret.")
+
+
+def cmd_seed_check(args):
+    src = Path(args.seed)
+    manifest, problems = check(src)
+    if problems:
+        print(f"{said(src)} is NOT sound:", file=sys.stderr)
+        for p in problems:
+            print("  -", p, file=sys.stderr)
+        raise SystemExit(1)
+    print(f"{said(src)} is sound: seed {manifest['digest'][:12]}, {sum(manifest['collections'].values())} documents, "
+          f"{manifest['files']} file(s), and a track of {manifest['head']['seq']} events whose chain holds.")
+
+
+def cmd_seed_convert(args):
+    src, dest = Path(args.src), Path(args.dest)
+    manifest = convert(src, dest)
+    print(f"converted {said(src)} to {said(dest)}: seed {manifest['digest'][:12]}, the same as before.")
 
 
 def cmd_seed_load(args):

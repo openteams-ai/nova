@@ -12,6 +12,7 @@ platforms = ["linux-64"]
 python = "3.12.*"          # pyproject.toml: requires-python >=3.12
 pymongo = ">=4.10,<5"      # pyproject.toml
 pypdf = ">=7.2,<8"         # pyproject.toml
+h5py = ">=3.12,<4"         # pyproject.toml's hdf5 extra: a seed as one HDF5 file (nova/seed_h5.py)
 mongodb = "7.0.*"          # mongod, a one-member replica set in the pod; the version Nova's tests and chart run
 rclone = "*"               # sends backups to a bucket (Phase 4E); the lock pins the version
 tzdata = "*"               # the organization's time zone, via zoneinfo

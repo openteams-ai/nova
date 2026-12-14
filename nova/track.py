@@ -163,7 +163,8 @@ class Track:
                 out.append(line)
         return out
 
-    def _hash(self, fields: dict) -> str:
+    @staticmethod
+    def _hash(fields: dict) -> str:
         return hashlib.sha256(canonical(fields).encode()).hexdigest()
 
     def sign(self, fields: dict) -> str:

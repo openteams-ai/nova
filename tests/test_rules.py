@@ -12784,24 +12784,28 @@ def test_records_of_a_type_made_abstract_stay_and_change_only_by_moving_under_it
 
 def test_the_runtime_is_the_standard_library_pymongo_and_pypdf():
     """What the hub, its overlays and its modules import at run time: the standard library, pymongo (with bson and
-    gridfs, which come with it) and pypdf, and pypdf only where a PDF's words are read."""
+    gridfs, which come with it) and pypdf, and pypdf only where a PDF's words are read. h5py, an optional extra, only
+    where a seed is written or read as an HDF5 file."""
     import ast
     import sys
     root = Path(__file__).parent.parent
     allowed = set(sys.stdlib_module_names) | {"nova", "pymongo", "bson", "gridfs", "pypdf", "__future__"}
-    found, pdf_users = {}, set()
+    found, pdf_users, hdf5_users = {}, set(), set()
     for path in [*root.glob("nova/**/*.py"), *root.glob("overlays/*/**/*.py"), *root.glob("modules/*/**/*.py")]:
         for node in ast.walk(ast.parse(path.read_text(), str(path))):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
                 [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else []
             for name in names:
                 top = name.split(".", 1)[0]
-                if top not in allowed:
+                if top == "h5py":
+                    hdf5_users.add(str(path.relative_to(root)))
+                elif top not in allowed:
                     found.setdefault(top, set()).add(str(path.relative_to(root)))
                 if top == "pypdf":
                     pdf_users.add(str(path.relative_to(root)))
     assert not found, f"imports outside the runtime: {found}"
     assert pdf_users == {"nova/filetext.py"}, pdf_users
+    assert hdf5_users == {"nova/seed_h5.py"}, hdf5_users
 
 
 FILED_LETTER = """id = "Letter"
