@@ -107,18 +107,21 @@ class Authorizer(Protocol):
 
 def _walk(read, user: str, relation: str, obj: str, skip: frozenset, _depth: int = 0) -> bool:
     """Whether ``user`` has ``relation`` on ``obj`` by the tuples ``read`` gives, not counting any userset of an object in ``skip``
-    (``{"group:old"}``: a group nothing defines any more grants nothing, though the people who hold it still do)."""
+    (``{"group:old"}``: a group nothing defines any more grants nothing, though the people who hold it still do).
+    ``skip`` may also say ``<type>#<relation>`` (a relation that then implies no other) and ``direct:<object>`` (only
+    groups hold the object's relations): what a model acting for a person is held to (``nova/acting.py``)."""
     if _depth > 8:
         return False
     for (_, _, sub) in read(obj=obj, relation=relation):
-        if sub == user:
+        if sub == user and f"direct:{obj}" not in skip:
             return True
         if "#" in sub:  # userset, e.g. group:physician#member
             set_obj, set_rel = sub.split("#", 1)
             if set_obj not in skip and _walk(read, user, set_rel, set_obj, skip, _depth + 1):
                 return True
     otype = obj.split(":", 1)[0]
-    return any(_walk(read, user, implied, obj, skip, _depth + 1) for implied in IMPLIED.get((otype, relation), []))
+    return any(_walk(read, user, implied, obj, skip, _depth + 1) for implied in IMPLIED.get((otype, relation), [])
+               if f"{otype}#{implied}" not in skip)
 
 
 class LocalAuthorizer:

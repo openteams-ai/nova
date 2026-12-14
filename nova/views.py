@@ -243,6 +243,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from . import acting
 from . import remarks
 from . import expr
 from . import schema
@@ -1573,7 +1574,9 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
                                         if node is not None else
                                         expr.holds(w["where"], {"record": r, "row": r, "today": today, **scope(ctx)}))]
         rows.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
-        if member.get("kind") == "agent":  # an agent is given a kept-outside page's text framed, in a list as on the page
+        if acting.is_model(member):  # kinds of a type may name a scheme of their own: each is asked for itself
+            rows = [r for r in rows if hub.may_read(member, r.get("resourceType") or w["type"])]
+        if acting.reads_as_model(member):  # an agent is given a kept-outside page's text framed, in a list as on the page
             from . import keep
             rows = keep.framed_all(hub, member, rows)
         return rows, note
@@ -1600,6 +1603,8 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
             if w["workflow"] and run["workflow_id"] != w["workflow"]:
                 continue
             if w["role"] and it["role"] != w["role"]:
+                continue
+            if acting.is_model(member) and acting.hides_item(hub, member, it, run):
                 continue
             # that an item exists is the audit; what a step wrote is shown as the item's page shows it: only to a
             # member who may read every class it carries, and never past a person's directive
@@ -1629,7 +1634,8 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
         return rows, note
     statuses = w["status"] or list(RUN_STATUS)
     runs = [r for r in hub.engine.runs(limit=1000, member=member) if r["status"] in statuses
-            and (not w["workflow"] or r["workflow_id"] == w["workflow"])]
+            and (not w["workflow"] or r["workflow_id"] == w["workflow"])
+            and not (acting.is_model(member) and acting.hides_run(hub, member, r))]
     rows = [{**{k: r[k] for k in ("id", "workflow_id", "version", "record", "status", "started_by", "created_at")},
              "title": hub.run_title(member, r)} for r in runs]
     today = hub.engine.now().date().isoformat()
@@ -2056,7 +2062,7 @@ def compute(hub, member: dict, view: View, ctx: dict | None = None, quick: dict[
                 d["aside"] = (f"only the first {w['limit']} records below it are shown, and there are more "
                               f"(the widget's limit is {w['limit']})")
             d["tree"] = [(dep, r) for dep, r in hub.tree(member, w["type"], where=lambda r: r["id"] in keep)][: w["limit"]]
-            if member.get("kind") == "agent":  # a tree reads its rows apart from the list's: framed alike
+            if acting.reads_as_model(member):  # a tree reads its rows apart from the list's: framed alike
                 from . import keep as kept_words
                 d["tree"] = [(dep, kept_words.framed_for(hub, member, r)) for dep, r in d["tree"]]
             d["rows"] = [r for _, r in d["tree"]]

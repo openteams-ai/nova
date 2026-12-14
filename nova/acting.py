@@ -1,0 +1,160 @@
+"""A model acting for a person (issue #103): what is true of the call while it runs.
+
+Inside :func:`acting_for` the person holds less than they do on the page. A record's words may come from strangers, and
+a model reads them and acts, so:
+
+* every group marked ``people_only`` is left out of the person's standing (``Hub.roles_of``, ``Hub.can``), the
+  organization's ``owner`` implies nothing, and no organization power is held except through a group;
+* wherever Nova requires a person (a signature, a gate, an approval, work for people only, high-risk work), the model is
+  refused (:func:`why_not`), and it makes no emergency access;
+* what it writes is marked as an agent's words (``Records``, ``nova/keep.py``), and every event says ``via: "model"``.
+
+It is otherwise the person: it is not an agent, and it creates, changes, moves (never into force) and finishes
+ordinary work. Everything here is by member id and held in a context variable, so it follows the call's thread, nests
+without ever widening, and ends with the block. Outside the block nothing is changed.
+"""
+
+from __future__ import annotations
+
+import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+# (member id, client) for each block open in this context, the innermost last
+_ACTING: ContextVar[tuple] = ContextVar("nova_acting_for", default=())
+
+
+def client_for(mid: str | None) -> str | None:
+    """The model client acting for the member ``mid`` here, or None: what reduces their standing."""
+    return next((client for who, client in reversed(_ACTING.get()) if who == mid), None)
+
+
+def current() -> tuple[str, str] | None:
+    """(member id, client) of the innermost block, or None: what the track says an event came by."""
+    stack = _ACTING.get()
+    return stack[-1] if stack else None
+
+
+def is_model(member: dict | None) -> bool:
+    """Whether ``member`` is a person as a model holds them. A dict that says so itself (``via_model``) is taken at its
+    word; any other is asked by its id, so a person's full row passed into a block is still held by the model."""
+    if not member:
+        return False
+    if "via_model" in member:
+        return bool(member["via_model"])
+    return client_for(member.get("id")) is not None
+
+
+def reads_as_model(member: dict | None) -> bool:
+    """Whether a model reads what ``member`` is given: an agent, or a model acting for a person."""
+    return bool(member) and (member.get("kind") == "agent" or is_model(member))
+
+
+def held(hub, member: dict) -> dict:
+    """``member`` as the model holds them when one acts for them here (their reduced groups), else as given."""
+    if not member or "via_model" in member or client_for(member.get("id")) is None:
+        return member
+    return {**member, **hub.member(member["id"])}
+
+
+@contextmanager
+def acting_for(hub, member: dict, client: str):
+    """Run a block as a model (the Keycloak client ``client``) acting for ``member``. Yields the member as the model
+    holds them: what every check and tool inside the block must be given."""
+    once = hub.__dict__.setdefault("_once", threading.local())  # what this thread named and reached for the reader
+    before = (getattr(once, "reader", None), getattr(once, "titles", None), getattr(once, "reach", None))
+    token = _ACTING.set((*_ACTING.get(), (member["id"], str(client or "model"))))
+    try:
+        mine = {k: v for k, v in member.items() if k != "via_model"}
+        mine.update(hub.member(member["id"]))
+        hub.read_as(mine)  # nothing the fuller standing named or reached is carried in
+        yield mine
+    finally:
+        _ACTING.reset(token)
+        once.reader, once.titles, once.reach = before
+
+
+# ---------------------------------------------------------------------------------------- what a model may see
+def may_see_ref(hub, member: dict, ref: str | None) -> bool:
+    """Whether the model may be told of the record ``ref``: its type is one they read and it is not kept from them.
+    True for what names no record."""
+    if not ref or "/" not in str(ref):
+        return True
+    ref = str(ref)
+    t = ref.split("/", 1)[0]
+    if hub.record_type_for_reading(t) is None:
+        return True
+    return hub.may_read(member, t) and not hub.kept_from(member, ref)
+
+
+def hides_run(hub, member: dict, run: dict) -> bool:
+    """Whether a model is told nothing of a run: the hub's own notices (their stored words were made for the person, who
+    reads more), and work about a record the model may not see."""
+    return run.get("version") == 0 or not may_see_ref(hub, member, run.get("record")) \
+        or not may_see_ref(hub, member, run.get("subject"))
+
+
+def hides_item(hub, member: dict, item: dict, run: dict | None = None) -> bool:
+    """Whether a model is told nothing of a work item: a notice or an approval (a person's, on Nova's pages), work of a
+    group for people only, work about a record the model may not see, or a step that reads what it may not. What cannot
+    be worked out is hidden."""
+    from .visibility import Viewer
+    if item.get("kind") in ("notice", "hold"):
+        return True
+    if item.get("role") and hub.role_people_only(item["role"]):
+        return True
+    try:
+        run = run or hub.engine.run(item["run_id"])
+        if hides_run(hub, member, run):
+            return True
+        if not item.get("step_id"):
+            return False
+        wf = hub.workflow(run["workflow_id"], run["version"])[0]
+        step = wf.step(item["step_id"])
+        takers = hub.work_takers(step)
+        if any(hub.role_people_only(g) for g in takers) and not hub.takes_work(member, step, item.get("role")):
+            return True
+        return not Viewer(hub, member).step_visible(wf, item["step_id"])[0]
+    except Exception:  # noqa: BLE001 - what cannot be read is not shown
+        return True
+
+
+HIDDEN = "this item is not yours to open"
+A_PERSONS = "only a person does this: open it in Nova"
+
+
+def why_not(hub, member: dict, item: dict) -> str | None:
+    """Why a model may not open, take or finish this item for the person, or None."""
+    if hides_item(hub, member, item):
+        return HIDDEN
+    if item.get("kind") == "gate" or item.get("persons_only"):
+        return A_PERSONS
+    try:
+        _, _, step = hub.engine.step_of(item)
+    except Exception:  # noqa: BLE001 - a step that cannot be read is no model's work
+        return A_PERSONS
+    if not step.agents_may or step.signer == "person" or step.risk == "high":
+        return A_PERSONS
+    return None
+
+
+def brief_item(hub, member: dict, item: dict) -> dict:
+    """A work item as a tool hands it to a model: what it is and where it stands, never its history, answers or notes;
+    only its id and status where the model may not see it (the run's item moves on to a step that may not be theirs)."""
+    keys = ["id", "status"]
+    if not hides_item(hub, member, item):
+        keys += ["title", "kind", "role", "step_id", "claimed_by", "assignee", "priority", "due_at", "created_at"]
+    return {k: item.get(k) for k in keys}
+
+
+def without_hidden_refs(hub, member: dict, value):
+    """``value`` (a record, or lists and objects of them) with each reference to a record the model may not see cut to
+    the bare address: whatever words were kept beside it (a pin's display) go."""
+    if isinstance(value, list):
+        return [without_hidden_refs(hub, member, v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    ref = value.get("reference")
+    if isinstance(ref, str) and not may_see_ref(hub, member, ref):
+        return {"reference": ref}
+    return {k: without_hidden_refs(hub, member, v) for k, v in value.items()}

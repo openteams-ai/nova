@@ -206,10 +206,12 @@ def cmd_serve(args):
         from .integrations.keycloak import HUB_CLIENT, KeycloakAuth
         oidc = KeycloakAuth(os.environ["KEYCLOAK_URL"], os.environ.get("KEYCLOAK_REALM", "organization"), HUB_CLIENT,
                             os.environ.get("KEYCLOAK_CLIENT_SECRET", ""))
+    from .integrations import oidc as oidc_mcp
     from .integrations import tapas
     try:  # as a Tapas app it needs its public address; the demo picker only on a demo
         tapas.check_start(hub)
-    except tapas.StartupError as exc:
+        oidc_mcp.config()  # sign-in for MCP: all of its settings, or none
+    except (tapas.StartupError, oidc_mcp.StartupError) as exc:
         raise SystemExit(str(exc)) from None
     if tapas.enabled() and args.dev:
         raise SystemExit("--dev signs anyone in without a password; in Tapas mode Tapas signs people in")

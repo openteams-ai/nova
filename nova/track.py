@@ -26,6 +26,7 @@ import contextvars
 import secrets
 from pathlib import Path
 
+from . import acting
 from .anchors import FileAnchors, SetupError
 from .db import Database, utcnow
 from .integrations import tapas
@@ -175,6 +176,10 @@ class Track:
         ``signed`` makes the event an electronic signature over those fields plus the actor and time."""
         if self.barred is not None:
             self.barred(actor, action, subject, run_id)
+        model = acting.current()  # a model is acting for a person: everything the call causes says so
+        if model:
+            data = {**(data or {}), "via": "model"}
+            data.setdefault("client", {"name": model[1]})
         if signed is not None:
             data = {**(data or {}), "signed": signed}
             via = SIGNED_IN_THROUGH.get()

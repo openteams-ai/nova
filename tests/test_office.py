@@ -17,7 +17,7 @@ import pytest
 
 from conftest import M, snapshot_onto, make_doc
 from nova.hub import Denied
-from nova.integrations import collabora as cool
+from nova.integrations import collabora as cool, rsa
 from nova.integrations.wopi import EDITED_BY, Wopi
 from nova.web.server import App, make_handler
 
@@ -470,7 +470,7 @@ def test_proof_keys_are_checked_with_the_standard_library():
     k = (n.bit_length() + 7) // 8
 
     def sign(msg):
-        t = cool._SHA256_INFO + __import__("hashlib").sha256(msg).digest()
+        t = rsa._SHA256_INFO + __import__("hashlib").sha256(msg).digest()
         em = b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t
         return base64.b64encode(pow(int.from_bytes(em, "big"), d, n).to_bytes(k, "big")).decode()
 

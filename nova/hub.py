@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from . import acting
 from . import blocks as blockmod
 from . import clock
 from . import filetext
@@ -3364,6 +3365,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise NotFound(f"there is no member {mid!r}")
         row["profile"] = dict(row.get("profile") or {})
         row["roles"] = self.roles_of(mid)
+        if acting.client_for(mid):
+            row["via_model"] = acting.client_for(mid)
         return row
 
     # a member's own settings: how the hub looks and behaves for them. Each has a fixed set of values, the first
@@ -3432,9 +3435,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The roles a member holds that some definition offers (``undefined_role_ids``): an assignment of a role
         nothing offers any more is not shown, and gives nothing new."""
         gone = self.undefined_role_ids()
-        return sorted(o.split(":", 1)[1] for (o, r, _) in self.authz.read(subject=member_ref(mid)) if
-                      o.startswith("group:") and r == "member" and o != f"group:{EVERYONE}"
-                      and o.split(":", 1)[1] not in gone)
+        out = sorted(o.split(":", 1)[1] for (o, r, _) in self.authz.read(subject=member_ref(mid)) if
+                     o.startswith("group:") and r == "member" and o != f"group:{EVERYONE}"
+                     and o.split(":", 1)[1] not in gone)
+        if acting.client_for(mid):  # a model acting for them holds nothing of a group for people only
+            out = [r for r in out if not self.role_people_only(r)]
+        return out
 
     def retire_undefined_role_assignments(self, actor: dict | None = None, why: str = "") -> dict[str, list[str]]:
         """Take away people's assignments of roles no definition offers (``undefined_role_ids``), each member's on the
@@ -3637,6 +3643,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         # a role no definition offers any more (a removed module's, say) grants nothing, whoever gave it the grant: the people
         # who hold it keep it, and a reinstall gives all of it back
         gone = {f"group:{r}" for r in self.undefined_role_ids()}
+        if acting.client_for(member["id"]):
+            # a model acting for them: no group for people only, the organization's owner implies nothing, and a power
+            # over the organization is held only through a group
+            if relation == "owner" and obj == "organization:main":
+                return False
+            gone |= {f"group:{r['id']}" for r in self.db.roles.find({"people_only": 1}, fields=["id"])}
+            gone |= {"organization#owner", "direct:organization:main"}
         return self.authz.check(member_ref(member["id"]), relation, obj, frozenset(gone)) if gone \
             else self.authz.check(member_ref(member["id"]), relation, obj)
 
@@ -5774,7 +5787,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Whether a record a write check is about to name is out of the writer's reach (a scope they are not in, a
         directive): the check then says only what the writer's own value clashes with, never a title, key or ref of
         it. No member (a check run for the hub itself, a pack upgrade) and automation reach all of it."""
-        return member is not None and self.kept_from(member, ref)
+        if member is None:
+            return False
+        return self.kept_from(member, ref) or acting.is_model(member) and not self.may_read(member, ref.split("/", 1)[0])
 
     def _scope_columns(self, rec: dict, strict: bool = False) -> dict:
         """What the record store keeps for scopes with a record (``nova/reach.py``, ``columns``); ``strict``: worked
@@ -5961,7 +5976,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         # one view per visit however the record was seen; reading one of its files is a view of its own
         last = self.db.events.find_one({"subject": ref, "action": "record.viewed", "actor": member["id"],
-                                        "data.how": "file" if how == "file" else {"$ne": "file"}},
+                                        "data.how": "file" if how == "file" else {"$ne": "file"},
+                                        "data.via": "model" if acting.is_model(member) else {"$ne": "model"}},
                                        sort=[("seq", DESC)])
         if last and last["at"] >= (clock.real() - self.VIEW_WINDOW).replace(microsecond=0).isoformat().replace("+00:00", "Z"):
             return
@@ -5990,7 +6006,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         digest = hashlib.sha256("\n".join(sorted(refs)).encode()).hexdigest()
         since = (clock.real() - self.VIEW_WINDOW).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         if self.db.events.find_one({"action": "records.listed", "actor": member["id"], "data.refs_sha256": digest,
-                                    "data.how": how, "at": {"$gte": since}}, fields=["seq"]):
+                                    "data.how": how, "at": {"$gte": since},
+                                    "data.via": "model" if acting.is_model(member) else {"$ne": "model"}},
+                                   fields=["seq"]):
             return None
         return self.track.append(member, "records.listed", what or "records",
                                  data={"how": how, "count": len(refs), "refs": refs, "refs_sha256": digest,
@@ -7684,7 +7702,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Whether this member may book over another booking (an urgent squeeze-in): a person holding a role the
         booking type's ``[booking] overbook`` names. Nobody, when it names none."""
         roles = set((rt.booking or {}).get("overbook") or [])
-        return bool(roles) and member.get("kind") == "person" and member.get("status", "active") == "active" \
+        return bool(roles) and member.get("kind") == "person" and not acting.is_model(member) \
+            and member.get("status", "active") == "active" \
             and bool(roles & set(self.roles_of(member["id"])))
 
     def _check_clashes(self, rt: schema.RecordType, rec: dict, member: dict, overbook: str | None) -> list:
@@ -8742,7 +8761,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if why is None and member.get("kind") != "automation" and not getattr(self, "_upgrading", False) \
                             and run_id is None:  # a workflow's own move and Nova's are not limited to some people
                         why = self.only_by_refusal(member, rt, t, before)
-                    if why is None and _signature is None and member.get("kind") == "agent" \
+                    if why is None and _signature is None and acting.reads_as_model(member) \
                             and not self._by_workflow(member, run_id) \
                             and self.state_move_waited_on(rt, ref, after, new) == "moves":
                         # a state the open work lists in ``moves`` is a person's to move it to, by hand
@@ -9825,7 +9844,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         that lists none lets anyone who may write the record sign with a meaning of their own. A signature with
         ``moves_to`` moves the record through its lifecycle, as the signer. ``seen`` is the ``record_digest`` of what
         the signer was shown; the pages and the API always pass it."""
-        if member.get("kind") != "person":
+        if member.get("kind") != "person" or acting.is_model(member):
             raise Denied("only a person signs: agents never sign")
         if member.get("status") != "active":
             raise Denied("an inactive member cannot sign")

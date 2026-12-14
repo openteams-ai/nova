@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 
-from . import markup, schema, web_access
+from . import acting, markup, schema, web_access
 from .store import utcnow
 
 TITLE_WORDS = 80    # a title made from a first line is cut here (a heading is not cut short of the field's own limit)
@@ -134,17 +134,21 @@ def mark_kept(hub, ref: str, *, by: str, outside: bool) -> bool:
     if store is None:
         return False
     rtype, rid = ref.split("/", 1)
-    return store(rtype, rid, {"by": str(by or "")[:80], "at": utcnow(), "outside": bool(outside)})
+    return store(rtype, rid, {"by": str(by or "")[:80], "at": utcnow(), "outside": bool(outside),
+                              **({"model": True} if acting.current() else {})})
 
 
 # --------------------------------------------------------------------------------------------------------- framed
 def _outside_mark(member: dict, mark) -> dict | None:
-    """The mark when ``member`` is an agent and it says the words were written after outside ones were read."""
-    return mark if member.get("kind") == "agent" and isinstance(mark, dict) and mark.get("outside") else None
+    """The mark when a model reads for ``member`` (an agent, or a model acting for a person) and it says the words were
+    written after outside ones were read."""
+    return mark if acting.reads_as_model(member) and isinstance(mark, dict) and mark.get("outside") else None
 
 
 def _frame(mark: dict, text: str) -> str:
     by = " ".join(str(mark.get("by") or "an agent").split())[:80]
+    if mark.get("model"):
+        return web_access.framed(f"written by a model acting for {by}", text)
     return web_access.framed(f"kept from {by}'s answer, written after it read the web", text)
 
 
@@ -160,12 +164,14 @@ def framed_for(hub, member: dict, rec: dict, mark: dict | None = None) -> dict:
         return rec
     rt = hub.record_type_for_reading(rec.get("resourceType") or "")
     path = _text_path(rt)
-    if path is None:
-        return rec
-    text = schema.first(rec, path)
-    if not isinstance(text, str) or not text:
-        return rec
-    return schema.put(rec, path, _frame(mark, text))
+    paths = [path] if path else []
+    if mark.get("model") and rt is not None:  # a model writes any field: all of its prose, not only the kept text
+        paths += [f["path"] for f in rt.fields if f["type"] in ("text", "markdown") and "*" not in f["path"]]
+    for p in dict.fromkeys(paths):
+        text = schema.first(rec, p)
+        if isinstance(text, str) and text:
+            rec = schema.put(rec, p, _frame(mark, text))
+    return rec
 
 
 def _text_path(rt) -> str | None:
@@ -182,7 +188,7 @@ def _text_path(rt) -> str | None:
 
 
 def framed_all(hub, member: dict, recs: list[dict]) -> list[dict]:
-    if member.get("kind") != "agent":
+    if not acting.reads_as_model(member):
         return recs
     return [framed_for(hub, member, r) for r in recs]
 
@@ -202,7 +208,7 @@ def framed_words(member: dict, rec: dict, text: str) -> str:
 def framed_history(hub, member: dict, ref: str, rows: list[dict]) -> list[dict]:
     """A record's versions (``Hub.record_history``) as ``member`` is given them: for an agent, each version's text framed
     by the record's mark as it stands. One read of the record, for an agent only."""
-    if member.get("kind") != "agent":
+    if not acting.reads_as_model(member):
         return rows
     cur = hub.records.read(*ref.split("/", 1)) or {}
     mark = _outside_mark(member, (cur.get("meta") or {}).get("kept"))
