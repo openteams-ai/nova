@@ -6,8 +6,10 @@ import json
 import os
 import secrets
 import shutil
+import struct
 import subprocess
 import sys
+import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -248,6 +250,101 @@ def test_a_file_that_points_outside_itself_is_refused(seeded, monkeypatch, tmp_p
         ds.attrs.update(attrs)
     words = _refused(seeded, monkeypatch, tmp_path, _changed(seeded, tmp_path, change))
     assert ("has a link" if "link" in how else "not laid out as a seed") in words
+
+
+def _rows_of_their_own(f, rows, **kw):
+    del f["collections/exotics"]
+    ds = f["collections"].create_dataset("exotics", **{"dtype": h5py.string_dtype(), "compression": "gzip",
+                                                      "chunks": (256,), **kw}, shape=(rows,))
+    ds.attrs["count"] = rows
+    return ds
+
+
+def _fixed_rows(f):
+    _rows_of_their_own(f, 4, dtype="S1048576", chunks=(1,))
+
+
+def _fixed_manifest(f):
+    del f["manifest"]
+    f.create_dataset("manifest", shape=(), dtype="S1500000000")  # never written: a few bytes of file, 1.5 GB to read
+
+
+def _unwritten_manifest(f):
+    del f["manifest"]
+    f.create_dataset("manifest", shape=(), dtype=h5py.string_dtype())
+
+
+def _filled_rows(f):
+    _rows_of_their_own(f, 10**9, fillvalue=b"x" * 1000)
+
+
+def _other_chunks(f):
+    _rows_of_their_own(f, 4, chunks=(4096,), maxshape=(None,))
+
+
+def _filtered_twice(f):
+    del f["collections/exotics"]
+    made = h5py.h5p.create(h5py.h5p.DATASET_CREATE)
+    made.set_chunk((256,))
+    made.set_deflate(4)
+    made.set_filter(h5py.h5z.FILTER_SHUFFLE, h5py.h5z.FLAG_OPTIONAL, ())
+    h5py.h5d.create(f["collections"].id, b"exotics", h5py.h5t.py_create(h5py.string_dtype(), logical=True),
+                    h5py.h5s.create_simple((4,), (h5py.h5s.UNLIMITED,)), made)
+    f["collections/exotics"].attrs["count"] = 4
+
+
+def _chunk(change):
+    """A change to the first chunk of a collection, as it is inflated (16 bytes a row: its length, then its place)."""
+    def made(f):
+        ds = f["collections/exotics"]
+        offset = ds.id.get_chunk_info(0).chunk_offset
+        stored = bytearray(zlib.decompress(ds.id.read_direct_chunk(offset)[1]))
+        ds.id.write_direct_chunk(offset, zlib.compress(bytes(change(stored)), 9))
+    return made
+
+
+def _says(length):
+    def change(stored):
+        struct.pack_into("<I", stored, 0, length)
+        return stored
+    return change
+
+
+@pytest.mark.parametrize("change,words", [
+    (_fixed_rows, "not laid out as a seed (at /collections/exotics)"),
+    (_fixed_manifest, "not laid out as a seed (at /manifest)"),
+    (_unwritten_manifest, "not laid out as a seed (at /manifest)"),
+    (_filled_rows, "not laid out as a seed (at /collections/exotics)"),
+    (_other_chunks, "not laid out as a seed (at /collections/exotics)"),
+    (_filtered_twice, "not laid out as a seed (at /collections/exotics)"),
+    (_chunk(lambda stored: stored + bytes(1 << 24)), "has a chunk that is not a chunk's size"),
+    (_chunk(_says(4_000_000_000)), "a row that says it is 4000000000 bytes"),
+    (_chunk(_says(100_000_000)), "rows come to more than the file's"),
+], ids=["fixed rows", "fixed manifest", "unwritten manifest", "rows from a fill value", "other chunks",
+        "another filter", "a chunk that inflates", "a row too long", "a row longer than the file"])
+def test_a_small_file_that_would_take_much_memory_to_read_is_refused(seeded, monkeypatch, tmp_path, change, words):
+    assert words in _refused(seeded, monkeypatch, tmp_path, _changed(seeded, tmp_path, change))
+
+
+def test_rows_that_are_all_one_long_string_are_refused(seeded, monkeypatch, tmp_path):
+    """The text is in the file once and every row points at it: read a thousand at a time, it is taken a thousand
+    times."""
+    def change(f):
+        _rows_of_their_own(f, 256)[0] = "x" * 100_000
+        _chunk(lambda stored: stored[:16] * 256)(f)
+    words = _refused(seeded, monkeypatch, tmp_path, _changed(seeded, tmp_path, change))
+    assert "rows come to more than the file's" in words
+
+
+def test_a_manifest_that_says_it_is_longer_than_a_manifest_is_refused(seeded, monkeypatch, tmp_path):
+    path = _changed(seeded, tmp_path, lambda f: None)
+    with h5py.File(path) as f:
+        at = f["manifest"].id.get_offset()
+    with open(path, "r+b") as fh:
+        fh.seek(at)
+        fh.write(struct.pack("<I", 4_000_000_000))
+    words = _refused(seeded, monkeypatch, tmp_path, path)
+    assert "/manifest says it is 4000000000 bytes" in words
 
 
 def test_a_cut_off_file_and_a_file_that_is_no_seed_are_said_to_be_so(seeded, monkeypatch, tmp_path):
