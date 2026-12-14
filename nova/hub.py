@@ -8857,6 +8857,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # a store replaces the record: store what was validated
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
                                       **({"workflow": handed[1]} if handed else {}))
+            # a person's own write is them acting on what a model changed (not a drag to a place, nor a comment in a file)
+            if member.get("kind") == "person" and not acting.cause() and not placed and _commented is None:
+                self.records.person_acted(ref)
             self._parts_follow_scope(rt, ref, before, rec)
             if removed:  # in this transaction: what falls to the work engine, who released their open work
                 self._scope_members_changed(member, rec, removed)

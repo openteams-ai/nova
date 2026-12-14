@@ -11,7 +11,10 @@ a model reads them and acts, so:
 
 It is otherwise the person: it is not an agent, and it creates, changes, moves (never into force) and finishes
 ordinary work. "Never into force" is held where a record's state is written (``Hub._no_model_into_force``), so it
-covers what the model's call sets going too: the whole call is undone. Everything here is by member id and held in a context variable, so it follows the call's thread, nests
+covers what the model's call sets going too: the whole call is undone. A record's row also remembers that a model last
+changed it (``by_model``), until a person writes it or tries its failed step again: a wait ending and a scheduled sweep
+then run as the model's (``caused_by``), so the clock does not put into force what a person has not seen to.
+Everything here is by member id and held in a context variable, so it follows the call's thread, nests
 without ever widening, and ends with the block. Outside the block nothing is changed.
 """
 

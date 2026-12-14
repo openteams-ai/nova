@@ -44,6 +44,8 @@ record shows its record's key, work on no record the organization's code and ``n
 store has none. ``records.workflow`` is the workflow a record follows when its type's is chosen by a scope
 record (``workflow.from``), kept in its data too (``meta.workflow``); a record of any other type has none. A record made
 of an agent's kept words has ``meta.kept`` (``{by, at, outside}``): written by the core alone, carried by every version.
+``records.by_model`` is the model client that changed the record (or set going what did), until a person writes it or
+tries its failed step again; a wait ending or a scheduled sweep does not put such a record into force (``nova/acting.py``).
 ``records.number`` is a numbered type's number (INV-2026-0012), the same as in its data, unique within its series'
 types (``records.number_of``, the type that numbers them). ``outbox.status`` is queued,
 sending, sent, delivered, failed, refused or withdrawn; ``outbox.address`` is where a message to an outside party's
@@ -129,7 +131,7 @@ SHAPES = {
     "source_passages": ('"doc:n"', "doc ref n where text terms tf len"),
     # records
     "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_roles scope_closed data "
-                             "version updated_at words search_parts ix"),
+                             "version updated_at words search_parts ix by_model"),
     "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment authors commented"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text

@@ -104,6 +104,25 @@ MORE = {"Flyer": _posting("Flyer", [_task("write")], when="record.status == 'ope
         "Placard": _posting("Placard", [_task("write")], {"id": "cool", "title": "Cool", "kind": "wait", "for": "1d"}),
         "Sticker": _posting("Sticker", [_task("write")],
                            {"id": "stamp", "title": "Stamp", "kind": "automation", "block": "harbour-stamp"})}
+# two ways the clock alone gets a posting into force: a wait on a date on its own record, and a daily sweep that picks
+# records by what they say (no workflow starts as one is made: the test, or the sweep, starts it)
+def _clocked(tid, *fields):
+    return _type(tid, "yardwork", [{"name": "status", "label": "Status", "type": "choice", "choices": ["open", "done"]},
+                                   *fields], lifecycle={"field": "status", "initial": "open", "abandoned": {"open": "open"},
+                                                      "transition": [{"from": ["open"], "to": "done",
+                                                                      "label": "Approve and post"}]})
+
+
+CLOCKED = ({**_clocked("Poster", {"name": "post_on", "label": "Post on", "type": "date"}), "key": "PSTR"},  # (not Posting's)
+           _clocked("Board", {"name": "go", "label": "Go", "type": "boolean"},
+                    {"name": "place", "label": "Place", "type": "string", "rank": True}))
+CLOCKWORK = (
+    _posting("Poster", [{"id": "hold", "title": "Hold", "kind": "wait",
+                         "until": "record.post_on != null and record.post_on <= run.today"}]),
+    {**_posting("Board", [{"id": "pin", "title": "Pin", "kind": "automation", "action": "context.set",
+                           "params": {"set": {"pinned": "yes"}}}]),
+     "trigger": {"schedule": "daily 07:00", "for_each": "Board",
+                 "where": "record.go == true and record.status == 'open'"}})
 # a second kind of permit, for turning one into another
 DAY_PERMIT = {"id": "DayPermit", "label": "Day permit", "plural": "Day permits", "extends": "Permit", "key": "DAYP"}
 
@@ -113,13 +132,13 @@ def _overlay() -> str:
     pack["groups"].append({"id": "harbour-master", "name": "Harbour master", "people_only": True,
                            "description": "Settles disputes."})
     pack["schemes"].append({"id": "disputes", "name": "Disputes", "record_types": ["Dispute", "SealedNote"]})
-    pack["schemes"][1]["record_types"] += ["Note", "Permit", "Crew", "Chore", "Posting", "DayPermit", *MORE]
+    pack["schemes"][1]["record_types"] += ["Note", "Permit", "Crew", "Chore", "Posting", "DayPermit", *MORE, "Poster", "Board"]
     pack["access"]["organization"]["break_glass"] = ["yard-lead"]
     pack["access"]["schemes"]["disputes"] = {a: ["harbour-master"] for a in ("view", "create", "edit", "delete", "move")}
     for wid, groups in ACCESS.items():
         pack["access"]["workflows"][wid] = {"start": ["harbour-master", "shipwright"],
                                             "exits": {f"{wid}-done": groups}}
-    for w in MORE.values():
+    for w in (*MORE.values(), *CLOCKWORK):
         pack["access"]["workflows"][w["id"]] = {"start": ["shipwright"],
                                                 "exits": {e["id"]: ["shipwright"] for e in w["edge"]}}
     who = {m["id"]: m for m in pack["members"]}
@@ -131,7 +150,9 @@ def _overlay() -> str:
     for t in (DAY_PERMIT, *(_posted(t, len(w["state"]) > 2) for t, w in MORE.items())):
         files[f"types/{t['id']}.json"] = t
     files["blocks/harbour-stamp.json"] = STAMP
-    for w in (HEARING, INSPECT, ERRAND, POSTING, *MORE.values()):
+    for t in CLOCKED:
+        files[f"types/{t['id']}.json"] = t
+    for w in (HEARING, INSPECT, ERRAND, POSTING, *MORE.values(), *CLOCKWORK):
         files[f"workflows/{w['id']}.json"] = w
     files["views/yard-desk.json"] = {
         "id": "yard-desk", "title": "Yard desk", "summary": "Everything.", "nav": True,
@@ -621,9 +642,13 @@ def open_items(hub, run_id):
             if i["status"] in ("open", "claimed") and i["kind"] != "notice"}
 
 
-def posted(hub, tid):
-    """A new one, made by a model (which is allowed: its workflow waits on a task): its run and its record."""
-    ok(call(hub, "bo", f"create_{tid.lower()}", {"what": "Spring hours"}))
+def posted(hub, tid, *, model=True):
+    """A new one, made by a model (which is allowed: its workflow waits on a task) or by the person: its run and its
+    record."""
+    if model:
+        ok(call(hub, "bo", f"create_{tid.lower()}", {"what": "Spring hours"}))
+    else:
+        hub.create_record(M(hub, "bo"), tid, {"what": "Spring hours"})
     run = hub.db.runs.find_one({"workflow_id": tid.lower()})
     return run["id"], run["record"]
 
@@ -723,15 +748,17 @@ def _retry(hub, run_id):
     hub.engine.retry(M(hub, "una"), run_id, failed, "seen")
 
 
-@pytest.mark.parametrize("model", [True, False])
-def test_the_clock_does_not_finish_a_move_into_force_that_a_model_set_going(harbour, model):
+# who made the record, and who finished the task before the wait: the clock holds what a model did either of, until a
+# person writes the record or tries again (finishing a task is not writing it)
+@pytest.mark.parametrize("made,model", [(True, True), (False, False), (True, False), (False, True)])
+def test_the_clock_does_not_finish_a_move_into_force_that_a_model_set_going(harbour, made, model):
     hub, _ = harbour
-    run, ref = posted(hub, "Placard")
+    run, ref = posted(hub, "Placard", model=made)
     item = open_items(hub, run)["write"]
     ok(complete(hub, item)) if model else complete(hub, item, model=False)
     assert status(hub, ref) == "cooling"
     hub.engine.tick(hub.engine.now() + timedelta(days=2))
-    if model:
+    if made or model:
         assert status(hub, ref) == "cooling"
         _retry(hub, run)
     assert status(hub, ref) == "done"
@@ -749,4 +776,100 @@ def test_a_worker_does_not_finish_a_move_into_force_that_a_model_set_going(harbo
     if model:
         assert status(hub, ref) == "cooling"
         _retry(hub, run)
+    assert status(hub, ref) == "done"
+
+
+def stamp(hub, ref):
+    return hub.records.changed_by_model(ref)
+
+
+def edit(hub, ref, fields, *, model):
+    """``bo`` changes the record, or their model does."""
+    if not model:
+        return hub.update_record(M(hub, "bo"), ref, fields)
+    with acting.acting_for(hub, M(hub, "bo"), CLIENT) as me:
+        return hub.update_record(me, ref, fields)
+
+
+def held(hub):
+    """A poster a person has set going: its run waits for the date the record gets."""
+    ref = f"Poster/{hub.create_record(M(hub, 'bo'), 'Poster', {'what': 'Regatta'})['id']}"
+    return hub.engine.start(M(hub, "bo"), "poster", record=ref)["id"], ref
+
+
+def days(hub, n):
+    return (hub.engine.now().date() + timedelta(days=n)).isoformat()
+
+
+def sweep(hub):
+    hub.engine.tick(hub.engine.now().replace(hour=8) + timedelta(days=1))
+
+
+@pytest.mark.parametrize("model", [True, False])
+def test_the_clock_does_not_post_a_record_a_model_dated(harbour, model):
+    """A person set the wait going; the model writes the date it waits for; the day comes."""
+    hub, _ = harbour
+    run, ref = held(hub)
+    edit(hub, ref, {"post_on": days(hub, 1)}, model=model)
+    assert stamp(hub, ref) == (CLIENT if model else None) and status(hub, ref) == "open"
+    hub.engine.tick(hub.engine.now() + timedelta(days=2))
+    if model:
+        assert status(hub, ref) == "open"
+        _retry(hub, run)
+        assert stamp(hub, ref) is None
+    assert status(hub, ref) == "done"
+
+
+def test_only_a_persons_write_takes_a_models_stamp_off(harbour):
+    """An agent's or an automation's write leaves it, and so does placing or commenting; a person's own takes it."""
+    hub, _ = harbour
+    run, ref = held(hub)
+    edit(hub, ref, {"post_on": days(hub, 1)}, model=True)
+    hub.update_record({"id": "clock", "kind": "automation", "name": "Nova"}, ref, {"what": "Tidied"})
+    assert stamp(hub, ref) == CLIENT
+    edit(hub, ref, {"what": "Regatta, Saturday"}, model=False)
+    assert stamp(hub, ref) is None
+    hub.engine.tick(hub.engine.now() + timedelta(days=2))
+    assert status(hub, ref) == "done" and hub.engine.run(run)["status"] == "completed"
+
+
+def test_placing_a_record_or_commenting_in_its_file_leaves_a_models_stamp(harbour, monkeypatch):
+    """Writes a person makes without having looked at what the record says."""
+    hub, _ = harbour
+    first, ref = (hub.create_record(M(hub, "bo"), "Board", {"what": w})["id"] for w in ("Tides", "Notices"))
+    ref = f"Board/{ref}"
+    edit(hub, ref, {"go": True}, model=True)
+    version = hub.records.read(*ref.split("/"))["meta"]["versionId"]
+    hub.place_record(M(hub, "bo"), ref, before=first)
+    assert hub.records.read(*ref.split("/"))["meta"]["versionId"] != version and stamp(hub, ref) == CLIENT
+    monkeypatch.setattr(hub, "comment_state", lambda rt, rec: True)  # as a document in review is
+    hub.update_record(M(hub, "bo"), ref, {"what": "Notices, noted"}, _commented="what")
+    assert stamp(hub, ref) == CLIENT
+
+
+def test_a_wait_another_write_ends_does_not_post_a_record_a_model_changed(harbour):
+    """The clock is not the only thing that wakes a wait: work with no person in it writes the record too."""
+    hub, _ = harbour
+    run, ref = held(hub)
+    edit(hub, ref, {"what": "Words from a stranger"}, model=True)
+    hub.update_record({"id": "clock", "kind": "automation", "name": "Nova"}, ref, {"post_on": days(hub, 0)})
+    assert status(hub, ref) == "open"
+    _retry(hub, run)
+    assert status(hub, ref) == "done"
+
+
+@pytest.mark.parametrize("how", ["edited", "made", "person"])
+def test_a_sweep_does_not_post_a_record_a_model_picked_for_it(harbour, how):
+    hub, _ = harbour
+    if how == "made":
+        ref = f"Board/{ok(call(hub, 'bo', 'create_board', {'what': 'Notices', 'go': True}))['ref'].split('/')[1]}"
+    else:
+        ref = f"Board/{hub.create_record(M(hub, 'bo'), 'Board', {'what': 'Notices'})['id']}"
+        edit(hub, ref, {"go": True}, model=how == "edited")
+    sweep(hub)
+    (run,) = hub.db.runs.find({"workflow_id": "board", "record": ref})
+    if how != "person":
+        assert status(hub, ref) == "open"
+        _retry(hub, run["_id"])
+        assert stamp(hub, ref) is None
     assert status(hub, ref) == "done"

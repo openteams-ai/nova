@@ -2913,7 +2913,7 @@ class Engine:
         q = {"status": "running", **_WAITING}
         if ref:
             q["waits_on"] = {"$in": [ref, "*"]}
-        rows = self.hub.db.runs.find(q, fields=["id"], sort=RUNS_OLDEST)   # the oldest first, the same on every run
+        rows = self.hub.db.runs.find(q, fields=["id", "record"], sort=RUNS_OLDEST)  # oldest first, the same each run
         for r in rows:
             if r["id"] in self._advancing:
                 continue  # that run is advancing now and checks its waits itself
@@ -2924,7 +2924,9 @@ class Engine:
                         steps = self.run(r["id"]).get("steps") or {}
                         model = next((s["model"] for s in steps.values()
                                       if s.get("state") == "waiting" and s.get("model")), None)
-                    with acting.caused_by(model):
+                    # nor is a record a model changed, with no person's write since, put into force by a wait ending
+                    # (a person's write to it has taken the stamp off by now; anything else that woke this has not)
+                    with acting.caused_by(model or self.hub.records.changed_by_model(r.get("record"))):
                         self.advance(r["id"], cause)
             except Exception as exc:  # noqa: BLE001
                 self.hub.track.append({"id": "engine", "kind": "automation"}, "run.stuck", r["id"], cause=cause,
@@ -3532,6 +3534,8 @@ class Engine:
                 raise Invalid(f"{said} failed and the record went on without it: it is not run again")
             run["steps"][step_id] = {"state": "pending", **({"attempt": st["attempt"]} if st.get("attempt") else {})}
             self._save(run)
+            if run.get("record") and actor.get("kind") == "person" and not acting.cause():
+                self.hub.records.person_acted(run["record"])
             self.hub.db.items.update({"run_id": run_id, "step_id": step_id, "kind": "notice", "status": "open"},
                                      {"$set": {"status": "done", "updated_at": utcnow()}}, many=True)
             seq = self.hub.track.append(actor, "step.retried", f"step:{step_id}", run_id=run_id,
@@ -6641,8 +6645,10 @@ class Engine:
                     ref = f"{rec['resourceType']}/{rec['id']}"
                     on = wf.record and hub.is_a(rec["resourceType"], wf.record)
                     try:
-                        started.append(self.start(actor, wf.id, record=ref if on else None,
-                                                  cause=seq, via_automation=True)["id"])
+                        # picked over what a model wrote, with no person since: it does not put that into force
+                        with acting.caused_by(hub.records.changed_by_model(ref)):
+                            started.append(self.start(actor, wf.id, record=ref if on else None,
+                                                      cause=seq, via_automation=True)["id"])
                     except Exception as exc:  # noqa: BLE001
                         hub.track.append(actor, "trigger.failed", ref, cause=seq, data={"error": str(exc)})
             else:
