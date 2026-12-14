@@ -6,6 +6,9 @@
 #   scripts/tapas-local.sh up [staging|nova|all] [--replace-secrets] [--owner <alice|Tapas name>] [--image <ref@digest>] [--no-build]
 #   scripts/tapas-local.sh probe        a stand-in app (scripts/tapas-probe) that logs what it reaches on the laptop's data
 #   scripts/tapas-local.sh prune        delete Nova images no app names: local registry, the cluster's node (also after up)
+#   scripts/tapas-local.sh connect [nova|nova-staging] [--person alice] [--admin alice] [--reconnect]
+#                                       Nova as a connector in Tapas (after tapas-twin.sh): registered, a person's account
+#                                       connected, tool modes from Nova's readOnlyHint (docs/tapas.md)
 #   scripts/tapas-local.sh status | logs <app> [--tail N] | card <app> | stop <app> | start <app> | restart <app> | delete <app>
 #
 #   nova-staging  the demo and the picker, mongod in its pod (emptied at each start)
@@ -38,6 +41,6 @@ case "$cmd" in
     docker build -q -t localhost:5001/nova-probe:dev "$here/tapas-probe" >/dev/null
     docker push -q localhost:5001/nova-probe:dev >/dev/null
     exec "$PY" "$here/tapas_local.py" "$@" ;;
-  prune | status | logs | card | stop | start | restart | delete) exec "$PY" "$here/tapas_local.py" "$@" ;;
-  *) sed -n '2,14p' "$0" >&2; exit 2 ;;
+  connect | prune | status | logs | card | stop | start | restart | delete) exec "$PY" "$here/tapas_local.py" "$@" ;;
+  *) sed -n '2,17p' "$0" >&2; exit 2 ;;
 esac

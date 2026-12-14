@@ -11,6 +11,7 @@ person does both in the browser.
 import argparse
 import html.parser
 import http.cookiejar
+import importlib.util
 import json
 import os
 import re
@@ -331,6 +332,165 @@ def with_anthropic(secret_env, secrets):
         print("  no ANTHROPIC_API_KEY in the anthropic.env file: hosted agents will not run")
 
 
+# ---------------------------------------------------------------- Nova over MCP from Tapas (docs/tapas.md)
+
+def _users():
+    """scripts/tapas-twin-users.py, which makes the Keycloak client the connector signs people in with."""
+    spec = importlib.util.spec_from_file_location("tapas_twin_users", Path(__file__).with_name("tapas-twin-users.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+CONNECTOR_SLUG = "nova"  # its tools are nova__<server>__<tool> on Tapas's /mcp
+KEYCLOAK_INSIDE = "http://keycloak.javo-keycloak.svc.cluster.local:8080/auth/realms/javo/protocol/openid-connect"
+
+
+def issuer(tw):
+    """The twin's Keycloak realm, exactly as its tokens name it (iss): the address a browser reaches it at."""
+    return f"http://keycloak.localhost:{tw.kc_port}/auth/realms/javo"
+
+
+def mcp_address(tw, app):
+    """The app's /mcp/all inside the cluster: what the connector calls and what Nova calls itself
+    (NOVA_MCP_RESOURCE). tapas-twin.sh lets connectors call this host (it works the name out from the account's
+    fixed id); a Tapas name that differs means the twin was set up some other way: run tapas-twin.sh again."""
+    me = tw.api("GET", "/api/me")[1]["id"]
+    host = f"{me}-{app}.javo-apps.svc"
+    if host != _users().app_host(app, tw.kc_port):
+        raise SystemExit(f"{SERVICE_USER} is {me} on this twin, not the name tapas-twin.sh worked out: run it again")
+    return f"http://{host}:8200/mcp/all"
+
+
+def mcp_env(tw, app):
+    """The app's settings for Keycloak tokens on /mcp (nova/integrations/oidc.py): the issuer as tokens name it, its
+    signing keys read on Keycloak's Service (the pod cannot reach keycloak.localhost), the audience and client the
+    twin's Keycloak client gives its tokens, and the address the connector calls."""
+    users = _users()
+    return {"NOVA_OIDC_ISSUER": issuer(tw), "NOVA_OIDC_JWKS_URL": KEYCLOAK_INSIDE + "/certs",
+            "NOVA_MCP_AUDIENCE": users.AUDIENCE, "NOVA_MODEL_CLIENTS": users.CONNECTOR,
+            "NOVA_MCP_RESOURCE": mcp_address(tw, app)}
+
+
+def session_call(tw, opener, method, path, body=None):
+    """One call to Tapas's API with a person's browser session (the connector and plan routes take no API token)."""
+    headers = {"X-Javo-Request": "1"}
+    data = None
+    if body is not None:
+        data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
+    req = urllib.request.Request(tw.base + path, data=data, method=method, headers=headers)
+    try:
+        with opener.open(req, timeout=120) as r:
+            text = r.read().decode()
+            return r.status, (json.loads(text) if text.strip()[:1] in ("{", "[") else text)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()[:400]
+
+
+class _Callback(Exception):
+    pass
+
+
+def connect_account(tw, opener, connector_id, redirect):
+    """The OAuth sign-in a person makes when they click Connect: Tapas gives Keycloak's sign-in page, the person's
+    Keycloak session (from their Tapas sign-in) sends the browser straight back to Tapas's callback page, and that
+    page hands the code to Tapas, which swaps it for the person's tokens and keeps them. No code or token is printed."""
+
+    class Stop(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+            if newurl.startswith(redirect):
+                raise _Callback(newurl)
+            return super().redirect_request(req, fp, code, msg, hdrs, newurl)
+
+    status, started = session_call(tw, opener, "POST", f"/api/connectors/{connector_id}/connect", {})
+    if status >= 300:
+        raise SystemExit(f"starting the connection: HTTP {status}: {started}")
+    jar = next(h for h in opener.handlers if isinstance(h, urllib.request.HTTPCookieProcessor)).cookiejar
+    follow = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), Stop())
+    try:
+        with follow.open(started["authorizeUrl"], timeout=30) as r:
+            raise SystemExit(f"Keycloak did not send the browser back to Tapas (page {r.status}): is the person "
+                             f"signed in, and is {redirect} the client's redirect?")
+    except _Callback as back:
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(str(back)).query))
+    if "error" in q:
+        raise SystemExit(f"Keycloak refused the sign-in: {q['error']}")
+    status, done = session_call(tw, opener, "POST", "/api/connectors/oauth/complete", {
+        "slug": CONNECTOR_SLUG, "state": q.get("state", ""), "code": q.get("code", ""), "iss": q.get("iss", "")})
+    if status >= 300:
+        raise SystemExit(f"completing the connection: HTTP {status}: {done}")
+
+
+def cmd_connect(tw, a):
+    """Register Nova as a connector in Tapas (as a platform admin), connect a person's account, and set each tool's
+    mode from what Nova says of it (readOnlyHint: read runs at once; every other tool is a write the person approves
+    in Tapas). Safe to run again: what is as it should be is left alone."""
+    users = _users()
+    secret_path = PASSWORDS / f"{users.CONNECTOR}.secret"
+    if not secret_path.exists():
+        raise SystemExit(f"no {secret_path}: run scripts/tapas-twin.sh first (it makes the Keycloak client)")
+    admin = tw.browser_login(a.admin)
+    want = {"name": "Nova", "url": mcp_address(tw, a.app), "enabled": True, "scopes": ["openid"],
+            "allowedGroups": ["*"],
+            "oauth": {"clientId": users.CONNECTOR, "authorizeUrl": issuer(tw) + "/protocol/openid-connect/auth",
+                      "tokenUrl": KEYCLOAK_INSIDE + "/token", "revokeUrl": KEYCLOAK_INSIDE + "/revoke"}}
+    status, listed = session_call(tw, admin, "GET", "/api/admin/connectors")
+    if status != 200:
+        raise SystemExit(f"listing connectors as {a.admin}: HTTP {status} (a platform admin? connectors on? "
+                         f"run tapas-twin.sh): {listed}")
+    items = listed.get("items", []) if isinstance(listed, dict) else listed
+    con = next((c for c in items if c["slug"] == CONNECTOR_SLUG), None)
+    if con is None:
+        body = dict(want, slug=CONNECTOR_SLUG, oauth=dict(want["oauth"], clientSecret=secret_path.read_text().strip()))
+        status, con = session_call(tw, admin, "POST", "/api/admin/connectors", body)
+        if status >= 300:
+            raise SystemExit(f"registering the connector: HTTP {status}: {con}")
+        print(f"connector {CONNECTOR_SLUG} registered in Tapas: {want['url']}")
+    else:
+        have = {"name": con["name"], "url": con["url"], "enabled": con["enabled"], "scopes": con["scopes"],
+                "allowedGroups": con["allowedGroups"],
+                "oauth": {k: con["oauth"].get(k, "") for k in ("clientId", "authorizeUrl", "tokenUrl", "revokeUrl")}}
+        moved = have["url"] != want["url"] or have["oauth"] != want["oauth"]
+        resave = moved or a.resave_secret or con["oauth"].get("serverMoved") or not con["oauth"].get("secretStored")
+        if have != want or resave:
+            oauth = dict(want["oauth"], clientSecret=secret_path.read_text().strip()) if resave else want["oauth"]
+            status, con = session_call(tw, admin, "PUT", f"/api/admin/connectors/{con['id']}",
+                                       dict(want, oauth=oauth, toolModes=con["toolModes"], rev=con["rev"]))
+            if status >= 300:
+                raise SystemExit(f"updating the connector: HTTP {status}: {con}")
+            print(f"connector {CONNECTOR_SLUG} updated" + (" (everyone who connected must connect again)" if moved else ""))
+        else:
+            print(f"connector {CONNECTOR_SLUG} is registered as it should be")
+    redirect = con["redirectUri"]
+    # the admin's own account takes the tool list (Tapas asks the server as them), then the person's
+    for who in dict.fromkeys([a.admin, a.person]):
+        opener = admin if who == a.admin else tw.browser_login(who)
+        status, mine = session_call(tw, opener, "GET", "/api/connectors")
+        row = next((c for c in mine.get("items", []) if c["slug"] == CONNECTOR_SLUG), None) if status == 200 else None
+        if row is None:
+            raise SystemExit(f"{who} does not see the connector (HTTP {status})")
+        if row["connected"] and row.get("status") != "needs_reauth" and not (a.reconnect and who == a.person):
+            print(f"  {who}: connected already")
+            continue
+        if row["connected"]:
+            session_call(tw, opener, "DELETE", f"/api/connectors/{con['id']}/connection")
+        connect_account(tw, opener, con["id"], redirect)
+        print(f"  {who}: connected")
+    status, con = session_call(tw, admin, "POST", f"/api/admin/connectors/{con['id']}/tools/refresh", {})
+    if status >= 300:
+        raise SystemExit(f"reading the tool list: HTTP {status}: {con} (is a server switched on for the client in "
+                         f"Nova's Settings, Connections, and is {a.admin} a member there?)")
+    modes = {t["name"]: ("read" if t.get("readOnlyHint") else "write") for t in con.get("tools", [])}
+    if modes and modes != con["toolModes"]:
+        status, con = session_call(tw, admin, "PUT", f"/api/admin/connectors/{con['id']}",
+                                   dict(want, toolModes=modes, rev=con["rev"]))
+        if status >= 300:
+            raise SystemExit(f"setting the tool modes: HTTP {status}: {con}")
+    reads = sum(1 for m in modes.values() if m == "read")
+    print(f"  tools: {len(modes)} ({reads} read, {len(modes) - reads} write, as Nova marks them); "
+          f"{con.get('connections', '?')} account(s) connected")
+
+
 def cmd_up(tw, a):
     ref = a.image or digest_ref("nova", "dev")
     import secrets as _secrets
@@ -341,7 +501,7 @@ def cmd_up(tw, a):
             fd = os.open(sec, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as f:
                 f.write(_secrets.token_hex(32))
-        env = dict(common_env(a), NOVA_DEMO="1", NOVA_DEMO_PICKER="1")
+        env = dict(common_env(a), NOVA_DEMO="1", NOVA_DEMO_PICKER="1", **mcp_env(tw, "nova-staging"))
         secret_env, secrets_ = {"NOVA_SECRET": "NOVA_STAGING_SECRET"}, {"NOVA_STAGING_SECRET": sec.read_text().strip()}
         with_anthropic(secret_env, secrets_)
         deploy(tw, "nova-staging", "Nova staging", ref, 8200, env, secret_env, secrets_)
@@ -353,7 +513,8 @@ def cmd_up(tw, a):
                 f.write(_secrets.token_hex(32))
         pod = read_env_file(LAPTOP_CONF / "pod.env")
         # the laptop's demo: made once by `nova init --if-new`, kept on the laptop's Mongo between restarts
-        env = dict(common_env(a), NOVA_DEMO="1", NOVA_DEMO_PICKER="1", **{k: pod[k] for k in PLAIN_S3})
+        env = dict(common_env(a), NOVA_DEMO="1", NOVA_DEMO_PICKER="1", **{k: pod[k] for k in PLAIN_S3},
+                   **mcp_env(tw, "nova"))
         if a.owner:  # a Tapas name, or a test person's username (alice) to look the name up
             env["NOVA_TAPAS_OWNER"] = a.owner if re.search(r"-[0-9a-f]{8}$", a.owner) else tw.tapas_name(a.owner)
         secret_env = {"NOVA_SECRET": "NOVA_SECRET"}
@@ -485,6 +646,14 @@ def main():
                    "values (the Mongo and S3 ones, after the laptop's data was made again); never the Anthropic key")
     s.add_argument("--owner", help="NOVA_TAPAS_OWNER for the nova app: the first owner's Tapas name (optional)")
     s.set_defaults(fn=cmd_up)
+    s = sub.add_parser("connect", help="register Nova as a connector in Tapas and connect a person's account")
+    s.add_argument("app", nargs="?", default="nova", choices=["nova", "nova-staging"])
+    s.add_argument("--admin", default="alice", help="a Tapas platform admin, who registers it (default alice)")
+    s.add_argument("--person", default="alice", help="whose account to connect (default alice)")
+    s.add_argument("--reconnect", action="store_true", help="connect the person again")
+    s.add_argument("--resave-secret", action="store_true", help="send the client secret again (after the Keycloak "
+                   "client was made anew with another secret)")
+    s.set_defaults(fn=cmd_connect)
     s = sub.add_parser("probe")
     s.add_argument("--image")
     s.set_defaults(fn=cmd_probe)
