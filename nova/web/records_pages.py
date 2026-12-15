@@ -3904,7 +3904,7 @@ class RecordPages:
         elif tab == "links":
             panel = links_html
         elif tab == "history":
-            panel = parts["recap"] + self._history_panel(me, rt, ref)
+            panel = parts["recap"] + self._history_panel(me, rt, ref, req["query"])
         else:
             panel = self.work_rows(req, me, ref, runs) if runs else "<p class='muted'>No work about this record yet. Moving it along, or starting work on it, shows up here.</p>"
             starts = self.start_buttons(me, rtype, ref, walks=False)  # the work walking it is beside its moves
@@ -4486,24 +4486,6 @@ class RecordPages:
         if listed:
             out.append("<h2>Linked records</h2><ul class='plain'>" + "".join(listed) + "</ul>")
         return ("".join(out) or "<p class='muted'>Nothing links to or from this record yet. Use Link to connect it to another record.</p>"), len(contains) + len(listed)
-
-    def _history_panel(self, me, rt, ref) -> str:
-        """Its history nested by stage (``JourneyPages._journey_html`` over ``Hub.record_journey``): where it has
-        been, the work done in each stage and by whom, and each move with what it ran; what the member may not read
-        is one quiet line. Each version, in detail, is folded below."""
-        versions = keep.framed_history(self.hub, me, ref, self.hub.record_history(me, ref))  # an agent: framed
-        url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(ref)}"
-        out = self._journey_html(me, rt, ref, url)
-        out += (f'<details class="tl-versions"><summary>Each version, in detail</summary>'
-                f'{self._history_in_words(me, rt, ref, versions)}</details>')
-        if self.hub.is_policy_owner(me):  # the privacy officer answers "who looked at my chart?"
-            seen = self.hub.views_of(me, ref)
-            vrows = "".join(f'<tr><td>{self.who(v["actor"])}</td><td>{self._how((v.get("data") or {}).get("how"), me)}</td>'
-                            f'<td class="muted">{self._at(v["at"])}</td></tr>' for v in seen)
-            out += ("<h3>Who viewed it</h3>" + (f"<div class='tablewrap'><table><tr><th scope='col'>Who</th>"
-                    f"<th scope='col'>How</th><th scope='col'>When</th></tr>{vrows}</table></div>" if vrows
-                    else "<p class='muted'>No one has viewed it.</p>"))
-        return out
 
     def page_move(self, req, rtype, rid):
         """A transition screen: what a move asks for (its fields, a comment, a signature) before the record moves."""
