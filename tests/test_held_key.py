@@ -1,10 +1,11 @@
-"""A key a record already holds still saves under ``strict`` when no field declares it any more (core 1.47): a type may
+"""A key a record already holds still saves under ``strict`` when no field declares it any more (core 1.46): a type may
 drop a field and the records that held it keep what they held. A new or changed one is refused."""
 import json
 
 import pytest
 
 from conftest import M
+from nova.hub import Invalid
 from nova import remarks, schema
 
 TYPE = json.dumps({"id": "Slip", "label": "Slip", "scheme": "berths", "strict": True,
@@ -30,7 +31,6 @@ def test_a_changed_or_new_key_is_refused_and_so_is_one_with_nothing_before():
 
 
 def test_the_hub_saves_other_fields_of_a_record_holding_a_dropped_key(hub):
-    from nova.hub import Invalid
     rt = hub.record_type("Customer")
     assert rt.strict
     pid = hub.records.search("Customer")[0]["id"]
@@ -53,7 +53,7 @@ def test_a_held_key_saves_when_the_value_comes_back_as_an_equal_but_separate_obj
     hub.update_record(M(hub, "jo"), ref, {"birthDate": "1991-01-01", "dropped": json.loads(json.dumps(held))})
     got = hub.records.read("Customer", pid)
     assert got["birthDate"] == "1991-01-01" and got["dropped"] == held
-    with pytest.raises(Exception):
+    with pytest.raises(Invalid):
         hub.update_record(M(hub, "jo"), ref, {"dropped": {"words": ["old", {"a": 2}], "n": 2}})
 
 
