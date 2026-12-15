@@ -39,7 +39,7 @@ Two notes, neither blocking:
 | Key | Web page today | Gap and short design | Size |
 |---|---|---|---|
 | base, requires, version | None | Identity and install: modules change by `nova module install/upgrade`, the overlay by `nova overlay upgrade`. **Design:** a read-only "About this organization" card on /settings (base, modules and versions, overlay version) | S |
-| organization: name, code, contacts, timezone, escalation_role, shortcuts, office_format | /settings/organization | None. `requires_core` stays fixed | — |
+| organization: name, code, contacts, timezone, escalation_role, shortcuts, office_format, blank_kinds | /settings/organization | None. `requires_core` stays fixed | — |
 | organization: jurisdiction, privacy_law, data_residency | /settings/data-location (law) | None | — |
 | organization.sbir: name, lead, space, templates_space, 3 folders, 2 template titles | /settings/declared/sbir | None | — |
 | organization.sbir: api, agencies, programs, keywords, max_topics | **None** (not listed in `settings`) | List them in pack.json `settings`. The kinds already exist: words for the lists, number with min 1 and max 200. Add a `url` kind (https only) for the source address, checked when proposed. A `source` setting picks the website's topic search (the default) or the API. `stand_in` is removed (section 2). After P1 the agencies list gives way to Agency records (question 6) | S |
