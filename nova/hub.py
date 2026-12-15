@@ -3959,14 +3959,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return frozenset(out)
 
     WEB_ROUTES = re.compile(r"/api/items/[\w-]+/(claim|complete|release|thinking|model|internet|sources)")
-    WEB_COMMENT_ROUTES = re.compile(r"/api/mentions/mn-[0-9a-f]+/reply")  # not /suggest: it only comments
+    WEB_COMMENT_ROUTES = re.compile(r"/api/mentions/mn-[0-9a-f]+/(reply|sources)")  # not /suggest: it only comments
     WEB_ACK_ROUTE = re.compile(r"/api/items/([\w-]+)/ack")  # only its own mention notice (``web_route_ok`` checks it)
 
     def web_route_ok(self, member: dict, method: str, path: str) -> bool:
         """Whether an agent that only answers may make this call over the HTTP API: an agent with internet access, the
         calls of a step it holds (the hub still decides each one); never a decision, a
         take-over or an acknowledgement. An agent the pack lets comment (``web_comments``) may also answer a mention
-        (``/api/mentions/<id>/reply``; the hub checks it is its own, and open) and acknowledge its own open mention
+        (``/api/mentions/<id>/reply``; the hub checks it is its own, and open) or read the record the mention is on
+        (``/api/mentions/<id>/sources``; ``Mentions.read_tool`` makes the same web checks itself) and acknowledge its own open mention
         notice (``/api/items/<id>/ack``; checked here, and again by the bottom guard)."""
         if not (self.is_web_agent(member) and method == "POST"):
             return False

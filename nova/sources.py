@@ -674,10 +674,10 @@ def cite_words(c: dict, title: str = "") -> str:
 
 
 def step_search(hub, person: dict, agent: dict, specs: list[dict], query: str, limit: int | None, *,
-                warmed: bool) -> dict:
+                warmed: bool, read_tool: str = "sources_read") -> dict:
     """One ``sources_search`` of a step: ``{"body": framed text, "hits", "documents", "late"}``. The first of a visit
     (``warmed`` false) first reads what the sources name that is not indexed yet (:func:`warm`, within
-    :data:`WARM_BUDGET` seconds); a document the person or the agent may not read is neither read nor ranked."""
+    :data:`WARM_BUDGET` seconds); a document the person or the agent may not read is neither read nor ranked. Each hit names ``read_tool``, the tool that reads it."""
     if not warmed:
         warm(hub, specs, WARM_BUDGET)
     got = search_specs(hub, person, specs, query, limit or 6, also=agent, budget=WARM_BUDGET)
@@ -695,7 +695,7 @@ def step_search(hub, person: dict, agent: dict, specs: list[dict], query: str, l
     for h in hits:
         where = f", {h['where']}" if h["where"] else ""
         blocks.append(f"Document: {cite_words(h['cite'], h['title'])} {h['title']}{where}\n(cite it as written above; for "
-                      f"sources_read: ref {h['doc']}, passage {h['n']} of {h['of']})\n{h['text']}")
+                      f"{read_tool}: ref {h['doc']}, passage {h['n']} of {h['of']})\n{h['text']}")
     return {**got, "body": note + framed("\n\n---\n\n".join(blocks))[:LIMIT]}
 
 

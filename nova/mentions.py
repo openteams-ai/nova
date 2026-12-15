@@ -469,7 +469,8 @@ the file in ``field`` it is about, when it is about a file rather than the field
             if read is not None:
                 self._keep_read(mid, [read["doc"]])
             return {"body": got["body"], "error": False}
-        got = srcs.step_search(hub, person, member, specs, str(args["query"]), args.get("limit"), warmed=False)
+        got = srcs.step_search(hub, person, member, specs, str(args["query"]), args.get("limit"), warmed=False,
+                              read_tool="mention_read")
         tracked({"status": "ok" if got["hits"] else "empty", "query": str(args["query"])[:300],
                  "found": len(got["hits"]), "documents": got["documents"],
                  **({"files_withheld": got["files_withheld"]} if got.get("files_withheld") else {}),
