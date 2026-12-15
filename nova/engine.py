@@ -31,6 +31,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta
 
+from . import actions as actionsmod
 from . import acting
 from . import blocks as blockmod
 from . import clock
@@ -1254,6 +1255,13 @@ class Engine:
                     pins[s.block] = hub.block(s.block)[1]["version"]
                 except Exception:  # noqa: BLE001 - reported when the step runs
                     pass
+        action_pins = {}
+        for s in wf.steps:  # and the own actions' versions
+            if s.action and s.action.startswith(actionsmod.PREFIX) and s.action not in action_pins:
+                try:
+                    action_pins[s.action] = hub.action(s.action[len(actionsmod.PREFIX):])[1]["version"]
+                except Exception:  # noqa: BLE001 - reported when the step runs
+                    pass
         skills = {}
         for s in wf.steps:  # and the skill versions, so a skill changed mid-run does not change what agents were told
             b = None
@@ -1274,7 +1282,7 @@ class Engine:
         ctx = {"run": {"id": run_id, "record": record, "subject": subject, "started_by": actor["id"],
                        "start_state": start_state, **({"previous": previous} if previous else {}),
                        "workflow": wid, "parent": parent, **({"origin": origin} if origin else {}),
-                       **({"before": before} if before else {}), "blocks": pins, "skills": skills, "now": utcnow(),
+                       **({"before": before} if before else {}), "blocks": pins, "actions": action_pins, "skills": skills, "now": utcnow(),
                        "today": self.now().date().isoformat()},
                "input": values}
         with hub.db:  # checked in the transaction that starts it: two people pressing at once start one
@@ -2398,13 +2406,16 @@ class Engine:
         problems = getattr(exc, "problems", None)
         if problems and problems != [str(exc)]:
             exc = ValueError(f"{exc}: {'; '.join(problems)}")
-        run["steps"][step.id] = {"state": "failed", "error": str(exc), **(more or {})}
+        more = {**{k: v for k, v in (getattr(exc, "details", None) or {}).items() if v not in (None, "")}, **(more or {})}
+        run["steps"][step.id] = {"state": "failed", "error": str(exc), **more}
         self._save(run)
         self._hist_note(run, step, outcome="failed", by=actor["id"])
         seq = self.hub.track.append(actor, "step.failed", f"step:{step.id}", run_id=run["id"], cause=cause,
                                     data={"step": step.id, "action": step.action, "error": str(exc),
                                           **({"block": step.block} if step.block else {}),
-                                          **{k: v for k, v in (more or {}).items() if k in ("attempt", "interrupted")}})
+                                          **{k: v for k, v in more.items() if k in (
+                                              "attempt", "interrupted", "action_version", "code_sha256", "log",
+                                              "traceback")}})
         self._failed(run, step, exc, seq)
         self._fail_over(run, wf, step, actor, seq)
         return seq
@@ -2428,15 +2439,15 @@ class Engine:
             self._local.inline -= 1
 
     def _in_background(self, step) -> bool:
-        return bool(step.block) and bool(getattr(self.hub, "jobs_async", False)) \
+        return (bool(step.block) or self._is_own(step)) and bool(getattr(self.hub, "jobs_async", False)) \
             and not getattr(self._local, "inline", 0)
 
     def _queue_job(self, run: dict, wf, step, actor: dict, cause) -> None:
         hub = self.hub
         st = run["steps"][step.id]
         try:
-            block = self.block_of(run, step)
-            engine = backend_for(block).name
+            block = self._own_block(run, step) if self._is_own(step) else self.block_of(run, step)
+            engine = actionsmod.OwnEngine.name if self._is_own(step) else backend_for(block).name
         except Exception as exc:  # no such block, no engine for it: it fails where it stands
             self._step_failed(run, wf, step, actor, exc, cause)
             return
@@ -2488,7 +2499,7 @@ class Engine:
             self._save(run)
             seq = hub.track.append(actor, "step.started", f"step:{step_id}", run_id=run_id, cause=st.get("cause"),
                                    data={"step": step_id, "block": block.id, "engine": engine.name,
-                                         "attempt": st.get("attempt"), "params": inputs,
+                                         "attempt": st.get("attempt"), "params": meta.get("params", inputs),
                                          "block_version": meta.get("version")})
             if run.get("item"):
                 self._place(run_id, seq)  # its item says what it waits on
@@ -2547,7 +2558,8 @@ class Engine:
             if failed is None:
                 try:
                     with hub.db:  # a savepoint: outputs that do not fit, or a move refused, leave nothing behind
-                        output, extra = self._block_result(run, block, job["engine"], res or {})
+                        output, extra = self._block_result(run, block, job["engine"], res or {}, step=step, actor=actor,
+                                                           cause=job["cause"])
                         if step.state:
                             self._move_record(run, step, actor, job["cause"])
                 except Exception as e:  # noqa: BLE001
@@ -2695,6 +2707,8 @@ class Engine:
                         with hub.db:  # a savepoint: an automation that fails halfway leaves nothing behind
                             if step.block:
                                 output, extra = self._run_block(run, step, params)
+                            elif self._is_own(step):
+                                output, extra = self._run_block(run, step, params, actor=actor, cause=cause)
                             elif not step.action:  # a step that only moves the record, or chooses the way on
                                 output = {"edge": next((e for e, c in step.route if expr.holds(c, live)), None)} \
                                     if step.route else {}
@@ -3592,21 +3606,89 @@ class Engine:
         except FieldError as exc:
             raise ValueError(f"the inputs for block {block.id!r} have problems: {'; '.join(exc.problems)}") from None
 
-    def _run_block(self, run: dict, step, params: dict) -> tuple[dict, dict]:
-        """Run a python or external block: check its inputs, run it on its engine, check its outputs."""
+    def _run_block(self, run: dict, step, params: dict, *, actor: dict | None = None,
+                   cause=None) -> tuple[dict, dict]:
+        """Run a python or external block (or an own action): check its inputs, run it on its engine, check its
+        outputs (an own action's writes are applied)."""
         block, engine, inputs, meta = self._block_call(run, step, params)
-        return self._block_result(run, block, engine, engine.run(block, inputs, meta))
+        return self._block_result(run, block, engine, engine.run(block, inputs, meta), step=step, actor=actor,
+                                  cause=cause)
+
+    # ------------------------------------------------------------------ own actions
+    @staticmethod
+    def _is_own(step) -> bool:
+        return bool(step.action) and step.action.startswith(actionsmod.PREFIX)
+
+    def _own_block(self, run: dict, step):
+        """The own action a step names, at the version pinned when the run started (as the track sealed it)."""
+        version = ((run["ctx"].get("run") or {}).get("actions") or {}).get(step.action)
+        a, row = self.hub.action(step.action[len(actionsmod.PREFIX):], version)
+        return actionsmod.OwnBlock(a, row["version"])
+
+    def _own_call(self, run: dict, step, params: dict) -> tuple:
+        """What an own action is run with: its pinned version, its parameters (checked) and what the code is given. It
+        works on the run's record, which must be of the action's type. Nothing is run."""
+        hub = self.hub
+        block = self._own_block(run, step)
+        a = block.action
+        try:
+            checked = coerce(a.params, params)
+        except FieldError as exc:
+            raise actionsmod.ActionRefused(f"the parameters of {a.key} have problems: {'; '.join(exc.problems)}",
+                                           actionsmod.details_of(block)) from None
+        ref = str(run.get("record") or "")
+        rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+        if rec is None:
+            raise actionsmod.ActionRefused(f"{a.key} works on a record, and this run has none",
+                                           actionsmod.details_of(block))
+        if not hub.is_a(ref.split("/", 1)[0], a.record):
+            raise actionsmod.ActionRefused(f"{a.key} works on {a.record}, not on {ref.split('/', 1)[0]}",
+                                           actionsmod.details_of(block))
+        block.params = checked
+        given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
+        return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
+                                                    "params": checked}
+
+    def _own_result(self, run: dict, step, block, res: dict, actor: dict, cause) -> tuple[dict, dict]:
+        """What an own action answered: its writes are checked against what it declared (a refusal keeps nothing) and
+        then applied inside the step's savepoint as the automation: the record's fields, the records it makes, the
+        comment. Returns the step's output and what the track keeps of the run."""
+        a = block.action
+        log = str(res.get("log") or "")
+        try:
+            writes = actionsmod.check_writes(self.hub, a, res.get("output"))
+            as_run = lambda fn, p: self._act(fn, run, step, p, actor, cause)  # noqa: E731
+            if writes["set"]:
+                as_run(act_record_update, {"set": writes["set"]})
+            for made in writes["create"]:
+                as_run(act_record_create, made)
+            if writes["comment"]:
+                as_run(act_record_comment, {"by": block.params.get("by"), "body": writes["comment"]})
+        except ValueError as exc:
+            raise actionsmod.ActionRefused(str(exc), actionsmod.details_of(block, log=log)) from None
+        extra = {"action_version": block.version, "code_sha256": block.code_sha256, "runtime": "action",
+                 "engine": actionsmod.OwnEngine.name,
+                 "writes": {"set": sorted(writes["set"]), "create": [m["type"] for m in writes["create"]],
+                            "comment": bool(writes["comment"])}}
+        if log:
+            extra["log"] = log
+        return writes["output"], extra
 
     def _block_call(self, run: dict, step, params: dict) -> tuple:
         """What a block is run with: the block, its engine, its inputs (checked) and what the engine is told of the
         call. Nothing is run."""
+        if self._is_own(step):
+            return self._own_call(run, step, params)
         block = self.block_of(run, step)
         inputs = self._block_inputs(block, step, params)
         return block, backend_for(block), inputs, {"run": run["id"], "step": step.id,
                                                    "version": (run["ctx"]["run"].get("blocks") or {}).get(block.id)}
 
-    def _block_result(self, run: dict, block, engine, res: dict) -> tuple[dict, dict]:
+    def _block_result(self, run: dict, block, engine, res: dict, *, step=None, actor: dict | None = None,
+                      cause=None) -> tuple[dict, dict]:
         """What a block's engine answered, as the step's output (checked) and what the track keeps of the call."""
+        if isinstance(block, actionsmod.OwnBlock):
+            return self._own_result(run, step, block, res, actor or self.automation_actor(run), cause)
         try:
             output = coerce(block.outputs, res.get("output") or {})
         except FieldError as exc:

@@ -24,8 +24,8 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-from . import remarks, schema
-from .fields import check_spec, normalize
+from . import remarks, sandbox, schema
+from .fields import FieldError, check_spec, coerce, normalize
 from .sandbox import check_code
 from .workflows import DefinitionError
 
@@ -174,7 +174,7 @@ def check_definition(hub, source: str) -> Action:
             problems.append(f"writes.set: {rt.label} has no field {name!r}")
         elif name in banned:
             problems.append(f"writes.set: {name} cannot be set by an action: {banned[name]}")
-        elif "*" in f["path"]:
+        elif "*" in f["path"] or any(part.isdigit() for part in f["path"].split(".")):
             problems.append(f"writes.set: {name} is inside a list or table; an action sets whole fields")
     for t in a.create:
         ct = hub.record_type(t)
@@ -222,3 +222,123 @@ def class_flows(hub, a: Action, rt=None) -> dict:
             else:
                 listed.append(f"It {said}")
     return {"refused": refused, "listed": listed}
+
+
+# ------------------------------------------------------------------------------------------------------ running
+WRITE_WORDS = ("set", "create", "comment", "output")  # what the code may return: a closed set, grown by adding keys
+RUNNERS = ("local",)
+
+
+class ActionRefused(ValueError):
+    """An action did not run, or what it answered was refused. The message is plain words; ``details`` is what the
+    track keeps of the run (the version, the code's hash, the sandbox's log and traceback)."""
+
+    def __init__(self, message: str, details: dict | None = None):
+        super().__init__(message)
+        self.details = dict(details or {})
+
+
+class OwnBlock:
+    """An own action as the job queue sees a block: what it is called, its code and which version this run pinned."""
+    runtime = "action"
+
+    def __init__(self, action: Action, version: int):
+        self.action, self.version, self.params = action, version, {}
+        self.id, self.code, self.code_sha256 = action.key, action.code, action.code_sha256
+
+
+def details_of(block: OwnBlock, **more) -> dict:
+    return {"action_version": block.version, "code_sha256": block.code_sha256, **more}
+
+
+def run_sandboxed(code: str, inputs: dict, *, runner: str = "local") -> dict:
+    """The one seam every own action's code goes through: ``{"output": what run() returned, "log": text}``. The only
+    runner is ``local`` (``nova/sandbox.py``, a fresh child process with limits, and the OS boundary where the host gives
+    one); another runner, isolated further, stands behind the same call. Raises ``ActionRefused``."""
+    if runner not in RUNNERS:
+        raise ActionRefused(f"there is no runner {runner!r} for actions")
+    try:
+        return sandbox.run_code(code, inputs)
+    except sandbox.SandboxError as exc:
+        raise ActionRefused(str(exc), {"log": exc.log, "traceback": exc.traceback}) from None
+
+
+class OwnEngine:
+    """The ``local`` engine for an own action (``nova/backends.py`` has the others, for blocks)."""
+    name = "local"
+
+    @staticmethod
+    def run(block: OwnBlock, inputs: dict, meta: dict) -> dict:
+        try:
+            return run_sandboxed(block.code, inputs)
+        except ActionRefused as exc:
+            raise ActionRefused(str(exc), {**details_of(block), **exc.details}) from None
+
+
+def sandbox_input(hub, a: Action, ref: str, rec: dict, params: dict, today: str, now: str) -> dict:
+    """All the code is given, as data: its parameters, the declared fields of the run's record, and the day and time."""
+    rt = hub.record_type(ref.split("/", 1)[0])
+    lc = (rt.lifecycle if rt else None) or {}
+    fields = {}
+    for name in a.reads:
+        f = rt.field(name) if rt else None
+        if f is not None:
+            fields[name] = schema.first(rec, f["path"])
+    return {"params": params, "today": today, "now": now,
+            "record": {"ref": ref, "type": ref.split("/", 1)[0], "state": schema.first(rec, lc["path"]) if lc else None,
+                       "fields": fields}}
+
+
+def check_writes(hub, a: Action, answer: dict) -> dict:
+    """What an action's code returned, checked against what it declared. Raises ValueError (in words) at the first thing
+    it may not do: a key that is not one of ``set``, ``create``, ``comment`` and ``output``, a field it did not declare, a
+    type it may not create, a comment it did not declare. Returns ``{"set": {path: value}, "create": [{type, data}],
+    "comment": text or None, "output": {...}}`` with ``set`` and ``output`` coerced against their field specs."""
+    if not isinstance(answer, dict):
+        raise ValueError("the action answered with something that is not an object")
+    unknown = sorted(k for k in answer if k not in WRITE_WORDS)
+    if unknown:
+        raise ValueError(f"the action wrote {', '.join(unknown)}, which an action may not (it may return "
+                         f"{', '.join(WRITE_WORDS)})")
+    rt = hub.record_type(a.record)
+    sets = answer.get("set") or {}
+    if not isinstance(sets, dict):
+        raise ValueError("set: a table of field = value")
+    out_set = {}
+    for name, value in sets.items():
+        if name not in a.set:
+            raise ValueError(f"the action set {name}, which it did not declare (it declares: "
+                             f"{', '.join(a.set) or 'no field'})")
+        spec = rt.field(name)
+        try:
+            got = coerce([{**spec, "required": False}], {name: value})[name]
+        except FieldError as exc:
+            raise ValueError(f"the action set {name} to a value it cannot hold: {'; '.join(exc.problems)}") from None
+        out_set[spec["path"]] = got
+    creates = answer.get("create") or []
+    if not isinstance(creates, list):
+        raise ValueError("create: a list of {type, data}")
+    if len(creates) > MAX_CREATES:
+        raise ValueError(f"the action asked for {len(creates)} records to be made; at most {MAX_CREATES}")
+    out_create = []
+    for item in creates:
+        if not isinstance(item, dict) or set(item) - {"type", "data"} or not isinstance(item.get("data", {}), dict):
+            raise ValueError("create: each is {type, data}")
+        if item.get("type") not in a.create:
+            raise ValueError(f"the action made {item.get('type')!r}, which it did not declare (it declares: "
+                             f"{', '.join(a.create) or 'no type'})")
+        out_create.append({"type": item["type"], "data": item.get("data") or {}})
+    comment = answer.get("comment")
+    if comment not in (None, "") and not isinstance(comment, str):
+        raise ValueError("comment: text")
+    if comment and not a.comment:
+        raise ValueError("the action commented, which it did not declare")
+    if comment and len(comment) > MAX_COMMENT:
+        raise ValueError(f"the action's comment is longer than {MAX_COMMENT} characters")
+    if answer.get("output") and not a.output:
+        raise ValueError("the action returned output, which it did not declare")
+    try:
+        output = coerce(a.output, answer.get("output") or {}) if a.output else {}
+    except FieldError as exc:
+        raise ValueError(f"the action's output has problems: {'; '.join(exc.problems)}") from None
+    return {"set": out_set, "create": out_create, "comment": comment or None, "output": output}

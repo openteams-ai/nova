@@ -16,7 +16,7 @@ CODE = "def run(input):\n    return {'set': {}, 'comment': None}\n"
 def action(**over):
     doc = {"id": "tidy-note", "title": "Tidy a follow-up's note", "record": "Task",
            "params": [{"name": "by", "type": "member", "required": True}],
-           "reads": ["what"], "writes": {"set": ["note_text"], "comment": True}, "code": CODE}
+           "reads": ["what"], "writes": {"set": ["priority"], "comment": True}, "code": CODE}
     doc.update(over)
     return json.dumps({k: v for k, v in doc.items() if v is not None})
 
@@ -35,8 +35,8 @@ def a_problem(found, word):
 def test_an_action_text_is_read_and_each_mistake_is_said():
     a = actions.parse(action())
     assert (a.id, a.key, a.record, a.reads, a.set, a.comment) == ("tidy-note", "own.tidy-note", "Task", ["what"],
-                                                                 ["note_text"], True)
-    assert a.declared_writes() == {"set": ["note_text"], "create": [], "comment": True}
+                                                                 ["priority"], True)
+    assert a.declared_writes() == {"set": ["priority"], "create": [], "comment": True}
     assert actions.parse(action(code=CODE.splitlines())).code == CODE.rstrip("\n")   # lines, as the plan's example writes them
     for over, word in (({"id": "Tidy Note"}, "id:"), ({"id": "own.x"}, "id:"), ({"title": ""}, "title:"),
                        ({"record": None}, "record:"), ({"writes": {"delete": True}}, "writes.delete"),
@@ -60,6 +60,7 @@ def test_the_record_type_and_its_fields_are_checked(hub):
     a_problem(problems(hub, action(record="Nothing")), "no record type 'Nothing'")
     a_problem(problems(hub, action(reads=["nope"])), "has no field 'nope'")
     a_problem(problems(hub, action(writes={"set": ["nope"]})), "writes.set: Follow-up has no field 'nope'")
+    a_problem(problems(hub, action(record="Customer", reads=[], params=[], writes={"set": ["phone"]})), "inside a list")
     a_problem(problems(hub, action(writes={"create": ["Nothing"]})), "no record type 'Nothing'")
     a_problem(problems(hub, action(params=[], writes={"comment": True})), "named by of type member")
     a_problem(problems(hub, action(params=[{"name": "by", "type": "string"}], writes={"comment": True})), "type member")
@@ -108,12 +109,12 @@ def test_a_value_kept_in_its_own_scheme_goes_nowhere_else_and_other_flows_are_li
     a_problem(problems(hub, keep), "reads reason_text (scheme workshop-service) and would set priority")
     a_problem(problems(hub, action(record="Visit", params=[{"name": "by", "type": "member"}], reads=["reason_text"],
                                    writes={"comment": True})), "would comment")
-    same = hub.check_action(action(record="Visit", params=[], reads=["reason_text"], writes={"set": ["fault_text"]}))
+    same = hub.check_action(action(record="Visit", params=[], reads=["reason_text"], writes={"set": ["urgency_reason"]}))
     assert actions.class_flows(hub, same) == {"refused": [], "listed": []}
     out = actions.class_flows(hub, actions.parse(action(record="Visit", params=[], reads=["priority"],
-                                                        writes={"set": ["reason_text"]})))
-    assert out["refused"] == [] and any("reads priority" in x and "set reason_text" in x for x in out["listed"])
-    hub.check_action(action(record="Visit", params=[], reads=["priority"], writes={"set": ["reason_text"]}))
+                                                        writes={"set": ["urgency_reason"]})))
+    assert out["refused"] == [] and any("reads priority" in x and "set urgency_reason" in x for x in out["listed"])
+    hub.check_action(action(record="Visit", params=[], reads=["priority"], writes={"set": ["urgency_reason"]}))
 
 
 # --------------------------------------------------------------------------------------------- change control
@@ -147,7 +148,7 @@ def test_a_different_policy_owner_approves_and_signs_the_code_and_the_writes(hub
     said = ev["signature"] and ev["data"]["signed"]["meaning"] if "signed" in (ev["data"] or {}) else None
     meaning = (ev.get("signed") or ev["data"].get("signed") or {}).get("meaning", "")
     assert f"version {v} of the Tidy a follow-up's note action" in meaning
-    assert a.code_sha256 in meaning and "sets note_text; comments on the record" in meaning
+    assert a.code_sha256 in meaning and "sets priority; comments on the record" in meaning
     assert said is None or said == meaning
 
 
@@ -168,7 +169,7 @@ def test_the_authors_sponsor_and_whoever_issued_them_a_credential_do_not_approve
 def test_a_newer_version_replaces_the_one_in_force_and_a_proposal_may_be_withdrawn(hub):
     v1 = hub.propose_action(M(hub, "jo"), action())["version"]
     hub.approve_action(M(hub, "rana"), "tidy-note", v1)
-    v2 = hub.propose_action(M(hub, "jo"), action(code="def run(input):\n    return {'set': {'note_text': 'x'}}\n"))["version"]
+    v2 = hub.propose_action(M(hub, "jo"), action(code="def run(input):\n    return {'set': {'priority': 'x'}}\n"))["version"]
     assert (v1, v2) == (1, 2) and hub.action("tidy-note")[1]["version"] == 1
     hub.approve_action(M(hub, "rana"), "tidy-note", v2)
     assert hub.action("tidy-note")[1]["version"] == 2
@@ -185,9 +186,226 @@ def test_an_action_changed_outside_change_control_fails_verify_and_does_not_load
     hub.approve_action(M(hub, "rana"), "tidy-note", hub.propose_action(M(hub, "jo"), action())["version"])
     assert hub.verify()["ok"]
     row = hub.db.action_versions.get("tidy-note@1")
-    hub.db.action_versions.set(row["_id"], {"source": row["source"].replace("note_text", "what")})
+    hub.db.action_versions.set(row["_id"], {"source": row["source"].replace("priority", "what")})
     hub._sealed_ok.clear()
     v = hub.verify()
     assert not v["ok"] and any("tidy-note" in p for p in v["problems"])
     with pytest.raises(Invalid, match="not as it was approved"):
         hub.action("tidy-note")
+
+
+# ======================================================================================================== running
+# Phase B2: a workflow step names own.<id>; the sandbox runs its code; the writes it returns are checked against what it
+# declared and applied as the automation, in the step's savepoint. The sandbox here is the real one.
+import os
+import sys
+
+from nova import sandbox
+from nova.actions import ActionRefused
+
+RUN_CODE = """def run(input):
+    given = input['record']['fields']['given']
+    print('saw ' + given)
+    return {'set': {'active': False},
+            'create': [{'type': 'Customer', 'data': {'name': [{'given': ['Kid'], 'family': 'Lane'}], 'birthDate': '2001-02-03'}}],
+            'comment': 'tidied ' + given + ': ' + input['params']['note'],
+            'output': {'seen': given, 'today': input['today']}}
+"""
+
+
+def customer_action(code=RUN_CODE, **over):
+    doc = {"id": "tidy", "title": "Tidy a customer", "record": "Customer",
+           "params": [{"name": "by", "type": "member", "required": True}, {"name": "note", "type": "string"}],
+           "reads": ["given"], "writes": {"set": ["active"], "create": ["Customer"], "comment": True},
+           "output": [{"name": "seen", "type": "string"}, {"name": "today", "type": "string"}], "code": code}
+    doc.update(over)
+    return json.dumps(doc)
+
+
+def workflow(**over):
+    doc = {"id": "own-run", "title": "Run an own action", "record": "Customer", "trigger": {},
+           "start": {"to": "done", "do": [{"id": "tidy", "title": "Tidy", "action": "own.tidy", "on_fail": "failed",
+                                           "params": {"by": "{{run.started_by}}", "note": "hello"}}]},
+           "state": [{"id": "done", "label": "Done"}, {"id": "failed", "label": "Failed"}]}
+    doc.update(over)
+    return json.dumps(doc)
+
+
+def approved(hub, source, author="jo", approver="rana"):
+    aid = json.loads(source)["id"]
+    return hub.approve_action(M(hub, approver), aid, hub.propose_action(M(hub, author), source)["version"])["version"]
+
+
+def a_customer(hub):
+    from test_rules import _customer
+    return _customer(hub)
+
+
+def live(hub):
+    """The workflow in force, started by jo on a customer; returns the finished run."""
+    from conftest import set_access
+    try:
+        hub.workflow("own-run")
+    except Exception:  # noqa: BLE001
+        out = hub.propose_workflow(M(hub, "jo"), workflow(), "own")
+        hub.approve_workflow(M(hub, "rana"), "own-run", out["version"])
+        set_access(hub, "own-run", start=["workshop-front-desk"])
+    ref = a_customer(hub)
+    run = hub.engine.start(M(hub, "jo"), "own-run", record=ref)
+    return ref, hub.engine.run(run["id"])
+
+
+def test_a_workflow_step_may_name_only_an_action_in_force_on_its_record_type(hub):
+    def refused(src):
+        with pytest.raises(Invalid) as e:
+            hub.propose_workflow(M(hub, "jo"), src, "x")
+        return e.value.problems
+    a_problem(refused(workflow()), "no action 'own.tidy'")                            # not written yet
+    hub.propose_action(M(hub, "jo"), customer_action())
+    a_problem(refused(workflow()), "no action 'own.tidy'")                            # proposed, not approved
+    approved(hub, customer_action(), author="sam")
+    assert hub.propose_workflow(M(hub, "jo"), workflow(), "x")["version"] == 1
+    a_problem(refused(workflow(record="Task", id="own-task")), "works on Customer, and this workflow is about Task")
+    each = json.loads(workflow())
+    each["start"]["do"][0]["for_each"] = "{{run.record}}"
+    a_problem(refused(json.dumps(each)), "once per item")
+
+
+def test_a_run_sets_a_field_makes_a_record_and_comments_as_the_automation(hub):
+    approved(hub, customer_action())
+    before = len(hub.records.search("Customer", limit=None))
+    ref, run = live(hub)
+    assert run["status"] == "completed", run["steps"]
+    rec = hub.records.read(*ref.split("/", 1))
+    assert rec["active"] is False
+    assert len(hub.records.search("Customer", limit=None)) == before + 1
+    out = run["ctx"]["tidy"]
+    assert out["seen"] == rec["name"][0]["given"][0] and out["today"] == run["ctx"]["run"]["today"]
+    from nova.live import live_of
+    said = [c["body"] for c in live_of(hub).comments(M(hub, "jo"), ref)]
+    assert any(b.startswith("tidied " + out["seen"] + ": hello") for b in said)
+    ran = [e for e in hub.track.list(limit=5000) if e["action"] == "action.ran" and e["subject"] == "step:tidy"][0]
+    a, row = hub.action("tidy")
+    assert ran["data"]["code_sha256"] == a.code_sha256 and ran["data"]["action_version"] == 1
+    assert ran["data"]["writes"] == {"set": ["active"], "create": ["Customer"], "comment": True}
+    assert "saw " + out["seen"] in ran["data"]["log"]
+    me = hub.engine.automation_actor(run)["id"]
+    changed = [e for e in hub.track.list(limit=5000) if e.get("run_id") == run["id"] and e["action"].startswith("record.")]
+    assert changed and all(e["actor"] == me for e in changed if e["action"] in ("record.updated", "record.created"))
+
+
+def test_an_undeclared_write_fails_the_step_keeps_nothing_and_goes_to_on_fail(hub):
+    code = "def run(input):\n    print('about to')\n    return {'set': {'active': False, 'gender': 'other'}, 'comment': 'x'}\n"
+    approved(hub, customer_action(code))
+    before = len(hub.records.search("Customer", limit=None))
+    ref, run = live(hub)
+    assert run["steps"]["tidy"]["state"] == "failed" and "gender" in run["steps"]["tidy"]["error"]
+    rec = hub.records.read(*ref.split("/", 1))
+    assert rec.get("active") is not False and rec.get("gender") != "other"
+    assert len(hub.records.search("Customer", limit=None)) == before
+    failed = [e for e in hub.track.list(limit=5000) if e["action"] == "step.failed" and e["subject"] == "step:tidy"][0]
+    a, row = hub.action("tidy")
+    assert failed["data"]["action_version"] == 1 and failed["data"]["code_sha256"] == a.code_sha256
+    assert "about to" in failed["data"]["log"]
+    assert run["status"] == "completed" or run["steps"]["tidy"].get("state") == "failed"
+    assert hub.engine.run(run["id"])["record"] == ref
+
+
+@pytest.mark.parametrize("answer, word", [
+    ("{'delete': True}", "wrote delete"), ("{'create': [{'type': 'Task', 'data': {}}]}", "did not declare"),
+    ("{'set': {'active': 'maybe-not-a-bool', 'gender': 'x'}}", "did not declare"),
+    ("{'comment': 5}", "comment: text"), ("{'create': [{'type': 'Customer', 'data': {}}] * 21}", "at most 20"),
+    ("{'comment': 'x' * 4001}", "longer than 4000"), ("{'output': {'seen': 'x', 'extra': 1}, 'set': 1}", "set: a table"),
+    ("['not', 'an object']", "run() returned")])
+def test_what_an_action_returns_is_checked_against_what_it_declared(hub, answer, word):
+    approved(hub, customer_action(f"def run(input):\n    return {answer}\n"))
+    ref, run = live(hub)
+    assert run["steps"]["tidy"]["state"] == "failed" and word in run["steps"]["tidy"]["error"], run["steps"]["tidy"]
+
+
+def test_a_run_keeps_the_version_it_started_with_after_a_newer_one_is_approved(hub):
+    approved(hub, customer_action(RUN_CODE))
+    hub.jobs_async = True                            # as under nova serve: the step is queued, not run in the request
+    from conftest import set_access
+    out = hub.propose_workflow(M(hub, "jo"), workflow(), "own")
+    hub.approve_workflow(M(hub, "rana"), "own-run", out["version"])
+    set_access(hub, "own-run", start=["workshop-front-desk"])
+    ref = a_customer(hub)
+    run = hub.engine.start(M(hub, "jo"), "own-run", record=ref)
+    run = hub.engine.run(run["id"])
+    assert run["ctx"]["run"]["actions"] == {"own.tidy": 1} and run["steps"]["tidy"]["state"] == "queued"
+    v2 = "def run(input):\n    return {'set': {'active': True}, 'output': {'seen': 'v2'}}\n"
+    assert approved(hub, customer_action(v2), author="sam", approver="amara") == 2
+    assert hub.engine.run_jobs() == 1
+    run = hub.engine.run(run["id"])
+    assert run["status"] == "completed" and run["ctx"]["tidy"]["seen"] != "v2"
+    assert hub.records.read(*ref.split("/", 1))["active"] is False       # version 1's write, not version 2's
+    ran = [e for e in hub.track.list(limit=5000) if e["action"] == "action.ran" and e["subject"] == "step:tidy"][0]
+    assert ran["data"]["action_version"] == 1
+
+
+def test_a_failed_step_keeps_the_traceback_and_the_log(hub):
+    code = ("def run(input):\n    print('step one')\n    return helper(input)\n\n"
+            "def helper(input):\n    return {'set': {}, 'output': {'seen': input['nothing']}}\n")
+    approved(hub, customer_action(code))
+    ref, run = live(hub)
+    st = run["steps"]["tidy"]
+    assert st["state"] == "failed" and "nothing" in st["error"]
+    assert "line 3, in run" in st["traceback"] and "line 6, in helper" in st["traceback"] and "KeyError" in st["traceback"]
+    assert "step one" in st["log"]
+    failed = [e for e in hub.track.list(limit=5000) if e["action"] == "step.failed" and e["subject"] == "step:tidy"][0]
+    assert failed["data"]["traceback"] == st["traceback"]
+
+
+# ------------------------------------------------------------------------------------------- the sandbox's side
+def test_the_child_sees_none_of_nova_environment(monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "must-not-reach-the-child")
+    monkeypatch.setenv("NOVA_ANCHORS", "mongodb://user:pw@host/db")
+    spy = ("import sys, json, os\nreq = json.loads(sys.stdin.read())\n"
+           "print(json.dumps({'ok': True, 'output': {'env': dict(os.environ)}, 'log': ''}))\n")
+    monkeypatch.setattr(sandbox, "_CHILD", spy)
+    got = sandbox.run_code("def run(input):\n    return {}\n", {})
+    assert set(got["output"]["env"]) <= {"LC_CTYPE"}   # what Python itself adds; nothing of Nova's, nothing set here
+    assert "must-not-reach-the-child" not in json.dumps(got)
+
+
+def test_as_a_tapas_app_with_no_boundary_an_action_runs_with_its_limits_and_the_selfcheck_says_so(monkeypatch):
+    from nova import selfcheck
+    monkeypatch.setenv("NOVA_AUTH", "tapas")
+    monkeypatch.setattr(sandbox, "_boundary", {"prefix": [], "network": True, "user": "the server's user"})
+    assert sandbox.boundary_fact()["boundary"] is False
+    code = "def run(input):\n    return {'output': {'n': input['x'] + 1}}\n"
+    assert actions.run_sandboxed(code, {"x": 1})["output"] == {"output": {"n": 2}}           # runs: no refusal
+    monkeypatch.setattr(sandbox, "CPU_SECONDS", 1)
+    with pytest.raises(ActionRefused, match="CPU or memory allowance"):                         # and its limits hold
+        actions.run_sandboxed("def run(input):\n    while True:\n        pass\n", {})
+    detail = selfcheck.sandbox_boundary(types.SimpleNamespace(env={"NOVA_AUTH": "tapas"}))
+    assert detail.startswith("boundary no")
+
+
+def test_with_the_boundary_the_selfcheck_says_yes(monkeypatch):
+    from nova import selfcheck
+    monkeypatch.setattr(sandbox, "_boundary", {"prefix": ["unshare", "--user", "--net"], "network": False, "user": "x"})
+    assert selfcheck.sandbox_boundary(types.SimpleNamespace(env={"NOVA_AUTH": "tapas"})).startswith("boundary yes")
+    assert selfcheck.sandbox_boundary(types.SimpleNamespace(env={})) is None   # said for a Tapas app only
+
+
+def test_only_the_local_runner_stands_behind_the_seam():
+    with pytest.raises(ActionRefused, match="no runner 'elsewhere'"):
+        actions.run_sandboxed("def run(input):\n    return {}\n", {}, runner="elsewhere")
+
+
+def test_an_action_a_workflow_in_force_uses_is_not_retired_from_under_it(hub):
+    from conftest import set_access
+    approved(hub, customer_action())
+    assert hub.retire_blockers("action", "tidy") == []
+    out = hub.propose_workflow(M(hub, "jo"), workflow(), "own")
+    hub.approve_workflow(M(hub, "rana"), "own-run", out["version"])
+    assert [w for w, _ in hub.retire_blockers("action", "tidy")] == ["Run an own action"]
+
+
+def test_an_action_may_comment_only_if_it_declared_it(hub):
+    quiet = customer_action("def run(input):\n    return {'comment': 'unasked'}\n", writes={"set": ["active"]})
+    approved(hub, quiet)
+    ref, run = live(hub)
+    assert run["steps"]["tidy"]["state"] == "failed" and "did not declare" in run["steps"]["tidy"]["error"]

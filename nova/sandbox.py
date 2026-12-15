@@ -22,9 +22,10 @@ and only the last one is a security boundary in the strict sense:
   allows unprivileged user namespaces, inside ``unshare --user --net``: no network at all and no privileges. Run as
   root, the child drops to ``nobody``.
 
-As a Tapas app (``NOVA_AUTH=tapas``) Nova refuses to run a python block on a host that gives no such boundary
-(``refusal()``): Tapas runs apps under a restricted pod security level, where ``unshare`` may not be allowed, and a
-block would then run in the server's own process group, as the server's user, able to read the server's secrets.
+As a Tapas app (``NOVA_AUTH=tapas``) the host may give no such boundary: Tapas runs apps under a restricted pod
+security level, where ``unshare`` may not be allowed. Sandboxing is deferred (issue #27): the code then runs with the
+limits and the audit hook but without the boundary, as the server's own user, so it could read the server's secrets if it
+tried. ``boundary_fact()`` says which it is, and the self-check reports it (``sandbox: boundary no``).
 
 For production, run python blocks on an isolated engine (gVisor, nsjail or a Firecracker VM around this sandbox, or
 an external engine block) rather than relying on this process alone. ``os_boundary()`` says what this host provides.
@@ -44,7 +45,6 @@ import threading
 import types
 
 from . import decimals
-from .integrations import tapas
 
 # Modules a block may import. None of them may be reached *through* another module in block code (``re.enum``,
 # ``statistics.sys``): check_code refuses attributes of a module that are themselves modules.
@@ -62,7 +62,12 @@ NOBODY = 65534
 
 
 class SandboxError(Exception):
-    """The code failed, was refused, or ran too long. The message is for a person."""
+    """The code failed, was refused, or ran too long. The message is for a person; ``log`` is what the code printed and
+    ``traceback`` where in its code it stopped (empty when it never ran)."""
+
+    def __init__(self, message: str, log: str = "", traceback: str = ""):
+        super().__init__(message)
+        self.log, self.traceback = log, traceback
 
 
 def _module(name: str):
@@ -157,6 +162,8 @@ def hook(event, args):
         raise RuntimeError("running new code is not allowed in a block")
     if event in ("builtins.id", "re.compile", "time.sleep", "sys._getframemodulename", "object.__delattr__"):
         return
+    if event == "object.__getattr__" and args[1] in ("tb_frame", "tb_next", "f_code"):   # where an error stopped
+        return
     if event == "object.__setattr__" and args[1] not in ("__code__", "__defaults__", "__kwdefaults__"):
         return
     raise RuntimeError("%%s is not allowed in a block" %% (event,))
@@ -186,6 +193,15 @@ def main():
         if issubclass(kind, ValueError):
             return "it was given a value it cannot use" + more
         return "it hit an error it has no plain words for (%%s%%s)" %% (kind.__name__, (": " + said) if said else "")
+    def trace(exc):                                # where in its code it stopped: its own lines only, no file is read
+        lines, tb = [], exc.__traceback__
+        while tb is not None:
+            if tb.tb_frame.f_code.co_filename == "<block>":
+                lines.append("  line %%d, in %%s" %% (tb.tb_lineno, tb.tb_frame.f_code.co_name))
+            tb = tb.tb_next
+        said = str(exc)
+        return ("Traceback (most recent call last):\n" + "\n".join(lines) + "\n" if lines else "") \
+            + type(exc).__name__ + (": " + said if said else "")
     def exact_in(d):                               # {"$decimal": "12.30"}: an exact number (decimals.tag)
         if len(d) == 1 and isinstance(d.get("$decimal"), str):
             return decimal.Decimal(d["$decimal"])
@@ -238,6 +254,10 @@ def main():
             payload = {"ok": False, "error": ("the block stopped: %%s" %% plain(exc)).rstrip(": ")}
         except BaseException:
             payload = {"ok": False, "error": "the block failed"}
+        try:
+            payload["traceback"] = trace(exc)
+        except BaseException:
+            pass
     try:
         payload["log"] = log.getvalue()[-2000:]
         try:
@@ -283,14 +303,15 @@ def os_boundary() -> dict:
         return _boundary
 
 
-def refusal() -> str | None:
-    """Why python blocks do not run here, in words for a person, or None when they do. As a Tapas app they need the OS
-    boundary (no network, no privileges): without it the child is only a lower-privileged process of the same pod."""
-    if tapas.enabled() and not os_boundary()["prefix"]:
-        return ("Python blocks do not run in this app: it runs under Tapas, whose restricted pod does not let Nova "
-                "start a locked-down process (no unprivileged user namespaces), and without that a block would run "
-                "beside the server's secrets. Use an external engine block, or a host that allows it.")
-    return None
+def boundary_fact() -> dict:
+    """What this host gives the child, as a fact for the self-check to report: ``{"boundary": bool, "network": bool,
+    "user": str}``. ``boundary`` is whether the child runs inside ``unshare --user --net`` (no network, no privileges).
+    Where it is False (Tapas runs apps under a restricted pod security level) the child still has a fresh process, an
+    empty environment, the time, CPU, memory and size limits and the audit hook, which guard against runaway code but not
+    hostile code: it runs as the server's own user. That is accepted while the pod holds nothing worth protecting
+    (sandboxing is deferred: issue #27)."""
+    b = os_boundary()
+    return {"boundary": bool(b["prefix"]), "network": b["network"], "user": b["user"]}
 
 
 _ZONE = re.compile(r"^(UTC|[A-Z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+){1,2})$")
@@ -321,8 +342,6 @@ def run_code(code: str, inputs: dict, *, timeout: float = TIMEOUT) -> dict:
     problems = check_code(code)
     if problems:
         raise SandboxError("; ".join(problems))
-    if (why := refusal()):
-        raise SandboxError(why)
     request = json.dumps({"code": code, "input": decimals.tag(inputs), "zones": _zones(code, inputs)}, default=str)
     if len(request) > MAX_IO:
         raise SandboxError("the block's input is too large")
@@ -349,7 +368,8 @@ def run_code(code: str, inputs: dict, *, timeout: float = TIMEOUT) -> dict:
             (proc.stderr.strip().splitlines() or ["no output"])[-1][:300]
         raise SandboxError(f"the block stopped without an answer: {why}") from None
     if not payload.get("ok"):
-        raise SandboxError(str(payload.get("error") or "the block failed"))
+        raise SandboxError(str(payload.get("error") or "the block failed"), str(payload.get("log", "")),
+                           str(payload.get("traceback", "")))
     if not isinstance(payload.get("output"), dict):
         raise SandboxError("the block's answer is not an object")
     return {"output": decimals.untag(payload["output"]), "log": str(payload.get("log", ""))}
