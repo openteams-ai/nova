@@ -39,7 +39,7 @@ _ID = re.compile(r"[a-z0-9][a-z0-9_.-]*[a-z0-9]")  # a member id as ``@id`` read
 
 # Spreadsheets and presentations: their comments hold no link, so a mention can't be read from them (``comments_in`` gives
 # none for these kinds).
-NO_LINK_KINDS = {"ods", "xls", "xlsx", "xlsm", "xlsb", "xltx", "xltm", "csv", "odp", "ppt", "pptx", "pptm", "ppsx", "potx"}
+NO_LINK_KINDS = {"ods", "ots", "xlsx", "xltx", "xls", "csv", "odp", "otp", "pptx", "potx", "ppt", "odg"}
 NO_MENTION_NOTICE = ("Mentions work in text documents. To ask someone about this file, use the comments on the record page.")
 
 

@@ -27,6 +27,7 @@ DISCOVERY = """<?xml version="1.0" encoding="utf-8"?>
 <app name="writer"><action default="true" ext="odt" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/>
 <action ext="odt" name="view" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 <app name="calc"><action ext="ods" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?&lt;ui=UI_LLCC&amp;&gt;"/></app>
+<app name="calc-template"><action ext="ots" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 <app name="impress"><action ext="odp" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 <app name="word"><action ext="docx" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 <app name="excel"><action ext="xlsx" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>

@@ -317,10 +317,11 @@ class LivePages:
                 f'<div class="filters"><button class="primary">Comment</button></div></form>')
         from .. import filecomments
         from ..integrations import collabora as cool
+        unseen = visibility.hidden_fields(self.hub, me, rt)  # the files the page shows (``files_html``): no hidden field
         sheets = any(filecomments.holds_no_links(cool.extension(str(a.get("name") or ""), str(a.get("contentType") or "")))
-                     for f in rt.fields if f["type"] == "attachment"
-                     for v in schema.get(rec, f["path"]) for a in (v if isinstance(v, list) else [v])
-                     if isinstance(a, dict) and a.get("blob"))
+                     for f in rt.fields if f["type"] == "attachment" and f.get("show", True) is not False and f not in unseen
+                     for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with")))
+                     for a in (v if isinstance(v, list) else [v]) if isinstance(a, dict) and a.get("blob"))
         return ('<section class="page-comments record-comments" id="comments" '
                 'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>'
                 + (f'<p class="muted" data-sheet-mention-hint>{e(filecomments.NO_MENTION_NOTICE)}</p>' if sheets else "")

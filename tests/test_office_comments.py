@@ -202,6 +202,8 @@ def _file_doc(hub, name, data, ctype):
 
 @pytest.mark.parametrize("name,kind,ctype", [
     ("Budget.xlsx", "xlsx", cool.mime_of("xlsx")),
+    ("Sheet.ots", "ods", cool.mime_of("ots")),  # an ods blank under a template name
+    # an odp blank under a .pptx name is enough: the notice reads the name's extension, not the file's bytes
     ("Deck.pptx", "odp", "application/vnd.openxmlformats-officedocument.presentationml.presentation")])
 def test_a_sheet_or_a_deck_tells_the_person_mentions_work_in_text_documents_and_the_record_page_says_it_too(
         docs, mock_cool, monkeypatch, name, kind, ctype):
@@ -219,3 +221,15 @@ def test_a_sheet_or_a_deck_tells_the_person_mentions_work_in_text_documents_and_
     text = f"/records/{text_ref}/office/file/{text_blob}"
     assert "data-office-mention-hint" not in _page(app, text)[2].decode() and "data-nolinks" not in _page(app, text)[2].decode()
     assert "data-sheet-mention-hint" not in _page(app, f"/records/{text_ref}")[2].decode()
+
+
+def test_a_hidden_attachment_field_brings_up_no_notice(docs, mock_cool, monkeypatch):
+    hub, text_ref, text_blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    ref, blob = _file_doc(hub, "Budget.xlsx", cool.blank_document("xlsx"), cool.mime_of("xlsx"))
+    assert "data-sheet-mention-hint" in _page(app, f"/records/{ref}")[2].decode()
+    for f in hub.record_type("Document").fields:
+        if f["type"] == "attachment":
+            monkeypatch.setitem(f, "show", False)
+    assert "data-sheet-mention-hint" not in _page(app, f"/records/{ref}")[2].decode()
