@@ -7,8 +7,8 @@ here knows what kind of record it is on: a page, a document, anything with text.
 An anchor is one of two kinds. *Text*: a passage of a field of the record (``field``, with the ``quote``), or the record
 as a whole. *File*: a file the record holds in an attachment field (``field`` and the file's name, ``file``), with an
 optional quote of its words; the mentioned member is given the file's text (:func:`nova.filetext.text_of`), read as they
-may read it. Nothing writes a file anchor now (a comment is always on the record); the ones stored before are kept and
-read as before.
+may read it. A comment written inside an office file (``Wopi._tell_mentioned``) is a file anchor too: ``file:<field>:<key of the
+thread's first comment>``, with the file's name, the comment's ``key`` and the thread's.
 
 Mentioning someone gives them a notice in their inbox, on a run of its own (the built-in ``mention`` workflow), so a
 person sees it where they see the rest of their work and an agent finds it through ``/api/inbox``. What the notice
@@ -190,12 +190,13 @@ class Mentions:
     # ------------------------------------------------------------------ mentioning
     def mention(self, author: dict, ref: str, text: str, *, anchor: str = "", quote: str = "", field: str = "",
                 file: str = "", cause: int | None = None, skip_refused: bool = False, source: str = "",
-                comment: str = "", thread: str = "") -> list[dict]:
+                comment: str = "", thread: str = "", writer: str = "") -> list[dict]:
         """Record and send each mention in ``text`` (written by ``author`` on ``ref``). ``anchor`` is where it was
         written (a comment thread's id, or a field of the record); ``source`` the comment or reply it is in (so deleting that
         comment can be told to the one who is later given it); ``quote`` the passage it is about; ``file`` the name of
 the file in ``field`` it is about, when it is about a file rather than the field's text; ``comment`` and ``thread`` the
-        key of the comment inside that file it was made in, and of the first comment of its thread. With
+        key of the comment inside that file it was made in, and of the first comment of its thread; ``writer`` the id of the
+        member who wrote the words when that is not ``author`` (who saved them), and is the one never told. With
         ``skip_refused`` (text saved by several people at once), a member who may not read ``ref`` is left out and
         the refusal is tracked, instead of stopping the save."""
         if skip_refused:
@@ -207,7 +208,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
             members = self.check(author, ref, text)
         out = []
         for m in members:
-            if m["id"] == author["id"]:
+            if m["id"] == (writer or author["id"]):
                 continue
             out.append(self._send(author, ref, m, text=text, anchor=anchor, quote=quote, field=field, file=file,
                                   cause=cause, source=source, comment=comment, thread=thread))
@@ -432,7 +433,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
             if not anchor.startswith("c-"):  # mentioned in the text itself: the answer starts a thread on that passage
                 line = next((ln for ln in row["quote"].splitlines() if f"@{member['id']}" in ln), row["quote"])[:500]
                 c = live.comment(member, ref, body or "Suggested a change.", quote=line, field=row["field"])
-                self.answered(member, ref, anchor)
+                self.answered(member, ref, anchor, only=row["id"])
                 if suggest is None:
                     return c
                 anchor = c["id"]
@@ -441,9 +442,11 @@ the file in ``field`` it is about, when it is about a file rather than the field
                                     str(suggest.get("find") or ""), str(suggest.get("text") or ""), body)
             return live.reply(member, ref, anchor, body)
 
-    def answered(self, member: dict, ref: str, anchor: str, cause: int | None = None) -> None:
-        """``member`` answered in the thread at ``anchor``: its open mentions there are done."""
-        for row in self.db.mentions.find({"ref": ref, "anchor": anchor, "member": member["id"], "answered": False}):
+    def answered(self, member: dict, ref: str, anchor: str, cause: int | None = None, only: str = "") -> None:
+        """``member`` answered in the thread at ``anchor``: its open mentions there are done, or only mention ``only``
+        (the others there were not what it answered)."""
+        flt = {"ref": ref, "anchor": anchor, "member": member["id"], "answered": False, **({"_id": only} if only else {})}
+        for row in self.db.mentions.find(flt):
             self.db.mentions.set(row["_id"], {"answered": True, "answered_at": utcnow()})
             item = self.db.items.get(row["item"])
             if item and item["status"] in ("open", "claimed"):

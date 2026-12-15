@@ -1062,9 +1062,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for row in db.follows.find({"ref": ref}):
             db.follows.delete({"_id": row["_id"]})
             db.follows.replace({**row, "_id": row["_id"].replace(ref, new_ref), "ref": new_ref})
-        for coll in ("mentions", "live_comments", "office_drafts", "file_comments"):
+        for coll in ("mentions", "live_comments", "office_drafts"):
             for row in db[coll].find({"ref": ref}):
                 db[coll].set(row["_id"], {"ref": new_ref})
+        for row in db.file_comments.find({"ref": ref}):  # the ref is in its id: the comments sent stay sent
+            db.file_comments.delete({"_id": row["_id"]})
+            db.file_comments.insert({**row, "_id": swap(row["_id"]), "ref": new_ref})
         for row in db.live_sessions.find({"ref": ref}):
             db.live_sessions.delete({"_id": row["_id"]})
             db.live_sessions.replace({**row, "_id": swap(row["_id"]), "ref": new_ref})

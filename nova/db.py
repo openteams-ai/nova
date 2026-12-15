@@ -148,7 +148,7 @@ SHAPES = {
     # a comment written inside an office file that Nova has sent on (nova/integrations/wopi.py ``_tell_mentioned``): one
     # row per comment text, so a saved file sends each new comment or reply once; ``key``, ``sent_key`` and ``thread``
     # (the first comment's ``key``) are those of nova/filecomments.py, ``sent_to`` the members it was sent to
-    "file_comments": ('"Type/id|field|sent_key"', "ref field key sent_key thread by sent_to at"),
+    "file_comments": ('"Type/id|field|sent_key", or "Type/id|field|*" once the file was first seen', "ref field key sent_key thread by sent_to at baseline"),
     "live_sessions": ('"Type/id#field"', "ref field base_version base_text base_seq text seq members contributors "
                                          "pv started last_op checkpoints saved_at saved_reason outside_at ended"),
     "live_ops": ('"session@seq"', "session seq cid op by at outside"),

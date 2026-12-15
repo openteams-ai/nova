@@ -392,48 +392,78 @@ class Wopi:
             raise CommentsOnly(COMMENTS_ONLY)
 
     def _tell_mentioned(self, member: dict, sess: dict, blob: str) -> None:
-        """A save Nova has received (an autosave too): each comment of the file that was not sent before (a comment is told
-        by its ``sent_key``, kept in ``file_comments``) is sent, by the person who saved, to each member it links to and,
-        when it is a person's reply in a thread, to each agent already in that thread (mentioned in it, or having written
-        in it). An agent's own comment sends nothing, and the saver is not sent their own. A member who may not read the
-        record is left out, as in any comment. Noting it never fails the save."""
+        """A save Nova has received (an autosave too, and before it is a version: a save the record then refuses has
+        sent its comments already): each comment of the file that was not sent before (a comment is told by its
+        ``sent_key``, kept in ``file_comments``) is sent, to each member it links to and, when it is a person's reply
+        in a thread, to each agent already mentioned in that thread. The member who wrote the comment (its author's
+        display name, one member's) is not sent their own; if the author is not told apart, the saver is not. A member
+        who may not read the record is left out, as in any comment. The first time a file is seen, the comments of the
+        version before this save (``sess["base"]``) are taken as sent, as the rule before this one sent them when it
+        was kept. A comment is checked, sent and noted in one transaction, so two saves that overlap send it once. Noting
+        it never fails the save."""
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
         if ext not in ("docx", "odt"):
             return
         try:
             got = self.hub.db.get_file(blob)
             comments = filecomments.comments_in(got[0], ext) if got else []
+            ref, field = sess["ref"], sess["field"]
+            self._baseline(ref, field, sess, ext)
             if not comments:
                 return
-            ref, field = sess["ref"], sess["field"]
-            agents = {m["name"]: m["id"] for m in self.hub.members("agent")}
             from ..mentions import mentions_of
             mentions = mentions_of(self.hub)
+            people: dict[str, list[str]] = {}
+            for m in self.hub.members():
+                people.setdefault(m["name"], []).append(m["id"])
+            agents = {m["id"] for m in self.hub.members("agent")}
             for t in filecomments.threads(comments):
-                present: dict[str, None] = {}  # the agents in this thread so far
+                present: dict[str, None] = {}  # the agents mentioned in this thread so far
                 for c in t["comments"]:
-                    if c["author"] in agents:
-                        present[agents[c["author"]]] = None
+                    try:
+                        with self.hub.db:
+                            row = self.hub.db.file_comments.get(f"{ref}|{field}|{c['sent_key']}")
+                            if row:
+                                present.update({m: None for m in row["sent_to"] if m in agents})
+                                continue
+                            named = people.get(c["author"]) or []
+                            writer = named[0] if len(named) == 1 else member["id"]
+                            ids = [m for m in dict.fromkeys([*filecomments.linked(c), *(present if c["parent"] else ())])
+                                   if m != writer]
+                            if not ids:
+                                continue
+                            sent = mentions.mention(
+                                member, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
+                                anchor=f"file:{field}:{t['key']}", quote=c["text"][:500], field=field, file=sess["name"],
+                                skip_refused=True, comment=c["key"], thread=t["key"], writer=writer)
+                            to = [r["member"] for r in sent]
+                            self.hub.db.file_comments.insert(
+                                {"_id": f"{ref}|{field}|{c['sent_key']}", "ref": ref, "field": field, "key": c["key"],
+                                 "sent_key": c["sent_key"], "thread": t["key"], "by": member["id"], "sent_to": to,
+                                 "at": _iso(_now())})
+                        present.update({m: None for m in to if m in agents})
+                    except Exception:  # noqa: BLE001 - one comment that cannot be sent costs neither the others nor the save
                         continue
-                    row = self.hub.db.file_comments.get(f"{ref}|{field}|{c['sent_key']}")
-                    if row:
-                        present.update({m: None for m in row["sent_to"] if m in agents.values()})
-                        continue
-                    ids = [m for m in dict.fromkeys([*filecomments.linked(c), *(present if c["parent"] else ())])
-                           if m != member["id"]]
-                    if not ids:
-                        continue
-                    words = c["text"][:500]
-                    sent = mentions.mention(member, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
-                                            anchor=f"file:{field}:{t['key']}", quote=words, field=field, file=sess["name"],
-                                            skip_refused=True, comment=c["key"], thread=t["key"])
-                    to = [r["member"] for r in sent]
-                    self.hub.db.file_comments.insert({"_id": f"{ref}|{field}|{c['sent_key']}", "ref": ref, "field": field,
-                                                      "key": c["key"], "sent_key": c["sent_key"], "thread": t["key"],
-                                                      "by": member["id"], "sent_to": to, "at": _iso(_now())})
-                    present.update({m: None for m in to if m in agents.values()})
         except Exception:  # noqa: BLE001 - a notice that cannot be sent never costs the person their save
             return
+
+    def _baseline(self, ref: str, field: str, sess: dict, ext: str) -> None:
+        """The first time ``ref``'s ``field`` is seen (no ``*`` row): the comments of the version before this save are
+        noted as sent, without sending, so a file saved before ``file_comments`` existed is not told again."""
+        marker = f"{ref}|{field}|*"
+        if self.hub.db.file_comments.get(marker):
+            return
+        with self.hub.db:
+            before = self.hub.db.get_file(sess["base"])
+            for t in filecomments.threads(filecomments.comments_in(before[0], ext) if before else []):
+                for c in t["comments"]:
+                    _id = f"{ref}|{field}|{c['sent_key']}"
+                    if not self.hub.db.file_comments.get(_id):
+                        self.hub.db.file_comments.insert(
+                            {"_id": _id, "ref": ref, "field": field, "key": c["key"], "sent_key": c["sent_key"],
+                             "thread": t["key"], "by": "", "sent_to": [], "at": _iso(_now()), "baseline": True})
+            self.hub.db.file_comments.insert({"_id": marker, "ref": ref, "field": field, "key": "", "sent_key": "*",
+                                              "thread": "", "by": "", "sent_to": [], "at": _iso(_now()), "baseline": True})
 
     def _may_still_write(self, mid: str, rtype: str) -> bool:
         try:

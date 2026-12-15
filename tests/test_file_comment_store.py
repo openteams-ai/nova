@@ -87,19 +87,14 @@ def test_a_persons_reply_without_an_at_reaches_the_agent_in_the_thread(wopi_docs
 def test_a_reply_in_a_thread_no_agent_is_in_sends_nothing(wopi_docs):
     hub, ref, blob, w = wopi_docs
     _kept(w, hub, ref, blob, "rana", _thread(_first(), _reply("Just people talking")))
-    assert hub.db.mentions.find() == [] and hub.db.file_comments.find() == []
+    assert hub.db.mentions.find() == [] and [r["_id"] for r in hub.db.file_comments.find()] == [f"{ref}|file|*"]  # only the marker
 
 
-def test_an_agents_own_reply_sends_nothing_and_keeps_it_in_the_thread(wopi_docs):
+def test_a_person_who_shares_an_agents_name_is_still_heard(wopi_docs):
     hub, ref, blob, w = wopi_docs
     name = M(hub, AGENT)["name"]
-    after = _kept(w, hub, ref, blob, "rana", _thread(_first(AGENT)))
-    n = len(_notices(hub, AGENT))
-    after = _kept(w, hub, ref, after, "rana", _thread(_first(AGENT), _reply("The time is right.", name="b", author=name)))
-    assert len(_notices(hub, AGENT)) == n and len(hub.db.mentions.find()) == n  # it told neither itself nor anyone
-    _kept(w, hub, ref, after, "rana", _thread(_first(AGENT), _reply("The time is right.", name="b", author=name),
-                                              _reply("Thanks, and the rota?", name="c", parent="b", date="2026-12-15T09:09:00")))
-    assert len(_notices(hub, AGENT)) == n + 1  # a person answered the agent: it is sent
+    _kept(w, hub, ref, blob, "rana", _thread(("a", "", name, "2026-12-15T09:00:00", "Is this right?", ["amara"])))
+    assert len(_notices(hub, "amara")) == 1  # a file holds only display names: a name is no proof of who wrote it
 
 
 def test_a_person_who_may_not_read_the_record_is_left_out_of_a_follow_up(wopi_docs):
@@ -123,7 +118,94 @@ def test_an_autosave_sends_and_the_kept_save_after_it_does_not_repeat(wopi_docs)
 def test_the_stored_row_names_the_comment_its_thread_and_whom_it_went_to(wopi_docs):
     hub, ref, blob, w = wopi_docs
     _kept(w, hub, ref, blob, "rana", _thread(_first(AGENT, "amara")))
-    (row,) = hub.db.file_comments.find()
+    (row,) = [r for r in hub.db.file_comments.find() if not r.get("baseline")]
     assert set(row) == {"_id", "ref", "field", "key", "sent_key", "thread", "by", "sent_to", "at"}
     assert row["ref"] == ref and row["field"] == "file" and row["by"] == "rana" and row["thread"] == row["key"]
     assert sorted(row["sent_to"]) == ["amara", AGENT] and row["_id"] == f"{ref}|file|{row['sent_key']}"
+
+
+def test_a_member_is_told_of_a_comment_a_colleague_wrote_even_when_they_saved_it(wopi_docs):
+    hub, ref, blob, w = wopi_docs
+    amara = M(hub, "amara")["name"]
+    _kept(w, hub, ref, blob, "rana", _thread(("a", "", amara, "2026-12-15T09:00:00", "Rana, please look", ["rana"])))
+    assert len(_notices(hub, "rana")) == 1
+    _kept(w, hub, ref, hub.read_record(M(hub, "rana"), ref)["file"]["blob"], "rana",
+          _thread(("a", "", amara, "2026-12-15T09:00:00", "Rana, please look", ["rana"]),
+                  ("b", "", M(hub, "rana")["name"], "2026-12-15T09:30:00", "A note to self", ["rana"])))
+    assert len(_notices(hub, "rana")) == 1  # a comment rana wrote does not tell rana
+
+
+def test_the_comments_of_a_file_saved_before_the_store_are_taken_as_sent_but_a_new_one_is_sent(wopi_docs):
+    hub, ref, blob, w = wopi_docs
+    old = hub.add_file(M(hub, "rana"), "Document", _thread(_first(AGENT)), "Visitors.odt", cool.mime_of("odt"))
+    hub.update_record(M(hub, "rana"), ref, {"file": old})  # kept before the store existed: no rows, nothing sent
+    assert hub.db.file_comments.find() == []
+    _kept(w, hub, ref, old["blob"], "rana", _thread(_first(AGENT), ("c", "", "Jo", "2026-12-15T10:00:00", "Another", [AGENT])))
+    got = _notices(hub, AGENT)
+    assert len(got) == 1 and "Another" in got[0]["quote"]  # the new comment of that save is sent, the old one is not
+    assert hub.db.file_comments.get(f"{ref}|file|*")
+
+
+def test_two_saves_that_overlap_send_a_comment_once(wopi_docs, monkeypatch):
+    import threading
+    from nova.mentions import Mentions
+    hub, ref, blob, w = wopi_docs
+    new = hub.add_file(M(hub, "rana"), "Document", _thread(_first(AGENT)), "Visitors.odt", cool.mime_of("odt"))["blob"]
+    fid, _ = _open(w, hub, ref, blob, "rana")
+    rana, second_started, first_in = M(hub, "rana"), threading.Event(), threading.Event()
+    real = Mentions.mention
+
+    def mention(self, *a, **k):
+        if not first_in.is_set():  # the first save is sending: the other save starts now, and comes in behind it
+            first_in.set()
+            assert second_started.wait(30)
+        return real(self, *a, **k)
+    monkeypatch.setattr(Mentions, "mention", mention)
+    one = threading.Thread(target=lambda: w._tell_mentioned(rana, w.db.get(fid), new))
+
+    def other():
+        assert first_in.wait(30)
+        second_started.set()
+        w._tell_mentioned(rana, w.db.get(fid), new)
+    two = threading.Thread(target=other)
+    one.start(); two.start(); one.join(60); two.join(60)
+    assert len(_notices(hub, AGENT)) == 1
+    assert len([r for r in hub.db.file_comments.find() if not r.get("baseline")]) == 1
+
+
+def test_a_bad_comment_does_not_stop_the_ones_after_it(wopi_docs, monkeypatch):
+    from nova.mentions import Mentions
+    hub, ref, blob, w = wopi_docs
+    real = Mentions.mention
+
+    def mention(self, author, ref, text, **k):
+        if "first" in text:
+            raise RuntimeError("could not send")
+        return real(self, author, ref, text, **k)
+    monkeypatch.setattr(Mentions, "mention", mention)
+    _kept(w, hub, ref, blob, "rana", _thread(_first(AGENT, words="first one"),
+                                             ("c", "", "Jo", "2026-12-15T10:00:00", "second one", [AGENT])))
+    got = _notices(hub, AGENT)
+    assert len(got) == 1 and "second" in got[0]["quote"]
+
+
+def test_answering_the_first_mention_of_a_thread_leaves_its_follow_up_open(wopi_docs):
+    hub, ref, blob, w = wopi_docs
+    after = _kept(w, hub, ref, blob, "rana", _thread(_first(AGENT)))
+    _kept(w, hub, ref, after, "rana", _thread(_first(AGENT), _reply("What about the badges?")))
+    first, follow = sorted(_notices(hub, AGENT), key=lambda r: r["at"])
+    assert first["anchor"] == follow["anchor"]
+    from nova.mentions import mentions_of
+    mentions_of(hub).reply(M(hub, AGENT), first["id"], "Yes, the time is right.")
+    assert hub.db.mentions.get(first["id"])["answered"] and not hub.db.mentions.get(follow["id"])["answered"]
+    assert hub.db.items.get(follow["item"])["status"] == "open"
+
+
+def test_the_comments_sent_stay_sent_when_a_record_changes_its_ref(wopi_docs):
+    hub, ref, blob, w = wopi_docs
+    _kept(w, hub, ref, blob, "rana", _thread(_first(AGENT)))
+    (row,) = [r for r in hub.db.file_comments.find() if not r.get("baseline")]
+    hub._carry_over(ref, "Policy/p1")
+    moved = [r for r in hub.db.file_comments.find() if r["ref"] == "Policy/p1"]
+    assert {r["_id"] for r in moved} >= {row["_id"].replace(ref, "Policy/p1", 1)} and not any(
+        r["_id"].startswith(ref) for r in hub.db.file_comments.find())
