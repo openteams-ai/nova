@@ -167,9 +167,14 @@ The app can be restarted or moved, so it keeps no file: the secret is `NOVA_SECR
 image writes only to `/tmp` and `/scratch`, never under `$HOME` (Tapas mounts a shared app's home read-only). Nova does
 not start as a Tapas app without `NOVA_SECRET`, or, with a state folder, without a Mongo `NOVA_ANCHORS`, and says which.
 
-**Python blocks are refused** where the host gives no OS boundary (`unshare --user --net`; Tapas runs apps under Pod
-Security `restricted`, which may not allow it). They would otherwise run as the server's user, able to read its secrets.
-A workflow that needs one fails in words; none of the shipped modules does.
+**Code runs with its limits, and without the OS boundary where the host gives none.** Python blocks and own actions
+(`nova/sandbox.py`) run in a fresh child process with an empty environment, time, CPU, memory and size limits and an audit
+hook. Where `unshare --user --net` works (the laptop) the child also has no network and no privileges. Tapas runs apps under
+Pod Security `restricted`, which may not allow that: there the child runs as the server's own user, so it could read the
+server's secrets, files and database if it tried. The limits guard against runaway code, not hostile code. That is accepted
+while the pod holds nothing worth protecting (sandboxing is deferred, issue #27); a model key or a Mongo password set as a
+Tapas secret counts as something worth protecting. The self-check reports which it is: `nova selfcheck: note: sandbox:
+boundary yes` or `boundary no`.
 
 ## The image and its start script
 
