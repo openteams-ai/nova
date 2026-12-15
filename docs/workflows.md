@@ -621,7 +621,16 @@ managers", "Ask an analyst to call the client"):
   yet sent, work an agent may take or has taken. A record it started whose work only waits for a person is theirs to
   move on, so the move is settled though that work is open. A move of work about the record rather than its own
   workflow (a draft, a triage) folds as soon as it is settled; the record's own move stays open for ten minutes.
-- **History** tells the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
+- **History** is a table of what changed: Date, Actor, Change, Initial value and End value, newest first
+  (`Hub.history_rows`, `nova/history.py`). A row is one field changed (a member by name, a choice by its label, a reference
+  by its key and title), a move (the states it went between, and its Note), a signature, a file replaced, a comment, reply
+  or deletion, or the record's making; the rows of one save sit together (a move with the signature that made it and the
+  fields it wrote), each saying its date and its actor in full. The actor is marked by what it is: a person or an agent
+  by avatar and name, a workflow or scheduled work by the gear and the automation badge ("the Review workflow", "after
+  Jo's move"). A field the reader may not read is one row of "Hidden" with no name or value, and a record they may not
+  read is "a record you may not read". The form above the table filters by who, what, and the days (in the organization's
+  time zone) and reverses the order, all on the server and in the address; it is paged by fifty saves, with Newer and Older.
+  **By stage** (one click away, `?tab=history&hv=stages`) is the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
   the top are the stages it has been in, in order: a stop its own workflow keeps is one, but another workflow's
   stop is where that run is, not the record (a record another workflow has filed elsewhere is still where it was),
   so that move is told in the stage the record stayed in, without where the run went. The first stage names whoever made the record (no one, when
