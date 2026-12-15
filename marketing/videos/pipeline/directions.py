@@ -1,7 +1,11 @@
 """What the browser does in each scene: a video's directions file (directions/<slug>.toml).
 
+    [org]                         # the organization the build sets up (`nova init --overlay <overlay> --owner <name>`)
+    overlay = "openteams"         # an overlay's directory, or the name of an example under overlays/
+    owner = {id = "ana", name = "Ana Ng"}   # the first owner; init makes the id from the name, and the build
+                                  # stops if it is not this one
     sign = ["omar", "kayla"]      # who types a passphrase on camera (default: every scene's member); every person's
-                                  # is set for the recording (member set-passphrase --every-person)
+                                  # has a passphrase for the recording (a final build)
     ack = ["omar", "kayla"]       # whose notices from the demo's seed are cleared first (default: every scene's member)
     dev = false                   # serve the hub as it is used: people sign in with their passphrase (default: true)
     portal = {member = "client-portal", issuer = "anne"}   # the portal beside the hub, for a portal scene
@@ -57,6 +61,7 @@ from pathlib import Path
 from playwright.sync_api import TimeoutError as PageTimeout
 
 from . import inset as INS
+from .org import org  # noqa: F401  (the [org] table; its own module so it needs no browser)
 from .recorder import Failed
 
 
@@ -94,7 +99,7 @@ def load(path: Path) -> dict:
                          " [scene.N.card], a key a line (DIRECTIONS.md, Story cards).") from None
 
 
-TOP = {"sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "scene"}  # a directions file's keys
+TOP = {"org", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "scene"}  # a directions file's keys
 PACES = (0.75, 2.5)  # the paces a directions file may set
 SCENE = {"min", "prep", "steps", "card", "lower_at"}  # a [scene.N] table's
 LOWER_PX = (250, 900)  # a lower_at in px: its foot's height, from just over the captions (overlay.js) to near the top
@@ -119,6 +124,8 @@ def check_file(directions: dict, scenes):
     build before the hub starts, instead of being passed over."""
     if bad := sorted(set(directions) - TOP):
         raise SystemExit(f"the directions: no key {', '.join(bad)} at the top (its keys: {', '.join(sorted(TOP))})")
+    if "org" in directions:
+        org(directions)
     name = directions.get("track_name")
     if name is not None and (not isinstance(name, str) or not name.strip() or not directions.get("track")):
         raise SystemExit(f"track_name = {name!r}: the top-level strip's name, a word or two, with its track = [...]")

@@ -54,8 +54,12 @@ steps = [
   `after`, `on`, `into`, `nav`, `dialog`, `cps`, `end`, `newline`, `to`, `place`, `track_name`, `lower_at`).
 - A scene with no `[scene.N]` signs in as its member, opens the path on its `page:` line, and boxes its callouts in
   turn, each on the first quoted phrase of its `on` description. That's a draft, not a shot list.
-- Every person's passphrase is set for the recording (`member set-passphrase --every-person`) and kept in the build's
-  memory. It's never printed, and you never write one in a file.
+- The directions start with an `[org]` table: `overlay = "openteams"` and `owner = { id = "ana", name = "Ana Ng" }`.
+  The build runs `nova init --force --overlay <overlay> --owner <name>`, with no demo. `init` makes the owner's id
+  from the name (`Ana Ng` is `ana-ng`); the build stops if that isn't the `id` written here. Directions without
+  `[org]` are refused.
+- In a final build every person's passphrase is made for the recording and kept in the build's memory. It's never
+  printed, and you never write one in a file.
 - Who is signed in comes from the scene's `sign in as:` line. Change person mid-scene with `switch`.
 - The recording's browser doesn't enforce a page's content security policy (`bypass_csp`). Without that, the
   portal's policy blocked the overlay's styles, and its boxes and cursor came out as white squares. Only what that

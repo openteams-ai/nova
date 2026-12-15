@@ -13,8 +13,8 @@
 - The hub is the product as it is, run with the project's own Python (.venv), in dev mode (sign-in by member, on
   127.0.0.1 only), or as it is used (``dev=False``: people sign in with their passphrase), with the portal beside it
   when a scene is on the portal.
-- People's passphrases: none can be set from the command line any more (#83); once the pipeline builds its state through the API, the words are made for the recording,
-  kept in its memory, never printed. Agents use the model their profiles name (the local Ollama default): NOVA_DEFAULT_MODEL is
+- The organization is built from an overlay (``init --overlay <overlay> --owner <name>``, from the directions' [org]
+  table), with no demo. Its people are added afterwards (hubctl people). Agents use the model their profiles name (the local Ollama default): NOVA_DEFAULT_MODEL is
   removed from the hub's environment, so a stand-in model cannot be set by accident. A rehearsal asks for the stand-in
   (``model="standin"``): its demo's agents are made with it, so nothing reaches Ollama or the GPU.
 """
@@ -87,13 +87,15 @@ def passphrase(members: list[str]) -> str:
 
 
 class ScratchHub:
-    def __init__(self, slug: str, pack: str, out: Path, log=print, port: int | None = None,
+    def __init__(self, slug: str, overlay: str, out: Path, log=print, port: int | None = None,
                  install: str | None = None, db: str | None = None, state: Path | None = None,
-                 model: str | None = None):
-        """db, state: another database (a name DATABASES allows) and state folder than a video's own;
+                 model: str | None = None, owner: str = "", owner_id: str = ""):
+        """overlay, owner: the overlay `init` sets up and the first owner's name and the id the directions expect for them (the directions' [org]; `init` makes the id from the
+        name, and a different one stops the build);
+        db, state: another database (a name DATABASES allows) and state folder than a video's own;
         model: the model the demo's agents are made with (a rehearsal's "standin"), instead of their profiles'."""
         self.slug = re.sub(r"[^a-z0-9_]", "_", (install or slug).lower())
-        self.pack, self.log, self.want_port = pack, log, port
+        self.overlay, self.owner, self.owner_id, self.log, self.want_port = overlay, owner, owner_id, log, port
         self.shared = bool(install)
         self.state = Path(state) if state else (out.parent / "installs" / self.slug / "state") if install \
             else out / "state"
@@ -144,27 +146,28 @@ class ScratchHub:
         return self.state.parent / "installed"
 
     def init(self, fresh: bool = False) -> bool:
-        """A fresh demo of the pack (True); a shared install that stands (its marker, for this pack) is used as it is
-        (False)."""
-        if self.shared and not fresh and self.marker.exists() and self.marker.read_text().strip() == self.pack:
-            self.log(f"[hub] the shared {self.pack} demo in {self.db_name}, as the earlier recordings left it")
+        """A fresh organization from the overlay, its first owner named (True); a shared install that stands (its
+        marker, for this overlay) is used as it is (False)."""
+        if self.shared and not fresh and self.marker.exists() and self.marker.read_text().strip() == self.overlay:
+            self.log(f"[hub] the shared {self.overlay} organization in {self.db_name}, as the earlier recordings left it")
             return False
-        self.log(f"[hub] a fresh {self.pack} demo in {self.db_name}")
+        if not self.owner.strip():
+            raise SystemExit("the directions' [org] names no owner: init needs the first owner's name")
+        self.log(f"[hub] a fresh {self.overlay} organization in {self.db_name}")
         self.marker.unlink(missing_ok=True)
-        # The state folder keeps the track's anchors, taken while the last demo served. A new database under the
-        # same name would not verify against them ("events were removed or the database was replaced").
+        # The state folder keeps the track's anchors, taken while the last organization served. A new database under
+        # the same name would not verify against them ("events were removed or the database was replaced").
         for f in self.state.iterdir():
             if f.is_file():
                 f.unlink()
-        self.log("[hub] " + self._cli("init", "--force", "--pack", self.pack, "--demo").strip().splitlines()[-1])
-        self.marker.write_text(self.pack)
+        self.log("[hub] " + self._cli("init", "--force", "--overlay", self.overlay, "--owner",
+                                      self.owner).strip().splitlines()[-1])
+        got = self.ctl("owner")
+        if self.owner_id and got != self.owner_id:
+            raise SystemExit(f"init made the first owner {got!r} from the name {self.owner!r}; the directions' "
+                             f"[org] owner id is {self.owner_id!r}: change one to match")
+        self.marker.write_text(self.overlay)
         return True
-
-    def set_passphrases(self, members: list[str]) -> str:
-        """Gone with the demo (#83): Nova has no command that sets everyone's passphrase. The recording builds its own
-        state through the API, which phase 3b of that issue puts here."""
-        raise RuntimeError("`nova member set-passphrase` is gone with the demo: this pipeline needs to build its own "
-                           "state through the API (#83, phase 3b)")
 
     def _start(self, args: list[str], ready_line: str, what: str, port_of) -> subprocess.Popen:
         for attempt in range(5):
