@@ -1,7 +1,7 @@
 {
   "id": "openteams-sbir-monthly",
   "title": "Check for new topics",
-  "summary": "Opens this month's batch of new solicitation topics for review, unless it is already open. The clock also does this on the first of each month.",
+  "summary": "Opens a batch of new solicitation topics for review. The clock opens the month's first on the first of each month (and does nothing when the month already has one); starting it by hand opens a further run, labelled with the month and a number (December 2026-1).",
   "trigger": {
     "remark": [
       "A sweep about no record (see nova/states.py): the clock starts it, and its one automation makes the month's batch. The batch",
