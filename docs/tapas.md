@@ -261,6 +261,33 @@ Tapas, or a seed from a Nova that was not on Tapas) name an owner:
 (`PUT /api/files/archive?path=seeds/staging`). The path is relative to the home folder: an absolute one, or one with
 `..`, is refused. Nova only reads it.
 
+**As one `.h5` file.** `NOVA_SEED` can name an HDF5 seed instead of a folder: `NOVA_SEED=seeds/staging.h5` (or an
+`s3://<bucket>/<key>` that is the file). It is loaded as a folder seed is, with the same pin, checks and owner rules. The
+image has the `hdf5` extra. To move an organization onto powershift this way:
+
+1. **Make the file**, either way:
+   - a policy owner signs in to the source and chooses *Export everything* on its settings page (the download leaves out
+     credentials: tokens, passphrases, sessions, sign-in codes and the hash of each member's Tapas identity); or
+   - `nova seed save --hdf5 staging.h5` on the source, which copies every collection, credentials included, so keep it
+     as you would a backup.
+2. **Check it**, with no database: `nova seed check staging.h5` shows its digest, files, counts and that the track's
+   chain holds, and prints the sha256 to pin. A file that does not check is not worth uploading.
+3. **Upload it** into the app's home folder (Tapas's file call, 100 MiB at most), or put it in the bucket
+   (`rclone copyto staging.h5 <remote>:<bucket>/seeds/staging.h5`) for a larger one.
+4. **Set** `NOVA_SEED` to its path (or `s3://` address) and `NOVA_SEED_SHA256` to the sha256 from step 2. Where the
+   Tapas names differ, also name an owner (`NOVA_SEED_OWNER` with `NOVA_TAPAS_OWNER`, "Who the people are", above).
+5. **Restart the app.** The start loads the file into the empty database; read the log for the load, the owner link
+   and the self-check. Anyone who needs a token or passphrase gets a new one after an export.
+
+Two cautions:
+
+- **With mongod in the pod, every restart reloads the seed**, because every start is a clean database. Whatever was done
+  in the app since the last start is gone. Export before any restart (*Export everything*, then point `NOVA_SEED` at the
+  new file and its new `NOVA_SEED_SHA256` if the work is to be kept).
+- **Remove `NOVA_SEED_OWNER` when `NOVA_SEED` names an export from that same app.** Its members already carry this
+  Tapas's names, and naming an owner clears every other member's Tapas name and ends the tokens and sign-ins the seed
+  carried, so only the owner could sign in. Without it, everyone keeps their record.
+
 **In the bucket** (for a larger seed). Put it beside the backups, or in a bucket the same key pair can read, and set
 `NOVA_SEED` to its address: `s3://<bucket>/<folder>/` (ending in `/`) for a seed folder, `s3://<bucket>/<key>` for a seed
 that is one file.
