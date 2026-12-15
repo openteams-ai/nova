@@ -69,9 +69,7 @@ nova agents run --agent <agent> --url http://127.0.0.1:8200 --token-file agent.t
 Outside dev mode, people sign in with their member id and a passphrase of their own. A member admin issues a
 one-time setup code (Team page, or `nova member passphrase-link <member> --as <member admin>`), and the
 person sets their passphrase at `/setup`. Someone already signed in sets or changes theirs under **Your
-passphrase**. The first member admin issues their own code from the command line: `--as` is themselves. On a demo
-install only (`init --demo`), `nova member set-passphrase --every-person --as <member admin>` gives the demo's
-people one passphrase, read from `NOVA_PASSPHRASE` or stdin, so they sign as in use (docs/getting-started.md).
+passphrase**. The first member admin issues their own code from the command line: `--as` is themselves.
 
 A delivery connector, such as an email or SMS gateway, is a `service` member with a token. A member admin grants it
 channels with `nova member channel <service> <channel> --as <member admin>`. It lists queued messages with

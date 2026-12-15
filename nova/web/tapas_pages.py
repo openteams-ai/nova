@@ -1,6 +1,6 @@
 """The pages and checks of Nova as a Tapas app (``docs/plans/nova-in-tapas.md``, Phase 3A): who the viewer is from
-Tapas's headers, what a visitor who is nobody here yet sees, the Team page's section for access requests and invites,
-and the demo picker. Mixed into ``App``; nothing here runs unless ``NOVA_AUTH=tapas``."""
+Tapas's headers, what a visitor who is nobody here yet sees, the Team page's section for access requests and invites.
+Mixed into ``App``; nothing here runs unless ``NOVA_AUTH=tapas``."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ class NotAdmitted(Denied):
 
 
 class TapasPages:
-    """The Tapas side of ``App``: sign-in by header, the Team page's requests, the demo picker."""
+    """The Tapas side of ``App``: sign-in by header, the Team page's requests."""
 
     # ------------------------------------------------------------------------------------------ who is looking
     def tapas_viewer(self, headers: dict) -> tapas.Viewer:
@@ -34,15 +34,10 @@ class TapasPages:
         return who
 
     def tapas_authenticate(self, headers: dict) -> dict:
-        """The member for a request Tapas's gateway forwarded: on a demo with the picker, the person this viewer picked;
-        else the member whose Tapas name it is; on a fresh install, the first owner; else a request an admin answers.
+        """The member for a request Tapas's gateway forwarded: the member whose Tapas name it is; on a fresh install, the first owner; else a request an admin answers.
         The headers are trusted whatever the peer's address: only Tapas's gateway reaches the pod."""
         from .server import Unauthenticated
         who, hub = self.tapas_viewer(headers), self.hub
-        if self.picker:
-            picked = hub.demo_pick(who.id)
-            if picked:
-                return picked
         member = hub.member_by_tapas(who.id)
         if member is None:
             member = hub.first_tapas_owner(who)
@@ -50,10 +45,6 @@ class TapasPages:
             if member["status"] != "active":
                 raise NotAdmitted(f"{member['name']} is switched off here", off=True)
             return member
-        if self.picker:
-            exc = Unauthenticated("pick who you act as")
-            exc.pick = True
-            raise exc
         raise NotAdmitted("you are not a member here yet: ask an admin to add you",
                           request=hub.record_access_request(who))
 
@@ -78,15 +69,10 @@ class TapasPages:
 
     # ------------------------------------------------------------------------------------------ routes
     def tapas_routes(self, R) -> None:
-        """What only Tapas mode has: access requests and invites on the Team page, and the demo picker."""
+        """What only Tapas mode has: access requests and invites on the Team page."""
         R("POST", r"/team/access/(?P<tid>[a-z0-9-]+)/(?P<verb>admit|decline)", self.post_access_answer)
         R("POST", r"/team/invite", self.post_invite)
         R("POST", r"/team/invite/withdraw", self.post_invite_withdraw)
-        if self.picker:
-            R("GET", r"/pick", self.page_pick, auth=False)
-            R("POST", r"/pick", self.post_pick, auth=False)
-            R("GET", r"/logout", self.page_unpick, auth=False)
-            R("POST", r"/logout", self.post_unpick, auth=False)
 
     # ------------------------------------------------------------------------------------------ the Team page
     @staticmethod
@@ -190,65 +176,13 @@ class TapasPages:
         self.hub.withdraw_invite(req["me"], str(self.form(req).get("email", "")))
         raise Redirect("/team#access")
 
-    # ------------------------------------------------------------------------------------------ the demo picker
-    def page_pick(self, req, error: str = ""):
-        """The demo's sign-in page: its people (never agents or services), and the viewer picks who they act as."""
-        who = self.tapas_viewer(req["headers"])
-        err = f'<div class="error" role="alert">{e(error)}</div>' if error else ""
-        tiles = "".join(
-            f'<form method="post" action="/pick"><input type="hidden" name="member" value="{e(m["id"])}">'
-            f'<button class="pick-card">{self._av(m)}<span class="pick-text"><span class="pick-name"><span class="pick-nm">{e(m["name"])}</span></span>'
-            f'<span class="pick-role" title="{e(self._role_words(m["roles"]))}">{e(self._role_words(m["roles"]))}'
-            f'</span></span></button></form>' for m in self.hub.demo_people())
-        body = (f'{err}<p class="auth-lead">You are signed in through Tapas as <b>{e(who.name or who.user or who.id)}</b>. '
-                f'Pick who to act as in this demo.</p>'
-                f'<div class="pick-grid">{tiles}</div>'
-                f'<p class="auth-note muted">This is a demo. Signing asks for a passphrase only if the person you pick '
-                f'has set one.</p>')
-        return self.layout(req, "Who are you acting as?", body, wide=True)
-
-    def post_pick(self, req):
-        from .server import Redirect, Rendered
-        if not self.same_origin(req["headers"]):
-            raise Denied("this request did not come from this site: it was refused")
-        who = self.tapas_viewer(req["headers"])
-        try:
-            self.hub.set_demo_pick(who.id, str(self.form(req).get("member", "")))
-        except (Denied, Invalid, NotFound) as exc:
-            raise Rendered(422, self.page_pick(req, error=str(exc))) from None
-        raise Redirect("/")
-
-    def page_unpick(self, req):
-        """Opening ``/logout`` changes nothing (a link, an image or a prefetch on another page could open it): it shows
-        the button that signs out, a POST."""
-        self.tapas_viewer(req["headers"])
-        body = ('<p>Signing out forgets who you picked, and you pick again.</p>'
-                '<form method="post" action="/logout"><button class="primary auth-submit">Sign out and pick again</button></form>')
-        return self.layout(req, "Act as someone else", body)
-
-    def post_unpick(self, req):
-        """Signing out: the pick is forgotten, and the viewer picks again."""
-        from .server import Redirect
-        if not self.same_origin(req["headers"]):
-            raise Denied("this request did not come from this site: it was refused")
-        self.hub.clear_demo_pick(self.tapas_viewer(req["headers"]).id)
-        raise Redirect("/pick")
-
     # ------------------------------------------------------------------------------------------ signing
     def tapas_confirm_signer(self, req, given: str) -> None:
-        """A signature in Tapas mode: Tapas signed the person in, so it asks for no passphrase, and the track says
-        what it can: the Tapas name, and that the person signed in through Tapas (Nova holds no token of theirs to
-        check). On a demo with the picker, a picked person who has set a passphrase gives it, as in dev mode."""
-        me, tid = req["me"], self.tapas_viewer(req["headers"]).id
-        pick = self.hub.demo_pick(tid) if self.picker else None
-        picked = bool(pick and pick["id"] == me["id"])  # a viewer who signs as their own member picked no one
-        if picked and self.hub.has_passphrase(me["id"]):
-            self.hub.reauthenticate(me, given)
-        self.hub.confirm_tapas_signer(me, tid, picked=picked)
+        """A signature in Tapas mode: Tapas signed the person in, so it asks for no passphrase (``given`` is not read),
+        and the track says what it can: the Tapas name, and that the person signed in through Tapas (Nova holds no
+        token of theirs to check)."""
+        self.hub.confirm_tapas_signer(req["me"], self.tapas_viewer(req["headers"]).id)
 
     def tapas_sign_prompt(self, me) -> str:
-        """What a signing form says in Tapas mode: no passphrase, unless a demo's picked person has set one."""
-        if self.picker and me and not me.get("external_id") and self.hub.has_passphrase(me["id"]):  # a picked person
-            return ('<label>Your passphrase, to sign *<input name="passphrase" type="password" '
-                    'autocomplete="current-password" required></label>')
+        """What a signing form says in Tapas mode: no passphrase."""
         return '<p class="muted">You are signed in through Tapas. Signing records that, and your Tapas name.</p>'

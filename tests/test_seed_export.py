@@ -291,18 +291,17 @@ def tapas_person(hub, mid: str) -> dict:
     return {"x-tapas-id": name, "sec-fetch-site": "same-origin"}
 
 
-def test_under_tapas_a_policy_owner_downloads_and_a_picked_demo_person_does_not(hub, demo_flagged, tapas_mode, monkeypatch,
-                                                                              tmp_path):
+def test_under_tapas_a_policy_owner_downloads_and_another_member_does_not(hub, tapas_mode, tmp_path):
     app = App(hub)
     path, _ = exported(app, {**tapas_person(hub, "rana"), pfx.HEADER: PREFIX}, tmp_path)
     assert path.read_bytes().startswith(seed_h5.SIGNATURE)
-    # a viewer who only picked to act as a policy owner is not one
-    monkeypatch.setenv("NOVA_DEMO_PICKER", "1")
-    app = App(hub)
-    assert app.picker
-    hub.set_demo_pick("visitor-99999999", "amara")
-    status, h, body = post(app, {"x-tapas-id": "visitor-99999999", "sec-fetch-site": "same-origin"})
-    assert status == 403 and "Content-Disposition" not in h and b"sign in as yourself" in body
+    # a member who is not a policy owner is refused, signed in through Tapas as themselves
+    other = next(m["id"] for m in hub.members("person") if m["status"] == "active" and not hub.is_policy_owner(m))
+    status, h, body = post(app, tapas_person(hub, other))
+    assert status == 403 and "Content-Disposition" not in h
+    # and so is a viewer Tapas signed in who is nobody here
+    status, h, _ = post(app, {"x-tapas-id": "visitor-99999999", "sec-fetch-site": "same-origin"})
+    assert status == 403 and "Content-Disposition" not in h
 
 
 # ------------------------------------------------------------------------------------------ in a browser
