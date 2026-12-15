@@ -12,9 +12,17 @@
     "requires": []
   },
   "groups": [
-    {"id": "stage-lead", "name": "Stage lead", "description": "Runs the stage."}
+    {
+      "id": "stage-lead",
+      "name": "Stage lead",
+      "description": "Runs the stage."
+    }
   ],
   "schemes": [
-    {"id": "plates", "name": "Plates", "record_types": ["Plate"]}
+    {
+      "id": "plates",
+      "name": "Plates",
+      "record_types": ["Plate"]
+    }
   ]
 }

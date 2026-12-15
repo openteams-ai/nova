@@ -160,6 +160,21 @@ def month_of(hub) -> str:
     return hub.engine.now().date().isoformat()[:7]
 
 
+def batch_label(period: str, run=0) -> str:
+    """What a batch is called: its month ("December 2026"), and for each further run in that month a number after it
+    ("December 2026-1", "December 2026-2"). The first run keeps the plain month; to number it too (December 2026-1), change
+    ``first_plain`` here and nothing else: every title, summary and template field reads the label from this function."""
+    first_plain, n = True, int(run or 0)
+    words = month_words(period)
+    return words if n == 0 and first_plain else f"{words}-{n if first_plain else n + 1}"
+
+
+def next_run(hub, period: str) -> int:
+    """The run number the next batch of ``period`` gets: 0 for the month's first, then one more than the highest there is."""
+    runs = [int(b.get("run") or 0) for b in hub.records.search("SbirBatch", limit=None) if b.get("period") == period]
+    return max(runs) + 1 if runs else 0
+
+
 def month_before(period: str) -> str:
     """``2026-01`` as ``2025-12``."""
     year, month = (int(x) for x in str(period).split("-"))

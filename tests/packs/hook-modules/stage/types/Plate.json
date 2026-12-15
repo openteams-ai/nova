@@ -16,10 +16,7 @@
       "name": "status",
       "label": "Status",
       "type": "choice",
-      "choices": [
-        "open",
-        "closed"
-      ],
+      "choices": ["open", "closed"],
       "required": true
     },
     {
@@ -33,9 +30,7 @@
     "initial": "open",
     "transition": [
       {
-        "from": [
-          "open"
-        ],
+        "from": ["open"],
         "to": "closed",
         "label": "Close"
       }

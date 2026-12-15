@@ -10,55 +10,35 @@
     "kind": "pier",
     "name": "Pier Office",
     "timezone": "America/Halifax",
-    "requires": [
-      "stage"
-    ],
+    "requires": ["stage"],
     "escalation_role": "stage-lead"
   },
   "access": {
     "schemes": {
       "plates": {
-        "view": [
-          "stage-lead"
-        ],
-        "create": [
-          "stage-lead"
-        ],
-        "edit": [
-          "stage-lead"
-        ],
-        "delete": [
-          "stage-lead"
-        ],
-        "move": [
-          "stage-lead"
-        ]
+        "view": ["stage-lead"],
+        "create": ["stage-lead"],
+        "edit": ["stage-lead"],
+        "delete": ["stage-lead"],
+        "move": ["stage-lead"]
       }
     },
     "organization": {
-      "policy_owner": [
-        "stage-lead"
-      ],
-      "member_admin": [
-        "stage-lead"
-      ]
+      "policy_owner": ["stage-lead"],
+      "member_admin": ["stage-lead"]
     }
   },
   "members": [
     {
       "id": "lee",
       "name": "Lee Fraser",
-      "groups": [
-        "stage-lead"
-      ],
+      "groups": ["stage-lead"],
       "owner": true
     },
     {
       "id": "kai",
       "name": "Kai Murray",
-      "groups": [
-        "stage-lead"
-      ],
+      "groups": ["stage-lead"],
       "owner": true
     }
   ]
