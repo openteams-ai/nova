@@ -546,20 +546,39 @@ def test_a_member_admin_with_no_sbir_role_cannot_by_their_own_say_give_one_to_a_
 
 
 # ------------------------------------------------------------------------------------------------------- the schedule
-def test_the_clock_opens_one_batch_a_month_and_a_start_by_hand_in_the_same_month_is_refused(firm):
+def test_the_clock_opens_one_batch_a_month_and_a_start_by_hand_in_the_same_month_opens_a_numbered_run(firm):
     firm.engine._now = NOON
     firm.engine.tick(NOON)
     (b,) = batches(firm)
-    assert b["period"] == "2026-12" and b["keeper"] == "priya" and b["status"] == "draft"
+    assert b["period"] == "2026-12" and b["keeper"] == "priya" and b["status"] == "draft" and b["run"] == 0
+    assert b["title"].endswith("topics: December 2026")
     firm.engine.tick(NOON + timedelta(hours=3))                 # the same slot: nothing more
+    firm.engine.tick(datetime(2026, 12, 2, 9, 0))               # the clock never doubles a month
     assert len(batches(firm)) == 1
-    why = refused(lambda: firm.engine.start(firm.member("priya"), "openteams-sbir-monthly"))
-    assert "December 2026 already has its batch" in why[0] and firm.key_of(ref_of("SbirBatch", b)) in why[0]
-    firm.engine.tick(datetime(2026, 12, 2, 9, 0))
-    assert len(batches(firm)) == 1
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")      # by hand: a second run, no refusal
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    got = sorted(batches(firm), key=lambda x: x["run"])
+    assert [x["run"] for x in got] == [0, 1, 2] and {x["period"] for x in got} == {"2026-12"}
+    assert [x["title"].rsplit(": ", 1)[1] for x in got] == ["December 2026", "December 2026-1", "December 2026-2"]
+    for x in got:                                                # each run's snapshot has its own file name
+        firm._lib.collect.collect(firm, NOON)
+    names = [firm.records.read("SbirBatch", x["id"])["snapshot"]["name"] for x in got]
+    assert names == ["sbir-2026-12-topics.json", "sbir-2026-12-1-topics.json", "sbir-2026-12-2-topics.json"]
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
-    firm.engine.tick(datetime(2027, 1, 1, 9, 0))                # the next month's slot
-    assert [x["period"] for x in batches(firm)] == ["2026-12", "2027-01"]
+    firm.engine.tick(datetime(2027, 1, 1, 9, 0))                # the next month's slot: numbering starts again
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    jan = sorted((x for x in batches(firm) if x["period"] == "2027-01"), key=lambda x: x["run"])
+    assert [x["title"].rsplit(": ", 1)[1] for x in jan] == ["January 2027", "January 2027-1"]
+
+
+def test_a_lead_s_start_comes_first_and_the_clock_after_it_adds_none_and_the_labels_come_from_one_function(firm):
+    firm.engine._now = NOON
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    firm.engine.tick(NOON)
+    assert [x["run"] for x in batches(firm)] == [0]
+    cf = firm._lib.config
+    assert [cf.batch_label("2026-12", n) for n in (0, None, 1, 2)] == ["December 2026", "December 2026", "December 2026-1", "December 2026-2"]
+    assert cf.batch_label("2026-12", 3) == "December 2026-3"
 
 
 def test_only_a_lead_starts_it_by_hand_and_the_start_does_nothing_twice_when_the_clock_comes_after(firm):
@@ -3155,7 +3174,7 @@ def test_starting_the_monthly_check_by_hand_lands_on_the_batch_it_opened_and_the
     code, dialog = call(web, "GET", "/start/openteams-sbir-monthly", token(firm, "priya"))
     assert code == 200
     first = re.search(r'<p class="muted">(.*?)</p>', dialog, re.S).group(1)
-    assert first == "Opens this month&#x27;s batch of new solicitation topics for review, unless it is already open. The clock also does this on the first of each month."
+    assert first == "Opens a batch of new solicitation topics for review. The clock opens the month&#x27;s first on the 1st; starting it by hand opens the month&#x27;s next one (December 2026-1 once the month has one)."
     code, where = _start_by_hand(web, firm, "priya", "openteams-sbir-monthly")
     (b,) = batches(firm)
     assert code == 303 and where == f"/records/SbirBatch/{b['id']}"        # the batch's page (no prefix: the gateway adds it), not the run's
