@@ -12,6 +12,20 @@
 # reachable from here, and a stand-in feed is going away): marketing/videos/fixtures/sbir-topics-invented.csv in a
 # rehearsal (GUESS: the build copies fixtures into the video's files folder, out/v3/<slug>/files/, for `attach`).
 
+# --- the directions proper (top-level keys come before the first table) ---------------------------------------
+
+sign = ["sophie", "daniel"]           # who types a passphrase on camera (Sarah's moves are unsigned)
+ack = ["sarah", "ethan", "chloe", "sophie", "daniel"]
+# dev is left to the build: a rehearsal skips passphrases; the final take must not be in dev mode (D2 of #173)
+
+# The nested strip (DIRECTIONS.md, "A nested strip"): the monthly check, its batch and a submission, each level with its
+# workflow's own state labels (overlays/openteams/workflows), on the happy path.
+track = [
+  {name = "Monthly check", stages = ["The month began", "Batch opened"]},
+  {name = "Batch", stages = ["Collecting topics", "Waiting for the export", "Being reviewed", "Deciding on the draft", "Assigning topics", "Released"]},
+  {name = "Submission", stages = ["Being filled", "With the SME", "Management review", "With document control", "Approved", "Released, to submit"]},
+]
+
 # --- other lane: [org], [[people]], theme and [load] ---------------------------------------------------------------
 
 theme = "light"                       # other lane (#172): every person's appearance, Nova and Collabora
@@ -48,16 +62,6 @@ groups = ["document-controller"]
 [load]                                # other lane: local-only data, every path from the environment
 documents = { env = "NOVA_VIDEO_DOCS", space = "SBIR Documents", keeper = "sarah", approver = "daniel" }
 template = { env = "NOVA_VIDEO_TEMPLATE", starter = "sarah", release_by = "daniel" }   # Sarah keeps it, so she may Revise it in scene 10
-
-# --- the directions proper -------------------------------------------------------------------------------------
-
-sign = ["sophie", "daniel"]           # who types a passphrase on camera (Sarah's moves are unsigned)
-ack = ["sarah", "ethan", "chloe", "sophie", "daniel"]
-# dev is left to the build: a rehearsal skips passphrases; the final take must not be in dev mode (D2 of #173)
-
-# NESTED STRIP: the script's strip is "Monthly check > Batch > Submission", nested. Until the nested syntax lands
-# (branch video-nested-strip) this is the one-level strip of the three workflows.
-track = ["Monthly check", "Batch", "Submission"]
 
 [scene.1.card]
 kind = "problem"
@@ -107,7 +111,7 @@ prep = [
   {goto = "/workflows/openteams-sbir-monthly"},
 ]
 steps = [
-  {at = 1, stage = "Monthly check"},
+  {at = 1, stage = "The month began", level = "Monthly check"},
   {at = 1, lower = "Whitepaper: an Op, triggered on a schedule"},
   {at = 1, box = 1, on = "row=Schedule"},                                         # GUESS: the row's label
   {at = 2, unbox = "all"},
@@ -134,7 +138,8 @@ prep = [
   {goto = "/"},
 ]
 steps = [
-  {at = 1, stage = "Batch"},
+  {at = 1, stage = "Batch opened", level = "Monthly check"},
+  {at = 1, stage = "Deciding on the draft", level = "Batch"},
   {at = 1, lower = "Whitepaper: a Cog drafts, a Gate decides"},
   {at = 1, point = "Read the review, then keep it, ask for another draft, or drop it"},
   {at = 1, click = "Read the review, then keep it", nav = true},
@@ -153,6 +158,7 @@ steps = [
   {at = 6, click = "Keep it", dialog = true},
   {at = 6, box = 4, on = "css=#work .rw-moves"},
   {at = 6, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}]},
+  {at = 6, after = true, stage = "Assigning topics", level = "Batch"},
   {at = "end", unbox = "all"},
 ]
 
@@ -168,6 +174,7 @@ steps = [
   {at = 2, click = "Accept the batch", dialog = true},
   {at = 2, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}, {click = "css=a[href*='/office/']", nav = true}]},
   {at = 2, after = true, box = 2, on = "css=iframe#office-frame"},
+  {at = 2, after = true, stage = "Released", level = "Batch"},
   {at = "end", unbox = "all"},
 ]
 
@@ -187,7 +194,7 @@ prep = [
   {click = "css=a[href*='/office/']", nav = true, pane = "right"},
 ]
 steps = [
-  {at = 1, stage = "Submission"},
+  {at = 1, stage = "With the SME", level = "Submission"},
   {at = 1, lower = "Whitepaper: Organizational Memory"},
   {at = 1, type = "Our team has delivered four open-source scientific tools.", into = "css=iframe#office-frame", pane = "left"},   # GUESS: typing into Collabora's frame
   {at = 1, box = 1, on = "css=iframe#office-frame", pane = "left"},
@@ -234,7 +241,8 @@ steps = [
   {at = 1, box = 1, on = "css=dialog[open] .sign-move"},
   {at = 1, after = true, click = "css=dialog[open] button.primary", nav = true},
   {at = 2, unbox = "all"},
-  {at = 2, stage = "Submission"},
+  {at = 1, stage = "Management review", level = "Submission"},
+  {at = 2, stage = "With document control", level = "Submission"},
   {at = 2, switch = "daniel", to = "/SBIR-1"},
   {at = 2, click = "css=a[href*='/office/']", nav = true},
   {at = 2, type = "Edited", into = "css=iframe#office-frame"},                    # GUESS: a save refused in review
@@ -246,6 +254,7 @@ steps = [
   {at = 4, passphrase = "daniel"},
   {at = 4, box = 3, on = "css=dialog[open] .sign-move"},
   {at = 4, after = true, click = "css=dialog[open] button.primary", nav = true},
+  {at = 4, after = true, stage = "Approved", level = "Submission"},
   {at = "end", unbox = "all"},
 ]
 
@@ -298,7 +307,8 @@ steps = [
 # Daniel, on the submission: History, then the organization's Track.
 prep = [{switch = "daniel", to = "/SBIR-1"}]
 steps = [
-  {at = 1, track = true, stage = "Submission"},
+  {at = 1, track = true},
+  {at = 1, stage = "Released, to submit", level = "Submission"},
   {at = 1, lower = "Whitepaper: the Track"},
   {at = 1, click = "exact=History"},
   {at = 1, scroll = "css=li.jr-line"},
