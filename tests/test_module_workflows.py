@@ -275,14 +275,17 @@ def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the
     assert "3rd time" not in status and "Control a document" not in status and "pass 3" not in status
     assert "The time before ended at" in sign
     hist = call(server, "GET", f"/records/{ref}?tab=history", token(hub, "rana"))[1]
-    assert "Yellow bin.docx → <b>Sharps bins by the sink.docx</b>" in hist
-    assert "Say where the bins are" in hist and "Control a document, 2nd time" in hist  # decisions, by which time
+    table = hist.split("<table class='history-table'>", 1)[1].split("</table>", 1)[0] if "<table class='history-table'>" in hist \
+        else hist.split('<table class="history-table">', 1)[1].split("</table>", 1)[0]
+    assert "Yellow bin.docx" in table and "Sharps bins by the sink.docx" in table   # the File: what it was, what it became
     assert ", pass " not in hist and "<th>Pass</th>" not in hist
+    stages = call(server, "GET", f"/records/{ref}?tab=history&hv=stages", token(hub, "rana"))[1]
+    assert "Say where the bins are" in stages  # decisions, by which time, in the record told by stage
     from nova.web.server import App  # the work's own heading says which time the same way
     wf = hub.workflow(third["workflow_id"], third["version"])[0]
     assert App(hub, dev=False)._run_heading(hub.member("rana"), third, wf).endswith(", 3rd time")
-    assert "Changed by the Control a document workflow" in hist and ">module:dms<" not in hist
-    assert "<summary>Raw</summary>" in hist
+    assert "the Control a document workflow" in table and ">module:dms<" not in hist   # what a run wrote is the workflow's, by name
+    assert "<summary>Raw</summary>" not in hist and "Each version, in detail" not in hist
 
 
 def _three_passes(hub):

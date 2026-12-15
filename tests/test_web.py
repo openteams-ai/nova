@@ -471,7 +471,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     api = f"/api/records/Document/{doc['id']}/signatures"
     assert call(server, "POST", api, amara, body={"meaning": "Noted"})[0] == 422
     hist = call(server, "GET", f"/records/Document/{doc['id']}?tab=history", rana)[1]
-    assert "v3" in hist and "Title" in hist
+    assert "history-table" in hist and "Title" in hist   # a row for the field the signed move wrote
 
 
 def test_a_person_cannot_skip_a_move_reserved_to_workflows_from_the_page(hub, server):
@@ -2620,7 +2620,7 @@ def test_the_front_desk_sees_no_step_of_a_branch_it_may_not_read(hub, server):
             if s.when:
                 assert s.when not in html.unescape(text), s.id
     # a technician sees them
-    page = follow(server, f"/records/{run['record']}?tab=history", token(hub, "amara"))[1]
+    page = follow(server, f"/records/{run['record']}?tab=history&hv=stages", token(hub, "amara"))[1]
     assert any(s.title in html.unescape(page) for s in hidden)
 
 
@@ -3306,7 +3306,7 @@ def test_a_records_history_is_fetched_alone_and_answers_304_until_something_chan
     assert code == 200 and frag.startswith('<section id="journey" class="jr"')
     assert f'data-live="/records/{ref}/journey"' in frag and " data-busy" in frag and ">Refresh</a>" in frag
     assert "in the queue" in frag and "Check the value against its range" in frag
-    page = call(server, "GET", f"/records/{ref}?tab=history", tok)[1]
+    page = call(server, "GET", f"/records/{ref}?tab=history&hv=stages", tok)[1]
     assert frag in page  # the very section the page carries
     tag = head.get("ETag")
     code, h304, body = _get_with(server, f"/records/{ref}/journey", tok, {"If-None-Match": tag})
