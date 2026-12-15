@@ -99,6 +99,12 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
   would set it going (a task whose finishing moves the record on, a workflow that does so at once): the whole call is
   undone. Where it would follow later, from a queued job or a wait the clock ends, the step stops there for a person to
   try again.
+- Nova also remembers that a model last changed a record (or that work a model set going did), until a person writes the
+  record or tries its failed step again; an agent's or a workflow's write does not clear it, nor does a person finishing
+  a task. While it is remembered, a wait ending, a scheduled sweep, and work a
+  later write starts or walks on (a trigger, the record's own workflow) do not put that record into force: the step
+  stops, as above, and a policy owner tries it again. It is remembered for the record itself only: a model's change to
+  another record that a wait or a sweep's condition reads is not.
 - A server admits a model on the groups it holds: one turned on only for a `people_only` group does not let it in.
 - Each call and each change it causes is on the track with `via: "model"` and the client.
 

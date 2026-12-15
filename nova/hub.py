@@ -8861,6 +8861,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # a store replaces the record: store what was validated
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
                                       **({"workflow": handed[1]} if handed else {}))
+            # a person's own write is them acting on what a model changed (not a drag to a place, nor a comment in a file)
+            if member.get("kind") == "person" and not acting.cause() and not placed and _commented is None:
+                self.records.person_acted(ref)
             self._parts_follow_scope(rt, ref, before, rec)
             if removed:  # in this transaction: what falls to the work engine, who released their open work
                 self._scope_members_changed(member, rec, removed)
@@ -8888,17 +8891,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # a move and a change of scope in one write: the move was judged on the workflow the record followed when
             # the write began (above), its run is not walked on by it, but stopped by the hand-over just below, and the
             # new workflow starts where the move left the record
-            if handing:
-                pass
-            elif moved and (rt.workflow or {}).get("id"):
-                self._owner_follows_move(rt, ref, rec, member, run_id, rt.transition(*moved), ev)
-            elif (rt.workflow or {}).get("id"):
-                self._owner_picks_up(rt, ref, rec, member, ev, before=before)
-            if handing:  # its scope chose another workflow, or it moved to a scope that did
-                ev = self._hand_over(member, rt, ref, rec, *handed, ev, pinned=True)
-                rt = self.type_for(rt, rec)
-            if moved:
-                self._others_follow_move(rt, ref, member, run_id, moved[1], ev)
+            # what this write starts or walks on about a record a model changed, with no person since, is the model's:
+            # its own workflow picked up, started again, handed over or moved on does not put it into force
+            with acting.caused_by(self.records.changed_by_model(ref)):
+                if handing:
+                    pass
+                elif moved and (rt.workflow or {}).get("id"):
+                    self._owner_follows_move(rt, ref, rec, member, run_id, rt.transition(*moved), ev)
+                elif (rt.workflow or {}).get("id"):
+                    self._owner_picks_up(rt, ref, rec, member, ev, before=before)
+                if handing:  # its scope chose another workflow, or it moved to a scope that did
+                    ev = self._hand_over(member, rt, ref, rec, *handed, ev, pinned=True)
+                    rt = self.type_for(rt, rec)
+                if moved:
+                    self._others_follow_move(rt, ref, member, run_id, moved[1], ev)
             if self.package_types() and (rt.package and moved or governed_by is not None):
                 self._package_follows(member, rt, ref, before, rec, governed_by,
                                       self.package_of(rec, rt) if governed_by is not None else None, ev)
