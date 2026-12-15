@@ -87,7 +87,7 @@ from ..visibility import Viewer, without_kept, workflow_classes as visibility_cl
 from . import prefix as prefixmod
 from .holder import HolderWords, holder
 from .analytics_pages import AnalyticsPages
-from .assets import COLS_BOOT, CSS, ICON_SVG, ICONS, JS, font_file
+from .assets import COLS_BOOT, CSS, ICON_SVG, ICONS, JS, font_file, vendor_scripts, vendor_url
 from .bpmn_pages import BpmnPages
 from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
@@ -356,7 +356,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         self._local.memos = {}  # what a list of work asks again of each row, asked once a request (``_memo``)
         SIGNED_IN_THROUGH.set(None)  # how a signer signed in is said by this request alone (``confirm_tapas_signer``)
         try:
-            if path not in self.STATIC and not path.startswith("/static/fonts/"):
+            if path not in self.STATIC and not path.startswith(("/static/fonts/", "/static/vendor/")):
                 self.hub.sync_modules()  # a module the command line installed, upgraded or removed: loaded, or taken out
             own = hooks.own_route(self.hub.pack, path)  # an address a module answers with an access of its own (nova/hooks.py)
             if side and not (own and own.get("side")):  # asked again here: a module may have gone since the listener looked
@@ -400,6 +400,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if method == "GET" and path in self.STATIC:
             ctype, text = self.STATIC[path]
             return 200, {"Content-Type": ctype, "Cache-Control": "no-cache"}, text.encode()
+        if method == "GET" and path.startswith("/static/vendor/"):  # the vendored scripts (nova/web/vendor), by digest
+            script = vendor_scripts().get(path.rpartition("/")[2])
+            if script is not None:
+                return 200, {"Content-Type": "text/javascript; charset=utf-8",
+                             "Cache-Control": "public, max-age=31536000, immutable"}, script
         if method == "GET" and (face := font_file(path)) is not None:  # the bundled fonts (nova/web/fonts, SIL OFL)
             return 200, {"Content-Type": "font/woff2", "Cache-Control": "public, max-age=604800"}, face
         if not is_api:
@@ -978,11 +983,12 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     # ================================================================================================ pages
     def layout(self, req, title: str, body: str, *, crumbs=(), actions: str = "", subnav: str = "",
                heading: bool = True, above: str = "", status: str = "", bleed: bool = False,
-               wide: bool = False) -> str:
+               wide: bool = False, scripts: tuple = ()) -> str:
         """A page. ``status``: what sits beside its title (a record's state, who holds it, when it is due).
         ``bleed``: the page fills the window under the top bar, with no heading row and no padding. A page for
         no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
-        body; ``wide``: a wider card."""
+        body; ``wide``: a wider card.
+        ``scripts``: vendored scripts (``assets.VENDOR_SCRIPTS``) this page loads after Nova's own: a page that doesn't ask loads none."""
         me = req.get("me")
         p = self.hub.organization
         name = p.get("name", "Nova")
@@ -992,7 +998,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         head = (f'<!doctype html><html lang="en"{theme}{mode}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
                 f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
-                f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script></head><body>')
+                f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>'
+                + "".join(f'<script src="{e(vendor_url(s))}" defer></script>' for s in scripts) + '</head><body>')
         crumb = ""
         if crumbs:
             crumb = ('<div class="crumbs">' + '<span class="sep">/</span>'.join(
@@ -4120,6 +4127,39 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         from ..engine import CORE_ACTIONS
         return set(CORE_ACTIONS) | set(self.hub.pack.actions if self.hub.pack else {})
 
+    def _action_catalog(self) -> list[dict]:
+        """Every action a step may name, for the editor: ``{id, title, source, params, open}``. ``source`` says where it comes
+        from (``core``, ``module``: a module's, a connector's or an overlay's, ``own``: one written in the web); ``params``
+        are the declared parameters (field specs), ``None`` when it declares none (the editor keeps its JSON box);
+        ``open``: it keeps any name it is given."""
+        from ..engine import CORE_ACTION_OPEN, CORE_ACTION_WORDS
+        pack = self.hub.pack
+        out = []
+        for aid in sorted(self._actions()):
+            specs, is_open = pack.action_param_specs(aid) if pack else (None, False)
+            out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid,
+                        "source": "core" if aid in CORE_ACTION_WORDS else "module",
+                        "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in specs] if specs is not None else None,
+                        "open": bool(is_open or aid in CORE_ACTION_OPEN)})
+        return out
+
+    def _record_fields(self, me) -> dict:
+        """The fields of each record type the person may pick as a workflow's record (the same types the editor's About list
+        offers), as ``{type: [{name, label, type}]}``: for an ``object`` parameter such as ``set`` to pick its keys from. A
+        field in a scheme the person may not read is left out."""
+        from .. import visibility
+        hub = self.hub
+        types = hub.record_types()
+        out = {}
+        for t in self._workflow_types(me):
+            rt = types.get(t["id"])
+            if rt is None:
+                continue
+            hidden = {f["path"] for f in visibility.hidden_fields(hub, me, rt)}
+            out[rt.id] = [{"name": f["path"], "label": f.get("label") or f["name"], "type": f.get("type", "string")}
+                          for f in rt.fields if "*" not in f["path"] and f["path"] not in hidden]
+        return out
+
     def _workflow_types(self, me) -> list[dict]:
         """The record types a workflow may be about, for the editor's About list: every type of the organization the
         person may read (a workflow reads its record), the main subject first. A person who is not known (a read-only
@@ -4142,7 +4182,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             "roles": [{"id": r["id"], "name": r.get("name", r["id"])} for p in (pack.all_parts() if pack else []) for r in p.roles],
             "skills": {s.id: {"id": s.id, "title": s.title, "output": [f["name"] for f in s.output]}
                        for s in self.hub.skills_now().values()},
-            "actions": sorted(self._actions()),
+            "actions": self._action_catalog(),
+            "record_fields": self._record_fields(me),
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
             "data_classes": [{"id": d["id"], "name": d.get("name", d["id"])} for d in (pack.all_data_classes() if pack else [])],
             "subject": self.main["type"] if self.main else "", "subject_label": self.main["label"] if self.main else "",
@@ -6821,6 +6862,9 @@ NEW_BLOCKS = {
 }
 ''',
 }
+
+# what the editor reads of a declared parameter (``fields.check_param_spec``'s keys it draws a control from)
+PARAM_KEYS = {"name", "label", "type", "required", "help", "choices", "labels"}
 
 # A workflow to start from, as JSON. SUBJECT and CLASS are the organization's own (App._new_workflow). Who may start it and
 # who takes each way out are lists of groups in the organization's access (the workflow's Access tab), not written here.

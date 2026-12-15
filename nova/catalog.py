@@ -2217,6 +2217,7 @@ class CatalogMixin:
             if wf.id == did and kind == "workflow":
                 continue
             if ((kind == "block" and any(s.block == did for s in wf.steps)) or
+                    (kind == "action" and any(s.action == f"own.{did}" for s in wf.steps)) or
                     (kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record == did)):
                 users.append((wf.title, f"/workflows/{wf.id}"))
