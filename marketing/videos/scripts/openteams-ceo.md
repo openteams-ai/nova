@@ -39,18 +39,18 @@
 - whitepaper tags: on each scene that matches a term from the paper, a slim lower third, clear of the content:
   "Whitepaper: <term>". Each scene lists its tag under "lower third".
 
-## Scene 1: Who's speaking, and the problem
+## Scene 1: Where Nova comes from, and the problem
 
 - sign in as: none (a story card)
 - page: a story card (problem)
 - shots:
-  1. The presenter's name, with one line under it: `[EDIT: e.g. "Systems engineering and quality systems"]`.
+  1. The title "Nova", with one line under it: "Built from years of ISO-compliant quality systems".
   2. The title "AI, one person at a time", then three lines that build as the narration names them: "Your own
      agent.", "Your own prompts.", "Your own answer."
   3. The foot, on the last sentence: "Organizational AI: one process, one approved context, every time."
 - callouts: none
-- narration: "`[EDIT: one sentence on you, e.g. "I've spent my career in systems engineering and quality systems."]`
-  Businesses don't change their processes lightly... it's risky. Right now, everyone uses AI on their own. Their own
+- narration: "Nova was built from years of developing ISO-compliant quality systems, where every document is
+  controlled and every decision is signed. Businesses don't change their processes lightly... it's risky. Right now, everyone uses AI on their own. Their own
   agent, their own prompts, their own answer. Two people ask the same question, and get two different results...
   and nobody can check either one. Organizational AI is different. The agent works inside the business's own process,
   from the business's approved documents, the same way every time."
@@ -311,11 +311,8 @@
 
 ## Open questions
 
-1. **Who speaks scene 1?** Your own recorded voice, then the series' narrator from scene 2 on? Or the narrator for
-   all of it, in which case scene 1 changes from "I" to your name.
-2. **Fix #75 and #74 before Thursday?** The brief singles out tagging an agent in a document. Fixing them is build
-   work for another session. Otherwise the video uses the record comment.
-3. **Build the page watch, or keep it a proposed card?** Building it needs a small overlay automation and a workflow.
-   The card is honest, and it's ready now.
-4. **"Track" on screen.** Settings → Audit has a page titled "Track", which is the whitepaper's word, while a record's
-   tab says "History". Keep it on purpose, or rename it "Audit trail"? (See `marketing/videos/openteams-ceo-terms.md`.)
+Settled (2026-12-15): the series narrator speaks every scene, and scene 1 names no one; #74, #75 and #77 are being
+built, so scene 5 is filmed in the document's own comment thread; the page watch is being built, so scene 10's card
+becomes the real page once it lands; "Track" keeps its name, on purpose.
+
+1. **Close card.** The call to action line, or leave it blank.
