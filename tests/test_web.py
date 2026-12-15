@@ -3691,3 +3691,15 @@ def test_every_place_collabora_is_started_switches_its_welcome_dialog_off():
     root = Path(__file__).resolve().parent.parent
     for path in ("deploy/docker-compose.yml", "scripts/tapas-start.sh", "scripts/test-collabora.sh"):
         assert "--o:home_mode.enable=true" in (root / path).read_text(), path
+
+
+def test_an_approval_made_alone_shows_the_badge_and_the_reason_in_the_track(hub, server, frozen_clock):
+    alone = hub._owner_alone(M(hub, "rana"), "Amara is on leave")
+    seq = hub.track.append(M(hub, "rana"), "member.roles_changed", "member:jo", data={"added": [], **alone})
+    plain = hub.track.append(M(hub, "rana"), "member.roles_changed", "member:jo", data={"added": []})
+    page = html.unescape(call(server, "GET", f"/track/{seq}", token(hub, "rana"))[1])
+    assert "approved alone by the owner" in page and "Reason for approving alone" in page and "Amara is on leave" in page
+    text = re.sub(r"<[^>]+>", " ", page)
+    assert "Alone:" not in text   # the badge says it: no "alone: owner" line beside it
+    other = html.unescape(call(server, "GET", f"/track/{plain}", token(hub, "rana"))[1])
+    assert "approved alone" not in other and "Reason for approving alone" not in other

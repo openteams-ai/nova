@@ -36,6 +36,9 @@ def people(monkeypatch, tmp_path):
     hub = Hub(state)
     hub.db.members.set("jo", {"external_id": ALICE, "tapas_hash": JOS_HASH})
     hub.db.members.set("sam", {"external_id": BOB, "tapas_hash": SAMS_HASH})
+    # the seed's owner is Sam, an invented person of the old host: the load must give the relation to whoever is linked
+    hub.authz.delete([("organization:main", "owner", "member:rana")])
+    hub.authz.write([("organization:main", "owner", "member:sam")])
     agent = hub.members("agent")[0]
     # one of every credential: tokens (the owner's, another person's, an agent's, an MCP one), a session, a setup code,
     # a passphrase, the portal's, and a request under names that are nobody's on the new host
@@ -79,6 +82,7 @@ def test_without_an_owner_every_name_stays_as_it_was(people, monkeypatch, tmp_pa
     hub = Hub(_load_into(people, monkeypatch, tmp_path, name))
     assert _names(hub) == {"jo": (ALICE, JOS_HASH), "sam": (BOB, SAMS_HASH)}
     assert not hub.db.events.exists({"action": "member.linked_at_seed"})
+    assert {t[2] for t in hub.authz.read(obj="organization:main", relation="owner")} == {"member:sam"}   # as carried
     # the state is restored as it was: what signed in still does
     assert hub.authenticate(people["tokens"]["jo"])["id"] == "jo" and hub.session_member(people["session"])
     assert hub.has_passphrase("sam") and hub.db.access_requests.get(CAROL)
@@ -110,6 +114,17 @@ def test_nothing_the_seed_carried_signs_anyone_in_once_an_owner_is_named(
     assert hub.verify()["ok"]
 
 
+def test_linking_an_owner_moves_the_owner_relation_to_them_and_records_who_held_it(
+        people, monkeypatch, tmp_path, tapas_env):  # noqa: F811
+    held = lambda h: {t[2] for t in h.authz.read(obj="organization:main", relation="owner")}  # noqa: E731
+    name = people["target"]()
+    hub = Hub(_load_into(people, monkeypatch, tmp_path, name, extra=("--owner", "rana", "--tapas-name", NEW)))
+    assert held(hub) == {"member:rana"} and hub.is_organization_owner(hub.member("rana"))
+    assert not hub.is_organization_owner(hub.member("sam"))
+    (ev,) = list(hub.db.events.find({"action": "member.linked_at_seed"}))
+    assert ev["data"]["owner_from"] == ["sam"] and hub.verify()["ok"]
+
+
 def test_the_named_owner_signs_in_as_that_member_and_the_old_names_sign_no_one_in(
         people, monkeypatch, tmp_path, tapas_env, capsys):  # noqa: F811
     monkeypatch.setenv("NOVA_TAPAS_OWNER", NEW)
@@ -122,7 +137,7 @@ def test_the_named_owner_signs_in_as_that_member_and_the_old_names_sign_no_one_i
     (ev,) = list(hub.db.events.find({"action": "member.linked_at_seed"}))
     assert ev["subject"] == "member:rana" and {k: v for k, v in ev["data"].items() if k != "ended"} == {
         "tapas_id": NEW, "was": None,
-        "cleared": [{"member": "jo", "tapas_id": ALICE}, {"member": "sam", "tapas_id": BOB}]}
+        "cleared": [{"member": "jo", "tapas_id": ALICE}, {"member": "sam", "tapas_id": BOB}], "owner_from": ["sam"]}
     assert hub.verify()["ok"]
     app = App(hub)
     code, me, _ = Viewer(app, who=NEW).get("/api/me")

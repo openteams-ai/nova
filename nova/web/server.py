@@ -3504,7 +3504,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return f
 
     def _signed_badge(self, ev) -> str:
-        """A person's signature, or an agent's attested decision, which is never a signature."""
+        """A person's signature, or an agent's attested decision, which is never a signature. An approval the
+        organization's owner made alone (``data.alone``) says so beside it."""
+        alone = (' <span class="badge alone">approved alone by the owner</span>'
+                 if (ev.get("data") or {}).get("alone") == "owner" else "")
+        return alone + self._signature_badge(ev)
+
+    def _signature_badge(self, ev) -> str:
         if ev.get("signature"):  # (a signing says it already: "Record signed", never "Record signed signed")
             return "" if str(ev.get("action") or "").endswith(".signed") else ' <span class="badge signed">signed</span>'
         att = (ev.get("data") or {}).get("attested")
@@ -3624,13 +3630,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
         lines = []
         for k, v in data.items():
-            if k in self.EVENT_QUIET or k == "action" and step is not None:
-                continue  # (an automation's step names what it did: not its action's id)
+            if k in self.EVENT_QUIET or k == "action" and step is not None or k == "alone":
+                continue  # (an automation's step names what it did: not its action's id; "alone" is the badge's)
             if k == "step" and step is not None and ev.get("subject") == f"step:{step.id}":
                 continue  # the step it is on, named once (``_event_on``)
             text = say(k, v)
             if text:
-                name = ("Kind of file" if k in self.EVENT_FILE_KIND else "Groups" if k == "roles" else "Group" if k in ("role", "to_role") else self.human(k))
+                name = ("Kind of file" if k in self.EVENT_FILE_KIND else "Groups" if k == "roles" else "Group" if k in ("role", "to_role")
+                        else "Reason for approving alone" if k == "alone_reason" else self.human(k))
                 lines.append(f'<li><span class="muted">{e(name)}:</span> {text}</li>')
         plain = f'<ul class="plain ev-lines">{"".join(lines[:10])}</ul>' if lines else ""
         if not raw:
