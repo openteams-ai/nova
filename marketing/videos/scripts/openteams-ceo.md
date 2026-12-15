@@ -250,7 +250,9 @@
   changes, and why", `revision_reason`), "released" (in force until revised; while it's revised, readers see the
   revision in force) and "revisions" (the Revisions tab; an earlier revision read-only, watermarked SUPERSEDED);
   overlays/openteams/scripts/sbir_templates.py (a document is made from the latest released revision of a template).
-  `[EDIT: walk-check that dms.make-package uses the released revision while a new one is in draft]`
+  Tested on all three paths while a newer revision is a draft: tests/test_dms_copy_tree.py ("Use this template"),
+  tests/test_openteams_sbir_templates.py (the overlay's helper) and tests/test_dms_make_package.py
+  (`dms.make-package`, PR #160, which also checks `made_from_revision`).
 - lower third: "Whitepaper: Frames, versioned and approved"
 
 ## Scene 11: The proof
@@ -281,10 +283,11 @@
      - Nova: a schedule, routing, checks, releases, revisions and the record.
 
      Count every number on the card from the walk as recorded.
-  2. The line: "Organizational AI, on our own infrastructure."
+  2. The line, on the last sentence: "Nova governs AI and keeps order, so businesses adopt AI in the processes they
+     already run."
 - callouts: none
-- narration: "People decided, wrote together, and signed. The agent prepared. Nova did the rest... on our own
-  infrastructure."
+- narration: "People decided, wrote together, and signed. The agent prepared. Nova did the rest. Nova governs AI
+  and keeps order... so a business can adopt AI seamlessly, in the processes it already runs."
 - backed by: the counts from the walk log.
 
 ## Scene 13: Close
@@ -292,8 +295,8 @@
 - sign in as: none (a story card)
 - page: a story card (close)
 - shots:
-  1. The series' end card: "Nova" / "Agents prepare. People decide. Nova does the rest."
-     `[EDIT: the call to action line, or leave it blank]`
+  1. The series' end card: "Nova" / "Agents prepare. People decide. Nova does the rest." Under it, smaller, the call
+     to action: "Governed AI, in the processes you already run." Hold 6 s, not the series' 4, so it can be read.
 - callouts: none
 - narration: ""
 - backed by: STORY.md, "The close".
@@ -315,4 +318,5 @@ Settled (2026-12-15): the series narrator speaks every scene, and scene 1 names 
 built, so scene 5 is filmed in the document's own comment thread; the page watch is being built, so scene 10's card
 becomes the real page once it lands; "Track" keeps its name, on purpose.
 
-1. **Close card.** The call to action line, or leave it blank.
+None left. The call to action is the owner's: "Nova governs AI and maintains order so businesses can seamlessly
+adopt AI using existing processes", said in scene 12 and shortened on the close card.
