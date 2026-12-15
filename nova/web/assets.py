@@ -2892,6 +2892,143 @@ function editor(root, boot) {
     if (f.type === "boolean" && (raw === "true" || raw === "false")) return raw === "true";
     return raw;
   }
+  // ---- an action's typed form: its declared parameters as controls, "Insert from the run", and the JSON as it is
+  const jsonMode = new Set();  // the steps whose parameters are shown as JSON (the form's own state: never saved)
+  function actionOf(id) { return (cat.actions || []).find((a) => a.id === id) || null; }
+  function runRefs(s) {  // what a parameter may read from the run: {{...}} placeholders
+    const refs = [["run.record", "the run's record"], ["run.today", "today's date"]];
+    for (const f of wf.input || []) if (f.name) refs.push(["input." + f.name, "what the starter gave: " + (f.label || f.name)]);
+    for (const f of (cat.record_fields || {})[wf.record] || []) refs.push(["record." + f.name, "the record: " + f.label]);
+    for (const o of allSteps()) {
+      if (o === s || !o.id) continue;
+      refs.push([o.id + ".by", `${o.title || o.id}: who did it`], [o.id + ".outcome", `${o.title || o.id}: how it ended`]);
+      for (const f of o.fields || []) if (f.name) refs.push([o.id + "." + f.name, `${o.title || o.id}: ${f.label || f.name}`]);
+    }
+    return refs;
+  }
+  function fromRun(s, put) {  // "Insert from the run": adds a placeholder to what a control holds
+    return el("select", { class: "run-ref", "aria-label": "Insert from the run", onchange: (ev) => {
+        const v = ev.target.value; ev.target.value = ""; if (v) put("{{" + v + "}}"); } },
+      el("option", { value: "" }, "Insert from the run"),
+      runRefs(s).map(([v, t]) => el("option", { value: v }, t)));
+  }
+  function setParam(s, name, v) { if (v === undefined) delete s.params[name]; else s.params[name] = v; changed(false); }
+  const placeholder = (t) => /^\{\{[^{}]*\}\}$/.test(t.trim());
+  function jsonBox(label, value, apply, rows) {  // a JSON textarea: a bad one is marked and not applied; a bare {{x}} is text
+    const box = el("textarea", { rows: rows || 6, class: "code", spellcheck: "false", "aria-label": label,
+      oninput: (ev) => { const t = ev.target.value; try { apply(placeholder(t) ? t.trim() : JSON.parse(t || "null")); ev.target.classList.remove("bad-json"); }
+        catch (e) { ev.target.classList.add("bad-json"); } } });
+    box.value = value === undefined ? "" : JSON.stringify(value, null, 2);
+    return box;
+  }
+  function withRun(s, box) {  // a JSON box with "Insert from the run": a placeholder alone, or added to what is typed
+    return el("div", { class: "with-ref" }, box, fromRun(s, (v) => { box.value = box.value.trim() ? box.value + v : v;
+      box.dispatchEvent(new Event("input", { bubbles: true })); }));
+  }
+  function objectControl(s, f) {  // a table of name = value; ``set`` and ``data`` pick the names from the record's fields
+    const cur = s.params[f.name];
+    if (cur !== undefined && (typeof cur !== "object" || cur === null || Array.isArray(cur)))  // not a table: shown as it is
+      return withRun(s, jsonBox(f.label || f.name, cur, (v) => setParam(s, f.name, v === null ? undefined : v)));
+    const wrap = el("div", { class: "obj-rows" });
+    // ``data`` is for the type the step names (nothing when it is read from the run); the other tables are the run's record's
+    const of = f.name === "data" ? s.params.type : wf.record;
+    const known = ((cat.record_fields || {})[of] || []);
+    const kinds = Object.fromEntries(known.map((k) => [k.name, k.type]));
+    const listId = "keys-" + f.name + "-" + (s.id || "");
+    const datalist = ["set", "data"].includes(f.name) && known.length
+      ? el("datalist", { id: listId }, known.map((k) => el("option", { value: k.name }, k.label))) : null;
+    const shown = (v) => v === null || typeof v === "object" ? JSON.stringify(v) : String(v);
+    const value = (key, raw, was) => {  // what was there when the text is as it was; else typed as it was, or as the field is
+      if (raw === shown(was)) return was;
+      if (raw.includes("{{")) return raw;
+      if (typeof was !== "string") { try { return JSON.parse(raw); } catch (e) { return raw; } }
+      if (["number", "decimal"].includes(kinds[key]) && raw.trim() !== "" && !isNaN(Number(raw))) return kinds[key] === "decimal" ? raw.trim() : Number(raw);
+      if (kinds[key] === "boolean" && (raw === "true" || raw === "false")) return raw === "true";
+      return raw;
+    };
+    function draw() {
+      wrap.textContent = "";
+      const obj = s.params[f.name] || {};
+      for (const key of Object.keys(obj)) {
+        const row = el("div", { class: "obj-row" });
+        const was = obj[key];
+        const val = el("input", { type: "text", "aria-label": "value of " + key, value: shown(was),
+          oninput: (ev) => { s.params[f.name][key] = value(key, ev.target.value, was); changed(false); } });
+        row.append(
+          el("input", { type: "text", "aria-label": "name", value: key, list: datalist ? listId : null, onchange: (ev) => {
+            const to = ev.target.value.trim(); if (!to || to === key || to in s.params[f.name]) { ev.target.value = key; return; }
+            s.params[f.name] = Object.fromEntries(Object.entries(s.params[f.name]).map(([k, v]) => [k === key ? to : k, v])); changed(false); draw(); } }),
+          val, fromRun(s, (t) => { val.value += t; val.dispatchEvent(new Event("input", { bubbles: true })); }),
+          el("button", { type: "button", class: "subtle", "aria-label": "Remove " + key, onclick: () => {
+            delete s.params[f.name][key]; if (!Object.keys(s.params[f.name]).length) delete s.params[f.name]; changed(false); draw(); } }, "Remove"));
+        wrap.append(row);
+      }
+      wrap.append(el("button", { type: "button", class: "secondary", onclick: () => {
+        const o = s.params[f.name] = s.params[f.name] || {}; let n = "", i = 1; while (n === "" || n in o) n = "name" + (i++);
+        o[n] = ""; changed(false); draw(); } }, "+ Add"));
+    }
+    draw();
+    return el("div", {}, wrap, datalist);
+  }
+  function paramControl(s, f) {  // one declared parameter as the control its type asks for
+    const cur = s.params[f.name], t = f.type || "string";
+    const asText = (v) => v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (t === "object") return objectControl(s, f);
+    if (t === "json" || t === "list") {
+      let place;
+      if (cur === undefined || typeof cur !== "string") place = withRun(s, jsonBox(f.label || f.name, cur, (v) => setParam(s, f.name, v === null ? undefined : v), 3));
+      else {
+        const text = el("input", { type: "text", value: cur, "aria-label": f.label || f.name, oninput: (ev) => setParam(s, f.name, ev.target.value || undefined) });
+        place = el("div", { class: "with-ref" }, text, fromRun(s, (v) => { text.value += v; text.dispatchEvent(new Event("input", { bubbles: true })); }));
+      }
+      return el("div", {}, place, el("small", { class: "muted" }, "JSON: text, a list or a table; or a value in double braces."));
+    }
+    if (t === "boolean") {
+      const selb = el("select", { "aria-label": f.label || f.name, onchange: (ev) => setParam(s, f.name, ev.target.value === "" ? undefined : ev.target.value === "true") },
+        el("option", { value: "" }, "not set"), el("option", { value: "true" }, "yes"), el("option", { value: "false" }, "no"));
+      if (cur !== undefined && typeof cur !== "boolean") selb.append(el("option", { value: asText(cur) }, asText(cur)));
+      selb.value = cur === undefined ? "" : asText(cur);
+      return selb;
+    }
+    if (t === "choice" && f.choices) {
+      const selc = el("select", { "aria-label": f.label || f.name, onchange: (ev) => setParam(s, f.name, ev.target.value || undefined) },
+        el("option", { value: "" }, "not set"), f.choices.map((c) => el("option", { value: c }, (f.labels || {})[c] || c)));
+      if (cur !== undefined && !f.choices.includes(cur)) selc.append(el("option", { value: asText(cur) }, asText(cur)));
+      selc.value = asText(cur);
+      return selc;
+    }
+    const input = t === "text" ? el("textarea", { rows: 2, "aria-label": f.label || f.name }) : el("input", { type: "text", "aria-label": f.label || f.name });
+    input.value = asText(cur);
+    input.addEventListener("input", () => setParam(s, f.name, cur !== undefined && input.value === asText(cur) ? cur : paramValue(f, input.value)));
+    if (f.name === "type") input.addEventListener("change", () => renderPanel());  // the names ``data`` offers are the type's
+    return el("div", { class: "with-ref" }, input, fromRun(s, (v) => { input.value += v; input.dispatchEvent(new Event("input", { bubbles: true })); }));
+  }
+  function actionForm(s) {
+    const a = actionOf(s.action);
+    s.params = s.params || {};
+    const asJson = jsonMode.has(s) || !a || !a.params || (a.open && !a.params.length);
+    const known = a && a.params ? new Set(a.params.map((f) => f.name)) : null;
+    const other = known ? Object.keys(s.params).filter((k) => !known.has(k) && k !== "remark") : [];
+    const json = el("textarea", { rows: 8, class: "code", spellcheck: "false", "aria-label": "Parameters (JSON)",
+      oninput: (ev) => { try { s.params = JSON.parse(ev.target.value || "{}"); ev.target.classList.remove("bad-json"); changed(false); }
+        catch (e) { ev.target.classList.add("bad-json"); } } });
+    json.value = JSON.stringify(s.params || {}, null, 2);
+    const unread = el("small", { class: "muted", role: "alert" });  // said when a switch would drop text that does not read
+    const toggle = a && a.params && !(a.open && !a.params.length) ? el("button", { type: "button", class: "subtle", "data-params-toggle": asJson ? "form" : "json", onclick: (ev) => {
+      if (ev.target.closest("fieldset").querySelector(".bad-json")) { unread.textContent = "Put the JSON right first: what does not read would be lost."; return; }
+      if (asJson) jsonMode.delete(s); else jsonMode.add(s); renderPanel(); } }, asJson ? "Use the form" : "Edit as JSON") : null;
+    const rows = asJson ? [el("label", {}, "Parameters (JSON)", json,
+      el("small", {}, "Values in double braces, e.g. {{run.record}} or {{sort.reason}}, are filled in from the run, as data."))]
+      : a.params.map((f) => el("label", { "data-param": f.name },
+          el("span", {}, f.label || f.name, " ", el("span", { class: "muted" }, (f.type || "string") + (f.required ? ", required" : ""))),
+          paramControl(s, f), f.help ? el("small", {}, f.help) : null));
+    return el("fieldset", { "data-action-form": a && a.params ? "typed" : "json" }, el("legend", {}, "Action"),
+      select("Action", s, "action", (cat.actions || []).map((x) => [x.id, x.title === x.id ? x.id : `${x.title} (${x.id})`]), { blank: "choose", rebuild: true }),
+      ...rows,
+      a && a.open && !asJson ? el("small", { class: "muted" }, "It keeps any name it is given: add them in the JSON.") : null,
+      other.length ? el("small", { class: "muted" }, `Also kept, not on this form: ${other.join(", ")}. Edit as JSON to change them.`) : null,
+      toggle, unread);
+  }
   function paramsEditor(s, b) {
     s.params = s.params || {};
     const rows = b.inputs.map((f) => {
@@ -3160,14 +3297,7 @@ function editor(root, boot) {
           set v(x) { s.context = (s.context || []).filter((c) => ctxOpts.some(([v]) => v === c)).concat(x); } }, "v",
           { placeholder: "e.g. edit.reference_codes" })));
     } else if (kind === "automation" && !blk) {
-      const params = el("textarea", { rows: 8, class: "code", spellcheck: "false",
-        oninput: (ev) => { try { s.params = JSON.parse(ev.target.value || "{}"); ev.target.classList.remove("bad-json"); changed(false); }
-          catch (e) { ev.target.classList.add("bad-json"); } } });
-      params.value = JSON.stringify(s.params || {}, null, 2);
-      put(el("fieldset", {}, el("legend", {}, "Action"),
-        select("Action", s, "action", cat.actions.map((a) => [a, a]), { blank: "choose" }),
-        el("label", {}, "Parameters (JSON)", params,
-          el("small", {}, "Values in double braces, e.g. {{run.record}} or {{sort.reason}}, are filled in from the run, as data."))));
+      put(actionForm(s));
     }
     if (type === "do") {
       const earlier = owner.do.slice(0, owner.do.indexOf(s));

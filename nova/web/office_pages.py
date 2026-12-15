@@ -27,7 +27,6 @@ from . import prefix as prefixmod
 
 e = html.escape
 _FIELD = r"(?P<field>[A-Za-z_][A-Za-z0-9_]*)"
-_REC = r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/office"
 
 EDITOR_JS = r"""(() => {
   const form = document.getElementById('office-form'), frame = document.getElementById('office-frame');
@@ -174,9 +173,19 @@ class OfficePages:
         self.collabora = cool.Collabora.from_env()
         self.wopi = Wopi(self.hub, self.collabora) if self.collabora else None
         R("GET", r"/static/office.js", self.office_js, auth=False)
-        R("GET", _REC + rf"/{_FIELD}/(?P<blob>[0-9a-f]{{64}})", self.page_office)
-        R("POST", _REC + rf"/{_FIELD}/new", self.post_office_new)
-        R("GET", _REC + rf"/{_FIELD}/(?P<blob>[0-9a-f]{{64}})/saves", self.office_saves)
+        # the record's own ``office`` segment is a built-in route (``hooks.BUILTIN_ROUTES``), asked after the core's: ``office_record``
+
+    _OFFICE_ROUTES = (("GET", re.compile(rf"{_FIELD}/(?P<blob>[0-9a-f]{{64}})/?"), "page_office"),
+                      ("POST", re.compile(rf"{_FIELD}/new/?"), "post_office_new"),
+                      ("GET", re.compile(rf"{_FIELD}/(?P<blob>[0-9a-f]{{64}})/saves/?"), "office_saves"))
+
+    def office_record(self, req, rtype, rid, rest):
+        """What is under ``/records/<type>/<id>/office/``: the editor page, a blank document, how the saves went."""
+        for method, rx, name in self._OFFICE_ROUTES:
+            got = rx.fullmatch(rest)
+            if got and method == req["method"]:
+                return getattr(self, name)(req, rtype, rid, **got.groupdict())
+        raise NotFound("there is no such page")
 
     def office_js(self, req):
         from .records_pages import Download

@@ -355,7 +355,7 @@ def test_no_check_writes_and_none_asks_as_a_person(live, server):
                                                 "no viewer is refused", "anchors", "sandbox", "prefix", "modules"]
     assert not [n for n, fn in selfcheck.CHECKS if getattr(fn, "writes", False)]
     import inspect
-    assert list(inspect.signature(selfcheck.run_checks).parameters) == ["env", "port"]   # no fresh run, no hourly one
+    assert list(inspect.signature(selfcheck.run_checks).parameters) == ["env", "port", "modules"]   # no fresh run, no hourly one
     counts = lambda: {c: hub.db[c].count({}) for c in hub.db.collections()}  # noqa: E731
     head, before = hub.track.head()["seq"], counts()
     got = named(port)

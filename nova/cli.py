@@ -39,8 +39,7 @@ Configuration is by environment, so secrets never sit in files the hub writes:
                      database written by a user that may only insert and find (required as a Tapas app)
     OPENFGA_URL, OPENFGA_TOKEN                      use OpenFGA (after ``openfga init``)
     KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_CLIENT_SECRET    accept Keycloak tokens (client ``nova``)
-    NOVA_COLLABORA_URL, NOVA_WOPI_BASE, NOVA_COLLABORA_DISCOVERY_URL   office documents (Collabora)
-    NOVA_COLLABORA_CONVERT_URL   Collabora as the hub reaches it, to read office files for agents (no editing buttons)
+    (the variables a module reads are listed under `nova --help`: ``ENV`` in its pack.py)
     NOVA_OVERLAYS    where custom overlays live: a path list (default: overlays/ next to the source, the examples)
     OLLAMA_URL, LITELLM_URL, LITELLM_API_KEY, ANTHROPIC_API_KEY, NOVA_ALLOW_EXTERNAL_MODELS   model backends
     NOVA_DEFAULT_MODEL   the model a new agent is given when it names none (default ollama/qwen3.5:4b)
@@ -250,10 +249,10 @@ def cmd_serve(args):
         start_agent_loop(hub, args.agent_interval)
         from . import selfcheck  # the read-only checks again every hour, the same lines to the log
         selfcheck.start_hourly(args.port, args.selfcheck_interval)
-    wopi_hosts = tuple(args.wopi_host or ())
-    if any(h in ("0.0.0.0", "::", "") for h in wopi_hosts):
-        raise SystemExit("--wopi-host names one address (the docker bridge, say), never every address")
-    serve(hub, args.host, args.port, dev=args.dev, oidc=oidc, wopi_hosts=wopi_hosts)
+    route_hosts = tuple(args.route_host or ())
+    if any(h in ("0.0.0.0", "::", "") for h in route_hosts):
+        raise SystemExit("--route-host names one address (the docker bridge, say), never every address")
+    serve(hub, args.host, args.port, dev=args.dev, oidc=oidc, route_hosts=route_hosts)
 
 
 def cmd_portal_serve(args):
@@ -1336,8 +1335,26 @@ def cmd_mcp(args):
                                     ping=args.ping))
 
 
+def _env_help(argv) -> str:
+    """What ``nova --help`` ends with: the environment variables the core's built-in entries and the shipped modules read
+    (``ENV`` in a pack.py, ``nova/hooks.py``). The modules are read only when help is asked for."""
+    if not any(a in ("-h", "--help") for a in (sys.argv[1:] if argv is None else argv)):
+        return ""
+    from . import hooks
+    from . import pack as packmod
+    parts = []
+    for d in sorted(packmod.MODULES_DIR.iterdir()) if packmod.MODULES_DIR.is_dir() else []:
+        try:
+            parts.append(packmod.load_module(d.name))
+        except Exception:  # noqa: BLE001 - help is never refused for a module that does not load
+            continue
+    rows = hooks.env_help(parts)
+    return "environment a module or the core reads:\n" + "\n".join(f"  {k}  {v}" for k, v in rows.items())
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="nova", description="An organization platform where agents are members.")
+    ap = argparse.ArgumentParser(prog="nova", description="An organization platform where agents are members.",
+                                 epilog=_env_help(argv), formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--state", help="state directory (default $NOVA_STATE or ./state)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -1361,8 +1378,9 @@ def main(argv=None):
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8200)
     p.add_argument("--dev", action="store_true", help="sign in as any member without a token (local only)")
-    p.add_argument("--wopi-host", action="append", metavar="ADDRESS",
-                   help="also listen here, for Collabora's WOPI calls only (e.g. the docker bridge, 172.17.0.1)")
+    p.add_argument("--route-host", "--wopi-host", action="append", dest="route_host", metavar="ADDRESS",
+                   help="also listen here, for the routes a module marks side only (a document editor's calls back, on "
+                        "the docker bridge, say: 172.17.0.1); --wopi-host is the older name")
     p.add_argument("--agents", action="store_true", help="also run the agents in this process, as work appears")
     p.add_argument("--agent-interval", type=float, default=30.0, help="seconds between agent rounds when idle")
     p.add_argument("--selfcheck-interval", type=float, default=3600.0,
