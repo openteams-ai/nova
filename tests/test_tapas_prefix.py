@@ -640,3 +640,16 @@ def test_the_whole_script_parses():
     out = subprocess.run([NODE, "--check", "-"], input=JSON_SCRIPT(pfx.script_tag(PREFIX)), capture_output=True,
                          text=True, timeout=60)
     assert out.returncode == 0, out.stderr
+
+
+def test_a_vendored_script_a_page_asks_for_carries_the_prefix_and_is_served_as_it_is(hub, app, tapas_mode):
+    """A page that asks for the code editor (``layout(scripts=...)``) names it under the app's prefix; the file itself
+    is the bundle, with no address of the app's written into it."""
+    page = app.layout({}, "Editor", "<p>x</p>", scripts=("codemirror.js",))
+    code, _, out = pfx.on_the_way_out(PREFIX, 200, {"Content-Type": "text/html; charset=utf-8"}, page.encode())
+    srcs = [v for t, k, v in addresses(out) if t == "script" and k == "src"]
+    assert PREFIX + "/static/app.js" in srcs
+    vendored = [v for v in srcs if "/static/vendor/" in v]
+    assert len(vendored) == 1 and vendored[0].startswith(PREFIX + "/static/vendor/codemirror.js?v=")
+    status, headers, body = get(app, hub, "/static/vendor/codemirror.js", prefix=None)
+    assert status == 200 and b"NovaCodeMirror" in body and PREFIX.encode() not in body

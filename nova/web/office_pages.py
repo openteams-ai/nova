@@ -287,15 +287,23 @@ class OfficePages:
                 return "edited since it was signed: this version is not signed"
         return ""
 
+    def blank_kinds_for(self, f: dict) -> list[tuple[str, str]]:
+        """The blank files an attachment field offers, as (extension, label): what the organization ticked
+        (``Hub.blank_kinds``), that the field accepts (``accept``, when it lists any), and that Collabora can edit."""
+        if not self.wopi or not self.office_ready() or not f.get("office"):
+            return []
+        return [(k, cool.BLANK_KINDS[k]) for k in self.hub.blank_kinds()
+                if (not f.get("accept") or k in f["accept"]) and self.collabora.action(k, "edit")]
+
     def office_new_html(self, rt, rec: dict, files: list[dict]) -> str:
-        """New document: a blank Word document, spreadsheet or presentation (OpenDocument ones when the organization chose
-        those) in an attachment field, opened to edit.
+        """New document: a blank file of a kind the organization offers (its ``blank_kinds`` setting, that the field
+        accepts and Collabora edits) in an attachment field, opened to edit.
         Offered for a list field, or a single field that holds no file yet."""
         if not self.wopi or not self.office_ready():
             return ""
         free = [f for f in files if f.get("office") and (f["path"].endswith(".*") or not rec.get(f["path"]))]
-        kinds = [(k, cool.BLANK_KINDS[k]) for k in cool.BLANK_OFFERED[self.hub.office_format()]
-                 if self.collabora.action(k, "edit")]
+        free = [f for f in free if self.blank_kinds_for(f)]
+        kinds = [(k, lbl) for k, lbl in self.blank_kinds_for({"office": True}) if any(k in dict(self.blank_kinds_for(f)) for f in free)]
         if not free or not kinds:
             return ""
         url = f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}/office"
@@ -308,6 +316,13 @@ class OfficePages:
                     f'<button name="kind" value="{k}" class="secondary">{e(lbl)}</button>' for k, lbl in kinds)
                 + "</div></form>")
 
+    def make_blank(self, me, rtype: str, kind: str, name: str) -> dict:
+        """A blank file of ``kind`` named ``name`` (``Untitled`` when it has none; the extension added), kept for a record
+        of ``rtype``: the attachment to put in a field. A new document and a record created from a blank both make it here."""
+        name = re.sub(r"[\x00-\x1f\x7f/\\]", "", name).strip()[:120 - len(kind) - 1] or "Untitled"
+        name = name if name.lower().endswith("." + kind) else f"{name}.{kind}"
+        return self.hub.add_file(me, rtype, cool.blank_document(kind), name, cool.mime_of(kind))
+
     def post_office_new(self, req, rtype, rid, field):
         me, hub = req["me"], self.hub
         if not self.wopi or not self.office_ready():
@@ -315,20 +330,20 @@ class OfficePages:
         form = self.form(req)
         field = str(form.get("field") or field)
         kind = str(form.get("kind") or "")
-        if kind not in cool.BLANK_KINDS:
-            raise Invalid("pick a Word document, a text document, a spreadsheet or a presentation")
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
         f = rt.field(field) if rt else None
         if not f or f["type"] != "attachment" or not f.get("office") or not f.get("attach", True):
             raise Invalid("pick the field to put the document in")
+        if kind not in dict(self.blank_kinds_for(f)):
+            raise Invalid("pick one of the kinds of blank file this organization offers"
+                          + (f" ({', '.join('.' + k for k, _ in self.blank_kinds_for(f))})" if self.blank_kinds_for(f) else ""))
         rec = hub.read_record(me, ref)
         path = f["path"].removesuffix(".*")
         if not f["path"].endswith(".*") and rec.get(path):
             raise Invalid(f"{f['label']} already holds a file")
-        name = re.sub(r"[\x00-\x1f\x7f/\\]", "", str(form.get("name") or "")).strip()[:120] or "Untitled"
-        name = name if name.lower().endswith("." + kind) else f"{name}.{kind}"
-        att = hub.add_file(me, rtype, cool.blank_document(kind), name, cool.mime_of(kind))
+        att = self.make_blank(me, rtype, kind, str(form.get("name") or ""))
+        name = att["name"]
         now = rec.get(path)
         value = [*now, att] if isinstance(now, list) else [att] if f["path"].endswith(".*") else att
         hub.update_record(me, ref, {path: value}, comment=f"New {cool.BLANK_KINDS[kind].lower()}: {name}")
