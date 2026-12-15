@@ -4,6 +4,7 @@ product's runtime (pymongo); the video tooling never imports the product into it
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR owner
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR ack omar kayla
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR record CMP-3
+    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR theme light
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR clock
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR drop
 
@@ -29,7 +30,7 @@ def hub(state: str):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
-    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "clock", "drop"])
+    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "theme", "clock", "drop"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
     name = os.environ.get("NOVA_DATABASE_NAME", "")
@@ -68,6 +69,17 @@ def main():
         # The model each agent answers with: the build refuses to record an agent scene with a stand-in.
         print(json.dumps({m["id"]: (m.get("profile") or {}).get("model") for m in h.members()
                           if m.get("kind") == "agent"}))
+    elif a.cmd == "theme":
+        # Each person's Appearance (their own setting, Hub.set_preferences, as the settings page saves it), so the pages
+        # and Collabora are drawn light or dark whatever the machine prefers: the members that are people, by id.
+        if len(a.args) != 1 or a.args[0] not in h.PREFERENCES["theme"]:
+            raise SystemExit(f"theme: one of {', '.join(h.PREFERENCES['theme'])}")
+        done = []
+        for m in h.members("person"):
+            if m["status"] == "active":
+                h.set_preferences(h.member(m["id"]), {"theme": a.args[0]})
+                done.append(m["id"])
+        print(json.dumps(done))
     elif a.cmd == "clock":
         # The organization's clock and each schedule against it: why a tick started nothing (a schedule fires once in
         # its slot, a day for a daily one, at or after its time on the organization's wall clock).

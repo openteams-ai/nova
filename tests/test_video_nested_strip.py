@@ -94,11 +94,15 @@ def test_top_level_nested_track_in_the_plan(D):
     class Scene:
         def __init__(self, n):
             self.n = n
-    directions = {"track": LEVELS, "scene": {"1": {"steps": [{"at": 1, "stage": "Accepted", "level": "Batch"}]}}}
+    directions = {"track": LEVELS, "scene": {"1": {"steps": [
+        {"at": 1, "stage": "Reviewing", "level": "Monthly check"}, {"at": 2, "stage": "Accepted", "level": "Batch"}]}}}
     D.check_file(directions, [Scene(1), Scene(2)])
     plan = D.strip_plan(directions, [Scene(1), Scene(2)])
     assert not plan[1]["on"] and plan[1]["levels"][1]["stage"] is None
     assert plan[2]["on"] and plan[2]["stage"] == "Accepted"
+    inner_first = {"track": LEVELS, "scene": {"1": {"steps": [{"at": 1, "stage": "Accepted", "level": "Batch"}]}}}
+    with pytest.raises(SystemExit, match="light 'Monthly check' first"):
+        D.strip_plan(inner_first, [Scene(1)])
     with pytest.raises(SystemExit, match="one-level"):
         D.strip_plan({**directions, "track_name": "X"}, [Scene(1)])
     bad = {"track": LEVELS, "scene": {"1": {"steps": [{"at": 1, "stage": "Accepted"}]}}}
@@ -169,3 +173,32 @@ def test_overlay_shows_only_levels_reached_and_one_level_still_draws():
     flat = _drawn({"track": ["A", "B", "C"], "stage": "B", "on": True, "name": "Order"})
     assert flat["names"] == [] and [n for n, _ in flat["chips"]] == ["A", "B", "C"]
     assert "now" in flat["chips"][1][1] and "future" in flat["chips"][2][1]
+
+
+def test_a_step_may_set_the_track_and_light_a_stage_of_a_level(D):
+    both = {"track": LEVELS, "stage": "Waiting", "level": "Monthly check"}
+    D.check(1, "steps", [both])
+    s = D.strip_after({}, both, [], "t")
+    assert [x["stage"] for x in s["levels"]] == ["Waiting", None, None]
+    top = D.strip_after({}, {"track": True, "stage": "Reviewing", "level": "Monthly check"}, LEVELS, "t")
+    assert top["stage"] == "Reviewing"
+    D.check(1, "steps", [{"track": True, "stage": "Reviewing", "level": "Monthly check"}])
+    with pytest.raises(SystemExit, match="goes with stage in the same step"):
+        D.check(1, "steps", [{"track": LEVELS, "level": "Batch"}])
+
+
+def test_an_inner_level_is_not_lit_while_an_outer_one_is_dark(D):
+    s = D.strip_after({}, {"track": LEVELS}, [], "t")
+    with pytest.raises(SystemExit, match="light 'Monthly check' first"):
+        D.strip_after(s, {"stage": "Draft", "level": "Batch"}, [], "t")
+    s = D.strip_after(s, {"stage": "Waiting", "level": "Monthly check"}, [], "t")
+    with pytest.raises(SystemExit, match="light 'Batch' first"):
+        D.strip_after(s, {"stage": "Drafting", "level": "Submission"}, [], "t")
+    D.strip_after(s, {"stage": "Draft", "level": "Batch"}, [], "t")
+
+
+def test_the_strip_css_holds_no_literal_colours():
+    import re
+    css = open(OVERLAY).read()
+    css = css[css.index(".phv-strip{"):css.index(".phv-in{")]
+    assert not re.findall(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", css)

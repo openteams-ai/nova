@@ -26,6 +26,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from . import pace as P
+from . import themes as T
 from .brand import NAME
 
 HERE = Path(__file__).resolve().parent
@@ -65,7 +66,7 @@ class Failed(RuntimeError):
 
 
 CARD = """<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;width:100%;height:100%;background:#0f1b2d;color:#f8fafc;
+html,body{margin:0;width:100%;height:100%;background:{ground};color:{ink};
   font-family:"Ubuntu Sans","Ubuntu","DejaVu Sans",sans-serif;overflow:hidden}
 .layer{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;padding:0 180px;
   opacity:0;transition:opacity .6s ease}
@@ -74,14 +75,34 @@ html,body{margin:0;width:100%;height:100%;background:#0f1b2d;color:#f8fafc;
   animation:in .8s ease both}
 h1{font-size:104px;line-height:1.05;margin:0 0 34px;font-weight:700;letter-spacing:-.02em;animation:in .8s ease .1s both}
 h1.long{font-size:72px;line-height:1.12;max-width:1500px}
-p{font-size:46px;line-height:1.35;margin:0 0 18px;color:#cbd5e1;max-width:1400px;animation:in .8s ease .35s both}
-p.small{font-size:32px;color:#94a3b8;animation-delay:.6s}
-p.cta{font-size:38px;min-height:1.35em;margin-top:22px;color:#99f6e4;animation-delay:.6s}
+p{font-size:46px;line-height:1.35;margin:0 0 18px;color:{muted};max-width:1400px;animation:in .8s ease .35s both}
+p.small{font-size:32px;color:{quiet};animation-delay:.6s}
+p.cta{font-size:38px;min-height:1.35em;margin-top:22px;color:{cta};animation-delay:.6s}
 .layer:not(.on) .bar,.layer:not(.on) h1,.layer:not(.on) p{animation:none}
-.brand{position:absolute;left:180px;bottom:90px;font-size:30px;color:#94a3b8;letter-spacing:.04em}
+.brand{position:absolute;left:180px;bottom:90px;font-size:30px;color:{quiet};letter-spacing:.04em}
 @keyframes in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 </style></head><body>{body}<div class="brand">{brand}</div>
 </body></html>""".replace("{brand}", html.escape(NAME))
+
+
+def card_css(theme: str = T.DEFAULT) -> str:
+    """CARD's style, in the theme's colours (pipeline/themes.py)."""
+    p = T.CARDS[T.check(theme)]
+    css = CARD.split("<style>", 1)[1].split("</style>", 1)[0]
+    for key in ("ground", "ink", "muted", "quiet", "cta"):
+        css = css.replace("{%s}" % key, p[key])
+    return css
+
+
+def card_page(body: str, theme: str = T.DEFAULT) -> str:
+    head, rest = CARD.split("<style>", 1)
+    tail = rest.split("</style>", 1)[1]
+    return head + "<style>" + card_css(theme) + "</style>" + tail.replace("{body}", body)
+
+
+def overlay_palette(theme: str) -> str:
+    """The init script that gives overlay.js its colours: the theme's OVERLAY palette (pipeline/themes.py)."""
+    return "window.__phvPalette = " + json.dumps(T.OVERLAY[T.check(theme)]) + ";"
 
 
 def keep_together(text: str) -> str:
@@ -99,21 +120,21 @@ def card_layer(title: str, lines: list, on: bool = False) -> str:
     return f'<div class="layer{" on" if on else ""}"><div class="bar"></div>{body}</div>'
 
 
-def card_html(title: str, lines: list) -> str:
-    return CARD.replace("{body}", card_layer(title, lines, on=True))
+def card_html(title: str, lines: list, theme: str = T.DEFAULT) -> str:
+    return card_page(card_layer(title, lines, on=True), theme)
 
 
-def cards_html(cards: list[tuple[str, list]]) -> str:
+def cards_html(cards: list[tuple[str, list]], theme: str = T.DEFAULT) -> str:
     """Several cards on one page, the first showing: show_card(k) fades to the k-th (from 0)."""
-    return CARD.replace("{body}", "".join(card_layer(t, ln, on=not k) for k, (t, ln) in enumerate(cards)))
+    return card_page("".join(card_layer(t, ln, on=not k) for k, (t, ln) in enumerate(cards)), theme)
 
 
 SHOW_CARD = "k => document.querySelectorAll('.layer').forEach((el, i) => el.classList.toggle('on', i === k))"
 
 
-def cover_html(title: str, lines: list) -> str:
+def cover_html(title: str, lines: list, theme: str = T.DEFAULT) -> str:
     """A card to lay over a hub page (in a shadow root, so neither page's styles reach the other)."""
-    style = CARD.split("<style>", 1)[1].split("</style>", 1)[0].replace(
+    style = card_css(theme).replace(
         "html,body{", ":host{position:fixed;inset:0;z-index:2147483000;transition:opacity .6s ease;", 1)
     return f'<style>{style}</style>{card_layer(title, lines, on=True)}<div class="brand">{html.escape(NAME)}</div>'
 
@@ -129,8 +150,9 @@ NO_STRIP = {"track": [], "stage": None, "on": False, "name": None}
 
 class Recorder:
     def __init__(self, base: str, work: Path, log=print, passphrases: dict | None = None, slow: float = 1.0,
-                 dev: bool = True):
+                 dev: bool = True, theme: str = T.DEFAULT):
         self.base, self.work, self.log, self.dev = base, work, log, dev
+        self.theme = T.check(theme)  # the video's look (the directions' `theme`): the cards, the overlay, the browser
         self.passphrases = passphrases or {}
         self.slow = slow  # 1 / the video's pace: the settling pauses, the cursor's glide and typing (Actor)
         self.pace = 1.0 / slow
@@ -157,12 +179,23 @@ class Recorder:
         # inset's drawn page (inline styles, a data: image) work on the portal too. The hub and portal are unchanged.
         self.ctx = self.browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=1,
                                             locale="en-CA", timezone_id="America/Halifax",
-                                            reduced_motion="no-preference", bypass_csp=True)
+                                            reduced_motion="no-preference", bypass_csp=True,
+                                            **({"color_scheme": "light"} if self.theme == "light" else {}))
+        # the overlay's colours for this theme, before the overlay itself (overlay.js reads window.__phvPalette)
+        self.ctx.add_init_script(script=overlay_palette(self.theme))
         self.ctx.add_init_script(path=str(HERE / "overlay.js"))
         self.page = self.ctx.new_page()
         self.page.set_default_timeout(30000)
         self.cdp = self.ctx.new_cdp_session(self.page)
         self.cdp.on("Page.screencastFrame", self._frame)
+
+    def use_theme(self, theme: str):
+        """Change the video's look between videos (cards.py draws several in one browser): a new browser context, as
+        the colour scheme and the overlay's colours are set on it."""
+        if T.check(theme) != self.theme:
+            self.theme = theme
+            self.ctx.close()
+            self._context()
 
     def close(self):
         try:
@@ -281,7 +314,7 @@ class Recorder:
         """A card over the page now showing (a title card before a hub page), the cursor and the stage strip hidden
         under it."""
         self.ready(["cover"])  # a card in place of one up: that one has been read first
-        self.page.evaluate(COVER, cover_html(title, lines))
+        self.page.evaluate(COVER, cover_html(title, lines, self.theme))
         self.page.evaluate("() => window.__phv && (__phv.hideCursor(true), __phv.covered(true))")
         self.showing("cover", " ".join([title] + [x if isinstance(x, str) else x[0] for x in lines]))
 
@@ -349,7 +382,7 @@ class Recorder:
     def cards(self, name: str, cards: list[tuple[str, list]], at: dict[int, int], durations: list[float],
               gaps: list[float], lead: float = 0.8, tail: float = 1.2) -> Shot:
         """One card scene of several cards: at {sentence (1-based): card (from 0)} says when each one shows."""
-        self.show(name, cards_html(cards))
+        self.show(name, cards_html(cards, self.theme))
         steps = {k: ([lambda c=c: self.page.evaluate(SHOW_CARD, c)], []) for k, c in at.items()}
         return self.scene(name, durations, gaps, steps, lead=lead, tail=tail, run=lambda act: act())
 

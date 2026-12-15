@@ -35,6 +35,7 @@ track = ["Received", "Triage", "Reportability", "Investigation", "Reporting", "C
 track_name = "Complaint"         # optional: the strip's name, at its left
 lower_at = "top"                 # optional: where lower thirds go ("bottom", the default; "top"; or px up: see lower)
 pace = 1.5                       # optional: the video's pace (1.5 by default; see "Timing"); --pace overrides it
+theme = "light"                  # optional: the video's look, "dark" (the series', the default) or "light"; see "Themes"
 
 [scene.4]
 lower_at = 420                   # optional: this scene's lower thirds (else the file's)
@@ -259,13 +260,14 @@ track = [
 
 - `stage` on a nested strip says which level with `level` (its name; it may be left out only with one level):
   `{at = 2, stage = "Reviewing", level = "Monthly check"}`, `{at = 4, stage = "Accepted", level = "Batch"}`. A stage
-  or level that isn't there stops the build before it starts. `level` goes only with `stage`.
+  or level that isn't there stops the build before it starts. `level` goes with `stage` in the same step (the step may set the track too: `{track = [...], stage = "...", level = "Batch"}`, `{track = true, stage = ..., level = ...}`). A level can be lit only once every level outside it is lit (light the outer one first); the build stops otherwise.
 - The strip shows the levels down to the deepest one with a stage lit (the first, before any is): each outer level
   as its name and its current stage, then the deepest as its name and all its stages (done ticked, the current one
   ringed with a slow pulse, the ones to come greyed). Lighting a level starts the ones inside it again (a new batch
   has no submission yet).
 - A nested strip names itself through its levels: `track_name` doesn't go with it. `track = []` takes it down and
   clears every level; `track = true` brings the top-level one back.
+- The ring's pulse never stops, so the screencast keeps sending frames while a strip is up (more disk and CPU than a still page).
 - One-level strips are unchanged (their later chips are now greyed too, as the nested ones are).
 
 A scene starts with the strip as the scenes before it left it, worked out from the directions, so `--scenes 6` starts
@@ -318,6 +320,27 @@ is a fresh demo whose schedules have never fired, and its own clock is off: noth
 - A tick that starts no scheduled run fails the take. Its report gives the organization's clock and, for each
   schedule, whether it wasn't due yet, or had fired already or found nothing to start (a schedule that runs for
   each record starts only on the ones its condition picks).
+
+## Themes
+
+`theme = "light"` at the top of the file gives the whole video a light look; without it the video keeps the series'
+dark one, so no existing video changes. Both palettes sit side by side in `pipeline/themes.py`; nothing else knows
+which theme it is drawing in. The actors keep their colours (agent violet, person teal, the hub blue, a rule amber);
+what changes is the ground and the inks, and the actor tints are one step darker so type keeps its 4.5:1.
+
+With `light`:
+
+- Every active person's Appearance setting is set to Light for the recording (`hubctl.py theme light`, the hub's own
+  `set_preferences`, as the settings page saves it), and the browser reports `prefers-color-scheme: light`, so Nova's
+  pages and Collabora are light whatever the machine prefers.
+- The story cards, the map, the recorder's own cards, the lower thirds, the stage strip and the insets are drawn on a
+  light ground. The closing is a pale dawn: the star's flash and its shell of light are drawn as a deeper blue glow
+  that darkens the ground, not as light added to a night.
+- `theme = "bogus"` stops the build before the hub starts, as a misspelt key does.
+
+Check the palettes: `python3 marketing/videos/pipeline/themes.py` (also run by `storycards.py` and `closing.py`) lists
+every pair's contrast on its ground, 4.5:1 for type and 3:1 for marks; `storycards_preview.py --theme light` and
+`closing_preview.py --theme light` draw the stills.
 
 ## Story cards
 

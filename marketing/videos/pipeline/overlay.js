@@ -31,70 +31,70 @@
   .phv-cursor{position:fixed;left:0;top:0;width:30px;height:30px;transition:transform .7s cubic-bezier(.4,.1,.2,1);
     filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
   .phv-lower{position:fixed;left:40px;bottom:290px;max-width:900px;padding:12px 22px 13px;border-radius:10px;
-    background:rgba(15,27,45,.92);color:#f8fafc;font-size:26px;line-height:1.3;font-weight:600;
-    box-shadow:0 6px 22px rgba(0,0,0,.25);border-left:6px solid #0f766e;opacity:0;
+    background:var(--lower-bg);color:var(--lower-ink);font-size:26px;line-height:1.3;font-weight:600;
+    box-shadow:0 6px 22px rgba(0,0,0,.25),0 0 0 1px var(--lower-edge);border-left:6px solid #0f766e;opacity:0;
     transition:opacity .4s ease,top .45s ease}
   .phv-lower.on{opacity:1}
   .phv-ripple{position:fixed;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;
     border:3px solid rgba(51,65,85,.75);animation:phv-r .55s ease-out forwards}
   @keyframes phv-r{from{transform:scale(.3);opacity:1}to{transform:scale(1.4);opacity:0}}
   .phv-strip{position:fixed;left:0;right:0;top:0;height:${STRIP}px;display:flex;align-items:center;
-    justify-content:center;padding:0 24px;background:#0f1b2d;box-shadow:0 2px 10px rgba(0,0,0,.22);
+    justify-content:center;padding:0 24px;background:var(--strip-bg);box-shadow:var(--strip-shadow);
     transform:translateY(-100%);opacity:0;transition:transform .45s ease,opacity .45s ease}
   .phv-strip.on{transform:none;opacity:1}
   .phv-strip.on.hid{opacity:0;transition:opacity .6s ease}
   .phv-strip.still,.phv-strip.still *{transition:none!important;animation:none!important}
   .phv-row{display:flex;align-items:center;transition:opacity .25s ease}
   .phv-row.out,.phv-name.out{opacity:0}
-  .phv-name{position:absolute;left:24px;top:0;bottom:0;display:flex;align-items:center;color:#cbd5e1;font-size:15px;
+  .phv-name{position:absolute;left:24px;top:0;bottom:0;display:flex;align-items:center;color:var(--strip-name);font-size:15px;
     font-weight:700;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap;transition:opacity .25s ease}
-  .phv-name::after{content:"";width:2px;height:22px;margin-left:16px;background:rgba(148,163,184,.45)}
+  .phv-name::after{content:"";width:2px;height:22px;margin-left:16px;background:var(--strip-rule)}
   .phv-name:empty{display:none}
   .phv-chip{display:inline-flex;align-items:center;height:30px;padding:0 var(--pad,14px);border-radius:15px;
-    border:1.5px solid rgba(148,163,184,.6);color:#a5b4c8;font-size:var(--fs,17px);font-weight:600;white-space:nowrap;
-    transition:background-color .45s ease,color .45s ease,border-color .45s ease,box-shadow .45s ease}
-  .phv-tick{display:inline-block;max-width:0;opacity:0;overflow:hidden;color:#5eead4;font-weight:700;
+    border:1.5px solid var(--chip-edge);color:var(--chip-ink);font-size:var(--fs,17px);font-weight:600;white-space:nowrap;
+    transition:background-color .45s ease,color .45s ease,border-color .45s ease,box-shadow .45s ease,opacity .45s ease}
+  .phv-tick{display:inline-block;max-width:0;opacity:0;overflow:hidden;color:var(--tick);font-weight:700;
     transition:max-width .45s ease,opacity .45s ease,margin .45s ease}
-  .phv-chip.done{color:#e2e8f0;border-color:transparent;background:rgba(148,163,184,.18)}
+  .phv-chip.done{color:var(--chip-done-ink);border-color:transparent;background:var(--chip-done-bg)}
   .phv-chip.done .phv-tick{max-width:24px;opacity:1;margin-right:7px}
-  .phv-chip.now{color:#0f1b2d;background:#f8fafc;border-color:#f8fafc;box-shadow:0 0 0 4px rgba(248,250,252,.22)}
-  .phv-chip.now{animation:phv-ring 2.8s ease-in-out infinite}
+  .phv-chip.now{color:var(--chip-now-ink);background:var(--chip-now-bg);border-color:var(--chip-now-bg);box-shadow:0 0 0 4px var(--chip-now-glow);
+    animation:phv-ring 2.8s ease-in-out infinite}
   .phv-chip.now.pulse{animation:phv-pulse .7s ease,phv-ring 2.8s ease-in-out infinite}
   .phv-chip.future{opacity:.55;border-style:dashed}
-  @keyframes phv-ring{0%,100%{box-shadow:0 0 0 4px rgba(248,250,252,.22)}50%{box-shadow:0 0 0 9px rgba(248,250,252,.06)}}
+  @keyframes phv-ring{0%,100%{box-shadow:0 0 0 4px var(--chip-now-glow)}50%{box-shadow:0 0 0 9px var(--chip-now-glow-far)}}
   .phv-level{display:inline-flex;align-items:center}
-  .phv-level-name{color:#94a3b8;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  .phv-level-name{color:var(--level-name);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
     white-space:nowrap;margin-right:10px}
-  .phv-level-stage{color:#e2e8f0;font-size:var(--fs,17px);font-weight:600;white-space:nowrap}
-  .phv-level-sep{color:#64748b;font-size:20px;margin:0 14px}
+  .phv-level-stage{color:var(--level-ink);font-size:var(--fs,17px);font-weight:600;white-space:nowrap}
+  .phv-level-sep{color:var(--level-sep);font-size:20px;margin:0 14px}
   @keyframes phv-pulse{0%{transform:scale(1)}35%{transform:scale(1.12)}100%{transform:scale(1)}}
-  .phv-sep{width:var(--sep,22px);height:2px;margin:0 5px;background:rgba(148,163,184,.4);
+  .phv-sep{width:var(--sep,22px);height:2px;margin:0 5px;background:var(--sep-bg);
     transition:background-color .45s ease}
-  .phv-sep.done{background:#5eead4}
-  .phv-in{position:fixed;left:0;top:0;border-radius:16px;overflow:hidden;background:#0f1b2d;
-    box-shadow:0 24px 60px rgba(15,23,42,.45),0 0 0 1px rgba(148,163,184,.25);opacity:0;transform:translateY(14px);
+  .phv-sep.done{background:var(--tick)}
+  .phv-in{position:fixed;left:0;top:0;border-radius:16px;overflow:hidden;background:var(--in-bg);
+    box-shadow:var(--in-shadow);opacity:0;transform:translateY(14px);
     transition:opacity .4s ease,transform .4s ease}
   .phv-in.on{opacity:1;transform:none}
   .phv-in.on.hid{opacity:0;transition:opacity .6s ease}
   .phv-in.still,.phv-in.still *{transition:none!important}
-  .phv-in-title{display:flex;align-items:center;gap:14px;height:${TITLE}px;padding:0 22px;background:#1e293b;
-    color:#cbd5e1;font-size:22px;white-space:nowrap}
-  .phv-in-title i{flex:none;width:12px;height:12px;border-radius:50%;background:#475569}
+  .phv-in-title{display:flex;align-items:center;gap:14px;height:${TITLE}px;padding:0 22px;background:var(--in-bar);
+    color:var(--in-bar-ink);font-size:22px;white-space:nowrap}
+  .phv-in-title i{flex:none;width:12px;height:12px;border-radius:50%;background:var(--in-dot)}
   .phv-in-title b{margin-left:8px;overflow:hidden;text-overflow:ellipsis;font-weight:400}
-  .phv-in-title em{flex:none;margin-left:auto;padding-left:12px;color:#94a3b8;font-style:normal;font-size:18px}
+  .phv-in-title em{flex:none;margin-left:auto;padding-left:12px;color:var(--in-meta);font-style:normal;font-size:18px}
   #phv-root .phv-in-title b,#phv-root .phv-in-body,#phv-root .phv-in-body *{
     font-family:"Ubuntu Mono","DejaVu Sans Mono",monospace}
   .phv-in-page{position:relative;background:#fff}
   .phv-in-page img{display:block;width:100%;height:100%}
   .phv-in-page span{position:absolute;color:transparent;white-space:nowrap;overflow:hidden;font-size:1px}
   .phv-in-body{position:relative;overflow:hidden;padding:18px 0 22px}
-  .phv-ln{display:block;padding:0 26px 0 20px;border-left:6px solid transparent;color:#e2e8f0;font-size:20px;
+  .phv-ln{display:block;padding:0 26px 0 20px;border-left:6px solid transparent;color:var(--ln);font-size:20px;
     line-height:1.45;white-space:pre-wrap}
-  .phv-ln.c{color:#7d8ba1}
-  .phv-ln.lit{background:rgba(124,58,237,.28);border-left-color:#a78bfa;color:#fff;font-weight:700}
-  .phv-k{color:#93c5fd}.phv-s{color:#86efac}.phv-h{color:#fcd34d}
+  .phv-ln.c{color:var(--ln-c)}
+  .phv-ln.lit{background:var(--ln-lit-bg);border-left-color:var(--ln-lit-edge);color:var(--ln-lit-ink);font-weight:700}
+  .phv-k{color:var(--syn-k)}.phv-s{color:var(--syn-s)}.phv-h{color:var(--syn-h)}
   .phv-in.more::after{content:"";position:absolute;left:0;right:0;bottom:0;height:64px;
-    background:linear-gradient(rgba(15,27,45,0),#0f1b2d)}`;
+    background:linear-gradient(var(--in-fade-0),var(--in-fade-1))}`;
   let root, cursor, raf, lowerEl;
   const boxes = new Map();
   const store = (k, v) => { try { v === undefined ? 0 : sessionStorage.setItem(k, JSON.stringify(v));
@@ -105,6 +105,8 @@
     const st = document.createElement("style"); st.id = "phv-style"; st.textContent = css;
     document.head.appendChild(st);
     root = document.createElement("div"); root.id = "phv-root"; root.setAttribute("popover", "manual");
+    // this video's look: the recorder sets window.__phvPalette (pipeline/themes.py, OVERLAY) before this script
+    for (const [k, v] of Object.entries(window.__phvPalette || {})) root.style.setProperty("--" + k, v);
     document.documentElement.appendChild(root);
     cursor = document.createElement("div"); cursor.className = "phv-cursor";
     cursor.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30"><path d="M4 2l15 11-6.5 1 3.8 7.2-2.9 1.5-3.8-7.3L4 20z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';

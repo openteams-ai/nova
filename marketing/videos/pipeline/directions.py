@@ -10,6 +10,7 @@
                                   # a step then says `stage = "Accepted", level = "Batch"` (DIRECTIONS.md)
     track_name = "Complaint"      # shown at the strip's left (optional; a step's own track takes its own track_name)
     lower_at = "top"              # where a lower third goes: "bottom" (the default), "top" or its foot's px up
+    theme = "light"               # the video's look: "dark" (the series', the default) or "light" (pipeline/themes.py)
     pace = 1.5                    # this video's pace (pipeline/pace.py; default 1.5; build.py --pace overrides it)
 
     [scene.4]
@@ -59,6 +60,7 @@ from pathlib import Path
 from playwright.sync_api import TimeoutError as PageTimeout
 
 from . import inset as INS
+from .themes import theme_of
 from .recorder import Failed
 
 
@@ -96,7 +98,7 @@ def load(path: Path) -> dict:
                          " [scene.N.card], a key a line (DIRECTIONS.md, Story cards).") from None
 
 
-TOP = {"sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "scene"}  # a directions file's keys
+TOP = {"sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "theme", "scene"}  # a directions file's keys
 PACES = (0.75, 2.5)  # the paces a directions file may set
 SCENE = {"min", "prep", "steps", "card", "lower_at"}  # a [scene.N] table's
 LOWER_PX = (250, 900)  # a lower_at in px: its foot's height, from just over the captions (overlay.js) to near the top
@@ -124,6 +126,7 @@ def check_file(directions: dict, scenes):
     name = directions.get("track_name")
     if name is not None and (not isinstance(name, str) or not name.strip() or not directions.get("track")):
         raise SystemExit(f"track_name = {name!r}: the top-level strip's name, a word or two, with its track = [...]")
+    theme_of(directions)
     if "lower_at" in directions:
         lower_place(directions["lower_at"], "the directions")
     if "pace" in directions:
@@ -222,9 +225,9 @@ def check(n: int, where: str, acts: list):
                                     or isinstance(act["track"][0], dict)):
             raise SystemExit(f"scene {n}, {where}: {act!r}: track_name names a new one-level strip: it goes with "
                              "track = [...] of stage names (a nested strip's levels carry their own names)")
-        if "level" in act and (verbs != ["stage"] or not isinstance(act["level"], str) or not act["level"].strip()):
+        if "level" in act and ("stage" not in verbs or not isinstance(act["level"], str) or not act["level"].strip()):
             raise SystemExit(f"scene {n}, {where}: {act!r}: level names the nested strip's level a stage is in: it "
-                             "goes with stage")
+                             "goes with stage in the same step")
         if "lower_at" in act:
             if verbs[0] != "lower":
                 raise SystemExit(f"scene {n}, {where}: {act!r}: lower_at goes with lower (or in [scene.{n}], or at "
@@ -404,6 +407,10 @@ def strip_after(state: dict, act: dict, default: list, where: str, default_name:
             if stage not in s["levels"][i]["track"]:
                 raise SystemExit(f"{where}: stage = {stage!r} is not on level {level!r} "
                                  f"({', '.join(map(repr, s['levels'][i]['track']))})")
+            unlit = [x["name"] for x in s["levels"][:i] if not x["stage"]]
+            if unlit:
+                raise SystemExit(f"{where}: stage = {stage!r} on level {level!r}, but the level outside it is not lit "
+                                 f"yet: light {unlit[0]!r} first")
             s["levels"][i]["stage"] = stage
             for x in s["levels"][i + 1:]:
                 x["stage"] = None
