@@ -393,6 +393,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _stored_names_upgraded(self) -> None:
         db = self.db
+        if "demo_picks" in db.collections():  # who a viewer picked to act as: the picker is gone (its demo.picked events stay on the track)
+            db.db.drop_collection("demo_picks")
         with db:
             for old, new in self.OLDER_SETTINGS.items():
                 value = db.get_setting(old)
@@ -7399,7 +7401,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       member: dict | None = None) -> None:
         """The record as it would be written is valid. ``member``: who writes it, so what a check says of other records
         (those a reference change would leave stale, the ones on a loop) names only those they reach."""
-        problems = schema.validate(rt, rec, members=self._member_ids(), is_a=self.is_a)
+        problems = schema.validate(rt, rec, members=self._member_ids(), is_a=self.is_a, before=before)
         problems += self._role_problems(rt, rec, before) + schema.provided_problems(rt, rec, before) + schema.accept_problems(rt, rec, before) \
             + self._same_problems(rt, rec, before) + self._same_held_problems(rt, rec, before, member) \
             if not problems else []

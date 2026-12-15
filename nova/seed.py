@@ -21,7 +21,7 @@ make them agree again**, and a load seals the result as this hub's own. To know 
 
 The people keep the Tapas names they had. Only where a load names an owner (``--owner``) does that change: the owner's
 Tapas name on this host is linked to that member, who must be a policy owner and a member admin, every other member's
-Tapas name is cleared, and every credential, demo pick and access request the seed carried is ended (``link_owner``).
+Tapas name is cleared, and every credential and access request the seed carried is ended (``link_owner``).
 """
 
 from __future__ import annotations
@@ -570,7 +570,7 @@ def owner_member(hub, said: str) -> dict:
 def _end_carried(hub) -> dict:
     """Every way in, and every choice or request tied to a Tapas name, that a seed carried from where it was saved,
     ended: tokens revoked (a Bearer token signs in before Tapas's headers are looked at); sign-in sessions, setup codes
-    and passphrases, the portal's sign-ins, demo picks and access requests deleted. Returns how many of each."""
+    and passphrases, the portal's sign-ins and access requests deleted. Returns how many of each."""
     db = hub.db
     return {"tokens": db.tokens.update({"revoked": 0}, {"$set": {"revoked": 1}}, many=True),
             "sessions": db.sessions.delete({}),
@@ -578,7 +578,6 @@ def _end_carried(hub) -> dict:
             "passphrases": db.passphrases.delete({}),
             "portal_sessions": db.portal_sessions.delete({}),
             "portal_codes": db.portal_codes.delete({}),
-            "demo_picks": db.demo_picks.delete({}),
             "access_requests": db.access_requests.delete({})}
 
 
