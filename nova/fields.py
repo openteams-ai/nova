@@ -110,10 +110,10 @@ def check_param_spec(spec) -> list[str]:
     type_ = spec.get("type", "string")
     if type_ in PARAM_ONLY_TYPES:
         problems = check_spec({**spec, "type": "string"})
-        if type_ != "object" and spec.get("choices"):
-            problems.append(f"parameter {name!r}: choices are for a choice")
-        return problems
-    problems = check_spec(spec)
+        if spec.get("choices"):
+            problems.append(f"field {name!r}: choices are for a choice")
+    else:
+        problems = check_spec(spec)
     return [p.replace("field ", "parameter ", 1) for p in problems]
 
 
@@ -131,7 +131,8 @@ def param_literal_problem(spec: dict, value) -> str | None:
         "boolean": isinstance(value, bool), "list": isinstance(value, list),
         "choice": isinstance(value, str) and (not spec.get("choices") or value in spec["choices"]),
         "reference": isinstance(value, str), "object": isinstance(value, dict),
-        "ref": isinstance(value, str) and (not value or bool(REF.fullmatch(value))), "json": True,
+        "ref": (isinstance(value, str) and (not value or bool(REF.fullmatch(value))))
+        or (isinstance(value, dict) and isinstance(value.get("reference"), str)), "json": True,
     }.get(type_, True)
     if ok:
         return None

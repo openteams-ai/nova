@@ -26,8 +26,8 @@ def _refused(hub, action, params):
 
 # ---------------------------------------------------------------------------------------------------- the core's table
 def test_every_core_action_declares_its_parameters_and_its_words():
-    assert set(engmod.CORE_ACTIONS) <= set(engmod.CORE_ACTION_PARAMS)
-    assert set(engmod.CORE_ACTIONS) <= set(engmod.CORE_ACTION_WORDS)
+    assert set(engmod.CORE_ACTIONS) == set(engmod.CORE_ACTION_PARAMS)   # a stale entry fails too
+    assert set(engmod.CORE_ACTIONS) == set(engmod.CORE_ACTION_WORDS)
     assert {"notice.send", "record.child"} <= set(engmod.CORE_ACTION_PARAMS)
     assert not [a for a in engmod.CORE_ACTIONS if a.startswith("own.")]  # own. is for what people write in the web
     for action, specs in engmod.CORE_ACTION_PARAMS.items():
@@ -163,3 +163,42 @@ def test_a_remark_is_no_parameter_and_a_list_may_say_the_body_s_lines(yard):  # 
     assert fields.param_literal_problem(
         {p["name"]: p for p in engmod.CORE_ACTION_PARAMS["message.send"]}["body"], ["line one", "line two"]) is None
     assert fields.param_literal_problem({"name": "to", "type": "json"}, ["readers", "keeper"]) is None  # one or a list
+
+
+def test_a_workflow_s_on_cancel_steps_are_checked_like_its_other_steps(yard):  # noqa: F811
+    hub, _ = yard
+    src = json.loads(_flow("notice.send", {"to": "bo", "text": "Hi"}))
+    src["on_cancel"] = [{"id": "cancelled", "action": "notice.send", "params": {"to": "bo"}}]
+    with pytest.raises(wfmod.DefinitionError) as e:
+        hub.check_workflow(json.dumps(src))
+    assert any("on_cancel cancelled" in p and "needs its parameter 'text'" in p for p in e.value.problems), e.value.problems
+
+
+def test_a_ref_may_be_a_reference_table_and_a_parameter_s_words_say_parameter():
+    ref = {"name": "ref", "type": "ref"}
+    assert fields.param_literal_problem(ref, {"reference": "Job/7"}) is None
+    assert fields.param_literal_problem(ref, {"other": 1})
+    assert all(p.startswith("parameter ") for p in fields.check_param_spec({"name": "Bad", "type": "object"}))
+    assert all(p.startswith("parameter ") for p in fields.check_param_spec({"name": "Bad", "type": "string"}))
+
+
+def test_approving_a_skill_answers_only_for_the_problems_it_brings_to_the_workflows_that_use_it(yard, monkeypatch):  # noqa: F811
+    from nova.hub import Invalid
+    hub, _ = yard
+    una, finn = hub.member("una"), hub.member("finn")
+    src = hub.skill("job-estimate").source
+    asked = []
+
+    def stored_workflow_checks(source, approving=False, **kw):  # a stored workflow with a problem the change did not make
+        asked.append(1)
+        raise wfmod.DefinitionError(["a stray parameter it already had"] + (["and one the change made"] if len(asked) > 1 and new else []))
+    monkeypatch.setattr(hub, "check_workflow", stored_workflow_checks)
+    new = False
+    v = hub.propose("skill", una, src.replace("Do not promise a date.", "Say when it may start."), "wording")["version"]
+    assert hub.approve(finn, "skill", "job-estimate", v)["version"] == v   # what was already wrong is not this change's to answer for
+    assert len(asked) >= 2   # it was asked before and after
+    new, asked[:] = True, []
+    v = hub.propose("skill", una, src.replace("Do not promise a date.", "Give a date."), "wording")["version"]
+    with pytest.raises(Invalid) as e:
+        hub.approve(finn, "skill", "job-estimate", v)
+    assert e.value.problems and all("and one the change made" in p for p in e.value.problems), e.value.problems
