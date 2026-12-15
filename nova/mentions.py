@@ -231,7 +231,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
                 continue
             if m["kind"] != "agent" or m.get("status") != "active" or not self.hub.hears_mentions(m):
                 continue
-            if self.db.mentions.find_one({"ref": ref, "anchor": cid, "member": mid, "answered": False}):
+            if self._has_open_notice(mid, ref, cid):
                 continue
             if not self.may_see(m, ref):
                 refused.append(mid)
@@ -243,6 +243,15 @@ the file in ``field`` it is about, when it is about a file rather than the field
         return [self._send(author, ref, m, text=reply["body"], anchor=cid, quote=c.get("quote") or "",
                            field=c.get("field") or "", file=c.get("file") or "", cause=cause, source=reply["id"],
                            follow_up=True) for m in told]
+
+    def _has_open_notice(self, mid: str, ref: str, anchor: str) -> bool:
+        """Whether a notice to ``mid`` from this thread is still open or claimed. The notice decides, not the mention
+        row: one acknowledged or put aside (``declined``) is closed whatever its row says."""
+        for row in self.db.mentions.find({"ref": ref, "anchor": anchor, "member": mid}):
+            item = self.db.items.get(row.get("item") or "")
+            if item and item.get("status") in ("open", "claimed"):
+                return True
+        return False
 
     def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="",
               follow_up: bool = False) -> dict:
@@ -256,7 +265,8 @@ the file in ``field`` it is about, when it is about a file rather than the field
         with self.db:
             seq = hub.track.append(author, "mention.created", ref, cause=cause,
                                    data={"mention": mid, "who": m["id"], "kind": m["kind"], "anchor": anchor,
-                                         "field": field, **({"file": file} if file else {})})
+                                         "field": field, **({"file": file} if file else {}),
+                                         **({"follow_up": True} if follow_up else {})})
             run_id = home_run(hub, MENTION_WORKFLOW, title=f"You were mentioned: {title}", started_by=author["id"],
                               cause=seq, record=ref, ctx={"mention": mid})
             item_id = _new_id("item")
