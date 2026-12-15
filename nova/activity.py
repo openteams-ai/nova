@@ -66,6 +66,38 @@ def lap_events(lap: dict, evs: dict) -> dict:
 
 
 class ActivityMixin:
+    def _runs_told(self, runs: list[dict], before: int | None) -> list[dict]:
+        """The runs as they stood before event ``before`` (``_told_through``: the first of a draft the viewer has no part
+        in): the steps first done since are left out of each, as are
+        the times round that began since; a run that ended since was still going. All of them when ``before`` is None."""
+        if before is None or not runs:
+            return runs
+        events = self.db.events.find({"run_id": {"$in": [r["id"] for r in runs]}}, fields=["seq", "run_id", "data.step"])
+        late: set = set()
+        steps_early: set = set()
+        steps_all: set = set()
+        for e in events:
+            if e["seq"] >= before:
+                late.add(e["run_id"])
+            step = (e.get("data") or {}).get("step")
+            if isinstance(step, str):
+                steps_all.add((e["run_id"], step))
+                if e["seq"] < before:
+                    steps_early.add((e["run_id"], step))
+
+        def told(run: dict, steps: dict) -> dict:
+            return {s: v for s, v in (steps or {}).items() if (run["id"], s) in steps_early or (run["id"], s) not in steps_all}
+        out = []
+        for r in runs:
+            r = {**r, "steps": told(r, r.get("steps"))}
+            if r.get("laps"):
+                r["laps"] = [{**lap, "steps": told(r, lap.get("steps"))} for lap in r["laps"]
+                             if (lap.get("lap_seq") or [0])[0] < before]
+            if r["id"] in late:
+                r["status"] = "running"
+            out.append(r)
+        return out
+
     def record_activity(self, viewer: dict, ref: str) -> list[dict]:
         """Every move of ``ref`` (over runs about it, of any status), oldest first, each with what it ran::
 
@@ -96,6 +128,9 @@ class ActivityMixin:
         self.require_reach(viewer, ref)
         view = visibility.Viewer(self, viewer)
         runs = self.db.runs.find({"record": ref})
+        cut = self._told_through(viewer, ref) if runs else None
+        before = cut[1] if cut else None
+        runs = self._runs_told(runs, before)
         if not runs:
             return []
         evs: dict = {}  # (run id, step id) -> its action.ran / step.failed events, oldest first
@@ -103,7 +138,7 @@ class ActivityMixin:
                                       "action": {"$in": ["action.ran", "step.failed", "step.queued",
                                                          "step.started"]}}, sort=[("seq", ASC)]):
             sid = (e.get("data") or {}).get("step")
-            if isinstance(sid, str):
+            if isinstance(sid, str) and (before is None or e["seq"] < before):  # (the steps are cut too: a second guard)
                 evs.setdefault((e["run_id"], sid), []).append(e)
         moves: list[dict] = []
         for run in runs:

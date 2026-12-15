@@ -22,11 +22,8 @@ holds what the hub knows about Collabora:
   over SHA-256). RSA verification is modular exponentiation, so it is done here with ``pow`` and ``hashlib``, no
   crypto library. When discovery has a proof key, a WOPI call without a valid proof is refused.
 
-* **Conversion** (``convert``, ``convert_target``): Collabora's ``/cool/convert-to/<format>`` turns a file Nova has no
-  reader of its own for (a spreadsheet, a deck, ``.doc``, ``.rtf``, Visio) into OpenDocument (or a PDF), which
-  ``filetext`` then reads. It is separate from the office buttons: ``NOVA_COLLABORA_CONVERT_URL`` (Collabora as the hub
-  reaches it) turns on conversion alone, which is all that works where Collabora cannot reach the hub (Nova as a Tapas
-  app). Without it, ``NOVA_COLLABORA_URL`` turns it on too, at the discovery URL. With neither, nothing is converted.
+* **Conversion** (``convert``, ``convert_target``, ``extension``, ``mime_of``) lives in ``integrations/convert.py``, which
+  ``filetext`` and ``sources`` import; the names are still imported here for the editor's callers.
 
 * **Document templates** (``structure``, ``fill``): a Word file with fill-in fields (content controls) is read with
   ``/cool/extract-document-structure`` and filled with ``/cool/transform-document-structure``, by the control's index
@@ -39,7 +36,6 @@ holds what the hub knows about Collabora:
 from __future__ import annotations
 
 import base64
-import hashlib
 import io
 import json
 import logging
@@ -56,41 +52,10 @@ import zipfile
 from dataclasses import dataclass, field
 
 from .rsa import PublicKey as ProofKey
+from . import convert as _convert
+from .convert import (OFFICE_EXTENSIONS, convert, convert_target, convert_url, extension, mime_of,  # noqa: F401 (what the
+                      reset_conversion)                                              # editor's callers still import here)
 from .rsa import rsa_verify
-
-# Formats the record page offers to open, when discovery has an action for them.
-OFFICE_EXTENSIONS = {"odt", "ods", "odp", "odg", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "rtf", "csv", "txt",
-                     "dotx", "xltx", "potx", "ott", "ots", "otp"}
-_MIME = {
-    "odt": "application/vnd.oasis.opendocument.text",
-    "ods": "application/vnd.oasis.opendocument.spreadsheet",
-    "odp": "application/vnd.oasis.opendocument.presentation",
-    "odg": "application/vnd.oasis.opendocument.graphics",
-    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
-    "xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
-    "potx": "application/vnd.openxmlformats-officedocument.presentationml.template",
-    "ott": "application/vnd.oasis.opendocument.text-template",
-    "ots": "application/vnd.oasis.opendocument.spreadsheet-template",
-    "otp": "application/vnd.oasis.opendocument.presentation-template",
-    "csv": "text/csv", "txt": "text/plain",
-}
-_BY_MIME = {v: k for k, v in _MIME.items()}
-
-
-def extension(name: str, content_type: str = "") -> str:
-    """A file's office extension, from its name, else its content type; "" when it is not an office file."""
-    ext = (name or "").rsplit(".", 1)[-1].lower() if "." in (name or "") else ""
-    if ext in OFFICE_EXTENSIONS:
-        return ext
-    return _BY_MIME.get((content_type or "").split(";", 1)[0].strip().lower(), "")
-
-
-def mime_of(ext: str) -> str:
-    return _MIME.get(ext, "application/octet-stream")
-
 
 # ---------------------------------------------------------------------------------------------------- discovery
 @dataclass
@@ -204,122 +169,6 @@ class Collabora:
         return d.action(ext, want) if d else None
 
 
-# ---------------------------------------------------------------------------------------------------- conversion
-log = logging.getLogger("nova.collabora")
-MAX_UPLOAD = 25 * 1024 * 1024  # bytes of a file sent to Collabora to be converted; a larger one is not
-MAX_CONVERTED = 50 * 1024 * 1024  # bytes of the converted file taken back
-CONVERT_TIMEOUT = 60.0  # seconds for one conversion
-DOWN_FOR = 30.0  # seconds without trying again after Collabora could not be reached
-
-# What each kind of file is converted to: a spreadsheet to .ods, a deck to .odp, a text document to .odt, and a
-# drawing (or anything else the OpenDocument reader has no use for) to a PDF. Formats Nova reads itself (.docx,
-# OpenDocument, PDF, plain text) are not here.
-_TO = {}
-for _to, _exts in {
-    "ods": "xls xlsx xlsm xltx xltm xlsb xlt sxc fods",
-    "odp": "ppt pptx pptm potx potm ppsx ppsm pps pot sxi fodp",
-    "odt": "doc docm dot dotx dotm rtf wpd wps sxw fodt",
-    "pdf": "vsd vsdx vsdm vss vst vsx pub cdr wmf emf sxd fodg",
-}.items():
-    _TO.update({e: _to for e in _exts.split()})
-_TO_BY_TYPE = {
-    "application/vnd.ms-excel": ("ods", "xls"), "application/msword": ("odt", "doc"),
-    "application/vnd.ms-powerpoint": ("odp", "ppt"), "application/rtf": ("odt", "rtf"), "text/rtf": ("odt", "rtf"),
-    "application/vnd.visio": ("pdf", "vsd"), "application/vnd.ms-visio.drawing": ("pdf", "vsdx"),
-    "application/x-mspublisher": ("pdf", "pub"),
-}
-_TO_BY_FRAGMENT = (("spreadsheetml", "ods", "xlsx"), ("presentationml", "odp", "pptx"),
-                   ("wordprocessingml.template", "odt", "dotx"), ("ms-excel.", "ods", "xlsm"),
-                   ("ms-powerpoint.", "odp", "pptx"), ("ms-word.", "odt", "docm"))
-_down_until = 0.0
-
-
-def convert_url() -> str | None:
-    """Collabora as the hub reaches it for conversion, or None when there is none to ask."""
-    env = os.environ.get
-    url = (env("NOVA_COLLABORA_CONVERT_URL") or "").strip()
-    if not url and (env("NOVA_COLLABORA_URL") or "").strip():
-        url = (env("NOVA_COLLABORA_DISCOVERY_URL") or "").strip() or env("NOVA_COLLABORA_URL").strip()
-    if not url:
-        return None
-    if not url.startswith(("http://", "https://")):
-        raise SystemExit("NOVA_COLLABORA_CONVERT_URL is an http(s) URL")
-    return url.rstrip("/")
-
-
-def convert_target(ext: str, content_type: str = "") -> tuple[str, str] | None:
-    """``(format to convert to, extension to send it as)`` for a file Collabora can read and Nova cannot, by its
-    extension or else its content type; None for any other."""
-    ext = (ext or "").lower()
-    if ext in _TO:
-        return _TO[ext], ext
-    ctype = (content_type or "").split(";", 1)[0].strip().lower()
-    if ctype in _TO_BY_TYPE:
-        return _TO_BY_TYPE[ctype]
-    for fragment, to, send in _TO_BY_FRAGMENT:
-        if fragment in ctype:
-            return to, send
-    return None
-
-
-def _multipart(data: bytes, filename: str, fields: dict | None = None) -> tuple[bytes, str]:
-    """The request body: the file as ``data``, then any ``fields`` (name: text) after it."""
-    seed = data[:4096] + str(len(data)).encode() + json.dumps(fields or {}, sort_keys=True).encode()
-    boundary = "novaconvert" + hashlib.sha256(seed).hexdigest()[:24]
-    head = (f'--{boundary}\r\nContent-Disposition: form-data; name="data"; filename="{filename}"\r\n'
-            f"Content-Type: application/octet-stream\r\n\r\n").encode()
-    more = b"".join(f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}'.encode()
-                    for k, v in (fields or {}).items())
-    return head + data + more + f"\r\n--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
-
-
-def reset_conversion() -> None:
-    """Forget that Collabora could not be reached (for a test, or a person who has just started it)."""
-    global _down_until
-    _down_until = 0.0
-
-
-def convert(data: bytes, ext: str, to: str, url: str | None = None, timeout: float | None = None) -> bytes | None:
-    """The file as ``to`` (``ods``, ``odp``, ``odt``, ``pdf``), converted by Collabora; None when there is no Collabora
-    configured, the file is over :data:`MAX_UPLOAD`, or the conversion fails in any way (unreachable, a timeout, an
-    error, a result over :data:`MAX_CONVERTED`). A failure is one log line naming the extension and the kind of
-    failure, never the file's name or content. The file is sent under a made-up name."""
-    global _down_until
-    url = url or convert_url()
-    if not url or not data or len(data) > MAX_UPLOAD:
-        return None
-    if time.monotonic() < _down_until:
-        return None
-    ext = re.sub(r"[^a-z0-9]", "", (ext or "").lower())[:8] or "bin"
-    body, ctype = _multipart(data, f"file.{ext}")
-    req = urllib.request.Request(f"{url}/cool/convert-to/{to}", data=body, method="POST",
-                                 headers={"Content-Type": ctype, "Accept": "*/*"})
-    why = ""
-    try:
-        with urllib.request.urlopen(req, timeout=timeout or CONVERT_TIMEOUT) as resp:
-            out = resp.read(MAX_CONVERTED + 1)
-        if len(out) > MAX_CONVERTED:
-            why = "result too large"
-        elif not out:
-            why = "empty result"
-        else:
-            return out
-    except urllib.error.HTTPError as e:
-        why = f"HTTP {e.code}"
-    except (TimeoutError, socket.timeout):
-        why = "timeout"
-    except urllib.error.URLError as e:
-        if isinstance(e.reason, (TimeoutError, socket.timeout)):
-            why = "timeout"
-        else:
-            why = "unreachable"
-            _down_until = time.monotonic() + DOWN_FOR
-    except Exception as e:  # noqa: BLE001 - a dropped connection, a short read: no text from Collabora, nothing broken
-        why = type(e).__name__
-    log.warning("Collabora could not convert a .%s file (%s)", ext, why)
-    return None
-
-
 # ------------------------------------------------------------------------------------------------ document templates
 class CollaboraError(ValueError):
     """What went wrong asking Collabora about a template, in a sentence a person can act on."""
@@ -329,31 +178,31 @@ NOT_CONFIGURED = ("Collabora is not set up here, so a template cannot be filled:
                   "NOVA_COLLABORA_CONVERT_URL) to the Collabora Online the hub can reach.")
 FILLABLE = {"plain-text", "rich-text", "drop-down-list", "combo-box", "date"}  # the controls whose words are written
 SKIPPED = {"picture": "a picture", "checkbox": "a check box"}  # said by name; any other type is "of a kind Collabora's fill does not write"
+log = logging.getLogger("nova.collabora")
 MAX_PART = 20 * 1024 * 1024  # bytes of one XML part of the filled file read to clean it
 
 
 def _ask(path: str, data: bytes, ext: str, fields: dict | None = None, timeout: float | None = None) -> bytes:
     """POST the file (and ``fields``) to ``path`` on Collabora and return its answer, or raise :class:`CollaboraError`."""
-    global _down_until
     url = convert_url()
     if not url:
         raise CollaboraError(NOT_CONFIGURED)
     if not data:
         raise CollaboraError("The template file is empty.")
-    if len(data) > MAX_UPLOAD:
-        raise CollaboraError(f"The template is larger than {MAX_UPLOAD // (1024 * 1024)} MB, which Collabora is not asked to read.")
-    if time.monotonic() < _down_until:
+    if len(data) > _convert.MAX_UPLOAD:
+        raise CollaboraError(f"The template is larger than {_convert.MAX_UPLOAD // (1024 * 1024)} MB, which Collabora is not asked to read.")
+    if _convert.is_down():
         raise CollaboraError("Collabora could not be reached a moment ago: try again in half a minute.")
     ext = re.sub(r"[^a-z0-9]", "", (ext or "").lower())[:8] or "bin"
-    body, ctype = _multipart(data, f"file.{ext}", fields)
+    body, ctype = _convert._multipart(data, f"file.{ext}", fields)
     req = urllib.request.Request(f"{url}{path}", data=body, method="POST",
                                  headers={"Content-Type": ctype, "Accept": "*/*"})
     why = ""
     try:
-        with urllib.request.urlopen(req, timeout=timeout or CONVERT_TIMEOUT) as resp:
-            out = resp.read(MAX_CONVERTED + 1)
-        if len(out) > MAX_CONVERTED:
-            why = f"Collabora's answer was larger than {MAX_CONVERTED // (1024 * 1024)} MB."
+        with urllib.request.urlopen(req, timeout=timeout or _convert.CONVERT_TIMEOUT) as resp:
+            out = resp.read(_convert.MAX_CONVERTED + 1)
+        if len(out) > _convert.MAX_CONVERTED:
+            why = f"Collabora's answer was larger than {_convert.MAX_CONVERTED // (1024 * 1024)} MB."
         elif not out:
             why = "Collabora answered with nothing."
         else:
@@ -363,13 +212,13 @@ def _ask(path: str, data: bytes, ext: str, fields: dict | None = None, timeout: 
                "This Collabora does not read a template's fields (HTTP 404): it needs a version that has "
                "extract-document-structure and transform-document-structure.")
     except (TimeoutError, socket.timeout):
-        why = f"Collabora did not answer within {int(timeout or CONVERT_TIMEOUT)} seconds."
+        why = f"Collabora did not answer within {int(timeout or _convert.CONVERT_TIMEOUT)} seconds."
     except urllib.error.URLError as e:
         if isinstance(e.reason, (TimeoutError, socket.timeout)):
-            why = f"Collabora did not answer within {int(timeout or CONVERT_TIMEOUT)} seconds."
+            why = f"Collabora did not answer within {int(timeout or _convert.CONVERT_TIMEOUT)} seconds."
         else:
             why = "Collabora could not be reached."
-            _down_until = time.monotonic() + DOWN_FOR
+            _convert.note_down()
     except Exception as e:  # noqa: BLE001 - a dropped connection, a short read
         why = f"Collabora's answer was cut short ({type(e).__name__})."
     log.warning("Collabora template call %s failed for a .%s file", path.rsplit("/", 1)[-1], ext)
