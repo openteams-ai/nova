@@ -12,6 +12,7 @@ import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -20,13 +21,25 @@ from tests.chrome_helper import chrome_json
 VIDEOS = Path(__file__).resolve().parent.parent / "marketing" / "videos"
 
 
-def _load(name: str):
-    """marketing/videos/pipeline/<name>: its own imports are only needed by the tests that use them."""
+def _load(name: str, stub: bool = False):
+    """marketing/videos/pipeline/<name>: its own imports are only needed by the tests that use them. stub: the video
+    venv's libraries this machine lacks (playwright, numpy, soundfile) are stood in for, for the tests that drive no
+    browser and no audio (the recorder's wiring, the directions' check), so CI runs them."""
     sys.path.insert(0, str(VIDEOS))
+    stubbed = []
+    if stub:
+        for mod in ("playwright", "playwright.sync_api", "numpy", "soundfile"):
+            try:
+                importlib.import_module(mod)
+            except ImportError:
+                sys.modules[mod] = MagicMock(name=mod)
+                stubbed.append(mod)
     try:
         return importlib.import_module(f"pipeline.{name}")
     finally:
         sys.path.remove(str(VIDEOS))
+        for mod in stubbed:
+            sys.modules.pop(mod, None)
 
 
 SP = _load("split")
@@ -51,13 +64,20 @@ def test_merge_waits_for_both_panes_to_have_a_frame():
     assert SP.merge([("l0", 0.0), ("l1", 0.2)], [("r0", 0.5)]) == [("l1", "r0", 0.5)]
 
 
-def test_merge_with_a_gap_holds_close_changes_back_and_keeps_the_last_state():
+def test_merge_shows_the_settled_frame_of_a_burst():
     left = [("l0", 0.0), ("l1", 0.01), ("l2", 0.02)]
-    right = [("r0", 0.0)]
-    assert SP.merge(left, right, 0.04) == [("l2", "r0", 0.0)]
+    assert SP.merge(left, [("r0", 0.0)]) == [("l0", "r0", 0.0), ("l1", "r0", 0.01), ("l2", "r0", 0.02)]
     left = [("l0", 0.0), ("l1", 1.0)]
-    right = [("r0", 0.0), ("r1", 1.01), ("r2", 2.0)]
-    assert SP.merge(left, right, 0.04) == [("l0", "r0", 0.0), ("l1", "r0", 1.0), ("l1", "r2", 2.0)]
+    right = [("r0", 0.0), ("r1", 1.01), ("r2", 2.0)]  # r1 is a settled state: shown, not held back to 2.0
+    assert SP.merge(left, right) == [("l0", "r0", 0.0), ("l1", "r0", 1.0), ("l1", "r1", 1.01), ("l1", "r2", 2.0)]
+
+
+def test_merge_shows_one_pane_burst_at_its_own_time_while_the_other_stays_still():
+    left = [("l0", 0.0), ("l1", 1.0), ("l2", 1.016), ("l3", 1.032)]  # a dialog opens and settles at 1.032
+    right = [("r0", 0.0), ("r1", 5.0), ("r2", 5.5)]
+    got = SP.merge(left, right)
+    assert ("l3", "r0", 1.032) in got  # the left pane's final frame, at its own time, not at 5.0
+    assert [t for *_, t in got if t < 5.0] == [0.0, 1.0, 1.016, 1.032]
 
 
 # ------------------------------------------------------------------------------------------------ directions
@@ -98,9 +118,7 @@ def test_labels_are_the_peoples_names_else_their_ids():
 
 
 def test_the_directions_check_reads_split_and_pane():
-    pytest.importorskip("playwright")
-    pytest.importorskip("numpy")
-    D = _load("directions")
+    D = _load("directions", stub=True)
     scenes = [scene(7, "ethan"), scene(8, "chloe")]
     ok = {"scene": {"7": {"split": ["ethan", "chloe"],
                           "steps": [{"at": 1, "click": "css=a", "pane": "right"},
@@ -172,6 +190,7 @@ class TwoPeople(http.server.BaseHTTPRequestHandler):
 
 def test_a_split_scene_records_two_signed_in_people_side_by_side(tmp_path):
     pytest.importorskip("numpy")
+    pytest.importorskip("soundfile")
     pytest.importorskip("playwright")
     R = _load("recorder")
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), TwoPeople)
@@ -215,9 +234,7 @@ def test_a_split_scene_records_two_signed_in_people_side_by_side(tmp_path):
 
 
 def test_a_step_runs_in_its_pane_left_by_default_and_a_cut_keeps_its_own():
-    pytest.importorskip("playwright")
-    pytest.importorskip("numpy")
-    D = _load("directions")
+    D = _load("directions", stub=True)
     pressed = []
 
     class Page:
@@ -254,3 +271,105 @@ def test_a_step_runs_in_its_pane_left_by_default_and_a_cut_keeps_its_own():
     actor.run({"cut": [{"press": "d"}, {"press": "e", "pane": "left"}], "pane": "right"})
     actor.run({"press": "f"})
     assert pressed == [("left", "a"), ("right", "b"), ("left", "c"), ("right", "d"), ("left", "e"), ("left", "f")]
+
+
+def test_unbox_all_takes_the_callouts_down_in_both_panes():
+    D = _load("directions", stub=True)
+    called = []
+
+    class Page:
+        def __init__(self, name):
+            self.evaluate = lambda js, arg=None: called.append((name, js.split("__phv.")[-1], arg))
+
+    class Rec:
+        split_names = ["ethan", "chloe"]
+        timing = False
+        pane = None
+
+        def __init__(self):
+            self.pages = {"left": Page("left"), "right": Page("right")}
+
+        def use(self, which):
+            self.pane = which
+
+        @property
+        def page(self):
+            return self.pages[self.pane]
+
+        def up(self, prefix):
+            return []
+
+        def ready(self, keys=None):
+            pass
+
+    actor = D.Actor(Rec(), SimpleNamespace(base="http://x"), scene(7), {})
+    actor.run({"unbox": "all"})
+    assert called == [("left", "unbox(id)", "all"), ("right", "unbox(id)", "all")]
+    called.clear()
+    actor.run({"unbox": 2, "pane": "right"})  # a numbered one stays in its pane
+    assert called == [("right", "unbox(id)", 2)]
+
+
+def test_switch_is_refused_in_a_split_scene_and_ordinary_elsewhere():
+    D = _load("directions", stub=True)
+    with pytest.raises(SystemExit, match="switch is not for a split scene"):
+        D.check(7, "steps", [{"at": 1, "switch": "chloe"}], ["ethan", "chloe"])
+    with pytest.raises(SystemExit, match="switch is not for a split scene"):  # in a cut too
+        D.check(7, "steps", [{"at": 1, "cut": [{"switch": "chloe"}]}], ["ethan", "chloe"])
+    D.check(7, "steps", [{"at": 1, "switch": "chloe"}], None)
+
+
+def _bare_recorder():
+    """A Recorder with no browser: the wiring of its kept scripts and panes, on fake contexts."""
+    R = _load("recorder", stub=True)
+
+    class Ctx:
+        def __init__(self):
+            self.scripts = []
+
+        def add_init_script(self, script=None, path=None):
+            handle = SimpleNamespace(src=script or path, closed=False)
+            handle.close = lambda: setattr(handle, "closed", True)
+            self.scripts.append(handle)
+            return handle
+
+        def new_page(self):
+            return MagicMock()
+
+        def new_cdp_session(self, page):
+            return MagicMock()
+
+    rec = object.__new__(R.Recorder)
+    rec.log = lambda *a: None
+    rec.theme = "dark"
+    rec._kept, rec._frames, rec.fast = {}, None, False
+    rec.strip_state = dict(R.NO_STRIP)
+    rec.browser = SimpleNamespace(new_context=lambda **kw: Ctx())
+    rec._context()
+    return R, rec
+
+
+def test_a_split_panes_kept_scripts_are_tracked_so_the_next_keep_takes_them_back():
+    R, rec = _bare_recorder()
+    rec.keep("lower_at", "window.__phvLowerAt = 'top';")
+    rec.panes.append(rec._new_pane(960, 1048))  # the split opens after: the right pane gets what was kept
+    right = rec.panes[1].ctx.scripts
+    assert [h.src for h in right if "LowerAt" in str(h.src)] == ["window.__phvLowerAt = 'top';"]
+    rec.keep("lower_at", "window.__phvLowerAt = 'bottom';")  # a step in the split scene: the old one goes everywhere
+    assert [h.closed for h in right if "'top'" in str(h.src)] == [True]
+    assert [h.closed for h in rec.panes[0].ctx.scripts if "'top'" in str(h.src)] == [True]
+    assert [h.closed for h in right if "'bottom'" in str(h.src)] == [False]
+
+
+def test_the_stage_strip_is_kept_and_drawn_on_the_left_pane_only():
+    R, rec = _bare_recorder()
+    rec.panes.append(rec._new_pane(960, 1048))
+    drawn = []
+    for i, p in enumerate(rec.panes):
+        p.page = SimpleNamespace(evaluate=lambda js, arg, i=i: drawn.append(i))
+    rec.strip({"track": ["A", "B"], "stage": "A", "on": True, "name": None})
+    assert drawn == [0]
+    assert any("__phvStrip" in str(h.src) for h in rec.panes[0].ctx.scripts)
+    assert not any("__phvStrip" in str(h.src) for h in rec.panes[1].ctx.scripts)
+    rec.panes.append(rec._new_pane(960, 1048))  # a pane opened later doesn't get it either
+    assert not any("__phvStrip" in str(h.src) for h in rec.panes[2].ctx.scripts)

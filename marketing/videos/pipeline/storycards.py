@@ -1,6 +1,7 @@
 """Story cards: the full-frame graphics between the hub scenes (STORY.md, "Story cards").
 
-    html(spec) -> str                    one card, as a whole page (1920x1080; nothing is loaded from outside it)
+    html(spec, theme) -> str             one card, as a whole page (1920x1080; nothing is loaded from outside it); the
+                                         theme is "dark" (the series') or "light" (pipeline/themes.py)
     plan(spec, n_sentences) -> {k: n}    as sentence k (1-based) starts, call window.reveal(n) on that page
 
 A spec is the `card = {...}` of a scene in a directions file. Its `kind` picks the card:
@@ -70,36 +71,30 @@ from html import escape
 
 try:
     from .brand import NAME
-except ImportError:  # run as a script (its checks, below): brand.py is beside it
+    from . import themes as T
+except ImportError:  # run as a script (its checks, below): brand.py and themes.py are beside it
     from brand import NAME
+    import themes as T
 
 KINDS = ("problem", "map", "chapter", "recap", "close", "title")
 W, H = 1920, 1080
 MARGIN = 0.05           # of the frame, each side: nothing is drawn outside it
 SMALLEST = 30           # px: no type under this
 CAPTIONS = 800          # px from the top: the cards end here; the burned-in captions' box starts at 836
-GROUND = "#0f1b2d"
+GROUND = T.CARDS["dark"]["ground"]   # the series' (dark) ground; a theme's own is T.CARDS[theme]["ground"]
 BEATS = [("agent", "Agents prepare."), ("person", "People decide."), ("hub", f"{NAME} does the rest.")]
 HEADS = {"person": "People", "agent": "The agent", "hub": NAME, "rule": "The rules"}
 LEGEND = [("agent", "An agent"), ("person", "A person"), ("hub", NAME)]
 
-# Who acts, in the callouts' colours (agent #7c3aed, person #0f766e, the hub #2563eb, a rule #b45309).
-# `fill` is a mark on the dark ground (a node, a rule across a column, a wash): the callout's own colour for the
-# agent and the rule; one step lighter for the person (teal 700 is dull on this ground) and for the hub (blue 600
-# is too near the agent's violet). `tint` is that colour for type and thin strokes.
-# Checked with the dataviz palette validator on the ground, every pair: the fills pass (15.9 apart at the least in
-# OKLab x100; 6.6 for red-green colour blindness, which is allowed only because a fill never stands alone: each
-# has its glyph and its name). The callouts' own three do not: violet and blue are 12.4 apart, 0.4 colour blind.
-# The tints are 15.5 apart at the least, 13.2 colour blind, and 6.3:1 or more against the ground. Anything else
-# ("other") is slate, no hue at all: slate 500 is the one step of it that both stands out on the ground and carries
-# the white glyph (3:1 each; 600 is 2.3:1 on the ground, 400 2.6:1 under the glyph).
-ACTORS = {
-    "agent": {"fill": "#7c3aed", "tint": "#a78bfa"},
-    "person": {"fill": "#0d9488", "tint": "#14b8a6"},
-    "hub": {"fill": "#3b82f6", "tint": "#7dd3fc"},
-    "rule": {"fill": "#b45309", "tint": "#fbbf24"},
-    "other": {"fill": "#64748b", "tint": "#cbd5e1"},
-}
+# Who acts, in the callouts' colours (agent #7c3aed, person #0f766e, the hub #2563eb, a rule #b45309), for each theme in
+# pipeline/themes.py (CARDS[theme]["actors"]). `fill` is a mark (a node, a rule across a column, a wash); `tint` is
+# that colour for type and thin strokes. Dark: the fills pass on the ground (15.9 apart at the least in OKLab x100;
+# 6.6 for red-green colour blindness, which is allowed only because a fill never stands alone: each has its glyph and
+# its name), the tints are 15.5 apart at the least and 6.3:1 or more against the ground; the person's is one step
+# lighter than the callout's (teal 700 is dull there) and so is the hub's (blue 600 is too near the agent's violet).
+# Anything else ("other") is slate, no hue at all. Light: the fills are the callouts' own colours and the tints one step
+# darker, so type has its 4.5:1 on the ground and on a wash. Every pair is checked: `python3 storycards.py`.
+ACTORS = T.CARDS["dark"]["actors"]
 
 # One glyph for each, drawn here (24x24, white on the actor's colour): a spark, a person, a hub and what it joins,
 # a shield, a dot.
@@ -123,30 +118,40 @@ def _rgb(colour: str) -> tuple[int, int, int]:
     return int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
 
 
-# --c the actor's mark, --t its type, --w its mark as "r,g,b" for a wash
-ACTOR_CSS = "\n".join(f".{who}{{--c:{a['fill']};--t:{a['tint']};--w:{','.join(map(str, _rgb(a['fill'])))}}}"
-                      for who, a in ACTORS.items())
+def actor_css(theme: str) -> str:
+    """--c the actor's mark, --t its type, --w its mark as "r,g,b" for a wash"""
+    return "\n".join(f".{who}{{--c:{a['fill']};--t:{a['tint']};--w:{','.join(map(str, _rgb(a['fill'])))}}}"
+                     for who, a in T.CARDS[theme]["actors"].items())
+
+
+def theme_css(theme: str) -> str:
+    """The page's colours as variables on the root: the ground, the inks, the lines, and how strong a wash is."""
+    p = T.CARDS[T.check(theme)]
+    names = ("ground", "ink", "soft", "muted", "quiet", "line", "divide", "chip", "chip_bg", "cta", "dim", "tick")
+    out = "".join(f"--{n.replace('_', '-')}:{p[n]};" for n in names)
+    out += "".join(f"--wash-{k}:{w:g};" for k, w in enumerate(p["wash"], 1))
+    return f":root{{{out}}}"
+
 
 CSS = """
 *{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;background:#0f1b2d;color:#f8fafc;overflow:hidden;
+html,body{margin:0;width:100%;height:100%;background:var(--ground);color:var(--ink);overflow:hidden;
   font-family:"Ubuntu Sans","Ubuntu","DejaVu Sans",sans-serif;font-kerning:normal;text-rendering:geometricPrecision}
 body{--s:1}
 h1,h2,p,ol,ul,li{margin:0;padding:0;list-style:none;font-weight:400}
-{actors}
 
 /* the frame: the content starts at the left margin of the series' cards; the script below centres it, and keeps
    it above the captions */
 .content{position:absolute;left:180px;right:180px;top:64px}
 .bar{width:96px;height:8px;border-radius:4px;background:linear-gradient(90deg,#7c3aed,#0f766e);
   margin-bottom:calc(var(--s)*40px)}
-.brand{position:absolute;left:180px;bottom:90px;font-size:30px;color:#94a3b8;letter-spacing:.04em}
+.brand{position:absolute;left:180px;bottom:90px;font-size:30px;color:var(--quiet);letter-spacing:.04em}
 h1{font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance}
 .disc{display:inline-grid;place-items:center;flex:none;width:var(--z,56px);height:var(--z,56px);border-radius:50%;
   background:var(--c);color:#fff}
 .disc svg{width:56%;height:56%;fill:currentColor;display:block}
 /* a small line under a title: where a quote comes from, whose words the lines are */
-.subline{font-size:max(30px,calc(var(--s)*36px));line-height:1.3;color:#94a3b8;margin-top:calc(var(--s)*16px);
+.subline{font-size:max(30px,calc(var(--s)*36px));line-height:1.3;color:var(--quiet);margin-top:calc(var(--s)*16px);
   max-width:1400px;text-wrap:balance}
 
 /* what builds: off until its step is revealed. --d is its place in its own step, --b its step's place in the call */
@@ -174,21 +179,23 @@ h1{font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance}
 .lines{display:flex;flex-direction:column;gap:calc(var(--s)*20px)}
 .has-clock .lines{padding-right:calc(var(--clock) + 60px);min-height:var(--clock);justify-content:center}
 .lines li{display:flex;align-items:baseline;gap:26px;font-size:max(32px,calc(var(--s)*46px));line-height:1.24}
-.lines li i{flex:none;width:12px;height:12px;border-radius:50%;background:#94a3b8;position:relative;top:-.2em;
+.lines li i{flex:none;width:12px;height:12px;border-radius:50%;background:var(--quiet);position:relative;top:-.2em;
   transition:opacity .6s ease,background-color .6s ease}
 .lines li span{text-wrap:balance;transition:opacity .6s ease}
-.lines li.now i{background:#f8fafc}
-.lines li.on:not(.now) i,.lines li.on:not(.now) span{opacity:.55}
-.foot{margin-top:calc(var(--s)*44px);padding-top:calc(var(--s)*36px);border-top:2px solid #334155;
+.lines li.now i{background:var(--ink)}
+.lines li.on:not(.now) i,.lines li.on:not(.now) span{opacity:var(--dim)}
+.foot{margin-top:calc(var(--s)*44px);padding-top:calc(var(--s)*36px);border-top:2px solid var(--divide);
   font-size:max(34px,calc(var(--s)*50px));line-height:1.2;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
 .clockbox{position:absolute;right:0;top:50%;width:var(--clock);height:var(--clock);
   margin-top:calc(var(--clock)/-2)}
 .clock,.clock svg{width:100%;height:100%;display:block;overflow:visible}
+.clock .tk{stroke:var(--tick)}.clock .tk.lit{stroke:var(--ink)}
+.clock .big{fill:var(--muted)}.clock .unit{fill:var(--quiet)}
 
 /* map */
 .k-map h1,.k-recap h1{font-size:max(40px,calc(var(--s)*68px))}
 .k-map h1.t3,.k-recap h1.t3{font-size:max(40px,calc(var(--s)*56px));line-height:1.12}
-.legend{display:flex;gap:44px;margin-top:calc(var(--s)*26px);font-size:30px;line-height:1.2;color:#cbd5e1}
+.legend{display:flex;gap:44px;margin-top:calc(var(--s)*26px);font-size:30px;line-height:1.2;color:var(--muted)}
 .legend span.key{display:inline-flex;align-items:center;gap:14px}
 .legend .disc{--z:38px}
 .path{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));margin:calc(var(--s)*58px) -60px 0;
@@ -197,14 +204,14 @@ h1{font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance}
 .path .node .disc{box-shadow:0 0 0 6px rgba(var(--w),.22)}
 .path .nm{grid-row:2;text-align:center;padding:calc(var(--s)*22px) 8px 0;font-weight:700;letter-spacing:-.005em;
   font-size:max(30px,calc(var(--s)*var(--name)*1px));line-height:1.14;text-wrap:balance}
-.path .does{grid-row:3;text-align:center;padding:calc(var(--s)*8px) 10px 0;color:#cbd5e1;
+.path .does{grid-row:3;text-align:center;padding:calc(var(--s)*8px) 10px 0;color:var(--muted);
   font-size:max(30px,calc(var(--s)*var(--does)*1px));line-height:1.22;text-wrap:balance}
-.path .link{grid-row:1;height:var(--z);color:#64748b;transition:color .7s ease calc(var(--m,0s) + .1s)}
+.path .link{grid-row:1;height:var(--z);color:var(--line);transition:color .7s ease calc(var(--m,0s) + .1s)}
 .path .link i{top:calc(50% - 2px);left:calc(25% + var(--z)/2 + 18px);right:calc(25% + var(--z)/2 + 22px)}
 .path .link svg{top:calc(50% - 12px);right:calc(25% + var(--z)/2 + 16px)}
 .path.at .link{color:var(--c)}
 .between{display:flex;align-items:center;gap:24px;margin-top:calc(var(--s)*54px);padding:calc(var(--s)*22px) 34px;
-  border-radius:14px;border-left:6px solid var(--c);background:rgba(var(--w),.15);color:var(--t);
+  border-radius:14px;border-left:6px solid var(--c);background:rgba(var(--w),var(--wash-1));color:var(--t);
   font-size:max(32px,calc(var(--s)*40px));line-height:1.22;font-weight:500}
 .between .disc{--z:calc(var(--s)*60px)}
 .between span.t{text-wrap:balance}
@@ -212,26 +219,26 @@ h1{font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance}
 /* recap: a rule and a head for each actor; the hub's column is the one that is filled */
 .cols{display:grid;gap:36px;margin-top:calc(var(--s)*46px);align-items:stretch}
 .col{position:relative;border-top:6px solid var(--c);padding:calc(var(--s)*26px) 20px calc(var(--s)*30px) 0}
-.col.main{border-radius:4px 4px 14px 14px;background:rgba(var(--w),.22);padding-left:34px;padding-right:34px}
+.col.main{border-radius:4px 4px 14px 14px;background:rgba(var(--w),var(--wash-2));padding-left:34px;padding-right:34px}
 .col header{display:flex;align-items:center;gap:18px;margin-bottom:calc(var(--s)*20px)}
 .col header .disc{--z:calc(var(--s)*56px)}
 .col h2{font-size:max(32px,calc(var(--s)*42px));font-weight:700;color:var(--t);letter-spacing:-.01em;line-height:1.1;
   text-wrap:balance}
 .col p.sub{font-size:max(30px,calc(var(--s)*34px));line-height:1.2;color:var(--t);text-wrap:balance;
   margin:calc(var(--s)*-4px) 0 calc(var(--s)*18px)}
-.col.other p.sub{color:#94a3b8}  /* slate's tint is the items' colour: the quiet one keeps it a sub-head */
+.col.other p.sub{color:var(--quiet)}  /* slate's tint is the items' colour: the quiet one keeps it a sub-head */
 /* a column's tag sits on its rule, over the line; every column of the card moves down to leave it room */
 .col .tag{position:absolute;left:0;top:-3px;transform:translateY(-50%);padding:5px 18px 7px;border-radius:999px;
-  border:2px solid var(--t);background:#0f1b2d;color:var(--t);font-size:30px;line-height:1.2;font-weight:700;
+  border:2px solid var(--t);background:var(--ground);color:var(--t);font-size:30px;line-height:1.2;font-weight:700;
   letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .col.main .tag{left:34px}
 .cols.tagged{margin-top:calc(var(--s)*46px + 26px)}
 .cols.tagged .col{padding-top:calc(var(--s)*26px + 30px)}
 /* the line between two columns: a box joined to both, the line drawing on across it and the box coming in over it */
-.bridge{align-self:center;padding:0 40px;color:#64748b}
+.bridge{align-self:center;padding:0 40px;color:var(--line)}
 .bridge i{left:-36px;right:-36px;top:calc(50% - 2px)}
-.bridge p{position:relative;padding:calc(var(--s)*22px) 24px;border:2px solid #64748b;border-radius:14px;
-  background:#0f1b2d;color:#f8fafc;text-align:center;font-size:max(30px,calc(var(--s)*38px));line-height:1.22;
+.bridge p{position:relative;padding:calc(var(--s)*22px) 24px;border:2px solid var(--line);border-radius:14px;
+  background:var(--ground);color:var(--ink);text-align:center;font-size:max(30px,calc(var(--s)*38px));line-height:1.22;
   font-weight:600;letter-spacing:-.01em;text-wrap:balance;opacity:0;transform:translateY(12px);
   transition:opacity .6s ease calc(.35s + var(--b,0s)),transform .6s ease calc(.35s + var(--b,0s))}
 .bridge.on p{opacity:1;transform:none}
@@ -242,12 +249,12 @@ h1{font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance}
 .col li.stat{display:flex;align-items:baseline;gap:18px;line-height:1;margin-top:calc(var(--s)*var(--gap)*1px)}
 .col li.stat b{font-size:max(34px,calc(var(--s)*var(--num)*1px));font-weight:700;letter-spacing:-.03em;
   color:var(--t)}
-.col li.stat span{font-size:max(30px,calc(var(--s)*var(--lab)*1px));color:#e2e8f0;line-height:1.15}
-.col li.say{font-size:max(30px,calc(var(--s)*var(--say)*1px));line-height:1.2;color:#e2e8f0;
+.col li.stat span{font-size:max(30px,calc(var(--s)*var(--lab)*1px));color:var(--soft);line-height:1.15}
+.col li.say{font-size:max(30px,calc(var(--s)*var(--say)*1px));line-height:1.2;color:var(--soft);
   margin-top:calc(var(--s)*var(--gap)*1px);text-wrap:balance}
 .col li.say b{font-weight:700;color:var(--t);font-size:1.28em;line-height:0;letter-spacing:-.02em}
-.col.main li.say{color:#f8fafc}
-.col li.none{font-size:32px;font-style:italic;color:#94a3b8;margin-top:calc(var(--s)*14px)}
+.col.main li.say{color:var(--ink)}
+.col li.none{font-size:32px;font-style:italic;color:var(--quiet);margin-top:calc(var(--s)*14px)}
 .k-recap .line{margin-top:calc(var(--s)*44px);font-size:max(40px,calc(var(--s)*66px));font-weight:700;
   letter-spacing:-.02em;line-height:1.1;text-wrap:balance}
 
@@ -255,12 +262,12 @@ h1{font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance}
 .k-chapter h1{font-size:max(44px,calc(var(--s)*100px));margin-bottom:calc(var(--s)*30px);max-width:1500px}
 .k-chapter h1.t2{font-size:max(44px,calc(var(--s)*80px))}
 .k-chapter h1.t3{font-size:max(44px,calc(var(--s)*64px));line-height:1.12}
-.k-chapter .sub{font-size:max(34px,calc(var(--s)*46px));line-height:1.3;color:#cbd5e1;max-width:1400px;
+.k-chapter .sub{font-size:max(34px,calc(var(--s)*46px));line-height:1.3;color:var(--muted);max-width:1400px;
   text-wrap:balance}
 .hand{display:flex;align-items:center;flex-wrap:wrap;gap:14px 0;margin-bottom:calc(var(--s)*44px)}
-.chip{display:inline-block;padding:13px 30px 15px;border-radius:999px;border:2px solid #475569;
-  background:rgba(148,163,184,.10);font-size:36px;line-height:1.15;font-weight:600;color:#cbd5e1}
-.chip.to{border-color:var(--t);background:rgba(var(--w),.18);color:#f8fafc}
+.chip{display:inline-block;padding:13px 30px 15px;border-radius:999px;border:2px solid var(--chip);
+  background:var(--chip-bg);font-size:36px;line-height:1.15;font-weight:600;color:var(--muted)}
+.chip.to{border-color:var(--t);background:rgba(var(--w),var(--wash-3));color:var(--ink)}
 .arrow{width:150px;height:28px;flex:none;color:var(--c)}
 .arrow i{left:18px;right:22px;top:12px}
 .arrow svg{right:16px;top:2px}
@@ -275,12 +282,12 @@ h1{font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance}
 /* title: the series' plain card */
 .k-title h1{font-size:max(44px,calc(var(--s)*104px));line-height:1.05;margin-bottom:calc(var(--s)*34px)}
 .k-title h1.long{font-size:max(44px,calc(var(--s)*72px));line-height:1.12;max-width:1500px}
-.k-title p{font-size:max(34px,calc(var(--s)*46px));line-height:1.35;margin-bottom:calc(var(--s)*18px);color:#cbd5e1;
+.k-title p{font-size:max(34px,calc(var(--s)*46px));line-height:1.35;margin-bottom:calc(var(--s)*18px);color:var(--muted);
   max-width:1400px}
-.k-title p.small{font-size:max(30px,calc(var(--s)*32px));color:#94a3b8}
-.k-title p.cta{font-size:38px;min-height:1.35em;margin:calc(var(--s)*22px) 0 0;color:#99f6e4}
+.k-title p.small{font-size:max(30px,calc(var(--s)*32px));color:var(--quiet)}
+.k-title p.cta{font-size:38px;min-height:1.35em;margin:calc(var(--s)*22px) 0 0;color:var(--cta)}
 .k-title .bar{margin-bottom:calc(var(--s)*44px)}
-""".replace("{actors}", ACTOR_CSS)
+"""
 
 # The page's own script: where the content sits, reveal() and audit(). The layout is done once, before the first
 # paint, with everything in place (what has not been revealed is only transparent), so nothing moves when a step
@@ -544,12 +551,12 @@ def _clock(text: str) -> str:
     ticks = count if 12 <= count <= 60 else (60 if count > 60 else 12)
     marks = ""
     for k in range(ticks):
-        y1, colour, width = (8, "#f8fafc", 5) if k == 0 else (12, "#475569", 3)
-        marks += (f'<line x1="150" y1="{y1}" x2="150" y2="30" transform="rotate({k * 360 / ticks:.2f} 150 150)" '
-                  f'stroke="{colour}" stroke-width="{width}"/>')
+        y1, cls, width = (8, "tk lit", 5) if k == 0 else (12, "tk", 3)
+        marks += (f'<line class="{cls}" x1="150" y1="{y1}" x2="150" y2="30" '
+                  f'transform="rotate({k * 360 / ticks:.2f} 150 150)" stroke-width="{width}"/>')
     if m:
-        label = (f'<text x="150" y="168" font-size="104" font-weight="700" fill="#cbd5e1" letter-spacing="-3">'
-                 f'{escape(m.group(1))}</text><text x="150" y="212" font-size="34" fill="#94a3b8">'
+        label = (f'<text x="150" y="168" class="big" font-size="104" font-weight="700" letter-spacing="-3">'
+                 f'{escape(m.group(1))}</text><text class="unit" x="150" y="212" font-size="34">'
                  f'{words(m.group(2))}</text>')
     else:  # words alone ("a year", "end of quarter"): on as many lines as keep them inside the ticks
         rows, row = [], ""
@@ -563,8 +570,8 @@ def _clock(text: str) -> str:
         longest = max(len(r) for r in rows)
         size = 60 if longest <= 6 else 44 if longest <= 9 else 34
         top = 150 - (len(rows) - 1) * size * 0.56 + size * 0.34
-        label = "".join(f'<text x="150" y="{top + k * size * 1.12:.0f}" font-size="{size}" font-weight="700" '
-                        f'fill="#cbd5e1">{words(r)}</text>' for k, r in enumerate(rows))
+        label = "".join(f'<text x="150" y="{top + k * size * 1.12:.0f}" class="big" font-size="{size}" '
+                        f'font-weight="700">{words(r)}</text>' for k, r in enumerate(rows))
     return (f'<svg viewBox="0 0 300 300" role="img" aria-label="{escape(text)}" text-anchor="middle" '
             f'stroke-linecap="round">{marks}{label}</svg>')
 
@@ -725,52 +732,37 @@ def _plain(spec: dict, b: dict) -> str:
 MAKERS = {"problem": _problem, "map": _map, "recap": _recap, "chapter": _chapter, "close": _close, "title": _plain}
 
 
-def html(spec: dict) -> str:
-    """One card as a whole page. Open it at 1920x1080; window.reveal(n) builds it."""
+def html(spec: dict, theme: str = T.DEFAULT) -> str:
+    """One card as a whole page, in the theme's colours (pipeline/themes.py). Open it at 1920x1080; window.reveal(n)
+    builds it."""
     spec = {**(spec or {}), "kind": _kind(spec or {})}
     kind = spec["kind"]
     body = f'<div class="content">{MAKERS[kind](spec, _steps(spec))}</div>'
     if kind != "close":  # the close says the name large: not twice
         body += f'<div class="brand">{escape(NAME)}</div>'
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>'
-            + escape(str(spec.get("title") or kind)) + "</title><style>" + CSS + "</style></head>"
+            + escape(str(spec.get("title") or kind)) + "</title><style>" + theme_css(theme) + "\n" + actor_css(theme) + CSS
+            + "</style></head>"
             + f'<body class="k-{kind}">' + body + "<script>" + JS + "</script></body></html>")
 
 
 # ------------------------------------------------------------------------------------------------------- checks
-def contrast(a: str, b: str) -> float:
-    """The WCAG contrast of two colours ("#rrggbb")."""
-    def lum(c: str) -> float:
-        r, g, bl = [x / 255 / 12.92 if x / 255 <= 0.04045 else ((x / 255 + 0.055) / 1.055) ** 2.4 for x in _rgb(c)]
-        return 0.2126 * r + 0.7152 * g + 0.0722 * bl
-    hi, lo = sorted((lum(a), lum(b)), reverse=True)
-    return (hi + 0.05) / (lo + 0.05)
+contrast, _over = T.contrast, T.over
 
 
-def _over(top: str, under: str, alpha: float) -> str:
-    return "#" + "".join(f"{round(alpha * a + (1 - alpha) * b):02x}" for a, b in zip(_rgb(top), _rgb(under)))
-
-
-def colours() -> list[tuple[str, str, str, float, float]]:
-    """Every colour the cards put on the ground, with its contrast there and the least it needs: (what, colour, on
-    what, contrast, least). Type needs 4.5:1; a mark (a node, a line) and the glyph on a node need 3:1."""
-    rows = [("text", "#f8fafc", GROUND, 4.5), ("muted text", "#cbd5e1", GROUND, 4.5),
-            ("quiet text, the brand", "#94a3b8", GROUND, 4.5),
-            ("a line dimmed to 55%", _over("#f8fafc", GROUND, 0.55), GROUND, 4.5),
-            ("the path's line", "#64748b", GROUND, 3.0), ("the call to action", "#99f6e4", GROUND, 4.5)]
-    for who in ACTORS:
-        a = ACTORS[who]
-        rows += [(f"{who}: type", a["tint"], GROUND, 4.5), (f"{who}: mark", a["fill"], GROUND, 3.0),
-                 (f"{who}: the glyph on its mark", "#ffffff", a["fill"], 3.0)]
-    wash = _over(ACTORS["hub"]["fill"], GROUND, 0.22)
-    rows += [("hub: type on its wash", ACTORS["hub"]["tint"], wash, 4.5),
-             ("text on the hub's wash", "#f8fafc", wash, 4.5)]
-    return [(what, c, on, round(contrast(c, on), 2), least) for what, c, on, least in rows]
+def colours(theme: str = T.DEFAULT) -> list[tuple[str, str, str, float, float]]:
+    """Every colour the cards put on the ground in a theme, with its contrast there and the least it needs: (what,
+    colour, on what, contrast, least). Type needs 4.5:1; a mark (a node, a line) and the glyph on a node 3:1."""
+    return T.colours(theme)
 
 
 if __name__ == "__main__":
-    for what, c, on, ratio, least in colours():
-        print(f"{'ok ' if ratio >= least else 'LOW'} {ratio:5.2f}:1 (needs {least}:1)  {c} on {on}  {what}")
+    for theme in T.THEMES:
+        for what, c, on, ratio, least in colours(theme):
+            print(f"{'ok ' if ratio >= least else 'LOW'} {theme:5} {ratio:5.2f}:1 (needs {least}:1)  {c} on {on}  {what}")
+        for what, c, on, ratio, least in T.overlay_colours(theme):
+            print(f"{'ok ' if ratio >= least else 'LOW'} {theme:5} {ratio:5.2f}:1 (needs {least}:1)  {c} on {on}  "
+                  f"overlay: {what}")
     card = {"kind": "problem", "lines": ["a", "b", "c", "d"], "foot": "e"}
     for spec, n, want in [
             ({**card, "reveal": [2, 2, 3, 3], "foot_at": 4}, 4, {2: 1, 3: 2, 4: 3}),   # STORY.md's: lines share a step

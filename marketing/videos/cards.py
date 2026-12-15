@@ -33,6 +33,7 @@ from pipeline import narration as N  # noqa: E402
 from pipeline import pace as P  # noqa: E402
 from pipeline import script as S  # noqa: E402
 from pipeline import storycards as SC  # noqa: E402
+from pipeline import themes as T  # noqa: E402
 from pipeline.recorder import Recorder, cards_html  # noqa: E402
 
 try:  # the close's supernova (pipeline/closing.py), when it is there; else storycards' close draws it
@@ -144,6 +145,8 @@ def one(path: str, rec: Recorder | None, voice: N.Voice = N.NARRATOR, given_pace
     lex = N.Lexicon(engine=voice.engine)
     directions = D.load(VIDEOS / "directions" / f"{slug}.toml")
     D.check_file(directions, sc.scenes)
+    if rec:
+        rec.use_theme(T.theme_of(directions))  # the video's look: its cards are drawn in it
     pace = pace_of(directions, given_pace)
     specs = {s.n: story_card(directions, s) for s in sc.scenes}  # checked before anything is spoken or recorded
     said = {s.n: P.scene_sentences(s.narration, voice, lex) for s in sc.scenes}
@@ -262,6 +265,8 @@ def one_live(path: str, rec: Recorder | None):
     lex = N.Lexicon(engine=voice.engine)
     directions = D.load(VIDEOS / "directions" / f"{slug}.toml")
     D.check_file(directions, sc.scenes)
+    if rec:
+        rec.use_theme(T.theme_of(directions))  # the video's look: its cards are drawn in it
     specs = {s.n: story_card(directions, s) for s in sc.scenes}  # checked before anything is spoken or recorded
     said = {s.n: P.scene_sentences(s.narration, voice, lex) for s in sc.scenes}
     N.synthesize([x for v in said.values() for x in v], voice, VIDEOS / "out" / "tts-cache", log=log)
@@ -411,7 +416,7 @@ def card_scene(rec: Recorder, slug: str, s: S.Scene, durs: list[float] | None = 
         return rec.scene(name, durs, gaps, steps, lead=LEAD, tail=TAIL, run=lambda act: act())
     if spec:
         draw = drawn_by(spec)
-        rec.show(name, draw.html(spec))
+        rec.show(name, draw.html(spec, rec.theme))
         at = draw.plan(spec, n)
         last = rec.page.evaluate("() => window.STEPS")
         if at and max(at.values()) != last:
@@ -421,7 +426,7 @@ def card_scene(rec: Recorder, slug: str, s: S.Scene, durs: list[float] | None = 
         return record(steps), {"card": spec, "steps": last, "reveal": {str(k): v for k, v in at.items()},
                                "drawn_by": draw.__name__.rsplit(".", 1)[-1]}
     texts = card_shots(s)[:1]
-    rec.show(name, cards_html(texts))
+    rec.show(name, cards_html(texts, rec.theme))
     return record({}), {"cards": texts}
 
 

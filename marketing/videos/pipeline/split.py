@@ -7,7 +7,8 @@
 The recorder (pipeline/recorder.py) opens one signed-in browser context for each person, so they have a cookie each,
 as two people at two screens do. Each context is half the video's width, 960 px, and 1048 px high: a 32 px bar above
 each page carries the person's name, so nothing of the page is covered, and a 4 px divider sits on the seam. A pane is
-960 px wide, which is as wide as Nova's page goes down to without turning into its narrow layout. Both panes are
+960 px wide: above Nova's narrow layout (900 px and under), but in its mid band, with the icon-rail sidebar and a
+folded navigator, and the 1100 px drops (DIRECTIONS.md, Split screen). Both panes are
 captured on the one clock; this module joins their frames into frames of the video's size, in the page split.js
 (drawn by the browser, as every frame already is).
 
@@ -16,18 +17,22 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import themes as T
+
 HERE = Path(__file__).resolve().parent
 W, H = 1920, 1080  # the video's size (recorder.py has the same)
 LABEL = 32  # px: the bar above each pane, for the person's name
 DIVIDER = 4  # px: the line on the seam, over the panes' two inner edges (2 px each)
 PANE_W, PANE_H = W // 2, H - LABEL
 PANES = ("left", "right")
-MIN_GAP = 0.04  # seconds: frames of the two panes closer than this are joined into one (25 a second at most)
 
 
-def layout() -> dict:
-    """The sizes split.js draws with."""
-    return {"w": W, "h": H, "label": LABEL, "divider": DIVIDER, "pane": PANE_W}
+def layout(theme: str = T.DEFAULT) -> dict:
+    """The sizes split.js draws with, and its colours from the video's theme (pipeline/themes.py): the ground the bars
+    sit on, the name's ink and the divider's."""
+    c = T.CARDS[T.check(theme)]
+    return {"w": W, "h": H, "label": LABEL, "divider": DIVIDER, "pane": PANE_W,
+            "ground": c["ground"], "ink": c["ink"], "line": c["quiet"]}
 
 
 def split_of(directions: dict, n: int) -> list[str] | None:
@@ -67,32 +72,33 @@ def check_pane(n: int, where: str, act: dict, split):
         raise SystemExit(f"scene {n}, {where}: {act!r}: pane is \"left\" or \"right\"")
 
 
+def check_no_switch(n: int, where: str, act: dict, split):
+    """`switch` changes a pane's person, and the pane's name bar is fixed for the scene: not in a split scene."""
+    if split and "switch" in act:
+        raise SystemExit(f"scene {n}, {where}: {act!r}: switch is not for a split scene (each pane's person, and its "
+                         "name bar, are fixed by split = [...]); end the split scene, or use a scene of its own")
+
+
 def labels(directions: dict, split: list[str]) -> list[str]:
     """What each pane's bar says: the person's name from the directions' people, else their id."""
     names = {p["id"]: p.get("name") for p in directions.get("people") or [] if isinstance(p, dict) and "id" in p}
     return [names.get(x) or x.replace("-", " ").title() for x in split]
 
 
-def merge(left: list[tuple[str, float]], right: list[tuple[str, float]], min_gap: float = 0.0
-          ) -> list[tuple[str, str, float]]:
+def merge(left: list[tuple[str, float]], right: list[tuple[str, float]]) -> list[tuple[str, str, float]]:
     """The two panes' frames, each (path, seconds), joined: (left path, right path, seconds) for every moment either
-    pane changed (the other as it was then), once both have a first frame. Changes at one moment make one frame; with
-    `min_gap`, changes closer than it to the frame before are held back to the next, and the last change always makes
-    its frame."""
+    pane changed (the other as it was then), once both have a first frame. Changes at one moment make one frame. Every
+    change makes its frame, as the single-pane path keeps every frame: a screencast's burst ends in the settled state,
+    and holding that back would show a pane's animation frame until something else changed."""
     events = sorted([(t, 0, p) for p, t in left] + [(t, 1, p) for p, t in right], key=lambda e: (e[0], e[1]))
     have: list = [None, None]
     out: list[tuple[str, str, float]] = []
-    for i, (t, side, path) in enumerate(events):
+    for t, side, path in events:
         have[side] = path
         if None in have:
             continue
-        last = i == len(events) - 1
         if out and out[-1][2] == t:
             out[-1] = (have[0], have[1], t)
-        elif out and t - out[-1][2] < min_gap and not last:
-            continue
-        elif out and last and t - out[-1][2] < min_gap:
-            out[-1] = (have[0], have[1], out[-1][2])  # the last state, in the frame just before
         else:
             out.append((have[0], have[1], t))
     return out

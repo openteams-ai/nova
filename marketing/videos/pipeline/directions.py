@@ -8,6 +8,7 @@
     track = ["Received", "Triage", "Investigation", "Closed"]  # the stage strip's chips (a stage step brings it up)
     track_name = "Complaint"      # shown at the strip's left (optional; a step's own track takes its own track_name)
     lower_at = "top"              # where a lower third goes: "bottom" (the default), "top" or its foot's px up
+    theme = "light"               # the video's look: "dark" (the series', the default) or "light" (pipeline/themes.py)
     pace = 1.5                    # this video's pace (pipeline/pace.py; default 1.5; build.py --pace overrides it)
 
     [scene.4]
@@ -54,11 +55,10 @@ import re
 import tomllib
 from pathlib import Path
 
-from playwright.sync_api import TimeoutError as PageTimeout
-
 from . import inset as INS
 from . import split as SP
-from .recorder import Failed
+from .themes import theme_of
+from .errors import Failed
 
 
 def fill_in(text: str) -> str:
@@ -95,7 +95,7 @@ def load(path: Path) -> dict:
                          " [scene.N.card], a key a line (DIRECTIONS.md, Story cards).") from None
 
 
-TOP = {"sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "scene"}  # a directions file's keys
+TOP = {"sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "theme", "scene"}  # a directions file's keys
 PACES = (0.75, 2.5)  # the paces a directions file may set
 SCENE = {"min", "prep", "steps", "card", "lower_at", "split"}  # a [scene.N] table's
 LOWER_PX = (250, 900)  # a lower_at in px: its foot's height, from just over the captions (overlay.js) to near the top
@@ -123,6 +123,7 @@ def check_file(directions: dict, scenes):
     name = directions.get("track_name")
     if name is not None and (not isinstance(name, str) or not name.strip() or not directions.get("track")):
         raise SystemExit(f"track_name = {name!r}: the top-level strip's name, a word or two, with its track = [...]")
+    theme_of(directions)
     if "lower_at" in directions:
         lower_place(directions["lower_at"], "the directions")
     if "pace" in directions:
@@ -212,6 +213,7 @@ def check(n: int, where: str, acts: list, split=None):
     for act in acts:
         if isinstance(act, dict):
             SP.check_pane(n, where, act, split)
+            SP.check_no_switch(n, where, act, split)
         verbs = [k for k in act if k not in MODIFIERS] if isinstance(act, dict) else []
         if (len(verbs) != 1 and set(verbs) not in PAIRS) or not set(verbs) <= VERBS:
             unknown = [k for k in verbs if k not in VERBS]
@@ -415,6 +417,7 @@ class Actor:
     def el(self, target: str, clickable: bool = True, timeout: float = 15000, act: dict | None = None):
         """The target on the page: an element, or (a field's row=, not to be clicked) its label and value. Not there
         within `timeout`: the miss is noted and the take fails (Failed)."""
+        from playwright.sync_api import TimeoutError as PageTimeout  # here: the directions check needs no browser
         try:
             if target.startswith("css="):
                 loc = self.page.locator(target[4:]).locator("visible=true").first
@@ -569,7 +572,13 @@ class Actor:
                          f"{', '.join(got['covers'])}")
         elif verb == "unbox":
             self.rec.ready(self.rec.up("box:") if str(v) == "all" else [f"box:{int(v)}"])
-            page.evaluate("id => __phv.unbox(id)", v)
+            if str(v) == "all" and self.rec.split_names:  # ready() marked every box down: take them down in both panes
+                for which in SP.PANES:
+                    self.rec.use(which)
+                    self.page.evaluate("id => __phv.unbox(id)", v)
+                self.rec.use(act.get("pane", self.pane))
+            else:
+                page.evaluate("id => __phv.unbox(id)", v)
         elif verb == "card":
             if v is True:
                 self.rec.cover(*title_card(self.scene))
