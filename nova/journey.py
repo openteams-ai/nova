@@ -207,6 +207,8 @@ class _Journey:
             if isinstance(sid, str):
                 self.by_step.setdefault((e["run_id"], sid), []).append(e)
         self.thoughts: dict = {}
+        # thinking and open items are the run's as it is now, so a reader cut at a draft (``before``) is told neither (a
+        # thought or an item kept on a step they are told of may be the draft's; the events above are what is theirs)
         if self.runs and before is None:
             for t in hub.db.thoughts.find({"run_id": {"$in": ids}},
                                           sort=[("started_at", ASC), ("attempt", ASC)]):

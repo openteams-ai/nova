@@ -138,7 +138,7 @@ class ActivityMixin:
                                       "action": {"$in": ["action.ran", "step.failed", "step.queued",
                                                          "step.started"]}}, sort=[("seq", ASC)]):
             sid = (e.get("data") or {}).get("step")
-            if isinstance(sid, str) and (before is None or e["seq"] < before):
+            if isinstance(sid, str) and (before is None or e["seq"] < before):  # (the steps are cut too: a second guard)
                 evs.setdefault((e["run_id"], sid), []).append(e)
         moves: list[dict] = []
         for run in runs:

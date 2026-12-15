@@ -82,3 +82,16 @@ def test_the_history_token_of_a_reader_does_not_change_with_the_draft(dms):
     h.update_record(M(h, "sam"), d, {"change_summary": "Gloves and goggles are now required"})
     assert h.record_journey_token(M(h, "liam"), d) == liam
     assert h.record_journey_token(M(h, "sam"), d) != sam
+
+
+def test_what_a_model_thought_after_the_revision_began_is_not_the_readers(dms):
+    from nova.hub import utcnow
+    h = dms
+    d, _first, _draft = _released_then_revised(h)
+    run = sorted(h.db.runs.find({"record": d}), key=lambda r: r.get("n") or 0)[0]   # the one that released it
+    now = utcnow()
+    h.db.thoughts.insert({"_id": "t:1", "item": "t", "run_id": run["id"], "step_id": "in-force", "member": "scribe-agent",
+                          "attempt": 1, "claim": 0, "started_at": now, "at": now, "text": "Gloves thinking", "cut": 0,
+                          "end": "answered", "tick": 1})
+    assert "Gloves thinking" not in str(h.record_journey(M(h, "liam"), d))
+    assert "Gloves thinking" in str(h.record_journey(M(h, "sam"), d))
