@@ -215,6 +215,11 @@ def member_of(link: str) -> str:
     return got.group(1) if got and _ID.fullmatch(got.group(1)) else ""
 
 
+def linked(comment: dict) -> list[str]:
+    """The member ids one comment links to, in order, once each."""
+    return list(dict.fromkeys(m for m in (member_of(x) for x in comment["links"]) if m))
+
+
 def mentioned(comments: list[dict]) -> dict[str, str]:
     """Each member the comments link to, with the words of the first comment that does: ``{member id: comment}``."""
     out: dict[str, str] = {}

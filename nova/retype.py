@@ -243,7 +243,7 @@ class RetypeMixin:
                     db.record_versions.replace(again)
         # indexes and notes, kept by ref (or by a ref inside their id)
         for coll, fields in (("links", ("from_ref", "to_ref")), ("mention_names", ("from_ref",)), ("mentions", ("ref",)),
-                             ("follows", ("ref",)), ("office_drafts", ("ref",)), ("live_sessions", ("ref",)),
+                             ("follows", ("ref",)), ("office_drafts", ("ref",)), ("file_comments", ("ref",)), ("live_sessions", ("ref",)),
                              ("live_comments", ("ref",)), ("source_docs", ("ref",)), ("source_passages", ("ref",)),
                              ("portal_codes", ("record",)), ("portal_sessions", ("record",)),
                              ("live_ops", ("session",)), ("live_ended", ("_id",))):
