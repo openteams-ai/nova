@@ -49,6 +49,7 @@ class LivePages:
         R("GET", r"/api/links/suggest", self.api_link_suggest)
         R("GET", r"/api/mentions/(?P<mid>mn-[0-9a-f]+)", self.api_mention)
         R("POST", r"/api/mentions/(?P<mid>mn-[0-9a-f]+)/(?P<verb>reply|suggest)", self.api_mention_verb)
+        R("POST", r"/api/mentions/(?P<mid>mn-[0-9a-f]+)/sources", self.api_mention_sources)
         R("GET", rf"/records/{T}/{I}/compare", self.page_compare)
         R("POST", rf"/records/{T}/{I}/restore", self.post_restore)
 
@@ -554,6 +555,11 @@ class LivePages:
         b = self.body_json(req)
         return self.mentions.reply(req["me"], mid, str(b.get("body") or ""),
                                    suggest={k: b.get(k) for k in ("field", "find", "text")} if verb == "suggest" else None)
+
+    def api_mention_sources(self, req, mid):
+        """One call of the mentioned agent's two tools over the record it was asked on (``Mentions.read_tool``)."""
+        b = self.body_json(req)
+        return self.mentions.read_tool(req["me"], mid, str(b.get("name") or ""), b.get("args"))
 
     def post_comment_verb(self, req, rtype, rid, cid, verb):
         ref = f"{rtype}/{rid}"

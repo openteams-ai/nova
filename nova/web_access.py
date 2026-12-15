@@ -92,8 +92,8 @@ WORK_ACTIONS = frozenset({"item.claimed", "item.completed", "item.released", "it
 # what a web agent the pack lets comment (``[internet.comments]``) may also write on the track, and only while it answers
 # a mention a person made of it (``Hub.web_barred``, ``Mentions.answering``): its comment or reply in that thread, the
 # mention done, and the notice that tells the people following the page there is a comment (words of theirs, not the
-# agent's). Never a suggestion, a resolved thread or a mention of anyone: its own ``@``s name nobody.
-MENTION_ACTIONS = frozenset({"comment.added", "comment.replied", "mention.answered", "follow.told"})
+# agent's), and its reads of the record it was asked about (``agent.sources``, ``Mentions.read_tool``). Never a suggestion, a resolved thread or a mention of anyone: its own ``@``s name nobody.
+MENTION_ACTIONS = frozenset({"comment.added", "comment.replied", "mention.answered", "follow.told", "agent.sources"})
 MAX_COMMENT = 5000     # characters of one answer in a thread (the comment cap)
 # the relations that let a member change something in Nova: a web agent holds none of them
 WRITE_RELATIONS = frozenset({"writer", "editor", "creator", "deleter", "mover", "policy_owner", "member_admin", "break_glass",

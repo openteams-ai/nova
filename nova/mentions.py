@@ -41,10 +41,11 @@ Every step is on the track: ``mention.created``, ``mention.refused``, ``mention.
 from __future__ import annotations
 
 from . import filetext, markup, visibility
+from . import sources as srcs
 from . import ids as newid
 
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from . import web_access
 from .hub import Denied, Invalid, NotFound, member_ref
@@ -306,13 +307,9 @@ the file in ``field`` it is about, when it is about a file rather than the field
             return out
         return {**out, "available": True, "text": text, "why": ""}
 
-    def context(self, member: dict, mid: str) -> dict:
-        """What the mentioned member is given: the record (only if they may still read it), the passage, the words
-        around the mention, and the thread it is in."""
-        row = self.get(mid)
-        if row["member"] != member["id"]:
-            raise Denied("this mention is for someone else")
-        ref = row["ref"]
+    def _reach_checks(self, member: dict, ref: str) -> None:
+        """Whether ``member`` may still read where they were mentioned: out of the scope or kept by a directive since, they
+        may not (:class:`Denied`, and the refusal is tracked)."""
         if visibility.kept_by_reach(self.hub, member, ref):  # removed from the scope since: no longer theirs to read
             self.hub.track.append(member, "access.denied", ref, data={
                 "relation": "reader", "what": "read where they were mentioned, out of their reach"})
@@ -325,6 +322,15 @@ the file in ``field`` it is about, when it is about a file rather than the field
                                               f"{self.hub.subject_word()}'s request"})
             raise Denied(f"what this mention is about is withheld from {member.get('name') or member['id']} at the "
                          f"{self.hub.subject_word()}'s request")
+
+    def context(self, member: dict, mid: str) -> dict:
+        """What the mentioned member is given: the record (only if they may still read it), the passage, the words
+        around the mention, and the thread it is in."""
+        row = self.get(mid)
+        if row["member"] != member["id"]:
+            raise Denied("this mention is for someone else")
+        ref = row["ref"]
+        self._reach_checks(member, ref)
         rec = self.hub.read_record(member, ref)  # asks again: a grant taken away since is respected (and redacted)
         thread = self.thread(ref, row["anchor"])
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
@@ -399,6 +405,96 @@ the file in ``field`` it is about, when it is about a file rather than the field
         finally:
             now.row = was
 
+    # ------------------------------------------------------------------ the tools of a mentioned agent
+    def read_tool(self, member: dict, mid: str, name: str, args) -> dict:
+        """One call of ``mention_search`` or ``mention_read`` by the agent a mention is for: ``{"body", "error"}`` (``refused`` and
+        ``spent`` as :meth:`Engine.sources` says them). Only the mentioned agent, only while the mention is open, and only where
+        it may still read (the checks of :meth:`context`, asked again). What is found is the record the mention is on (its
+        text and every file it holds) that the agent may read AND the person who made the mention may (an active person:
+        else nothing is read), framed as content. At most ``sources.MENTION_CALLS`` calls, counted on the mention. Each is
+        ``agent.sources`` on the track, the record its subject: the query or document, how many passages, which documents,
+        never a passage. A web agent may call it only while answering a person's open mention of it."""
+        from . import mcp
+        hub = self.hub
+        row = self.get(mid)
+        if row["member"] != member["id"] or member.get("kind") != "agent":
+            raise Denied("this mention is for someone else")
+        if row.get("answered") or row.get("declined"):
+            raise Denied("this mention is closed: it was " + ("answered" if row.get("answered") else "put aside"))
+        web = hub.is_web_agent(member)
+        asker = hub.db.members.get(row["by"]) or {}
+        if web:
+            why = hub.answer_only_why(member)
+            if not hub.web_comments(member):
+                raise Denied(web_access.barred_words(member, "read for a mention", why))
+            if asker.get("kind") != "person":
+                raise Denied(web_access.barred_words(member, "read for anyone but a person who mentioned it", why))
+        ref = row["ref"]
+        self._reach_checks(member, ref)
+        name, args = str(name), args if isinstance(args, dict) else {}
+        base = {"agent": member["id"], "mention": mid, "tool": name[:60]}
+
+        def tracked(data: dict) -> None:
+            with (self.answering(member, row) if web else nullcontext()):
+                hub.track.append(member, srcs.TALK, ref, run_id=row.get("run"), data={**base, **data})
+
+        def refuse(text: str, spent: bool = False) -> dict:
+            tracked({"status": "refused", "reason": text[:300]})
+            return {"body": text, "error": True, "refused": True, **({"spent": True} if spent else {})}
+        tool = next((t for t in srcs.MENTION_TOOLS if t["name"] == name), None)
+        if tool is None:
+            return refuse(f"{name[:60]} is not a tool you are given here: use mention_search or mention_read")
+        problems = mcp.check_args(tool["schema"], args)
+        if problems:
+            return {"body": "the arguments have problems: " + "; ".join(problems), "error": True}
+        person = hub.member(asker["id"]) if asker.get("kind") == "person" and asker.get("status") == "active" else None
+        if person is None:
+            return refuse("the person who asked you is no longer here, so no document is read for them: say what you "
+                          "could not look up")
+        if self.db.mentions.find_one_and_update(
+                {"_id": mid, "answered": False, "declined": {"$ne": True},
+                 "$or": [{"tool_calls": {"$exists": False}}, {"tool_calls": {"$lt": srcs.MENTION_CALLS}}]},
+                {"$inc": {"tool_calls": 1}}) is None:
+            return refuse(f"you have made {srcs.MENTION_CALLS} calls to this record's documents for this mention, which is "
+                          f"all it has", spent=True)
+        base["person"] = person["id"]
+        specs = [{"kind": "record", "ref": ref}]
+        if name == "mention_read":
+            got = srcs.step_read(hub, person, member, specs, str(args["ref"]), int(args["part"]))
+            read = got["got"] if got else None
+            tracked({"status": "ok" if read else ("withheld" if got else "empty"), "ref": str(args["ref"])[:200],
+                     "found": bool(read), "refs": [read["ref"]] if read else []})
+            if got is None:
+                return {"body": "there is no such document on this record that you may read for this person", "error": True}
+            if read is not None:
+                self._keep_read(mid, [read["doc"]])
+            return {"body": got["body"], "error": False}
+        got = srcs.step_search(hub, person, member, specs, str(args["query"]), args.get("limit"), warmed=False)
+        tracked({"status": "ok" if got["hits"] else "empty", "query": str(args["query"])[:300],
+                 "found": len(got["hits"]), "documents": got["documents"],
+                 **({"files_withheld": got["files_withheld"]} if got.get("files_withheld") else {}),
+                 "refs": sorted({h["ref"] for h in got["hits"]}), "passages": sorted({h["doc"] for h in got["hits"]})})
+        self._keep_read(mid, sorted({h["doc"] for h in got["hits"]}))
+        return {"body": got["body"], "error": False}
+
+    def _keep_read(self, mid: str, keys: list[str]) -> None:
+        """The documents a passage of which this mention's agent was shown, by key only (never a passage)."""
+        if keys:
+            self.db.mentions.update({"_id": mid}, {"$addToSet": {"read_docs": {"$each": keys}}})
+
+    def _read_words(self, member: dict, row: dict) -> list[str]:
+        """The words of the documents read for this mention, re-read as the agent may read them now."""
+        keys = set(row.get("read_docs") or [])
+        if not keys:
+            return []
+        memo: dict = {}
+        out = []
+        for d in srcs.resolve(self.hub, [{"kind": "record", "ref": row["ref"]}], memo):
+            if d["key"] in keys and srcs.readable(self.hub, member, d, memo, self.hub.reach(member)):
+                srcs.index_doc(self.hub, d)
+                out += [p["text"] for p in self.hub.db.source_passages.find({"doc": d["key"]}, sort=[("n", 1)])]
+        return out
+
     def _known_words(self, member: dict, row: dict) -> str:
         """The words a web agent's answer may name addresses from: the record as it reads it, the passage and the thread
         it was given (what the people reading the answer already hold)."""
@@ -415,6 +511,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
                 for x in v:
                     walk(x)
         walk(self.hub.read_record(member, ref))
+        out += self._read_words(member, row)
         c = self.db.live_comments.get(row["anchor"]) if row.get("anchor") else None
         c = _live().shown(c) if c else None
         if c and c["ref"] == ref:
