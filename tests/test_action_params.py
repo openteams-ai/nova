@@ -128,6 +128,12 @@ def test_a_module_may_declare_only_its_own_actions(hub):
         check_action_params({"yard.other": []}, {"dms.notify"}, "module dms")
 
 
+def test_a_module_whose_code_is_not_run_still_cannot_declare_a_core_action():
+    with pytest.raises(ValueError, match="ACTION_PARAMS names message.send"):
+        check_action_params({"message.send": []}, None, "module x")  # its own actions are not known: the core's are
+    check_action_params({"x.one": []}, None, "module x")
+
+
 def test_own_is_reserved_for_what_people_write(hub):
     with pytest.raises(ValueError, match="ACTION_PARAMS names own.flag"):
         check_action_params({"own.flag": []}, {"own.flag"}, "module x")
