@@ -84,7 +84,7 @@ answer that becomes a record, an engine calling the API.
     scope = "book"                #   with [period] scope: the reference field naming what it closes
     scheme = "restricted"           # its access scheme: who may view, create, edit, delete and move its records (the overlay's ``access.schemes``)
     subject = false               # true: work is about records of this type (Client, Matter)
-    strict = true                 # refuse top-level keys no field declares
+    strict = true                 # refuse top-level keys no field declares (one a record already holds, unchanged, still saves)
     # object_references = true    # its references are held as {"reference": "Type/id"} whoever wrote them (a form
                                   #   sends the plain text); a placeholder's {{record.client.reference}} reads one shape
     date = "effectiveDateTime"    # the path that dates a record (charts and lists sort by it, newest first)
