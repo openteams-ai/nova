@@ -91,8 +91,7 @@ class _Reads:
                 self._refs[ref] = NOT_READABLE
             else:
                 rec = self.hub.records.read(t, rid)
-                kept = self.reach.keeps_from(ref)  # (``may_read_ref`` asked it too: a read of a record is told only past the guard)
-                self._refs[ref] = NOT_READABLE if kept else self.hub.labelled(rec, short=True) if rec else ref
+                self._refs[ref] = self.hub.labelled(rec, short=True) if rec else ref
         return self._refs[ref]
 
 
@@ -177,9 +176,9 @@ class HistoryMixin:
             for source in self.HISTORY_SOURCES:
                 rows += getattr(self, source)(b)
         self._history_regroup(rows)
-        rows.sort(key=lambda r: (max(r["group"], -1), (r["version"] or 0) if r["group"] < 0 else 0, r["_sub"], r["seq"]))
+        rows.sort(key=lambda r: (max(r["group"], -1), (r["version"] or 0) if r["group"] < 0 else 0, r["_rank"], r["seq"], r["_sub"]))
         for r in rows:
-            r.pop("_sub")
+            r.pop("_sub"), r.pop("_rank")
         return rows
 
     @staticmethod
@@ -194,10 +193,8 @@ class HistoryMixin:
             for r in rows:
                 if r is sig or (r["run"] == sig["run"] and sig["seq"] < r["seq"] <= move["seq"] and r["kind"] != "comment"):
                     r["group"] = move["group"]
-                    if r is sig:
-                        r["_sub"] = 1
-                    elif r is not move and r["_sub"] < 2:
-                        r["_sub"] += 2
+                    r["_rank"] = 1 if r is sig else 0 if r is move else 2   # the move, its signature, then what its run wrote
+
 
     # ------------------------------------------------------------------------------------------ the writes
     def _history_writes(self, b) -> list[dict]:
@@ -254,7 +251,8 @@ class HistoryMixin:
                     n += 1
                 if c.get("unread") or c.get("hide"):
                     classes = f" ({c['hide']})" if c.get("hide") else ""
-                    out.append(b.row(**base, sub=n, kind="field", change=WITHHELD if kept else HIDDEN_CHANGE + classes,
+                    # (a field its scheme hides is hidden by its scheme, not withheld at a request)
+                    out.append(b.row(**base, sub=n, kind="field", change=WITHHELD if kept and b.scheme_hides <= set(kept.get("fields") or ()) else HIDDEN_CHANGE + classes,
                                      before=HIDDEN, after=HIDDEN, hidden=True))
         return out
 
@@ -332,6 +330,9 @@ class _Build:
         rows = keep.framed_history(hub, viewer, ref, hub.record_history(viewer, ref))  # noted as viewed; an agent: framed
         self.versions = {v["version"]: v for v in rows}
         self.withheld = visibility.withheld(rows[0]["data"]) if rows else None  # (newest first)
+        # the fields of this type its data classes hide from the viewer: a hidden row is said withheld at a request only when
+        # a directive withholds every one of them (else it cannot be told which it was, and says only that it was hidden)
+        self.scheme_hides = {f["label"] for f in visibility.hidden_fields(hub, viewer, rt)}
         self.changes = hub._record_changes(viewer, rt, ref)
         self._activity = None
 
@@ -392,4 +393,4 @@ class _Build:
                 "change": change, "before": before or NONE, "after": after or NONE,
                 "full_before": before if full_before is None else full_before,
                 "full_after": after if full_after is None else full_after,
-                "hidden": hidden, "links": links or [], "note": note, "run": run, "_sub": sub, **extra}
+                "hidden": hidden, "links": links or [], "note": note, "run": run, "_sub": sub, "_rank": 0, **extra}

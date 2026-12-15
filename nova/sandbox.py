@@ -74,14 +74,15 @@ def _module(name: str):
         return None
 
 
-def check_code(code: str) -> list[str]:
-    """Problems with a block's code, in words. An empty list means it may be proposed."""
+def check_code(code: str, what: str = "block") -> list[str]:
+    """Problems with a block's (or, as ``what``, an action's) code, in words. An empty list means it may be proposed."""
     if not code.strip():
         return ["code: write a function `def run(input):` that returns a dict"]
     try:
         tree = ast.parse(code)
     except SyntaxError as exc:
         return [f"code: line {exc.lineno}: {exc.msg}"]
+    a_what = "an action" if what == "action" else f"a {what}"
     problems = []
     if not any(isinstance(n, ast.FunctionDef) and n.name == "run" for n in tree.body):
         problems.append("code: define a top-level function `def run(input):` that returns a dict")
@@ -112,7 +113,7 @@ def check_code(code: str) -> list[str]:
             if node.attr.startswith("_"):
                 problems.append(f"code: line {line}: `.{node.attr}`: private and dunder attributes are not allowed")
             elif node.attr in FORBIDDEN_ATTRS:
-                problems.append(f"code: line {line}: `.{node.attr}` is not allowed in a block")
+                problems.append(f"code: line {line}: `.{node.attr}` is not allowed in {a_what}")
             elif isinstance(node.value, ast.Name) and node.value.id in modules:
                 attr_values.add(id(node.value))
                 if isinstance(getattr(modules[node.value.id], node.attr, None), types.ModuleType):
@@ -124,7 +125,7 @@ def check_code(code: str) -> list[str]:
         if isinstance(node, ast.Name):
             line = node.lineno
             if node.id in FORBIDDEN_NAMES or node.id.startswith("__"):
-                problems.append(f"code: line {line}: `{node.id}` is not allowed in a block")
+                problems.append(f"code: line {line}: `{node.id}` is not allowed in {a_what}")
             elif node.id in modules and id(node) not in attr_values:
                 problems.append(f"code: line {line}: a module (`{node.id}`) may only be used as `{node.id}.name`")
     return problems

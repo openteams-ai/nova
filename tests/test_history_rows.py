@@ -282,14 +282,14 @@ def test_the_history_counts_as_one_view_of_the_record(yard):
 
 
 # ------------------------------------------------------------------------------------------------ what a subject withholds
-def _withholds(hub, monkeypatch, *, whole: bool):
+def _withholds(hub, monkeypatch, *, whole: bool, also=()):
     """A subject's directive that withholds the record (or its Weather) from vic, as ``Restrictions.apply`` leaves a record."""
     real = hub.restrictions.apply
 
     def apply(member, rec):
         if not member or member.get("id") != "vic" or not rec:
             return real(member, rec)
-        meta = {**(rec.get("meta") or {}), "withheld": {"note": "Withheld", "whole": whole, "fields": [] if whole else ["Weather"]}}
+        meta = {**(rec.get("meta") or {}), "withheld": {"note": "Withheld", "whole": whole, "fields": [] if whole else ["Weather", *also]}}
         if whole:
             return {k: rec[k] for k in ("resourceType", "id") if k in rec} | {"meta": meta}
         return {k: v for k, v in rec.items() if k != "weather"} | {"meta": meta}
@@ -300,7 +300,10 @@ def test_a_field_a_subjects_directive_withholds_is_told_as_withheld_at_their_req
     hub = yard
     ref = made(hub)
     hub.update_record(ann(hub), ref, {"weather": "fair", "mate": "member:bo"})
-    _withholds(hub, monkeypatch, whole=False)
+    from nova import visibility
+    scheme = [f["label"] for f in visibility.hidden_fields(hub, M(hub, "vic"), hub.record_type_for_reading("Entry"))]
+    assert scheme   # vic's scheme hides a field of its own, which the directive names too
+    _withholds(hub, monkeypatch, whole=False, also=scheme)
     seen = rows(hub, "vic", ref)
     (held,) = rows(hub, "vic", ref, hidden=True)
     assert (held["change"], held["before"], held["after"]) == ("Withheld at the subject's request", "Hidden", "Hidden")
@@ -309,7 +312,7 @@ def test_a_field_a_subjects_directive_withholds_is_told_as_withheld_at_their_req
     assert not rows(hub, "ann", ref, hidden=True)                                    # and to a reader it is not withheld from, the words
 
 
-def test_a_record_a_subjects_directive_withholds_whole_tells_nothing_of_its_states_values_or_notes(yard, monkeypatch):
+def test_a_record_a_subjects_directive_withholds_whole_tells_a_row_for_each_write_and_none_of_its_words(yard, monkeypatch):
     hub = yard
     ref = made(hub)
     hub.update_record(ann(hub), ref, {"weather": "fair"})
@@ -370,3 +373,12 @@ def test_a_workflows_signed_decision_is_in_the_group_of_the_move_it_made_with_wh
     assert sig["actor"]["name"] == "Amara Okafor" and sig["signature"]["current"] is not None
     # and nothing else of the record joined it: the revision that followed is its own group
     assert not [r for r in group if r["seq"] > move["seq"]]
+
+
+def test_a_field_its_scheme_hides_is_not_said_withheld_at_a_request_when_the_directive_names_another(yard, monkeypatch):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair", "code": "K-7"})
+    _withholds(hub, monkeypatch, whole=False)   # names Weather only: the code change is hidden by its scheme
+    (held,) = rows(hub, "vic", ref, hidden=True)
+    assert held["change"].startswith("A field you may not read changed") and "Withheld" not in held["change"]
