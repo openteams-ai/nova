@@ -4237,7 +4237,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     continue  # (one a module's install or upgrade proposed waits on the module's own page; and the
                     # list is the Approve button's: what its author, or whoever may not approve it, is not offered)
                 href = (f"/define/{self.PAGES[kind][0]}/{row[col]}#v{row['version']}" if kind in self.PAGES else
-                        f"/workflows/{row[col]}#v{row['version']}" if kind == "workflow" else f"/blocks/{row[col]}")
+                        f"/workflows/{row[col]}#v{row['version']}" if kind == "workflow" else f"/{kind}s/{row[col]}")
                 name = self._definition_name(kind, row[col], row["source"])
                 out.append({"what": f"A change to the {name} {self.PAGES.get(kind, (None, kind))[1]}",
                             "by": row["author"], "at": row["created_at"], "href": href})
@@ -11080,17 +11080,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self._propose_edit("action", actor, a.id, source, note)
 
     def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "") -> dict:
-        """A different policy owner approves, and signs the version, its code and the writes it declares."""
+        """A different policy owner approves, and signs the version, its code, the writes it declares and the flows
+        between schemes it was allowed (``actions.class_flows``). What is signed is composed here, never given: a
+        ``meaning`` the approver gives is added to it as their own note."""
         row = self._approvable("action", actor, aid, version)
         try:
             a = actionsmod.check_definition(self, row["source"])
         except wfmod.DefinitionError as exc:
             raise Invalid("the action no longer validates", exc.problems) from None
-        meaning = meaning or (f"I approve version {version} of the {a.title} action, including its Python code "
-                              f"(sha256 {a.code_sha256}) and the writes it declares: {a.writes_in_words()}")
+        flows = actionsmod.class_flows(self, a)["listed"]
+        said = (f"I approve version {version} of the {a.title} action, including its Python code "
+                f"(sha256 {a.code_sha256}) and the writes it declares: {a.writes_in_words()}"
+                + (f"; and these flows between access schemes: {'; '.join(flows)}" if flows else ""))
+        if meaning.strip():
+            said += f". My note: {meaning.strip()}"
         with self.db:
-            self._activate("action", actor, aid, version, row, meaning,
-                           extra={"code_sha256": a.code_sha256, "writes": a.declared_writes()})
+            self._activate("action", actor, aid, version, row, said,
+                           extra={"code_sha256": a.code_sha256, "writes": a.declared_writes(), "flows": flows})
         return {"action_id": aid, "version": version}
 
     def withdraw_action(self, actor: dict, aid: str, version: int, reason: str = "") -> None:
