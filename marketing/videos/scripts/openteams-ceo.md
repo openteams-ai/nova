@@ -36,6 +36,9 @@
   Switching from one person to another is a cut. Scene 7 is recorded as a split screen: two browsers side by side,
   signed in as two people. The stage strip is nested: "Monthly check › Batch › Submission". Use the dev clock, so
   that times on screen run forward. Released before recording: the SBIR submission template, at revision 1.
+- look: light themes throughout. Every person's Appearance is set to Light before recording, so Nova's pages and
+  Collabora are light whatever the recording machine prefers. The story cards, the map, the lower thirds and the
+  closing are drawn on a light ground too (the video's `theme = "light"` setting), not the series' dark navy.
 - whitepaper tags: on each scene that matches a term from the paper, a slim lower third, clear of the content:
   "Whitepaper: <term>". Each scene lists its tag under "lower third".
 
