@@ -12,6 +12,7 @@ import html
 import urllib.parse
 
 from .. import clock
+from ..schema import human as schema_human
 
 e = html.escape
 
@@ -33,10 +34,10 @@ class HistoryPages:
         url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(ref)}"
         stages = q.get("hv") == "stages"
         views = (f'<nav class="filters hist-views" aria-label="How to read the history">'
-                 f'<a class="btn {"secondary" if not stages else "primary"}" href="{url}?tab=history&amp;hv=stages"'
-                 f'{" aria-current=page" if stages else ""}>By stage</a>'
                  f'<a class="btn {"primary" if not stages else "secondary"}" href="{url}?tab=history"'
-                 f'{" aria-current=page" if not stages else ""}>List</a></nav>')
+                 f'{" aria-current=page" if not stages else ""}>List</a>'
+                 f'<a class="btn {"secondary" if not stages else "primary"}" href="{url}?tab=history&amp;hv=stages"'
+                 f'{" aria-current=page" if stages else ""}>By stage</a></nav>')
         if stages:
             self.hub.note_view(me, ref, how="history")
             out = self._journey_html(me, rt, ref, url)
@@ -82,13 +83,14 @@ class HistoryPages:
         kept = {k: v for k, v in asked.items() if v}
 
         def link(n: int, words: str) -> str:
-            return f'<a href="{url}?{urllib.parse.urlencode({"tab": "history", **kept, "hp": n})}">{words}</a>'
+            query = urllib.parse.urlencode({"tab": "history", **kept, "hp": n}).replace("&", "&amp;")
+            return f'<a href="{url}?{query}">{words}</a>'
         nav = []
         if page > 1:
             nav.append(link(page - 1, "Newer" if newest else "Older"))
         if page < last:
             nav.append(link(page + 1, "Older" if newest else "Newer"))
-        count = (f"<p class='muted small'>{len(groups)} change{'' if len(groups) == 1 else 's'}"
+        count = (f"<p class='muted small'>{len(groups)} {'entry' if len(groups) == 1 else 'entries'}"
                  f"{f', page {page} of {last}' if last > 1 else ''}.</p>")
         return self._history_filters(me, rows, asked, url) + count + table + (
             f"<p class='hist-pages'>{' · '.join(nav)}</p>" if nav else "")
@@ -122,11 +124,18 @@ class HistoryPages:
             if r["actor"]["id"] and r["actor"]["kind"] in ("person", "agent", "service"):
                 people.setdefault(r["actor"]["id"], r["actor"]["name"])
         sel = lambda cur, val: " selected" if cur == val else ""  # noqa: E731
+        known = {n for n, _, _ in ACTORS} | set(people)
+        extra = (f'<option value="{e(asked["actor"])}" selected>{e(asked["actor"])}</option>'
+                 if asked["actor"] and asked["actor"] not in known else "")   # one that came by a link: Apply keeps it
         actors = ('<option value="">Anyone</option>' + "".join(
             f'<option value="{n}"{sel(asked["actor"], n)}>{w}</option>' for n, w, _ in ACTORS) + "".join(
-            f'<option value="{e(i)}"{sel(asked["actor"], i)}>{e(w)}</option>' for i, w in people.items()))
+            f'<option value="{e(i)}"{sel(asked["actor"], i)}>{e(w)}</option>' for i, w in people.items()) + extra)
+        words = {k: w for k, _, w in KINDS}
+        several = (f'<option value="{e(asked["kind"])}" selected>'
+                   f'{e(" or ".join(words.get(k, k) for k in asked["kind"].split(",") if k))}</option>'
+                   if asked["kind"] and asked["kind"] not in words else "")
         kinds = '<option value="">Any kind</option>' + "".join(
-            f'<option value="{k}"{sel(asked["kind"], k)}>{w}</option>' for k, _, w in KINDS)
+            f'<option value="{k}"{sel(asked["kind"], k)}>{w}</option>' for k, _, w in KINDS) + several
         active = any(asked[k] for k in ("actor", "kind", "from", "to"))
         return (f'<form method="get" action="{url}" class="filters hist-filters" aria-label="Filter the history">'
                 f'<input type="hidden" name="tab" value="history">'
@@ -141,23 +150,27 @@ class HistoryPages:
                 + "</form>")
 
     def _history_group(self, group: list[dict]) -> str:
-        out = []
+        """One write: its rows together. A note is said once, on the first row that has it (a move and its fields share it; a
+        signature's own comment is its own)."""
+        out, said = [], None
         for n, r in enumerate(group):
-            out.append(self._history_row(r, repeat=bool(n)))
+            out.append(self._history_row(r, repeat=bool(n), note=r.get("note") if r.get("note") != said else ""))
+            said = r.get("note") or said
         return f'<tbody class="hist-group">{"".join(out)}</tbody>'
 
-    def _history_row(self, r: dict, *, repeat: bool) -> str:
+    def _history_row(self, r: dict, *, repeat: bool, note: str | None = None) -> str:
         mark = " hist-repeat muted" if repeat else ""
-        icon, word = next((i, w) for k, i, w in KINDS if k == r["kind"])
-        note = f'<p class="muted hist-note">“{e(r["note"])}”</p>' if r.get("note") and r["kind"] == "move" else ""
-        label = "" if r["hidden"] else f"<b>{e(r['change'])}</b>"
-        if r["hidden"]:
-            label = f'<span class="muted">{e(r["change"])}</span>'
+        note = r.get("note") if note is None else note
+        icon, word = next(((i, w) for k, i, w in KINDS if k == r["kind"]), ("•", schema_human(r["kind"])))
+        said = f'<p class="muted hist-note">“{e(note)}”</p>' if note else ""
+        ran = "".join(f"<li>{e(x['said'] or x['title'] or '')}</li>" for x in r.get("ran") or [] if x.get("said") or x.get("title"))
+        ran = f'<ul class="plain muted hist-ran">{ran}</ul>' if ran else ""
+        label = f'<span class="muted">{e(r["change"])}</span>' if r["hidden"] else f"<b>{e(r['change'])}</b>"
         more = ""
         for link in r.get("links") or []:
             if link.get("anchor"):
                 more += f' <a href="#{e(link["anchor"])}">Open the comment</a>'
-        change = (f'<span class="hist-kind"><span aria-hidden="true">{icon}</span> {word}</span> {label}{more}{note}')
+        change = f'<span class="hist-kind"><span aria-hidden="true">{icon}</span> {word}</span> {label}{more}{said}{ran}'
         return (f'<tr><td class="hist-date{mark}">{self._at(r["at"])}</td><td class="hist-actor{mark}">{self._history_actor(r["actor"])}</td>'
                 f'<td class="hist-change">{change}</td><td class="hist-before">{self._history_value(r, "before")}</td>'
                 f'<td class="hist-after">{self._history_value(r, "after")}</td></tr>')

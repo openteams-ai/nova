@@ -4,6 +4,7 @@ second view. Walked on the boatyard copy of tests/test_history_rows.py (an ``Ent
 
 import html
 import re
+import urllib.parse
 import threading
 from http.server import ThreadingHTTPServer
 
@@ -144,3 +145,139 @@ def test_by_stage_is_the_record_nested_by_stage_and_the_list_is_the_default(yard
     assert f'href="/records/{ref}?tab=history"' in stages   # List
     assert 'id="journey"' not in history(web, hub, "ann", ref)
     assert f'?tab=history&amp;hv=stages#journey' not in history(web, hub, "ann", ref)   # a refresh stays in the view it is in
+
+
+# ------------------------------------------------------------------------------------------------ notes
+def test_a_note_is_told_on_every_kind_of_row_that_has_one_and_once_for_a_save(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair", "mate": "member:bo"}, comment="EDITNOTE")
+    hub.sign_record(ann(hub), ref, "Read and understood", "SIGNNOTE")
+    hub.move_record(ann(hub), ref, "review", comment="MOVENOTE")
+    page = history(web, hub, "ann", ref)
+    for note in ("EDITNOTE", "SIGNNOTE", "MOVENOTE"):
+        assert page.count(f"“{note}”") == 1, note   # two fields saved with a note carry it once
+
+
+def test_a_save_with_no_change_and_a_note_says_the_note(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"note": "Rounds"})
+    hub.update_record(ann(hub), ref, {"note": "Rounds"}, comment="SAMENOTE")   # the same words, said again with a note
+    assert any(r["change"] == "Saved with a note" for r in hub.history_rows(ann(hub), ref))
+    page = history(web, hub, "ann", ref)
+    assert "Saved with a note" in page and page.count("“SAMENOTE”") == 1
+
+
+# ------------------------------------------------------------------------------------------------ rendering a row
+def row_(**more):
+    return {"seq": 5, "group": 5, "at": "2026-12-08T17:00:00Z", "kind": "field", "field": "", "version": 2, "change": "Weather",
+            "before": "—", "after": "Fair", "full_before": "", "full_after": "Fair", "hidden": False, "links": [], "note": "",
+            "run": None, "actor": {"id": "ann", "name": "Ann Lowe", "kind": "person", "via": None, "authors": []}, **more}
+
+
+def render(hub, *rows):
+    return App(hub, dev=False)._history_group(list(rows))
+
+
+def test_html_in_a_value_a_note_a_name_and_a_filter_is_escaped(yard, web):
+    hub = yard
+    hub.db.members.update({"_id": "eli"}, {"$set": {"name": "<u>Eli</u>"}})
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"log": "<b>bold</b>\n<script>x()</script>"}, comment="<i>why</i>")
+    hub.update_record(M(hub, "eli"), ref, {"note": "Rounds, again"})
+    page = history(web, hub, "ann", ref, "&" + urllib.parse.urlencode({"from": '"><svg onload=x>', "actor": "<q>"}))
+    for raw in ("<b>bold</b>", "<script>x()</script>", "<i>why</i>", "<u>Eli</u>", "<svg onload=x>", "<q>"):
+        assert raw not in page, raw
+    clean = history(web, hub, "ann", ref)
+    for safe in ("&lt;b&gt;bold&lt;/b&gt;", "&lt;i&gt;why&lt;/i&gt;", "&lt;u&gt;Eli&lt;/u&gt;"):
+        assert safe in clean, safe
+
+
+def test_the_actor_is_marked_by_what_it_is_and_who_it_came_after_and_who_wrote_it_with_them(yard):
+    hub = yard
+    robot = row_(actor={"id": "workflow:yard-job@v1", "name": "the Yard job workflow", "kind": "automation",
+                        "via": {"seq": 4, "name": "Jo Tremblay"}, "authors": ["Eli Munro", "Bo Zwicker"]})
+    out = render(hub, robot)
+    assert 'class="badge automation">automation</span>' in out and "the Yard job workflow" in out
+    assert "after Jo Tremblay’s move" in out and "with Eli Munro, Bo Zwicker" in out
+    plain = render(hub, row_())
+    assert "’s move" not in plain and "with " not in plain
+
+
+def test_a_row_of_a_kind_the_page_does_not_list_is_told_with_a_plain_mark_not_a_500(yard):
+    out = render(yard, row_(kind="retrieval", change="Read a page"))
+    assert "Retrieval" in out and "Read a page" in out and "•" in out
+
+
+def test_a_comment_is_linked_a_hidden_value_is_muted_and_a_long_value_is_cut(yard):
+    hub = yard
+    out = render(hub, row_(kind="comment", change="Comment added", links=[{"anchor": "c-9"}]))
+    assert '<a href="#c-9">Open the comment</a>' in out
+    hid = render(hub, row_(hidden=True, change="A field you may not read changed", before="Hidden", after="Hidden"))
+    assert hid.count('<span class="muted">Hidden</span>') == 2
+    long = render(hub, row_(after="x" * 400 + "\n" + "\n".join(f"line {n}" for n in range(30))))
+    cell = long.split('class="hist-after">')[1].split("</td>")[0]
+    assert cell.count("<br>") == 12 and cell.startswith("x" * 159 + "…") and "line 10" in cell and "line 11" not in cell
+    assert cell.endswith("…")
+
+
+def test_what_a_move_ran_is_told_under_it(yard):
+    out = render(yard, row_(kind="move", change="State", before="Open", after="In review",
+                            ran=[{"step": "tell", "title": "Tell the crew", "state": "done", "said": "Told Rana Haddad."},
+                                 {"step": "x", "title": "Check the tide", "state": "done", "said": None}]))
+    assert '<ul class="plain muted hist-ran"><li>Told Rana Haddad.</li><li>Check the tide</li></ul>' in out
+
+
+def test_an_automatic_move_is_not_said_to_follow_a_move_of_a_person(yard, monkeypatch):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair"})
+    hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"via": hub.db.events.find({"actor": "ann"})[0]["seq"]}})
+    (who,) = [r["actor"] for r in hub.history_rows(ann(hub), ref) if r["field"] == "weather"]
+    assert who["via"] == {"seq": hub.db.events.find({"actor": "ann"})[0]["seq"], "name": "Ann Lowe"}   # a person's move
+    first_auto = next(e for e in hub.db.events.find({}, sort=[("seq", 1)]) if not hub.db.members.get(e["actor"]))
+    hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"via": first_auto["seq"]}})
+    (who,) = [r["actor"] for r in hub.history_rows(ann(hub), ref) if r["field"] == "weather"]
+    assert who["via"] is None   # nobody's move: Nova's own
+
+
+# ------------------------------------------------------------------------------------------------ filters and paging
+def test_the_header_cells_say_they_are_column_heads(yard, web):
+    hub = yard
+    ref = made(hub)
+    assert table(history(web, hub, "ann", ref)).count("<th scope='col'>") == 5
+
+
+def test_paging_links_keep_the_filters_and_a_bad_or_huge_page_is_the_nearest_one(yard, web, monkeypatch):
+    from nova.web import history_pages
+    monkeypatch.setattr(history_pages, "PAGE", 2)
+    hub = yard
+    ref = made(hub)
+    for n in range(1, 6):
+        hub.update_record(ann(hub), ref, {"note": f"n{n}"})
+    one = history(web, hub, "ann", ref, "&actor=ann&order=oldest")
+    older = re.search(r'<a href="([^"]*hp=2[^"]*)">', one).group(1)
+    assert "actor=ann" in older and "order=oldest" in older and "&amp;" in older and "&" not in older.replace("&amp;", "")
+    assert [c[1] for c in changes(one)] == ["Open", "n1"]
+    assert [c[1] for c in changes(history(web, hub, "ann", ref, "&actor=ann&hp=abc"))] == ["n5", "n4"]    # not a number: the first page
+    assert [c[1] for c in changes(history(web, hub, "ann", ref, "&actor=ann&hp=-4"))] == ["n5", "n4"]
+    assert [c[1] for c in changes(history(web, hub, "ann", ref, "&actor=ann&hp=999"))] == ["n1", "Open"]   # past the end: the last page
+    assert "entries" in one and "page 1 of 3" in one
+
+
+def test_a_filter_that_came_by_a_link_stays_in_the_form_so_apply_keeps_it(yard, web):
+    hub = yard
+    ref = made(hub)
+    page = history(web, hub, "ann", ref, "&kind=move,comment&actor=nobody")
+    assert '<option value="move,comment" selected>Move or Comment</option>' in page
+    assert '<option value="nobody" selected>nobody</option>' in page
+
+
+def test_the_refresh_link_of_a_journey_still_going_on_stays_in_by_stage(yard, web, monkeypatch):
+    hub = yard
+    ref = made(hub)
+    real = hub.record_journey
+    monkeypatch.setattr(hub, "record_journey", lambda *a, **k: {**real(*a, **k), "live": True})   # some of it is still going on
+    page = history(web, hub, "ann", ref, "&hv=stages")
+    assert 'id="journey"' in page and f'href="/records/{ref}?tab=history&amp;hv=stages#journey">Refresh</a>' in page
