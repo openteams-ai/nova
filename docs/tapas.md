@@ -365,3 +365,5 @@ is run from a developer's computer, against a scratch database first.
 
 - `docs/tapas-laptop.md`: the local Tapas twin, the laptop's Mongo and S3, and `scripts/tapas-local.sh`.
 - `docs/plans/nova-in-tapas.md`: the plan, its phases and its checks.
+
+**Until the owner may grant groups alone (#121).** The first owner is a policy owner and member admin only; the groups beyond their reach (such as the SBIR ones) wait for a second policy owner. Whoever holds the server and the track's secret can give a person a policy owner's role with `nova owners recover --grant <member>` (`NOVA_SECRET` set), which is how a second director is made today.

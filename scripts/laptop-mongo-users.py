@@ -3,10 +3,10 @@
 
     laptop-mongo-users.py check|users|verify|reset|names <config dir> <host:port>
 
-Passwords are read from 0600 files in the config dir and never printed. The demo's database is `nova` unless the config
+Passwords are read from 0600 files in the config dir and never printed. The laptop's database is `nova` unless the config
 dir's `database` file names another (``laptop-data.sh db``); its anchors are then in `<name>_anchors`. The users keep
-their rights on every demo database named so far (`databases`), so switching back finds the old demo as it was.
-  nova          readWrite on each demo database                  (NOVA_DATABASE)
+their rights on every database named so far (`databases`), so switching back finds the old one as it was.
+  nova          readWrite on each database                  (NOVA_DATABASE)
   nova_anchors  find + insert only on each one's anchors          (NOVA_ANCHORS)
   nova_backup   the built-in `backup` role                       (NOVA_BACKUP_DATABASE)
   root          for the laptop's own restores and admin
@@ -42,13 +42,13 @@ def anchors_of(db: str) -> str:
 
 
 def database(conf: Path) -> str:
-    """The demo database the laptop's Nova uses now: `nova` unless the `database` file names another."""
+    """The database the laptop's Nova uses now: `nova` unless the `database` file names another."""
     f = conf / "database"
     return f.read_text().strip() if f.exists() else "nova"
 
 
 def databases(conf: Path) -> list[str]:
-    """Every demo database named so far, the current one last (the users keep their rights on each)."""
+    """Every database named so far, the current one last (the users keep their rights on each)."""
     f = conf / "databases"
     seen = [n for n in (f.read_text().split() if f.exists() else []) if n]
     return [n for n in dict.fromkeys(["nova", *seen]) if n != database(conf)] + [database(conf)]
@@ -70,7 +70,7 @@ def make_users(conf: Path, hostport: str) -> None:
     upsert_user(admin, "nova", secret(conf, "mongo-nova"), [{"role": "readWrite", "db": d} for d in dbs])
     upsert_user(admin, "nova_anchors", secret(conf, "mongo-anchors"), [{"role": ANCHOR_ROLE, "db": "admin"}])
     upsert_user(admin, "nova_backup", secret(conf, "mongo-backup"), [{"role": "backup", "db": "admin"}])
-    print(f"mongo users: nova, nova_anchors, nova_backup, root (demo database {database(conf)})")
+    print(f"mongo users: nova, nova_anchors, nova_backup, root (database {database(conf)})")
 
 
 def verify(conf: Path, hostport: str) -> bool:
@@ -144,7 +144,7 @@ def main() -> int:
         return 0
     if cmd == "verify":
         return 0 if verify(conf, hostport) else 1
-    if cmd == "names":  # the demo database and its anchors, for laptop-data.sh
+    if cmd == "names":  # the database and its anchors, for laptop-data.sh
         print(database(conf), anchors_of(database(conf)))
         return 0
     if cmd == "exists":  # whether the database named after it holds anything yet

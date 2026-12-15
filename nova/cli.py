@@ -188,7 +188,8 @@ def cmd_init(args):
     hub.db.set_setting("overlay", str(hub.pack.dir))  # alongside `pack`: later commands know the overlay
     if getattr(args, "owner", None):  # an install without Tapas: the first owner is named here, by the installer
         try:
-            hub.make_first_owner(args.owner, how="nova init --owner")
+            if hub.make_first_owner(args.owner, how="nova init --owner") is None:
+                raise SystemExit("--owner was not used: the overlay already names a policy owner, so name none here")
         except HubError as exc:
             raise SystemExit(str(exc)) from None
     say_access_warnings(hub)  # now that its workflows are in force

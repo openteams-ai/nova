@@ -503,8 +503,8 @@ def cmd_up(tw, a):
             with os.fdopen(fd, "w") as f:
                 f.write(_secrets.token_hex(32))
         env = dict(common_env(a), **mcp_env(tw, "nova-staging"))
-        if a.owner:
-            env["NOVA_TAPAS_OWNER"] = a.owner if re.search(r"-[0-9a-f]{8}$", a.owner) else tw.tapas_name(a.owner)
+        owner = a.owner or "alice"   # the twin's test person alice is the first owner unless another is named
+        env["NOVA_TAPAS_OWNER"] = owner if re.search(r"-[0-9a-f]{8}$", owner) else tw.tapas_name(owner)
         secret_env, secrets_ = {"NOVA_SECRET": "NOVA_STAGING_SECRET"}, {"NOVA_STAGING_SECRET": sec.read_text().strip()}
         with_anthropic(secret_env, secrets_)
         deploy(tw, "nova-staging", "Nova staging", ref, 8200, env, secret_env, secrets_)
@@ -517,8 +517,8 @@ def cmd_up(tw, a):
         pod = read_env_file(LAPTOP_CONF / "pod.env")
         # the laptop's organization: made once, empty, by `nova init --if-new`, kept on the laptop's Mongo between restarts
         env = dict(common_env(a), **{k: pod[k] for k in PLAIN_S3}, **mcp_env(tw, "nova"))
-        if a.owner:  # a Tapas name, or a test person's username (alice) to look the name up
-            env["NOVA_TAPAS_OWNER"] = a.owner if re.search(r"-[0-9a-f]{8}$", a.owner) else tw.tapas_name(a.owner)
+        owner = a.owner or "alice"   # a Tapas name, or a test person's username to look the name up; alice by default
+        env["NOVA_TAPAS_OWNER"] = owner if re.search(r"-[0-9a-f]{8}$", owner) else tw.tapas_name(owner)
         secret_env = {"NOVA_SECRET": "NOVA_SECRET"}
         secret_env.update({k: k for k in SECRET_DATA})
         secrets_ = {"NOVA_SECRET": sec.read_text().strip()}
@@ -647,7 +647,7 @@ def main():
     s.add_argument("--replace-secrets", action="store_true", help="replace secrets that already exist with the script's "
                    "values (the Mongo and S3 ones, after the laptop's data was made again); never the Anthropic key")
     s.add_argument("--owner", help="NOVA_TAPAS_OWNER for the apps: the first owner's Tapas name, or a test person's username "
-                                   "such as alice (optional)")
+                                   "such as alice (default: alice)")
     s.set_defaults(fn=cmd_up)
     s = sub.add_parser("connect", help="register Nova as a connector in Tapas and connect a person's account")
     s.add_argument("app", nargs="?", default="nova", choices=["nova", "nova-staging"])

@@ -10,7 +10,7 @@ The organization's table, as an overlay sets it::
     programs = ["SBIR", "STTR"]                       # empty: both
     keywords = ["open-source", "python", "machine learning"]   # a topic must name one of them; empty: every topic
     max_topics = 30                                   # the most a batch holds
-    lead = "priya"                                    # optional: the member who leads each month's review, named by a member admin when more than one person is in the sbir-lead group (a person who holds sbir-lead); with none named, the one person in that group leads
+    lead = "priya"                                    # optional: the member who leads each month's review, named by a policy owner when more than one person is in the sbir-lead group (a person who holds sbir-lead); with none named, the one person in that group leads
     space = "SBIR Documents"                          # the document space (name or key) each month's batch and the submissions made from it are filed in; made when not there
     templates_space = "SBIR Templates"                # the private document space (name or key) the SBIR templates are kept in (the monthly summary template below, and the submission template, the package each submission is made from); made when not there
     topics_folder = "Topics"                          # the names of a month's two folders (Topics and Submissions when none is set)

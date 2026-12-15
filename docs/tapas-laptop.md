@@ -158,8 +158,8 @@ scripts/laptop-nova.sh verify
 `nova restore <src> [--force]` (`nova/cli.py`). Restore needs a user that may create collections and indexes, so it runs
 as `--root`. After Phase 3B (anchors in Mongo), `NOVA_ANCHORS` is the `mongodb://` URL above, and `backup` copies the
 anchors from it. `scripts/laptop-nova.sh --backup-user backup <dest>` runs it as the backup user (read-only: it makes no index and no event), and
-it succeeded against the demo (checked 2026-12-09). The web UI of the `nova` app is the other way in: sign in through Tapas, pick a
-demo person.
+it succeeded against the demo (checked 2026-12-09). The web UI of the `nova` app is the other way in: sign in through Tapas, ask to be admitted
+as a person.
 
 **Load a folder of documents.** `scripts/laptop-dms-load.py` files every file under a folder as an approved,
 in-force controlled document (the `dms` module must be installed, and two people hold `document-author` and
@@ -259,3 +259,5 @@ The twin's own differences are listed in Phase 4I (hosts and TLS, the cluster, s
 also: Tapas puts all of this twin's apps in one namespace (`javo-apps`); the data containers are reached through a
 second network interface on the k3s container, where on AWS they are reached through a VPC; and the keyfile, the
 passwords and the single member are for a laptop.
+
+**Until the owner may grant groups alone (#121).** The first owner holds only the director group; to make a second policy owner, run `scripts/laptop-nova.sh owners recover --grant <member>` as the server holder.

@@ -36,4 +36,4 @@ def test_init_owner_makes_the_first_owner_and_the_agents_the_overlay_sponsors_by
 def test_init_owner_with_a_seed_is_refused(state, tmp_path):
     with pytest.raises(SystemExit) as exc:
         cli.main(["--state", str(state), "init", "--overlay", "openteams", "--seed", str(tmp_path), "--owner", "Olivia Owner"])
-    assert "--seed or --owner" in str(exc.value) or "seed" in str(exc.value)
+    assert str(exc.value) == ("a seed holds its own people: pass --seed or --owner, not both (`nova seed load --owner` links one)")

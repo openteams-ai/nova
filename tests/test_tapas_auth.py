@@ -788,7 +788,7 @@ def test_a_name_that_is_not_the_owner_is_never_made_one(empty_team):
     assert hub.members() == [] and hub.policy_owner_count() == 0
 
 
-def test_the_first_owner_is_the_installer_s_and_an_agent_cannot_be_sponsored_by_itself(empty_team):
+def test_make_first_owner_makes_one_owner_once_and_needs_a_name(empty_team):
     """``make_first_owner`` is what ``nova init --owner`` calls: it makes one owner once, and nothing a second time."""
     hub = empty_team
     owner = hub.make_first_owner("Olivia Owner", how="test")

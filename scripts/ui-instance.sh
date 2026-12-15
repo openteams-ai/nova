@@ -12,7 +12,7 @@
 # The database is always nova_ui_<name>: never one that holds real data. State is kept in
 # ${TMPDIR:-/tmp}/nova-ui/<name>. NOVA_PY is the Python with Nova's requirements (default: the main checkout's
 # .venv). NOVA_UI_TEMPLATE is a script that loads a proposal template after init, run as
-# `$NOVA_PY $NOVA_UI_TEMPLATE --starter ui-tester --release-by ui-tester` (optional; the instance works without one).
+# `$NOVA_PY $NOVA_UI_TEMPLATE --starter ui-tester --release-by ui-reviewer` (optional; the instance works without one).
 # Screenshots: scripts/ui_shot.py.
 set -eu
 [ $# -ge 3 ] || { sed -n '2,17p' "$0"; exit 2; }
@@ -33,7 +33,17 @@ cd "$here"
 case "$cmd" in
   init)
     "$PY" -m nova.cli init --overlay openteams --owner "UI Tester" --force | head -1
-    if [ -n "${NOVA_UI_TEMPLATE:-}" ]; then "$PY" "$NOVA_UI_TEMPLATE" --starter ui-tester --release-by ui-tester; fi ;;
+    # two people, so a template can be released by someone other than its keeper: the owner works as lead and author, and a
+    # second person controls documents (the owner stays a policy owner)
+    "$PY" - <<'EOF2'
+from nova.cli import build_hub
+import argparse
+from nova.hub import member_ref
+h = build_hub(argparse.Namespace(state=None))
+h._create_member({"id": "ui-setup", "kind": "installer"}, {"id": "ui-reviewer", "kind": "person", "name": "UI Reviewer", "roles": ["document-controller"]})
+h.authz.write([(f"group:{g}", "member", member_ref("ui-tester")) for g in ("sbir-lead", "sbir-sme", "document-author")])
+EOF2
+    if [ -n "${NOVA_UI_TEMPLATE:-}" ]; then "$PY" "$NOVA_UI_TEMPLATE" --starter ui-tester --release-by ui-reviewer; fi ;;
   serve)
     exec "$PY" -m nova.cli serve --dev --host 127.0.0.1 --port "$port" --wopi-host "$host" --tick-interval 0 ;;
   agents)
