@@ -290,7 +290,7 @@ def tapas_person(hub, mid: str) -> dict:
     return {"x-tapas-id": name, "sec-fetch-site": "same-origin"}
 
 
-def test_under_tapas_a_policy_owner_downloads_and_a_picked_demo_person_does_not(hub, tapas_mode, monkeypatch,
+def test_under_tapas_a_policy_owner_downloads_and_a_picked_demo_person_does_not(hub, demo_flagged, tapas_mode, monkeypatch,
                                                                               tmp_path):
     app = App(hub)
     path, _ = exported(app, {**tapas_person(hub, "rana"), pfx.HEADER: PREFIX}, tmp_path)
