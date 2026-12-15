@@ -207,7 +207,36 @@ def test_approving_a_skill_answers_only_for_the_problems_it_brings_to_the_workfl
     assert e.value.problems and all("and one the change made" in p for p in e.value.problems), e.value.problems
 
 
-def test_a_notice_reads_a_reference_table_as_the_record_it_names():
-    import inspect
-    src = inspect.getsource(engmod.act_notice_send)
-    assert 'schema.ref_text(params.get("link"))' in src and 'schema.ref_text(params.get("about"))' in src
+def test_a_notice_reads_a_reference_table_as_the_record_it_names(yard):  # noqa: F811
+    from test_list_fixes import _a_crew_chore
+    hub, ids = yard
+    run = _a_crew_chore(hub, ids)
+    ref = run["record"]
+    for how, value in (("text", ref), ("table", {"reference": ref})):
+        out = engmod.CORE_ACTIONS["notice.send"](hub.engine, run, None, {"to": "member:bo", "text": f"Look {how}",
+                                                 "link": value, "about": value}, hub.member("mel"))
+        item = hub.db.items.find_one({"_id": out["notices"][0]})
+        assert item["output"]["visit"] == ref and item["output"]["about"] == ref, (how, item["output"])
+
+
+def test_a_module_s_additions_answer_only_for_the_problems_they_bring_to_the_workflows_that_use_them(yard, monkeypatch):  # noqa: F811
+    import types
+    from nova.hub import Invalid
+    hub, _ = yard
+    una = hub.member("una")
+    asked, state = [], {"new": False}
+
+    def stored_workflow_checks(source, approving=False, **kw):  # a stored workflow with a problem the module did not make
+        asked.append(1)
+        raise wfmod.DefinitionError(["a stray parameter it already had"] + (["and one the module made"] if state["new"] and len(asked) > 1 else []))
+    monkeypatch.setattr(hub, "check_workflow", stored_workflow_checks)
+    monkeypatch.setattr(hub, "_extended_source", lambda source, mid, fragment: source)
+    monkeypatch.setattr(hub, "_check_source", lambda *a: None)
+    monkeypatch.setattr(hub, "_put_version", lambda *a, **k: None)
+    module = types.SimpleNamespace(id="extender", kind="module", extensions={("type", "Job"): "{}"})
+    hub._install_extensions(una, module, 1)      # what was already wrong does not block the install
+    assert len(asked) >= 2                       # it was asked before and after
+    state["new"], asked[:] = True, []
+    with pytest.raises(Invalid) as e:
+        hub._install_extensions(una, module, 1)
+    assert e.value.problems and all("and one the module made" in p for p in e.value.problems), e.value.problems
