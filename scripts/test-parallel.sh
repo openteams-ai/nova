@@ -11,6 +11,10 @@
 # hub built from other code or on another day is not used: it is built again beside the old one. Runs at the same time
 # may share the directory (each file is behind a lock).
 # NOVA_SNAPSHOTS_FRESH=1: build every hub anew in a directory of this run's own, deleted when it ends (as CI does).
+# The run stops at the first failure: each shard runs pytest with -x, and as soon as any shard fails (an exit code other
+# than 0 or 5) the other shards of this run, and their child processes, are stopped, the failing shard's FAILED/ERROR
+# lines and failure text are printed, and the exit code is 1. The shared MongoDB is left running.
+# NOVA_TEST_ALL=1: run every test to the end, without -x, for the full list of failures.
 set -u
 # Several runs at a time share the machine (NOVA_TEST_SLOTS, default half the cores): more queue here instead of
 # starving each other, and each run takes at most its share of cores and of free memory. A run holds its slot's lock on fd 9, which pytest and docker inherit until the run ends.
@@ -56,8 +60,18 @@ mkdir -p "$snaps"
 # each other's catalog locks): it stays up between runs, and each test process drops its own databases when it ends.
 # Databases of a process that died (pht<pid>_...) are dropped here.
 name=nova-test-mongo-shared
-cleanup() { [ -n "${NOVA_SNAPSHOTS_FRESH:-}" ] && rm -rf "$out/snapshots"; return 0; }
-trap cleanup EXIT INT TERM
+# every process below a pid, then the pid itself (this run's own shards only)
+tree() { for c in $(pgrep -P "$1" 2>/dev/null); do tree "$c"; done; echo "$1"; }
+stop_shards() {
+  all=""; for p in $pids; do all="$all $(tree "$p")"; done
+  [ -n "$all" ] && { kill -TERM $all 2>/dev/null; sleep 1; kill -KILL $all 2>/dev/null; }
+  pids=""; return 0
+}
+pids=""
+cleanup() { stop_shards; [ -n "${NOVA_SNAPSHOTS_FRESH:-}" ] && rm -rf "$out/snapshots"; return 0; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 if ! flock "$lock.mongo" env NOVA_TEST_MONGO=$name NOVA_TEST_MONGO_PORT=auto NOVA_TEST_MONGO_CACHE_GB="${NOVA_TEST_MONGO_CACHE_GB:-1}" \
     scripts/test-mongo.sh >"$out/mongo.log" 2>&1; then
   cat "$out/mongo.log" >&2; echo "The tests' MongoDB did not start" >&2; exit 1
@@ -80,15 +94,47 @@ for name in c.list_database_names():
     if m and not os.path.exists(f"/proc/{m.group(1)}"):
         c.drop_database(name)
 PYEOF
+xflag=-x; [ -n "${NOVA_TEST_ALL:-}" ] && xflag=""
 pids=""
 for i in $(seq 0 $((N - 1))); do
-  NOVA_SHARD=$i/$N NOVA_SNAPSHOTS="$snaps" NOVA_TEST_DATABASE="$uri" \
-    .venv/bin/python -m pytest -q -p no:cacheprovider "$@" >"$out/$i.log" 2>&1 &
+  # a subshell per shard, which records the shard's exit code in a file: polling the files needs no wait and sees
+  # a finished shard at once (a pid that has ended but is not yet waited for still answers kill -0)
+  (
+    NOVA_SHARD=$i/$N NOVA_SNAPSHOTS="$snaps" NOVA_TEST_DATABASE="$uri" \
+      .venv/bin/python -m pytest -q -p no:cacheprovider $xflag "$@" >"$out/$i.log" 2>&1
+    echo $? >"$out/$i.rc.tmp"; mv "$out/$i.rc.tmp" "$out/$i.rc"
+  ) &
   pids="$pids $!"
 done
 status=0  # the run fails when any shard does (a failed test, or a shard that could not run); 5 is a shard given no tests
-for p in $pids; do wait "$p"; rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ] || status=1; done
-grep -h -E "^(FAILED|ERROR)" "$out"/*.log
-grep -h -E "passed|failed|error" "$out"/[0-9]*.log | grep -E "^[0-9=]" | tail -n "$N"
+failed=""
+while :; do
+  left=0
+  for i in $(seq 0 $((N - 1))); do
+    if [ -f "$out/$i.rc" ]; then
+      rc=$(cat "$out/$i.rc")
+      if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ] && ! echo " $failed " | grep -q " $i "; then
+        failed="$failed $i"; status=1
+      fi
+    else
+      left=1
+    fi
+  done
+  [ "$left" -eq 0 ] && { pids=""; break; }
+  if [ -n "$failed" ] && [ -z "${NOVA_TEST_ALL:-}" ]; then
+    echo "shard$failed failed: stopping the other shards" >&2
+    stop_shards
+    break
+  fi
+  sleep 1
+done
+if [ -n "$failed" ] && [ -z "${NOVA_TEST_ALL:-}" ]; then
+  for i in $failed; do
+    echo "--- shard $i ---"; grep -v -E "^[.sFExX]+ *(\[ *[0-9]+%\])?$" "$out/$i.log"
+  done
+else
+  grep -h -E "^(FAILED|ERROR)" "$out"/*.log
+fi
+[ -n "$failed" ] && [ -z "${NOVA_TEST_ALL:-}" ] || grep -h -E "passed|failed|error" "$out"/[0-9]*.log | grep -E "^[0-9=]" | tail -n "$N"
 echo "$(( $(date +%s) - start ))s in all, logs in $out" >&2
 exit $status
