@@ -25,6 +25,7 @@ import pytest
 import defs
 from builders import openteams as ob
 from conftest import item_for, make_doc, openteams_org, quiet, snapshot_hub
+from openteams_people import add_people, install_with_people
 from nova import engine as engmod, keep, pack as packmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
@@ -68,7 +69,7 @@ def firm(monkeypatch):
 
     def build(h):
         try:
-            h.install("openteams")
+            install_with_people(h)
         except Invalid as exc:
             raise AssertionError(f"{exc}: {exc.problems}") from None
         h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
@@ -457,8 +458,8 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     for m in members.values():
         if m.get("kind") == "agent":
             assert not set(m.get("groups") or []) & {"sbir-lead", "sbir-manager", "sbir-sme"}, m["id"]
-    assert overlay["organization"]["sbir"]["stand_in"] is True and overlay["organization"]["sbir"]["lead"] in members
-    assert "sbir-lead" in members[overlay["organization"]["sbir"]["lead"]]["groups"]
+    assert overlay["organization"]["sbir"]["stand_in"] is True and "lead" not in overlay["organization"]["sbir"]
+    assert list(members) == ["sbir-analyst"] and agent["sponsor"] == "first-owner"   # the overlay names no person: they come from Tapas
 
 
 def test_the_overlay_names_its_groups_and_types_in_the_organization_s_own_words():
@@ -2948,6 +2949,7 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
     state = tmp_path / "state"
     hub = Hub(state, pack=str(copy))
     hub.install(str(copy))
+    add_people(hub)
     assert hub.pack_problem is None and "openteams.sbir-collect" in hub.pack.ticks and [o["id"] for o in hub.overlay_overrides()] == ["DocumentSpace"]
     assert hub._active_row("workflow", "openteams-sbir-monthly") and hub._owner_of("workflow", "openteams-sbir-monthly") == ""
     defs.edit(copy / "workflows" / "openteams-sbir-monthly", lambda d: d.update(title="Open each month's SBIR batch"))

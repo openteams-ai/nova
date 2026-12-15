@@ -283,8 +283,7 @@ def collect(hub, now) -> dict:
 # ------------------------------------------------------------------------------------------------ opening the month
 def act_open_batch(engine, run, step, params, actor):
     """``openteams.sbir-open-batch``: the monthly workflow's one automation. Makes this month's batch ("SBIR topics: December 2026", the organization's ``name`` first, keeper:
-    the lead the organization's settings name, when they hold the lead role; else whoever started the run, when that is a lead; else a
-    lead) in the Topics folder of the month's folder ("December 2026") of the organization's SBIR space (a document space found by its
+    the lead the organization's settings name, when they hold the lead role; else the one person who holds it; else whoever started the run, when that is a lead; else the run stops and says so) in the Topics folder of the month's folder ("December 2026") of the organization's SBIR space (a document space found by its
     name or key, or made when it is not there; the month's folders, Topics, Proposals and Submissions, made with it), and does
     nothing when the month already has one. The batch's own workflow starts with it, and the clock's collection fills it."""
     hub, cf = engine.hub, _lb().config
@@ -294,13 +293,13 @@ def act_open_batch(engine, run, step, params, actor):
     if have:
         ref = f"SbirBatch/{have['id']}"
         return {"reference": ref, "made": False, "summary": f"{cf.month_words(period)} already has its batch: nothing was made."}
-    leads = {m["id"] for m in hub.active_holders("sbir-lead") if m.get("kind") == "person"}
+    leads = set(cf.leads(hub))
     started = str(run.get("started_by") or "")
-    owner = next((w for w in (cfg["lead"], started) if w in leads), None) or (sorted(leads)[0] if leads else None)
+    owner = cf.lead_id(hub, cfg["lead"]) or (started if started in leads else None)
     if owner is None:
-        raise ValueError("no one holds the SBIR lead role, so there is no one to review the month's topics: give someone the "
-                         "role (and name them as the default lead under Settings)")
+        raise ValueError(f"The month's batch is not opened: {cf.why_no_lead(hub)}")
     space = _lb().pages.ensure_space(hub, actor, cfg, owner)
+    _lb().pages.ensure_space(hub, actor, cfg, owner, "templates_space")   # a new organization has neither space: both are made with its first month
     month = _lb().pages.month_folders(hub, actor, f"DocumentSpace/{space['id']}", period, run.get("id"))
     made = hub.create_record(actor, "SbirBatch", {"title": f"{cfg['name']} topics: {cf.month_words(period)}", "period": period, "keeper": owner,
                                                   "parent": {"reference": month["topics"]}}, run_id=run.get("id"))

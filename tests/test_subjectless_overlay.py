@@ -19,6 +19,7 @@ import pytest
 
 import defs
 from conftest import M, snapshot_hub
+from openteams_people import PEOPLE, add_people
 from nova import pack as packmod
 from nova.portal import check_config
 from nova.hub import Hub
@@ -28,7 +29,7 @@ from test_core_is_neutral import SKIP, _urls, _visible
 
 NAME = "openteams"
 OVERLAY = packmod.load(str(packmod.find(NAME)), run_code=False)
-MEMBERS = list({(tuple(m["roles"]), m.get("kind", "person")): m["id"] for m in OVERLAY.members}.values())
+MEMBERS = list({(tuple(m["groups"]), m.get("kind", "person")): m["id"] for m in PEOPLE}.values())
 DEFINED = {"types": "Agency", "views": "openteams-sbir-submissions", "skills": "openteams-sbir-review"}
 TYPES = ("Agency",)
 
@@ -210,6 +211,7 @@ def _installed_with_agency_as_its_subject(tmp_path, monkeypatch):
     defs.edit(copy / "types" / "Agency", lambda d: d.update(extends="Subject", base={"identifier": "identifier"}))
     hub = Hub(state, pack=str(copy))
     hub.install(str(copy))
+    add_people(hub)
     assert hub.pack.subjects[0]["type"] == "Agency" and hub.db.get_setting("pack_config")["subjects"][0]["path"] == "agencies"
     defs.write(copy / "pack", now[0])  # a later version, on disk: the overlay as shipped today
     defs.write(copy / "types" / "Agency", now[1])
