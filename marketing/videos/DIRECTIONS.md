@@ -272,6 +272,10 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
   start, and overdue work is flagged. In prep, or in a cut with a `reload` after it so the page shows what it
   started. The agent steps of the runs it starts need an `agents` pass after it.
   `prep = [{tick = true}, {agents = true}]`, or `{at = 2, cut = [{tick = true}, {reload = true}]}`
+- `page`: move the stand-in outside page (`tools/watched_page.py`, "Example Agency (invented)") to a stage: `"rfi"`,
+  `"draft"` (a new closing date and a changed requirement) or `"final"`. In prep or in a cut. The hub must be served
+  with `reach` (`hub.serve(reach=True)`), which starts the stand-in and runs `nova` through `pipeline/serve_reachable.py`
+  so that one loopback port, and no other, can be read as an outside page. `{at = 2, cut = [{page = "draft"}, {tick = true}, {reload = true}]}`
 - `ack`: clear these members' notices. `{ack = ["omar"]}`
 - `wait`: let the page sit, on camera, for seconds (divided by the pace). It is recording time, not a silence: where
   the page is still, the conform shortens it to fit the sentence. `{at = 1, wait = 2.8}`

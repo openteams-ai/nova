@@ -112,6 +112,9 @@ class ScratchHub:
             env["NOVA_DEFAULT_MODEL"] = model
         self.env = env
         self.proc: subprocess.Popen | None = None
+        self.page_proc: subprocess.Popen | None = None  # the stand-in for an outside page (serve(reach=True))
+        self.page_port = 0
+        self.reach = ""  # "127.0.0.1:<page_port>" once the hub is served through serve_reachable.py
         self.portal_proc: subprocess.Popen | None = None
         self.port = self.portal_port = 0
         self.dev = True
@@ -125,8 +128,15 @@ class ScratchHub:
     def base(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
+    def _nova(self) -> list[str]:
+        """The command that runs `nova`: through serve_reachable.py (one loopback port, the stand-in page's, let through
+        the address rules) when the hub was served with reach, else plain `nova.cli`."""
+        if self.reach:
+            return [self.python, str(Path(__file__).with_name("serve_reachable.py")), "--reach", self.reach]
+        return [self.python, "-m", "nova.cli"]
+
     def _cli(self, *args: str, timeout: float | None = None) -> str:
-        p = subprocess.run([self.python, "-m", "nova.cli", "--state", str(self.state), *args], cwd=ROOT,
+        p = subprocess.run([*self._nova(), "--state", str(self.state), *args], cwd=ROOT,
                            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
         if p.returncode:
             raise RuntimeError(f"nova {' '.join(args)} failed:\n{p.stdout[-3000:]}")
@@ -171,7 +181,7 @@ class ScratchHub:
             port = port_of()
             if port in NEVER:
                 raise SystemExit(f"port {port} is not ours to use")
-            proc = subprocess.Popen([self.python, "-m", "nova.cli", *args(port)], cwd=ROOT, env=self.env,
+            proc = subprocess.Popen([*self._nova(), *args(port)], cwd=ROOT, env=self.env,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             ready = threading.Event()
 
@@ -192,9 +202,34 @@ class ScratchHub:
             self.log(f"[hub] {what} on port {port} did not come up; trying another")
         raise RuntimeError(f"the {what} did not start:\n" + "\n".join(self.lines[-30:]))
 
-    def serve(self, dev: bool = True):
-        """The hub, in dev mode (sign-in by member) or as it is used (sign-in with a passphrase)."""
+    def serve_page(self):
+        """The stand-in for an outside agency's page (tools/watched_page.py) on a free port, starting as its RFI."""
+        port = free_port({self.port})
+        self.page_proc = subprocess.Popen([self.python, str(ROOT / "marketing" / "videos" / "tools" / "watched_page.py"),
+                                           "--port", str(port)], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+        if not (self.page_proc.stdout.readline() or "").startswith("Watched page on http://"):
+            self.page_proc.kill()
+            release(port)
+            raise RuntimeError("the stand-in page did not start")
+        self.page_port, self.reach = port, f"127.0.0.1:{port}"
+        self.log(f"[hub] the stand-in page on http://{self.reach}/")
+
+    def page(self, stage: str):
+        """Move the stand-in page to a stage (rfi, draft or final), as a person publishing a change would."""
+        if not self.page_port:
+            raise RuntimeError("no stand-in page: serve the hub with reach=True")
+        subprocess.run([self.python, str(ROOT / "marketing" / "videos" / "tools" / "watched_page.py"),
+                        "--port", str(self.page_port), "--switch", stage], cwd=ROOT, check=True,
+                       stdout=subprocess.DEVNULL)
+        self.log(f"[hub] the stand-in page is now the {stage}")
+
+    def serve(self, dev: bool = True, reach: bool = False):
+        """The hub, in dev mode (sign-in by member) or as it is used (sign-in with a passphrase). reach: also start the
+        stand-in page and run nova (this serve, `tick`, `agents`) through serve_reachable.py so that one port can be
+        read as an outside page; nothing else is let through."""
         self.dev = dev
+        if reach and not self.page_proc:
+            self.serve_page()
         self.proc, self.port = self._start(
             lambda port: ["--state", str(self.state), "serve", *(["--dev"] if dev else []), "--port", str(port),
                           "--tick-interval", "0"],
@@ -241,8 +276,11 @@ class ScratchHub:
                     proc.wait(10)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+        if self.page_proc and self.page_proc.poll() is None:
+            self.page_proc.terminate()
+            self.page_proc.wait(10)
         (self.state / "portal.token").unlink(missing_ok=True)
-        for port in (self.port, self.portal_port):
+        for port in (self.port, self.portal_port, self.page_port):
             release(port)
         if drop:
             self.ctl("drop")
