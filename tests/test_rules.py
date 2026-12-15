@@ -7300,6 +7300,34 @@ def test_no_one_sets_another_persons_passphrase_from_the_command_line(hub, monke
     assert hub.has_passphrase("amara")
 
 
+def test_the_member_command_issues_a_setup_code_moves_a_sponsor_and_revokes_a_credential(hub, monkeypatch, capsys):
+    """What ``nova member`` does beyond groups: a one-time setup code for a person (the way to a first passphrase), a
+    new sponsor for an agent, a revoked token."""
+    from nova import cli
+    monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)
+    who = "jo"
+    cli.main(["member", "passphrase-link", who, "--as", who])   # the holder of the computer, as the first admin's way in
+    said = capsys.readouterr().out
+    code = said.split("\n  ", 1)[1].split("\n", 1)[0].strip()
+    hub.redeem_setup_code(who, code, "kettle orchard lantern")   # the code is real, and sets their passphrase
+    assert hub.has_passphrase(who)
+    agent = hub.member("scribe-agent")
+    other = None
+    for m in hub.members("person"):   # the first person who may be named (a sponsor must reach as far as the agent)
+        if m["status"] == "active" and m["id"] not in (agent["sponsor"], "rana"):
+            try:
+                cli.main(["member", "sponsor", "scribe-agent", m["id"], "--as", "rana"])
+            except SystemExit:
+                continue
+            other = m["id"]
+            break
+    assert other and hub.member("scribe-agent")["sponsor"] == other
+    token = hub.issue_token(M(hub, other), "scribe-agent", "cli")
+    live = next(t for t in hub.tokens(M(hub, "rana"), "scribe-agent") if not t["revoked"])
+    cli.main(["member", "revoke", "scribe-agent", live["id"], "--as", "rana"])
+    assert hub.credential(token) is None
+
+
 def test_writing_demo_into_an_install_event_does_not_make_a_hub_a_demo(tmp_path, monkeypatch):
     """Only what the signed track says counts: ``demo`` written into the install event by someone without the secret
     does not make a hub a demo."""

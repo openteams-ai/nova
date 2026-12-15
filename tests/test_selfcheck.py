@@ -233,6 +233,13 @@ def test_a_sound_tapas_install_passes_and_a_request_with_no_viewer_is_refused(li
     assert got["no viewer is refused"].ok and got["anchors"].ok and got["modules"].ok
 
 
+def test_a_redirect_is_an_answer_and_is_not_followed(server, monkeypatch):
+    monkeypatch.setenv("NOVA_AUTH", "tapas")
+    SERVED["root"] = 302
+    got = named(server)
+    assert not got["no viewer is refused"].ok and "302, not 401" in got["no viewer is refused"].detail
+
+
 def test_a_server_that_answers_a_request_with_no_viewer_fails_the_check(server, monkeypatch):
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     SERVED["root"] = 200

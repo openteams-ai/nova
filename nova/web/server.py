@@ -160,10 +160,6 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         # the self-check's key to ``/api/selfcheck``: made at each start, kept in the state folder (0600) for Nova's own
         # processes to read, and in memory here to compare against (a hub with no state folder has no self-check)
         self.selfcheck_token = tapas.make_selfcheck_token(hub.state_dir) if self.tapas and hub.state_dir else ""
-        try:
-            tapas.check_start(hub, serving=False)
-        except tapas.StartupError as exc:
-            raise SystemExit(str(exc)) from None
         self._local = threading.local()  # per request (one thread each): who is reading
         # who and what the work is about, from the pack: clients and matters in a firm;
         # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
