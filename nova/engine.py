@@ -398,7 +398,7 @@ def act_notice_send(engine, run, step, params, actor):
     if not wanted:
         raise ValueError("there is no one to tell")
     prio = "urgent" if params.get("priority") == "urgent" else "normal"
-    link, about = str(params.get("link") or ""), str(params.get("about") or "")
+    link, about = schema.ref_text(params.get("link")), schema.ref_text(params.get("about"))
     record = run.get("record")
 
     def reaches(m) -> bool:  # the inbox hides a notice about a record out of someone's reach: tell only who will see it
