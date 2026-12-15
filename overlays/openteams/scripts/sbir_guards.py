@@ -205,8 +205,8 @@ def guard_review(values, ctx, hub=None):
 
 # --------------------------------------------------------------------------------------------------------- the start
 def start_allowed(values, ctx, hub=None) -> list[str]:
-    """The monthly workflow's start guard: a person who starts it by hand is refused, in words, when this month already has its
-    batch (the clock's own start does nothing in that case, and says so). A settings problem is said to everyone."""
+    """The monthly workflow's start guard: only a settings problem is refused, in words, to everyone. There is no limit of one batch a month: a person's start
+    opens the month's next run (the clock's own start does nothing when the month has a batch)."""
     if hub is None:
         return []
     cf = _lb().config
@@ -214,11 +214,4 @@ def start_allowed(values, ctx, hub=None) -> list[str]:
         cf.settings(hub)
     except ValueError as exc:
         return [str(exc)]
-    if (ctx.get("by") or {}).get("kind") != "person":
-        return []
-    period = cf.month_of(hub)
-    have = next((b for b in hub.records.search("SbirBatch", limit=None) if b.get("period") == period), None)
-    if have:
-        key = hub.key_of(f"SbirBatch/{have['id']}") or have["id"]
-        return [f"{cf.month_words(period)} already has its batch ({key}): there is one a month. Open it to see where it is."]
     return []
