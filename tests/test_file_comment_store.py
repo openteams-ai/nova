@@ -67,9 +67,9 @@ def test_a_second_comment_mentioning_the_same_agent_is_sent_again(wopi_docs):
 def test_an_unchanged_comment_is_not_sent_again_but_an_edited_one_is(wopi_docs):
     hub, ref, blob, w = wopi_docs
     after = _kept(w, hub, ref, blob, "rana", _thread(_first(AGENT)))
-    after = _kept(w, hub, ref, after, "rana", _thread(_first(AGENT), _reply("Thanks")))
+    after = _kept(w, hub, ref, after, "rana", _thread(_first(AGENT), ("z", "", "Jo", "2026-12-15T11:00:00", "Unrelated", [])))
     assert len(_notices(hub, AGENT)) == 1
-    _kept(w, hub, ref, after, "rana", _thread(_first(AGENT, words="Is the time wrong?"), _reply("Thanks")))
+    _kept(w, hub, ref, after, "rana", _thread(_first(AGENT, words="Is the time wrong?"), ("z", "", "Jo", "2026-12-15T11:00:00", "Unrelated", [])))
     got = _notices(hub, AGENT)
     assert len(got) == 2 and got[0]["comment"] == got[1]["comment"]  # the same identity, new words
 
