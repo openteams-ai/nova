@@ -40,3 +40,21 @@ def test_a_web_agent_handed_a_list_that_has_a_write_in_it_is_still_refused_it_in
     (refusal,) = [e for e in own_events(h, WEB) if e["action"] == "mcp.refused"]
     assert refusal["data"]["tool"] == "list_inbox" and web_access.WHY in refusal["data"]["reason"]
     assert not mcp.call_tool(h, "core", M(h, "priya"), "list_inbox", {}, ts=ts)["isError"]
+
+
+def test_a_web_agent_is_shown_the_two_mention_reads_and_not_the_answer_and_may_read_only_while_answering_a_person(team):
+    from nova.hub import Denied  # noqa: F401
+    from test_web_comments import ANALYST, ask as ask_web, page as web_page
+    h = team
+    shown = {t["name"] for t in mcp.tools(h, "core", M(h, WEB))}
+    assert {"mention_search", "mention_read"} <= shown and "answer_mention" not in shown
+    ref = web_page(h)
+    c, row = ask_web(h, ref, f"@{ANALYST} what does the call say?")
+    assert WEB == ANALYST
+    got = mcp.call_tool(h, "core", M(h, WEB), "mention_search", {"mention": row["id"], "query": "notes on the call"})
+    assert not got["isError"] and "Notes on the call" in got["structuredContent"]["body"]
+    said = mcp.call_tool(h, "core", M(h, WEB), "answer_mention", {"mention": row["id"], "body": "x"})
+    assert said["isError"] and "answer_mention is not one of the tools" in said["content"][0]["text"]
+    h.db.mentions.set(row["id"], {"by": "plain-agent"})  # a mention an agent made: the hub's own refusal comes through
+    out = mcp.call_tool(h, "core", M(h, WEB), "mention_search", {"mention": row["id"], "query": "call"})
+    assert out["isError"] and "anyone but a person" in out["structuredContent"]["reason"]
