@@ -1,0 +1,125 @@
+{
+  "remark": [
+    "Started when the clock's reading of a watched page (dms.watch-pages) finds that its readable text changed: the record's",
+    "changes count went up. The watcher, a named member picked on the record, gets the task, with the difference in the panel",
+    "of the record and the linked document or template opened beside it. It never moves a document's status: the person",
+    "revises the document under the document control that already exists (Revise, a reason, review, release), then chooses",
+    "Updated; or chooses No change needed, with a comment, when the page's change does not touch the document.",
+    "Written as states and edges (nova/states.py).",
+    "trigger.when: only a change counted by the reading starts it (the baseline sets the count to 0 and starts nothing).",
+    "trigger.where: while a task is open (awaiting), a second change updates the difference and starts no second task.",
+    "Both exits clear awaiting, so the next change starts a new task. Updated is signed (the person says the document is in step",
+    "with the page); No change needed is not (declining is unsigned), and asks for the reason."
+  ],
+  "id": "dms-page-changed",
+  "title": "A watched page changed",
+  "summary": [
+    "A page a document follows changed: its watcher sees the change and either brings the document in step (Revise it, then",
+    "Updated) or says that nothing needs to change."
+  ],
+  "record": "WatchedPage",
+  "trigger": {
+    "event": "record.updated:WatchedPage",
+    "when": "record.changes != null and record.changes > 0 and record.changes != before.changes",
+    "where": "record.awaiting != true"
+  },
+  "start": {
+    "to": "changed",
+    "label": "The page changed",
+    "do": [
+      {
+        "id": "waiting",
+        "title": "Note that the change is waiting for its watcher",
+        "action": "record.update",
+        "params": {
+          "ref": "{{run.record}}",
+          "set": {
+            "awaiting": true
+          }
+        }
+      }
+    ]
+  },
+  "state": [
+    {
+      "id": "changed",
+      "label": "The page changed",
+      "tone": "attention",
+      "work": [
+        {
+          "remark": [
+            "assign_to: the named watcher, a person picked on the record (the record's watcher field is required)",
+            "say_why: not changing the document needs the reason, written as a comment; unsigned (declining is unsigned)",
+            "context: the document or template the page is watched for opens from the task"
+          ],
+          "id": "look",
+          "title": "The page changed: look at what changed",
+          "kind": "gate",
+          "assign_to": "{{record.watcher}}",
+          "signer": "person",
+          "meaning": "I have brought the document in step with the page",
+          "say_why": ["no-change"],
+          "unsigned": ["no-change"],
+          "context": ["record:documents"],
+          "due": "7d",
+          "escalate_to": "document-controller",
+          "instructions": [
+            "The page this document follows has changed. The record shows what changed. Read it, then open the document or template",
+            "it names and revise it under document control (Revise, with your reason, then send it for review). When the document",
+            "follows the page again, choose Updated. If the change does not touch the document, choose No change needed and say why."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "in-step",
+      "label": "Updated",
+      "tone": "done"
+    },
+    {
+      "id": "left-as-it-is",
+      "label": "No change needed",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "updated",
+      "label": "Updated",
+      "from": "changed",
+      "to": "in-step",
+      "do": [
+        {
+          "id": "settled",
+          "title": "Note that the change was dealt with",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "awaiting": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "no-change",
+      "label": "No change needed",
+      "from": "changed",
+      "to": "left-as-it-is",
+      "do": [
+        {
+          "id": "left",
+          "title": "Note that the change was dealt with",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "awaiting": false
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
