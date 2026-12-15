@@ -198,7 +198,8 @@ def credentials(hub) -> list[str]:
                           "subject": "Your sign-in code", "body": "Your code is 60291748.", "status": "sent",
                           "sent_by": "portal", "purpose": "sign-in"})
     held = [token, words, code, session, "ab" * 32, "c1" * 32, "c2" * 32, "c3" * 16, "d1" * 32, "form-token-d2d2d2",
-            "e1e1e1", "f1" * 32, "done-token-f2f2", "73519824", "60291748"]
+            "portal id e1e1e1", "f1" * 32, "done-token-f2f2", "code is 73519824", "code is 60291748"]
+    # Every needle is long or carries words: a bare "e1e1e1" or eight digits turns up by chance in a random id or hash.
     held += [r["token_hash"] for r in hub.db.tokens.find()]
     held += [r["hash"] for r in hub.db.passphrases.find()]
     held += [r["code_hash"] for r in hub.db.setup_codes.find()]
