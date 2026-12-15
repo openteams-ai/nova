@@ -115,17 +115,19 @@ def from_files(hub, member: dict | None, rt) -> list[dict]:
     return got if got and hub.kept_from_files(member) else []
 
 
-def redact(hub, member: dict | None, rec: dict | None, *, reach=None) -> dict | None:
+def redact(hub, member: dict | None, rec: dict | None, *, reach=None, hidden: list[dict] | None = None) -> dict | None:
     """What the member may see of a record: without the fields whose data class they may not read, without the words
     of its files for an agent answered off the premises (:func:`from_files`), without what a restriction of its
     subject withholds from them (``nova/restrictions.py``: a record it masks becomes a stub saying so,
     ``meta.withheld``), and nothing at all of a record out of their reach (``nova/reach.py``: the member is not in the
     scope it falls under; a stub that says nothing of the record, ``meta.withheld.scope``). ``reach``: the member's
-    :class:`~nova.reach.Reach`, when the caller has one for the lot."""
+    :class:`~nova.reach.Reach`, when the caller has one for the lot. ``hidden``: the fields it takes out, when the caller has
+    them for the lot (the versions of one record: its type's hidden fields are the same in each)."""
     if not rec or not isinstance(rec, dict):
         return rec
     rt = hub.record_type_for_reading(rec.get("resourceType") or "")
-    hidden = hidden_fields(hub, member, rt) + from_files(hub, member, rt)
+    if hidden is None:
+        hidden = hidden_fields(hub, member, rt) + from_files(hub, member, rt)
     out = strip(rec, hidden) if hidden else rec
     out = hub.restrictions.apply(member, out) if hasattr(hub, "restrictions") else out
     reach = reach or hub.reach(member)

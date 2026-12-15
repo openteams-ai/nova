@@ -10,6 +10,7 @@ import pytest
 from conftest import M
 from nova.hub import Denied
 from nova.live import live_of
+from test_dms_revision import dms  # noqa: F401 - the fixture
 from test_groups_access import a_yard, new_keys
 
 ENTRY = {
@@ -240,3 +241,132 @@ def test_the_order_is_the_order_things_happened_and_the_same_every_time(yard):
     groups = [r["group"] for r in first]
     assert groups == sorted(groups) and [g for i, g in enumerate(groups) if i == 0 or g != groups[i - 1]] == sorted(set(groups))
     assert [r["kind"] for r in first] == ["created", "field", "field", "comment", "move", "move", "signature", "field"]
+
+
+def _queries(hub, monkeypatch, ref, who="eli"):
+    """How many reads of the database one build of the history makes."""
+    from nova import store
+    asked = []
+    for name in ("find", "find_one", "get", "count", "max"):
+        real = getattr(store.Collection, name)
+        monkeypatch.setattr(store.Collection, name, (lambda real, name: lambda self, *a, **k: (asked.append((self.name, name)), real(self, *a, **k))[1])(real, name))
+    hub.history_rows(M(hub, who), ref)
+    monkeypatch.undo()
+    return len(asked)
+
+
+def test_the_queries_a_history_makes_do_not_grow_with_its_length(yard, monkeypatch):
+    hub = yard
+    wrens = [a_vessel(hub, f"Wren {n}") for n in range(3)]
+    ref = made(hub)
+    crew = ["member:bo", "member:mel", "member:una"]
+
+    def edits(start, n):
+        for k in range(start, start + n):
+            hub.update_record(ann(hub), ref, {"weather": "fair" if k % 2 else "gale-warning", "mate": crew[k % 3],
+                                              "boat": wrens[k % 3], "note": f"n{k}"})
+    edits(0, 3)
+    few = _queries(hub, monkeypatch, ref)
+    edits(3, 12)
+    many = _queries(hub, monkeypatch, ref)
+    assert many <= few + 2   # fifteen saves cost no more than three: every member, record and type is read once
+
+
+def test_the_history_counts_as_one_view_of_the_record(yard):
+    hub = yard
+    ref = made(hub)
+    viewed = lambda: [e for e in hub.db.events.find({"action": "record.viewed", "actor": "eli"}) if (e.get("data") or {}).get("how") == "history"]  # noqa: E731
+    before = len(viewed())
+    hub.history_rows(M(hub, "eli"), ref)
+    assert len(viewed()) == before + 1
+
+
+# ------------------------------------------------------------------------------------------------ what a subject withholds
+def _withholds(hub, monkeypatch, *, whole: bool):
+    """A subject's directive that withholds the record (or its Weather) from vic, as ``Restrictions.apply`` leaves a record."""
+    real = hub.restrictions.apply
+
+    def apply(member, rec):
+        if not member or member.get("id") != "vic" or not rec:
+            return real(member, rec)
+        meta = {**(rec.get("meta") or {}), "withheld": {"note": "Withheld", "whole": whole, "fields": [] if whole else ["Weather"]}}
+        if whole:
+            return {k: rec[k] for k in ("resourceType", "id") if k in rec} | {"meta": meta}
+        return {k: v for k, v in rec.items() if k != "weather"} | {"meta": meta}
+    monkeypatch.setattr(hub.restrictions, "apply", apply)
+
+
+def test_a_field_a_subjects_directive_withholds_is_told_as_withheld_at_their_request(yard, monkeypatch):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair", "mate": "member:bo"})
+    _withholds(hub, monkeypatch, whole=False)
+    seen = rows(hub, "vic", ref)
+    (held,) = rows(hub, "vic", ref, hidden=True)
+    assert (held["change"], held["before"], held["after"]) == ("Withheld at the subject's request", "Hidden", "Hidden")
+    assert "Fair skies" not in str(seen) and "Weather" not in str(seen)
+    assert [r["after"] for r in seen if r["field"] == "mate"] == ["Bo Zwicker"]     # what is not withheld is told as ever
+    assert not rows(hub, "ann", ref, hidden=True)                                    # and to a reader it is not withheld from, the words
+
+
+def test_a_record_a_subjects_directive_withholds_whole_tells_nothing_of_its_states_values_or_notes(yard, monkeypatch):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair"})
+    hub.move_record(ann(hub), ref, "review", comment="Over to you")
+    _withholds(hub, monkeypatch, whole=True)
+    seen = rows(hub, "vic", ref)
+    assert seen and all(r["hidden"] and r["change"] == "Withheld at the subject's request" for r in seen)
+    assert "In review" not in str(seen) and "Over to you" not in str(seen) and "Fair skies" not in str(seen)
+    assert len(seen) == 3 and {r["kind"] for r in seen} == {"field"}                 # a row for each write, no state, field or note
+
+
+# ------------------------------------------------------------------------------------------------ reach under scopes
+def test_a_reference_to_a_record_in_a_scope_the_reader_is_not_in_shows_no_ref_and_no_link(hub):
+    from test_reach_core import _in_force, _world
+    refs = _world(hub)
+    _in_force(hub, 'id = "Memo2"\nlabel = "Note"\nscheme = "workshop-service"\ntitle = "{title}"\n[[field]]\nname = "title"\n'
+                   '[[field]]\nname = "about"\ntype = "reference"\ntarget = "Client"\n')
+    amara, liam = M(hub, "amara"), M(hub, "liam")
+    note = f"Memo2/{hub.create_record(amara, 'Memo2', {'title': 'Seen'})['id']}"
+    hub.update_record(amara, note, {"about": {"reference": refs["acme"]}})   # Acme is closed: Liam is in Bolt only
+    hub.update_record(amara, note, {"about": {"reference": refs["cove"]}})   # Cove is open to every reader
+    got = {r["after"]: r for r in hub.history_rows(liam, note) if r["field"] == "about"}
+    blind = got["a record you may not read"]
+    assert blind["links"] == [] and "Acme" not in str(blind) and refs["acme"] not in str(blind)
+    open_ = next(r for r in got.values() if r["after"] != "a record you may not read")
+    assert "Cove" in open_["after"] and open_["before"] == "a record you may not read"   # the one that was Acme, still unnamed
+    assert open_["links"] == [{"ref": refs["cove"]}]
+    assert [r["after"] for r in hub.history_rows(amara, note) if r["field"] == "about"][0].endswith("Acme")
+    with pytest.raises(Denied):
+        hub.history_rows(liam, refs["audit_acme"])     # a record in a scope they are not in is refused as it is opened
+
+
+# ------------------------------------------------------------------------------------------------ revisions (dms 28)
+def test_a_reader_with_no_part_in_a_revision_is_told_nothing_of_the_draft_and_a_writer_is(dms):
+    from test_dms_revision import _released_then_revised
+    h = dms
+    d, first, draft = _released_then_revised(h)
+    for who, shown in (("liam", False), ("sam", True)):
+        told = str(h.history_rows(M(h, who), d))
+        assert ("Sharps v2.pdf" in told) is shown and (draft in told) is shown and ("Gloves are now required" in told) is shown, who
+        assert (draft in str(h.record_history(M(h, who), d))) is shown, who     # the versions themselves follow the same rule
+    liam = h.history_rows(M(h, "liam"), d)
+    assert [r["after"] for r in liam if r["kind"] == "move"][-1] == "Released"   # the last move it is told of is the release
+
+
+def test_a_workflows_signed_decision_is_in_the_group_of_the_move_it_made_with_what_its_edge_ran(dms):
+    from test_dms_revision import _released_then_revised
+    h = dms
+    d, _first, _draft = _released_then_revised(h)
+    got = h.history_rows(M(h, "sam"), d)
+    (sig,) = [r for r in got if r["kind"] == "signature"]
+    group = [r for r in got if r["group"] == sig["group"]]
+    kinds = [r["kind"] for r in group]
+    move = next(r for r in group if r["kind"] == "move")
+    assert (move["before"], move["after"]) == ("In review", "Released") and kinds[0] == "move" and kinds[1] == "signature"
+    assert {r["change"] for r in group if r["kind"] == "field"} >= {"Released on", "Review by"}   # what the edge's run set
+    assert all(r["actor"]["name"] == "the Control a document workflow" for r in group if r["kind"] in ("move", "field"))
+    assert sig["actor"]["name"] == "Amara Okafor" and sig["signature"]["current"] is not None
+    # and nothing else of the record joined it: the revision that followed is its own group
+    assert not [r for r in group if r["seq"] > move["seq"]]
