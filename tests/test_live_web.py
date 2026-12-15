@@ -4,7 +4,7 @@ a controlled document read and signed, and an agent mentioned in a comment answe
 import json
 import re
 
-from conftest import M
+from conftest import words_file, M
 from nova.hub import member_ref
 from notes import named, notes  # noqa: F401 - notes is a fixture
 from test_web import call, passphrase, server, token  # noqa: F401 - the fixture
@@ -161,9 +161,10 @@ def test_a_controlled_document_is_read_and_signed_and_readers_keep_its_approved_
     assert any(s["by"] == "sam" for s in hub.signatures(M(hub, "sam"), ref))
     rana = M(hub, "rana")
     hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"}, comment="new escalation path")  # Revise
-    hub.update_record(rana, ref, {"body": doc["body"] + " A NEW LINE."})
+    before = hub.records.read("Document", doc["id"])["file"]
+    hub.update_record(rana, ref, {"file": words_file(hub, rana, "A NEW LINE.")})
     used = hub.in_use_version(M(hub, "sam"), ref)
-    assert "A NEW LINE" not in used["data"]["body"] and used["data"]["status"] == "released"
+    assert used["data"]["file"] == before and used["data"]["status"] == "released"
 
 
 def test_an_agent_mentioned_in_a_comment_answers_in_the_thread_over_the_api(notes):

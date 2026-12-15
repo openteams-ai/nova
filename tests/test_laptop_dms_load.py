@@ -52,8 +52,8 @@ def test_the_loader_files_and_approves_documents_in_an_organization_that_is_not_
     (doc,) = hub.records.search("Document", limit=None)
     assert doc["title"] == "Handbook" and doc["status"] == "released" and doc["keeper"] == "kay"
     assert {s["name"] for s in hub.records.search("DocumentSpace", limit=None)} == {"Loaded documents"}
-    assert "from a folder" in doc["body"].lower() or "From the folder" in doc["body"]
-    assert "demo" not in doc["body"].lower()
+    assert "from the folder" in doc["change_summary"].lower()
+    assert "demo" not in doc["change_summary"].lower()
     code = loader.main([str(folder), "--keeper", "kay", "--approver", "ced", "--state", str(state), "--no-warm"])   # idempotent
     assert code == 0 and len(Hub(state).records.search("Document", limit=None)) == 1
 

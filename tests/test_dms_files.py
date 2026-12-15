@@ -80,7 +80,7 @@ def test_a_file_kept_from_before_a_field_took_fewer_kinds_still_saves(dms, monke
 def test_a_document_cannot_be_sent_for_review_without_its_file(dms):
     h = dms
     sam = M(h, "sam")
-    d = ref(doc(h, "sam", "Hand wash", space(h, "Policies"), keeper="sam", body="Wash for twenty seconds."))
+    d = ref(doc(h, "sam", "Hand wash", space(h, "Policies"), keeper="sam"))
     with pytest.raises(Invalid, match="it has no file yet. Write or attach the document's file"):
         h.update_record(sam, d, {"status": "review"})
     assert read(h, d)["status"] == "draft"
@@ -97,7 +97,7 @@ def test_a_document_exports_as_its_own_file_as_it_is_kept(dms):
     h = dms
     raw = office("docx", "the policy")
     d = ref(doc(h, "sam", "Hand wash", space(h, "Policies"), ("Hand wash.docx", raw), keeper="sam"))
-    bare = ref(doc(h, "sam", "Notes", space(h, "Policies"), keeper="sam", body="Only words."))
+    bare = ref(doc(h, "sam", "Notes", space(h, "Policies"), keeper="sam"))
     sam = M(h, "sam")
     assert export.offered(h, "Document", "record", read(h, d))[0] == "file"
     assert "file" not in export.offered(h, "Document", "record", read(h, bare)) \

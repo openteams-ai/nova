@@ -113,7 +113,7 @@ def proposal_template(h, who: str = "sam", where=None) -> dict:
     out["tech"] = ref(doc(h, who, "Technical volume", vol1, ("Technical.docx", office("docx", "tech"))))
     out["annex"] = ref(doc(h, who, "Annex A", deep, ("Annex.pdf", pdf("annex"))))
     out["cost"] = ref(doc(h, who, "Cost volume", vol2, ("Cost.xltx", office("xltx", "cost"))))
-    out["notes"] = ref(doc(h, who, "Notes", vol2, body="Only words, no file."))
+    out["notes"] = ref(doc(h, who, "Notes", vol2))
     return out
 
 

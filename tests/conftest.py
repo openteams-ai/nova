@@ -796,6 +796,13 @@ def a_document_space(hub) -> str:
     return f"DocumentSpace/{made['id']}"
 
 
+def words_file(hub, actor, words: str, title: str = "Document") -> dict:
+    """A Word file that says ``words``, added for a controlled document (a document has no body: its words are its file)."""
+    from nova import office_write
+    return hub.add_file(actor, "Document", office_write.docx(title, [("p", para) for para in words.split("\n\n")]),
+                        f"{title}.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+
+
 def make_doc(hub, actor, data):
     """A controlled document made by ``actor``, kept in the first document space there is (``data`` may say where it is
     kept: ``owned_by``, and ``parent`` for a folder). A document is never loose."""
@@ -803,10 +810,7 @@ def make_doc(hub, actor, data):
     data = dict(data)
     words = data.pop("words", None)   # what the file says (a document has no body: its words are its file)
     if words is not None and not data.get("file"):
-        from nova import office_write
-        title = data.get("title") or "Document"
-        data["file"] = hub.add_file(actor, "Document", office_write.docx(title, [("p", para) for para in str(words).split("\n\n")]),
-                                    f"{title}.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        data["file"] = words_file(hub, actor, str(words), data.get("title") or "Document")
     return hub.create_record(actor, "Document", {**where, **data})
 
 

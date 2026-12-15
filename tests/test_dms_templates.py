@@ -580,7 +580,8 @@ def test_a_released_template_is_filled_by_the_values_given_and_filed_as_a_new_dr
     assert made["change_summary"].startswith("First issue, filled from the template Project brief on ") and made["change_summary"].endswith(", for Hand hygiene.")
     assert made["made_from"] == {"reference": ref}
     assert {"rel": "made_from", "ref": mref, "hand": False} in hub.linked(rana, ref)  # the template's page shows the draft made from it
-    assert {"rel": "mentions", "ref": mref, "hand": False} in hub.linked(rana, f"Document/{other['id']}")  # and so does what it is for
+    # what it is for is named in its first version's comment (above); with no body, the new document holds no link to it
+    assert not [x for x in hub.linked(rana, f"Document/{other['id']}") if x["ref"] == mref]
     data, _ = hub.read_file(rana, mref, made["file"]["blob"])
     xml = document_xml(data)
     assert xml.count("Moving the workshop") == 2 and "Rana" in xml and "2026-12-31" in xml  # the same tag, both places

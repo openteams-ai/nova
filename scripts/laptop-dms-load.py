@@ -92,7 +92,7 @@ class Walk:
         att = hub.add_file(self.keeper, "Document", data, path.name, content_type(path))
         where = "/".join(rel.parent.parts) or "(the folder it was loaded from)"
         rec = {"title": path.stem, "keeper": self.keeper["id"], "file": att,
-               "body": f"From the folder {where}."}
+               "change_summary": f"From the folder {where}."}
         rec["owned_by"] = {"reference": folder or f"DocumentSpace/{space['id']}"}
         if folder:
             rec["parent"] = {"reference": folder}

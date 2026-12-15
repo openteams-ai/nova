@@ -46,20 +46,23 @@ def test_the_default_keeps_files_from_a_model_off_the_premises_and_the_search_sa
     bot = hosted(h, monkeypatch, ENTRY)
     refs = library(h, "lena", "omar")
     ref, blob = handbook(h)
+    note = make_doc(h, h.member("lena"), {"title": "Lidar note", "words": "Nothing here.",   # words in a field, not in a file
+                                          "change_summary": "The Phase I toolkit for sensor fusion lidar."})
+    release(h, f"Document/{note['id']}", "lena", "omar")
     assert h.answers_off_premises(bot) and h.kept_from_files(bot) and not h.files_allowed("bot", OPUS)
     with pytest.raises(Denied, match="has not let it read files"):
         h.read_file(bot, ref, blob)
     assert not h.may_read_file(bot, ref, blob) and h.may_read_file(bot, ref, blob, but_model=True)
     item = step(h, bot)
     got = h.engine.sources(bot, item, "sources_search", {"query": "paid vacation twenty days"})
-    assert "3 file(s) among these sources are not shown to you: your model runs off the premises and the organization " \
+    assert "4 file(s) among these sources are not shown to you: your model runs off the premises and the organization " \
            "has not let it read files. Their records' other fields are shown." in got["body"]
     assert "twenty days" not in got["body"] and "Handbook" not in got["body"]  # a count, never a name or a word
     ev = [e for e in h.db.events.find({"actor": "bot"}, sort="seq") if e["action"] == "agent.sources"][-1]
-    assert ev["data"]["files_withheld"] == 3   # the handbook's PDF and the Word files of the two released library documents
+    assert ev["data"]["files_withheld"] == 4   # the handbook's PDF and the Word files of the note and the two released library documents
     # the records' other text still comes, with the same note
     got = h.engine.sources(bot, item, "sources_search", {"query": "sensor fusion toolkit lidar"})
-    assert "Phase I toolkit" in got["body"] and h.key_of(refs["past"]) in got["body"] and "3 file(s)" in got["body"]
+    assert "Phase I toolkit" in got["body"] and h.key_of(f"Document/{note['id']}") in got["body"] and "4 file(s)" in got["body"]
     # reading the file by its key says why, and gives nothing of it
     key = f"{ref}#file:{blob[:16]}"
     said = h.engine.sources(bot, item, "sources_read", {"ref": key, "part": 0})

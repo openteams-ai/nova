@@ -540,7 +540,9 @@ def test_the_demo_procedure_comes_with_its_earlier_revisions_each_with_its_own_f
     got = h.revisions(M(h, "liam"), d)
     assert [(r["number"], r["state"]) for r in got] == [(3, "in_force"), (2, "superseded"), (1, "superseded")]
     assert len({r["data"]["file"]["blob"] for r in got}) == 3
-    assert "covering physician" not in got[2]["data"]["body"] and "patient's record" in got[0]["data"]["body"]
+    from nova import filetext
+    says = lambda r: filetext.text_of(h.db.get_file(r["data"]["file"]["blob"])[0], "r.docx", r["data"]["file"].get("contentType") or "")   # noqa: E731
+    assert "covering physician" not in says(got[2]) and "patient's record" in says(got[0])
     ids = [r["id"] for r in h.db.runs.find({"record": d})]
     assert not list(h.db.items.find({"run_id": {"$in": [r["id"] for r in h.db.runs.find({"record": d})]},
                                      "status": {"$in": ["open", "claimed"]}}))        # nobody is left a task

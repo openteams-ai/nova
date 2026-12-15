@@ -30,7 +30,7 @@ def a_package(h, who: str = "sam") -> dict:
     p = package(h, "March review", space(h, "Monthly"), who)
     part = folder(h, who, "Section A", p)
     return {"package": ref(p), "folder": ref(part), "one": ref(doc(h, who, "Summary", p, ("Summary.pdf", pdf("one")))),
-            "two": ref(doc(h, who, "Detail", part, ("Detail.pdf", pdf("two")), body="Detail words."))}
+            "two": ref(doc(h, who, "Detail", part, ("Detail.pdf", pdf("two"))))}
 
 
 def send(h, p: dict, who: str = "sam") -> None:
@@ -67,7 +67,7 @@ def test_a_package_is_edited_itself_only_while_its_documents_are_and_by_its_work
 def test_its_documents_are_editable_while_drafting_and_not_walked_by_their_own_workflow(dms):
     h = dms
     p = a_package(h)
-    h.update_record(M(h, "sam"), p["two"], {"body": "More detail."})
+    h.update_record(M(h, "sam"), p["two"], {"change_summary": "More detail."})
     assert not runs(h, "dms-document", p["two"]) and status(h, p["two"]) == "draft"
     assert open_run(h, "dms-package", p["package"]) and step_state(h, open_run(h, "dms-package", p["package"]), "prepare") == "active"
 
@@ -78,7 +78,7 @@ def test_in_review_they_are_locked_and_a_controller_who_wrote_none_of_them_appro
     h.create_record(M(h, "rana"), "Document", {"title": "Rana's page", "owned_by": link(p["package"]), "parent": link(p["package"])})
     send(h, p)
     with pytest.raises(Invalid) as e:
-        h.update_record(M(h, "sam"), p["two"], {"body": "Late change"})
+        h.update_record(M(h, "sam"), p["two"], {"change_summary": "Late change"})
     assert "is in review (locked)" in said(e) and "Sam" in said(e) or "holds it" in said(e)
     run = open_run(h, "dms-package", p["package"])
     item = item_for(h, run, "approve")
@@ -130,11 +130,11 @@ def test_returned_with_a_reason_it_is_editable_again_and_the_next_pass_is_review
     decide(h, p["package"], "return", note="Detail is missing a section", workflow="dms-package")
     rec = read(h, p["package"])
     assert rec["status"] == "drafting" and rec["returned_because"] == "Detail is missing a section"
-    h.update_record(M(h, "sam"), p["two"], {"body": "Now with the section."})
+    h.update_record(M(h, "sam"), p["two"], {"change_summary": "Now with the section."})
     send(h, p)
     decide(h, p["package"], "approve", workflow="dms-package")
     assert status(h, p["package"]) == "released" and read(h, p["package"])["returned_because"] == ""
-    assert read(h, p["two"])["body"] == "Now with the section."
+    assert read(h, p["two"])["change_summary"] == "Now with the section."
 
 
 def test_a_signature_over_what_was_written_since_keeps_it_from_being_released(dms):
@@ -157,7 +157,7 @@ def test_withdrawing_a_package_needs_a_reason_and_freezes_it(dms):
         h.update_record(M(h, "sam"), p["package"], {"status": "withdrawn"})
     h.update_record(M(h, "sam"), p["package"], {"status": "withdrawn", "withdrawn_because": "Not needed this month"})
     with pytest.raises(Invalid) as e:
-        h.update_record(M(h, "sam"), p["two"], {"body": "No"})
+        h.update_record(M(h, "sam"), p["two"], {"change_summary": "No"})
     assert "withdrawn (frozen)" in said(e)
     assert [s for s in h.engine.runs(record=p["package"], status="running")] == []
 
