@@ -85,7 +85,9 @@ def _look(hub):
     """The task of the module's workflow, open for a technician, and the member who may do it."""
     from conftest import item_for
     who = M(hub, "amara")
-    run = hub.engine.start(who, "shelf-check", record="Customer/" + hub.records.search("Customer")[0]["id"])
+    from builders.workshop import _customer_rec
+    customer = hub.create_record(M(hub, "jo"), "Customer", _customer_rec("Nadia", "Rahimi", "1979-05-08", "female"))
+    run = hub.engine.start(who, "shelf-check", record="Customer/" + customer["id"])
     hub.engine.run(run["id"])
     return who, item_for(hub, run, "look")
 

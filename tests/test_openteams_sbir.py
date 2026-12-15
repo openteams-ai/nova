@@ -2042,13 +2042,9 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
                                 "cloud, scientific, sensor, software, simulation")
 
 
-def test_the_demo_makes_the_space_and_no_batch_and_no_company_material_and_does_nothing_without_the_stand_in(firm):
+def test_the_set_up_makes_the_space_and_no_batch_and_no_company_material(firm):
     lb = firm._lib
-    settings_with(firm, stand_in=False)
     had = len(firm.records.search("Document", limit=None))
-    ob.make(firm)
-    assert not batches(firm) and len(firm.records.search("Document", limit=None)) == had   # not a demo: nothing made
-    settings_with(firm, stand_in=True)
     ob.make(firm)
     assert not batches(firm) and not submissions(firm)
     assert not [r for r in firm.engine.runs(limit=50) if r["workflow_id"].startswith("openteams-sbir")]   # nothing started either

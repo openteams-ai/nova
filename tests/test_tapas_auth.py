@@ -438,7 +438,7 @@ def test_outside_tapas_mode_nothing_changes(hub, monkeypatch):
     assert app.handle("GET", "/api/me", {"x-tapas-id": ALICE}, b"")[0] == 401  # the headers mean nothing
 
 
-def test_tapas_mode_will_not_serve_without_its_public_address(hub, monkeypatch):
+def test_tapas_mode_will_not_serve_without_its_public_address(hub, demo_flagged, monkeypatch):
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     monkeypatch.delenv("NOVA_PUBLIC_URL", raising=False)
     with pytest.raises(tapas.StartupError) as exc:
