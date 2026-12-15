@@ -125,7 +125,7 @@ def values_for(hub, batch: dict, how: str, params: dict, ctx: dict) -> dict:
     would leave the template's guidance showing): no programs is ``None``."""
     lb = _lb()
     period = str(batch.get("period") or "")
-    month = lb.config.month_words(period) if period else " ".join(str(batch.get("title") or "").split())
+    month = lb.config.batch_label(period, batch.get("run")) if period else " ".join(str(batch.get("title") or "").split())
     return {"month": month or "Not known", "topic_count": str(int(batch.get("topic_count") or 0)),
             "programs": programs_of(batch.get("topics") or []) or "None", "summary": sentences(hub, batch, how, params, ctx)}
 

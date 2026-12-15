@@ -7125,8 +7125,8 @@ document.addEventListener("click", (ev) => {
 """
 JS = JS + PANEL_JS
 
-# ---- the sign-in pages (no one signed in): a card on a quiet page, the demo picker's people as cards (``App.layout``,
-# ``page_pick`` in tapas_pages.py, ``page_login`` in server.py). Everything is under ``body.auth`` or ``.pick-*``.
+# ---- the sign-in pages (no one signed in): a card on a quiet page, the dev sign-in's people as cards (``App.layout``,
+# ``page_login`` in server.py). Everything is under ``body.auth`` or ``.pick-*``.
 AUTH_CSS = r"""
 body.auth{background:var(--sunken)}
 body.auth .auth-main{min-height:100vh;box-sizing:border-box;display:flex;align-items:flex-start;justify-content:center;

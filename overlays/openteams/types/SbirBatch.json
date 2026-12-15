@@ -179,6 +179,15 @@
       "help": "the month the batch was opened for (2026-12)"
     },
     {
+      "name": "run",
+      "label": "Run in the month",
+      "type": "number",
+      "min": 0,
+      "by": "workflow",
+      "show": false,
+      "help": "0 for the month's first batch, then 1, 2 ... for each further run the same month (December 2026-1)"
+    },
+    {
       "name": "narrowed_to",
       "label": "Narrowed to",
       "type": "string",

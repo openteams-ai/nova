@@ -60,7 +60,7 @@ def test_start_lists_only_what_can_be_started_from_it_with_each_description_whol
     page = call(web, "GET", "/start", tok)[1]
     wf = firm.workflow("openteams-sbir-monthly")[0]
     said = " ".join(wf.summary.split())
-    assert wf.title in page and 0 < len(said) <= 200 and said.startswith("Opens this month's batch")   # short: says what it does
+    assert wf.title in page and 0 < len(said) <= 200 and said.startswith("Opens a batch of new solicitation topics")   # short: says what it does
     shown = " ".join(" ".join(wf.summary.split()).split())
     text = re.sub(r"<[^>]+>", "", page).replace("&#x27;", "'").replace("&amp;", "&").replace("&quot;", '"')
     assert shown in " ".join(text.split())                                    # whole: no ellipsis

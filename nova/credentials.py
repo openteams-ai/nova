@@ -237,35 +237,6 @@ class CredentialsMixin:
         prev = self.db.passphrases.get(mid) or {}
         self._store_passphrase(actor, mid, new, how="set by the member", issued_by=prev.get("issued_by"))
 
-    def set_demo_passphrases(self, actor: dict, mids: list[str], new: str) -> None:
-        """On a demo hub only (one ``init --demo`` set up, as its track says), the command line sets people's
-        passphrase for them, so a demo or a recording signs as each of its people with no setup code each. A hub set up
-        for use never takes it: there a person sets their own. ``actor`` is a member admin or policy owner at the
-        hub's computer. Each is stored as any passphrase is (hashed, never kept) and on the track, all or none; no
-        page or API call reaches it."""
-        from .hub import Denied, Invalid
-        if not self.is_demo():
-            raise Denied("only a demo organization (set up with init --demo) sets a passphrase from the command line; here "
-                         "each person sets their own, with a setup code (member passphrase-link) for the first")
-        if actor.get("kind") != "person" or not (self.can(actor, "member_admin", "organization:main")
-                                                  or self.is_policy_owner(actor)):
-            raise Denied("setting a demo passphrase needs a member admin or a policy owner")
-        if not mids:
-            raise Invalid("name the people whose passphrase it is")
-        for mid in mids:
-            target = self.member(mid)
-            if target["kind"] != "person":
-                raise Invalid(f"{target['name']} is not a person: agents and services use tokens, and never sign")
-            if target["status"] != "active":
-                raise Invalid(f"{target['name']} is switched off")
-            problem = self._passphrase_problem(mid, new)
-            if problem:
-                raise Invalid(f"for {mid}, {problem}")
-        by = {"id": f"cli:{actor['id']}", "kind": "installer", "name": f"{actor['name']} (command line)"}
-        with self.db:
-            for mid in mids:
-                self._store_passphrase(by, mid, new, how="set from the command line on a demo organization")
-
     def _store_passphrase(self, actor: dict, mid: str, new: str, how: str, cause: int | None = None,
                           issued_by: str | None = None) -> None:
         with self.db:

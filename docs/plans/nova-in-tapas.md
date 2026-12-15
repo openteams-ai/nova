@@ -1482,3 +1482,5 @@ data is on the laptop.
   - Real engines: a workflow walked on Hermes with local Ollama, then with Anthropic Opus.
 - **How tests run.** On `scripts/test-mongo.sh` Mongo with the standin model, and only the tests each change needs.
 - **End to end:** Phase 8's three stages.
+
+> Note (#83, phase 3a): the demo picker (`NOVA_DEMO_PICKER`, `/pick`) described above was removed; in Tapas mode everyone signs in as their own Tapas name, and a signature asks for no passphrase.
