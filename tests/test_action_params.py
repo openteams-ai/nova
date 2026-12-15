@@ -178,6 +178,9 @@ def test_a_ref_may_be_a_reference_table_and_a_parameter_s_words_say_parameter():
     ref = {"name": "ref", "type": "ref"}
     assert fields.param_literal_problem(ref, {"reference": "Job/7"}) is None
     assert fields.param_literal_problem(ref, {"other": 1})
+    assert fields.param_literal_problem(ref, {"reference": "nonsense"})   # judged as the same text is
+    assert fields.param_literal_problem(ref, {"reference": 5})
+    assert fields.param_literal_problem(ref, {"reference": ""}) is None   # as the empty text is
     assert all(p.startswith("parameter ") for p in fields.check_param_spec({"name": "Bad", "type": "object"}))
     assert all(p.startswith("parameter ") for p in fields.check_param_spec({"name": "Bad", "type": "string"}))
 
@@ -202,3 +205,9 @@ def test_approving_a_skill_answers_only_for_the_problems_it_brings_to_the_workfl
     with pytest.raises(Invalid) as e:
         hub.approve(finn, "skill", "job-estimate", v)
     assert e.value.problems and all("and one the change made" in p for p in e.value.problems), e.value.problems
+
+
+def test_a_notice_reads_a_reference_table_as_the_record_it_names():
+    import inspect
+    src = inspect.getsource(engmod.act_notice_send)
+    assert 'schema.ref_text(params.get("link"))' in src and 'schema.ref_text(params.get("about"))' in src
