@@ -159,3 +159,36 @@ def test_two_replies_by_one_person_in_one_second_under_different_parents_have_di
     c = filecomments.comments_in(data, "docx")
     a, b = [x for x in c if x["text"] == "same words"]
     assert a["parent"] != b["parent"] and a["key"] != b["key"] and a["sent_key"] != b["sent_key"]
+
+
+@EXTS
+def test_a_reply_to_a_reply_from_codes_own_save_keeps_its_chain_and_the_written_file_agrees(ext):
+    saved, written = read("agent-reply-to-reply-saved-by-code", ext), read("agent-reply-to-reply-written", ext)
+    root, jordan = by_text(saved, "Please check"), by_text(saved, "Reply from Jordan")
+    avery, agent = by_text(saved, "Reply to the reply"), by_text(saved, "Answer from the agent")
+    assert (jordan["parent"], avery["parent"], agent["parent"]) == (root["key"], jordan["key"], avery["key"])
+    assert sorted(c["key"] for c in saved) == sorted(c["key"] for c in written)
+    (thread,) = [t for t in filecomments.threads(saved) if t["key"] == root["key"]]
+    assert [c["key"] for c in thread["comments"]] == [root["key"], jordan["key"], avery["key"], agent["key"]]
+
+
+@EXTS
+def test_a_first_reply_in_a_file_that_had_no_extended_part_is_a_child_with_its_paragraphs_and_escapes(ext):
+    if ext == "docx":  # the file the reply was written into had no part saying who replies to whom
+        assert "word/commentsExtended.xml" not in zipfile.ZipFile(DATA / "code-first-save.docx").namelist()
+    for name in ("agent-reply-first-written", "agent-reply-first-saved-by-code"):
+        c = read(name, ext)
+        reply = by_text(c, "First reply")
+        assert reply["text"] == 'First reply & <checked> "rate"\nA second paragraph'
+        assert reply["parent"] == by_text(c, "Please check")["key"] and reply["author"] == "Analyst agent"
+        assert by_text(c, "Please check")["parent"] == "" and by_text(c, "A point comment")["parent"] == ""
+    assert by_text(read("agent-reply-first-written", ext), "First reply")["key"] == by_text(read("agent-reply-first-saved-by-code", ext), "First reply")["key"]
+
+
+def test_an_odt_point_comment_with_no_name_takes_a_reply_and_the_reply_stays_with_it():
+    for name in ("agent-reply-point-written", "agent-reply-point-saved-by-code"):
+        c = read(name, "odt")
+        point, reply = by_text(c, "A point comment, edited"), by_text(c, "Answer from the agent")
+        assert reply["parent"] == point["key"] and point["parent"] == ""
+        (t,) = [x for x in filecomments.threads(c) if x["key"] == point["key"]]
+        assert [x["key"] for x in t["comments"]] == [point["key"], reply["key"]]
