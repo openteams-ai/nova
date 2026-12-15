@@ -77,9 +77,19 @@ Goal:
   - An app or job may be owned by a service account rather than a person.
   - Its calls carry that service identity.
   - It holds connector connections of its own, so nova-service is no longer a person-shaped account.
-- **T4. Approvals for workflows.** Plans gain:
+- **T4. Approvals for workflows.** Tapas **loads the workflow spec from the app**: the app's states, edges and gates
+  in one JSON document, read through a `workflow.spec` tool on the broker. Tapas keeps no workflow engine and no
+  copy of the rules to maintain.
+  - **The spec is pinned.** Publishing a spec is itself a plan. Tapas stores the hash of each approved spec version
+    and refuses a spec it never approved.
+  - **The rules come from the spec, not the request.** A gate plan names `{spec hash, gate, record}`. Tapas reads the
+    approver, `not_by` and signing rule from that approved spec, so an app can't loosen a gate by asking differently.
+  - **Today shows where the work stands.** The spec also lets Today draw the record's workflow strip next to the
+    approval.
+
+  Plans gain:
   - **app-defined kinds**: a title, a rendered summary, and the payload the approver sees;
-  - **a named approver or group**, not just the owner;
+  - **a named approver or group**, not just the owner (from the spec for gate plans);
   - **separation of duties**: `not_by` the requester, and other named people;
   - **a signed decision**: the approver re-confirms, and the decision binds a hash of what was shown;
   - **asynchronous holds**: a held call returns the plan id at once, and the decision reaches the caller as a webhook
@@ -106,9 +116,12 @@ Goal:
     - call other apps' tools through the broker.
 - **Workflow builder** (in nova-flow): a states-and-edges editor, plus MCP tools (list, check, try, propose) so Tapas
   chat can draft workflows by prompt.
-  - Proposing a definition creates a **Tapas plan** that a different person approves.
-  - A **gate** in a workflow compiles to a held call or a T4 plan with the gate's approver, its `not_by` and its
-    signing. nova-flow records the plan id and the decision hash on its track.
+  - The spec is the one source. nova-flow serves it as `workflow.spec` (JSON, versioned, hashed), and Tapas loads it
+    from there.
+  - Proposing a definition creates a **Tapas plan** that carries the new spec and its diff, and a different person
+    approves it. Only then does nova-flow run that version, and Tapas records its hash.
+  - A **gate** in a workflow raises a T4 plan naming the spec hash and the gate, and Tapas applies that gate's
+    approver, `not_by` and signing. nova-flow records the plan id and the decision hash on its track.
   - Nova's own gate signatures and definition approvals are retired once T4 lands.
 
 ### Stages
@@ -123,7 +136,8 @@ Goal:
    - flow calls dms through the broker.
    - Tapas chat drives both.
 3. **Stage C: native approvals** (T4).
-   - Gates and definition approvals become Tapas plans, approved in Tapas and on Today.
+   - Tapas loads each workflow spec from nova-flow. Publishing a spec, and passing each gate, become Tapas plans,
+     approved in Tapas and on Today.
    - The workflow builder proposes definitions as plans.
 4. **Stage D: clean-up.**
    - Remove Nova's in-process gate signing and definition approval.
@@ -177,6 +191,7 @@ Once nova-flow can call Tapas's app API as a service, an app-release workflow ca
   - **T2:** a delegated token is refused outside the broker and after it expires, and the callee sees the viewer.
   - **T3:** a service-owned app's calls carry the service identity.
   - **T4:**
+    - a spec whose hash was never approved is refused, and a gate plan can't override its spec's rules;
     - the named approver can approve, and nobody else can;
     - the requester is refused;
     - the signed decision binds the shown hash;
