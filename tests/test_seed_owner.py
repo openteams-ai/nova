@@ -32,13 +32,13 @@ def people(monkeypatch, tmp_path):
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent])  # where its overlay is found by name
     monkeypatch.setenv("NOVA_SECRET", SECRET_ONE)
     state, seed = tmp_path / "state-one", tmp_path / "seed"
-    _run("--state", str(state), "init", "--overlay", workshop_overlay(), "--demo")  # the picker under test is a demo's
+    _run("--state", str(state), "init", "--overlay", workshop_overlay())
     hub = Hub(state)
     hub.db.members.set("jo", {"external_id": ALICE, "tapas_hash": JOS_HASH})
     hub.db.members.set("sam", {"external_id": BOB, "tapas_hash": SAMS_HASH})
     agent = hub.members("agent")[0]
     # one of every credential: tokens (the owner's, another person's, an agent's, an MCP one), a session, a setup code,
-    # a passphrase, the portal's, and a pick and a request under names that are nobody's on the new host
+    # a passphrase, the portal's, and a request under names that are nobody's on the new host
     tokens = {"rana": hub.issue_token(M(hub, "rana"), "rana", "cli"), "jo": hub.issue_token(M(hub, "jo"), "jo", "cli"),
               "agent": hub.issue_token(M(hub, agent["sponsor"]), agent["id"], "remote"),
               "mcp": hub.issue_token(M(hub, "sam"), "sam", "mcp", scope="mcp", servers=[], client={"name": "a client"})}
@@ -49,7 +49,6 @@ def people(monkeypatch, tmp_path):
                                    "expires_at": "2099-01-01T00:00:00Z", "revoked": 0})
     hub.db.portal_codes.insert({"_id": "c", "record": "Customer/x", "code_hash": "h",
                                 "created_at": "2026-01-01T00:00:00Z", "expires_at": "2099-01-01T00:00:00Z"})
-    hub.db.demo_picks.replace({"_id": CAROL, "id": CAROL, "member": "noor", "at": "2026-01-01T00:00:00Z"})
     hub.db.access_requests.insert({"_id": CAROL, "id": CAROL, "at": "2026-01-01T00:00:00Z"})
     off, twin_a, twin_b = "liam", "noor", "amara"
     hub.db.members.set(off, {"status": "disabled"})
@@ -82,7 +81,7 @@ def test_without_an_owner_every_name_stays_as_it_was(people, monkeypatch, tmp_pa
     assert not hub.db.events.exists({"action": "member.linked_at_seed"})
     # the state is restored as it was: what signed in still does
     assert hub.authenticate(people["tokens"]["jo"])["id"] == "jo" and hub.session_member(people["session"])
-    assert hub.has_passphrase("sam") and hub.db.demo_picks.get(CAROL) and hub.db.access_requests.get(CAROL)
+    assert hub.has_passphrase("sam") and hub.db.access_requests.get(CAROL)
 
 
 def test_nothing_the_seed_carried_signs_anyone_in_once_an_owner_is_named(
@@ -102,12 +101,12 @@ def test_nothing_the_seed_carried_signs_anyone_in_once_an_owner_is_named(
     assert hub.session_member(people["session"]) is None
     with pytest.raises(Denied):
         hub.redeem_setup_code("jo", people["code"], PHRASE)
-    for collection in ("sessions", "setup_codes", "passphrases", "portal_sessions", "portal_codes", "demo_picks",
+    for collection in ("sessions", "setup_codes", "passphrases", "portal_sessions", "portal_codes",
                        "access_requests"):
         assert hub.db[collection].count() == 0, collection
     (ev,) = list(hub.db.events.find({"action": "member.linked_at_seed"}))
     assert ev["data"]["ended"] == {"tokens": 4, "sessions": 1, "setup_codes": 1, "passphrases": 1,
-                                   "portal_sessions": 1, "portal_codes": 1, "demo_picks": 1, "access_requests": 1}
+                                   "portal_sessions": 1, "portal_codes": 1, "access_requests": 1}
     assert hub.verify()["ok"]
 
 
@@ -145,16 +144,6 @@ def test_the_owner_is_linked_while_the_database_is_marked_as_loading(people, mon
     name = people["target"]()
     _load_into(people, monkeypatch, tmp_path, name, extra=("--owner", "rana"))
     assert len(marks) == 1 and marks[0] and not client_for(TEST_URI)[name]["locks"].find_one({"_id": "seed-load"})
-
-
-def test_the_picker_lists_the_seeded_people_whose_names_were_cleared(people, monkeypatch, tmp_path, tapas_env):  # noqa: F811
-    monkeypatch.setenv("NOVA_TAPAS_OWNER", NEW)
-    monkeypatch.setenv("NOVA_DEMO_PICKER", "1")
-    hub = Hub(_load_into(people, monkeypatch, tmp_path, people["target"](), extra=("--owner", "rana")))
-    listed = {m["id"] for m in hub.demo_people()}
-    assert listed == set(people["people"]) - {"rana", people["off"]} and "jo" in listed
-    code, page, _ = Viewer(App(hub), who=ALICE).get("/pick")
-    assert code == 200 and "Jo Tremblay" in page and "Rana Haddad" not in page, page
 
 
 def test_the_owner_may_be_named_by_name_and_loses_their_old_name_and_hash(people, monkeypatch, tmp_path, capsys):

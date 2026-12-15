@@ -131,7 +131,7 @@ class Redirect(Exception):
 
 
 class Unauthenticated(HubError):
-    pick = False  # Tapas mode on a demo: signed in through Tapas, and has not yet picked who they act as (``/pick``)
+    pass
 
 
 class Rendered(Exception):
@@ -155,15 +155,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Nova as a Tapas app: Tapas's gateway signs people in (``nova/integrations/tapas.py``); Nova's own sign-in,
-        # setup codes and dev sign-in are off. ``picker``: on a demo, a viewer picks which of its people they act as.
-        self.tapas, self.picker = tapas.enabled(), tapas.picker_enabled()
+        # setup codes and dev sign-in are off.
+        self.tapas = tapas.enabled()
         # the self-check's key to ``/api/selfcheck``: made at each start, kept in the state folder (0600) for Nova's own
         # processes to read, and in memory here to compare against (a hub with no state folder has no self-check)
         self.selfcheck_token = tapas.make_selfcheck_token(hub.state_dir) if self.tapas and hub.state_dir else ""
-        try:
-            tapas.check_start(hub, serving=False)
-        except tapas.StartupError as exc:
-            raise SystemExit(str(exc)) from None
         self._local = threading.local()  # per request (one thread each): who is reading
         # who and what the work is about, from the pack: clients and matters in a firm;
         # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
@@ -223,7 +219,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         R("POST", r"/api/outbox/(?P<oid>\d+)/(?P<verb>claim|sent|failed)", self.api_outbox_verb)
         R("GET", r"/api/outbox/(?P<oid>\d+)/files/(?P<blob>[0-9a-f]{64})", self.api_outbox_file)
         # ---- pages
-        if self.tapas:  # Tapas signs people in: no /login, /setup or dev sign-in; passphrases only on a demo's picker
+        if self.tapas:  # Tapas signs people in: no /login, /setup, passphrases or dev sign-in
             self.tapas_routes(R)
         else:
             R("GET", r"/login", self.page_login, auth=False)
@@ -231,7 +227,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             R("GET", r"/logout", self.page_logout, auth=False)
             R("GET", r"/setup", self.page_setup, auth=False)
             R("POST", r"/setup", self.post_setup, auth=False)
-        if not self.tapas or self.picker:
+        if not self.tapas:
             R("GET", r"/me/passphrase", self.page_passphrase)
             R("POST", r"/me/passphrase", self.post_passphrase)
         R("GET", r"/me/settings", self.page_settings)
@@ -452,9 +448,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             except Unauthenticated as exc:
                 if is_api:
                     return 401, {"Content-Type": "application/json"}, _json({"error": str(exc)})
-                if self.tapas:  # no /login to send anyone to: a demo's picker, else a 401 page
-                    if exc.pick and method == "GET":
-                        return 303, {"Location": "/pick"}, b""
+                if self.tapas:  # no /login to send anyone to: a 401 page
                     return 401, {"Content-Type": "text/html; charset=utf-8"}, self.page_unauthenticated(req).encode()
                 return 303, {"Location": "/login"}, b""
             except HubError as exc:  # a refusal: always a 4xx (never a 500, never a page that says 200)
@@ -667,7 +661,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     # ================================================================================================ API
     def api_selfcheck(self, req):
         """What the self-check, a separate process on this machine, cannot see for itself: the prefix the gateway has sent,
-        whether the hub is a demo, and what is not running (modules and connectors whose files differ from what was
+        what is not running (modules and connectors whose files differ from what was
         reviewed). It exists only as a Tapas app, and answers only a request that carries this start's token (made by
         ``nova serve``, in a 0600 file in the state folder that only Nova's own processes read) from this machine. Any
         other request, a connection through the gateway or from a sidecar included, finds no such endpoint."""
@@ -678,7 +672,6 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         hub = self.hub
         hub.sync_modules()
         return {"tapas": self.tapas, "prefix": prefixmod.prefix_status() if self.tapas else None,
-                "demo": hub.is_demo(), "picker": self.picker,
                 "modules_not_running": dict(hub.module_problems),
                 "connectors_not_running": dict(hub.connector_problems),
                 "organization_not_running": hub.pack_problem or ""}
@@ -965,7 +958,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """A page. ``status``: what sits beside its title (a record's state, who holds it, when it is due).
         ``bleed``: the page fills the window under the top bar, with no heading row and no padding. A page for
         no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
-        body; ``wide``: a wider card (the demo's picker)."""
+        body; ``wide``: a wider card."""
         me = req.get("me")
         p = self.hub.organization
         name = p.get("name", "Nova")
@@ -1299,13 +1292,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def post_organization_export(self, req):
         """The whole state as one HDF5 seed, downloaded (``seed.export``). For a person in the browser only: never a
-        token (an agent, a service, an API or MCP client), nor a demo viewer acting as someone they picked."""
+        token (an agent, a service, an API or MCP client)."""
         from .. import seed
         me = req["me"]
-        picked = self.picker and (self.hub.demo_pick(self.tapas_viewer(req["headers"]).id) or {}).get("id") == me["id"]
-        if not req.get("cookie_session") or picked:
-            why = ("a picked demo person exports nothing: sign in as yourself" if picked else
-                   "everything is exported from the page, by a person signed in, never with a token")
+        if not req.get("cookie_session"):
+            why = "everything is exported from the page, by a person signed in, never with a token"
             self.hub.track.append(me, "access.denied", req["path"],
                                   data={"relation": "policy_owner", "what": "export everything"})
             raise Denied(why)
@@ -1361,9 +1352,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'</button><div role="menu" id="me-menu" aria-label="Your profile and settings" hidden>'
                 f'<div class="menu-head"><b>{e(me["name"])}</b><span>{e(roles)}</span></div>'
                 + item(f"/team/{me['id']}", "Your profile") + item("/me/settings", "Your settings")
-                + ('<div role="separator"></div>' + item("/logout", "Sign out") if not self.tapas else
-                   '<div role="separator"></div><form method="post" action="/logout" class="menu-form">'
-                   '<button type="submit" role="menuitem">Act as someone else</button></form>' if self.picker else "")
+                + ('<div role="separator"></div>' + item("/logout", "Sign out") if not self.tapas else "")
                 + '</div></div>')
 
     def _nav_path(self, req, me) -> str:
@@ -4539,10 +4528,10 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             groups += f'<fieldset class="choices options"><legend>{e(legend)}</legend>{opts}</fieldset>'
         sign_in = (f'<h2>Signing in and signing</h2><p>Your passphrase is on <a href="/team/{e(me["id"])}#passphrase">'
                    f'your profile</a>: you sign in with it, and every electronic signature asks for it.</p>'
-                   if me["kind"] == "person" and not (self.tapas and not self.picker) else
+                   if me["kind"] == "person" and not self.tapas else
                    '<h2>Signing in and signing</h2><p>Tapas signs you in. Signing a decision asks for no passphrase: '
                    'it records your Tapas name and that you signed in through Tapas.</p>'
-                   if me["kind"] == "person" and not self.picker else "")
+                   if me["kind"] == "person" else "")
         body = (f'{ok}{err}<p>These change how Nova looks and works for you only. '
                 f'<a href="/team/{e(me["id"])}">Your profile</a> shows your groups and what you may do.</p>'
                 f'<form method="post" action="/me/settings" class="card settings">{groups}'
@@ -4698,19 +4687,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     @staticmethod
     def human(key) -> str:
         """A key or slug as words: found_in_chart, review-flagged, valueQuantity -> Found in chart, ..."""
-        text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(key)).replace("_", " ").replace("-", " ").strip()
-        if not text or text.isupper():
-            return text
-        # a lone capital after the first word is a name's own letter ("Lab A", "Bay B"), not a word to lower
-        words = [w if i and len(w) == 1 and w.isupper() else w.lower() for i, w in enumerate(text.split(" "))]
-        return " ".join(words)[:1].upper() + " ".join(words)[1:]
+        return schema.human(key)
 
     def _choice_label(self, f: dict | None, v) -> str:
         """A choice in words: the field's label for it, else the code as words (new-concern -> New concern)."""
-        if v is None:
-            return ""
-        words = schema.choice_words(f, v)
-        return self.human(words) if words == str(v) and re.fullmatch(r"[a-z][a-z0-9_-]*", words) else words
+        return schema.choice_label(f, v)
 
     # keys whose value is a member's id: said by name
     MEMBER_KEYS = frozenset({"by", "about", "who", "member", "assignee", "actor", "signer", "owner", "agent", "person"})
@@ -4960,7 +4941,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """Every electronic signature asks again for the signer's passphrase. Dev mode asks the same way, in the same
         words (its sign-in page says what differs): only a signer who has set no passphrase may leave it empty, and
         then the box says so (no star, a note) rather than marking it required and taking nothing."""
-        if self.tapas:  # Tapas signed the person in: no passphrase (a demo's picked person who set one gives it)
+        if self.tapas:  # Tapas signed the person in: no passphrase
             return self.tapas_sign_prompt(me)
         none_set = bool(me) and not self.hub.has_passphrase(me["id"])
         if self.dev and none_set:
@@ -5768,7 +5749,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         may_see_actions = mid == me["id"] or can_admin or hub.is_policy_owner(me)
         events = hub.track.list(actor=mid, limit=50) if may_see_actions else []
         own = ""
-        if mid == me["id"] and m["kind"] == "person" and (not self.tapas or self.picker):  # your own profile holds it
+        if mid == me["id"] and m["kind"] == "person" and not self.tapas:  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
         body = (self._values(info) + self._member_groups(m) + own + token + "".join(actions) + off_form + sp
                 + ("<h2>Recent actions</h2>" + self._events(events, me, raw=False) if may_see_actions else ""))
@@ -6201,13 +6182,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        f'<button>{"Ask for these groups" if owner_path else "Save groups"}</button></form>')
         owner = me.get("kind") == "person" and hub.is_policy_owner(me)
         if ((admin or owner) and m["kind"] == "person" and mid != me["id"] and m["status"] == "active"
-                and (not self.tapas or self.picker)):  # in Tapas mode people sign in through Tapas: no passphrase to issue
-            # (a demo's picker has passphrases, but no setup page: the admin hands one over)
+                and not self.tapas):  # in Tapas mode people sign in through Tapas: no passphrase to issue
             has = hub.has_passphrase(mid)
             said = (f'<p>{e(m["name"])} {"has set a passphrase" if has else "has no passphrase yet"}. '
-                    + ('' if self.tapas else
-                       f'A one-time setup code lets them set {"a new" if has else "one"}{" (if they forgot it)" if has else ""}; '
-                       f'an earlier unused code stops working. ')
+                    + f'A one-time setup code lets them set {"a new" if has else "one"}{" (if they forgot it)" if has else ""}; '
+                      f'an earlier unused code stops working. '
                     + 'Or you issue a passphrase of Nova\'s making, shown to you once, to hand over privately.</p>')
             with hub.reach_memo():  # the very check the action makes, so the card never offers what is refused
                 refusal = hub.setup_code_refusal(me, mid)
@@ -6232,8 +6211,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 out.append(f'<h2>Passphrase</h2><div class="card">{said}<p class="muted">{why}</p>'
                            f'<p>{todo}</p></div>')
             elif not refusal:
-                code = ('' if self.tapas else
-                        f'<form method="post" action="/team/{e(mid)}/setup-code" class="inline"><button class="secondary">'
+                code = (f'<form method="post" action="/team/{e(mid)}/setup-code" class="inline"><button class="secondary">'
                         f'Issue a setup code</button></form> ')
                 out.append(f'<h2>Passphrase</h2><div class="card">{said}<p class="muted">Either is for {e(m["name"])} alone. '
                            f'A setup code ends their other sessions and old passphrase once they use it; an issued '
