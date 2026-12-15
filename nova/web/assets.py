@@ -12,6 +12,24 @@ from __future__ import annotations
 from pathlib import Path
 
 FONT_DIR = Path(__file__).parent / "fonts"
+VENDOR_DIR = Path(__file__).parent / "vendor"
+VENDOR_SCRIPTS = ("codemirror.js",)  # vendored scripts (nova/web/vendor/README.md): each is loaded only by a page that asks
+
+
+def vendor_scripts() -> dict[str, bytes]:
+    """The vendored scripts by file name, read once from nova/web/vendor."""
+    if not _VENDOR:
+        _VENDOR.update({name: (VENDOR_DIR / name).read_bytes() for name in VENDOR_SCRIPTS})
+    return _VENDOR
+
+
+_VENDOR: dict[str, bytes] = {}
+
+
+def vendor_url(name: str) -> str:
+    """The address of a vendored script, with its digest so a changed file is fetched anew (it is cached for a year)."""
+    import hashlib
+    return f"/static/vendor/{name}?v={hashlib.sha256(vendor_scripts()[name]).hexdigest()[:12]}"
 
 
 def font_file(path: str) -> bytes | None:
@@ -1421,6 +1439,14 @@ document.querySelectorAll("textarea[data-check]").forEach((t) => {
   }
   t.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 500); });
   if (t.value.trim() && !s.dataset.checked) check();
+});
+// A new document's file: "Attach a completed file" shows the file box; a blank kind hides it (delegated, for a form in a dialog).
+document.addEventListener("change", (ev) => {
+  const sel = ev.target.closest && ev.target.closest("select[data-attach-choice]");
+  const box = sel && sel.closest("[data-attach]").querySelector("[data-attach-box]");
+  if (!box) return;
+  box.hidden = sel.value !== "attach";
+  if (box.hidden) box.querySelectorAll("input[type=file]").forEach((i) => { i.value = ""; });
 });
 // An agent profile's model: choosing one the organization has not yet listed for the agent says where its work would go.
 document.querySelectorAll("select[data-asks-note]").forEach((sel) => {
