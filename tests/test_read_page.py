@@ -18,6 +18,10 @@ HTML = """<!doctype html><html><head><title>Topic X</title><style>p{color:red}</
 <h1>Topic X: %(stage)s</h1><p>Closing date: %(date)s.</p><form><button>Go</button></form></body></html>"""
 
 
+TEXT = "Topic X: RFI\n\nClosing date: 2026-01-31."
+FINGERPRINT = "e21b283d3b5e6a6c68a0fccedc54ed7486aafa51f41a81c2532f441f0cd1500e"
+
+
 class Site:
     def __init__(self):
         self.hits, self.stage, self.date, self.nonce = [], "RFI", "2026-01-31", "n1"
@@ -31,7 +35,8 @@ class Site:
 
             def send(self, status, body=b"", ctype="text/html; charset=utf-8", extra=()):
                 self.send_response(status)
-                self.send_header("Content-Type", ctype)
+                if ctype:
+                    self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
                 for k, v in extra:
                     self.send_header(k, v)
@@ -50,6 +55,10 @@ class Site:
                     self.send(200, (HTML % {"stage": "Final", "date": site.date, "nonce": "z"}).encode())
                 elif path == "/image":
                     self.send(200, b"\x89PNG\r\n\x1a\n" + b"0" * 50, "image/png")
+                elif path == "/to-http":  # an address on another host over http, which a https-only read must not follow
+                    self.send(302, extra=[("Location", "http://93.184.216.34/x")])
+                elif path == "/untyped-binary":
+                    self.send(200, b"\x00\x01\x02binary" * 20, "")
                 elif path == "/missing":
                     self.send(404, b"<p>Not here</p>")
                 else:
@@ -103,11 +112,47 @@ def test_http_is_refused_before_any_lookup(hub, monkeypatch):
                            "actor": "hub", "error": "Blocked"}
 
 
-def test_the_test_hook_is_the_only_way_to_http(hub, site):
+def test_read_pages_own_gate_refuses_http_even_where_fetch_would_accept_it(hub, monkeypatch):
+    def not_reached(*a, **k):
+        raise AssertionError("fetch was called for an http address")
+    monkeypatch.setattr(internet, "fetch", not_reached)  # the gate is read_page's own, not fetch's port rule
+    for url in ("http://93.184.216.34/page", "http://93.184.216.34:80/page", "HTTP://93.184.216.34/page"):
+        with pytest.raises(internet.Blocked, match="https"):
+            hub.read_page(url)
+
+
+def test_the_test_hook_lets_its_own_http_server_through(hub, site):
+    assert hub.read_page(site.url + "/page")["status"] == 200
     with mcp_client._allow_for_tests("127.0.0.1:9"):  # another port: not this server
         with pytest.raises(internet.Blocked):
             hub.read_page(f"http://127.0.0.1:{int(site.netloc.split(':')[1]) + 1}/page")
-    assert site.hits == []
+
+
+def test_a_redirect_to_a_hop_that_is_not_https_is_refused(hub, site):
+    # No https server is served in a test: the start is the hooked http server (exempt), the redirect goes to an
+    # http address the hook does not name, which the https-only check refuses at that hop (the same loop an https
+    # start runs), so nothing is sent to it.
+    with pytest.raises(internet.Blocked, match="only https"):
+        hub.read_page(site.url + "/to-http")
+    assert site.hits == ["/to-http"]
+    [one] = _calls(hub)
+    assert one["data"]["error"] == "Blocked"
+    with pytest.raises(internet.Blocked, match="only https"):
+        internet.fetch(site.url + "/to-http", {}, https_only=True)
+
+
+def test_an_answer_with_no_type_that_is_binary_is_not_text(hub, site):
+    with pytest.raises(internet.Failed, match="text"):
+        hub.read_page(site.url + "/untyped-binary")
+    [one] = _calls(hub)
+    assert one["data"]["error"] == "NotText"
+
+
+def test_the_fingerprint_of_a_known_page_is_fixed():
+    # a change to internet._html_text, _tidy or MAX_TEXT moves every watch's fingerprint: it must show here
+    title, text = internet._html_text(HTML % {"stage": "RFI", "date": "2026-01-31", "nonce": "n"})
+    assert (title, text) == ("Topic X", TEXT)
+    assert pagewatch.readable_fingerprint(text) == FINGERPRINT
 
 
 @pytest.mark.parametrize("url", ["https://127.0.0.1/page", "https://169.254.169.254/latest", "https://localhost/x"])
@@ -172,10 +217,19 @@ def test_a_read_in_a_transaction_that_is_undone_still_leaves_its_event(hub, site
 
 
 def test_a_bad_address_is_refused_and_noted(hub):
-    for url in ("", "https://", "https://[::1", "ftp://example.org/x"):
+    for url in ("", "https://", "https://[::1", "ftp://example.org/x", "https:user:pass@example.org/x",
+                "user:pass@example.org/x"):
         with pytest.raises(internet.Blocked):
             hub.read_page(url)
-    assert len(_calls(hub)) == 4
+    calls = _calls(hub)
+    assert len(calls) == 6
+    assert "pass" not in json.dumps([c["data"] for c in calls]) and "user" not in json.dumps([c["data"] for c in calls])
+
+
+def test_params_of_a_path_are_not_on_the_track(hub, site):
+    hub.read_page(site.url + "/page;jsessionid=SECRETID")
+    [one] = _calls(hub)
+    assert one["data"]["path"] == site.netloc + "/page" and "SECRETID" not in json.dumps(one["data"])
 
 
 # -------------------------------------------------------------------------------------------------- pagewatch

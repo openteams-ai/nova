@@ -1453,8 +1453,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         truncated, fingerprint}``, the fingerprint being ``pagewatch.readable_fingerprint(text)``. Raises
         ``internet.Blocked`` (an address that is refused, at the start or at a redirect), ``internet.Failed`` (a
         request that did not work, or an answer that is not text: an image, an archive, a PDF with no text layer) and
-        ``Denied`` for an agent that only answers. Every read is on the track as ``outside.called`` (service ``page``,
-        method GET, the host and path without the query or any user name, the status, the error kind and who),
+        ``Denied`` for an agent that only answers. Only https is followed, at every redirect too. An answer with a
+        status of 400 or more is returned like any other: a caller treats it as a failed read. Every read is on the track as ``outside.called`` (service ``page``,
+        method GET, the host and path without the query, any ``;params`` or any user name, the status, the error kind and who),
         whether it worked or not, and it stays if the transaction around it is undone. ``actor`` (a member row or an
         automation actor) is who the track names; the hub's own automation when not given. Reached from reviewed code
         (a module's TICKS or ACTIONS), never from an agent's tools."""
@@ -1472,9 +1473,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise internet.Blocked("the address is not a plain web address") from None
             if parts.scheme != "https" and not (parts.scheme == "http" and (host, port) in internet._TEST_REACHABLE):
                 raise internet.Blocked("a watched page must be an https address")
-            got = internet.fetch(str(url).strip(), {})
+            got = internet.fetch(str(url).strip(), {}, https_only=True)
             status = got["status"]
-            if internet._kind(got["content_type"]) == "other" or got["text"].startswith("[a PDF, not read"):
+            if internet._kind(got["content_type"]) == "other" or got["text"].startswith(("[a PDF, not read", "[unknown type: not text")):
                 error = "NotText"
                 raise internet.Failed("the page did not answer with text")
             return {**got, "fingerprint": pagewatch.readable_fingerprint(got["text"])}
@@ -1484,7 +1485,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         finally:
             try:
                 p = urlsplit(str(url or "").strip())
-                shown = (p.hostname or "") + (f":{p.port}" if p.port else "") + p.path
+                shown = ((p.hostname or "") + (f":{p.port}" if p.port else "") + p.path.split(";", 1)[0]
+                         if p.scheme in ("http", "https") and p.hostname else "")
             except ValueError:
                 shown = ""
             shown = re.sub(r"[\x00-\x1f\x7f]", "", shown)[:200]
@@ -1590,6 +1592,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         learns what each record is about from the organization's record types."""
         if self.pack:
             self.pack.skills_fn = self.skills_now
+            self.pack.actions_fn = self.own_action_keys
             self.pack.types_fn = self.type_ids
             self.pack.made_fn = self._made_rows
         if hasattr(self.records, "subject_fn"):
@@ -10699,6 +10702,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             except wfmod.DefinitionError:
                 raise exc from None
         problems += [p for p in self._block_problems(wf, approving=approving) if p not in problems]
+        problems += [p for p in self._own_action_problems(wf) if p not in problems]
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self._link_problems(wf) if p not in problems]
@@ -10956,6 +10960,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for path, value in (s.params.get("set") or {}).items() if isinstance(s.params.get("set"), dict) else ():
                 if tstate and path == tfield and isinstance(value, str) and "{{" not in value and value not in tstate:
                     problems.append(f"{where}: set: {value!r} is not a state of a {target.id} ({', '.join(tstate)})")
+        return problems
+
+    def own_action_keys(self) -> set[str]:
+        """The own actions in force, as a workflow step names them (``own.<id>``)."""
+        return {actionsmod.PREFIX + aid for aid in self.db.action_versions.distinct("action_id", {"status": "active"})}
+
+    def _own_action_problems(self, wf: wfmod.Workflow) -> list[str]:
+        """A step that names an own action: the action is in force (``Pack.knows_action`` says it is not), it works on the
+        workflow's record type, and the step is not run once per person or on cancel (not in this version)."""
+        problems = []
+        cancel = list(getattr(wf, "on_cancel", None) or [])
+        for s in [*wf.steps, *cancel]:
+            if not (s.action and s.action.startswith(actionsmod.PREFIX)):
+                continue
+            where = f"step {s.id}"
+            if any(s is c for c in cancel):
+                problems.append(f"on_cancel {s.id}: an own action does not run when a run is cancelled")
+            if getattr(s, "for_each", None):
+                problems.append(f"{where}: an own action does not run once per item (for_each) yet")
+            try:
+                a = self.action(s.action[len(actionsmod.PREFIX):])[0]
+            except NotFound:
+                continue  # said by the pack's check: there is no such action in force
+            if wf.record and not self.is_a(wf.record, a.record):
+                problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about {wf.record}")
+            elif not wf.record:
+                problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about no record")
         return problems
 
     def _block_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:

@@ -95,6 +95,11 @@ saved, it follows `office_format` (Word, Excel and a presentation, or the three 
 ticked kinds its `accept` lists and Collabora can edit; a kind not offered is refused. A file is never limited by this setting:
 anything a field accepts can still be attached.
 
+On the create form, a single office file field shows one drop-down: the blank kinds on offer, then "Attach a completed file" (which
+shows the file box; a PDF, which Nova cannot edit, goes in that way). The first blank kind is the default. Creating from a blank
+makes the file named after the title, keeps it in the field and opens it in the editor; a blank chosen with a file also sent is
+refused ("choose one"). With no blank kind on offer, or no Collabora, only the file box shows.
+
 Word files are written in the browser, with no download. Where Nova runs as a Tapas app, Collabora Online (the CODE
 edition) runs inside Nova's own pod and the browser reaches it through Nova (`<prefix>/cool/...`), so the document page
 shows a `.docx` or `.xlsx` live and a draft is edited in the same frame ([tapas.md](tapas.md#collabora-in-the-app)).

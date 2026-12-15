@@ -316,6 +316,13 @@ class OfficePages:
                     f'<button name="kind" value="{k}" class="secondary">{e(lbl)}</button>' for k, lbl in kinds)
                 + "</div></form>")
 
+    def make_blank(self, me, rtype: str, kind: str, name: str) -> dict:
+        """A blank file of ``kind`` named ``name`` (``Untitled`` when it has none; the extension added), kept for a record
+        of ``rtype``: the attachment to put in a field. A new document and a record created from a blank both make it here."""
+        name = re.sub(r"[\x00-\x1f\x7f/\\]", "", name).strip()[:120 - len(kind) - 1] or "Untitled"
+        name = name if name.lower().endswith("." + kind) else f"{name}.{kind}"
+        return self.hub.add_file(me, rtype, cool.blank_document(kind), name, cool.mime_of(kind))
+
     def post_office_new(self, req, rtype, rid, field):
         me, hub = req["me"], self.hub
         if not self.wopi or not self.office_ready():
@@ -335,9 +342,8 @@ class OfficePages:
         path = f["path"].removesuffix(".*")
         if not f["path"].endswith(".*") and rec.get(path):
             raise Invalid(f"{f['label']} already holds a file")
-        name = re.sub(r"[\x00-\x1f\x7f/\\]", "", str(form.get("name") or "")).strip()[:120] or "Untitled"
-        name = name if name.lower().endswith("." + kind) else f"{name}.{kind}"
-        att = hub.add_file(me, rtype, cool.blank_document(kind), name, cool.mime_of(kind))
+        att = self.make_blank(me, rtype, kind, str(form.get("name") or ""))
+        name = att["name"]
         now = rec.get(path)
         value = [*now, att] if isinstance(now, list) else [att] if f["path"].endswith(".*") else att
         hub.update_record(me, ref, {path: value}, comment=f"New {cool.BLANK_KINDS[kind].lower()}: {name}")
