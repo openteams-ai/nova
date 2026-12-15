@@ -22,6 +22,7 @@ os.environ.pop("LITELLM_URL", None)
 from nova import clock, remarks, sandbox  # noqa: E402
 from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
+from openteams_people import install_with_people  # noqa: E402
 
 # ------------------------------------------------------------------------------------------ the clock the tests read
 # No result may depend on the day or the time a test happens to run: a test run across the organization's midnight (04:00
@@ -655,7 +656,7 @@ def openteams_demo(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    return snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
+    return snapshot_hub("openteams:sbir-demo", "openteams", lambda h: install_with_people(h, demo=True))
 
 
 def _demo(h):

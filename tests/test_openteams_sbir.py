@@ -24,6 +24,7 @@ import pytest
 
 import defs
 from conftest import item_for, make_doc, quiet, snapshot_hub
+from openteams_people import add_people, install_with_people
 from nova import engine as engmod, keep, pack as packmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
@@ -67,7 +68,7 @@ def firm(monkeypatch):
 
     def build(h):
         try:
-            h.install("openteams")
+            install_with_people(h)
         except Invalid as exc:
             raise AssertionError(f"{exc}: {exc.problems}") from None
         h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
@@ -455,8 +456,8 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     for m in members.values():
         if m.get("kind") == "agent":
             assert not set(m.get("groups") or []) & {"sbir-lead", "sbir-manager", "sbir-sme"}, m["id"]
-    assert overlay["organization"]["sbir"]["stand_in"] is True and overlay["organization"]["sbir"]["lead"] in members
-    assert "sbir-lead" in members[overlay["organization"]["sbir"]["lead"]]["groups"]
+    assert overlay["organization"]["sbir"]["stand_in"] is True and "lead" not in overlay["organization"]["sbir"]
+    assert list(members) == ["sbir-analyst"] and agent["sponsor"] == "first-owner"   # the overlay names no person: they come from Tapas
 
 
 def test_the_overlay_names_its_groups_and_types_in_the_organization_s_own_words():
@@ -1657,7 +1658,7 @@ def test_a_submission_is_made_from_the_released_template_titled_sbir_submission_
 
 def test_the_demo_makes_the_private_sbir_documents_space_and_a_started_batch_is_filed_in_it(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
+    team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: install_with_people(h, demo=True))
     [space] = [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents"]
     assert space["private"] is True and sorted(space["reach_roles"]) == sorted(_lib(team).config.SBIR_ROLES)
     assert not [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Submissions"]
@@ -2020,7 +2021,7 @@ def test_only_the_batch_s_lead_assigns(firm):
 # --------------------------------------------------------------------------------------------------------- the demo
 def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_scratch(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: h.install("openteams", demo=True))
+    team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: install_with_people(h, demo=True))
     assert not batches(team) and not submissions(team)       # nothing seeded: the month is run for real
     docs = team.records.search("Document", limit=None)       # no controlled document of the organization's own (they are its own files): only the summary template
     assert sorted(d["title"] for d in docs) == ["SBIR monthly summary template"]       # no submission template: the organization loads its own, and accepting is refused until it does
@@ -2950,6 +2951,7 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
     state = tmp_path / "state"
     hub = Hub(state, pack=str(copy))
     hub.install(str(copy))
+    add_people(hub)
     assert hub.pack_problem is None and "openteams.sbir-collect" in hub.pack.ticks and [o["id"] for o in hub.overlay_overrides()] == ["DocumentSpace"]
     assert hub._active_row("workflow", "openteams-sbir-monthly") and hub._owner_of("workflow", "openteams-sbir-monthly") == ""
     defs.edit(copy / "workflows" / "openteams-sbir-monthly", lambda d: d.update(title="Open each month's SBIR batch"))
@@ -2987,7 +2989,7 @@ def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_li
     monkeypatch_env = pytest.MonkeyPatch()
     monkeypatch_env.setenv("NOVA_SECRET", "test-secret")
     try:
-        h = snapshot_hub("openteams:sbir-demo", "openteams", lambda x: x.install("openteams", demo=True))
+        h = snapshot_hub("openteams:sbir-demo", "openteams", lambda x: install_with_people(x, demo=True))
     finally:
         monkeypatch_env.undo()
     agencies = {a["identifier"]: a for a in h.records.search("Agency", limit=None)}

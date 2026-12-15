@@ -22,6 +22,7 @@ import pytest
 
 import defs
 from conftest import M, make_doc, openteams_demo
+from openteams_people import add_people
 from nova import mcp, web_access
 from nova import pack as packmod
 from nova.hub import Denied, Hub, Invalid, member_ref
@@ -463,7 +464,9 @@ def _installed(tmp_path, monkeypatch):
     copy = tmp_path / "overlays" / "openteams"
     shutil.copytree(OVERLAY, copy, ignore=shutil.ignore_patterns("__pycache__"))
     state = tmp_path / "state"
-    Hub(state, pack=str(copy)).install(str(copy))
+    seeded = Hub(state, pack=str(copy))
+    seeded.install(str(copy))
+    add_people(seeded)
     return state, copy
 
 

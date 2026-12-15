@@ -1,6 +1,6 @@
 """The image run the way Tapas runs it (docs/plans/nova-in-tapas.md, Phase 3D): as an arbitrary uid with a read-only
 root and only /tmp and /scratch writable. mongod, SearXNG and Nova come up on 127.0.0.1 inside it, SearXNG answers JSON,
-the demo is made, the self-check's line reaches the log, and a stop shuts them down in order. With Collabora in the
+an empty organization is set up (the overlay's definitions, no people), the self-check's line reaches the log, and a stop shuts them down in order. With Collabora in the
 image (the default; ``--build-arg NOVA_COLLABORA=0`` leaves it out) coolwsd is checked too: it listens only on loopback,
 the ``cool`` user is in ``/etc/passwd``, its first-run welcome is off, and each start makes a proof key of its own.
 
@@ -92,9 +92,9 @@ def container(tmp_path_factory):
     # Tapas mode, as the app runs: the anchors are not given, so the start script makes the anchors database and its user
     args = ["run", "-d", "--name", name, "--user", "150000:100", "--read-only", "--tmpfs", "/tmp",
             "--tmpfs", "/scratch", "-v", f"{home}:/home/tapas:ro", "-e", "HOME=/home/tapas",
-            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", f"ANTHROPIC_API_KEY={api_key}", "-e", "NOVA_DEMO=1", "-e", "NOVA_OVERLAY=openteams",
-            "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}", "-e", "NOVA_DEMO_PICKER=1",
-            "-e", "NOVA_DEFAULT_MODEL=standin"]  # no model server in the sandbox: the demo's agents answer from the stand-in
+            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", f"ANTHROPIC_API_KEY={api_key}", "-e", "NOVA_OVERLAY=openteams",
+            "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}", "-e", "NOVA_SHARED_ORIGIN_OK=1",  # PUBLIC has a path
+            "-e", "NOVA_DEFAULT_MODEL=standin"]  # no model server in the sandbox: an agent would answer from the stand-in
     _docker(*args, IMAGE)
     try:
         deadline = time.time() + 240
@@ -162,10 +162,12 @@ def test_searxng_answers_json(container):
     assert out == "list"
 
 
-def test_the_demo_is_made_and_the_self_check_line_is_in_the_log(container):
+def test_an_empty_organization_is_set_up_and_the_self_check_line_is_in_the_log(container):
     logs = _docker("logs", container["name"], check=False)
     log = logs.stdout + logs.stderr
-    assert "demo records and work" in log
+    # the starting state: the overlay's definitions, no people (they come from Tapas) and no records or demo work
+    assert re.search(r" is set up in the database \S+ .*overlay: 0 members, \d+ workflows\.$", log, re.M), log[-2000:]
+    assert "demo records and work" not in log and "nova init --if-new --overlay openteams\n" in log
     line = re.search(r"^nova selfcheck: (passed|failed) \(commit (\S+)\)$", log, re.M)
     assert line, log[-2000:]
     # a failed outside host is the sandbox's network, not the image: only the checks of the image itself are asserted
@@ -177,11 +179,8 @@ def test_the_demo_is_made_and_the_self_check_line_is_in_the_log(container):
                          r"view .docx and .xlsx$", log, re.M), log[-2000:]
     assert container["secret"] not in log
     assert not re.search(r"mongodb://[^\s'\"]*:[^\s'\"@]+@", log)
-    # this start made the demo (its own mongod, a new init), so the checks that write ran: pages as a demo person, and an item
-    assert re.search(r"^nova selfcheck: note: demo pages: \d+ pages carry the prefix /u/owner/nova$", log, re.M), log[-2000:]
-    # (the server's own agent loop answers from the stand-in at once, so the item may have been worked before the walk)
-    assert re.search(r"^nova selfcheck: note: demo item: (the \S+ agent walked one demo item on \S+|the agents had already "
-                     r"worked the demo's items: none was left to walk)$", log, re.M), log[-2000:]
+    # nothing wrote to the organization: no check walks a demo's pages or items
+    assert not re.search(r"^nova selfcheck: note: demo (pages|item)", log, re.M), log[-2000:]
 
 
 def test_the_anchors_are_in_mongo_and_nothing_was_written_under_home(container):
@@ -255,9 +254,9 @@ def restarted():
         _docker("volume", "create", volume)
         _docker("run", "--rm", "--user", "0", "--entrypoint", "chmod", "-v", f"{volume}:/v", IMAGE, "1777", "/v")
     _docker("run", "-d", "--name", name, "--user", "150000:100", "--read-only", "-v", f"{tmp}:/tmp", "-v", f"{scratch}:/scratch",
-            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secrets.token_hex(16)}", "-e", "NOVA_DEMO=1",
+            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secrets.token_hex(16)}",
             "-e", "NOVA_OVERLAY=openteams", "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}",
-            "-e", "NOVA_DEMO_PICKER=1", "-e", "NOVA_DEFAULT_MODEL=standin", IMAGE)
+            "-e", "NOVA_SHARED_ORIGIN_OK=1", "-e", "NOVA_DEFAULT_MODEL=standin", IMAGE)
     try:
         yield name
     finally:
@@ -297,7 +296,7 @@ def test_a_restart_in_the_same_pod_starts_clean(restarted):
     # (a note of the self-check may say Unauthorized of a getParameter the app's user may not run: not the start's concern)
     assert not re.search(r"^nova start: (no keyfile|the replica set could not be set up|nova init failed)", log, re.M), log[-3000:]
     assert "Permission denied" not in log
-    assert len(re.findall(r" is set up in the database ", log)) == 2  # the second start made the demo again, in a clean mongod
+    assert len(re.findall(r" is set up in the database ", log)) == 2  # the second start set the organization up again, in a clean mongod
     if cool:  # a proof key at each start, never the image's one nor the last start's
         assert len(re.findall(r"^nova start: coolwsd answers$", log, re.M)) == 2, log[-3000:]
         again = _proof_key_hash(restarted)
