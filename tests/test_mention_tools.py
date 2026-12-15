@@ -377,6 +377,28 @@ def test_the_answer_is_told_it_may_have_read_the_documents_and_what_it_read_goes
     assert "DOCUMENT TEXT" in prompt
 
 
+def test_a_large_file_is_not_put_in_the_prompt_whole_nor_twice_when_the_agent_has_the_tools(ask):
+    hub, ref, row = ask
+    big = "Filler words about the lobby. " * 20000 + LATE   # about 600000 characters, the gate sentence at its very end
+    hub.db.mentions.set(row["id"], {"file": "Visitors.odt"})
+    mention = mentions_of(hub)
+    real = mention.file_text
+    mention.file_text = lambda *a, **k: {"field": "file", "name": "Visitors.odt", "available": True, "text": big[:200000], "more": True}
+    prompts = []
+    gateway = ModelGateway(hub, standins={"chat": reader(["gate code"], []), "mention": lambda ctx: {"body": "ok"}},
+                           scripted=True)
+    real_backend = gateway.backend
+    gateway.backend = lambda spec, agent=None: (lambda be, model: (Spy(be, lambda m, s, p: prompts.append(p)), model))(
+        *real_backend(spec, agent))
+    try:
+        AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+    finally:
+        del mention.file_text
+    assert prompts and max(map(len, prompts)) < 20000
+    answer = next(p for p in prompts if '"read"' in p)
+    assert answer.count("Filler words about the lobby.") <= 1 and "Visitors.odt" in answer
+
+
 def test_what_it_read_is_cut_to_fit_newest_first():
     reads = [{"tool": "mention_search", "args": {}, "text": t} for t in ("a" * 10, "b" * 10, "c" * 10)]
     got = fit_reads(reads, 25)

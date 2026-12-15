@@ -74,6 +74,16 @@ READ_CHARS = 16000     # characters of what it read that go into the answer's pr
 READS_DOCS = "the organization's documents"
 
 
+def without_text(ctx: dict) -> dict:
+    """``ctx`` with the mention's file named and not given: the agent has the tools to read it, so its whole text (up to
+    200000 characters) is neither sent twice nor allowed to overrun a small model's window."""
+    doc = ctx.get("document")
+    if not isinstance(doc, dict) or not doc.get("text"):
+        return ctx
+    return {**ctx, "document": {**{k: v for k, v in doc.items() if k not in ("text", "more")}, "text": "",
+                                "note": "read it with mention_search and mention_read"}}
+
+
 def fit_reads(read: list[dict], room: int = READ_CHARS) -> list[dict]:
     """What a mentioned agent read, in order, as much as fits ``room`` characters: the newest first, each cut to what is
     left (the model's window is its own, so a long read is cut, never dropped whole). Only the tool, what it was asked and
@@ -346,6 +356,7 @@ class AgentRunner:
                     self.set_aside.add(iid)
             return "unreadable"
         mid, feedback, why = ctx["mention"]["id"], [], "I am not sure"
+        ctx = without_text(ctx)
         read = []
         try:
             read = fit_reads(self._read_for_mention(me, iid, mid, ctx))
