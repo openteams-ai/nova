@@ -21,8 +21,8 @@ overlay = "openteams"
 owner = { id = "michael", name = "Michael Thompson" }   # the first owner; never shown on camera
 
 [[people]]
-id = "priya"
-name = "Priya Singh"
+id = "sarah"
+name = "Sarah Martin"
 groups = ["sbir-lead", "document-author"]
 
 [[people]]
@@ -46,13 +46,13 @@ name = "Daniel Roy"
 groups = ["document-controller"]
 
 [load]                                # other lane: local-only data, every path from the environment
-documents = { env = "NOVA_VIDEO_DOCS", space = "SBIR Documents", keeper = "priya", approver = "daniel" }
-template = { env = "NOVA_VIDEO_TEMPLATE", starter = "priya", release_by = "daniel" }   # Priya keeps it, so she may Revise it in scene 10
+documents = { env = "NOVA_VIDEO_DOCS", space = "SBIR Documents", keeper = "sarah", approver = "daniel" }
+template = { env = "NOVA_VIDEO_TEMPLATE", starter = "sarah", release_by = "daniel" }   # Sarah keeps it, so she may Revise it in scene 10
 
 # --- the directions proper -------------------------------------------------------------------------------------
 
-sign = ["sophie", "daniel"]           # who types a passphrase on camera (Priya's moves are unsigned)
-ack = ["priya", "ethan", "chloe", "sophie", "daniel"]
+sign = ["sophie", "daniel"]           # who types a passphrase on camera (Sarah's moves are unsigned)
+ack = ["sarah", "ethan", "chloe", "sophie", "daniel"]
 # dev is left to the build: a rehearsal skips passphrases; the final take must not be in dev mode (D2 of #173)
 
 # NESTED STRIP: the script's strip is "Monthly check > Batch > Submission", nested. Until the nested syntax lands
@@ -119,8 +119,8 @@ steps = [
 ]
 
 [scene.5]
-# Off camera: the month's topics come from the export (three ticks let the fetch fail, then Priya attaches it),
-# the analyst runs through its pass, and the batch waits for Priya.
+# Off camera: the month's topics come from the export (three ticks let the fetch fail, then Sarah attaches it),
+# the analyst runs through its pass, and the batch waits for Sarah.
 prep = [
   {tick = true},                                                                  # GUESS: the fetch fails 3 ticks in a row (fetch_error), asking for the export
   {tick = true},
@@ -142,7 +142,7 @@ steps = [
   {at = 3, box = 1, on = "css=iframe#office-frame"},                              # GUESS: the note is inside the file
   {at = 3, box = 2, on = "css=iframe#office-frame"},
   {at = 4, unbox = "all"},
-  # SWAP when #75 lands: Priya selects a paragraph in the file, adds the comment and saves, and the agent answers in
+  # SWAP when #75 lands: Sarah selects a paragraph in the file, adds the comment and saves, and the agent answers in
   # the file's own thread (#74, #75, #77). Until then, the same question in the record's Comments tab.
   {at = 4, goto = "/records/SbirBatch/SBIRB-1"},
   {at = 4, click = "exact=Comments"},                                             # GUESS: the tab
@@ -157,7 +157,7 @@ steps = [
 ]
 
 [scene.6]
-# The batch's Word document, at the table of topics: Priya picks Ethan for the first topic, accepts the batch, and the
+# The batch's Word document, at the table of topics: Sarah picks Ethan for the first topic, accepts the batch, and the
 # table shows the submission's key.
 prep = [{goto = "/records/SbirBatch/SBIRB-1"}, {click = "css=a[href*='/office/']", nav = true}]
 steps = [
@@ -252,10 +252,10 @@ steps = [
 [scene.10]
 # A card for the page watch (proposed, #162 not landed), then the live app: one Document inside the template
 # (decision D4a of #173): Revise, "What changes, and why", the Revisions tab, revision 1 read-only and watermarked.
-# Off camera: the template's document is found by its title (GUESS: "Technical volume"); Priya keeps it.
+# Off camera: the template's document is found by its title (GUESS: "Technical volume"); Sarah keeps it.
 prep = [
   {goto = "/views/dms-documents"},                                                # GUESS: the view
-  {card = ["Proposed: not built yet", "The agency's page address, a Source field on the solicitation", "Checked every day", "The page changed: Priya has a task: Update the template for the final RFP"]},
+  {card = ["Proposed: not built yet", "The agency's page address, a Source field on the solicitation", "Checked every day", "The page changed: Sarah has a task: Update the template for the final RFP"]},
 ]
 steps = [
   {at = 1, track = ["RFI", "draft RFP", "final RFP"], track_name = "Solicitation", stage = "draft RFP"},
@@ -271,7 +271,7 @@ steps = [
   {at = 5, type = "Final RFP: new page limits", into = "css=dialog[open] textarea[name=revision_reason]", cps = 30},   # GUESS: the field's name (the module calls it revision_reason)
   {at = 5, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}]},
   {at = 6, unbox = "all"},
-  # off camera: Priya sends it, Daniel approves it (signed) and it is released as revision 2
+  # off camera: Sarah sends it, Daniel approves it (signed) and it is released as revision 2
   {at = 6, cut = [
     {click = "Send for review…", dialog = true},
     {select = "Daniel Roy", into = "css=dialog[open] select[name^='assign:']"},
@@ -282,7 +282,7 @@ steps = [
     {check = "I have read it, and I sign it"},
     {passphrase = "daniel"},
     {click = "css=dialog[open] button.primary", nav = true},
-    {switch = "priya", to = "/views/dms-documents"},
+    {switch = "sarah", to = "/views/dms-documents"},
     {click = "Technical volume", nav = true},
   ]},
   {at = 6, click = "exact=Revisions"},
