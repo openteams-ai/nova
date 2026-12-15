@@ -5,6 +5,8 @@ product's runtime (pymongo); the video tooling never imports the product into it
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR ack omar kayla
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR record CMP-3
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR clock
+    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR people < people.json   # {"people": [...], "theme": ...}
+    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR passphrases ana priya   # {"words": {id: words}}
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR drop
 
 Each prints one JSON value. The database is the one NOVA_DATABASE_NAME names, which the build sets to the
@@ -12,8 +14,10 @@ video's own scratch database (scratch_video_<slug>, a rehearsal's scratch_rehear
 scratch_pipe_*); every command refuses any other name.
 """
 import argparse
+import inspect
 import json
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -26,10 +30,25 @@ def hub(state: str):
     return Hub(Path(state))
 
 
+def _owner_id(h) -> str:
+    for m in h.members("person"):
+        if m["status"] == "active" and h.is_policy_owner(m) and h.can(m, "member_admin", "organization:main"):
+            return m["id"]
+    raise SystemExit("no active owner (a policy owner and member admin) to add people")
+
+
+def _words(mid: str) -> str:
+    """Words for this recording only: long enough, varied, and holding no one's member id."""
+    while True:
+        words = "-".join(secrets.token_urlsafe(6) for _ in range(3))
+        if len(set(words)) >= 8 and mid.lower() not in words.lower():
+            return words
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
-    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "clock", "drop"])
+    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "people", "passphrases", "clock", "drop"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
     name = os.environ.get("NOVA_DATABASE_NAME", "")
@@ -64,6 +83,46 @@ def main():
                     h.engine.acknowledge(m, item["id"])
                     done += 1
         print(json.dumps({"acknowledged": done}))
+    elif a.cmd == "people":
+        # The owner adds each person (Hub.add_member) with their groups, approves a held-back group (the owner's own
+        # approval), and each person's Appearance is set as the settings page saves it (Hub.set_preferences, their own).
+        from nova.hub import Denied
+        want = json.load(sys.stdin)
+        owner = h.member(_owner_id(h))
+        added, themed = [], []
+        for p in want["people"]:
+            if not h.db.members.exists({"_id": p["id"]}):
+                h.add_member(owner, {"id": p["id"], "kind": "person", "name": p["name"], "roles": p["groups"]})
+                added.append(p["id"])
+            if h.role_request(p["id"]):  # a held-back group: asked, not yet given
+                try:
+                    if "alone" in inspect.signature(h.approve_roles).parameters:  # #121 Phase 2
+                        h.approve_roles(owner, p["id"], alone="the recording's owner adds its own people")
+                    else:
+                        h.approve_roles(owner, p["id"])
+                except Denied as e:
+                    raise RuntimeError(f"{p['id']}'s held-back groups need the owner's approval alone (#121), which "
+                                       f"Nova does not give yet: {e}") from None
+            if p.get("theme"):
+                h.set_preferences(h.member(p["id"]), {"theme": p["theme"]})
+                themed.append(p["id"])
+        if want.get("theme"):
+            h.set_preferences(owner, {"theme": want["theme"]})
+            themed.append(owner["id"])
+        print(json.dumps({"added": added, "themed": themed}))
+    elif a.cmd == "passphrases":
+        # A setup code for each member, redeemed at once: the words are made here and printed on this command's stdout,
+        # which the build reads from a pipe. Never argv, the environment, a file or stderr. The code is issued as the
+        # server holder does it (`nova member passphrase-link <id> --as <id>`): an installer actor. The build holds
+        # this server, so that is legitimate; it works for a person in a group the owner doesn't reach, and sends no
+        # "setup code issued by ..." notice that would name the owner on screen.
+        words = {}
+        for mid in a.args:
+            w = _words(mid)
+            holder = {"id": f"cli:{mid}", "kind": "installer", "name": f"{mid} (command line)"}
+            h.redeem_setup_code(mid, h.issue_setup_code(holder, mid)["code"], w)
+            words[mid] = w
+        print(json.dumps({"words": words}))
     elif a.cmd == "models":
         # The model each agent answers with: the build refuses to record an agent scene with a stand-in.
         print(json.dumps({m["id"]: (m.get("profile") or {}).get("model") for m in h.members()

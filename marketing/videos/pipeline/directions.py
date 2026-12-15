@@ -4,6 +4,11 @@
     overlay = "openteams"         # an overlay's directory, or the name of an example under overlays/
     owner = {id = "ana", name = "Ana Ng"}   # the first owner; init makes the id from the name, and the build
                                   # stops if it is not this one
+    theme = "light"               # every person's Appearance ("light" or "dark"; a [[people]] theme overrides it)
+    [[people]]                    # added by the owner after init, in this order; no passphrase is ever written here
+    id = "priya"
+    name = "Priya Rao"
+    groups = ["sbir-lead"]        # held-back groups are approved by the owner
     sign = ["omar", "kayla"]      # who types a passphrase on camera (default: every scene's member); every person's
                                   # has a passphrase for the recording (a final build)
     ack = ["omar", "kayla"]       # whose notices from the demo's seed are cleared first (default: every scene's member)
@@ -61,7 +66,7 @@ from pathlib import Path
 from playwright.sync_api import TimeoutError as PageTimeout
 
 from . import inset as INS
-from .org import org  # noqa: F401  (the [org] table; its own module so it needs no browser)
+from .org import org, people, theme  # noqa: F401  (the [org] table; its own module so it needs no browser)
 from .recorder import Failed
 
 
@@ -99,7 +104,7 @@ def load(path: Path) -> dict:
                          " [scene.N.card], a key a line (DIRECTIONS.md, Story cards).") from None
 
 
-TOP = {"org", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "scene"}  # a directions file's keys
+TOP = {"org", "people", "theme", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "scene"}  # a directions file's keys
 PACES = (0.75, 2.5)  # the paces a directions file may set
 SCENE = {"min", "prep", "steps", "card", "lower_at"}  # a [scene.N] table's
 LOWER_PX = (250, 900)  # a lower_at in px: its foot's height, from just over the captions (overlay.js) to near the top
@@ -126,6 +131,8 @@ def check_file(directions: dict, scenes):
         raise SystemExit(f"the directions: no key {', '.join(bad)} at the top (its keys: {', '.join(sorted(TOP))})")
     if "org" in directions:
         org(directions)
+    people(directions)
+    theme(directions.get("theme"))
     name = directions.get("track_name")
     if name is not None and (not isinstance(name, str) or not name.strip() or not directions.get("track")):
         raise SystemExit(f"track_name = {name!r}: the top-level strip's name, a word or two, with its track = [...]")
