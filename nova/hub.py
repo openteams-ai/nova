@@ -24,7 +24,7 @@ from . import blocks as blockmod
 from . import clock
 from . import filetext
 from . import markup
-from . import definitions, remarks
+from . import definitions, hooks, remarks
 from . import schema
 from . import ranks
 from .natural import natural_key
@@ -6027,7 +6027,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ files (attachments), in GridFS
     MAX_FILE = 25 * 1024 * 1024
-    office_commit = None  # set by the WOPI host: ``(member, ref)`` saves what an editor has kept but not made a version
+    office_commit = None  # set by the WOPI host: ``(member, ref)`` saves what an editor has kept but not made a version (the built-in viewer's ``commit``)
 
     _CTYPE = re.compile(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
 
@@ -8632,7 +8632,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         anyone else, or any other change, is a change they did not see. A save may also credit people whose own saves
         of the document the form already holds (a sitting that has not ended carries them as authors): their words
         were seen. Anyone else it credits wrote something the form did not show."""
-        from .integrations.wopi import EDITED_BY
+        edited_by = tuple(hooks.edited_by(self.pack))  # what a viewer's save says it is (``VIEWERS[...]["edited_by"]``)
         try:
             seen = int(str(expected_version))
         except ValueError:
@@ -8643,11 +8643,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         held = {member["id"]}  # whose words the form shows: its own person, and each who saved the document before it
         for v in self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$lte": seen}},
                                               fields=["actor", "authors", "comment"]):
-            if str(v.get("comment") or "").startswith(EDITED_BY):
+            if str(v.get("comment") or "").startswith(edited_by):
                 held |= {v.get("actor"), *(v.get("authors") or [])}
         return all(
             v.get("actor") == member["id"] and set(v.get("authors") or [member["id"]]) <= held
-            and str(v.get("comment") or "").startswith(EDITED_BY) for v in later)
+            and str(v.get("comment") or "").startswith(edited_by) for v in later)
 
     def _no_model_into_force(self, rt, old, new) -> None:
         """A model never puts anything into force (``nova/acting.py``). Held here, where a record's state is written,
@@ -8702,12 +8702,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id,
                                 action="move" if _moved else "edit")   # a move of the record is the Move list's
         words = self._file_words(rt, data)  # a file's words, read before the transaction
-        if self.office_commit is not None and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
+        if hooks.commits(self.pack) and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
             was = self.records.read(rtype, rid)
             if was and schema.first(was, rt.lifecycle["path"]) != schema.first(data, rt.lifecycle["path"]):
                 # a move: what an office editor has saved into a working copy is made a version first, so the record
                 # does not lock on text the editor already holds (refused, in words, when it cannot be)
-                self.office_commit(member, ref)
+                for commit in hooks.commits(self.pack):  # each viewer's (nova/hooks.py)
+                    commit(self, member, ref)
         with self.db:  # read, check and write as one step: a change made in between is never lost or skipped
             before = self.records.read(rtype, rid)
             if not before:

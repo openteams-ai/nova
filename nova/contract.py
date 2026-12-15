@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.45"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.48"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -97,6 +97,7 @@ CORE_CONTRACT = "1.45"  # 1.1: a decimal field (exact text) and a table field (a
 # tuples are ``group:`` and ``scheme:`` ones; the core base type ``Group`` (a group's record: name, what it is for, only
 # people, only agents, no longer defined; a group's ``agents_only`` is the other side of ``people_only``: a person is refused it), and the type ``UserGroup`` under it that Nova keeps, one record for each group; the older keys (``roles``, ``data_classes``, ``grants``, ``role_words``, ``members[].roles``, a type's or field's ``data_class``, ``trigger.starters``, a work's ``role``) are refused at load, who takes a state's work is the groups that take the exits out of it (an exit with no list uses the Move list of the record type's scheme), and Settings has no role or access class proposals
 # 1.45: an overlay may name no people: a member of an overlay may say ``"sponsor": "first-owner"`` (an agent or service made with the organization's first owner as its sponsor, when that person is made), and the first owner (``NOVA_TAPAS_OWNER``'s first visit, or ``nova init --owner``) also holds the organization's ``owner`` relation
+# 1.48: a module's pack.py may bring four more tables (``nova/hooks.py``): ``ROUTES`` (an address it answers: a prefix with an access of its own, a pass-through prefix that may take a websocket, or a segment under a record; any may also be served on the extra ``--route-host`` addresses), ``VIEWERS`` (how a kind of file, by extension, is shown, embedded, committed before a move in a record's page), ``SELFCHECKS`` (checks ``nova selfcheck`` runs) and ``ENV`` (``NOVA_`` variables listed in ``nova --help``); a prefix is none of the core's own and no two parts claim the same prefix, segment or extension; ``nova serve --route-host`` (``--wopi-host`` is kept as the same flag)
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

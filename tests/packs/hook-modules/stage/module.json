@@ -1,0 +1,20 @@
+{
+  "remark": [
+    "A module for tests/test_module_routes.py: one route of each kind (``ROUTES``), a viewer for the invented extension",
+    "nvw (``VIEWERS``), a self-check and an environment variable. Invented, and neutral on purpose."
+  ],
+  "module": {
+    "requires_core": "1",
+    "id": "stage",
+    "name": "Stage",
+    "version": "1",
+    "summary": "A plate, a file shown by a viewer of the module's own.",
+    "requires": []
+  },
+  "groups": [
+    {"id": "stage-lead", "name": "Stage lead", "description": "Runs the stage."}
+  ],
+  "schemes": [
+    {"id": "plates", "name": "Plates", "record_types": ["Plate"]}
+  ]
+}

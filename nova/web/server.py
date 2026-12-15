@@ -9,6 +9,7 @@ Every request acts as the signed-in member and goes through the same hub calls; 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import difflib
 import hmac
 import contextlib
@@ -26,7 +27,7 @@ from .. import clock
 from .. import markup
 from .. import remarks
 from .. import filetext
-from . import coolpass
+from .. import hooks
 from .. import blocks as blockmod
 from .. import expr
 from .. import defaults
@@ -347,8 +348,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         try:
             if path not in self.STATIC and not path.startswith("/static/fonts/"):
                 self.hub.sync_modules()  # a module the command line installed, upgraded or removed: loaded, or taken out
-            if path.startswith("/wopi/"):  # Collabora, with an access token of its own (office_pages, wopi.py)
-                return self.handle_wopi(method, raw_path, headers, body)
+            own = hooks.own_route(self.hub.pack, path)  # an address a module answers with an access of its own (nova/hooks.py)
+            if own:
+                return own["handle"](self, method, raw_path, headers, body)
             if path.startswith("/mcp/"):  # MCP servers, with a member's token (mcp_pages, mcp.py)
                 return self.handle_mcp(method, raw_path, headers, body)
             if path == oidc_mcp.METADATA_PATH:  # who signs people in to them: asked before there is a token
@@ -402,7 +404,10 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     if not nested.startswith("/records/"):
                         q = urllib.parse.urlencode(query)
                         return 303, {"Location": nested + m.group(3) + (f"?{q}" if q else "")}, b""
-        for m, rx, fn, auth in self.routes:
+        # the core's own routes, then a module's record routes (nova/hooks.py), each looked up for this request
+        module_routes = [(m, _Any, functools.partial(spec["handle"], self, rtype=got[0], rid=got[1], rest=got[2]), True)
+                         for m, spec, got in hooks.record_routes(self.hub.pack, path)]
+        for m, rx, fn, auth in [*self.routes, *module_routes]:
             match = rx.match(path)
             if not match or m != method:
                 continue
@@ -463,7 +468,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 if is_api:
                     return code, {"Content-Type": "application/json"}, _json({"error": str(exc), "problems": problems})
                 return code, {"Content-Type": "text/html; charset=utf-8"}, self.error_page(req, exc, problems).encode()
-        code = 404 if not any(rx.match(path) for _, rx, _, _ in self.routes) else 405
+        code = 404 if not any(rx.match(path) for _, rx, _, _ in [*self.routes, *module_routes]) else 405
         if is_api:
             return code, {"Content-Type": "application/json"}, _json({"error": "no such endpoint"})
         try:  # whoever is signed in sees the page inside their own layout
@@ -679,6 +684,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         hub.sync_modules()
         return {"tapas": self.tapas, "prefix": prefixmod.prefix_status() if self.tapas else None,
                 "demo": hub.is_demo(), "picker": self.picker,
+                "modules": [m.id for m in getattr(hub.pack, "modules", None) or []],  # whose SELFCHECKS run (selfcheck.py)
                 "modules_not_running": dict(hub.module_problems),
                 "connectors_not_running": dict(hub.connector_problems),
                 "organization_not_running": hub.pack_problem or ""}
@@ -6895,9 +6901,22 @@ NO_SUBJECT = {"type": "Subject", "label": "Subject", "plural": "Subjects", "path
 
 
 # ================================================================================================== server
-def make_handler(app, only: str | None = None, *, max_body=MAX_BODY, timeout: float | None = 60,
+class _Any:
+    """The pattern of a route that was matched by its address already (a module's: ``nova/hooks.py``)."""
+
+    @staticmethod
+    def match(path):
+        return _Any
+
+    @staticmethod
+    def groupdict():
+        return {}
+
+
+def make_handler(app, only: bool = False, *, max_body=MAX_BODY, timeout: float | None = 60,
                  client=client_address):
-    """``only``: a path prefix this listener serves, and nothing else (the WOPI listener Collabora reaches).
+    """``only``: this listener serves the routes a module marks ``side`` and nothing else (what a document editor
+    reaches on a docker bridge, say).
     ``max_body``: the largest request, refused before it is read: a number of bytes, or what one request may send,
     ``max_body(method, path, headers)``, from its line and headers alone. ``timeout``: seconds a connection may sit
     idle (a slow client holds no thread for ever). ``client``: where a request came from, from its peer and
@@ -6942,13 +6961,14 @@ def make_handler(app, only: str | None = None, *, max_body=MAX_BODY, timeout: fl
                 self.rfile.readline(4)
 
         def _do(self):
-            if only and not self.path.startswith(only):
+            if only and not hooks.on_side(app.hub.pack, self.path.split("?", 1)[0]):
                 self.send_response(404)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            if not only and coolpass.wants(self.path.split("?", 1)[0]):  # Collabora in the pod (coolpass.py)
-                return coolpass.pass_through(self)
+            passed = None if only else hooks.pass_route(app.hub.pack, self.path.split("?", 1)[0])
+            if passed:  # a module's own connection handling, a websocket's say (nova/hooks.py)
+                return passed["handle"](self)
             try:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
@@ -7015,17 +7035,17 @@ def make_handler(app, only: str | None = None, *, max_body=MAX_BODY, timeout: fl
 
 
 def serve(hub, host: str = "127.0.0.1", port: int = 8200, *, dev: bool = False, oidc=None,
-          wopi_hosts: tuple[str, ...] = ()) -> None:
-    """``wopi_hosts``: more addresses to listen on, on the same port, for Collabora's WOPI calls only (a docker
-    bridge address, say): nothing else, dev sign-in included, is served there."""
+          route_hosts: tuple[str, ...] = (), wopi_hosts: tuple[str, ...] = ()) -> None:
+    """``route_hosts`` (``wopi_hosts`` is the older name): more addresses to listen on, on the same port, for the routes
+    a module marks ``side`` only (a docker bridge address, say): nothing else, dev sign-in included, is served there."""
     if port in FORBIDDEN_PORTS:
         raise SystemExit(f"port {port} is reserved on this machine; pick another (default 8200)")
     app = App(hub, dev=dev, oidc=oidc)
     httpd = ThreadingHTTPServer((host, port), make_handler(app))
-    for extra in wopi_hosts:
-        side = ThreadingHTTPServer((extra, port), make_handler(app, only="/wopi/"))
+    for extra in (*route_hosts, *wopi_hosts):
+        side = ThreadingHTTPServer((extra, port), make_handler(app, only=True))
         threading.Thread(target=side.serve_forever, daemon=True).start()
-        print(f"WOPI (Collabora) on http://{extra}:{port}/wopi/")
+        print(f"Routes marked side on http://{extra}:{port}/")
     from ..live import live_of
     live_of(hub).start_sweeper()  # saves idle live sessions and lets go of editors who closed their tab
     print(f"Nova on http://{host}:{port}/" + (" (dev sign-in on)" if dev else ""))

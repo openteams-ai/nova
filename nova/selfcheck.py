@@ -483,13 +483,34 @@ def demo_item_walked(ctx: Context):
 
 
 # ----------------------------------------------------------------------------------------------------- running them
-def run_checks(env=None, port: int = 8200, *, fresh: bool = False, hourly: bool = False) -> list[Result]:
-    """Every check, in order; one that raises anything but ``CheckFailed`` fails too, named and scrubbed. ``fresh``: this
-    start made the demo, so the checks that write may. ``hourly``: a re-run in the server, which leaves them out."""
+def module_checks(ctx: Context, modules=None) -> list[tuple[str, Callable]]:
+    """The checks the installed modules add (``SELFCHECKS`` in a module's pack.py, ``nova/hooks.py``). ``modules``: the parts
+    to ask; none given, the modules the running server names (``/api/selfcheck``, in Tapas mode), read from the files."""
+    if modules is None:
+        modules = []
+        try:
+            status = ctx.status()
+            # only what the server runs: a module whose files changed since they were reviewed is not run here either
+            ids = [m for m in status.get("modules") or [] if m not in (status.get("modules_not_running") or {})]
+        except (NotInTapas, CheckFailed):
+            ids = []
+        from . import pack as packmod
+        for mid in ids:
+            try:
+                modules.append(packmod.load_module(mid))
+            except Exception:  # noqa: BLE001 - a module that does not load is the "modules" check's to say
+                continue
+    return [(name, fn) for m in modules for name, fn in (getattr(m, "selfchecks", None) or {}).items()]
+
+
+def run_checks(env=None, port: int = 8200, *, fresh: bool = False, hourly: bool = False, modules=None) -> list[Result]:
+    """Every check, in order, then the installed modules' own; one that raises anything but ``CheckFailed`` fails too, named and
+    scrubbed. ``fresh``: this start made the demo, so the checks that write may. ``hourly``: a re-run in the server, which
+    leaves them out. ``modules``: the parts whose ``SELFCHECKS`` also run (default: those the server says are installed)."""
     env = dict(os.environ if env is None else env)
     ctx = Context(env, port, fresh=fresh, hourly=hourly)
     results = []
-    for name, fn in CHECKS:
+    for name, fn in [*CHECKS, *module_checks(ctx, modules)]:
         if hourly and getattr(fn, "writes", False):
             continue
         try:
@@ -512,11 +533,11 @@ def render(results: list[Result], sha: str) -> list[str]:
     return lines
 
 
-def main(port: int = 8200, env=None, out=None, *, fresh: bool = False, hourly: bool = False) -> int:
+def main(port: int = 8200, env=None, out=None, *, fresh: bool = False, hourly: bool = False, modules=None) -> int:
     """Run every check and write the result; the exit status is 0 when they all pass."""
     out = out or sys.stdout
     env = dict(os.environ if env is None else env)
-    results = run_checks(env, port, fresh=fresh, hourly=hourly)
+    results = run_checks(env, port, fresh=fresh, hourly=hourly, modules=modules)
     for line in render(results, commit(env)):
         print(line, file=out)
     out.flush()

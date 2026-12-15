@@ -13,7 +13,7 @@ import logging
 import re
 import urllib.parse
 
-from .. import definitions, markup
+from .. import definitions, hooks, markup
 from .. import pack as packmod
 from .. import export as exportmod
 from .. import defaults, keep, listing, schema, visibility
@@ -1007,7 +1007,8 @@ class RecordPages:
             size = a.get("size")
             kb = f' <span class="muted">{max(1, round(size / 1024))} KB</span>' if isinstance(size, int) else ""
             href = f"/records/{urllib.parse.quote(str(rec.get('resourceType', '')))}/{urllib.parse.quote(rec['id'])}/files/{a['blob']}"
-            office = self.office_buttons(rec, a) if hasattr(self, "office_buttons") else ""  # Collabora, if set up
+            viewer = hooks.viewer_for(self.hub.pack, name, str(a.get("contentType") or ""))  # a module's, or the office editor
+            office = viewer[0]["buttons"](self, rec, a) if viewer and viewer[0].get("buttons") else ""
             return f'<a href="{e(href)}">{e(name)}</a>{kb}{office}'
         url = str(a.get("url") or "")
         if re.match(r"https?://", url):
@@ -3333,9 +3334,6 @@ class RecordPages:
                 + (f'<table class="kv">{rows}</table>' if rows else "") + file + '</section>')
 
     IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
-    OFFICE_VIEWED = {"docx", "xlsx", "pptx", "odt", "ods", "odp",
-                     "dotx", "xltx", "potx", "ott", "ots", "otp"}  # an office file (templates too) shown in the page when Collabora is set up
-
     def files_html(self, me, rt, rec: dict, ref: str, unseen=(), *, waiting: str | None = None,
                    attach_below: bool = False) -> str:
         """The record's files, shown in its page: a PDF in a frame (the file's own address, which serves a PDF inline),
@@ -3373,36 +3371,36 @@ class RecordPages:
 
     def _file_slot(self, rec: dict, a: dict) -> str:
         """One file of the record, shown (``files_html``)."""
-        from ..integrations import collabora as cool
         name = str(a.get("name") or a.get("title") or "file")
         ctype = str(a.get("contentType") or "").split(";", 1)[0].strip().lower()
         href = (f"/records/{urllib.parse.quote(str(rec.get('resourceType', '')))}/{urllib.parse.quote(rec['id'])}"
                 f"/files/{a['blob']}")
         size = a.get("size")
         kb = f' <span class="muted">{max(1, round(size / 1024))} KB</span>' if isinstance(size, int) else ""
-        ext = cool.extension(name, ctype)
+        found = hooks.viewer_for(self.hub.pack, name, ctype)  # what shows this kind of file in a frame: a module's viewer
+        viewer = found[0] if found and found[1] in (found[0].get("shown") or found[0]["extensions"]) else None
         head = (f'<p class="rec-file-head"><b>{e(name)}</b>{kb} <a href="{e(href)}" download>Download</a>')
         if ctype == "application/pdf":
             return (f'<figure class="rec-file">{head}</p><iframe class="doc-frame" src="{e(href)}" title="{e(name)}" '
                     f'loading="lazy"></iframe></figure>')
         if ctype in self.IMAGES:
             return f'<figure class="rec-file">{head}</p><img class="doc-image" src="{e(href)}" alt="{e(name)}"></figure>'
-        if ext in self.OFFICE_VIEWED:
-            src = self.office_embed_src(rec, a) if hasattr(self, "office_embed_src") else ""
+        if viewer:
+            src = viewer["embed"](self, rec, a)
             if src:
-                buttons = self.office_buttons(rec, a)
+                buttons = viewer["buttons"](self, rec, a) if viewer.get("buttons") else ""
                 n = next(_IDS)
                 # the frame takes focus only on a click, or on Enter on "Work in the document" (the page's script holds it
                 # inert until then); a link before it and one after it skip it
-                refused = self.refused_save_html(rec, a)
+                refused = viewer["refused"](self, rec, a) if viewer.get("refused") else ""
                 return (f'<figure class="rec-file" data-doc>{head}{buttons}</p>{refused}'
                         f'<p class="doc-skip"><a href="#doc-end-{n}">Skip the document</a> '
                         f'<button type="button" class="btn secondary" data-doc-work hidden>Work in the document</button></p>'
                         f'<div class="doc-wrap"><iframe class="doc-frame doc-office" src="{e(src)}" '
                         f'title="{e(name)}" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen"></iframe>'
                         f'</div><p class="doc-skip"><a href="#tabs">Skip the document</a></p><span id="doc-end-{n}"></span></figure>')
-            return (f'<figure class="rec-file rec-file-box">{head}</p><p class="muted">The live view of an office '
-                    f'document comes with Collabora. Until it is set up, download the file to read it.</p></figure>')
+            return (f'<figure class="rec-file rec-file-box">{head}</p><p class="muted">'
+                    f'{e(viewer.get("without") or "Download the file to read it.")}</p></figure>')
         return f'<figure class="rec-file rec-file-box">{head}</p></figure>'
 
     def post_override(self, req, rtype, rid):
@@ -3521,7 +3519,6 @@ class RecordPages:
     def _revision_files(self, rt, rtype: str, rid: str, data: dict, unseen, version: int) -> str:
         """The files a released revision held, each to download, and shown read only: a PDF or picture as it is, an
         office file in the office viewer's read-only session of that revision (never the record's editor)."""
-        from ..integrations import collabora as cool
         out = []
         for f in rt.fields:
             if f["type"] != "attachment" or f.get("show", True) is False or f in unseen:
@@ -3534,11 +3531,10 @@ class RecordPages:
                     href = f"{base}/files/{a['blob']}"
                     name = str(a.get("name") or a.get("title") or "file")
                     ctype = str(a.get("contentType") or "").split(";", 1)[0].strip().lower()
-                    ext = cool.extension(name, ctype)
-                    viewer = ""
-                    if (ext in self.OFFICE_VIEWED and getattr(self, "wopi", None) and self.office_ready()
-                            and self.collabora.action(ext, "view")):
-                        viewer = f"{base}/office/{urllib.parse.quote(f['name'])}/{a['blob']}?view=1&revision={version}"
+                    found = hooks.viewer_for(self.hub.pack, name, ctype)
+                    viewer = frame = ""
+                    if found and found[1] in (found[0].get("shown") or found[0]["extensions"]) and found[0].get("revision"):
+                        viewer, frame = found[0]["revision"](self, base, f["name"], a, version) or ("", "")
                     opens = f' <a class="btn secondary" href="{e(viewer)}">Open read only</a>' if viewer else ""
                     head = (f'<figure class="rec-file"><p class="rec-file-head"><b>{e(name)}</b> '
                             f'<a href="{e(href)}" download>Download</a>{opens}</p>')
@@ -3547,7 +3543,7 @@ class RecordPages:
                     elif ctype in self.IMAGES:
                         out.append(f'{head}<img class="doc-image" src="{e(href)}" alt="{e(name)}"></figure>')
                     elif viewer:
-                        out.append(f'{head}<div class="doc-wrap"><iframe class="doc-frame doc-office" src="{e(viewer)}&amp;embed=1" '
+                        out.append(f'{head}<div class="doc-wrap"><iframe class="doc-frame doc-office" src="{e(frame)}" '
                                    f'title="{e(name)}" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen">'
                                    f'</iframe></div></figure>')
                     else:
