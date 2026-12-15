@@ -43,7 +43,6 @@ def test_a_web_agent_handed_a_list_that_has_a_write_in_it_is_still_refused_it_in
 
 
 def test_a_web_agent_is_shown_the_two_mention_reads_and_not_the_answer_and_may_read_only_while_answering_a_person(team):
-    from nova.hub import Denied  # noqa: F401
     from test_web_comments import ANALYST, ask as ask_web, page as web_page
     h = team
     shown = {t["name"] for t in mcp.tools(h, "core", M(h, WEB))}
