@@ -193,7 +193,7 @@ modules.
 ## Later, not in this plan
 
 - A generic work-record type inside Tapas.
-- Tapas's own plan kinds run on a workflow engine.
+- Tapas plans with states that hold work (beyond T6's chain of gates).
 - Apps as workflow arguments: run app X with app Y, an app-release workflow.
 
 Once nova-flow can call Tapas's app API as a service, an app-release workflow can be written in nova-flow itself.
