@@ -124,6 +124,10 @@ def check_code(code: str, what: str = "block") -> list[str]:
                 if isinstance(getattr(modules[node.value.id], node.attr, None), types.ModuleType):
                     problems.append(f"code: line {line}: `{node.value.id}.{node.attr}`: reaching a module through "
                                     f"another module is not allowed; import what you need")
+        elif isinstance(node, ast.MatchClass):  # ``case C(attr=x)`` looks attr up by name, with no Attribute node
+            for attr in node.kwd_attrs:
+                if attr.startswith("_") or attr in FORBIDDEN_ATTRS:
+                    problems.append(f"code: line {line}: `{attr}` is not allowed as a name in a class pattern")
         elif isinstance(node, (ast.Global, ast.Nonlocal)):
             problems.append(f"code: line {line}: `global` and `nonlocal` are not allowed; return what you compute")
     for node in ast.walk(tree):
@@ -162,8 +166,6 @@ def hook(event, args):
         raise RuntimeError("running new code is not allowed in a block")
     if event in ("builtins.id", "re.compile", "time.sleep", "sys._getframemodulename", "object.__delattr__"):
         return
-    if event == "object.__getattr__" and args[1] in ("tb_frame", "tb_next", "f_code"):   # where an error stopped
-        return
     if event == "object.__setattr__" and args[1] not in ("__code__", "__defaults__", "__kwdefaults__"):
         return
     raise RuntimeError("%%s is not allowed in a block" %% (event,))
@@ -193,15 +195,12 @@ def main():
         if issubclass(kind, ValueError):
             return "it was given a value it cannot use" + more
         return "it hit an error it has no plain words for (%%s%%s)" %% (kind.__name__, (": " + said) if said else "")
-    def trace(exc):                                # where in its code it stopped: its own lines only, no file is read
+    def trace(exc):                                # where it stopped: the line of each frame, named by the parent
         lines, tb = [], exc.__traceback__
         while tb is not None:
-            if tb.tb_frame.f_code.co_filename == "<block>":
-                lines.append("  line %%d, in %%s" %% (tb.tb_lineno, tb.tb_frame.f_code.co_name))
+            lines.append(tb.tb_lineno)
             tb = tb.tb_next
-        said = str(exc)
-        return ("Traceback (most recent call last):\n" + "\n".join(lines) + "\n" if lines else "") \
-            + type(exc).__name__ + (": " + said if said else "")
+        return {"lines": lines[1:], "what": type(exc).__name__ + ((": " + str(exc)) if str(exc) else "")}
     def exact_in(d):                               # {"$decimal": "12.30"}: an exact number (decimals.tag)
         if len(d) == 1 and isinstance(d.get("$decimal"), str):
             return decimal.Decimal(d["$decimal"])
@@ -336,6 +335,68 @@ def _zones(code: str, inputs) -> list[str]:
     return sorted(k for k in found if len(k) < 64 and _ZONE.match(k))[:32]
 
 
+class _TooMuch(Exception):
+    """The child wrote more than MAX_IO bytes."""
+
+
+def _run_bounded(cmd: list[str], request: str, timeout: float, cwd: str) -> types.SimpleNamespace:
+    """Run the child, reading at most MAX_IO bytes of its output (and of its error stream): past that it is killed, so
+    code that floods its pipes cannot fill this process's memory. Raises ``subprocess.TimeoutExpired`` or ``_TooMuch``."""
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env={},
+                            close_fds=True, **_as_nobody())
+    got: dict[str, bytes] = {}
+
+    def drain(name, pipe):
+        got[name] = pipe.read(MAX_IO + 1)
+        if len(got[name]) > MAX_IO:
+            proc.kill()
+        pipe.close()
+    feed = threading.Thread(target=lambda: _feed(proc, request.encode()), daemon=True)
+    readers = [threading.Thread(target=drain, args=(n, p), daemon=True)
+               for n, p in (("out", proc.stdout), ("err", proc.stderr))]
+    for t in (feed, *readers):
+        t.start()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        for t in (feed, *readers):
+            t.join(5)
+    if any(len(v) > MAX_IO for v in got.values()):
+        raise _TooMuch()
+    return types.SimpleNamespace(returncode=proc.returncode, stdout=got.get("out", b"").decode(errors="replace"),
+                                 stderr=got.get("err", b"").decode(errors="replace"))
+
+
+def _feed(proc, data: bytes) -> None:
+    try:
+        proc.stdin.write(data)
+        proc.stdin.close()
+    except OSError:  # the child stopped before reading it all
+        pass
+
+
+def _traceback(code: str, found) -> str:
+    """The child's report of where it stopped (the line of each frame, its own code only) as text, each line named by
+    the function that holds it in ``code`` (worked out here, not in the child)."""
+    if not isinstance(found, dict):
+        return ""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return str(found.get("what") or "")
+    defs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+    def holder(line: int) -> str:
+        inside = [d for d in defs if d.lineno <= line <= (d.end_lineno or d.lineno)]
+        return max(inside, key=lambda d: d.lineno).name if inside else "<module>"
+    rows = [f"  line {n}, in {holder(n)}" for n in found.get("lines") or [] if isinstance(n, int)]
+    return ("Traceback (most recent call last):\n" + "\n".join(rows) + "\n" if rows else "") + str(found.get("what") or "")
+
+
 def run_code(code: str, inputs: dict, *, timeout: float = TIMEOUT) -> dict:
     """Run ``run(inputs)`` in a sandboxed interpreter. Returns ``{"output": dict, "log": str}`` or raises
     SandboxError."""
@@ -350,15 +411,14 @@ def run_code(code: str, inputs: dict, *, timeout: float = TIMEOUT) -> dict:
     with tempfile.TemporaryDirectory(prefix="nova-block-") as tmp:
         os.chmod(tmp, 0o555)
         try:
-            proc = subprocess.run([*boundary["prefix"], sys.executable, "-I", "-S", "-B", "-c", child],
-                                  input=request, capture_output=True, text=True, timeout=timeout, cwd=tmp, env={},
-                                  close_fds=True, **_as_nobody())
+            proc = _run_bounded([*boundary["prefix"], sys.executable, "-I", "-S", "-B", "-c", child], request,
+                                timeout, tmp)
         except subprocess.TimeoutExpired:
             raise SandboxError(f"the block ran longer than {timeout:g} seconds and was stopped") from None
+        except _TooMuch:
+            raise SandboxError("the block's output is too large") from None
         finally:
             os.chmod(tmp, 0o700)
-    if len(proc.stdout) > MAX_IO:
-        raise SandboxError("the block's output is too large")
     try:
         payload = json.loads(proc.stdout)
         if not isinstance(payload, dict):
@@ -369,7 +429,7 @@ def run_code(code: str, inputs: dict, *, timeout: float = TIMEOUT) -> dict:
         raise SandboxError(f"the block stopped without an answer: {why}") from None
     if not payload.get("ok"):
         raise SandboxError(str(payload.get("error") or "the block failed"), str(payload.get("log", "")),
-                           str(payload.get("traceback", "")))
+                           _traceback(code, payload.get("traceback")))
     if not isinstance(payload.get("output"), dict):
         raise SandboxError("the block's answer is not an object")
     return {"output": decimals.untag(payload["output"]), "log": str(payload.get("log", ""))}

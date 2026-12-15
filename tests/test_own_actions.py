@@ -463,3 +463,102 @@ def test_a_proposal_waits_on_a_page_of_its_own_kind(hub):
     hub.propose_action(M(hub, "jo"), action())
     waiting = [w for w in hub.waiting_approvals(M(hub, "rana")) if "Tidy" in w["what"]]
     assert [w["href"] for w in waiting] == ["/actions/tidy-note"]
+
+
+# ----------------------------------------------------------------------------------------------- review of #146
+MATCH_PROBE = """class C:
+    pass
+def run(input):
+    try:
+        1 / 0
+    except Exception as e:
+        match e:
+            case Exception(__traceback__=t):
+                return {'x': str(sorted(t.tb_frame.f_globals))}
+    return {}
+"""
+
+
+def test_code_cannot_reach_the_childs_frames_through_a_class_pattern():
+    a_problem(sandbox.check_code(MATCH_PROBE, "action"), "`__traceback__` is not allowed as a name in a class pattern")
+    # and past the static check the child's own hook refuses what the pattern reads
+    import pytest as _p
+    with _p.MonkeyPatch.context() as m:
+        m.setattr(sandbox, "check_code", lambda code, what="block": [])
+        with pytest.raises(sandbox.SandboxError):
+            sandbox.run_code(MATCH_PROBE, {})
+
+
+def test_a_child_that_floods_its_output_is_stopped_not_buffered():
+    with pytest.raises(sandbox.SandboxError, match="output is too large"):
+        sandbox.run_code("def run(input):\n    return {'x': 'a' * (2 ** 21)}\n", {})
+
+
+def test_created_data_may_not_set_the_lifecycle_or_what_only_nova_writes(hub):
+    made = "{'type': 'PartsOrder', 'data': {'status': 'active', 'part': 'p'}}"
+    approved(hub, customer_action(f"def run(input):\n    return {{'create': [{made}]}}\n",
+                                  writes={"create": ["PartsOrder"]}, params=[], reads=[], output=[]))
+    before = len(hub.records.search("PartsOrder", limit=None))
+    ref, run = live(hub)
+    st = run["steps"]["tidy"]
+    assert st["state"] == "failed" and "status" in st["error"] and "lifecycle" in st["error"], st
+    assert len(hub.records.search("PartsOrder", limit=None)) == before
+
+
+def test_a_refusal_from_making_a_record_still_carries_the_version_hash_and_log(hub):
+    made = "{'type': 'Customer', 'data': {}}"          # a customer needs a name: the hub refuses it
+    approved(hub, customer_action(f"def run(input):\n    print('making')\n    return {{'create': [{made}]}}\n",
+                                  writes={"create": ["Customer"]}, params=[], reads=[], output=[]))
+    ref, run = live(hub)
+    failed = [e for e in hub.track.list(limit=5000) if e["action"] == "step.failed" and e["subject"] == "step:tidy"][0]
+    assert failed["data"]["action_version"] == 1 and failed["data"]["code_sha256"] and "making" in failed["data"]["log"]
+
+
+def test_a_person_s_edit_made_while_the_action_ran_is_not_overwritten(hub):
+    approved(hub, customer_action("def run(input):\n    return {'set': {'active': False}}\n", output=[]))
+    hub.jobs_async = True
+    from conftest import set_access
+    out = hub.propose_workflow(M(hub, "jo"), workflow(), "own")
+    hub.approve_workflow(M(hub, "rana"), "own-run", out["version"])
+    set_access(hub, "own-run", start=["workshop-front-desk"])
+    ref = a_customer(hub)
+    run = hub.engine.start(M(hub, "jo"), "own-run", record=ref)
+    hub.engine.run(run["id"])
+    job = hub.engine.job_start(run["id"], "tidy")
+    rec = hub.records.read(*ref.split("/", 1))
+    hub.update_record(M(hub, "jo"), ref, {**rec, "active": True})          # a person edits it while the job runs
+    hub.engine.job_finish(job, *hub.engine.job_call(job))
+    assert hub.engine.run(run["id"])["steps"]["tidy"]["state"] == "failed"
+    assert hub.records.read(*ref.split("/", 1))["active"] is True
+
+
+def test_a_parameter_named_ref_does_not_stand_in_for_the_record_update_s(hub):
+    code = "def run(input):\n    return {'set': {'active': False}}\n"
+    approved(hub, customer_action(code, params=[{"name": "by", "type": "member"}, {"name": "ref", "type": "string"}],
+                                  output=[]))
+    wf = json.loads(workflow())
+    wf["start"]["do"][0]["params"]["ref"] = "somewhere else"
+    out = hub.propose_workflow(M(hub, "jo"), json.dumps(wf), "own")
+    from conftest import set_access
+    hub.approve_workflow(M(hub, "rana"), "own-run", out["version"])
+    set_access(hub, "own-run", start=["workshop-front-desk"])
+    ref = a_customer(hub)
+    run = hub.engine.run(hub.engine.start(M(hub, "jo"), "own-run", record=ref)["id"])
+    assert run["steps"]["tidy"]["state"] == "done" and hub.records.read(*ref.split("/", 1))["active"] is False
+
+
+def test_an_action_runs_only_on_the_record_type_it_works_on(hub, monkeypatch):
+    from conftest import set_access
+    approved(hub, customer_action())
+    out = hub.propose_workflow(M(hub, "jo"), workflow(), "own")
+    hub.approve_workflow(M(hub, "rana"), "own-run", out["version"])
+    set_access(hub, "own-run", start=["workshop-front-desk"])
+    real = hub.engine._own_block
+
+    def other(run, step):                       # as if the action had been approved for another type than the run's
+        block = real(run, step)
+        block.action.record = "Task"
+        return block
+    monkeypatch.setattr(hub.engine, "_own_block", other)
+    run = hub.engine.run(hub.engine.start(M(hub, "jo"), "own-run", record=a_customer(hub))["id"])
+    assert run["steps"]["tidy"]["state"] == "failed" and "works on Task, not on Customer" in run["steps"]["tidy"]["error"]

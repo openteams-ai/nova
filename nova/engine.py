@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import dataclasses
 import functools
 import itertools
 import json
@@ -3645,6 +3646,8 @@ class Engine:
             raise actionsmod.ActionRefused(f"{a.key} works on {a.record}, not on {ref.split('/', 1)[0]}",
                                            actionsmod.details_of(block))
         block.params = checked
+        rt = hub.record_type(ref.split("/", 1)[0])
+        block.read = {f["path"]: schema.first(rec, f["path"]) for n in a.set if rt and (f := rt.field(n))}
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
@@ -3657,15 +3660,24 @@ class Engine:
         log = str(res.get("log") or "")
         try:
             writes = actionsmod.check_writes(self.hub, a, res.get("output"))
-            as_run = lambda fn, p: self._act(fn, run, step, p, actor, cause)  # noqa: E731
+            as_run = lambda fn, p, st=step: self._act(fn, run, st, p, actor, cause)  # noqa: E731
             if writes["set"]:
-                as_run(act_record_update, {"set": writes["set"]})
+                # the fields it sets are as the code read them: a person's edit made while it ran is not overwritten
+                now = self.hub.records.read(*str(run["record"]).split("/", 1)) or {}
+                moved = [p for p in writes["set"] if schema.first(now, p) != block.read.get(p)]
+                if moved:
+                    raise ValueError(f"{', '.join(moved)} changed while the action ran: run it again")
+                # (a copy of the step with no params of its own: a parameter the action declares, such as ``ref``, is
+                # not the record.update parameter of that name)
+                as_run(act_record_update, {"set": writes["set"]}, dataclasses.replace(step, params={}))
             for made in writes["create"]:
                 as_run(act_record_create, made)
             if writes["comment"]:
                 as_run(act_record_comment, {"by": block.params.get("by"), "body": writes["comment"]})
-        except ValueError as exc:
-            raise actionsmod.ActionRefused(str(exc), actionsmod.details_of(block, log=log)) from None
+        except Exception as exc:  # noqa: BLE001 - a refusal of any kind keeps nothing and carries the run's details
+            more = getattr(exc, "problems", None)
+            said = f"{exc}: {'; '.join(more)}" if more and more != [str(exc)] else str(exc)
+            raise actionsmod.ActionRefused(said, actionsmod.details_of(block, log=log)) from None
         extra = {"action_version": block.version, "code_sha256": block.code_sha256, "runtime": "action",
                  "engine": actionsmod.OwnEngine.name,
                  "writes": {"set": sorted(writes["set"]), "create": [m["type"] for m in writes["create"]],

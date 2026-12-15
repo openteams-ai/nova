@@ -333,7 +333,13 @@ def check_writes(hub, a: Action, answer: dict) -> dict:
         if item.get("type") not in a.create:
             raise ValueError(f"the action made {item.get('type')!r}, which it did not declare (it declares: "
                              f"{', '.join(a.create) or 'no type'})")
-        out_create.append({"type": item["type"], "data": item.get("data") or {}})
+        data = item.get("data") or {}
+        ct = hub.record_type(item["type"])
+        for name, why in unsettable(ct).items():  # made as a person's form would: at its first state, with no stamp
+            f = ct.field(name)
+            if f and schema.get(data, f["path"]):
+                raise ValueError(f"the action gave {name} for the {ct.label} it made, which it may not: {why}")
+        out_create.append({"type": item["type"], "data": data})
     comment = answer.get("comment")
     if comment not in (None, "") and not isinstance(comment, str):
         raise ValueError("comment: text")
