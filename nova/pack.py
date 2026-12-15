@@ -140,6 +140,7 @@ class Pack:
     module_sha256: str = ""          # of the code (a module's pack.py and lib/, an overlay's scripts/): written to the track at install and upgrade
     digest: str = ""                 # of every file in the module (a definition by what it says, other files by their bytes): what a second policy owner reviews
     byte_digest: str = ""            # the digest as it was taken before definitions were JSON: every file by its bytes
+    actions_fn: object = None        # set by the hub: the ``own.<id>`` actions in force (written in Nova, under change control)
     skills_fn: object = None         # set by the hub: the skills the organization runs now (under change control)
     types_fn: object = None          # set by the hub: the record types the organization has now
     requires: list = field(default_factory=list)  # modules this one builds on (a type of its points at a Document)
@@ -311,6 +312,13 @@ class Pack:
         scheme = self.__dict__["_type_schemes"].get(rtype)
         return list((((self.access or {}).get("schemes") or {}).get(scheme) or {}).get("move") or [])
 
+    def knows_action(self, name: str) -> bool:
+        """Whether a workflow step may name this action: a core action, a part's, or an own action in force."""
+        from .engine import CORE_ACTIONS
+        if name in CORE_ACTIONS or name in self.actions:
+            return True
+        return name.startswith("own.") and bool(self.actions_fn) and name in self.actions_fn()
+
     def action_param_specs(self, action: str) -> tuple[list | None, bool]:
         """``(parameters, open)`` an action declares (field specs; ``open``: any other name is kept too), or ``(None,
         False)`` when it declares none (it stays unchecked)."""
@@ -365,7 +373,7 @@ class Pack:
             problems.append(f"trigger.start_guard: there is no guard {wf.start_guard!r} (a pack.py's GUARDS names "
                             f"it)")
         for s in getattr(wf, "on_cancel", None) or []:
-            if s.action and s.action not in CORE_ACTIONS and s.action not in self.actions:
+            if s.action and not self.knows_action(s.action):
                 known = sorted(set(CORE_ACTIONS) | set(self.actions))
                 problems.append(f"on_cancel {s.id}: there is no action {s.action!r} (actions: {', '.join(known)})")
             problems += self._param_problems(s, f"on_cancel {s.id}")
@@ -384,7 +392,7 @@ class Pack:
                     if r not in roles:
                         problems.append(f"step {s.id}: field {f['name']}: there is no group {r!r} (groups: "
                                         f"{', '.join(sorted(roles))})")
-            if s.action and s.action not in CORE_ACTIONS and s.action not in self.actions:
+            if s.action and not self.knows_action(s.action):
                 known = sorted(set(CORE_ACTIONS) | set(self.actions))
                 problems.append(f"step {s.id}: there is no action {s.action!r} (actions: {', '.join(known)})")
             problems += self._param_problems(s, f"step {s.id}")
