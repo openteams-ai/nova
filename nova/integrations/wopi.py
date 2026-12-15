@@ -32,8 +32,10 @@ the version's comment and are its ``authors``, so a review that is "not by the r
 them, whoever's save it was. Opening a document to read (Open) makes nobody an author.
 
 **Comments in the file.** A comment may be written in the document itself (Collabora's own comments), and a mention in one
-is a link to the member's page. When Nova receives a save (an autosave too), each comment in the file it has not sent before is
-sent (``_tell_mentioned``, ``filecomments.py``): to each member it links to and, for a person's reply in a thread, to each agent
+is a link to the member's page (in a spreadsheet or a presentation, which hold no link, the words ``@<name>``, read against the
+members the editor offers for the record: a name that is no one, or more than one, sends nothing and is noted on the track as
+``mention.unmatched``). When Nova receives a save (an autosave too), each comment in the file it has not sent before is
+sent (``_tell_mentioned``, ``filecomments.py``): to each member it names and, for a person's reply in a thread, to each agent
 in that thread, by whoever saved, as a comment on the record would. ``file_comments`` remembers the comments sent (by
 ``sent_key``), so each is sent once, whatever else the file mentions; a comment never saved sends nothing.
 
@@ -398,7 +400,7 @@ class Wopi:
         in it). An agent's own comment sends nothing, and the saver is not sent their own. A member who may not read the
         record is left out, as in any comment. Noting it never fails the save."""
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
-        if ext not in ("docx", "odt"):
+        if not filecomments.reads(ext):
             return
         try:
             got = self.hub.db.get_file(blob)
@@ -409,6 +411,7 @@ class Wopi:
             agents = {m["name"]: m["id"] for m in self.hub.members("agent")}
             from ..mentions import mentions_of
             mentions = mentions_of(self.hub)
+            offered = None  # a spreadsheet's or presentation's comments carry no link: names are read against these
             for t in filecomments.threads(comments):
                 present: dict[str, None] = {}  # the agents in this thread so far
                 for c in t["comments"]:
@@ -419,10 +422,19 @@ class Wopi:
                     if row:
                         present.update({m: None for m in row["sent_to"] if m in agents.values()})
                         continue
-                    ids = [m for m in dict.fromkeys([*filecomments.linked(c), *(present if c["parent"] else ())])
-                           if m != member["id"]]
-                    if not ids:
+                    unmatched: list[str] = []
+                    if ext in filecomments.PLAIN_KINDS:
+                        if offered is None:
+                            offered = self._offered(mentions, member, ref)
+                        named, unmatched = filecomments.named(c["text"], offered)
+                    else:
+                        named = filecomments.linked(c)
+                    ids = [m for m in dict.fromkeys([*named, *(present if c["parent"] else ())]) if m != member["id"]]
+                    if not ids and not unmatched:
                         continue
+                    for why in unmatched:  # said once: the comment is kept below, so later saves do not say it again
+                        self.hub.track.append(member, "mention.unmatched", ref, data={"field": field, "file": sess["name"],
+                                                                                       "comment": c["key"], "why": why})
                     words = c["text"][:500]
                     sent = mentions.mention(member, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
                                             anchor=f"file:{field}:{t['key']}", quote=words, field=field, file=sess["name"],
@@ -434,6 +446,15 @@ class Wopi:
                     present.update({m: None for m in to if m in agents.values()})
         except Exception:  # noqa: BLE001 - a notice that cannot be sent never costs the person their save
             return
+
+    @staticmethod
+    def _offered(mentions, member: dict, ref: str) -> list[dict]:
+        """Whom the editor offers ``member`` to mention on ``ref`` (the list ``UI_Mention`` answers): who a typed name is
+        read against. Nobody when ``member`` may not mention anyone here."""
+        try:
+            return [{"id": m["id"], "name": m["name"]} for m in mentions.candidates(member, ref)]
+        except HubError:
+            return []
 
     def _may_still_write(self, mid: str, rtype: str) -> bool:
         try:

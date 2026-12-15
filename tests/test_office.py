@@ -30,6 +30,7 @@ DISCOVERY = """<?xml version="1.0" encoding="utf-8"?>
 <app name="impress"><action ext="odp" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 <app name="word"><action ext="docx" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 <app name="excel"><action ext="xlsx" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
+<app name="powerpoint"><action ext="pptx" name="edit" urlsrc="http://collabora.internal:9980/browser/x/cool.html?"/></app>
 </net-zone>{proof}</wopi-discovery>"""
 
 

@@ -34,7 +34,8 @@ an agent wrote after reading outside words, and framed as content to read when a
 suggests nothing, starts no thread without a mention, and what it writes is held to ``web_access.comment_problems``;
 ``Hub.web_barred`` lets its comment, reply and ``mention.answered`` through only while :meth:`Mentions.reply` is answering
 an open mention of it.
-Every step is on the track: ``mention.created``, ``mention.refused``, ``mention.answered``,
+Every step is on the track: ``mention.created``, ``mention.refused``, ``mention.unmatched`` (an ``@name`` in a spreadsheet's
+or presentation's comment that is no one offered, or more than one: no words, no name), ``mention.answered``,
 ``suggestion.proposed``, ``suggestion.accepted``, ``suggestion.rejected``.
 """
 
