@@ -5661,6 +5661,25 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         return self._in_force_row(rt, rec)
 
+    def _told_through(self, viewer: dict | None, ref: str) -> tuple[int, int | None] | None:
+        """For a record being revised that the viewer has no part in, how far its history is told to them: ``(version,
+        seq)``, the revision in force and the first event they are not told of (the draft's first write; None when the draft
+        has no event of its own). None for anyone told everything. Events pair with versions from the tail, as
+        ``_record_changes`` reads them: the first versions written with no event come first."""
+        rtype, _, rid = ref.partition("/")
+        held = self._in_force_for(viewer, self.records.read(rtype, rid) or {})
+        if not held:
+            return None
+        versions = [v["version"] for v in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", ASC)],
+                                                                       fields=["version"])]
+        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {
+            "$in": ["record.created", "record.updated", "record.converted"]}}, sort=[("seq", ASC)])
+        seqs = [e["seq"] for e in events if e["action"] != "record.converted" or (e.get("data") or {}).get("kind_change")]
+        lead = len(versions) - len(seqs)
+        after = sum(1 for v in versions if v <= held["version"]) - lead   # how many of the writes are told
+        boundary = seqs[max(0, after)] if max(0, after) < len(seqs) else None
+        return held["version"], boundary
+
     def face_of(self, member: dict | None, rec: dict | None, reach=None) -> dict | None:
         """The stored record as the member may see it: redacted, and, for a record being revised that they have no
         part in, the revision in force in the draft's place (its values and files; the record's own meta)."""
@@ -6236,9 +6255,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rows = self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)])
         # a reader with no part in a revision is shown the revision in force, never the draft: the versions written
         # since are not theirs (the rule of ``read_record`` and ``face_of``)
-        held = self._in_force_for(member, self.records.read(rtype, rid) or {}) if rows else None
-        if held:
-            rows = [r for r in rows if r["version"] <= held["version"]]
+        cut = self._told_through(member, f"{rtype}/{rid}") if rows else None
+        if cut:
+            rows = [r for r in rows if r["version"] <= cut[0]]
         with self.db.reads_once(), self.definitions_read_once():  # each version is read through the same definitions and lists: once, not for each
             rt = self.record_type_for_reading(rtype)
             reach = self.reach(member)  # one for the lot, and the type's hidden fields: the same in each version

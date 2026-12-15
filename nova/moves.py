@@ -633,12 +633,10 @@ class MovesMixin:
                                      sort=[("seq", ASC)])
         events = [e for e in events if e["action"] != "record.converted" or (e.get("data") or {}).get("kind_change")]
         # a record being revised that the viewer has no part in: what happened up to the revision in force, and nothing of the draft
-        held = self._in_force_for(viewer, self.records.read(rtype, rid) or {}) if versions else None
-        if held:
-            versions = [v for v in versions if v["version"] <= held["version"]]
-            seqs = [e["seq"] for e in events if e["action"] in ("record.created", "record.updated", "record.converted")]
-            limit = seqs[len(versions) - 1] if len(versions) <= len(seqs) and versions else -1
-            events = [e for e in events if e["seq"] <= limit or (e["action"] == "record.transitioned" and (e.get("cause") or 1 << 60) <= limit)]
+        cut = self._told_through(viewer, ref) if versions else None
+        if cut:
+            versions = [v for v in versions if v["version"] <= cut[0]]
+            events = [e for e in events if cut[1] is None or e["seq"] < cut[1]]
         # what a restriction of its subject withholds from this viewer is not read here either: the whole record's
         # fields, or the ones it names
         kept = visibility.withheld(self.redact(viewer, versions[-1]["data"])) if versions else None
@@ -821,6 +819,8 @@ class MovesMixin:
 
     def _run_rows(self, viewer, view, ref: str, who) -> list[tuple[int, dict]]:
         runs = {r["id"]: r for r in self.db.runs.find({"record": ref})}
+        cut = self._told_through(viewer, ref) if runs else None
+        before = cut[1] if cut else None  # the first event of a draft the viewer has no part in
         if not runs:
             return []
         acts = ["run.started", "run.completed", "run.cancelled", "run.stopped", "step.activated", "step.done",
@@ -828,6 +828,8 @@ class MovesMixin:
                 "item.claimed", "item.released", "item.escalated", "item.taken_over", "item.passed_on", "item.overdue"]
         out = []
         for e in self.db.events.find({"run_id": {"$in": list(runs)}, "action": {"$in": acts}}, sort=[("seq", ASC)]):
+            if before is not None and e["seq"] >= before:
+                continue
             run = runs[e["run_id"]]
             wf = view.workflow_of_run(run["id"])
             title = str(run.get("title") or "").split(": ", 1)[0] or "the work"
