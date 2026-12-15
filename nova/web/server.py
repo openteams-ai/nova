@@ -38,6 +38,7 @@ from .. import fields as fieldmod
 from .. import pack as packmod
 from .. import reach as reachmod
 from .. import schema
+from .. import visibility
 from .. import web_access
 from ..track import SIGNED_IN_THROUGH
 from ..integrations import oidc as oidc_mcp, tapas
@@ -320,15 +321,27 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         self.routes.append((method, re.compile(pattern + r"/?$"), fn, auth))
 
     # ------------------------------------------------------------------------------------------ dispatch
-    def handle(self, method: str, raw_path: str, headers: dict, body: bytes) -> tuple[int, dict, bytes]:
-        """A request, answered. In Tapas mode (``NOVA_AUTH=tapas``) an HTML page goes out with the app's prefix on its
+    def _record_route(self, handle, rtype: str, rid: str, rest: str, req):
+        """A module's record route: the core asks first whether this person may read the record, whatever the handler
+        does (a record withheld whole from them is not theirs to read either)."""
+        rec = self.hub.read_record(req["me"], f"{rtype}/{rid}")
+        if (visibility.withheld(rec) or {}).get("whole"):
+            raise Denied("this record is withheld from you")
+        return handle(self, req, rtype, rid, rest)
+
+    def handle(self, method: str, raw_path: str, headers: dict, body: bytes, *,
+               side: bool = False) -> tuple[int, dict, bytes]:
+        """A request, answered. ``side``: it came in on an extra listener (``--route-host``), which serves only the routes
+        marked ``side`` and never the core. In Tapas mode (``NOVA_AUTH=tapas``) an HTML page goes out with the app's prefix on its
         addresses and with the page script (``prefix.py``)."""
         with self.hub.kind_changes_kept():  # one look at the track's kind changes for the whole request, never kept past it
+            got = self.respond(method, raw_path, headers, body, side=side)
             if not tapas.enabled():
-                return self.respond(method, raw_path, headers, body)
-            return prefixmod.on_the_way_out(prefixmod.taken(headers), *self.respond(method, raw_path, headers, body))
+                return got
+            return prefixmod.on_the_way_out(prefixmod.taken(headers), *got)
 
-    def respond(self, method: str, raw_path: str, headers: dict, body: bytes) -> tuple[int, dict, bytes]:
+    def respond(self, method: str, raw_path: str, headers: dict, body: bytes, *,
+                side: bool = False) -> tuple[int, dict, bytes]:
         url = urllib.parse.urlsplit(raw_path)
         path, query = url.path, dict(urllib.parse.parse_qsl(url.query))
         is_api = path.startswith("/api/")
@@ -345,6 +358,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             if path not in self.STATIC and not path.startswith("/static/fonts/"):
                 self.hub.sync_modules()  # a module the command line installed, upgraded or removed: loaded, or taken out
             own = hooks.own_route(self.hub.pack, path)  # an address a module answers with an access of its own (nova/hooks.py)
+            if side and not (own and own.get("side")):  # asked again here: a module may have gone since the listener looked
+                return 404, {}, b""
             if own:
                 return own["handle"](self, method, raw_path, headers, body)
             if path.startswith("/mcp/"):  # MCP servers, with a member's token (mcp_pages, mcp.py)
@@ -401,7 +416,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                         q = urllib.parse.urlencode(query)
                         return 303, {"Location": nested + m.group(3) + (f"?{q}" if q else "")}, b""
         # the core's own routes, then a module's record routes (nova/hooks.py), each looked up for this request
-        module_routes = [(m, _Any, functools.partial(spec["handle"], self, rtype=got[0], rid=got[1], rest=got[2]), True)
+        module_routes = [(m, _Any, functools.partial(self._record_route, spec["handle"], *got), True)
                          for m, spec, got in hooks.record_routes(self.hub.pack, path)]
         for m, rx, fn, auth in [*self.routes, *module_routes]:
             match = rx.match(path)
@@ -677,7 +692,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         hub = self.hub
         hub.sync_modules()
         return {"tapas": self.tapas, "prefix": prefixmod.prefix_status() if self.tapas else None,
-                "modules": [m.id for m in getattr(hub.pack, "modules", None) or []],  # whose SELFCHECKS run (selfcheck.py)
+                # what runs, by what was loaded: ``nova selfcheck`` runs a module's SELFCHECKS only from the same files
+                "modules": {m.id: {"digest": m.digest, "sha256": m.module_sha256}
+                            for m in getattr(hub.pack, "modules", None) or [] if m.id not in hub.module_problems},
                 "modules_not_running": dict(hub.module_problems),
                 "connectors_not_running": dict(hub.connector_problems),
                 "organization_not_running": hub.pack_problem or ""}
@@ -6945,8 +6962,8 @@ def make_handler(app, only: bool = False, *, max_body=MAX_BODY, timeout: float |
                 self.end_headers()
                 return
             pack = getattr(getattr(app, "hub", None), "pack", None)  # the portal's app has no hub of its own
-            passed = None if only else hooks.pass_route(pack, self.path.split("?", 1)[0])
-            if passed:  # a module's own connection handling, a websocket's say (nova/hooks.py)
+            passed = hooks.pass_route(pack, self.path.split("?", 1)[0])
+            if passed and (not only or passed.get("side")):  # a module's own connection handling, a websocket's say (nova/hooks.py)
                 return passed["handle"](self)
             try:
                 n = int(self.headers.get("Content-Length") or 0)
@@ -6991,7 +7008,7 @@ def make_handler(app, only: bool = False, *, max_body=MAX_BODY, timeout: float |
             headers[CLIENT_HEADER] = client(self.client_address[0], headers)  # set here, never by the client
             headers[PROXIED_HEADER] = "1" if _near(self.client_address[0]) else ""  # likewise: who may be believed
             headers[prefixmod.PEER_HEADER] = self.client_address[0]  # likewise: whose connection this is
-            status, h, payload = app.handle(self.command, self.path, headers, body)
+            status, h, payload = app.handle(self.command, self.path, headers, body, **({"side": True} if only else {}))
             self.send_response(status)
             for k, v in h.items():
                 for one in (v if isinstance(v, list) else [v]):  # Set-Cookie may be several: one header each

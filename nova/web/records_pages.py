@@ -1008,7 +1008,7 @@ class RecordPages:
             kb = f' <span class="muted">{max(1, round(size / 1024))} KB</span>' if isinstance(size, int) else ""
             href = f"/records/{urllib.parse.quote(str(rec.get('resourceType', '')))}/{urllib.parse.quote(rec['id'])}/files/{a['blob']}"
             viewer = hooks.viewer_for(self.hub.pack, name, str(a.get("contentType") or ""))  # a module's, or the office editor
-            office = viewer[0]["buttons"](self, rec, a) if viewer and viewer[0].get("buttons") else ""
+            office = hooks.ask(viewer[0], "buttons", "", self, rec, a, kind=str) if viewer else ""
             return f'<a href="{e(href)}">{e(name)}</a>{kb}{office}'
         url = str(a.get("url") or "")
         if re.match(r"https?://", url):
@@ -3386,13 +3386,15 @@ class RecordPages:
         if ctype in self.IMAGES:
             return f'<figure class="rec-file">{head}</p><img class="doc-image" src="{e(href)}" alt="{e(name)}"></figure>'
         if viewer:
-            src = viewer["embed"](self, rec, a)
+            src = hooks.ask(viewer, "embed", None, self, rec, a, kind=str)
+            if src is None:  # the viewer failed: the file is there to download
+                return f'<figure class="rec-file rec-file-box">{head}</p></figure>'
             if src:
-                buttons = viewer["buttons"](self, rec, a) if viewer.get("buttons") else ""
+                buttons = hooks.ask(viewer, "buttons", "", self, rec, a, kind=str)
                 n = next(_IDS)
                 # the frame takes focus only on a click, or on Enter on "Work in the document" (the page's script holds it
                 # inert until then); a link before it and one after it skip it
-                refused = viewer["refused"](self, rec, a) if viewer.get("refused") else ""
+                refused = hooks.ask(viewer, "refused", "", self, rec, a, kind=str)
                 return (f'<figure class="rec-file" data-doc>{head}{buttons}</p>{refused}'
                         f'<p class="doc-skip"><a href="#doc-end-{n}">Skip the document</a> '
                         f'<button type="button" class="btn secondary" data-doc-work hidden>Work in the document</button></p>'
@@ -3533,8 +3535,9 @@ class RecordPages:
                     ctype = str(a.get("contentType") or "").split(";", 1)[0].strip().lower()
                     found = hooks.viewer_for(self.hub.pack, name, ctype)
                     viewer = frame = ""
-                    if found and found[1] in (found[0].get("shown") or found[0]["extensions"]) and found[0].get("revision"):
-                        viewer, frame = found[0]["revision"](self, base, f["name"], a, version) or ("", "")
+                    if found and found[1] in (found[0].get("shown") or found[0]["extensions"]):
+                        got = hooks.ask(found[0], "revision", None, self, base, f["name"], a, version, kind=tuple)
+                        viewer, frame = got if got and len(got) == 2 else ("", "")
                     opens = f' <a class="btn secondary" href="{e(viewer)}">Open read only</a>' if viewer else ""
                     head = (f'<figure class="rec-file"><p class="rec-file-head"><b>{e(name)}</b> '
                             f'<a href="{e(href)}" download>Download</a>{opens}</p>')

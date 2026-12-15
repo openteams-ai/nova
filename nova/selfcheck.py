@@ -17,7 +17,8 @@ What the server alone knows (the prefix the gateway sent, the modules it is not 
 ``/api/selfcheck``: the check runs as a separate process. That endpoint exists only in Tapas mode and answers only a
 request that carries the token ``nova serve`` wrote at its start (a 0600 file, ``selfcheck.token``, in the state folder).
 Outside Tapas mode the checks that need it (``modules`` and ``prefix``) have nothing to ask and pass
-without a word: the prefix and the gateway are Tapas's. The checks run again every hour in ``nova serve
+without a word: the prefix and the gateway are Tapas's. The checks a module adds (``SELFCHECKS``) need it too, to learn
+which modules the server runs and what was reviewed of them: a plain ``nova selfcheck`` does not run them. The checks run again every hour in ``nova serve
 --agents`` (``start_hourly``), with the same lines.
 
 The checks are a list of named functions, each registered with ``@check("name")``: a check returns a note (or None), or
@@ -343,22 +344,39 @@ def modules_match(ctx: Context):
 # ----------------------------------------------------------------------------------------------------- running them
 def module_checks(ctx: Context, modules=None) -> list[tuple[str, Callable]]:
     """The checks the installed modules add (``SELFCHECKS`` in a module's pack.py, ``nova/hooks.py``). ``modules``: the parts
-    to ask; none given, the modules the running server names (``/api/selfcheck``, in Tapas mode), read from the files."""
+    to ask; none given, the modules the running server names (``/api/selfcheck``, in Tapas mode), read from the files only
+    when they are still the ones the server runs (by both digests: no other code is run here)."""
+    broken = []
     if modules is None:
         modules = []
         try:
-            status = ctx.status()
-            # only what the server runs: a module whose files changed since they were reviewed is not run here either
-            ids = [m for m in status.get("modules") or [] if m not in (status.get("modules_not_running") or {})]
+            running = ctx.status().get("modules") or {}
         except (NotInTapas, CheckFailed):
-            ids = []
+            running = {}
         from . import pack as packmod
-        for mid in ids:
+        for mid, seal in running.items():
             try:
-                modules.append(packmod.load_module(mid))
-            except Exception:  # noqa: BLE001 - a module that does not load is the "modules" check's to say
-                continue
-    return [(name, fn) for m in modules for name, fn in (getattr(m, "selfchecks", None) or {}).items()]
+                if not seal.get("digest"):
+                    raise ValueError("the server gave no digest to check its files by")
+                modules.append(packmod.load_module(mid, expect_sha256=seal.get("sha256"), expect_digest=seal["digest"]))
+            except Exception as exc:  # noqa: BLE001 - said, not run
+                broken.append((f"module {mid}", _failing(f"its checks were not run: {exc}")))
+    return broken + [(name, _scrubbed(ctx, fn)) for m in modules
+                     for name, fn in (getattr(m, "selfchecks", None) or {}).items()]
+
+
+def _failing(why: str) -> Callable:
+    def fn(ctx):
+        raise CheckFailed(why[:600])
+    return fn
+
+
+def _scrubbed(ctx: Context, check_fn: Callable) -> Callable:
+    """A module's check, its passing note scrubbed as a failure is: it may carry a URL with a password."""
+    def fn(c):
+        note = check_fn(c)
+        return scrub(str(note), ctx.env) if note else note
+    return fn
 
 
 def run_checks(env=None, port: int = 8200, *, modules=None) -> list[Result]:

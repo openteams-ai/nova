@@ -488,4 +488,3 @@ class OfficePages:
             return 404, {"Content-Type": "application/json"}, json.dumps({"error": "WOPI is not set up"}, default=decimals.jsonable).encode()
         query = dict(urllib.parse.parse_qsl(url.query))
         return self.wopi.handle(method, url.path, query, headers, body, raw_path)
-
