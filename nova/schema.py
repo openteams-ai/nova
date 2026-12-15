@@ -3804,6 +3804,24 @@ def state_words(st) -> str:
     return text[:1].upper() + text[1:] if text and not text.isupper() else text
 
 
+def human(key) -> str:
+    """A key or slug as words: found_in_chart, review-flagged, valueQuantity -> Found in chart, ..."""
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(key)).replace("_", " ").replace("-", " ").strip()
+    if not text or text.isupper():
+        return text
+    # a lone capital after the first word is a name's own letter ("Lab A", "Bay B"), not a word to lower
+    words = [w if i and len(w) == 1 and w.isupper() else w.lower() for i, w in enumerate(text.split(" "))]
+    return " ".join(words)[:1].upper() + " ".join(words)[1:]
+
+
+def choice_label(f: dict | None, v) -> str:
+    """A choice in words: the field's label for it, else the code as words (new-concern -> New concern)."""
+    if v is None:
+        return ""
+    words = choice_words(f, v)
+    return human(words) if words == str(v) and re.fullmatch(r"[a-z][a-z0-9_-]*", words) else words
+
+
 def stage_words(status: str | None, said: str) -> str:
     """Where a record is, in words: its status, then the workflow's words for the stage it is at (``Draft · Deciding on
     the draft``). The status is not said twice: when the stage's words are the status's, or begin with them (``Released``,
