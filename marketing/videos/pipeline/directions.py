@@ -55,11 +55,10 @@ import re
 import tomllib
 from pathlib import Path
 
-from playwright.sync_api import TimeoutError as PageTimeout
-
 from . import inset as INS
+from . import split as SP
 from .themes import theme_of
-from .recorder import Failed
+from .errors import Failed
 
 
 def fill_in(text: str) -> str:
@@ -98,7 +97,7 @@ def load(path: Path) -> dict:
 
 TOP = {"sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "theme", "scene"}  # a directions file's keys
 PACES = (0.75, 2.5)  # the paces a directions file may set
-SCENE = {"min", "prep", "steps", "card", "lower_at"}  # a [scene.N] table's
+SCENE = {"min", "prep", "steps", "card", "lower_at", "split"}  # a [scene.N] table's
 LOWER_PX = (250, 900)  # a lower_at in px: its foot's height, from just over the captions (overlay.js) to near the top
 
 
@@ -142,6 +141,8 @@ def check_file(directions: dict, scenes):
             raise SystemExit(f"[scene.{n}]: no key {', '.join(bad)} (a scene's keys: {', '.join(sorted(SCENE))})")
         if "lower_at" in d:
             lower_place(d["lower_at"], f"[scene.{n}]")
+        if "split" in d:
+            SP.check_split(n, d["split"], SP.signed_in(directions, scenes), next((s for s in scenes if s.n == int(n)), None))
 
 
 def scene_steps(directions: dict, scene, n_sentences: int) -> tuple[list[dict], dict, float]:
@@ -156,8 +157,8 @@ def scene_steps(directions: dict, scene, n_sentences: int) -> tuple[list[dict], 
             steps.setdefault(at, ([], []))[0].append({"unbox": "all"})
             steps[at][0].append({"box": i + 1})
         return prep, steps, 0.0
-    check(scene.n, "prep", d.get("prep", []))
-    check(scene.n, "steps", d.get("steps", []))
+    check(scene.n, "prep", d.get("prep", []), d.get("split"))
+    check(scene.n, "steps", d.get("steps", []), d.get("split"))
     for st in d.get("steps", []):
         at = st.get("at", 1)
         if at == "end":
@@ -184,7 +185,7 @@ def holds(directions: dict, scene, n_sentences: int) -> dict:
 
 
 # A step's keys that qualify its action, never the action itself.
-MODIFIERS = ("at", "after", "on", "into", "nav", "dialog", "cps", "end", "newline", "exact", "to", "place",
+MODIFIERS = ("at", "after", "pane", "on", "into", "nav", "dialog", "cps", "end", "newline", "exact", "to", "place",
              "track_name", "lower_at")
 # The actions (Actor.run): each step names one.
 VERBS = {"goto", "reload", "click", "point", "type", "fill", "passphrase", "select", "check", "scroll", "top", "box",
@@ -206,9 +207,13 @@ LINK_OF = """e => { for (const n of (Array.isArray(e) ? e : [e])) {
   return null; }"""
 
 
-def check(n: int, where: str, acts: list):
-    """Every action names one known verb (a cut's too), so a typo stops the build before it records anything."""
+def check(n: int, where: str, acts: list, split=None):
+    """Every action names one known verb (a cut's too), so a typo stops the build before it records anything. split:
+    the scene's two people, when it is split (a step's `pane` is for those scenes only)."""
     for act in acts:
+        if isinstance(act, dict):
+            SP.check_pane(n, where, act, split)
+            SP.check_no_switch(n, where, act, split)
         verbs = [k for k in act if k not in MODIFIERS] if isinstance(act, dict) else []
         if (len(verbs) != 1 and set(verbs) not in PAIRS) or not set(verbs) <= VERBS:
             unknown = [k for k in verbs if k not in VERBS]
@@ -246,7 +251,7 @@ def check(n: int, where: str, acts: list):
                 raise SystemExit(f"scene {n}, {where}: {act!r}: attach names a file in the video's files folder "
                                  "(out/v3/<slug>/files/), by its path inside it")
         if verbs[0] == "cut":
-            check(n, f"{where}, in a cut", act["cut"])
+            check(n, f"{where}, in a cut", act["cut"], split)
 
 
 def attachments(directions: dict) -> list[str]:
@@ -392,6 +397,7 @@ class Actor:
         self.track_name = track_name  # and its name, at the strip's left
         self.files = files  # the video's files folder (out/v3/<slug>/files/): what attach puts on a form
         self.order = order or []  # the scene's actions as they run (in_order), for what a label keeps clear of
+        self.pane = "left"  # a split scene: the pane a step with no `pane` of its own runs in (a cut's is its own)
         self.quiet = False  # inside a cut: no cursor, no pauses, nothing typed key by key
         self.misses: list[dict] = []  # every target not found: {sentence, action, target, what}
         self.labels: list[dict] = []  # each callout label that covers something: {sentence, callout, side, covers}
@@ -411,6 +417,7 @@ class Actor:
     def el(self, target: str, clickable: bool = True, timeout: float = 15000, act: dict | None = None):
         """The target on the page: an element, or (a field's row=, not to be clicked) its label and value. Not there
         within `timeout`: the miss is noted and the take fails (Failed)."""
+        from playwright.sync_api import TimeoutError as PageTimeout  # here: the directions check needs no browser
         try:
             if target.startswith("css="):
                 loc = self.page.locator(target[4:]).locator("visible=true").first
@@ -467,6 +474,8 @@ class Actor:
     def run(self, act: dict):
         verb = next((k for k in act if k not in MODIFIERS), None)
         v = act.get(verb)
+        if self.rec.split_names:
+            self.rec.use(act.get("pane", self.pane))
         page = self.page
         if verb == "goto":
             self.rec.ready("page")  # what is up to read goes with the page: read first
@@ -563,7 +572,13 @@ class Actor:
                          f"{', '.join(got['covers'])}")
         elif verb == "unbox":
             self.rec.ready(self.rec.up("box:") if str(v) == "all" else [f"box:{int(v)}"])
-            page.evaluate("id => __phv.unbox(id)", v)
+            if str(v) == "all" and self.rec.split_names:  # ready() marked every box down: take them down in both panes
+                for which in SP.PANES:
+                    self.rec.use(which)
+                    self.page.evaluate("id => __phv.unbox(id)", v)
+                self.rec.use(act.get("pane", self.pane))
+            else:
+                page.evaluate("id => __phv.unbox(id)", v)
         elif verb == "card":
             if v is True:
                 self.rec.cover(*title_card(self.scene))
@@ -641,12 +656,13 @@ class Actor:
                 self.rec.ready("page")
 
             def quietly():
-                was, self.quiet = self.quiet, True
+                was, self.quiet, in_pane = self.quiet, True, self.pane
+                self.pane = act.get("pane", self.pane)  # what is in the cut runs in the cut's pane
                 try:
                     for each in v:
                         self.run(each)
                 finally:
-                    self.quiet = was
+                    self.quiet, self.pane = was, in_pane
                 self.settle()
             self.rec.cut(quietly)
         elif verb == "press":

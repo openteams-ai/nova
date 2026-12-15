@@ -26,8 +26,10 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from . import pace as P
+from . import split as SP
 from . import themes as T
 from .brand import NAME
+from .errors import Failed  # noqa: F401 (the recorder's callers import it from here)
 
 HERE = Path(__file__).resolve().parent
 W, H = 1920, 1080
@@ -61,8 +63,16 @@ class Shot:
     events: list[tuple[float, str, str]] = field(default_factory=list)  # timed(): (t, "up" or "down", what)
 
 
-class Failed(RuntimeError):
-    """The hub did not do what the scene shows: nothing is faked, the build stops."""
+@dataclass
+class Pane:
+    """One browser context and its page: a scene has one, or two when it is split (pipeline/split.py)."""
+    ctx: object
+    page: object
+    cdp: object
+    w: int
+    h: int
+    member: str | None = None
+    raw: list | None = None  # split scenes: this pane's frames (path, seconds from the scene's start)
 
 
 CARD = """<!doctype html><html><head><meta charset="utf-8"><style>
@@ -145,6 +155,7 @@ COVER = """html => { let d = document.getElementById('phv-cover');
   d.shadowRoot.innerHTML = html; d.style.opacity = '1'; }"""
 UNCOVER = """() => { const d = document.getElementById('phv-cover');
   if (d) { d.style.opacity = '0'; setTimeout(() => d.remove(), 700); } }"""
+ONE_PANE = ("strip",)  # kept things drawn once across a split frame: on the left pane only (DIRECTIONS.md, Split screen)
 NO_STRIP = {"track": [], "stage": None, "on": False, "name": None}
 
 
@@ -165,7 +176,11 @@ class Recorder:
         self.pw = sync_playwright().start()
         self.browser = self.pw.chromium.launch(args=["--hide-scrollbars", "--force-color-profile=srgb"],
                                                env=browser_env())
-        self.member = None
+        self.panes: list[Pane] = []
+        self.pane: Pane | None = None  # the pane steps run in now
+        self.split_names: list[str] | None = None  # a split scene's people, left then right; None: one pane
+        self.split_labels: list[str] = []
+        self._mix = None  # the page that joins a split scene's frames (split.js), opened when first needed
         self.strip_state = dict(NO_STRIP)  # the stage strip (Recorder.strip)
         self.inset_state = None  # the inset over the page (Recorder.inset)
         self.lower_where = "bottom"  # where the lower third goes (Recorder.lower_at)
@@ -174,20 +189,106 @@ class Recorder:
         self._frames: list[tuple[str, float]] | None = None
         self._n = 0
 
+    # the pane steps run in: what the rest of the recorder and the Actor call the page, context and person
+    @property
+    def page(self):
+        return self.pane.page
+
+    @property
+    def ctx(self):
+        return self.pane.ctx
+
+    @property
+    def cdp(self):
+        return self.pane.cdp
+
+    @property
+    def member(self):
+        return self.pane.member
+
+    @member.setter
+    def member(self, v):
+        self.pane.member = v
+
     def _context(self):
+        pane = self._new_pane(W, H, first=True)
+        self.panes, self.pane = [pane], pane
+
+    def _new_pane(self, w: int, h: int, first: bool = False) -> Pane:
         # bypass_csp: this browser doesn't enforce a page's content security policy, so the overlay's styles and an
         # inset's drawn page (inline styles, a data: image) work on the portal too. The hub and portal are unchanged.
-        self.ctx = self.browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=1,
-                                            locale="en-CA", timezone_id="America/Halifax",
-                                            reduced_motion="no-preference", bypass_csp=True,
-                                            **({"color_scheme": "light"} if self.theme == "light" else {}))
+        ctx = self.browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=1,
+                                       locale="en-CA", timezone_id="America/Halifax",
+                                       reduced_motion="no-preference", bypass_csp=True,
+                                       **({"color_scheme": "light"} if self.theme == "light" else {}))
         # the overlay's colours for this theme, before the overlay itself (overlay.js reads window.__phvPalette)
-        self.ctx.add_init_script(script=overlay_palette(self.theme))
-        self.ctx.add_init_script(path=str(HERE / "overlay.js"))
-        self.page = self.ctx.new_page()
-        self.page.set_default_timeout(30000)
-        self.cdp = self.ctx.new_cdp_session(self.page)
-        self.cdp.on("Page.screencastFrame", self._frame)
+        ctx.add_init_script(script=overlay_palette(self.theme))
+        ctx.add_init_script(path=str(HERE / "overlay.js"))
+        for name, (script, handles) in self._kept.items():  # what the scenes before kept on every page
+            if first or name not in ONE_PANE:
+                handles.append(ctx.add_init_script(script=script))  # tracked: the next keep() takes it back too
+        page = ctx.new_page()
+        page.set_default_timeout(30000)
+        cdp = ctx.new_cdp_session(page)
+        pane = Pane(ctx, page, cdp, w, h)
+        cdp.on("Page.screencastFrame", lambda ev: self._frame(ev, pane))
+        return pane
+
+    # ------------------------------------------------------------------ split scenes (pipeline/split.py)
+    def open_split(self, names: list[str], labels: list[str] | None = None):
+        """Off camera, before a split scene: two panes, left and right, each half the video's width, the first
+        page's context and a second one (so two people, two cookies). Steps run in the left one until use()."""
+        self.close_split()
+        self.split_names, self.split_labels = list(names), list(labels or names)
+        first = self.panes[0]
+        first.page.set_viewport_size({"width": SP.PANE_W, "height": SP.PANE_H})
+        first.w, first.h = SP.PANE_W, SP.PANE_H
+        self.panes.append(self._new_pane(SP.PANE_W, SP.PANE_H))
+        self.use("left")
+
+    def close_split(self):
+        """Back to one full-size pane (the left one's page and context stay; the right one goes)."""
+        if self.split_names is None:
+            return
+        for p in self.panes[1:]:
+            p.ctx.close()
+        self.panes = self.panes[:1]
+        self.pane = self.panes[0]
+        self.pane.page.set_viewport_size({"width": W, "height": H})
+        self.pane.w, self.pane.h = W, H
+        self.split_names = None
+
+    def use(self, which: str):
+        """The pane steps run in now: "left" or "right" (a split scene only)."""
+        self.pane = self.panes[SP.PANES.index(which)]
+
+    def sign_in_split(self):
+        """Off camera: each pane signs in as its person."""
+        for which, name in zip(SP.PANES, self.split_names):
+            self.use(which)
+            self.sign_in(name)
+        self.use("left")
+
+    def _mix_frames(self) -> list[tuple[str, float]]:
+        """A split scene's frames: the panes' joined, each at the time either pane changed (split.merge)."""
+        if self._mix is None:
+            self._mix = self.browser.new_page()
+            self._mix.add_script_tag(path=str(HERE / "split.js"))
+        left, right = (p.raw for p in self.panes)
+        out = []
+        for k, (lp, rp, t) in enumerate(SP.merge(left, right)):
+            got = self._mix.evaluate("([l, r, n, o]) => __split.compose(l, r, n, o)",
+                                     [base64.b64encode(Path(lp).read_bytes()).decode(),
+                                      base64.b64encode(Path(rp).read_bytes()).decode(),
+                                      self.split_labels, SP.layout(self.theme)])
+            path = self._dir / f"mix{k:06d}.jpg"
+            path.write_bytes(base64.b64decode(got))
+            out.append((str(path), t))
+        for p in self.panes:
+            for path, _ in p.raw:
+                Path(path).unlink(missing_ok=True)
+            p.raw = None
+        return out
 
     def use_theme(self, theme: str):
         """Change the video's look between videos (cards.py draws several in one browser): a new browser context, as
@@ -199,14 +300,16 @@ class Recorder:
 
     def close(self):
         try:
+            if self._mix is not None:
+                self._mix.close()
             self.browser.close()
         finally:
             self.pw.stop()
 
     # ------------------------------------------------------------------ frames
-    def _frame(self, ev):
+    def _frame(self, ev, pane: Pane):
         try:
-            self.cdp.send("Page.screencastFrameAck", {"sessionId": ev["sessionId"]})
+            pane.cdp.send("Page.screencastFrameAck", {"sessionId": ev["sessionId"]})
         except Exception:
             return
         if self._frames is None:
@@ -218,7 +321,7 @@ class Recorder:
         self._n += 1
         path = self._dir / f"{self._n:06d}.jpg"
         path.write_bytes(base64.b64decode(ev["data"]))
-        self._frames.append((str(path), ts - self._t0))
+        (pane.raw if self.split_names else self._frames).append((str(path), ts - self._t0))
 
     def _start(self, name: str):
         self._dir = self.work / name
@@ -227,17 +330,28 @@ class Recorder:
             old.unlink()
         self._n = 0
         self._t0 = time.time()
-        first = self._dir / "000000.jpg"
-        self.page.screenshot(path=str(first), type="jpeg", quality=92)
+        shots = []
+        for p in self.panes:
+            self._n += 1
+            first = self._dir / f"{self._n:06d}.jpg"
+            p.page.screenshot(path=str(first), type="jpeg", quality=92)
+            shots.append(str(first))
         self._t0 = time.time()
-        self._frames = [(str(first), 0.0)]
-        self.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 92, "maxWidth": W, "maxHeight": H,
-                                               "everyNthFrame": 1})
+        if self.split_names:  # the panes' frames are kept apart, and joined when the scene stops
+            self._frames = []
+            for p, first in zip(self.panes, shots):
+                p.raw = [(first, 0.0)]
+        else:
+            self._frames = [(shots[0], 0.0)]
+        for p in self.panes:
+            p.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 92, "maxWidth": p.w, "maxHeight": p.h,
+                                                "everyNthFrame": 1})
 
     def _stop(self) -> list[tuple[str, float]]:
-        self.cdp.send("Page.stopScreencast")
+        for p in self.panes:
+            p.cdp.send("Page.stopScreencast")
         frames, self._frames = self._frames, None
-        return frames
+        return self._mix_frames() if self.split_names else frames
 
     def now(self) -> float:
         return time.time() - self._t0
@@ -288,10 +402,11 @@ class Recorder:
             fn()
         finally:
             self._t0 += time.time() - t
-            self._n += 1
-            path = self._dir / f"{self._n:06d}.jpg"
-            self.page.screenshot(path=str(path), type="jpeg", quality=92)
-            held.append((str(path), self.now()))
+            for p in self.panes:  # each pane as the cut left it
+                self._n += 1
+                path = self._dir / f"{self._n:06d}.jpg"
+                p.page.screenshot(path=str(path), type="jpeg", quality=92)
+                (p.raw if self.split_names else held).append((str(path), self.now()))
             self._frames = held
             put_up, self._cutting = self._cutting, None
             for key, text in put_up:  # up from the cut's end, which is when the viewer first sees them
@@ -336,7 +451,7 @@ class Recorder:
             return
         self.strip_state = state
         self.keep("strip", f"window.__phvStrip = {json.dumps(state)};")
-        self._draw("strip", "([s, a]) => window.__phv && __phv.strip(s, a)", state)
+        self._draw("strip", "([s, a]) => window.__phv && __phv.strip(s, a)", state, self.panes[:1])
 
     def inset(self, state: dict | None):
         """An inset over the page (pipeline/inset.py builds it), or None to take it down: on every page from now on
@@ -361,19 +476,21 @@ class Recorder:
         """`script` run on every page from now on, in place of the one kept under `name` before (Playwright runs
         several in no set order, so only the latest is kept)."""
         old = self._kept.pop(name, None)
-        if old is not None:
+        for each in old[1] if old else []:
             try:
-                old.close()
+                each.close()
             except Exception as e:  # noqa: BLE001 (gone with its page or context: nothing left to take back)
                 self.log(f"[{name}] the script before was not taken back ({type(e).__name__})")
-        self._kept[name] = self.ctx.add_init_script(script=script)
+        panes = self.panes[:1] if name in ONE_PANE else self.panes
+        self._kept[name] = (script, [p.ctx.add_init_script(script=script) for p in panes])
 
-    def _draw(self, what: str, js: str, value):
+    def _draw(self, what: str, js: str, value, panes: list | None = None):
         animate = self._frames is not None and not self.fast
-        try:
-            self.page.evaluate(js, [value, animate])
-        except Exception as e:  # noqa: BLE001 (a page between documents: the next one draws it from its init script)
-            self.log(f"[{what}] not drawn on this page ({type(e).__name__}); the next page draws it")
+        for p in panes or self.panes:
+            try:
+                p.page.evaluate(js, [value, animate])
+            except Exception as e:  # noqa: BLE001 (a page between documents: the next one draws it from its init script)
+                self.log(f"[{what}] not drawn on this page ({type(e).__name__}); the next page draws it")
 
     def card(self, name: str, title: str, lines: list, durations: list[float], gaps: list[float],
              lead: float = 0.8, tail: float = 1.2) -> Shot:
