@@ -2887,24 +2887,35 @@ function editor(root, boot) {
       runRefs(s).map(([v, t]) => el("option", { value: v }, t)));
   }
   function setParam(s, name, v) { if (v === undefined) delete s.params[name]; else s.params[name] = v; changed(false); }
-  function jsonBox(label, value, apply, rows) {  // a JSON textarea: a bad one is marked and not applied
+  const placeholder = (t) => /^\{\{[^{}]*\}\}$/.test(t.trim());
+  function jsonBox(label, value, apply, rows) {  // a JSON textarea: a bad one is marked and not applied; a bare {{x}} is text
     const box = el("textarea", { rows: rows || 6, class: "code", spellcheck: "false", "aria-label": label,
-      oninput: (ev) => { try { apply(JSON.parse(ev.target.value || "null")); ev.target.classList.remove("bad-json"); }
+      oninput: (ev) => { const t = ev.target.value; try { apply(placeholder(t) ? t.trim() : JSON.parse(t || "null")); ev.target.classList.remove("bad-json"); }
         catch (e) { ev.target.classList.add("bad-json"); } } });
     box.value = value === undefined ? "" : JSON.stringify(value, null, 2);
     return box;
   }
+  function withRun(s, box) {  // a JSON box with "Insert from the run": a placeholder alone, or added to what is typed
+    return el("div", { class: "with-ref" }, box, fromRun(s, (v) => { box.value = box.value.trim() ? box.value + v : v;
+      box.dispatchEvent(new Event("input", { bubbles: true })); }));
+  }
   function objectControl(s, f) {  // a table of name = value; ``set`` and ``data`` pick the names from the record's fields
     const cur = s.params[f.name];
-    if (typeof cur === "string" || Array.isArray(cur)) return jsonBox(f.label || f.name, cur, (v) => setParam(s, f.name, v === null ? undefined : v));
+    if (cur !== undefined && (typeof cur !== "object" || cur === null || Array.isArray(cur)))  // not a table: shown as it is
+      return withRun(s, jsonBox(f.label || f.name, cur, (v) => setParam(s, f.name, v === null ? undefined : v)));
     const wrap = el("div", { class: "obj-rows" });
-    const known = ((cat.record_fields || {})[wf.record] || []);
+    // ``data`` is for the type the step names (nothing when it is read from the run); the other tables are the run's record's
+    const of = f.name === "data" ? s.params.type : wf.record;
+    const known = ((cat.record_fields || {})[of] || []);
     const kinds = Object.fromEntries(known.map((k) => [k.name, k.type]));
     const listId = "keys-" + f.name + "-" + (s.id || "");
     const datalist = ["set", "data"].includes(f.name) && known.length
       ? el("datalist", { id: listId }, known.map((k) => el("option", { value: k.name }, k.label))) : null;
-    const value = (key, raw) => {  // typed as the record's field is; a placeholder stays text
-      if (typeof raw !== "string" || raw.includes("{{")) return raw;
+    const shown = (v) => v === null || typeof v === "object" ? JSON.stringify(v) : String(v);
+    const value = (key, raw, was) => {  // what was there when the text is as it was; else typed as it was, or as the field is
+      if (raw === shown(was)) return was;
+      if (raw.includes("{{")) return raw;
+      if (typeof was !== "string") { try { return JSON.parse(raw); } catch (e) { return raw; } }
       if (["number", "decimal"].includes(kinds[key]) && raw.trim() !== "" && !isNaN(Number(raw))) return kinds[key] === "decimal" ? raw.trim() : Number(raw);
       if (kinds[key] === "boolean" && (raw === "true" || raw === "false")) return raw === "true";
       return raw;
@@ -2914,8 +2925,9 @@ function editor(root, boot) {
       const obj = s.params[f.name] || {};
       for (const key of Object.keys(obj)) {
         const row = el("div", { class: "obj-row" });
-        const val = el("input", { type: "text", "aria-label": "value of " + key, value: obj[key] === null || typeof obj[key] === "object" ? JSON.stringify(obj[key]) : String(obj[key]),
-          oninput: (ev) => { s.params[f.name][key] = value(key, ev.target.value); changed(false); } });
+        const was = obj[key];
+        const val = el("input", { type: "text", "aria-label": "value of " + key, value: shown(was),
+          oninput: (ev) => { s.params[f.name][key] = value(key, ev.target.value, was); changed(false); } });
         row.append(
           el("input", { type: "text", "aria-label": "name", value: key, list: datalist ? listId : null, onchange: (ev) => {
             const to = ev.target.value.trim(); if (!to || to === key || to in s.params[f.name]) { ev.target.value = key; return; }
@@ -2937,38 +2949,47 @@ function editor(root, boot) {
     const asText = (v) => v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
     if (t === "object") return objectControl(s, f);
     if (t === "json" || t === "list") {
-      const place = (cur === undefined || typeof cur !== "string") ? jsonBox(f.label || f.name, cur, (v) => setParam(s, f.name, v === null ? undefined : v), 3)
-        : el("input", { type: "text", value: cur, "aria-label": f.label || f.name, oninput: (ev) => setParam(s, f.name, ev.target.value || undefined) });
+      let place;
+      if (cur === undefined || typeof cur !== "string") place = withRun(s, jsonBox(f.label || f.name, cur, (v) => setParam(s, f.name, v === null ? undefined : v), 3));
+      else {
+        const text = el("input", { type: "text", value: cur, "aria-label": f.label || f.name, oninput: (ev) => setParam(s, f.name, ev.target.value || undefined) });
+        place = el("div", { class: "with-ref" }, text, fromRun(s, (v) => { text.value += v; text.dispatchEvent(new Event("input", { bubbles: true })); }));
+      }
       return el("div", {}, place, el("small", { class: "muted" }, "JSON: text, a list or a table; or a value in double braces."));
     }
     if (t === "boolean") {
       const selb = el("select", { "aria-label": f.label || f.name, onchange: (ev) => setParam(s, f.name, ev.target.value === "" ? undefined : ev.target.value === "true") },
         el("option", { value: "" }, "not set"), el("option", { value: "true" }, "yes"), el("option", { value: "false" }, "no"));
-      selb.value = typeof cur === "boolean" ? String(cur) : "";
+      if (cur !== undefined && typeof cur !== "boolean") selb.append(el("option", { value: asText(cur) }, asText(cur)));
+      selb.value = cur === undefined ? "" : asText(cur);
       return selb;
     }
     if (t === "choice" && f.choices) {
       const selc = el("select", { "aria-label": f.label || f.name, onchange: (ev) => setParam(s, f.name, ev.target.value || undefined) },
         el("option", { value: "" }, "not set"), f.choices.map((c) => el("option", { value: c }, (f.labels || {})[c] || c)));
+      if (cur !== undefined && !f.choices.includes(cur)) selc.append(el("option", { value: asText(cur) }, asText(cur)));
       selc.value = asText(cur);
       return selc;
     }
     const input = t === "text" ? el("textarea", { rows: 2, "aria-label": f.label || f.name }) : el("input", { type: "text", "aria-label": f.label || f.name });
     input.value = asText(cur);
-    input.addEventListener("input", () => setParam(s, f.name, paramValue(f, input.value)));
+    input.addEventListener("input", () => setParam(s, f.name, cur !== undefined && input.value === asText(cur) ? cur : paramValue(f, input.value)));
+    if (f.name === "type") input.addEventListener("change", () => renderPanel());  // the names ``data`` offers are the type's
     return el("div", { class: "with-ref" }, input, fromRun(s, (v) => { input.value += v; input.dispatchEvent(new Event("input", { bubbles: true })); }));
   }
   function actionForm(s) {
     const a = actionOf(s.action);
     s.params = s.params || {};
-    const asJson = jsonMode.has(s) || !a || !a.params;
+    const asJson = jsonMode.has(s) || !a || !a.params || (a.open && !a.params.length);
     const known = a && a.params ? new Set(a.params.map((f) => f.name)) : null;
     const other = known ? Object.keys(s.params).filter((k) => !known.has(k) && k !== "remark") : [];
     const json = el("textarea", { rows: 8, class: "code", spellcheck: "false", "aria-label": "Parameters (JSON)",
       oninput: (ev) => { try { s.params = JSON.parse(ev.target.value || "{}"); ev.target.classList.remove("bad-json"); changed(false); }
         catch (e) { ev.target.classList.add("bad-json"); } } });
     json.value = JSON.stringify(s.params || {}, null, 2);
-    const toggle = a && a.params ? el("button", { type: "button", class: "subtle", "data-params-toggle": asJson ? "form" : "json", onclick: () => {
+    const unread = el("small", { class: "muted", role: "alert" });  // said when a switch would drop text that does not read
+    const toggle = a && a.params && !(a.open && !a.params.length) ? el("button", { type: "button", class: "subtle", "data-params-toggle": asJson ? "form" : "json", onclick: (ev) => {
+      if (ev.target.closest("fieldset").querySelector(".bad-json")) { unread.textContent = "Put the JSON right first: what does not read would be lost."; return; }
       if (asJson) jsonMode.delete(s); else jsonMode.add(s); renderPanel(); } }, asJson ? "Use the form" : "Edit as JSON") : null;
     const rows = asJson ? [el("label", {}, "Parameters (JSON)", json,
       el("small", {}, "Values in double braces, e.g. {{run.record}} or {{sort.reason}}, are filled in from the run, as data."))]
@@ -2980,7 +3001,7 @@ function editor(root, boot) {
       ...rows,
       a && a.open && !asJson ? el("small", { class: "muted" }, "It keeps any name it is given: add them in the JSON.") : null,
       other.length ? el("small", { class: "muted" }, `Also kept, not on this form: ${other.join(", ")}. Edit as JSON to change them.`) : null,
-      toggle);
+      toggle, unread);
   }
   function paramsEditor(s, b) {
     s.params = s.params || {};

@@ -349,3 +349,88 @@ def test_an_action_s_settings_are_a_typed_form_that_writes_the_params_and_keeps_
     assert got["json"] == {"set": {key: "Planned: {{run.today}}"}, "ref": "{{run.record}}"} or got["json"] == {"ref": "{{run.record}}", "set": {key: "Planned: {{run.today}}"}}
     assert "future_key" in got["kept"] and got["back"]["set"] == ["Planned: {{run.today}}"]
     assert got["params"] == {"set": {key: "Planned: {{run.today}}"}, "ref": "{{run.record}}", "future_key": {"kept": [1, 2]}}
+
+
+# ------------------------------------------------------------------------- the form changes nothing that is not typed over
+KEEPING = SCRIPT + """
+const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
+(async () => {
+  try {
+    await until(() => document.querySelector("#wf-visual g.wf-node.k-start"), "the editor's graph");
+    click(document.querySelector("#wf-visual g.wf-node.k-start"));
+    const panel = document.getElementById("wf-panel");
+    await until(() => [...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)), "the start panel");
+    click([...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)));
+    const form = () => panel.querySelector("[data-action-form]");
+    await until(form, "the automation");
+    const choose = async (id, ready) => {
+      const action = [...form().querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === id));
+      action.value = id; fire(action, "change");
+      await until(() => form() && ready(), id);
+    };
+    const jsonBox = () => form().querySelector("textarea[aria-label='Parameters (JSON)']");
+    const toggle = () => click(form().querySelector("[data-params-toggle]"));
+    const write = async (params) => { toggle(); await until(jsonBox, "the JSON"); jsonBox().value = JSON.stringify(params); fire(jsonBox(), "input"); };
+    await choose("record.update", () => form().querySelector("[data-param=set]"));
+    const given = { set: { title: "kept", nested: { a: 1 }, nul: null, num: 5, flag: true, list: [1, "a"], text5: "5" },
+      append: { x: [{ y: 2 }] }, increment: 3 };
+    await write(given);
+    toggle(); await until(() => form().querySelector("[data-param=set] input"), "the form");
+    for (const i of form().querySelectorAll("input[aria-label^='value of']")) { i.focus(); fire(i, "input"); fire(i, "change"); }
+    toggle(); await until(jsonBox, "the JSON again");
+    out.untouched = JSON.parse(jsonBox().value);
+    // typed over, a value stays of its kind
+    toggle(); await until(() => form().querySelector("[data-param=set] input"), "the form");
+    const type = (key, text) => { const i = form().querySelector("[data-param=set] input[aria-label='value of " + key + "']"); i.value = text; fire(i, "input"); };
+    type("num", "7"); type("nested", '{"a":2}'); type("flag", "false"); type("text5", "6"); type("nul", "{{run.record}}");
+    toggle(); await until(jsonBox, "the JSON again");
+    out.typed = JSON.parse(jsonBox().value).set;
+    // bad JSON is not dropped by going back to the form
+    jsonBox().value = "{ not json"; fire(jsonBox(), "input"); toggle();
+    out.stayed = !!jsonBox() && /Put the JSON right/.test(form().textContent);
+    jsonBox().value = "{}"; fire(jsonBox(), "input"); toggle();
+    await until(() => form().querySelector("[data-param=set]"), "the form");
+    // a number where a table goes is shown, and a yes/no holding a placeholder is shown
+    await write({ set: 4 }); toggle(); await until(() => form().querySelector("[data-param=set]"), "the form");
+    out.number = form().querySelector("[data-param=set] textarea").value;
+    // a list box takes a bare placeholder
+    await choose("notice.send", () => form().querySelector("[data-param=to]"));
+    const to = form().querySelector("[data-param=to] textarea");
+    to.value = "{{run.record}}"; fire(to, "input");
+    out.toInsert = !!form().querySelector("[data-param=to] select[aria-label='Insert from the run']");
+    out.toBad = to.classList.contains("bad-json");
+    toggle(); await until(jsonBox, "the JSON");
+    out.to = JSON.parse(jsonBox().value).to;
+    toggle(); await until(() => form().querySelector("[data-param=to]"), "the form");
+    await choose("workflow.start", () => form().querySelector("[data-param=optional]"));
+    await write({ optional: "{{run.today}}" }); toggle(); await until(() => form().querySelector("[data-param=optional]"), "the form");
+    out.optional = form().querySelector("[data-param=optional] select").value;
+    // data takes its names from the type the step names, not from the run's record
+    await choose("record.create", () => form().querySelector("[data-param=data]"));
+    const typed = form().querySelector("[data-param=type] input"); typed.value = "Leg"; fire(typed, "input"); fire(typed, "change");
+    await until(() => form().querySelector("[data-param=data] datalist"), "the names");
+    out.dataKeys = [...form().querySelectorAll("[data-param=data] datalist option")].map((o) => o.value);
+    // an action that keeps any name (context.set) has the JSON box
+    await choose("context.set", () => jsonBox());
+    out.context = { json: !!jsonBox(), form: !!form().querySelector("[data-param]"), toggle: !!form().querySelector("[data-params-toggle]") };
+  } catch (e) { out.error = String(e) + " | done: " + Object.keys(out); }
+  document.getElementById("out").textContent = JSON.stringify(out);
+})();
+"""
+
+
+def test_the_form_changes_no_value_it_was_not_typed_over_and_types_one_as_it_was(firm):  # noqa: F811
+    got = served(firm, "/workflows/flows-trip/edit", KEEPING, 1440, 900)
+    assert got.get("error") is None, got.get("error")
+    set_ = {"title": "kept", "nested": {"a": 1}, "nul": None, "num": 5, "flag": True, "list": [1, "a"], "text5": "5"}
+    assert got["untouched"] == {"set": set_, "append": {"x": [{"y": 2}]}, "increment": 3}
+    assert got["untouched"]["set"]["num"] is not True and type(got["untouched"]["set"]["num"]) is int
+    assert got["typed"] == {**set_, "num": 7, "nested": {"a": 2}, "flag": False, "text5": "6", "nul": "{{run.record}}"}
+    assert got["stayed"]
+    assert got["number"] == "4"
+    assert got["toInsert"] and not got["toBad"] and got["to"] == "{{run.record}}"
+    assert got["optional"] == "{{run.today}}"
+    leg = {f["path"] for f in firm.record_type("Leg").fields}
+    trip = {f["path"] for f in firm.record_type("Trip").fields}
+    assert got["dataKeys"] and set(got["dataKeys"]) <= leg and set(got["dataKeys"]) != trip
+    assert got["context"] == {"json": True, "form": False, "toggle": False}

@@ -264,3 +264,16 @@ def test_the_page_draws_the_typed_form_and_the_json_toggle():
                  "Edit as JSON", "data-params-toggle", "cat.record_fields"):
         assert word in JS, word
     assert "cat.actions.map((a) => [a, a])" not in JS   # the action list is objects now
+
+
+def test_a_field_in_a_scheme_a_person_may_not_read_is_not_offered_to_them(hub):
+    from nova.web.server import App
+    app = App(hub, dev=True)
+    people = [m for m in hub.members("person") if hub.may_read(m, "Visit")]
+    reads = {m["id"]: [f["name"] for f in app._catalog(m)["record_fields"]["Visit"]] for m in people}
+    hidden = {m: names for m, names in reads.items() if not hub.allowed(hub.member(m), "view", ("scheme", "workshop-service"))}
+    seen = {m: names for m, names in reads.items() if m not in hidden}
+    assert hidden and seen, reads.keys()      # someone on each side of the scheme
+    paths = {f["path"] for f in hub.record_type("Visit").classed_fields}
+    assert paths and all(paths <= set(names) for names in seen.values())
+    assert all(not paths & set(names) and names for names in hidden.values()), hidden
