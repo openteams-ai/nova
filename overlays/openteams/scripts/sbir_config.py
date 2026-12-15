@@ -10,7 +10,7 @@ The organization's table, as an overlay sets it::
     programs = ["SBIR", "STTR"]                       # empty: both
     keywords = ["open-source", "python", "machine learning"]   # a topic must name one of them; empty: every topic
     max_topics = 30                                   # the most a batch holds
-    lead = "priya"                                    # the member who leads each month's review (a person who holds sbir-lead)
+    lead = "priya"                                    # optional: the member who leads each month's review, named by a member admin when more than one person is in the sbir-lead group (a person who holds sbir-lead); with none named, the one person in that group leads
     space = "SBIR Documents"                          # the document space (name or key) each month's batch and the submissions made from it are filed in; made when not there
     templates_space = "SBIR Templates"                # the private document space (name or key) the SBIR templates are kept in (the monthly summary template below, and the submission template, the package each submission is made from); made when not there
     topics_folder = "Topics"                          # the names of a month's two folders (Topics and Submissions when none is set)
@@ -129,6 +129,30 @@ def settings(hub) -> dict:
             "templates_space": " ".join(str(raw.get("templates_space") or TEMPLATES_SPACE.format(name=name)).split()),
             "folders": {k: plain(raw.get(f"{k}_folder") or default, 60) or default for k, default in FOLDERS.items()},
             "summary_template": plain(raw.get("summary_template") or SUMMARY_TEMPLATE, 200) or SUMMARY_TEMPLATE}
+
+
+def leads(hub) -> list[str]:
+    """The active people in the ``sbir-lead`` group, by id."""
+    return [m["id"] for m in hub.active_holders("sbir-lead", persons_only=True)]
+
+
+def lead_id(hub, named: str = "") -> str | None:
+    """The one person who leads the month's review: ``named`` (the ``lead`` setting) when they are an active person in the
+    ``sbir-lead`` group, else the only person in it. None when nobody is in it, or several are and the setting names none of them
+    (``why_no_lead`` says which, in words)."""
+    found = leads(hub)
+    if named and named in found:
+        return named
+    return found[0] if len(found) == 1 else None
+
+
+def why_no_lead(hub) -> str:
+    """Why ``lead_id`` found no one, in words for the people who can mend it."""
+    if not leads(hub):
+        return ("nobody is in the SBIR lead group, so there is no one to review the month's topics: a member admin adds someone "
+                "to it (an owner is told, and tries the month again from the work's page)")
+    return ("more than one person is in the SBIR lead group and the settings name none of them: a policy owner names one as the "
+            "Default owner under Settings, then tries the month again from the work's page")
 
 
 def month_of(hub) -> str:
