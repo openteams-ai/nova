@@ -1445,6 +1445,53 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("an agent that only answers does not call an outside service")
         return _OutsideCalls(self, str(service_id), Service(base, read_env, write_env, public=public, forms=forms), actor)
 
+    def read_page(self, url: str, *, actor=None) -> dict:
+        """Read one outside web page as readable text, for a record that watches it (``nova.internet.fetch``: public
+        addresses only, every redirect checked again, scripts, styles, menus and forms left out). The address comes
+        from a person's record, so no list of hosts applies; it must be https (an http one is reached only by a test's
+        own local server, through ``internet._TEST_REACHABLE``). Returns ``{url, status, content_type, title, text,
+        truncated, fingerprint}``, the fingerprint being ``pagewatch.readable_fingerprint(text)``. Raises
+        ``internet.Blocked`` (an address that is refused, at the start or at a redirect), ``internet.Failed`` (a
+        request that did not work, or an answer that is not text: an image, an archive, a PDF with no text layer) and
+        ``Denied`` for an agent that only answers. Every read is on the track as ``outside.called`` (service ``page``,
+        method GET, the host and path without the query or any user name, the status, the error kind and who),
+        whether it worked or not, and it stays if the transaction around it is undone. ``actor`` (a member row or an
+        automation actor) is who the track names; the hub's own automation when not given. Reached from reviewed code
+        (a module's TICKS or ACTIONS), never from an agent's tools."""
+        from urllib.parse import urlsplit
+        from . import internet, pagewatch
+        actor = actor or {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
+        if actor.get("kind") == "agent" and self.is_web_agent(actor):
+            raise Denied("an agent that only answers does not read a page")
+        status, error = None, None
+        try:
+            try:
+                parts = urlsplit(str(url or "").strip())
+                host, port = parts.hostname, parts.port
+            except ValueError:
+                raise internet.Blocked("the address is not a plain web address") from None
+            if parts.scheme != "https" and not (parts.scheme == "http" and (host, port) in internet._TEST_REACHABLE):
+                raise internet.Blocked("a watched page must be an https address")
+            got = internet.fetch(str(url).strip(), {})
+            status = got["status"]
+            if internet._kind(got["content_type"]) == "other" or got["text"].startswith("[a PDF, not read"):
+                error = "NotText"
+                raise internet.Failed("the page did not answer with text")
+            return {**got, "fingerprint": pagewatch.readable_fingerprint(got["text"])}
+        except Exception as exc:  # noqa: BLE001 - noted by its kind alone, then the caller's
+            error = error or type(exc).__name__
+            raise
+        finally:
+            try:
+                p = urlsplit(str(url or "").strip())
+                shown = (p.hostname or "") + (f":{p.port}" if p.port else "") + p.path
+            except ValueError:
+                shown = ""
+            shown = re.sub(r"[\x00-\x1f\x7f]", "", shown)[:200]
+            data = {"service": "page", "method": "GET", "path": shown, "status": status, "actor": actor["id"],
+                    **({"error": error} if error else {})}
+            self.db.surviving(lambda: self.track.append(actor, "outside.called", "outside:page", data=data))
+
     def module_version(self, mid: str) -> str | None:
         """The version of a module installed here: as loaded, else as its last install or upgrade signed it."""
         m = next((x for x in (self.pack.modules if self.pack else []) if x.id == mid), None)

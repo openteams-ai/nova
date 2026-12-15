@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.57"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.60"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -103,6 +103,7 @@ CORE_CONTRACT = "1.57"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.55: every action declares its parameters: the core's in ``CORE_ACTION_PARAMS``, a module's or connector's in a literal ``ACTION_PARAMS`` table in its pack.py (the parameters of its own ``ACTIONS`` only), and a workflow that gives an action a parameter it does not have, leaves out one it needs, or writes a literal of the wrong type is refused when it is written (a value with ``{{...}}`` passes, an action that declares none is not checked); ``own`` is reserved for the actions people write in the web (no module, connector or overlay takes the name, and no ``ACTIONS`` key starts with ``own.``)
 # 1.56: ``Hub.history_rows(viewer, ref)``: a record's history as rows (date, actor, kind, change, initial and end value, group), as the viewer may read it, for the History tab, its export and the API; ``record_history`` now leaves out the draft versions of a revision from a reader with no part in it (the History fold, the API and MCP too)
 # 1.57: the organization setting ``blank_kinds`` (the kinds of blank file an organization offers to start a document from: a list of extensions Nova can make; when unset it follows ``office_format``, which now names only what exports are made as)
+# 1.60: ``Hub.read_page(url, *, actor)``: one outside web page read as readable text through the web agents' checked fetch (https only, public addresses, redirects checked), with a fingerprint of its text, each read on the track as ``outside.called`` for the service ``page``; and ``nova.pagewatch`` (``readable_fingerprint``, ``diff``). (1.58 and 1.59 are claimed by changes still open)
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
