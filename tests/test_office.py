@@ -986,3 +986,34 @@ def test_the_record_edit_page_is_marked_to_ask_before_it_is_left(docs, mock_cool
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     page = _page(App(hub, dev=True), f"/records/{ref}?edit=1")[2].decode()
     assert re.search(r'<form[^>]*action="/records/Document/[^"]*/edit"[^>]*data-leave-guard', page)
+
+
+def test_saving_a_new_export_format_keeps_the_blank_files_of_an_organization_that_never_chose_them(docs):
+    hub, _, _ = docs
+    app = App(hub, dev=True)
+    local = hub.db.get_setting("organization_local", {})   # an organization from before the setting
+    hub.db.set_setting("organization_local", {k: v for k, v in local.items() if k != "blank_kinds"})
+    assert hub.blank_kinds() == ["docx", "xlsx", "odp"]
+    page = _page(app, "/settings/organization", "rana")[2].decode()
+    shown = re.findall(r'name="blank_kinds" value="(\w+)" checked', page)
+    assert shown == ["docx", "xlsx", "odp"]
+    body = ("name=Test&escalation_role=document-controller&timezone=America%2FHalifax&office_format=opendocument&_blank_kinds=1"
+            + "".join(f"&blank_kinds={k}" for k in shown)).encode()
+    assert _page(app, "/settings/organization", "rana", "POST", body)[0] == 200
+    assert hub.office_format() == "opendocument" and hub.blank_kinds() == ["docx", "xlsx", "odp"]   # the blanks did not move
+
+
+def test_a_blank_kind_the_field_does_not_accept_is_refused_on_post(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    rana = M(hub, "rana")
+    hub.set_organization(rana, {"blank_kinds": ["odt", "ods"]})
+    rec = make_doc(hub, rana, {"title": "Rota", "status": "draft"})
+    app = App(hub, dev=True)
+    rt = hub.record_type("Document")
+    monkeypatch.setitem(rt.field("file"), "accept", ["odt"])   # the field takes text documents only
+    monkeypatch.setattr(hub, "record_type", lambda t, *a, **k: rt if t == "Document" else type(hub).record_type(hub, t, *a, **k))
+    code, _, body = _page(app, f"/records/Document/{rec['id']}/office/file/new", method="POST", body=b"kind=ods&name=Rota")
+    assert code == 422 and b"kinds of blank file" in body
+    assert not hub.read_record(rana, f"Document/{rec['id']}").get("file")
+    assert _page(app, f"/records/Document/{rec['id']}/office/file/new", method="POST", body=b"kind=odt&name=Rota")[0] == 303
