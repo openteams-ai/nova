@@ -27,7 +27,7 @@
 - before recording: start from a fresh database with the openteams overlay and the laptop demo's real documents
   loaded (see the memory note on the laptop demo). Use a strong hosted model for the analyst agent, so its review and
   fill read well on screen. The recording cuts while the agent works. The people, all with fictional names:
-  - Priya Singh, SBIR lead;
+  - Sarah Martin, SBIR lead;
   - Ethan Bouchard, SME;
   - Chloe Campbell, a second engineer, who edits at the same time as Ethan;
   - Sophie Tremblay, SBIR manager;
@@ -98,7 +98,7 @@
   2. The line under the map, on the last sentence: "Agents draft. People decide and sign. Nova keeps the record."
 - callouts: none
 - narration: "Here's one process: SBIR proposals. A scheduled check finds new topics. The analyst agent reviews them,
-  and Priya, our SBIR lead, decides which to chase, and who writes each one. The agent drafts the submission, people
+  and Sarah, our SBIR lead, decides which to chase, and who writes each one. The agent drafts the submission, people
   finish it together, and two people sign."
 - backed by: overlays/openteams/workflows/openteams-sbir-monthly.json (`schedule` "monthly 1 09:00", action
   `openteams.sbir-open-batch`); openteams-sbir-batch.json (states drafting, to-keep, under-review; the edge "Accept
@@ -107,7 +107,7 @@
 
 ## Scene 4: On a schedule, with the same prompt every time
 
-- sign in as: priya (Priya Singh, SBIR lead)
+- sign in as: sarah (Sarah Martin, SBIR lead)
 - page: Settings → Workflows → "Check for new topics", then Settings → Skills → "Review a month's new topics against
   what the company has done"
 - shots:
@@ -127,25 +127,25 @@
 
 ## Scene 5: The agent drafts, and you can talk to it
 
-- sign in as: priya (Priya Singh, SBIR lead)
+- sign in as: sarah (Sarah Martin, SBIR lead)
 - page: Your work → "Read the review, then keep it, ask for another draft, or drop it", which opens the batch's Word
   document
 - shots:
-  1. A cut while the analyst works. Then the task in Priya's list (first sentence).
+  1. A cut while the analyst works. Then the task in Sarah's list (first sentence).
   2. The review in the Word document, with the note above it saying an agent drafted it and no person has checked it
      yet. Scroll to a link to one of the company's own documents.
-  3. Priya selects a paragraph, adds a comment "@SBIR analyst agent why is this one a fit?", and saves. The agent's
+  3. Sarah selects a paragraph, adds a comment "@SBIR analyst agent why is this one a fit?", and saves. The agent's
      reply appears in the thread. `[EDIT: in the document's comment thread once #75 and #74 are fixed; until then,
      the same question in the record's Comments, which works today.]`
-  4. The three moves: "Keep it", "Ask for another draft", "Drop it". Priya chooses "Keep it".
+  4. The three moves: "Keep it", "Ask for another draft", "Drop it". Sarah chooses "Keep it".
 - callouts:
   - [Agent at work] "Drafted by the agent, not yet checked" on the note
   - [Agent at work] "From our own released documents" on the link to a company document
   - [Agent at work] "Tag the agent, like a colleague" on the agent's reply
-  - [Person decides] "Priya decides" on the three moves
+  - [Person decides] "Sarah decides" on the three moves
 - narration: "The analyst agent reads each topic against our released documents, and drafts a review. It can't act
-  on it. Its draft is marked unchecked. Priya can tag the agent in a comment, like a colleague... and it answers in
-  the thread. Then Priya decides: keep it, ask for another draft, or drop it."
+  on it. Its draft is marked unchecked. Sarah can tag the agent in a comment, like a colleague... and it answers in
+  the thread. Then Sarah decides: keep it, ask for another draft, or drop it."
 - backed by: openteams-sbir-batch.json (its summary: an agent's draft "is marked as not checked by a person"; the
   edges "Keep it", "Ask for another draft", "Drop it"); overlays/openteams/scripts/sbir_drafts.py; docs/customizing.md
   "Mentioning an agent" (an @ on the record is answered in that thread). An answer inside the file's own thread needs
@@ -154,15 +154,15 @@
 
 ## Scene 6: The lead assigns the work
 
-- sign in as: priya (Priya Singh, SBIR lead)
+- sign in as: sarah (Sarah Martin, SBIR lead)
 - page: the batch's Word document, at the table of topics
 - shots:
-  1. Priya picks Ethan Bouchard in a topic's Assignee drop-down (first sentence).
-  2. Priya chooses "Accept the batch". The table now shows the submission's key (second sentence).
+  1. Sarah picks Ethan Bouchard in a topic's Assignee drop-down (first sentence).
+  2. Sarah chooses "Accept the batch". The table now shows the submission's key (second sentence).
 - callouts:
-  - [Person decides] "The pick is Priya's" on the Assignee cell
+  - [Person decides] "The pick is Sarah's" on the Assignee cell
   - [Automation] "A submission, opened and assigned by name" on the new key in the table
-- narration: "Priya picks who writes it, right in the document. When the batch is accepted, Nova opens the
+- narration: "Sarah picks who writes it, right in the document. When the batch is accepted, Nova opens the
   submission, builds its documents from our released template, and hands it to Ethan by name."
 - backed by: openteams-sbir-batch.json edge "Accept the batch" (`dms.read-table-choices`,
   `openteams.sbir-accept-batch`, `dms.write-table`); docs/dms.md "A table field in a Word file, with people to choose
@@ -228,16 +228,16 @@
 
 ## Scene 10: The solicitation changes
 
-- sign in as: none (a story card) for the first two shots, then priya (Priya Singh, SBIR lead)
+- sign in as: none (a story card) for the first two shots, then sarah (Sarah Martin, SBIR lead)
 - page: a story card (proposed), then the SBIR submission template's page → "Revisions"
 - shots:
   1. A **proposed** card, marked "Proposed: not built yet" in its corner, in three steps:
      - a solicitation record's "Source" field, holding the agency's page address;
      - "Checked every day";
-     - "The page changed: Priya has a task: Update the template for the final RFP".
+     - "The page changed: Sarah has a task: Update the template for the final RFP".
   2. Under it, the stages as a line, the current one lit: "RFI › draft RFP › final RFP".
   3. Cut to the live app. The submission template's page → "Revise", and its question "What changes, and why":
-     Priya types "Final RFP: new page limits" (fourth sentence).
+     Sarah types "Final RFP: new page limits" (fourth sentence).
   4. The Revisions tab: revision 2 released, revision 1 marked superseded, each with its date (fifth sentence).
   5. Revision 1 opened: read-only, watermarked SUPERSEDED (last sentence).
 - callouts:
@@ -246,7 +246,7 @@
   - [Automation] "One revision in force" on the Revisions tab
   - [Automation] "Every earlier one kept" on the watermark
 - narration: "Solicitations change: from an RFI, to a draft RFP, to the final one. Next, Nova will watch the agency's
-  page, and give Priya a task the day it changes. We haven't built that yet. When it changes, Priya revises the
+  page, and give Sarah a task the day it changes. We haven't built that yet. When it changes, Sarah revises the
   template... and says why. It's reviewed and released as revision two, and every new submission uses it. Nothing is
   rewritten from scratch... and revision one is kept, marked superseded."
 - backed by: the card is proposed, not built (see UI gaps). The rest: docs/dms.md, under dms-document: "Revise" ("What
