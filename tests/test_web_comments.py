@@ -12,7 +12,7 @@ import re
 
 import pytest
 
-from conftest import M, make_doc, openteams_demo, quiet
+from conftest import M, make_doc, openteams_org, quiet
 from nova import visibility, web_access
 from nova.agents.runner import AgentRunner, LocalClient
 from nova.hub import Denied, Invalid, member_ref
@@ -29,7 +29,7 @@ KNOWN = "https://example.org/known-page"
 
 @pytest.fixture
 def team(monkeypatch):
-    h = openteams_demo(monkeypatch)
+    h = openteams_org(monkeypatch)
     sophie = M(h, "sophie")
     for mid in (OTHER_WEB, "plain-agent"):   # two more agents, so the analyst is shown beside others that are not let comment
         h._create_member(sophie, {"id": mid, "kind": "agent", "name": mid, "sponsor": "sophie", "roles": [],

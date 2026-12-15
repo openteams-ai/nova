@@ -460,7 +460,7 @@ def test_nova_serve_says_why_it_will_not_start(monkeypatch, tmp_path, capsys, ta
     assert "NOVA_PUBLIC_URL" in str(exc.value)
 
 
-def test_a_hub_that_is_not_a_demo_is_not_served_in_path_mode(fresh, hub, monkeypatch, capsys):
+def test_a_hub_that_is_not_a_demo_is_not_served_in_path_mode(fresh, hub, demo_flagged, monkeypatch, capsys):
     """In path mode every app on the host shares one origin: only a demo's data is accepted there."""
     assert fresh.is_demo() is False and hub.is_demo() is True
     monkeypatch.delenv("NOVA_SHARED_ORIGIN_OK", raising=False)
@@ -566,7 +566,7 @@ def test_a_header_authenticated_post_must_come_from_the_apps_own_page(hub, tapas
 
 # ------------------------------------------------------------------------------------------------ the demo picker
 @pytest.fixture
-def picker(tapas_env, monkeypatch):
+def picker(tapas_env, monkeypatch, demo_flagged):
     monkeypatch.setenv("NOVA_DEMO_PICKER", "1")
 
 

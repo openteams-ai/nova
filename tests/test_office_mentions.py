@@ -2,6 +2,7 @@
 asked in a thread, its reply and its suggested change (words a person makes in the document themselves). Threads
 stored on a file before that stay readable as comments on the record. No Collabora runs."""
 
+from builders import dms as dms_data
 import io
 import json
 import urllib.parse
@@ -39,8 +40,7 @@ def doc(hub):
     def build(hub):
         hub.approve_module_code(M(hub, "amara"), "dms")
         hub.install_module(M(hub, "rana"), "dms")
-        for m in hub.pack.modules:
-            m.module.demo(hub)
+        dms_data.build(hub)
         rana = M(hub, "rana")
         att = hub.add_file(rana, "Document", _odt(TEXT, "Ask the duty assistant."), "Visitors.odt", cool.mime_of("odt"))
         rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft",

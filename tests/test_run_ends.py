@@ -4,6 +4,7 @@ The boatyard (tests/packs/neutral) has a job workflow whose ends (Done, Dropped)
 type is widened here to name the workflow in more states, as an organization's own might, and a way back is added
 to the workflow: from the work in the yard back to the estimate's agreement."""
 
+from builders import dms as dms_data
 import json
 from pathlib import Path
 
@@ -122,7 +123,7 @@ def test_a_released_document_revised_again_and_again_still_goes_round_one_run_a_
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.approve_module_code(amara, "dms")
     hub.install_module(rana, "dms")
-    next(m for m in hub.pack.modules if m.id == "dms").module.demo(hub)
+    dms_data.build(hub)
     hub.set_roles(rana, "amara", [*amara["roles"], "document-controller"])
     amara = M(hub, "amara")
     from dmstree import MIME, office

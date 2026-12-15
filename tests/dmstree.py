@@ -1,5 +1,6 @@
 """What the document-package tests share (dms 15: templates, document packages, making a tree again). Everything is invented
 and built in code: Word, Excel and PDF files are a few bytes of zip or text, never a binary kept in the repository."""
+from builders import dms as dms_data
 import io
 import zipfile
 
@@ -66,8 +67,7 @@ def target(r):
 
 def build_dms(h) -> None:
     install(h, "dms")
-    for m in h.pack.modules:
-        m.module.demo(h)
+    dms_data.build(h)
     h.set_roles(M(h, "rana"), "sam", ["document-author"])   # an author who is no controller: sam builds, the controllers release
 
 

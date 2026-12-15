@@ -96,7 +96,7 @@ def test_a_module_an_overlay_lists_brings_its_providers_to_the_hub_that_starts_l
     from nova.hub import Hub
     _, overlay = shelf
     state = tmp_path / "state"
-    Hub(state, pack=str(overlay)).install(str(overlay), demo=True)
+    Hub(state, pack=str(overlay)).install(str(overlay))
     hub = Hub(state)
     assert not hub.module_problems, hub.module_problems
     assert "shelf-levels" in hub.pack.providers
@@ -111,7 +111,7 @@ def test_a_module_installed_later_brings_its_providers(shelf, tmp_path):
     state = tmp_path / "state"
     overlay = workshop_overlay()
     hub = Hub(state, pack=overlay)
-    hub.install(overlay, demo=True)
+    hub.install(overlay)
     assert "shelf-levels" not in hub.pack.providers
     hub.approve_module_code(M(hub, "amara"), "shelf")
     hub.install_module(M(hub, "rana"), "shelf")
@@ -125,7 +125,7 @@ def test_a_step_that_reads_a_provider_whose_module_changed_says_why(shelf, tmp_p
     from nova.hub import Hub, ProviderMissing
     code, overlay = shelf
     state = tmp_path / "state"
-    Hub(state, pack=str(overlay)).install(str(overlay), demo=True)
+    Hub(state, pack=str(overlay)).install(str(overlay))
     who, iid = _look(Hub(state))  # open while the module is still as approved
     (code / "pack.py").write_text(PACK_PY + "\n# edited after the review\n")
     hub = Hub(state)
@@ -148,7 +148,7 @@ def test_the_record_page_of_a_step_whose_module_changed_opens_and_says_why(shelf
     from test_web import call, token
     code, overlay = shelf
     state = tmp_path / "state"
-    Hub(state, pack=str(overlay)).install(str(overlay), demo=True)
+    Hub(state, pack=str(overlay)).install(str(overlay))
     _, iid = _look(Hub(state))
     (code / "pack.py").write_text(PACK_PY + "\n# edited after the review\n")
     hub = Hub(state)
@@ -173,7 +173,7 @@ def test_a_provider_no_part_has_is_named_as_missing(shelf, tmp_path):
     from nova.hub import Hub
     _, overlay = shelf
     hub = Hub(tmp_path / "state", pack=str(overlay))
-    hub.install(str(overlay), demo=True)
+    hub.install(str(overlay))
     assert not hub.module_problems
     assert "no installed module or pack provides it" in hub.provider_missing("shelf-nothing")
     assert "shelf-levels" in hub.provider_missing("shelf-nothing")
@@ -185,7 +185,7 @@ def test_the_command_line_says_a_module_is_not_running_when_it_opens_the_hub(she
     from nova.hub import Hub
     code, overlay = shelf
     state = tmp_path / "state"
-    Hub(state, pack=str(overlay)).install(str(overlay), demo=True)
+    Hub(state, pack=str(overlay)).install(str(overlay))
     (code / "pack.py").write_text(PACK_PY + "\n# edited after the review\n")
     capsys.readouterr()
     cli.main(["--state", str(state), "verify"])

@@ -3,6 +3,7 @@ making a record starts it, and the record's lifecycle state is the run's positio
 lifecycle, one item per run, reassigned at each step; a lifecycle that loops (a revision, a document sent back) is walked by the next run, which knows who did what before. Workflows that are not a lifecycle (a
 scheduled sweep, a reaction) start on their schedule or event and never move a state another workflow owns."""
 
+from builders import dms as dms_data
 import re
 import shutil
 
@@ -29,10 +30,6 @@ def install(hub, name, by="rana"):
     return hub.install_module(M(hub, by), name)
 
 
-def demo(hub, name):
-    next(m for m in hub.pack.modules if m.id == name).module.demo(hub)
-
-
 def runs(hub, wid, ref, status=None):
     q = {"workflow_id": wid, "record": ref, **({"status": status} if status else {})}
     return sorted(hub.db.runs.find(q), key=lambda r: r["created_at"])
@@ -56,8 +53,7 @@ def items_of(hub, run):
 def docs(hub):
     def build(h):
         install(h, "dms")
-        for m in h.pack.modules:
-            m.module.demo(h)
+        dms_data.build(h)
     snapshot_onto(hub, "modwf:docs", build, modules=["dms"])
     return hub
 
@@ -354,7 +350,7 @@ def earlier_dms(hub, tmp_path, monkeypatch):
     defs.edit(d / "module", earlier_version)
     monkeypatch.setattr(packmod, "MODULES_DIR", d.parent)
     install(hub, "dms")
-    demo(hub, "dms")  # the policy owners hold its roles
+    dms_data.build(hub)  # the policy owners hold its roles
 
     def upgrade():
         copy()
@@ -626,7 +622,7 @@ def test_a_module_upgrade_stops_the_runs_of_a_workflow_it_replaces_and_carries_r
     (d / "workflows" / "dms-old-check.toml").write_text(OLD_CHECK)
     defs.edit(d / "module", lambda m: m["module"].update(version=str(int(m["module"]["version"]) - 1)))
     install(hub, "dms")
-    demo(hub, "dms")
+    dms_data.build(hub)
     ref = _document(hub, "Cover rota")
     give_workflow_to(hub, "dms-old-check", "workshop-manager")   # the workflow is the organization's to give: its manager starts it
     old = hub.engine.start(M(hub, "rana"), "dms-old-check", record=ref)

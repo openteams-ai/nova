@@ -4,6 +4,7 @@ signature says it covered when the signing run went on to write, what a link a g
 how a keyed type reads a record with no owner, who is told of a change that waits for a second policy owner, and which
 upgrade needs a review. The demo organization (a workshop) is the fixture; a module is dms."""
 
+from builders import dms as dms_data
 from types import SimpleNamespace
 
 import pytest
@@ -145,7 +146,7 @@ def test_a_prompt_block_s_params_may_read_only_the_run_and_what_the_step_reads(h
 @pytest.fixture
 def dms(hub):
     install(hub, "dms")
-    next(m for m in hub.pack.modules if m.id == "dms").module.demo(hub)
+    dms_data.build(hub)
     return hub
 
 

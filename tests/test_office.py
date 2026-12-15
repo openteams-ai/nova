@@ -1,6 +1,7 @@
 """Office documents in Collabora Online: the hub as a WOPI host, against a stand-in Collabora (a discovery document
 served from a thread), so no Collabora runs in the tests."""
 
+from builders import dms as dms_data
 import base64
 import io
 import re
@@ -67,8 +68,7 @@ def docs(hub):
     def build(hub):
         hub.approve_module_code(M(hub, "amara"), "dms")
         hub.install_module(M(hub, "rana"), "dms")
-        for m in hub.pack.modules:
-            m.module.demo(hub)
+        dms_data.build(hub)
         rana = M(hub, "rana")
         att = hub.add_file(rana, "Document", cool.blank_document("odt"), "Visitors.odt", cool.mime_of("odt"))
         rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft",

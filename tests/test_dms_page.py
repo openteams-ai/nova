@@ -1,6 +1,7 @@
 """A controlled document is a page (the core's ``Page``): title, body, parent and keeper, in the one page tree. The
 module's upgrade carries documents an older version stored (status words, the ``owner`` field) across."""
 
+from builders import dms as dms_data
 import pytest
 
 from conftest import M, snapshot_onto, make_doc
@@ -11,7 +12,7 @@ from test_module_workflows import install
 def dms(hub):
     def build(h):
         install(h, "dms")
-        next(m for m in h.pack.modules if m.id == "dms").module.demo(h)
+        dms_data.build(h)
     snapshot_onto(hub, "dms-page", build, modules=["dms"])
     return hub
 

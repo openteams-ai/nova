@@ -8,7 +8,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import make_doc, openteams_demo
+from conftest import make_doc, openteams_org
 from nova import filetext, sources
 from pdfs import make_pdf
 from test_web import token
@@ -19,7 +19,7 @@ SOPHIE, PRIYA, CHLOE = "sophie", "priya", "chloe"  # Priya holds the document ro
 @pytest.fixture
 def team(monkeypatch):
     """OpenTeams as its demo leaves it (the shipped overlay on document control)."""
-    return openteams_demo(monkeypatch)
+    return openteams_org(monkeypatch)
 
 
 def page(hub, title, body, by=PRIYA):

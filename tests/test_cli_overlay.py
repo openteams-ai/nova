@@ -24,7 +24,7 @@ def test_init_overlay_by_example_name_stores_the_overlay(scratch, capsys):
 def test_init_says_no_access_warning_for_lists_whose_workflows_are_installed_by_the_init(scratch, capsys):
     """The access lists are checked once the organization is installed, not on the empty database before it: nothing is
     in force then, and every workflow they name would be warned of."""
-    cli.main(["--state", str(scratch), "init", "--overlay", "openteams", "--demo"])
+    cli.main(["--state", str(scratch), "init", "--overlay", "openteams"])
     err = capsys.readouterr().err
     assert "warning: access" not in err, err
 
