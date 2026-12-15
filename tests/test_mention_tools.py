@@ -15,6 +15,7 @@ from nova.hub import Denied
 from nova.mentions import mentions_of
 from nova.web.server import App
 from test_office_mentions import AGENT, TEXT, _odt, _page, doc  # noqa: F401 - doc is the fixture
+from test_web import token as api_token
 from test_web_comments import ANALYST, ask as ask_web, events, head, page as web_page, team  # noqa: F401 - team is the fixture
 
 LATE = "The wardens' gate code is kept in the red binder."   # in the file, past its first lines
@@ -48,7 +49,8 @@ def test_search_finds_a_passage_in_the_file_the_comment_is_on_and_read_returns_i
     got = call(hub, row, "mention_search", {"query": "gate code red binder"})
     assert got == {"body": got["body"], "error": False}
     assert "red binder" in got["body"] and "DOCUMENT TEXT" in got["body"] and "Visitors" in got["body"]
-    ref_doc = next(l for l in got["body"].splitlines() if "for sources_read: ref" in l or "ref " in l)
+    assert "for mention_read: ref" in got["body"] and "sources_read" not in got["body"]
+    ref_doc = next(l for l in got["body"].splitlines() if "for mention_read: ref" in l)
     key = ref_doc.split("ref ")[1].split(",")[0]
     part = int(ref_doc.split("passage ")[1].split(" of")[0])
     read = call(hub, row, "mention_read", {"ref": key, "part": part})
@@ -151,6 +153,33 @@ def test_over_http_the_route_gives_the_same_answers(ask, monkeypatch):
                        json.dumps({"name": "mention_search", "args": {"query": "gate"}}).encode(), "application/json")
     assert code == 403
     assert hub.db.mentions.get(row["id"])["tool_calls"] == 1
+
+
+def _real_hit(hub, row):
+    """A real key and passage of the record's file, from an unpatched search."""
+    hit = sources.search_specs(hub, hub.member("jo"), [{"kind": "record", "ref": row["ref"]}], "gate code red binder",
+                               6, also=hub.member(AGENT))["hits"][0]
+    return {"ref": hit["doc"], "part": hit["n"]}
+
+
+def test_mention_read_is_refused_when_the_mentioner_may_not_read_the_document_though_the_agent_may(ask, monkeypatch):
+    hub, ref, row = ask
+    args = _real_hit(hub, row)
+    assert not call(hub, row, "mention_read", args)["error"]
+    real = hub.may_read_file
+    monkeypatch.setattr(hub, "may_read_file", lambda m, *a, **k: m["id"] != "jo" and real(m, *a, **k))
+    got = call(hub, row, "mention_read", args)
+    assert got["error"] and "red binder" not in got["body"]
+
+
+def test_mention_read_is_refused_when_the_agent_may_not_read_the_document_though_the_mentioner_may(ask, monkeypatch):
+    hub, ref, row = ask
+    args = _real_hit(hub, row)
+    assert not call(hub, row, "mention_read", args)["error"]
+    real = hub.may_read_file
+    monkeypatch.setattr(hub, "may_read_file", lambda m, *a, **k: m["id"] != AGENT and real(m, *a, **k))
+    got = call(hub, row, "mention_read", args)
+    assert got["error"] and "red binder" not in got["body"]
 
 
 def test_the_words_of_documents_read_for_the_mention_are_known_words_until_the_agent_may_no_longer_read_them(ask):
@@ -348,3 +377,14 @@ def test_over_http_the_client_posts_to_the_mention_route():
     client._req = lambda method, path, data=None: sent.append((method, path, data)) or {"body": "x"}
     assert client.mention_sources("mn-1", "mention_search", {"query": "q"}) == {"body": "x"}
     assert sent == [("POST", "/api/mentions/mn-1/sources", {"name": "mention_search", "args": {"query": "q"}})]
+
+
+def test_over_http_a_web_agent_that_only_answers_may_read_for_its_own_open_mention(team):
+    h, ref = team, web_page(team)
+    c, row = ask_web(h, ref, f"@{ANALYST} what does the call say?")
+    app = App(h)
+    headers = {"authorization": f"Bearer {api_token(h, ANALYST)}", "content-type": "application/json"}
+    st, _, out = app.handle("POST", f"/api/mentions/{row['id']}/sources", headers,
+                            json.dumps({"name": "mention_search", "args": {"query": "notes on the call"}}).encode())
+    assert st == 200 and "Notes on the call" in json.loads(out)["body"]
+    assert h.db.mentions.get(row["id"])["tool_calls"] == 1
