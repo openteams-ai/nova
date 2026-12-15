@@ -296,15 +296,23 @@ class OfficePages:
                 return "edited since it was signed: this version is not signed"
         return ""
 
+    def blank_kinds_for(self, f: dict) -> list[tuple[str, str]]:
+        """The blank files an attachment field offers, as (extension, label): what the organization ticked
+        (``Hub.blank_kinds``), that the field accepts (``accept``, when it lists any), and that Collabora can edit."""
+        if not self.wopi or not self.office_ready() or not f.get("office"):
+            return []
+        return [(k, cool.BLANK_KINDS[k]) for k in self.hub.blank_kinds()
+                if (not f.get("accept") or k in f["accept"]) and self.collabora.action(k, "edit")]
+
     def office_new_html(self, rt, rec: dict, files: list[dict]) -> str:
-        """New document: a blank Word document, spreadsheet or presentation (OpenDocument ones when the organization chose
-        those) in an attachment field, opened to edit.
+        """New document: a blank file of a kind the organization offers (its ``blank_kinds`` setting, that the field
+        accepts and Collabora edits) in an attachment field, opened to edit.
         Offered for a list field, or a single field that holds no file yet."""
         if not self.wopi or not self.office_ready():
             return ""
         free = [f for f in files if f.get("office") and (f["path"].endswith(".*") or not rec.get(f["path"]))]
-        kinds = [(k, cool.BLANK_KINDS[k]) for k in cool.BLANK_OFFERED[self.hub.office_format()]
-                 if self.collabora.action(k, "edit")]
+        free = [f for f in free if self.blank_kinds_for(f)]
+        kinds = [(k, lbl) for k, lbl in self.blank_kinds_for({"office": True}) if any(k in dict(self.blank_kinds_for(f)) for f in free)]
         if not free or not kinds:
             return ""
         url = f"/records/{urllib.parse.quote(rec['resourceType'])}/{urllib.parse.quote(rec['id'])}/office"
@@ -324,13 +332,14 @@ class OfficePages:
         form = self.form(req)
         field = str(form.get("field") or field)
         kind = str(form.get("kind") or "")
-        if kind not in cool.BLANK_KINDS:
-            raise Invalid("pick a Word document, a text document, a spreadsheet or a presentation")
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
         f = rt.field(field) if rt else None
         if not f or f["type"] != "attachment" or not f.get("office") or not f.get("attach", True):
             raise Invalid("pick the field to put the document in")
+        if kind not in dict(self.blank_kinds_for(f)):
+            raise Invalid("pick one of the kinds of blank file this organization offers"
+                          + (f" ({', '.join('.' + k for k, _ in self.blank_kinds_for(f))})" if self.blank_kinds_for(f) else ""))
         rec = hub.read_record(me, ref)
         path = f["path"].removesuffix(".*")
         if not f["path"].endswith(".*") and rec.get(path):

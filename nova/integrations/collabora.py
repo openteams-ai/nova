@@ -583,9 +583,7 @@ _STYLES = {
 }
 BLANK_KINDS = {"docx": "Word document", "xlsx": "Spreadsheet", "odt": "Text document", "ods": "Spreadsheet",
                "odp": "Presentation"}
-# which of them New document offers, by the organization's choice of office files (``Hub.office_format``): Word and Excel,
-# or OpenDocument; a presentation is OpenDocument either way (no blank .pptx is made here). Both are always taken by name.
-BLANK_OFFERED = {"word": ("docx", "xlsx", "odp"), "opendocument": ("odt", "ods", "odp")}
+# which of them an organization offers is its setting (``Hub.blank_kinds``); every kind is always taken by name
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _DOCX = {

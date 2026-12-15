@@ -82,7 +82,8 @@ def test_a_signed_move_says_what_is_signed_and_takes_the_signers_confirmation(hu
     assert code == 303 and hub.records.read(*ref.split("/"))["status"] == "approved"
     assert [s["meaning"] for s in hub.signatures(amara, ref)] == ["Approved"]
     hist = call(server, "GET", f"{url}?tab=history", tok)[1]
-    assert "signed 'Approved' by Amara Okafor" in html.unescape(hist)
+    said = html.unescape(re.sub(r"<[^>]+>", " ", hist))
+    assert "Signed “Approved”" in said and "Amara Okafor, covers version" in said   # a row of its own: who, and what it covers
 
 
 def test_the_sign_tab_leaves_out_a_meaning_its_not_by_keeps_you_from_and_says_why(hub, server):
@@ -129,7 +130,7 @@ def test_no_page_links_work_about_a_record_to_the_run(hub, server):
 
 def test_the_history_tells_the_steps_and_folds_what_the_member_may_not_read(hub, server):
     run = visit_run(hub)
-    url = f"/records/{run['record']}?tab=history"
+    url = f"/records/{run['record']}?tab=history&hv=stages"
     page = call(server, "GET", url, token(hub, "amara"))[1]
     journey = html.unescape(page.split('<section id="journey"', 1)[1].split("</section>", 1)[0])
     assert 'class="jr-strip"' in journey and journey.count('<li class="jr-stage') >= 3  # nested by stage
@@ -540,7 +541,7 @@ def test_the_history_tells_a_move_once_with_what_it_ran_and_nothing_of_the_edges
                  "Move to Closed", "Page the technicians"):
         assert gone not in said, gone  # edges not taken, and the move itself, are no lines of their own
     assert sum(1 for r in rows if r.get("ran")) == 1  # the other moves ran nothing
-    page = call(server, "GET", f"/records/{ref}?tab=history", token(hub, "amara"))[1]
+    page = call(server, "GET", f"/records/{ref}?tab=history&hv=stages", token(hub, "amara"))[1]
     journey = html.unescape(page.split('<section id="journey"', 1)[1].split("</section>", 1)[0])
     # the move out of "In review": the edge the technician chose, where it went, and what it ran under it
     review = journey.split('<li class="jr-stage', )[-2]  # the stage before the one it is in now
@@ -561,7 +562,7 @@ def test_a_move_named_by_the_state_it_enters_says_that_word_once_in_the_history(
     that state once, never "Booked → Booked"; a move with words of its own still says them and where it went."""
     from test_journey import _visit
     _, ref = _visit(hub, upto="planned")  # asked for, read by an assistant, booked by the scheduling agent
-    page = call(server, "GET", f"/records/{ref}?tab=history", token(hub, "amara"))[1]
+    page = call(server, "GET", f"/records/{ref}?tab=history&hv=stages", token(hub, "amara"))[1]
     journey = page.split('<section id="journey"', 1)[1].split("</section>", 1)[0]
     heads = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h)).strip()
              for h in re.findall(r'<div class="jr-move-head">(.*?)</div>', journey, flags=re.S)]

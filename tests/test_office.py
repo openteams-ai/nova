@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import M, snapshot_onto, make_doc
-from nova.hub import Denied
+from nova.hub import Denied, Invalid
 from nova.integrations import collabora as cool, rsa
 from nova.integrations.wopi import EDITED_BY, Wopi
 from nova.web.server import App, make_handler
@@ -622,6 +622,7 @@ def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     rec = make_doc(hub, M(hub, "rana"), {"title": "Rota", "status": "draft"})
     path = f"/records/Document/{rec['id']}"
     assert "data-office-new" in _page(app, path)[2].decode()
+    hub.set_organization(M(hub, "rana"), {"blank_kinds": ["ods", "docx", "xlsx", "odt", "odp"]})
     code, headers, _ = _page(app, f"{path}/office/file/new", method="POST", body=b"kind=ods&name=Rota")
     assert code == 303 and "/office/file/" in headers["Location"]
     att = hub.read_record(M(hub, "rana"), f"Document/{rec['id']}")["file"]
@@ -642,24 +643,79 @@ def _new_document_kinds(page: str) -> list[str]:
     return re.findall(r'name="kind" value="(\w+)"', box)
 
 
-def test_new_document_offers_word_and_excel_unless_the_organization_chose_opendocument(docs, mock_cool, monkeypatch):
-    """U3: a new document is a Word file (and an Excel workbook, and an OpenDocument presentation) by default; the
-    organization setting makes it OpenDocument. A kind asked for by name still works, whichever is offered."""
+def test_new_document_offers_what_the_organization_ticked_that_the_field_accepts(docs, mock_cool, monkeypatch):
+    """#119: the kinds of blank file are the organization's ``blank_kinds`` setting (until it is saved, what its
+    ``office_format`` gives), only those the field accepts. A kind not offered is refused, a kind that is, is made."""
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     app = App(hub, dev=True)
-    rec = make_doc(hub, M(hub, "rana"), {"title": "Rota", "status": "draft"})
+    rana = M(hub, "rana")
+    rec = make_doc(hub, rana, {"title": "Rota", "status": "draft"})
     path = f"/records/Document/{rec['id']}"
-    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "xlsx", "odp"]
-    hub.set_organization(M(hub, "rana"), {"office_format": "opendocument"})
+    assert hub.organization["blank_kinds"] == ["odt", "ods", "odp"]   # a new organization starts on these
     assert _new_document_kinds(_page(app, path)[2].decode()) == ["odt", "ods", "odp"]
-    hub.set_organization(M(hub, "rana"), {"office_format": "word"})
-    code, _, _ = _page(app, f"{path}/office/file/new", method="POST", body=b"kind=xlsx&name=Rota")
+    local = hub.db.get_setting("organization_local", {})   # an organization from before the setting: no key, so office_format
+    hub.db.set_setting("organization_local", {k: v for k, v in local.items() if k != "blank_kinds"})
+    assert "blank_kinds" not in hub.organization and hub.blank_kinds() == ["docx", "xlsx", "odp"]
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "xlsx", "odp"]
+    hub.set_organization(rana, {"office_format": "opendocument"})
+    assert hub.blank_kinds() == ["odt", "ods", "odp"]
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["odt", "ods", "odp"]
+    hub.set_organization(rana, {"blank_kinds": ["ods", "docx"]})   # the setting wins, in the catalogue's order
+    assert hub.blank_kinds() == ["docx", "ods"]
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "ods"]
+    hub.set_organization(rana, {"office_format": "word"})   # exports only: the blanks stay
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "ods"]
+    code, _, body = _page(app, f"{path}/office/file/new", method="POST", body=b"kind=odt&name=Rota")   # not ticked
+    assert code == 422 and b"kinds of blank file" in body
+    assert not hub.read_record(rana, f"Document/{rec['id']}").get("file")
+    code, _, _ = _page(app, f"{path}/office/file/new", method="POST", body=b"kind=docx&name=Rota")
     assert code == 303
-    att = hub.read_record(M(hub, "rana"), f"Document/{rec['id']}")["file"]
-    assert att["name"] == "Rota.xlsx" and att["contentType"] == cool.mime_of("xlsx")
-    z = zipfile.ZipFile(io.BytesIO(hub.read_file(M(hub, "rana"), f"Document/{rec['id']}", att["blob"])[0]))
-    assert b"<sheetData>" in z.read("xl/worksheets/sheet1.xml")
+    att = hub.read_record(rana, f"Document/{rec['id']}")["file"]
+    assert att["name"] == "Rota.docx" and att["contentType"] == cool.mime_of("docx")
+    z = zipfile.ZipFile(io.BytesIO(hub.read_file(rana, f"Document/{rec['id']}", att["blob"])[0]))
+    assert b"<w:body>" in z.read("word/document.xml")
+
+
+def test_a_blank_kind_the_field_does_not_accept_is_not_offered(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    f = dict(hub.record_type("Document").field("file"))
+    assert [k for k, _ in app.blank_kinds_for(f)] == ["odt", "ods", "odp"]
+    assert [k for k, _ in app.blank_kinds_for({**f, "accept": ["ods", "pdf"]})] == ["ods"]
+    assert app.blank_kinds_for({**f, "office": False}) == []
+
+
+def test_the_blank_kinds_setting_is_checked_and_tracked(docs):
+    hub, _, _ = docs
+    rana = M(hub, "rana")
+    for bad, words in (([], "at least one"), (["pdf"], "Nova makes"), (["odt", "odt"], "once")):
+        with pytest.raises(Invalid, match=words):
+            hub.set_organization(rana, {"blank_kinds": bad})
+    assert hub.db.events.find_one({"action": "organization.changed", "data.changed.blank_kinds": {"$exists": True}}) is None
+    hub.set_organization(rana, {"blank_kinds": [".ODT", "ods"]})
+    assert hub.blank_kinds() == ["odt", "ods"]
+    ev = hub.db.events.find_one({"action": "organization.changed", "data.changed.blank_kinds": {"$exists": True}})
+    assert ev["data"]["changed"]["blank_kinds"]["to"] == ["odt", "ods"]
+    n = len(list(hub.db.events.find({"action": "organization.changed"})))
+    hub.set_organization(rana, {"blank_kinds": ["odt", "ods"]})   # no change, nothing tracked
+    assert len(list(hub.db.events.find({"action": "organization.changed"}))) == n
+
+
+def test_the_settings_page_shows_the_blank_kinds_as_checkboxes_and_saves_them(docs):
+    hub, _, _ = docs
+    app = App(hub, dev=True)
+    page = _page(app, "/settings/organization", "rana")[2].decode()
+    assert "Exports are made as" in page and "Blank files offered" in page
+    assert re.search(r'name="blank_kinds" value="odt" checked', page) and not re.search(r'name="blank_kinds" value="docx" checked', page)
+    base = b"name=Test&escalation_role=document-controller&timezone=America%2FHalifax&_blank_kinds=1"
+    code, _, body = _page(app, "/settings/organization", "rana", "POST", base + b"&blank_kinds=odt&blank_kinds=ods")
+    assert code == 200, body.decode()[:300]
+    assert hub.blank_kinds() == ["odt", "ods"]
+    assert re.search(r'name="blank_kinds" value="odt" checked', _page(app, "/settings/organization", "rana")[2].decode())
+    code, _, body = _page(app, "/settings/organization", "rana", "POST", base)   # none ticked: refused
+    assert code == 422 and b"at least one" in body and hub.blank_kinds() == ["odt", "ods"]
 
 
 def test_wopi_listener_serves_nothing_else(docs):
@@ -930,3 +986,34 @@ def test_the_record_edit_page_is_marked_to_ask_before_it_is_left(docs, mock_cool
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     page = _page(App(hub, dev=True), f"/records/{ref}?edit=1")[2].decode()
     assert re.search(r'<form[^>]*action="/records/Document/[^"]*/edit"[^>]*data-leave-guard', page)
+
+
+def test_saving_a_new_export_format_keeps_the_blank_files_of_an_organization_that_never_chose_them(docs):
+    hub, _, _ = docs
+    app = App(hub, dev=True)
+    local = hub.db.get_setting("organization_local", {})   # an organization from before the setting
+    hub.db.set_setting("organization_local", {k: v for k, v in local.items() if k != "blank_kinds"})
+    assert hub.blank_kinds() == ["docx", "xlsx", "odp"]
+    page = _page(app, "/settings/organization", "rana")[2].decode()
+    shown = re.findall(r'name="blank_kinds" value="(\w+)" checked', page)
+    assert shown == ["docx", "xlsx", "odp"]
+    body = ("name=Test&escalation_role=document-controller&timezone=America%2FHalifax&office_format=opendocument&_blank_kinds=1"
+            + "".join(f"&blank_kinds={k}" for k in shown)).encode()
+    assert _page(app, "/settings/organization", "rana", "POST", body)[0] == 200
+    assert hub.office_format() == "opendocument" and hub.blank_kinds() == ["docx", "xlsx", "odp"]   # the blanks did not move
+
+
+def test_a_blank_kind_the_field_does_not_accept_is_refused_on_post(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    rana = M(hub, "rana")
+    hub.set_organization(rana, {"blank_kinds": ["odt", "ods"]})
+    rec = make_doc(hub, rana, {"title": "Rota", "status": "draft"})
+    app = App(hub, dev=True)
+    rt = hub.record_type("Document")
+    monkeypatch.setitem(rt.field("file"), "accept", ["odt"])   # the field takes text documents only
+    monkeypatch.setattr(hub, "record_type", lambda t, *a, **k: rt if t == "Document" else type(hub).record_type(hub, t, *a, **k))
+    code, _, body = _page(app, f"/records/Document/{rec['id']}/office/file/new", method="POST", body=b"kind=ods&name=Rota")
+    assert code == 422 and b"kinds of blank file" in body
+    assert not hub.read_record(rana, f"Document/{rec['id']}").get("file")
+    assert _page(app, f"/records/Document/{rec['id']}/office/file/new", method="POST", body=b"kind=odt&name=Rota")[0] == 303

@@ -108,6 +108,7 @@ from .live_pages import LivePages
 from .module_pages import ModulePages
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
+from .history_pages import HistoryPages
 from .journey_pages import JourneyPages
 from .. import decimals
 
@@ -151,7 +152,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
+class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails,
           SearchPages, TapasPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -1235,6 +1236,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        key=lambda t: t.plural.lower())
         fmts = "".join(f'<option value="{e(k)}"{" selected" if k == self.hub.office_format() else ""}>{e(v)}</option>'
                        for k, v in self.hub.OFFICE_FORMATS.items())
+        from ..integrations import collabora as _cool
+        ticked = self.hub.blank_kinds()
+        blanks = "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="blank_kinds" value="{e(k)}"'
+                         f'{" checked" if k in ticked else ""}> <span>{e(lbl)} (.{e(k)})</span></label>'
+                         for k, lbl in _cool.BLANK_KINDS.items())
         chosen = p.get("shortcuts") or []
         chip = lambda v, words: (f'<label class="radio multi"><input type="checkbox" class="opt-input" name="shortcuts" '
                                  f'value="{e(v)}"{" checked" if v in chosen else ""}> <span>{e(words)}</span></label>')
@@ -1269,10 +1275,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'<h2>When work is stuck</h2><div class="field"><label>Who hears<select name="escalation_role" '
                 f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">the group told when a '
                 f'step fails, is overdue with no one to escalate to, or a message cannot be sent</small></div>'
-                f'<h2>Office files</h2><div class="field"><label>New documents and exports are<select name="office_format" '
-                f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">what a new '
-                f'document, an exported record and an exported list are made as; a file already made stays as it is</small>'
-                f'</div>'
+                f'<h2>Office files</h2><div class="field"><label>Exports are made as<select name="office_format" '
+                f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">an exported '
+                f'record and an exported list are made as Word and Excel or as OpenDocument; a file already made stays as it is</small>'
+                f'</div><fieldset class="choices options"><legend>Blank files offered</legend>{blanks}</fieldset>'
+                f'<small class="help">What a person may start a new document from, instead of attaching a file: only the kinds '
+                f'a field accepts are offered there. A file of any kind is always taken by name, or attached already completed.'
+                f'</small><input type="hidden" name="_blank_kinds" value="1">'
                 f'<h2>Shortcuts</h2><p class="muted">On the work sidebar and the top bar, for everyone who may use '
                 f'them. Modules add their own.</p><fieldset class="choices options"><legend>Records</legend>{chips}'
                 f'</fieldset>' + (f'<fieldset class="choices options"><legend>Start work</legend>{starts}</fieldset>'
@@ -1293,6 +1302,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         changes["escalation_role"] = f.get("escalation_role", "")
         if f.get("office_format"):
             changes["office_format"] = f["office_format"]
+        if f.get("_blank_kinds"):
+            got = f.get("blank_kinds", [])
+            changes["blank_kinds"] = got if isinstance(got, list) else [got]
         if f.get("_shortcuts"):
             got = f.get("shortcuts", [])
             changes["shortcuts"] = got if isinstance(got, list) else [got]

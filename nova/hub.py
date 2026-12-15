@@ -1884,6 +1884,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with self.db:
             self.db.set_setting("pack", str(p.dir))
             self.db.set_setting("organization", p.organization)
+            if "blank_kinds" not in p.organization:   # a new organization starts on the OpenDocument blanks; an older one
+                local = self.db.get_setting("organization_local", {}) or {}   # without the key keeps reading office_format
+                self.db.set_setting("organization_local", {**local, "blank_kinds": list(self.BLANK_DEFAULTS["opendocument"])})
             self.db.set_setting("pack_config", self._pack_config(p))
             root = self.track.append(installer, "organization.installed", f"organization:{p.organization['id']}",
                                      data={"pack": p.id, "name": p.organization.get("name"), "version": p.version,
@@ -3202,7 +3205,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # what a policy owner may change on the organization settings page; who the organization is (its id, kind, jurisdiction,
     # privacy law, where its data stays) comes from its pack, and changes only by a reviewed pack upgrade
     ORGANIZATION_EDITABLE = ("name", "code", "timezone", "phone", "email", "address", "website", "escalation_role",
-                         "shortcuts", "office_format")
+                         "shortcuts", "office_format", "blank_kinds")
     # the kinds of office file Nova makes (a new document, an export): Word and Excel, or OpenDocument (U3, the default is Word)
     OFFICE_FORMATS = {"word": "Word and Excel (.docx, .xlsx)", "opendocument": "OpenDocument (.odt, .ods)"}
 
@@ -3211,6 +3214,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (the organization's setting, Settings > Organization)."""
         v = self.organization.get("office_format")
         return v if v in self.OFFICE_FORMATS else "word"
+
+    # what a blank file is offered as when the organization has not chosen: by its ``office_format``
+    BLANK_DEFAULTS = {"word": ("docx", "xlsx", "odp"), "opendocument": ("odt", "ods", "odp")}
+
+    def blank_kinds(self) -> list[str]:
+        """The kinds of blank file this organization offers (extensions, in the order of ``collabora.BLANK_KINDS``): its
+        ``blank_kinds`` setting, else what its ``office_format`` gives (Word and Excel, or OpenDocument)."""
+        from .integrations import collabora
+        got = self.organization.get("blank_kinds")
+        if isinstance(got, list) and got and all(k in collabora.BLANK_KINDS for k in got):
+            return [k for k in collabora.BLANK_KINDS if k in got]
+        return list(self.BLANK_DEFAULTS[self.office_format()])
     # what a policy owner proposes and another approves (``propose_setting``): who the organization is in law, and the
     # groups of settings its overlay declares (``settings`` in its pack.json, ``Pack.settings``)
     ORGANIZATION_PROPOSED = ("jurisdiction", "privacy_law", "data_residency")
@@ -3245,7 +3260,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             raise Invalid(f"shortcuts: there is no workflow {t[6:]!r}") from None
                     elif not self.record_type(t):
                         raise Invalid(f"shortcuts: there is no record type {t!r}")
-            else:
+            elif k != "blank_kinds":
                 v = str(v or "").strip()
             if k == "name" and not v:
                 raise Invalid("the organization needs a name")
@@ -3268,8 +3283,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid("website: give the full address, starting https://")
             if k == "office_format" and v not in self.OFFICE_FORMATS:
                 raise Invalid(f"office_format: one of {', '.join(self.OFFICE_FORMATS)}")
+            if k == "blank_kinds":
+                from .integrations import collabora
+                v = [str(x).strip().lower().lstrip(".") for x in (v if isinstance(v, (list, tuple)) else [v] if v else [])]
+                if not v:
+                    raise Invalid("blank_kinds: tick at least one kind of blank file")
+                bad = [x for x in v if x not in collabora.BLANK_KINDS]
+                if bad:
+                    raise Invalid(f"blank_kinds: Nova makes {', '.join(collabora.BLANK_KINDS)}, not {', '.join(bad)}")
+                if len(set(v)) != len(v):
+                    raise Invalid("blank_kinds: each kind once")
+                v = [x for x in collabora.BLANK_KINDS if x in v]
             if k == "escalation_role" and v not in {r["id"] for r in self.roles()}:
                 raise Invalid(f"escalation_role: there is no group {v!r}")
+            if k == "blank_kinds":
+                if now.get(k) != v:   # against what is stored, not what office_format derives: saving the page keeps the blanks shown
+                    clean[k] = v
+                continue
             if now.get(k, "" if k != "shortcuts" else []) != v:
                 clean[k] = v
         if "code" in clean or "name" in clean:
