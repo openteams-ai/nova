@@ -196,31 +196,35 @@ def check_definition(hub, source: str) -> Action:
 def class_flows(hub, a: Action, rt=None) -> dict:
     """How the action moves data between access schemes, as ``{"refused": [...], "listed": [...]}``.
 
-    A scheme guards a field's value (its own, else its record type's: ``rt.field_class``). An action that reads a field
-    kept in its own scheme (one that some readers of the record do not see) and writes anywhere outside that scheme is
-    refused: it would carry the value to people who may not read it. Any other flow from one scheme to another is
-    allowed and listed, for the approver to read."""
+    A scheme guards a value (a field's own, else its record type's: ``rt.field_class``). What the action may write is
+    each field it sets, each type it creates (in that type's scheme), its comment and its declared output (the run's
+    context, read by later steps and its page: in the record's scheme). Reading a value in one scheme and writing outside
+    that scheme is refused: it would carry the value to people who may not read it. The one flow allowed is a value
+    from the record's own scheme into a field the record type keeps in a scheme of its own (a narrower audience): it is
+    listed, recorded on the approval and part of what the approver signs."""
     rt = rt or hub.record_type(a.record)
     if rt is None:
         return {"refused": [], "listed": []}
     reads = {n: rt.field_class(f) for n in a.reads if (f := rt.field(n))}
-    targets = {f"set {n}": rt.field_class(f) for n in a.set if (f := rt.field(n))}
+    targets = {f"set {n}": (rt.field_class(f), True) for n in a.set if (f := rt.field(n))}
     for t in a.create:
         ct = hub.record_type(t)
         if ct is not None:
-            targets[f"create {ct.label}"] = ct.scheme
+            targets[f"create {ct.label}"] = (ct.scheme, False)
     if a.comment:
-        targets["comment"] = rt.scheme
+        targets["comment"] = (rt.scheme, False)
+    if a.output:
+        targets["output"] = (rt.scheme, False)
     refused, listed = [], []
     for name, source in reads.items():
-        for what, scheme in targets.items():
+        for what, (scheme, is_field) in targets.items():
             if scheme == source:
                 continue
             said = f"reads {name} (scheme {source}) and would {what} (scheme {scheme})"
-            if source != rt.scheme:  # a field kept apart from the rest of its record
-                refused.append(f"reads/writes: it {said}: a value kept in scheme {source} goes only to {source}")
+            if is_field and source == rt.scheme:  # into a field kept apart: a narrower audience than the record's
+                listed.append(f"it {said}")
             else:
-                listed.append(f"It {said}")
+                refused.append(f"reads/writes: it {said}: a value kept in scheme {source} goes only to {source}")
     return {"refused": refused, "listed": listed}
 
 

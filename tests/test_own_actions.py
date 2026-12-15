@@ -94,6 +94,7 @@ def test_the_fields_only_the_hub_writes_are_not_read_or_set(hub, monkeypatch):
     assert set(actions.unsettable(note)) == {"status", "closed_by", "number", "file", "code"}
     real = hub.record_type
     monkeypatch.setattr(hub, "record_type", lambda n: note if n == "Note" else real(n))
+    a_problem(problems(hub, action(record="Note", reads=[], writes={"set": ["lines"]}, params=[])), "inside a list")
     ok = action(record="Note", reads=["title"], writes={"set": ["body"]}, params=[])
     assert hub.check_action(ok).record == "Note"
     for name, why in (("status", "lifecycle"), ("closed_by", "stamps"), ("number", "number"), ("file", "a file"),
@@ -115,6 +116,17 @@ def test_a_value_kept_in_its_own_scheme_goes_nowhere_else_and_other_flows_are_li
                                                         writes={"set": ["urgency_reason"]})))
     assert out["refused"] == [] and any("reads priority" in x and "set urgency_reason" in x for x in out["listed"])
     hub.check_action(action(record="Visit", params=[], reads=["priority"], writes={"set": ["urgency_reason"]}))
+
+
+def test_the_declared_output_and_a_created_record_count_as_writes_in_their_own_scheme(hub):
+    # output is read by later steps and the run's page: in the record's scheme, so a kept value may not go to it
+    kept = action(record="Visit", params=[], reads=["reason_text"], writes={}, output=[{"name": "copied"}])
+    a_problem(problems(hub, kept), "reads reason_text (scheme workshop-service) and would output (scheme workshop-visits)")
+    hub.check_action(action(record="Visit", params=[], reads=["reason_text"], writes={}))     # reads, writes nothing
+    # a record of another scheme made from a value of the record's own scheme: refused, as the plan says
+    a_problem(problems(hub, action(params=[], reads=["what"], writes={"create": ["Customer"]})),
+              "reads what (scheme workshop-service) and would create Customer (scheme workshop-demographics)")
+    hub.check_action(action(params=[], reads=["what"], writes={"create": ["Task"]}))          # the same scheme: fine
 
 
 # --------------------------------------------------------------------------------------------- change control
@@ -409,3 +421,41 @@ def test_an_action_may_comment_only_if_it_declared_it(hub):
     approved(hub, quiet)
     ref, run = live(hub)
     assert run["steps"]["tidy"]["state"] == "failed" and "did not declare" in run["steps"]["tidy"]["error"]
+def test_what_is_signed_is_composed_by_nova_with_the_listed_flows_and_recorded_on_the_event(hub):
+    src = action(record="Visit", params=[], reads=["priority"], writes={"set": ["urgency_reason"]})
+    v = hub.propose_action(M(hub, "jo"), src)["version"]
+    hub.approve_action(M(hub, "rana"), "tidy-note", v, "ok")                  # a given meaning is added, never replaces
+    ev = [e for e in hub.track.list(limit=5000) if e["action"] == "action.approved"][0]
+    meaning = (ev.get("signed") or ev["data"].get("signed") or {}).get("meaning", "")
+    assert meaning.startswith(f"I approve version {v} of the Tidy a follow-up's note action") and "sha256" in meaning
+    assert "sets urgency_reason" in meaning and "flows between access schemes" in meaning and meaning.endswith("My note: ok")
+    assert len(ev["data"]["flows"]) == 1 and "reads priority" in ev["data"]["flows"][0]
+    assert ev["data"]["flows"][0] in meaning
+
+
+def test_the_action_is_checked_again_when_it_is_approved(hub, monkeypatch):
+    v = hub.propose_action(M(hub, "jo"), action())["version"]
+    real = hub.record_type("Task")
+
+    class Changed:                       # the type changed since: it has no field priority any more
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        def field(self, name):
+            return None if name == "priority" else real.field(name)
+    was = hub.record_type
+    monkeypatch.setattr(hub, "record_type", lambda n: Changed() if n == "Task" else was(n))
+    with pytest.raises(Invalid, match="no longer validates"):
+        hub.approve_action(M(hub, "rana"), "tidy-note", v)
+
+
+def test_an_inactive_member_proposes_nothing(hub):
+    hub.db.members.set("jo", {"status": "inactive"})
+    with pytest.raises(Denied, match="inactive"):
+        hub.propose_action(M(hub, "jo"), action())
+
+
+def test_a_proposal_waits_on_a_page_of_its_own_kind(hub):
+    hub.propose_action(M(hub, "jo"), action())
+    waiting = [w for w in hub.waiting_approvals(M(hub, "rana")) if "Tidy" in w["what"]]
+    assert [w["href"] for w in waiting] == ["/actions/tidy-note"]
