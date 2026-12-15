@@ -4,7 +4,8 @@
 one snapshot), without the anchors, and a ``manifest.json``: the core's data contract, each module's, connector's and
 the overlay's id, version and digest as they were put into force, when it was saved, and a digest of the seed's
 contents. ``nova seed save --hdf5 <file>`` writes the same contents as one HDF5 file (``seed_h5.py``), with the same
-digest. ``nova seed load <dir or file>`` puts a seed into a new, empty database. ``nova seed check`` shows a seed is
+digest. A policy owner downloads such a file, without credentials, from the organization's settings page (``export``).
+``nova seed load <dir or file>`` puts a seed into a new, empty database. ``nova seed check`` shows a seed is
 whole, and ``nova seed convert`` turns one form into the other, both without a database.
 
 A seed never carries a secret, and the track is sealed with the hub's. So a load **re-signs the track** under the new
@@ -31,6 +32,8 @@ import os
 import re
 import secrets
 import sys
+import tempfile
+import unicodedata
 from pathlib import Path
 
 from . import cli
@@ -160,10 +163,93 @@ def _put_in_force(store) -> dict:
                            if f"connector:{c}" in connectors}}
 
 
+# What a seed downloaded from the pages never carries: credentials and their hashes, sign-in and setup codes, sessions,
+# and the counts kept against guessing them. These collections are written empty.
+CREDENTIAL_COLLECTIONS = frozenset({"tokens", "passphrases", "setup_codes", "sessions", "signin_failures",
+                                    "portal_codes", "portal_sessions", "portal_counts", "portal_submits"})
+
+
+def without_credentials(name: str, doc: dict) -> dict | None:
+    """``doc`` of the collection ``name`` as it may leave in a download, or None: not at all. A member loses the hash
+    of their Tapas identity (it is kept again at their next MCP call), a sign-in message its code."""
+    from .db import utcnow
+    if name in CREDENTIAL_COLLECTIONS:
+        return None
+    if name == "members" and "tapas_hash" in doc:
+        return {k: v for k, v in doc.items() if k != "tapas_hash"}
+    if name == "outbox" and doc.get("purpose") == "sign-in":
+        unsent = doc.get("status") in ("queued", "sending", "failed")
+        return {**doc, "body": "A sign-in code (removed from an export).",
+                **({"status": "withdrawn", "done_at": utcnow()} if unsent else {})}
+    return doc
+
+
+def _write(store, dest: Path, hdf5: bool, keep=None) -> dict:
+    """The seed of ``store``'s hub written into ``dest``; returns its manifest. ``keep``: ``cli._dump_to``."""
+    from .db import utcnow
+    if hdf5:
+        from . import seed_h5
+        sink = seed_h5.Sink(dest)
+    else:
+        sink = cli._DirSink(dest)
+    try:
+        dumped = cli._dump_to(store, sink, keep)
+        manifest = {"format": SEED_FORMAT, "core": CORE_CONTRACT, **_put_in_force(store), "saved_at": utcnow(),
+                    "head": dumped["head"], "collections": dumped["collections"], "files": dumped["files"],
+                    **({"left_out": "credentials"} if keep else {}),
+                    "digest": sink.digest() if hdf5 else contents_digest(dest)}
+        text = json.dumps(manifest, indent=2)
+        if hdf5:
+            sink.finish(text, manifest["digest"])
+        else:
+            (dest / MANIFEST).write_text(text)
+    except BaseException:
+        if hdf5:
+            sink.abort()  # no half-written file is left under any name
+        raise
+    return manifest
+
+
+def export_name(hub) -> str:
+    """What a downloaded seed is called: the organization and the time in its own zone."""
+    plain = unicodedata.normalize("NFKD", hub.organization.get("name") or "").encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")[:60] or "organization"
+    return f"{slug}-{hub.engine.now():%Y-%m-%d-%H%M}.h5"
+
+
+def export(hub, member: dict) -> tuple[bytes, str]:
+    """The whole state of this serving hub as an HDF5 seed without credentials, for ``member`` to download: the file's
+    bytes and its name. Only a person who is a policy owner. Built beside the state from one snapshot, removed once
+    read, and recorded on the track after it is made, so the file's own track ends before the record of it and verifies
+    where it is loaded."""
+    from .hub import Denied, Invalid
+    from . import seed_h5
+    org = f"organization:{hub.organization.get('id', 'main')}"
+    if member.get("kind") != "person":
+        hub.track.append(member, "access.denied", org, data={"relation": "policy_owner", "what": "export everything"})
+        raise Denied("only a person exports everything")
+    hub.require(member, "policy_owner", "organization:main", "export everything")
+    try:
+        seed_h5._h5py()
+    except SystemExit as exc:
+        raise Invalid(str(exc)) from None
+    state = hub.state_dir
+    if state:
+        state.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="export-", dir=state) as tmp:
+        path = Path(tmp) / "seed.h5"
+        manifest = _write(hub.db, path, True, without_credentials)
+        data = path.read_bytes()
+    name = export_name(hub)
+    hub.track.append(member, "organization.exported", org,
+                     data={"seed": manifest["digest"], "file": name, "events": manifest["head"]["seq"],
+                           "documents": sum(manifest["collections"].values()), "files": manifest["files"]})
+    return data, name
+
+
 def save(dest: Path, hdf5: bool = False) -> dict:
     """Write a seed of this hub's database into ``dest`` (a new, empty directory; with ``hdf5``, a new file); returns
     its manifest."""
-    from .db import utcnow
     if hdf5:
         if dest.exists():
             raise SystemExit(f"{dest} is there already; save a seed into a new file")
@@ -173,29 +259,7 @@ def save(dest: Path, hdf5: bool = False) -> dict:
         cli._refuse_half_a_load(store)
         if not cli._has_hub(store):
             raise SystemExit(f"there is no organization in the database {store.name}")
-        if hdf5:
-            from . import seed_h5
-            sink = seed_h5.Sink(dest)
-        else:
-            sink = cli._DirSink(dest)
-        try:
-            dumped = cli._dump_to(store, sink)
-            force = _put_in_force(store)
-            dumped.pop("database", None)
-            dumped.pop("at", None)
-            manifest = {"format": SEED_FORMAT, "core": CORE_CONTRACT, **force, "saved_at": utcnow(),
-                        "head": dumped["head"], "collections": dumped["collections"], "files": dumped["files"],
-                        "digest": sink.digest() if hdf5 else contents_digest(dest)}
-            text = json.dumps(manifest, indent=2)
-            if hdf5:
-                sink.finish(text, manifest["digest"])
-            else:
-                (dest / MANIFEST).write_text(text)
-        except BaseException:
-            if hdf5:
-                sink.abort()  # no half-written file is left under any name
-            raise
-    return manifest
+        return _write(store, dest, hdf5)
 
 
 def _manifest(seed, src: Path) -> dict:

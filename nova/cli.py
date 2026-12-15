@@ -665,9 +665,10 @@ def _dump(store, dest: Path) -> dict:
     return _dump_to(store, _DirSink(dest))
 
 
-def _dump_to(store, sink) -> dict:
-    """``_dump`` into any sink. The collections are read from one snapshot, so a hub that is serving is copied
-    consistently."""
+def _dump_to(store, sink, keep=None) -> dict:
+    """``_dump`` into any sink. The collections and the stored files are read from one snapshot, so a hub that is
+    serving is copied consistently (MongoDB keeps a snapshot for some five minutes by default). ``keep(collection,
+    document)``: the document as it is to be written, or None to leave it out."""
     from bson import json_util
     from .db import utcnow
     opts = _json_options()
@@ -676,20 +677,17 @@ def _dump_to(store, sink) -> dict:
     with store.client.start_session(snapshot=True) as s:
         for name in store.collections():
             docs = raw[name].find({}, session=s).sort("_id", 1)
+            if keep:
+                docs = (kept for doc in docs if (kept := keep(name, doc)) is not None)
             counts[name] = sink.collection(name, (json_util.dumps(doc, json_options=opts) for doc in docs))
         head = store.db["events"].find_one({}, {"seq": 1, "hash": 1}, sort=[("seq", -1)], session=s)
-    # files are content-addressed and written outside transactions: one newer than the snapshot is harmless
-    index = []
-    for i, fid in enumerate(store.file_ids()):
-        got = store.get_file(fid)
-        if got is None:
-            continue
-        data, meta = got
-        fname = _file_name(i, fid)
-        entry = {"id": fid, "file": fname, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-                 "metadata": meta}
-        sink.file(i, entry, data)
-        index.append(entry)
+        index = []
+        for i, (fid, data, meta) in enumerate(store.files_at(s)):
+            fname = _file_name(i, fid)
+            entry = {"id": fid, "file": fname, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                     "metadata": meta}
+            sink.file(i, entry, data)
+            index.append(entry)
     sink.index(index)
     manifest = {"format": BACKUP_FORMAT, "at": utcnow(), "database": store.name,
                 "head": {"seq": head["seq"], "hash": head["hash"]} if head else {"seq": 0, "hash": ""},

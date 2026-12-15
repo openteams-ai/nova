@@ -152,7 +152,8 @@ def test_a_file_the_manifest_does_not_name_is_not_taken_in(saved, tmp_path):
     one = tmp_path / "extra.h5"
     shutil.copyfile(saved["h5"], one)
     with h5py.File(one, "r+") as f:
-        f["collections"].create_dataset("extra", data=['{"_id": 1}'], dtype=h5py.string_dtype()).attrs["count"] = 1
+        f["collections"].create_dataset("extra", data=['{"_id": 1}'], dtype=h5py.string_dtype(), maxshape=(None,),
+                                        chunks=(256,), compression="gzip").attrs["count"] = 1
     with seedmod.source(one) as source:  # its own digest agrees with it
         digest = source.digest()
     with h5py.File(one, "r+") as f:
@@ -160,7 +161,7 @@ def test_a_file_the_manifest_does_not_name_is_not_taken_in(saved, tmp_path):
         said["digest"] = digest
         del f["manifest"]
         f.create_dataset("manifest", data=json.dumps(said), dtype=h5py.string_dtype())
-        f.attrs["digest"] = digest
+        f.attrs.modify("digest", digest.encode())
     assert "it holds /collections/extra, which the seed does not name" in refused(saved, tmp_path, one, "--overlay",
                                                                                  workshop_overlay())
 

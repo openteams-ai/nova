@@ -103,7 +103,7 @@ def test_check_names_the_bad_collection(seeded, tmp_path, capsys, form, what):
 
 
 def _file_of(f, fid):
-    return next(f["files"][n] for n in f["files"] if f["files"][n].attrs["id"] == fid)
+    return next(f["files"][n] for n in f["files"] if f["files"][n].attrs["id"].decode() == fid)
 
 
 @pytest.mark.parametrize("form", ["dir", "seed"])
@@ -141,8 +141,8 @@ def test_check_names_a_lost_an_extra_and_a_misstated_part_of_a_file(seeded, tmp_
     path = _copy(seeded, tmp_path, "seed")
     with h5py.File(path, "r+") as f:
         del f["files"][_file_of(f, "zz-big").name.rsplit("/", 1)[1]]
-        extra = f["collections"].create_dataset("extra", shape=(0,), maxshape=(None,), chunks=(1,),
-                                                dtype=h5py.string_dtype())
+        extra = f["collections"].create_dataset("extra", shape=(0,), maxshape=(None,), chunks=(256,),
+                                                dtype=h5py.string_dtype(), compression="gzip")
         extra.attrs["count"] = 0
     said = _checked(path, capsys)
     assert "the seed lists 2 file(s), the manifest says 3" in said
@@ -153,7 +153,7 @@ def test_check_names_a_lost_an_extra_and_a_misstated_part_of_a_file(seeded, tmp_
 def test_check_compares_the_digest_the_file_states(seeded, tmp_path, capsys):
     path = _copy(seeded, tmp_path, "seed")
     with h5py.File(path, "r+") as f:
-        f.attrs["digest"] = "0" * 64
+        f.attrs.modify("digest", b"0" * 64)
     assert "do not match the manifest's digest" in _checked(path, capsys)
 
 
@@ -168,7 +168,7 @@ def test_convert_goes_from_a_directory_to_a_file_and_back_with_nothing_changed(s
     _run("seed", "convert", str(seeded["dir"]), str(made))
     assert digest[:12] in capsys.readouterr().out
     with h5py.File(made) as f:
-        assert f.attrs["digest"] == digest
+        assert f.attrs["digest"].decode() == digest
     _run("seed", "convert", str(made), str(back))
     assert _tree(back) == _tree(seeded["dir"])
     # and a saved file, through a directory, is the same file again

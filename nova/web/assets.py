@@ -1537,6 +1537,33 @@ document.addEventListener("submit", (ev) => {
   }, 0);
 }, true);
 window.addEventListener("pageshow", (ev) => { if (ev.persisted) document.querySelectorAll("form[data-sending]").forEach(freeForm); });
+// A form with data-download posts by script and saves the answer as a file: the page stays, says the file is being made
+// for as long as it is, and then that the browser has it. With no script the form posts as any other.
+document.addEventListener("submit", async (ev) => {
+  const f = ev.target;
+  if (!(f instanceof HTMLFormElement) || !f.hasAttribute("data-download")) return;
+  ev.preventDefault();
+  if (f.dataset.posted) return;
+  f.dataset.posted = "1";  // busy until the answer is here, however long that takes
+  const said = f.querySelector("[data-download-status]");
+  said.textContent = "Generating the file. This can take a few minutes: keep this page open.";
+  try {
+    const got = await fetch(f.getAttribute("action"), { method: "POST", credentials: "same-origin", body: new URLSearchParams() });
+    const name = /filename="([^"]+)"/.exec(got.headers.get("Content-Disposition") || "");
+    if (!got.ok || !name) throw new Error("not a file");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await got.blob());
+    a.download = name[1];
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    said.textContent = "Downloaded " + name[1] + ".";
+  } catch (e) {
+    said.textContent = "No file was made. Reload the page and try again.";
+  }
+  freeForm(f);
+});
 
 // ------------------------------------------------------------------ avatar menu
 function avatarMenu(m) {

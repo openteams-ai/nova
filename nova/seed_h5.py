@@ -209,9 +209,11 @@ class Source:
         """The bytes the rows of a collection say they have, together. Read from the chunks as they are stored, each
         inflated no further than a chunk's size: HDF5 inflates one as far as its data goes."""
         made = ds.id.get_create_plist()
-        if (not self._is_text(ds) or ds.ndim != 1 or ds.chunks != (CHUNK,)
-                or made.fill_value_defined() == self.h5py.h5d.FILL_VALUE_USER_DEFINED  # rows nothing stores
-                or [made.get_filter(i)[0] for i in range(made.get_nfilters())] != [self.h5py.h5z.FILTER_DEFLATE]):
+        filters = [made.get_filter(i)[0] for i in range(made.get_nfilters())]
+        if any(f != self.h5py.h5z.FILTER_DEFLATE for f in filters):
+            raise SystemExit(f"{self.path}: {ds.name} has a filter a seed does not use, so it is not loaded")
+        if (not self._is_text(ds) or ds.ndim != 1 or ds.chunks != (CHUNK,) or len(filters) != 1
+                or made.fill_value_defined() == self.h5py.h5d.FILL_VALUE_USER_DEFINED):  # rows nothing stores
             raise SystemExit(f"{self.path} is not laid out as a seed (at {ds.name}), so it is not loaded")
         offsets, total = [], 0
         ds.id.chunk_iter(lambda chunk: offsets.append(chunk.chunk_offset))

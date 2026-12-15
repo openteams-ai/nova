@@ -174,7 +174,7 @@ class LocalRecordStore:
             rec["meta"]["key"] = f"{code}-{kn}"
         self.db.records.insert({"_id": f"{rtype}/{rec['id']}", "type": rtype, "id": rec["id"],
                                 "key": rec["meta"].get("key"), "kn": kn, **({"workflow": workflow} if workflow else {}),
-                                **self._numbered(rtype, rec), **self.scope_fn(rec),
+                                **self._numbered(rtype, rec), **self.scope_fn(rec), **self._by_model(),
                                 "subject": self.subject_fn(rec), "data": rec, "version": version,
                                 "updated_at": stamped(), **self._indexed(rec)})
         return rec
@@ -186,6 +186,22 @@ class LocalRecordStore:
             return None
         row = self.db.members.get(got[0]) or {}
         return {"by": f"{row.get('name') or got[0]} ({got[1]})"[:80], "at": utcnow(), "outside": True, "model": True}
+
+    def _by_model(self) -> dict:
+        """What a row keeps of a write by a model, or by work a model set going (``by_model``: the client). Any other
+        write leaves what the row has: only a person's own takes it off (``person_acted``)."""
+        client = acting.cause()
+        return {"by_model": client} if client else {}
+
+    def changed_by_model(self, ref: str | None) -> str | None:
+        """The model client that changed the record ``ref`` with no person's write or retry since, or None. The clock
+        does not put such a record into force (``Engine.recheck_waits``, a scheduled sweep)."""
+        row = self.db.records.find_one({"_id": ref}, fields=["by_model"]) if ref else None
+        return (row or {}).get("by_model")
+
+    def person_acted(self, ref: str) -> None:
+        """A person wrote the record, or tried its failed step again: a model's change to it is theirs now."""
+        self.db.records.update({"_id": ref, "by_model": {"$exists": True}}, {"$unset": {"by_model": ""}})
 
     def pin(self, rtype: str, rid: str, workflow: str) -> None:
         """The workflow a record follows from now on, with no new version: the record says nothing different."""
@@ -314,7 +330,7 @@ class LocalRecordStore:
             self.db.records.set(row["_id"], {"data": rec, "subject": self.subject_fn(rec), "version": version,
                                              **({"key": key, "kn": int(key.rsplit("-", 1)[1])} if key else {}),
                                              **({"workflow": follows} if follows else {}),
-                                             **self._numbered(rtype, rec), **self.scope_fn(rec),
+                                             **self._numbered(rtype, rec), **self.scope_fn(rec), **self._by_model(),
                                              "updated_at": stamped(), **self._indexed(rec)})
             return rec
 
