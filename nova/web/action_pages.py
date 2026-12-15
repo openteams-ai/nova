@@ -20,7 +20,9 @@ from ..hub import Denied, Invalid, NotFound
 
 e = html.escape
 
-WRITE_WORDS = ("set", "create", "comment", "output")  # the keys an action's code returns
+WRITE_WORDS = actionsmod.WRITE_WORDS  # the keys an action's code returns
+INPUT_KEYS = ("params", "record", "today", "now")  # what ``actions.sandbox_input`` gives the code
+RECORD_KEYS = ("ref", "type", "state", "fields")
 LINE = re.compile(r"\bline (\d+)\b")
 
 
@@ -29,7 +31,8 @@ def skeleton(title: str, rt, fields: list[str]) -> str:
     nothing. The record type's field names are listed in a comment."""
     named = ", ".join(fields) or "none"
     return (f"# {title or 'An action'}: say here what it does, in a sentence.\n"
-            f"# It works on {schema.a_an(rt.label)} record. Its parameters are in input; return what to write:\n"
+            f"# It works on {schema.a_an(rt.label)} record. input[\"params\"] holds its parameters and\n"
+            f"# input[\"record\"][\"fields\"] the fields it reads; return what to write:\n"
             f"# \"set\" (fields to set), \"create\" (records to make), \"comment\" and \"output\".\n"
             f"# Fields of {rt.label}: {named}\n"
             f"def run(input):\n"
@@ -47,9 +50,12 @@ def marks_of(problems: list[str]) -> list[dict]:
 
 
 def words(rt, fields: list[str], params: list[str]) -> list[dict]:
-    """The words the editor offers: ``input`` and its keys, the type's fields, the write keys."""
-    out = [{"label": "input", "type": "variable", "detail": "the action's parameters"}]
-    out += [{"label": p, "type": "property", "detail": "a parameter"} for p in params]
+    """The words the editor offers: ``input`` and its keys (``actions.sandbox_input``), the action's parameters, the
+    type's fields, the write keys."""
+    out = [{"label": "input", "type": "variable", "detail": "what the action is given"}]
+    out += [{"label": k, "type": "property", "detail": f"input[\"{k}\"]"} for k in INPUT_KEYS]
+    out += [{"label": k, "type": "property", "detail": f"input[\"record\"][\"{k}\"]"} for k in RECORD_KEYS]
+    out += [{"label": p, "type": "property", "detail": "a parameter, in input[\"params\"]"} for p in params]
     out += [{"label": f, "type": "property", "detail": f"a field of {rt.label}"} for f in fields]
     out += [{"label": k, "type": "keyword", "detail": "a write the action returns"} for k in WRITE_WORDS]
     return out

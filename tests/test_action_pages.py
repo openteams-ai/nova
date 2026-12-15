@@ -34,7 +34,7 @@ def call_json(app, hub, who, path, body=None):
 
 
 FIELDS = {"id": "tidy-note", "title": "Tidy a note", "record": "Task", "summary": "", "params": "[]", "reads": "what",
-          "set": "note_text", "create": "", "note": "first"}
+          "set": "priority", "create": "", "note": "first"}
 
 
 @pytest.fixture
@@ -78,6 +78,7 @@ def test_the_words_are_the_inputs_the_types_fields_and_the_write_keys(hub, app):
     code, out = call_json(app, hub, "amara", "/api/actions/words?type=Task&params=by,limit")
     assert code == 200
     labels = {w["label"] for w in out["words"]}
+    assert {"params", "record", "today", "now", "ref", "state", "fields"} <= labels
     assert {"input", "by", "limit", "set", "create", "comment", "output", "what", "note_text"} <= labels
     assert call_json(app, hub, "amara", "/api/actions/words?type=Nothing")[1]["fields"] == []
 
@@ -101,7 +102,7 @@ def test_a_person_proposes_from_the_editor_and_a_second_owner_approves_on_the_re
     code, page = get(app, hub, "amara", "/actions")
     assert "tidy-note" in page and "1 proposed" in page
     code, page = get(app, hub, "rana", "/actions/tidy-note")
-    assert code == 200 and "def run(input)" in page and "sets note_text" in page.lower() and "Approve and sign" in page
+    assert code == 200 and "def run(input)" in page and "sets priority" in page.lower() and "Approve and sign" in page
     assert "Approve and sign" not in get(app, hub, "amara", "/actions/tidy-note")[1]   # the author does not approve
     code, headers, _ = post(app, hub, "rana", "/actions/tidy-note/1/approve", [])
     assert code in (302, 303) and hub.action("tidy-note")[1]["approved_by"] == M(hub, "rana")["id"]
@@ -178,9 +179,9 @@ def test_a_proposed_version_lists_a_new_flow_between_schemes(hub, app):
                                                  "set": "priority", "code": PLAIN})
     hub.approve_action(M(hub, "rana"), "keep", 1)
     post(app, hub, "amara", "/actions/propose", {**FIELDS, "id": "keep", "record": "Visit", "reads": "priority",
-                                                 "set": "reason_text", "code": PLAIN})
+                                                 "set": "urgency_reason", "code": PLAIN})
     page = get(app, hub, "rana", "/actions/keep")[1]
-    assert "reads priority" in card(page, 2) and "set reason_text" in card(page, 2)
+    assert "reads priority" in card(page, 2) and "set urgency_reason" in card(page, 2)
     assert "reads priority" not in page.split("<h2>Versions</h2>")[0]
 
 
@@ -248,7 +249,7 @@ def test_saving_from_the_editor_keeps_the_keys_the_form_does_not_carry(hub, app)
     import re
     source = json.dumps({"id": "tidy-note", "title": "T", "record": "Task", "remark": "keep me", "reads": ["what"],
                          "params": [{"name": "limit", "type": "number", "remark": "why"}],
-                         "writes": {"set": ["note_text"], "remark": "narrow"}, "code": PLAIN})
+                         "writes": {"set": ["priority"], "remark": "narrow"}, "code": PLAIN})
     hub.propose_action(M(hub, "amara"), source)
     page = get(app, hub, "amara", "/actions/tidy-note/edit")[1]
     hidden = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', page))
@@ -256,3 +257,11 @@ def test_saving_from_the_editor_keeps_the_keys_the_form_does_not_carry(hub, app)
     propose(app, hub, base=hidden["base"], params=params)
     doc = json.loads(hub.action_versions("tidy-note")[0]["source"])
     assert doc["remark"] == "keep me" and doc["writes"]["remark"] == "narrow" and doc["params"][0]["remark"] == "why"
+
+
+def test_the_skeletons_words_are_what_the_code_is_really_given(hub):
+    """The keys the editor offers are the keys ``actions.sandbox_input`` hands the code."""
+    from nova.web import action_pages
+    given = actions.sandbox_input(hub, actions.parse(json.dumps({"id": "a", "title": "A", "record": "Task", "code": PLAIN})),
+                                  "Task/x", {}, {}, "2026-01-01", "2026-01-01T00:00:00Z")
+    assert set(given) == set(action_pages.INPUT_KEYS) and set(given["record"]) == set(action_pages.RECORD_KEYS)
