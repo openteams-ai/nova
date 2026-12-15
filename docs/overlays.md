@@ -949,7 +949,7 @@ for an agent the same way and are shown as "kept from an agent".
 
 An attachment field that says `"office": true` holds a file edited in the browser, together, in the office suite
 (Collabora Online, over WOPI): a Word file (`.docx`) or an OpenDocument file (`.odt`, `.ods`, `.odp`); New document offers a blank
-Word document, Excel workbook and presentation (OpenDocument ones when the organization's `office_format` setting is `opendocument`). The capability is the field's, not the
+file of a kind (the kinds the organization's `blank_kinds` setting ticks). The capability is the field's, not the
 type's (a core type names no module):
 
 ```json
