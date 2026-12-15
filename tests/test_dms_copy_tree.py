@@ -51,7 +51,7 @@ def test_use_makes_the_tree_again_in_the_same_order_as_new_drafts_with_the_same_
     annex, tech = made[("Volume 1", "Annexes", "Annex A")], made[("Volume 1", "Technical volume")]
     assert annex["file"]["blob"] == blob_of(h, t["annex"]) and annex["file"]["name"] == "Annex.pdf"   # shared bytes, as filed
     assert tech["file"]["blob"] == blob_of(h, t["tech"])
-    assert made[("Volume 2", "Notes")]["body"] == "Only words, no file." and "file" not in made[("Volume 2", "Notes")]
+    assert "body" not in made[("Volume 2", "Notes")] and "file" not in made[("Volume 2", "Notes")]
     for rec in made.values():
         if rec["resourceType"] == "Document":
             assert rec["status"] == "draft" and rec["keeper"] == "sam" and not rec.get("number")
@@ -153,7 +153,7 @@ def test_from_folder_makes_a_draft_template_of_a_three_level_tree_in_any_status_
         "cost": doc(h, "rana", "Cost volume", a, ("Cost.xlsx", office("xlsx", "cost"))),
     }
     h.create_record(NOVA, "Document", {"title": "A released one", "owned_by": link(b), "parent": link(b), "status": "released",
-                                       "revision": 3, "number": "SOP-14", "keeper": "rana", "body": "Words.",
+                                       "revision": 3, "number": "SOP-14", "keeper": "rana",
                                        "file": h.add_file(NOVA, "Document", pdf("released"), "Released.pdf", "application/pdf")})
     h.update_record(M(h, "rana"), ref(docs["tech"]), {"status": "review"})                 # one in review
     before = {r: (read(h, r), h.record_version(r)) for r in h.owned_below(ref(top))}
@@ -169,7 +169,7 @@ def test_from_folder_makes_a_draft_template_of_a_three_level_tree_in_any_status_
             assert rec["status"] == "draft" and not rec.get("number") and not rec.get("revision") and rec["keeper"] == "rana"
             assert not rec.get("effective")
     rel = made[("Technical", "Annexes", "A released one")]
-    assert rel["body"] == "Words." and rel["file"]["blob"] and target(rel["made_from"]).startswith("Document/")
+    assert "body" not in rel and rel["file"]["blob"] and target(rel["made_from"]).startswith("Document/")
     assert made[("Technical", "Technical volume")]["status"] == "draft"                      # one in review is made a draft
     assert made[("Cover letter",)]["file"]["name"] == "Cover.docx"                          # a .docx is as it is
     assert {r: (read(h, r), h.record_version(r)) for r in h.owned_below(ref(top))} == before   # the source is as it was

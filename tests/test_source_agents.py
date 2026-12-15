@@ -8,7 +8,7 @@ import urllib.parse
 
 import pytest
 
-from conftest import make_doc, openteams_org
+from conftest import make_doc, openteams_org, words_file
 from nova import filetext, sources
 from pdfs import make_pdf
 from test_web import token
@@ -23,7 +23,7 @@ def team(monkeypatch):
 
 
 def page(hub, title, body, by=PRIYA):
-    """A draft document (controlled, kept in the first document space) whose text is its body."""
+    """A draft document (controlled, kept in the first document space) whose text is its Word file."""
     return f"Document/{make_doc(hub, hub.member(by), {'title': title, 'words': body})['id']}"
 
 
@@ -96,13 +96,17 @@ def test_a_changed_source_is_read_again_by_its_content_hash(team):
     specs = specs_of(a)
     assert finds(h, SOPHIE, specs, "parking lot")
     before = h.db.source_passages.count({"ref": a})
-    h.update_record(h.member(PRIYA), a, {"body": "Parking costs ten dollars a day in the south garage."})
+    def said():   # the document's words, as a new file
+        return words_file(h, h.member(PRIYA), "Parking costs ten dollars a day in the south garage.", "Parking")
+    new = said()
+    h.update_record(h.member(PRIYA), a, {"file": new})
     assert not finds(h, SOPHIE, specs, "free north lot")
     assert finds(h, SOPHIE, specs, "south garage dollars")[0]["ref"] == a
-    assert h.db.source_passages.count({"ref": a}) == before  # replaced, not added to
-    row = h.db.source_docs.get(f"{a}#body")
-    h.update_record(h.member(PRIYA), a, {"body": "Parking costs ten dollars a day in the south garage."})  # same text
-    assert h.db.source_docs.get(f"{a}#body")["hash"] == row["hash"]
+    assert h.db.source_passages.count({"ref": a}) == before + 1  # a file is kept by its content: the new one is read, the old one is never found (above)
+    key = f"{a}#file:{new['blob'][:16]}"
+    row = h.db.source_docs.get(key)
+    h.update_record(h.member(PRIYA), a, {"file": said()})  # same text
+    assert h.db.source_docs.get(key)["hash"] == row["hash"]
 
 
 def test_a_pdf_answers_with_its_page(team):

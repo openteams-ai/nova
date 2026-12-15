@@ -609,7 +609,7 @@ def test_home_lists_the_record_someone_leads_in_a_type_with_hundreds_of_records(
     from conftest import M, a_document_space
     hub = dms
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    space = {"owned_by": {"reference": a_document_space(hub)}, "body": "Read it.", "start_workflow": False}
+    space = {"owned_by": {"reference": a_document_space(hub)}, "start_workflow": False}
     mine = hub.create_record(rana, "Document", {"title": "Rana's oldest procedure", "keeper": "rana",
                                                 **{k: v for k, v in space.items() if k != "start_workflow"}},
                              start_workflow=False)
