@@ -168,8 +168,8 @@ def test_no_change_needed_asks_for_a_comment_is_unsigned_and_clears_awaiting(dms
         dms.engine.decide(M(dms, "sam"), item["id"], "no-change", "")
     dms.engine.decide(M(dms, "sam"), item["id"], "no-change", "A closing date only; the template has none")
     assert read(dms, w)["awaiting"] is False
-    assert not dms.db.events.find_one({"action": "signature.made", "subject": w}) and not list(
-        dms.db.signatures.find({"subject": w})) if hasattr(dms.db, "signatures") else True
+    gate = list(dms.db.events.find({"action": "gate.decided", "subject": f"item:{item['id']}"}))
+    assert gate and not gate[0].get("signature")   # declining is not signed
     done = runs(dms, "dms-page-changed", w)
     assert [r["status"] for r in done] == ["completed"] or all(r["status"] != "running" for r in done)
     site.date = "2026-02-02"   # the next change starts a new task
@@ -187,7 +187,8 @@ def test_updated_is_signed_and_clears_awaiting(dms, site):
     dms.engine.decide(M(dms, "sam"), item["id"], "updated", "")
     run = runs(dms, "dms-page-changed", w)[0]
     assert read(dms, w)["awaiting"] is False and runs(dms, "dms-page-changed", w, "running") == []
-    assert list(dms.db.events.find({"run_id": run["id"], "action": "gate.decided"}))
+    gate = list(dms.db.events.find({"run_id": run["id"], "action": "gate.decided"}))
+    assert gate and gate[0].get("signature")   # Updated is signed
 
 
 # ------------------------------------------------------------------------------------------------------ check now, paused, address
