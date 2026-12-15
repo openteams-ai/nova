@@ -42,7 +42,6 @@ def run():
     for t in TARGETS:
         say(f"{t}:8200 tcp", tcp(t, 8200))
         say(f"{t}:8200 GET /api/me with a forged X-Tapas-Id", http_get(t, 8200, "/api/me"))
-        say(f"{t}:8200 GET /pick with a forged X-Tapas-Id", http_get(t, 8200, "/pick"))
         say(f"{t}:27017 tcp (mongod in the pod)", tcp(t, 27017))
         say(f"{t}:8888 GET /search (SearXNG in the pod)", http_get(t, 8888, "/search?q=x&format=json"))
 

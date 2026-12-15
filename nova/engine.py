@@ -398,7 +398,7 @@ def act_notice_send(engine, run, step, params, actor):
     if not wanted:
         raise ValueError("there is no one to tell")
     prio = "urgent" if params.get("priority") == "urgent" else "normal"
-    link, about = str(params.get("link") or ""), str(params.get("about") or "")
+    link, about = schema.ref_text(params.get("link")), schema.ref_text(params.get("about"))
     record = run.get("record")
 
     def reaches(m) -> bool:  # the inbox hides a notice about a record out of someone's reach: tell only who will see it
@@ -673,6 +673,96 @@ CORE_ACTIONS = {
     "notice.send": act_notice_send,
     "workflow.start": act_workflow_start,
     "context.set": act_context_set,
+}
+
+
+def _p(name, label, type="string", required=False, help="", **more):
+    return {"name": name, "label": label, "type": type, "required": required, "help": help, **more}
+
+
+# What each core action's params are: field specs (``nova/fields.py``, plus the parameter-only types ``object``, ``ref``
+# and ``json``) that the workflow editor shows as a form and ``Pack.check_workflow`` checks a step against. A value that
+# holds ``{{...}}`` is filled in when the step runs, so it passes whatever its type. Tested to name every key of
+# ``CORE_ACTIONS``: an action added there is declared here.
+CORE_ACTION_PARAMS = {
+    "message.send": [
+        _p("to", "To", required=True, help="the member or outside party's record it is sent to"),
+        _p("purpose", "Purpose", help="what the message is for, when the organization keeps consent for it (CASL)"),
+        _p("channel", "Channel", help="how it is sent (message when not given)"),
+        _p("files", "Files", "json", help="the files sent with it"),
+        _p("subject", "Subject"),
+        _p("body", "Body", "json", help="the words: text, or a list of lines"),
+    ],
+    "record.advance": [
+        _p("ref", "Record", "ref", True, "Type/id of the record to move: this run's record, one it names, or one above it"),
+        _p("to", "Move to", "string", True, "the state of the record's lifecycle it is moved to"),
+        _p("answer", "Answer", "object", help="what the open work is answered with, field = value"),
+        _p("assign", "Assign", "object", help="who does the work the move sets going, \"<workflow>/<step>\" = member"),
+        _p("say", "Why", "text", help="why it moved, in words a person reads"),
+    ],
+    "record.create": [
+        _p("type", "Record type", required=True),
+        _p("data", "Fields", "object", help="what the new record holds, field = value"),
+        _p("attest", "Signature", help="the step whose signature in this run the record is filed under"),
+    ],
+    "record.child": [
+        _p("type", "Record type", required=True, help="the type of the sub-record made"),
+        _p("data", "Fields", "object", help="what the sub-record holds, field = value"),
+        _p("link", "Link field", help="the field of the new record that names this run's record (when it has more than one)"),
+        _p("input", "Start form", "object", help="the answers its own workflow starts with"),
+    ],
+    "record.comment": [
+        _p("by", "Written by", "member", True, "the member who writes it, normally {{<step>.by}}"),
+        _p("body", "Comment", "text", help="the words; nothing is written when it is empty"),
+    ],
+    "record.update": [
+        _p("ref", "Record", "ref", help="Type/id; this run's record when not given"),
+        _p("set", "Set", "object", help="field = value"),
+        _p("increment", "Increase", "json", help="a list of fields each up by one, or a table of field = amount"),
+        _p("decrement", "Decrease", "object", help="field = amount"),
+        _p("append", "Add to a list", "object", help="a list field = the entry added at its end"),
+        _p("by_signature", "By signature", "json", help="the move is made as a signed one, by whoever signed it"),
+    ],
+    "notice.send": [
+        _p("to", "Who is told", "json", True, "member:<id>, role:<id>, a member's id, or a list of them"),
+        _p("text", "What it says", "text", True, "the notice's title"),
+        _p("link", "Opens", "ref", help="the record it opens"),
+        _p("about", "About", "ref", help="the record whose completion closes the notice"),
+        _p("priority", "Priority", "choice", choices=["normal", "urgent"]),
+    ],
+    "workflow.start": [
+        _p("workflow", "Workflow", required=True, help="the workflow's id"),
+        _p("record", "Record", "ref", help="the record it is about; this run's when not given"),
+        _p("input", "Start form", "object", help="the answers it starts with"),
+        _p("optional", "Only if in force", "boolean",
+           help="nothing is started, and it is no failure, when the organization does not run it"),
+    ],
+    "context.set": [],
+    "booking.book": [
+        _p("slot", "Slot", required=True, help="YYYY-MM-DDTHH:MM|<member id>, as the free slots offer them"),
+        _p("type", "Booking type"),
+        _p("ref", "Booking", "ref", help="a booking already made, which is given the time"),
+        _p("subject", "About", "ref"),
+        _p("reason", "Reason", "text"),
+        _p("kind", "Kind"),
+        _p("priority", "Priority"),
+        _p("defaults", "Other fields", "object"),
+    ],
+}
+# actions that keep any name they are given as a param (``context.set`` holds what it is handed): no unknown-name check
+CORE_ACTION_OPEN = {"context.set"}
+# the words that name each core action in an editor
+CORE_ACTION_WORDS = {
+    "message.send": "Send a message",
+    "record.advance": "Move another record along its workflow",
+    "record.create": "Create a record",
+    "record.child": "Create a sub-record",
+    "record.comment": "Comment on the record",
+    "record.update": "Update a record",
+    "notice.send": "Send a notice",
+    "workflow.start": "Start a workflow",
+    "context.set": "Keep a value for later steps",
+    "booking.book": "Book a slot",
 }
 
 

@@ -271,7 +271,7 @@ def batch_values(hub, batch: dict) -> dict:
     lb = _lb()
     period = str(batch.get("period") or "")
     rows = batch.get("topics") or []
-    return {"month": lb.config.month_words(period) if period else _one(batch.get("title")),
+    return {"month": lb.config.batch_label(period, batch.get("run")) if period else _one(batch.get("title")),
             "topic_count": str(int(batch.get("topic_count") or len(rows) or 0)),
             "programs": lb.summary.programs_of(rows) or "None", "lead": lead_of(hub, batch)}
 
