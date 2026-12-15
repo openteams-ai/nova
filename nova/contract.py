@@ -98,6 +98,7 @@ CORE_CONTRACT = "1.51"  # 1.1: a decimal field (exact text) and a table field (a
 # people, only agents, no longer defined; a group's ``agents_only`` is the other side of ``people_only``: a person is refused it), and the type ``UserGroup`` under it that Nova keeps, one record for each group; the older keys (``roles``, ``data_classes``, ``grants``, ``role_words``, ``members[].roles``, a type's or field's ``data_class``, ``trigger.starters``, a work's ``role``) are refused at load, who takes a state's work is the groups that take the exits out of it (an exit with no list uses the Move list of the record type's scheme), and Settings has no role or access class proposals
 # 1.45: an overlay may name no people: a member of an overlay may say ``"sponsor": "first-owner"`` (an agent or service made with the organization's first owner as its sponsor, when that person is made), and the first owner (``NOVA_TAPAS_OWNER``'s first visit, or ``nova init --owner``) also holds the organization's ``owner`` relation
 # 1.51: ``Hub.history_rows(viewer, ref)``: a record's history as rows (date, actor, kind, change, initial and end value, group), as the viewer may read it, for the History tab, its export and the API
+# 1.46: under ``strict``, a top-level key no field declares that the record already held, unchanged, still saves (a new or changed one is refused): a type may drop a field and its records keep what they held
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

@@ -7408,7 +7408,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       member: dict | None = None) -> None:
         """The record as it would be written is valid. ``member``: who writes it, so what a check says of other records
         (those a reference change would leave stale, the ones on a loop) names only those they reach."""
-        problems = schema.validate(rt, rec, members=self._member_ids(), is_a=self.is_a)
+        problems = schema.validate(rt, rec, members=self._member_ids(), is_a=self.is_a, before=before)
         problems += self._role_problems(rt, rec, before) + schema.provided_problems(rt, rec, before) + schema.accept_problems(rt, rec, before) \
             + self._same_problems(rt, rec, before) + self._same_held_problems(rt, rec, before, member) \
             if not problems else []
