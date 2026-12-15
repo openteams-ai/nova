@@ -418,9 +418,9 @@ def _read_again(row: dict, d: dict) -> bool:
     empty index must not be kept for good)."""
     if not row.get("note") or d["kind"] == "text":
         return False
-    from .integrations import collabora
-    if collabora.convert_url() is None or collabora.convert_target(filetext.extension(d.get("name") or ""),
-                                                                   d.get("contentType") or "") is None:
+    from .integrations import convert
+    if convert.convert_url() is None or convert.convert_target(filetext.extension(d.get("name") or ""),
+                                                               d.get("contentType") or "") is None:
         return False
     try:
         age = (datetime.datetime.fromisoformat(_now().replace("Z", "+00:00"))

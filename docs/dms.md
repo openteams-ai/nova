@@ -222,7 +222,7 @@ if Collabora is not set up: the start is refused in a sentence.
    released by a controller who did not write it. The template itself is not changed. One template may be filled any
    number of times.
 
-Collabora is the core's connection (`nova/integrations/collabora.py`, with the same limits as conversion): `NOVA_COLLABORA_URL`,
+Collabora is the core's connection (`nova/integrations/collabora.py`, with the same limits as conversion, which lives in `nova/integrations/convert.py`): `NOVA_COLLABORA_URL`,
 or `NOVA_COLLABORA_CONVERT_URL` (Collabora as Nova reaches it, for conversion and templates alone: it turns on no Open
 or Edit buttons and needs no WOPI, which is the setting for Nova as a Tapas app). Kinds filled (checked against Collabora
 Online 26.04): plain text, rich text (its words, without formatting), drop-down, combo box and date (written as the
