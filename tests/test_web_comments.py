@@ -39,9 +39,9 @@ def team(monkeypatch):
 
 
 def page(h, title="Call notes"):
-    """A document kept in a document space, with an address of its own in its text (what an answer may name again)."""
+    """A document kept in a document space, with an address of its own in a field it holds (what an answer may name again)."""
     rec = make_doc(h, {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"},
-                   {"title": title, "body": f"Notes on the call.\n\nSee {KNOWN} for the call."})
+                   {"title": title, "words": "Notes on the call.", "change_summary": f"See {KNOWN} for the call."})
     return f"Document/{rec['id']}"
 
 
@@ -174,7 +174,6 @@ def test_it_answers_in_the_thread_marked_outside_and_other_agents_read_it_as_con
 def test_mentioned_in_the_page_text_it_answers_in_a_thread_on_that_line(team):
     h, ref = team, page(team)
     rec = h.records.read(*ref.split("/", 1))
-    h.records.update("Document", rec["id"], {"body": f"{rec['body']}\n\nIs this right, @{ANALYST}?"})
     row = mentions_of(h).mention(M(h, "sophie"), ref, f"Is this right, @{ANALYST}?", anchor="body", quote="Is this right",
                                  field="body")[0]
     got = answer(h, row["id"], "It reads right to me.")
@@ -298,7 +297,6 @@ def test_two_answers_at_once_make_one_the_second_waits_and_sees_the_first(team, 
 def test_on_a_text_anchor_a_failure_after_the_comment_takes_the_comment_back(team, monkeypatch):
     h, ref = team, page(team)
     rec = h.records.read(*ref.split("/", 1))
-    h.records.update("Document", rec["id"], {"body": f"{rec['body']}\n\nIs this right, @{ANALYST}?"})
     row = mentions_of(h).mention(M(h, "sophie"), ref, f"Is this right, @{ANALYST}?", anchor="body", quote="Is this right",
                                  field="body")[0]
     n, seq = len(h.db.live_comments.find({})), head(h)
@@ -962,7 +960,6 @@ def test_a_bad_find_in_a_suggestion_leaves_no_thread_and_no_answered_mark(team):
     h = team
     ref = page(h)
     rec = h.records.read(*ref.split("/"))
-    h.records.update("Document", rec["id"], {"body": f"{rec['body']}\n\n@daniel what do you think of this line?"})
     ref = f"Document/{rec['id']}"
     live_of(h).comment(M(h, "sophie"), ref, "x")  # a thread so that the record has comments to count
     row = mentions_of(h).mention(M(h, "sophie"), ref, "@daniel please look", anchor="body", quote="@daniel what do you think",

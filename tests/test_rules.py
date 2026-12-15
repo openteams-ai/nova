@@ -1942,7 +1942,7 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
     review = run_on(hub, dref, "dms-document")
     i = item_for(hub, review, "approve")
     ctx = json.dumps(hub.engine.context(amara, i))
-    assert "within one hour" in ctx  # what is signed is shown
+    assert "document.txt" in ctx and hub.records.read(*dref.split("/", 1))["file"]["blob"] in ctx  # what is signed is shown: its file
     with pytest.raises(Denied):  # its author does not approve it
         hub.engine.claim(rana, i)
     hub.engine.claim(amara, i)
@@ -4265,57 +4265,19 @@ def test_lists_nest_in_formatted_text_and_a_list_item_holds_what_is_indented_und
     assert markup.render("\n".join("  " * k + "- x" for k in range(500))).count("x") == 500  # deep text is cut, not lost
 
 
-def test_documents_form_a_tree_and_link_each_other_by_title_even_before_the_document_exists(docs):
+def test_documents_form_a_tree_under_their_folder(docs):
+    """(How a page's text links another by title, even before it exists, is tried on the test Note type: tests/test_page_links.py.)"""
     hub, amara = docs, M(docs, "amara")
     folder = _procedures(hub)
-    home = _draft(hub, "Workshop handbook", folder, body="Start with the [[On-call guide]] and [[SOP-014]].")
+    home = _draft(hub, "Workshop handbook", folder)
     tree = [(d, r["title"]) for d, r in hub.tree(amara, "DocumentFolder")]
     assert (0, "Procedures") in tree and (1, "Workshop handbook") in tree
-    # the handbook named the on-call guide before it existed; the link is made when the guide is created
-    sop = next(r for r in hub.records.search("Document") if r.get("number") == "SOP-014")
-    assert hub.mention_links(hub.record_type("Document"), home) == [("mentions", f"Document/{sop['id']}")]
-    oncall = _draft(hub, "On-call guide", folder, body="Who is on call this week.")
-    assert ("mentions", f"Document/{oncall['id']}") in hub.mention_links(hub.record_type("Document"), home)
-    assert {"rel": "mentions", "ref": f"Document/{home['id']}", "hand": False} in hub.linked(amara, f"Document/{oncall['id']}")
-    # a document links another; the other names it on its Linked tab
-    assert {"rel": "mentions", "ref": f"Document/{home['id']}", "hand": False} in hub.linked(amara, f"Document/{sop['id']}")
+    oncall = _draft(hub, "On-call guide", folder)
     # a folder knows what is above it and below it
     # (above the folder is its document space, which has a name, not a title: hub.title reads either)
     assert [hub.title(a) for a in hub.ancestors(amara, f"Document/{oncall['id']}")][-1] == "Procedures"
     assert [k["title"] for k in hub.children(amara, folder)] == ["On-call guide", "Handling a critical lab result", "Workshop handbook"]  # by title (SOP-014 ...)
-
-
-def test_a_page_links_a_record_by_its_key_or_the_number_people_call_it_and_only_its_readers_are_told_which(docs):
-    """[[DOC-7]] or [[SOP-014]] in a page's text links the record people name so, in any case: its key, or the value of
-    a field marked ``identifier`` (a document's number); the record names the page on its Linked tab. A page naming a
-    number no record has yet links the record given it, and no longer one that gives it up. Which record a number
-    names is told (the search box, the link box) only to who may read its type."""
-    from nova.workflows import DefinitionError
-    from nova import schema
-    hub, amara = docs, M(docs, "amara")
-    sop = next(r for r in hub.records.search("Document") if r.get("number") == "SOP-014")
-    sref = f"Document/{sop['id']}"
-    key = hub.key_of(sref)
-    assert hub.find_key(amara, " sop-014 ") == {"key": key, "ref": sref, "identifier": "SOP-014"}
-    outsider = M(hub, "scribe-agent")
-    assert not hub.may_read(outsider, "Document")
-    assert hub.find_key(outsider, "SOP-014") is None
-    page = _draft(hub, "Critical results", _procedures(hub),
-                  body=f"Follow [[sop-014]] (or [[{key.lower()}|the procedure]]); the form is [[FRM-900]].")
-    pref = f"Document/{page['id']}"
-    assert hub.mention_links(hub.record_type("Document"), page) == [("mentions", sref)]
-    assert {"rel": "mentions", "ref": pref, "hand": False} in hub.linked(amara, sref)
-    form = make_doc(hub, HUB_ITSELF, {"title": "Critical result form", "number": "FRM-900",
-                                                      "status": "draft", "keeper": "amara"})
-    fref = f"Document/{form['id']}"
-    assert {"rel": "mentions", "ref": pref, "hand": False} in hub.linked(amara, fref)  # named before it had the number
-    hub.update_record(HUB_ITSELF, fref, {"number": "FRM-901"})
-    assert {"rel": "mentions", "ref": pref, "hand": False} not in hub.linked(amara, fref)
-    assert hub.mention_links(hub.record_type("Document"), hub.records.read("Document", page["id"])) == \
-        [("mentions", sref)]
-    for bad in ('type = "number"\nidentifier = true\n', 'type = "list"\nidentifier = true\n'):
-        with pytest.raises(DefinitionError, match="identifier is for a string field of one value"):
-            schema.parse('id = "X"\nscheme = "documents"\n[[field]]\nname = "n"\n' + bad)
+    assert home["parent"] == folder
 
 
 def test_a_key_or_number_begun_offers_the_records_whose_names_start_so_shortest_first_and_only_to_their_readers(docs):

@@ -471,7 +471,7 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     api = f"/api/records/Document/{doc['id']}/signatures"
     assert call(server, "POST", api, amara, body={"meaning": "Noted"})[0] == 422
     hist = call(server, "GET", f"/records/Document/{doc['id']}?tab=history", rana)[1]
-    assert "v3" in hist and "Body" in hist
+    assert "v3" in hist and "Title" in hist
 
 
 def test_a_person_cannot_skip_a_move_reserved_to_workflows_from_the_page(hub, server):
@@ -1305,7 +1305,7 @@ def test_the_link_box_offers_records_to_link_by_their_number_or_words(notes):
     assert got[0]["target"] == "SOP-014" and got[0]["words"] == hub.short_title(sop)
     words = sop["title"].split()[0]
     got = json.loads(call(server, "GET", f"/api/links/suggest?type=Note&q={urllib.parse.quote(words)}", sam)[1])
-    assert {"target": hub.short_title(sop), "words": hub.short_title(sop)} in [  # a page is linked by its title
+    assert {"target": sop["meta"]["key"], "words": hub.short_title(sop)} in [  # a document has no text of its own: a page links it by its key
         {k: r[k] for k in ("target", "words")} for r in got["records"]]
     assert all(not r["target"].startswith("NTE") for r in got["records"])  # its own pages: by title, from the page
     assert json.loads(call(server, "GET", "/api/links/suggest?type=Note&q=sop-014",
@@ -1453,7 +1453,7 @@ def test_a_refused_create_or_edit_keeps_everything_typed(hub, server):
     rana = _modules(hub, server)
     doc = make_doc(hub, hub.member("rana"), {"title": "Sharps", "words": "B."})
     url = f"/records/Document/{doc['id']}"
-    form = {"_version": str(doc["meta"]["versionId"]), "title": "", "body": "A new account of it"}
+    form = {"_version": str(doc["meta"]["versionId"]), "title": "", "change_summary": "A new account of it"}
     code, page = call(server, "POST", f"{url}/edit", rana, form=form)
     assert code == 422 and 'role="alert"' in page and "A new account of it" in page
 
