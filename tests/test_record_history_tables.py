@@ -1,6 +1,6 @@
-"""A record's history in words (``PassPages._history_in_words``, ``_field_text``): a table field is told a row a line, each
-row by its columns' labels and the values it has (a column it leaves empty is not told), a change that empties a field says
-it was cleared and what it was, and one that sets it says what it was set to. Walked on a trip of the trail outfitter
+"""A record's history as a table (``HistoryPages``, over ``Hub.history_rows``): a table field is told a row a line, each
+row by its columns' labels and the values it has (a column it leaves empty is not told), a change that empties a field has
+no end value and what it was as its initial value, and one that sets it has no initial value. Walked on a trip of the trail outfitter
 (tests/packs/flows), whose Draft legs are a table."""
 
 import html
@@ -32,25 +32,31 @@ def web(firm):
     httpd.shutdown()
 
 
-def _lines(page: str) -> list[str]:
-    """What the history's versions say of each change, one entry per changed field, as words."""
-    body = page.split('<table class="history-words">', 1)[1].split("</table>", 1)[0] if '<table class="history-words">' in page \
-        else page.split("<table class='history-words'>", 1)[1].split("</table>", 1)[0]
-    return [" ".join(html.unescape(re.sub(r"<[^>]+>", " ", li)).split()) for li in re.findall(r"<li>(.*?)</li>", body, flags=re.S)]
+def _cells(page: str) -> list[list[str]]:
+    """The History table's rows, each as its cells' words (a line break in a cell is a newline)."""
+    body = re.search(r"<table class=.history-table.>(.*?)</table>", page, re.S).group(1)
+    rows = []
+    for tr in re.findall(r"<tr>(.*?)</tr>", body, re.S):
+        tds = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+        if tds:
+            rows.append(["\n".join(" ".join(line.split()) for line in html.unescape(re.sub(r"<[^>]+>", " ", c.replace("<br>", "\n"))).split("\n"))
+                         for c in tds])
+    return rows
 
 
-def test_a_table_is_told_a_row_a_line_and_a_change_that_empties_it_says_it_was_cleared_and_what_it_was(firm, web):
+def test_a_table_is_told_a_row_a_line_and_a_change_that_empties_it_has_no_end_value_and_what_it_was_before(firm, web):
     lee = M(firm, "lee")
     trip = f"Trip/{firm.create_record(lee, 'Trip', {'title': 'Ridge walk'})['id']}"
     firm.update_record(lee, trip, {"legs": [{"title": "Day one", "days": 2, "description": "Up the ridge"},
                                            {"title": "Day two", "days": 3}]})
     firm.update_record(lee, trip, {"legs": [{"title": "Day two", "days": 3}]})
     firm.update_record(lee, trip, {"legs": []})
-    page = call(web, "GET", f"/records/{trip}?tab=history", token(firm, "lee"))[1]
-    said = _lines(page)
+    page = call(web, "GET", f"/records/{trip}?tab=history&order=oldest", token(firm, "lee"))[1]
     label = firm.record_type("Trip").field("legs")["label"]
+    changes = [(r[2], r[3], r[4]) for r in _cells(page)]
+    one, two = "Leg Day one · Days 2 · What it is Up the ridge", "Leg Day two · Days 3"
+    assert changes[0][0].endswith("Created")                                                  # the first version tells what it made
     # a row is a line of its columns' labels and values, a column it leaves empty is not told (Day two has no description)
-    assert f"{label} set to Leg Day one · Days 2 · What it is Up the ridge Leg Day two · Days 3" in said
-    assert f"{label}: Leg Day one · Days 2 · What it is Up the ridge Leg Day two · Days 3 → Leg Day two · Days 3" in said
-    assert f"{label} cleared (was Leg Day two · Days 3)" in said
-    assert "Trip: Ridge walk" in said                                                   # the first version tells what it made
+    assert changes[1] == (f"✎ Field {label}", "—", f"{one}\n{two}")
+    assert changes[2] == (f"✎ Field {label}", f"{one}\n{two}", two)
+    assert changes[3] == (f"✎ Field {label}", two, "—")

@@ -25,7 +25,7 @@ def _walked_jobs(hub, flow: str = JOB_FLOW, job: str = JOB):
 
 
 def _history(server, hub, ref, who="amara") -> str:
-    page = call(server, "GET", f"/records/{ref}?tab=history", token(hub, who))[1]
+    page = call(server, "GET", f"/records/{ref}?tab=history&hv=stages", token(hub, who))[1]
     return page.split('<section id="journey"', 1)[1].split("</section>", 1)[0]
 
 
@@ -85,12 +85,12 @@ def test_work_a_sponsor_has_yet_to_approve_says_it_waits_for_approval(hub, serve
     holding it, and is still there until the sponsor decides."""
     run, hold = _high_risk_reorder(hub)
     ref = hub.engine.run(run["id"])["record"]
-    page = follow(server, f"/records/{ref}?tab=history", token(hub, "amara"))[1]
+    page = follow(server, f"/records/{ref}?tab=history&hv=stages", token(hub, "amara"))[1]
     journey = page.split('<section id="journey"', 1)[1].split("</section>", 1)[0]
     work = [x for x in journey.split('<li class="jr-line jr-work')[1:] if "Prepare the reorder" in x][0].split("</li>")[0]
     assert "jr-held" in work and "waiting for approval" in work
     hub.engine.decide(M(hub, "amara"), hold, "approve", "fine")
-    page = follow(server, f"/records/{ref}?tab=history", token(hub, "amara"))[1]
+    page = follow(server, f"/records/{ref}?tab=history&hv=stages", token(hub, "amara"))[1]
     journey = page.split('<section id="journey"', 1)[1].split("</section>", 1)[0]
     assert "waiting for approval" not in journey
 
