@@ -101,6 +101,12 @@ def check_code(code: str, what: str = "block") -> list[str]:
                     problems.append(f"code: line {node.lineno}: `import {a.name}` is not allowed (allowed: {allowed})")
                 else:
                     modules[a.asname or a.name] = mod
+    for node in ast.walk(tree):  # a name given as text reaches what an attribute may not (a class's ``__match_args__``)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("__"):
+            problems.append(f"code: line {node.lineno}: the text {node.value!r} is not allowed (it names a private attribute)")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "type" \
+                and len(node.args) == 3:
+            problems.append(f"code: line {node.lineno}: `type()` with three arguments builds a class and is not allowed")
     attr_values = set()
     for node in ast.walk(tree):
         line = getattr(node, "lineno", "?")

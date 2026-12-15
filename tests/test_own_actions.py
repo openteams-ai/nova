@@ -489,9 +489,33 @@ def test_code_cannot_reach_the_childs_frames_through_a_class_pattern():
             sandbox.run_code(MATCH_PROBE, {})
 
 
-def test_a_child_that_floods_its_output_is_stopped_not_buffered():
+def test_a_child_that_floods_its_output_is_stopped_not_buffered(monkeypatch):
+    import time
+    flood = ("import os, time\nfor _ in range(64):\n    os.write(1, b'x' * 2**20)\ntime.sleep(60)\n")
+    monkeypatch.setattr(sandbox, "_CHILD", flood)          # 64 MiB, then it hangs: only the cap can end this early
+    began = time.monotonic()
     with pytest.raises(sandbox.SandboxError, match="output is too large"):
-        sandbox.run_code("def run(input):\n    return {'x': 'a' * (2 ** 21)}\n", {})
+        sandbox.run_code("def run(input):\n    return {}\n", {})
+    assert time.monotonic() - began < sandbox.TIMEOUT * 3   # (the suite lengthens the wall clock to 30 s)
+
+
+MATCH_ARGS_PROBE = """def run(input):
+    X = type('X', (Exception,), {'__match_args__': ('__traceback__',)})
+    try:
+        1 / 0
+    except Exception as e:
+        match e:
+            case X(t):
+                return {'x': str(t)}
+    return {}
+"""
+
+
+def test_a_class_built_with_type_cannot_name_a_private_attribute_for_a_pattern():
+    found = sandbox.check_code(MATCH_ARGS_PROBE, "action")
+    a_problem(found, "the text '__match_args__' is not allowed")
+    a_problem(found, "`type()` with three arguments builds a class")
+    assert sandbox.check_code("def run(input):\n    return {'t': isinstance(1, type)}\n", "action") == []
 
 
 def test_created_data_may_not_set_the_lifecycle_or_what_only_nova_writes(hub):
