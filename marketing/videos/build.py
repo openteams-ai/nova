@@ -365,7 +365,7 @@ def main():
             else:
                 log(f"[hub] agents answer with: {models}")
             people = sorted({s.member for s in sc.scenes if s.member})
-            hub.serve(dev=dev)
+            hub.serve(dev=dev, reach=D.uses_page(directions))
             if any(s.portal for s in scenes + unseen):
                 portal = directions.get("portal") or {}
                 if not portal.get("member") or not portal.get("issuer"):
