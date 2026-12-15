@@ -3292,7 +3292,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if k == "escalation_role" and v not in {r["id"] for r in self.roles()}:
                 raise Invalid(f"escalation_role: there is no group {v!r}")
             if k == "blank_kinds":
-                if self.blank_kinds() != v:
+                if now.get(k) != v:   # against what is stored, not what office_format derives: saving the page keeps the blanks shown
                     clean[k] = v
                 continue
             if now.get(k, "" if k != "shortcuts" else []) != v:
