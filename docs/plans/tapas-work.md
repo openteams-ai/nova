@@ -97,6 +97,19 @@ Goal:
   - **an unsigned decline**, which carries a comment.
 
   Pending approvals appear on Today.
+- **T6. Tapas's own objects through the same approvals.** Tapas's own plan kinds are governed by specs too. These
+  are start, stop, restart, delete, resize, attach-secret, detach-secret, connector-call, held writes and
+  job-connectors, plus app-connectors and spec publishing.
+  - **Built-in specs are the floor.** Each kind has a built-in spec in Tapas's code that matches today's rule (the
+    owner approves).
+  - **Admins may tighten.** An admin may attach a stricter approved spec to a kind, per app, team or install: for
+    example, a security reviewer for attach-secret, or two people for a production app's redeploy. That spec can add
+    gates and approvers, but never remove the floor. Tapas checks this when the spec is approved.
+  - **Tapas runs these without nova-flow.** Tapas stores the content of every approved spec as well as its hash, so
+    its own approvals keep working when nova-flow is down. A spec for Tapas's objects is approved by a Tapas admin,
+    and the chain is rooted in Tapas's code.
+  - **No engine is needed.** A Tapas plan walks the spec's gates in order (pending, then each gate, then applying).
+    It needs no states with work in them.
 - **T5. Job results.** A run-finished webhook, and structured JSON outputs read back through `RunView` instead of output
   files only.
 
@@ -139,6 +152,8 @@ Goal:
    - Tapas loads each workflow spec from nova-flow. Publishing a spec, and passing each gate, become Tapas plans,
      approved in Tapas and on Today.
    - The workflow builder proposes definitions as plans.
+   - T6: Tapas's own plan kinds walk their built-in or attached spec. The builder can draft a stricter spec for a
+     Tapas kind, and a Tapas admin approves it.
 4. **Stage D: clean-up.**
    - Remove Nova's in-process gate signing and definition approval.
    - Turn the overlay's `scripts/` ACTIONS into Tapas job steps or app tools, which closes #27.
@@ -198,6 +213,11 @@ Once nova-flow can call Tapas's app API as a service, an app-release workflow ca
     - an async hold returns at once, and its decision arrives by webhook;
     - a decline carries a comment and no signature.
   - **T5:** a run-finished webhook carries the structured outputs.
+  - **T6:**
+    - every existing plans test passes on the built-in specs;
+    - an attached spec that drops the owner's approval is refused;
+    - a two-person redeploy waits for both people;
+    - a Tapas plan still decides while nova-flow is stopped.
 - **Nova:** pytest on a real Mongo (`scripts/test-mongo.sh`). Each test must fail when its code is broken. CI on the PR
   and an Opus review are the gate.
   - Stage A: the `tapas` engine queues a step; a late answer changes nothing; outside writes become drafts.
