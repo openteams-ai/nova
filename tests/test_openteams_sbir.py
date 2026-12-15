@@ -1676,7 +1676,7 @@ def test_a_space_named_sbir_documents_in_lower_case_is_still_the_one_the_default
     cfg = lb.config.settings(firm)
     assert cfg["space"] == "SBIR Documents"
     assert lb.pages.space_of(firm, cfg)["id"] == space["id"]
-    ob.make(firm)                                                       # the demo finds it, and makes no second one
+    ob.make(firm)                                                       # the set-up finds it, and makes no second one
     assert [s["name"].casefold() for s in firm.records.search("DocumentSpace", limit=None)].count("sbir documents") == 1
 
 
@@ -2057,7 +2057,7 @@ def test_the_set_up_makes_the_space_and_no_batch_and_no_company_material(firm):
     # the demo makes no company material: no capability or past-performance document, no controlled document of the company's, no setting that names pages
     templates = {"SBIR monthly summary template"}   # the demo's one addition: the Word template of the monthly summary, released (test_openteams_sbir_templates.py)
     assert sorted(d["title"] for d in firm.records.search("Document", limit=None)) == sorted([HANDBOOK, *templates]) and had == 1   # the firm's own document, and nothing of the demo's company's
-    assert not hasattr(ob, "SAMPLE_PAGES") and not hasattr(ob, "pages_as") and "company_pages" not in lb.config.settings(firm)
+    assert "company_pages" not in lb.config.settings(firm)
     assert not firm.db.events.find_one({"action": "outside.called"})
 
 

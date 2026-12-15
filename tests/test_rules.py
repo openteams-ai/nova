@@ -2409,8 +2409,6 @@ def test_an_organization_that_builds_on_modules_is_installed_with_them_and_none_
     Hub(state, pack=str(copy)).install(str(copy))
     hub = Hub(state)
     assert hub.pack_problem is None and "dms" in hub.installed_modules()
-    dms_data.build(hub)
-    assert [d["title"] for d in hub.records.search("Document")] == ["Handling a critical lab result"]  # its test data too
     with pytest.raises(Invalid, match="the organization \\(Northwind Consulting\\) builds on dms: it is not removed"):
         hub.uninstall_module(M(hub, "lee"), "dms")
     assert "dms" in hub.installed_modules()

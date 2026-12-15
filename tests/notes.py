@@ -3,7 +3,7 @@
 
 No module ships a live page, so what the page does for any kind that has one (the live editor, comments and mentions on its
 words, versions compared and restored, the tree and its navigator beside it, links by title) is tried on these. A note is in
-the controlled documents' scheme, so whoever is in the group ``document-author`` writes notes (the demo gives it to every person),
+the controlled documents' scheme, so whoever is in the group ``document-author`` writes notes (the test data gives it to every person),
 a ``document-controller`` publishes one whose keeper has left, and everyone reads."""
 
 from builders import dms as dms_data

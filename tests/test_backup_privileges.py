@@ -38,7 +38,8 @@ def test_backup_as_the_backup_user_reads_the_database_and_the_anchors_and_writes
     # the app's own user makes the organization
     monkeypatch.setenv("NOVA_DATABASE", app)
     hub = Hub(state, pack=workshop_overlay())
-    hub.install(workshop_overlay())
+    from builders import workshop
+    workshop.build(hub, workshop_overlay())   # with records to back up
     hub.track.anchor()
     head = hub.track.head()["seq"]
 
