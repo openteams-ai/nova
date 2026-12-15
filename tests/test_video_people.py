@@ -102,7 +102,8 @@ def test_no_passphrase_reaches_the_state_folder_the_database_the_log_stderr_or_a
     stored = _database_text(hub)
     p = subprocess.run([hub.python, str(Path(H.__file__).with_name("hubctl.py")), "--state", str(hub.state),
                         "passphrases", "sam"], cwd=H.ROOT, env=hub.env, stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, text=True, check=True)
+                       stderr=subprocess.PIPE, text=True)
+    assert p.returncode == 0, p.stderr[-1500:]
     fresh = json.loads(p.stdout.strip().splitlines()[-1])["words"]["sam"]
     assert fresh and fresh != words["sam"] and p.stderr.count(fresh) == 0 and not p.stderr.strip()
     stored_after = _database_text(hub)
