@@ -56,9 +56,11 @@ class Site:
                 elif path == "/image":
                     self.send(200, b"\x89PNG\r\n\x1a\n" + b"0" * 50, "image/png")
                 elif path == "/to-http":  # an address on another host over http, which a https-only read must not follow
-                    self.send(302, extra=[("Location", "http://93.184.216.34/x")])
+                    self.send(302, extra=[("Location", "http://192.0.2.1/x")])
                 elif path == "/untyped-binary":
                     self.send(200, b"\x00\x01\x02binary" * 20, "")
+                elif path == "/utf16":  # a UTF-16 page with a byte-order mark and no Content-Type
+                    self.send(200, ("<html><head><title>T</title></head><body><p>Hello UTF-16</p></body></html>").encode("utf-16"), "")
                 elif path == "/missing":
                     self.send(404, b"<p>Not here</p>")
                 else:
@@ -148,8 +150,13 @@ def test_an_answer_with_no_type_that_is_binary_is_not_text(hub, site):
     assert one["data"]["error"] == "NotText"
 
 
+def test_a_utf16_page_with_a_byte_order_mark_and_no_type_is_still_read(hub, site):
+    got = internet.fetch(site.url + "/utf16", {})
+    assert got["title"] == "T" and "Hello UTF-16" in got["text"]
+
+
 def test_the_fingerprint_of_a_known_page_is_fixed():
-    # a change to internet._html_text, _tidy or MAX_TEXT moves every watch's fingerprint: it must show here
+    # a change to internet._html_text or _tidy moves every watch's fingerprint: it must show here
     title, text = internet._html_text(HTML % {"stage": "RFI", "date": "2026-01-31", "nonce": "n"})
     assert (title, text) == ("Topic X", TEXT)
     assert pagewatch.readable_fingerprint(text) == FINGERPRINT
