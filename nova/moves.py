@@ -615,7 +615,9 @@ class MovesMixin:
         (``changed``: the labels of the fields changed), ``same`` (saved with no change) and ``signature`` (one that
         moved nothing: ``meaning``). ``placed``: a drag to a place in a manual order (the order's own field is not said changed); ``unread``: it
         also changed fields the viewer may not read; ``hide``: it changed
-        only such fields (the data classes they are of, and nothing else is told); ``comment``. The one reading of a
+        only such fields (the data classes they are of, and nothing else is told); ``comment``; ``version``: the version
+        the write made; ``converted``: ``(was, now)`` kind labels of a change of kind; a move's ``signed`` also has the
+        signature's ``seq``. The one reading of a
         record's versions against its events, for the history in words and for its journey."""
         from .export import _item_words
         self.require_reach(viewer, ref)  # the versions of a record out of their reach are not read
@@ -651,7 +653,7 @@ class MovesMixin:
         out: list[dict] = []
         prev = None
         for v in versions[:max(0, lead)]:
-            out.append({"seq": -1, "at": v["at"], "actor": v["actor"], "kind": "filed",
+            out.append({"seq": -1, "at": v["at"], "actor": v["actor"], "kind": "filed", "version": v["version"],
                         "state": schema.first(v["data"], lc["path"]) if lc else None})
             prev = v["data"]
         for e in writes:
@@ -665,11 +667,12 @@ class MovesMixin:
             changed = [f for f in fields if prev is not None
                        and not same(schema.first(data, f["path"]), schema.first(prev, f["path"]))]
             seen_ = [f for f in changed if top(f) not in gone]
-            row = {"seq": e["seq"], "at": v["at"], "actor": v["actor"], "cause": e.get("cause"),
+            row = {"seq": e["seq"], "at": v["at"], "actor": v["actor"], "cause": e.get("cause"), "version": v["version"],
                    "unread": len(seen_) < len(changed), "hide": None, "comment": v.get("comment") or None}
             if e["action"] == "record.converted":  # its kind changed: said first, then any field it changed with it
                 was = self.record_type_for_reading(str((e.get("data") or {}).get("from") or "").split("/", 1)[0])
                 row.update(kind="edit", comment=(e.get("data") or {}).get("comment") or row["comment"],
+                           converted=(was.label if was else None, rt.label),
                            changed=[f"its kind (from {schema.mid_sentence(was.label) if was else 'another kind'} to {schema.mid_sentence(rt.label)})",
                                     *[f["label"] for f in seen_]])
                 out.append(row)
@@ -689,7 +692,7 @@ class MovesMixin:
                            run=mv.get("run_id"), moved=mv["seq"], by_kind=mv.get("actor_kind"),
                            said=[[f["label"], words(f, schema.first(data, f["path"]))] for f in seen_
                                  if schema.first(data, f["path"]) not in (None, "", [], {})],
-                           signed={"meaning": sg["data"]["signed"].get("meaning"), "actor": sg["actor"]} if sg
+                           signed={"meaning": sg["data"]["signed"].get("meaning"), "actor": sg["actor"], "seq": sg["seq"]} if sg
                            else None)
             elif changed and not seen_:
                 row.update(kind="edit", changed=[], hide=self._classes_of(rt, changed), comment=None)

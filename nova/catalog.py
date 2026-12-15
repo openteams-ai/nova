@@ -1987,10 +1987,11 @@ class CatalogMixin:
         title = getattr(d, "label", None) or getattr(d, "title", None) or did
         meaning = meaning or f"I approve version {version} of the {title} {noun}"
         before = self.record_type(did) if kind == "type" else None
+        held = self._workflows_broken_by(kind, did)  # what is already wrong with them: not this change's to answer for
         with self.db:
             self._activate(kind, actor, did, version, row, meaning)
             self._defs_reset()
-            broken = self._workflows_broken_by(kind, did)
+            broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
             if broken:
                 raise Invalid(f"approving this {noun} would break workflows the organization runs", broken)
             if kind == "type":
@@ -2040,7 +2041,7 @@ class CatalogMixin:
                                                                      if after[n]["required"] else "") + ".")
                 for n in sorted(set(before) - set(after)):
                     notes.append(f"Field {before[n]['label']} is removed" +
-                                 (": records that hold it can no longer be saved" if new.strict else "") + ".")
+                                 (": records that hold it keep it; it is no longer shown or changed" if new.strict else "") + ".")
                 for n in sorted(set(before) & set(after)):
                     if after[n]["required"] and not before[n]["required"]:
                         notes.append(f"{after[n]['label']} becomes required.")
@@ -2054,7 +2055,7 @@ class CatalogMixin:
                 notes.append(f"{n} {schema.mid_sentence(new.plural)} exist, and it becomes abstract: they are kept as they are, and "
                              f"change only by moving each to a type under it.")
             elif n:
-                bad = sum(1 for r in self.records.search(did, limit=None) if schema.validate(new, r))
+                bad = sum(1 for r in self.records.search(did, limit=None) if schema.validate(new, r, before=r))
                 notes.append(f"{n} {schema.mid_sentence(new.plural)} exist" + (f"; {bad} of them would not pass this version"
                                                                    if bad else ", and all of them pass this version") + ".")
         elif kind == "skill":

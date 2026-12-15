@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.49"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.56"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -97,7 +97,11 @@ CORE_CONTRACT = "1.49"  # 1.1: a decimal field (exact text) and a table field (a
 # tuples are ``group:`` and ``scheme:`` ones; the core base type ``Group`` (a group's record: name, what it is for, only
 # people, only agents, no longer defined; a group's ``agents_only`` is the other side of ``people_only``: a person is refused it), and the type ``UserGroup`` under it that Nova keeps, one record for each group; the older keys (``roles``, ``data_classes``, ``grants``, ``role_words``, ``members[].roles``, a type's or field's ``data_class``, ``trigger.starters``, a work's ``role``) are refused at load, who takes a state's work is the groups that take the exits out of it (an exit with no list uses the Move list of the record type's scheme), and Settings has no role or access class proposals
 # 1.45: an overlay may name no people: a member of an overlay may say ``"sponsor": "first-owner"`` (an agent or service made with the organization's first owner as its sponsor, when that person is made), and the first owner (``NOVA_TAPAS_OWNER``'s first visit, or ``nova init --owner``) also holds the organization's ``owner`` relation
-# 1.49: an own action (a new kind of definition, ``action``, under the same change control as a Python block: a person proposes it, a different policy owner approves it, and what is signed names its code and the writes it declares); the record fields it reads and sets, the types it creates and whether it comments are declared and checked when it is proposed
+# 1.46: under ``strict``, a top-level key no field declares that the record already held, unchanged, still saves (a new or changed one is refused): a type may drop a field and its records keep what they held
+# 1.53: no demo picker: Tapas mode has no ``/pick`` page and no one acts as another person, a signature there asks for no passphrase, ``nova member set-passphrase`` and ``nova selfcheck --fresh`` are gone, the self-check only reads, and an upgrade drops the ``demo_picks`` collection
+# 1.54: an own action (a new kind of definition, ``action``, under the same change control as a Python block: a person proposes it, a different policy owner approves it, and what is signed names its code and the writes it declares); the record fields it reads and sets, the types it creates and whether it comments are declared and checked when it is proposed
+# 1.55: every action declares its parameters: the core's in ``CORE_ACTION_PARAMS``, a module's or connector's in a literal ``ACTION_PARAMS`` table in its pack.py (the parameters of its own ``ACTIONS`` only), and a workflow that gives an action a parameter it does not have, leaves out one it needs, or writes a literal of the wrong type is refused when it is written (a value with ``{{...}}`` passes, an action that declares none is not checked); ``own`` is reserved for the actions people write in the web (no module, connector or overlay takes the name, and no ``ACTIONS`` key starts with ``own.``)
+# 1.56: ``Hub.history_rows(viewer, ref)``: a record's history as rows (date, actor, kind, change, initial and end value, group), as the viewer may read it, for the History tab, its export and the API; ``record_history`` now leaves out the draft versions of a revision from a reader with no part in it (the History fold, the API and MCP too)
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
