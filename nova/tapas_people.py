@@ -3,7 +3,7 @@
 Tapas's gateway signs a person in and names them (``nova/integrations/tapas.py``). This is what the hub keeps of
 that: which member a Tapas name is (``external_id``), the one open **access request** a name that is nobody yet leaves,
 the **invites** an admin made ahead by email, the first owner (``NOVA_TAPAS_OWNER``), the same person found over MCP
-by the hash Tapas puts in their name, and which of a demo's people each viewer acts as (the demo picker).
+by the hash Tapas puts in their name.
 
 Nothing here admits anyone by itself: an email is Tapas's word for who someone is only if its provider verified it, and
 Tapas says it may not have, so an invite only fills in what an admin meant, and an admin still admits."""
@@ -246,50 +246,12 @@ class TapasMixin:
                               data={"tapas_id": tapas_id, "reason": str(reason or "")[:500]})
 
     # ------------------------------------------------------------------ signing through Tapas
-    def confirm_tapas_signer(self, member: dict, tapas_id: str, *, picked: bool = False) -> None:
+    def confirm_tapas_signer(self, member: dict, tapas_id: str) -> None:
         """A signature in Tapas mode asks for no passphrase: Tapas signed the person in. What it can say goes on the
         signature event itself (``through``: the Tapas name, and that the person signed in through Tapas: Nova holds no
         token of theirs to check), so the signature covers it. This only says so for the rest of the request, until
-        ``App.respond`` ends it; the event is made by whatever signs. ``picked``: on a demo, the viewer picked who
-        they act as."""
+        ``App.respond`` ends it; the event is made by whatever signs."""
         from .hub import Denied
         if member.get("kind") != "person":
             raise Denied("only a person signs")
-        SIGNED_IN_THROUGH.set({"member": member["id"], "how": "tapas", "tapas_id": tapas_id, "picked": bool(picked)})
-
-    # ------------------------------------------------------------------ the demo picker
-    def demo_people(self) -> list[dict]:
-        """The people a demo viewer may pick: the demo's own switched-on people, never agents or services, and never
-        a member with a Tapas name (``external_id``): one admitted through Tapas, or the first owner, is a real person
-        who only their own Tapas name signs in as."""
-        return [m for m in self.members("person") if m["status"] == "active" and not m.get("external_id")]
-
-    def demo_pick(self, tapas_id: str) -> dict | None:
-        """The person this Tapas name acts as, or None: not picked, or the person has gone."""
-        row = self.db.demo_picks.get(tapas_id)
-        if not row:
-            return None
-        found = self.db.members.get(row["member"])
-        return (self.member(found["id"]) if found and found["kind"] == "person" and found["status"] == "active"
-                and not found.get("external_id") else None)
-
-    def set_demo_pick(self, tapas_id: str, mid: str) -> dict:
-        """``tapas_id`` acts as person ``mid``, on a demo hub only."""
-        from .hub import Denied, Invalid
-        if not self.is_demo():
-            raise Denied("only an organization made with `nova init --demo` lets a viewer pick who they act as")
-        row = self.db.members.get(mid)
-        if not row or row["kind"] != "person" or row["status"] != "active" or row.get("external_id"):
-            raise Invalid("pick one of the people shown")
-        with self.db:
-            self.db.demo_picks.replace({"_id": tapas_id, "id": tapas_id, "member": mid, "at": utcnow()})
-            self.track.append({"id": f"tapas:{tapas_id}", "kind": "visitor"}, "demo.picked", f"member:{mid}",
-                              data={"tapas_id": tapas_id})
-        return self.member(mid)
-
-    def clear_demo_pick(self, tapas_id: str) -> None:
-        """Signing out: the viewer picks again."""
-        with self.db:
-            if self.db.demo_picks.delete({"_id": tapas_id}):
-                self.track.append({"id": f"tapas:{tapas_id}", "kind": "visitor"}, "demo.unpicked", f"tapas:{tapas_id}",
-                                  data={"tapas_id": tapas_id})
+        SIGNED_IN_THROUGH.set({"member": member["id"], "how": "tapas", "tapas_id": tapas_id})

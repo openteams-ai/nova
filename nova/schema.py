@@ -84,7 +84,7 @@ answer that becomes a record, an engine calling the API.
     scope = "book"                #   with [period] scope: the reference field naming what it closes
     scheme = "restricted"           # its access scheme: who may view, create, edit, delete and move its records (the overlay's ``access.schemes``)
     subject = false               # true: work is about records of this type (Client, Matter)
-    strict = true                 # refuse top-level keys no field declares
+    strict = true                 # refuse top-level keys no field declares (one a record already holds, unchanged, still saves)
     # object_references = true    # its references are held as {"reference": "Type/id"} whoever wrote them (a form
                                   #   sends the plain text); a placeholder's {{record.client.reference}} reads one shape
     date = "effectiveDateTime"    # the path that dates a record (charts and lists sort by it, newest first)
@@ -3804,6 +3804,24 @@ def state_words(st) -> str:
     return text[:1].upper() + text[1:] if text and not text.isupper() else text
 
 
+def human(key) -> str:
+    """A key or slug as words: found_in_chart, review-flagged, valueQuantity -> Found in chart, ..."""
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(key)).replace("_", " ").replace("-", " ").strip()
+    if not text or text.isupper():
+        return text
+    # a lone capital after the first word is a name's own letter ("Lab A", "Bay B"), not a word to lower
+    words = [w if i and len(w) == 1 and w.isupper() else w.lower() for i, w in enumerate(text.split(" "))]
+    return " ".join(words)[:1].upper() + " ".join(words)[1:]
+
+
+def choice_label(f: dict | None, v) -> str:
+    """A choice in words: the field's label for it, else the code as words (new-concern -> New concern)."""
+    if v is None:
+        return ""
+    words = choice_words(f, v)
+    return human(words) if words == str(v) and re.fullmatch(r"[a-z][a-z0-9_-]*", words) else words
+
+
 def stage_words(status: str | None, said: str) -> str:
     """Where a record is, in words: its status, then the workflow's words for the stage it is at (``Draft · Deciding on
     the draft``). The status is not said twice: when the stage's words are the status's, or begin with them (``Released``,
@@ -4309,12 +4327,15 @@ def field_problems(rt: RecordType, rec: dict, names, *, members=None, is_a=None)
             for p in [_field_problem(rt, f, rec, True, members, is_a)] if p]
 
 
-def validate(rt: RecordType, rec: dict, *, partial_ok: bool = False, members=None, is_a=None) -> list[str]:
+def validate(rt: RecordType, rec: dict, *, partial_ok: bool = False, members=None, is_a=None,
+             before: dict | None = None) -> list[str]:
     """Every problem with ``rec`` as a record of type ``rt``. ``is_a(type, target)``: whether a type stands for a
-    reference's target (a ``Subject`` target takes a Client when Client extends Subject)."""
+    reference's target (a ``Subject`` target takes a Client when Client extends Subject). ``before``: the record as it
+    was held; under ``strict`` a top-level key no field declares that it already held, unchanged, still saves (a type
+    that dropped a field keeps what its records held; a new or changed one is refused)."""
     problems = []
     if rt.strict:
-        extra = sorted(k for k in rec if k not in rt.top_keys())
+        extra = sorted(k for k in rec if k not in rt.top_keys() and not (before and k in before and before[k] == rec[k]))
         if extra:
             problems.append(f"{rt.label}: {', '.join(extra)} {'is not a field' if len(extra) == 1 else 'are not fields'}"
                             f" of this record type")
