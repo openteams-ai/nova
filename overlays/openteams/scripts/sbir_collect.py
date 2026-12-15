@@ -80,8 +80,9 @@ def write(hub, actor: dict, ref: str, built: dict) -> dict:
     actor, or the workflow's."""
     rec = hub.records.read(*ref.split("/", 1))
     period = str(rec.get("period") or "month")
+    run = int(rec.get("run") or 0)       # a month's first run keeps the plain name; each further run has its own
     att = hub.add_file(actor, "SbirBatch", json.dumps(built["snapshot"], indent=1).encode(),
-                       name=f"sbir-{period}-topics.json", content_type="application/json")
+                       name=f"sbir-{period}{f'-{run}' if run else ''}-topics.json", content_type="application/json")
     data = {**rec, "topics": built["rows"], "topic_count": len(built["rows"]), "left_out": built["left_out"],
             "narrowed_to": built["narrowed"], "snapshot": att, "fetch_failures": 0}
     hub.update_record(actor, ref, data)
