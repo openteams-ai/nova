@@ -215,7 +215,7 @@ class ScratchHub:
         self.log(f"[hub] the stand-in page on http://{self.reach}/")
 
     def page(self, stage: str):
-        """Move the stand-in page to a stage (rfi, draft or final), as a person publishing a change would."""
+        """Move the stand-in page to a stage (rfi, draft-rfp, draft-rfp-reflowed or final-rfp), as a person publishing a change would."""
         if not self.page_port:
             raise RuntimeError("no stand-in page: serve the hub with reach=True")
         subprocess.run([self.python, str(ROOT / "marketing" / "videos" / "tools" / "watched_page.py"),
@@ -278,9 +278,13 @@ class ScratchHub:
                     proc.kill()
         if self.page_proc and self.page_proc.poll() is None:
             self.page_proc.terminate()
-            self.page_proc.wait(10)
+            try:
+                self.page_proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.page_proc.kill()
+        self.page_proc, page_port, self.page_port, self.reach = None, self.page_port, 0, ""
         (self.state / "portal.token").unlink(missing_ok=True)
-        for port in (self.port, self.portal_port, self.page_port):
+        for port in (self.port, self.portal_port, page_port):
             release(port)
         if drop:
             self.ctl("drop")

@@ -42,7 +42,7 @@ cut (a list of actions done off camera, quickly: the video cuts from before them
 stage strip lit, the ones before it ticked; it stays across pages), track (a new strip, named by track_name; true:
 the top-level one; []: taken down; one step may give track and stage together), tick (true: the hub's schedules run
 once, as cron runs them, `nova tick`; in a prep or a cut), page (the stand-in outside page moves to a stage: "rfi",
-"draft" or "final"; in a prep or a cut; the hub must be served with reach), attach (a file from the video's files folder,
+"draft-rfp", "draft-rfp-reflowed" or "final-rfp"; in a prep or a cut; the hub must be served with reach), attach (a file from the video's files folder,
 out/v3/<slug>/files/, put on a form's file box: into, else the page's or the open dialog's).
 
 A scene with no directions signs in as its member, opens its page's /path, and boxes its callouts in turn as its
@@ -181,6 +181,14 @@ def holds(directions: dict, scene, n_sentences: int) -> dict:
     return out
 
 
+def _watched_page():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("watched_page", Path(__file__).parents[1] / "tools" / "watched_page.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 # A step's keys that qualify its action, never the action itself.
 MODIFIERS = ("at", "after", "on", "into", "nav", "dialog", "cps", "end", "newline", "exact", "to", "place",
              "track_name", "lower_at")
@@ -188,7 +196,7 @@ MODIFIERS = ("at", "after", "on", "into", "nav", "dialog", "cps", "end", "newlin
 VERBS = {"goto", "reload", "click", "point", "type", "fill", "passphrase", "select", "check", "scroll", "top", "box",
          "unbox", "card", "uncard", "lower", "switch", "cut", "press", "wait", "hold", "agents", "ack", "expect",
          "stage", "track", "tick", "page", "attach", "inset"}
-PAGE_STAGES = ("rfi", "draft", "final")  # the stand-in page's stages (tools/watched_page.py)
+PAGE_STAGES = tuple(_watched_page().STAGES)  # the stand-in page's stages (tools/watched_page.py)
 HOLD_MOST = 6.0  # seconds: the longest hold (a longer silence loses the viewer: say it, or show something)
 PAIRS = [{"track", "stage"}]  # the only actions one step may carry together: a new strip, and its stage lit
 PLACES = ("above", "below", "left", "right")  # a box's `place`: the side of the box its label goes
@@ -203,6 +211,14 @@ LINK_OF = """e => { for (const n of (Array.isArray(e) ? e : [e])) {
     const a = n && n.matches && (n.matches('a[href]') ? n : (n.closest('a[href]') || n.querySelector('a[href]')));
     if (a) return [a.href, (a.innerText || '').trim()]; }
   return null; }"""
+
+
+def uses_page(directions: dict) -> bool:
+    """Whether any prep, step or cut moves the stand-in page, so the build serves the hub with reach."""
+    def walk(acts):
+        return any(isinstance(a, dict) and ("page" in a or walk(a.get("cut"))) for a in acts or [] if a)
+    return any(isinstance(d, dict) and (walk(d.get("prep")) or walk(d.get("steps")))
+               for d in (directions.get("scene") or {}).values())
 
 
 def check(n: int, where: str, acts: list):
