@@ -12,6 +12,24 @@ from __future__ import annotations
 from pathlib import Path
 
 FONT_DIR = Path(__file__).parent / "fonts"
+VENDOR_DIR = Path(__file__).parent / "vendor"
+VENDOR_SCRIPTS = ("codemirror.js",)  # vendored scripts (nova/web/vendor/README.md): each is loaded only by a page that asks
+
+
+def vendor_scripts() -> dict[str, bytes]:
+    """The vendored scripts by file name, read once from nova/web/vendor."""
+    if not _VENDOR:
+        _VENDOR.update({name: (VENDOR_DIR / name).read_bytes() for name in VENDOR_SCRIPTS})
+    return _VENDOR
+
+
+_VENDOR: dict[str, bytes] = {}
+
+
+def vendor_url(name: str) -> str:
+    """The address of a vendored script, with its digest so a changed file is fetched anew (it is cached for a year)."""
+    import hashlib
+    return f"/static/vendor/{name}?v={hashlib.sha256(vendor_scripts()[name]).hexdigest()[:12]}"
 
 
 def font_file(path: str) -> bytes | None:
