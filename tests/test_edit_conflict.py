@@ -1,6 +1,7 @@
 """An edit saved from an older version of a record cannot overwrite what someone else saved meanwhile: what only one
 person changed is kept, what both changed must be chosen, and the form says who changed it and when."""
 
+from builders import dms as dms_data
 import pytest
 
 from conftest import M, make_doc, snapshot_onto
@@ -12,7 +13,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 def dms(hub):
     def build(h):
         install(h, "dms")
-        next(m for m in h.pack.modules if m.id == "dms").module.demo(h)
+        dms_data.build(h)
     snapshot_onto(hub, "dms-page", build, modules=["dms"])
     return hub
 

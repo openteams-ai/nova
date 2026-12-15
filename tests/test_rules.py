@@ -1,5 +1,6 @@
 """The rules the organization relies on. Each test names the rule it holds the hub to."""
 
+from builders import dms as dms_data
 import json
 import re
 from decimal import Decimal
@@ -1121,8 +1122,7 @@ def docs(hub):
     """The demo organization with document control installed, and its demo data."""
     def build(hub):
         install(hub, "dms")
-        for m in hub.pack.modules:
-            m.module.demo(hub)
+        dms_data.build(hub)
     snapshot_onto(hub, "rules:docs", build, modules=["dms"])
     return hub
 
@@ -1668,7 +1668,7 @@ def test_changed_module_code_is_not_run_until_someone_upgrades_to_it(tmp_path, m
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     state = tmp_path / "state"
     h = Hub(state, pack=workshop_overlay())
-    h.install(workshop_overlay(), demo=True)
+    h.install(workshop_overlay())
     install(h, "dms")
     del h
     h = Hub(state)
@@ -1835,7 +1835,7 @@ def test_a_broken_file_in_a_module_never_stops_the_organization_starting(tmp_pat
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     state = tmp_path / "state"
     h = Hub(state, pack=workshop_overlay())
-    h.install(workshop_overlay(), demo=True)
+    h.install(workshop_overlay())
     install(h, "dms")
     (mods / "dms" / "views" / "zz-draft.toml").write_text('title = "no id yet"\n')
     h = Hub(state)
@@ -2406,10 +2406,9 @@ def test_an_organization_that_builds_on_modules_is_installed_with_them_and_none_
     copy = _building_on(tmp_path, monkeypatch, '["dms"]')
     assert [m.id for m in packmod.load(str(copy)).modules] == ["dms"]
     state = tmp_path / "state"
-    Hub(state, pack=str(copy)).install(str(copy), demo=True)
+    Hub(state, pack=str(copy)).install(str(copy))
     hub = Hub(state)
     assert hub.pack_problem is None and "dms" in hub.installed_modules()
-    assert [d["title"] for d in hub.records.search("Document")] == ["Handling a critical lab result"]  # its demo too
     with pytest.raises(Invalid, match="the organization \\(Northwind Consulting\\) builds on dms: it is not removed"):
         hub.uninstall_module(M(hub, "lee"), "dms")
     assert "dms" in hub.installed_modules()
@@ -2982,7 +2981,7 @@ def test_an_approved_pack_change_to_access_takes_effect(tmp_path, monkeypatch):
     copy = Path(workshop_overlay(tmp_path))   # the scheduler views demographics by the pack's own access
     assert "workshop-scheduler" in defs.meaning(copy / "pack")["access"]["schemes"]["workshop-demographics"]["view"]
     state = tmp_path / "state"
-    Hub(state, pack=str(copy)).install(str(copy), demo=True)
+    Hub(state, pack=str(copy)).install(str(copy))
     assert Hub(state).may_read(M(Hub(state), "scheduling-agent"), "Customer")
 
     def change(d):
@@ -3041,7 +3040,7 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
         packmod.load(str(on_overlay), run_modules=False)
 
     state = tmp_path / "state"
-    Hub(state, pack=str(other)).install(str(other), demo=True)
+    Hub(state, pack=str(other)).install(str(other))
     hub = Hub(state)
     assert [m for m in hub.installed_modules() if m not in ROOT_MODULES] == ["dms"] and not hub.module_problems, hub.module_problems
     assert hub.pack.organization["name"] == "Bayside Workshop" and hub.record_type("Reading")
@@ -3185,7 +3184,7 @@ def test_a_reviewed_pack_change_to_a_screen_is_proposed_not_dropped(tmp_path, mo
     pt = copy / "types" / "Supplier.toml"
     pt.write_text('id = "Supplier"\nextends = "Record"\nlabel = "Supplier"\nscheme = "workshop-demographics"\n'
                   '[[field]]\nname = "name"\ntype = "string"\nrequired = true\n')
-    Hub(state, pack=str(copy)).install(str(copy), demo=True)
+    Hub(state, pack=str(copy)).install(str(copy))
     pt.write_text(pt.read_text() + '\n[[field]]\nname = "email"\nlabel = "Email"\ntype = "string"\n')
     hub = Hub(state)
     hub.authz.write([("scheme:workshop-service", "viewer", "group:workshop-scheduler#member")])  # held, granted by nothing
@@ -6145,7 +6144,7 @@ def _two_processes(tmp_path, monkeypatch):
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     served = Hub(tmp_path / "served", pack=workshop_overlay())
-    served.install(workshop_overlay(), demo=True)
+    served.install(workshop_overlay())
     return served, Hub(tmp_path / "cli")
 
 
@@ -7284,7 +7283,7 @@ def test_the_setup_code_refusal_names_who_may_issue_it_or_the_holders_command(hu
             assert ok == (refused is None), (actor["id"], target)
 
 
-def test_a_demo_hub_sets_its_peoples_passphrases_from_the_command_line_hashed_and_on_the_track(hub, monkeypatch,
+def test_a_demo_hub_sets_its_peoples_passphrases_from_the_command_line_hashed_and_on_the_track(hub, demo_flagged, monkeypatch,
                                                                                                 capsys):
     """A demo (``init --demo``) signs as its people: a member admin at the hub's computer sets their passphrase from
     the command line (read from the environment or stdin, never an argument). Each is stored as any passphrase is,

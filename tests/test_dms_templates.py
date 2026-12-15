@@ -2,6 +2,7 @@
 filled through Collabora and filed as a new draft document. A fake Collabora answers extract and transform on 127.0.0.1,
 so the walk runs everywhere; one test asks a real Collabora (NOVA_TEST_COLLABORA_URL) and is skipped without one.
 The Word files here are made in the tests, from nothing."""
+from builders import dms as dms_data
 import email.parser
 import html
 import http.server
@@ -523,7 +524,7 @@ def test_a_released_dotx_template_is_filled_into_a_new_docx_draft(dms, fake):
 def dms(hub):
     def build(h):
         install(h, "dms")
-        next(m for m in h.pack.modules if m.id == "dms").module.demo(h)
+        dms_data.build(h)
     snapshot_onto(hub, "dms-templates", build, modules=["dms"])
     return hub
 

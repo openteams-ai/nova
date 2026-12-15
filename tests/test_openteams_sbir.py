@@ -4,7 +4,7 @@ as a draft into the batch's own Word document for a person to keep, and the subm
 documents) made from the topics assigned in the table of its Word document, when the lead accepts. A submission's own walk, from the
 analyst agent filling its documents to the agency's answer, is in ``test_openteams_sbir_submission.py``.
 
-The overlay is installed without its demo, then given the company's pages. Priya leads, Ethan and Chloe are SMEs, Daniel is a manager,
+The overlay is installed on its own, then given the company's pages. Priya leads, Ethan and Chloe are SMEs, Daniel is a manager,
 Jacob holds nothing of it. The model is a stand-in (STANDINS["openteams-sbir-review"], ["openteams-sbir-fill"]) and SBIR.gov is
 a fake client: nothing leaves this machine."""
 
@@ -23,7 +23,8 @@ from types import SimpleNamespace
 import pytest
 
 import defs
-from conftest import item_for, make_doc, quiet, snapshot_hub
+from builders import openteams as ob
+from conftest import item_for, make_doc, openteams_org, quiet, snapshot_hub
 from openteams_people import add_people, install_with_people
 from nova import engine as engmod, keep, pack as packmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
@@ -60,7 +61,7 @@ def _lib(h):
 
 @pytest.fixture
 def firm(monkeypatch):
-    """OpenTeams without its demo. Priya leads (a document controller), Ethan and Chloe are SMEs, Daniel and Sophie are managers, Jacob
+    """OpenTeams on its own. Priya leads (a document controller), Ethan and Chloe are SMEs, Daniel and Sophie are managers, Jacob
     holds nothing of it. The analyst agent holds the overlay's role and skills and is a web agent. The space holds one ordinary document, and the settings say the stand-in is in."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv(web_access.ENV, "1")
@@ -78,6 +79,7 @@ def firm(monkeypatch):
         make_doc(h, h.member("priya"), {"title": HANDBOOK, "body": "How the team works: weekly planning, review before release.",
                                         "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
     h = snapshot_hub("openteams:sbir", "openteams", build)
+    ob.use_standin(h)   # the test topic feed, in the place the collector looks for its stand-in
     h._lib = _lib(h)
     return h
 
@@ -1658,7 +1660,7 @@ def test_a_submission_is_made_from_the_released_template_titled_sbir_submission_
 
 def test_the_demo_makes_the_private_sbir_documents_space_and_a_started_batch_is_filed_in_it(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: install_with_people(h, demo=True))
+    team = openteams_org(monkeypatch)
     [space] = [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents"]
     assert space["private"] is True and sorted(space["reach_roles"]) == sorted(_lib(team).config.SBIR_ROLES)
     assert not [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Submissions"]
@@ -1675,7 +1677,7 @@ def test_a_space_named_sbir_documents_in_lower_case_is_still_the_one_the_default
     cfg = lb.config.settings(firm)
     assert cfg["space"] == "SBIR Documents"
     assert lb.pages.space_of(firm, cfg)["id"] == space["id"]
-    lb.demo.make(firm)                                                       # the demo finds it, and makes no second one
+    ob.make(firm)                                                       # the set-up finds it, and makes no second one
     assert [s["name"].casefold() for s in firm.records.search("DocumentSpace", limit=None)].count("sbir documents") == 1
 
 
@@ -2021,7 +2023,7 @@ def test_only_the_batch_s_lead_assigns(firm):
 # --------------------------------------------------------------------------------------------------------- the demo
 def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_scratch(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    team = snapshot_hub("openteams:sbir-demo", "openteams", lambda h: install_with_people(h, demo=True))
+    team = openteams_org(monkeypatch)
     assert not batches(team) and not submissions(team)       # nothing seeded: the month is run for real
     docs = team.records.search("Document", limit=None)       # no controlled document of the organization's own (they are its own files): only the summary template
     assert sorted(d["title"] for d in docs) == ["SBIR monthly summary template"]       # no submission template: the organization loads its own, and accepting is refused until it does
@@ -2041,26 +2043,22 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
                                 "cloud, scientific, sensor, software, simulation")
 
 
-def test_the_demo_makes_the_space_and_no_batch_and_no_company_material_and_does_nothing_without_the_stand_in(firm):
+def test_the_set_up_makes_the_space_and_no_batch_and_no_company_material(firm):
     lb = firm._lib
-    settings_with(firm, stand_in=False)
     had = len(firm.records.search("Document", limit=None))
-    lb.demo.make(firm)
-    assert not batches(firm) and len(firm.records.search("Document", limit=None)) == had   # not a demo: nothing made
-    settings_with(firm, stand_in=True)
-    lb.demo.make(firm)
+    ob.make(firm)
     assert not batches(firm) and not submissions(firm)
     assert not [r for r in firm.engine.runs(limit=50) if r["workflow_id"].startswith("openteams-sbir")]   # nothing started either
     assert all(t["topic_number"].startswith("DEMO-") for s in standin_solicitations(firm) for t in s["solicitation_topics"])
     assert all(s["solicitation_number"].startswith("DEMO-") for s in standin_solicitations(firm))
     assert [s["name"] for s in firm.records.search("DocumentSpace", limit=None)].count("SBIR Documents") == 1   # the space the firm has is not made twice
-    lb.demo.make(firm)
+    ob.make(firm)
     names = [s["name"] for s in firm.records.search("DocumentSpace", limit=None)]
     assert not batches(firm) and names.count("SBIR Documents") == 1 and names.count("SBIR Templates") == 1   # nor the templates' space
     # the demo makes no company material: no capability or past-performance document, no controlled document of the company's, no setting that names pages
     templates = {"SBIR monthly summary template"}   # the demo's one addition: the Word template of the monthly summary, released (test_openteams_sbir_templates.py)
     assert sorted(d["title"] for d in firm.records.search("Document", limit=None)) == sorted([HANDBOOK, *templates]) and had == 1   # the firm's own document, and nothing of the demo's company's
-    assert not hasattr(lb.demo, "SAMPLE_PAGES") and not hasattr(lb.demo, "pages_as") and "company_pages" not in lb.config.settings(firm)
+    assert "company_pages" not in lb.config.settings(firm)
     assert not firm.db.events.find_one({"action": "outside.called"})
 
 
@@ -2989,7 +2987,7 @@ def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_li
     monkeypatch_env = pytest.MonkeyPatch()
     monkeypatch_env.setenv("NOVA_SECRET", "test-secret")
     try:
-        h = snapshot_hub("openteams:sbir-demo", "openteams", lambda x: install_with_people(x, demo=True))
+        h = openteams_org(monkeypatch_env)
     finally:
         monkeypatch_env.undo()
     agencies = {a["identifier"]: a for a in h.records.search("Agency", limit=None)}
@@ -3042,7 +3040,7 @@ def test_the_stand_in_follows_the_agencies_the_settings_list_when_the_organizati
 
 def test_the_month_s_space_and_folders_take_the_names_the_settings_give_and_the_demo_makes_no_second_space(firm):
     settings_with(firm, space="Grant files", topics_folder="Ideas", submissions_folder="Packs")
-    firm.pack.scripts.sbir_demo.ensure_document_space(firm, firm.member("priya"))
+    ob.ensure_document_space(firm, firm.member("priya"))
     ref = opened(firm)
     names = [s["name"] for s in firm.records.search("DocumentSpace", limit=None)]
     assert names.count("Grant files") == 1 and names.count("SBIR Documents") == 1   # the demo found the space the settings name
@@ -3249,7 +3247,7 @@ def test_the_monthly_collection_leaves_the_roles_a_document_controller_set_on_th
     firm._lib.pages.ensure_space(firm, priya, cfg)
     assert sorted(read(firm, ref)["reach_roles"]) == ["sbir-analyst", "sbir-lead", "sbir-manager"]   # not put back to the four
     settings_with(firm, stand_in=True)
-    firm.pack.scripts.sbir_demo.ensure_document_space(firm, priya)   # nor does the demo
+    ob.ensure_document_space(firm, priya)   # nor does the demo
     assert sorted(read(firm, ref)["reach_roles"]) == ["sbir-analyst", "sbir-lead", "sbir-manager"]
     # the same four in another order is the same list: nothing is written
     firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": list(reversed(SBIR_FOUR))})

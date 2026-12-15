@@ -290,7 +290,7 @@ def tapas_person(hub, mid: str) -> dict:
     return {"x-tapas-id": name, "sec-fetch-site": "same-origin"}
 
 
-def test_under_tapas_a_policy_owner_downloads_and_a_picked_demo_person_does_not(hub, tapas_mode, monkeypatch,
+def test_under_tapas_a_policy_owner_downloads_and_a_picked_demo_person_does_not(hub, demo_flagged, tapas_mode, monkeypatch,
                                                                               tmp_path):
     app = App(hub)
     path, _ = exported(app, {**tapas_person(hub, "rana"), pfx.HEADER: PREFIX}, tmp_path)
@@ -389,7 +389,7 @@ def test_the_app_s_own_database_user_exports_as_a_tapas_app(tmp_path, monkeypatc
         monkeypatch.setenv("NOVA_DATABASE_NAME", "novaexport")
         state = tmp_path / "state"
         hub = Hub(state, pack=workshop_overlay())
-        hub.install(workshop_overlay(), demo=True)
+        hub.install(workshop_overlay(), demo=True)  # the picker under test is a demo's
         monkeypatch.setenv("NOVA_AUTH", "tapas")
         monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org" + PREFIX)
         path, _ = exported(App(hub), {**tapas_person(hub, "rana"), pfx.HEADER: PREFIX}, tmp_path)

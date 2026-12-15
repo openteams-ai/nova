@@ -3,9 +3,10 @@
 
 No module ships a live page, so what the page does for any kind that has one (the live editor, comments and mentions on its
 words, versions compared and restored, the tree and its navigator beside it, links by title) is tried on these. A note is in
-the controlled documents' scheme, so whoever is in the group ``document-author`` writes notes (the demo gives it to every person),
+the controlled documents' scheme, so whoever is in the group ``document-author`` writes notes (the test data gives it to every person),
 a ``document-controller`` publishes one whose keeper has left, and everyone reads."""
 
+from builders import dms as dms_data
 import pytest
 
 from conftest import M, snapshot_onto
@@ -106,8 +107,7 @@ def build(hub) -> None:
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
     hub.authz.write([("group:document-author", "member", member_ref(m["id"]))
                      for m in hub.members("person") if m["status"] == "active"])
-    for m in hub.pack.modules:
-        m.module.demo(hub)
+    dms_data.build(hub)
     me = {"id": "module:notes", "kind": "automation", "name": "Notes demo", "status": "active"}
     owner = "rana"
 

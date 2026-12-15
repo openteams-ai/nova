@@ -109,7 +109,7 @@ def test_the_main_pages_of_the_boatyard_say_none_of_the_glossary_s_not_words(yar
     assert leaks(app, members, urls) == {}
 
 
-def test_the_main_pages_of_the_openteams_demo_say_none_of_the_glossary_s_not_words(firm):  # noqa: F811
+def test_the_main_pages_of_the_openteams_organization_say_none_of_the_glossary_s_not_words(firm):  # noqa: F811
     from nova.web.server import App
     ref = submitted(firm)
     app = App(firm, dev=True)

@@ -1,5 +1,6 @@
 """The web server over real HTTP: agents with their own tokens, people with forms, and what each may see."""
 
+from builders import dms as dms_data
 import html
 import json
 import re
@@ -309,8 +310,7 @@ def _modules(hub, server):
         assert code == 303, body
         code, body = call(server, "POST", "/modules", rana, form={"name": name})
         assert code == 303, body
-    for m in hub.pack.modules:
-        m.module.demo(hub)
+    dms_data.build(hub)
     return rana
 
 

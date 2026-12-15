@@ -22,7 +22,6 @@ os.environ.pop("LITELLM_URL", None)
 from nova import clock, remarks, sandbox  # noqa: E402
 from nova.agents.runner import run_all_local  # noqa: E402
 from nova.hub import Hub  # noqa: E402
-from openteams_people import install_with_people  # noqa: E402
 
 # ------------------------------------------------------------------------------------------ the clock the tests read
 # No result may depend on the day or the time a test happens to run: a test run across the organization's midnight (04:00
@@ -351,6 +350,7 @@ def _common_hash() -> bytes:
             files += [p for p in (_ROOT / d).rglob("*")
                       if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
         files += [p for p in _TESTS.glob("*.py") if not p.name.startswith("test_")]
+        files += [p for p in (_TESTS / "builders").glob("*.py")]
         files += [p for p in (_ROOT / n for n in ("pyproject.toml", "pixi.toml", "pixi.lock", "requirements.txt"))
                   if p.is_file()]
         _hash_files(h, files)
@@ -648,23 +648,28 @@ def snapshot_onto(h, key: str, build, modules=()):
     return copy.deepcopy(got[1])
 
 
-def openteams_demo(monkeypatch):
-    """The shipped OpenTeams overlay (SBIR on dms) as its demo leaves it, under the one snapshot key ``openteams:sbir-demo``
-    (the SBIR tests' own): every file that wants it calls this, so whichever runs first on a worker builds the same demo (no
+def openteams_org(monkeypatch):
+    """The shipped OpenTeams overlay (SBIR on dms) with the test organization's invented SBIR set-up (tests/builders/openteams.py:
+    the agencies, the two SBIR spaces, the released summary template) and the test topic feed, under the one snapshot key
+    ``openteams:org``: every file that wants it calls this, so whichever runs first on a worker builds the same hub (no
     internet switch in the environment, no tool list kept from an earlier test)."""
+    from builders import openteams as builder
     from nova import web_access
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    return snapshot_hub("openteams:sbir-demo", "openteams", lambda h: install_with_people(h, demo=True))
+    h = snapshot_hub("openteams:org", "openteams", builder.build)
+    builder.use_standin(h)
+    return h
 
 
-def _demo(h):
-    h.install(workshop_overlay(), demo=True)
+def _workshop(h, demo_flag=False):
+    from builders import workshop
+    workshop.build(h, workshop_overlay(), demo_flag=demo_flag)
 
 
 def _worked(h):
-    _demo(h)
+    _workshop(h)
     run_all_local(h, log=quiet)
 
 
@@ -694,7 +699,15 @@ def hub(monkeypatch, request):
         h = snapshot_hub("worked", workshop_overlay(), _worked)
         h._test_worked = True
         return h
-    return snapshot_hub("demo", workshop_overlay(), _demo)
+    if "demo_flagged" in request.fixturenames:  # a test of the demo's own behaviour: the hub set up as a demo
+        return snapshot_hub("demo-flagged", workshop_overlay(), lambda h: _workshop(h, demo_flag=True))
+    return snapshot_hub("workshop", workshop_overlay(), _workshop)
+
+
+@pytest.fixture
+def demo_flagged():
+    """Ask for it to have ``hub`` set up as a demo (``install(demo=True)``). Only for the tests of the demo's own
+    behaviour (its picker, its passphrases): they go when the demo does."""
 
 
 @pytest.fixture

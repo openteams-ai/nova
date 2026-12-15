@@ -18,7 +18,7 @@ def _served(tmp_path, monkeypatch):
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     overlay = workshop_overlay()
     served = Hub(tmp_path / "served", pack=overlay)
-    served.install(overlay, demo=True)
+    served.install(overlay)
     return served, Hub(tmp_path / "cli"), mods / "dms"
 
 
@@ -81,7 +81,7 @@ def _firm_with(tmp_path, monkeypatch, *names):
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     overlay = workshop_overlay()
     hub = Hub(tmp_path / "state", pack=overlay)
-    hub.install(overlay, demo=True)
+    hub.install(overlay)
     for i, name in enumerate(names):
         _tiny(mods, name, requires=names[i - 1:i] if i else ())
         hub.approve_module_code(M(hub, "amara"), name)

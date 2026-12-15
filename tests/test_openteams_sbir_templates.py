@@ -1,4 +1,4 @@
-"""The openteams overlay's Word template (an invented monthly summary template, built in code, released in the demo by two different
+"""The openteams overlay's Word template (an invented monthly summary template, built in code, released in the tests' set-up by two different
 people, made as a draft by an overlay upgrade) and the batch's own Word file made from its latest released revision: the fields Nova
 knows filled, the analyst's words in the template's places, and the plain document written as before, said in words, when there is
 no released template. The submission template (the package each accepted topic becomes) is loaded by a person, not made here."""
@@ -9,12 +9,12 @@ import zipfile
 import pytest
 
 from nova import filetext
-from conftest import snapshot_hub
-from openteams_people import install_with_people
+from builders import openteams as ob
+from conftest import openteams_org
 from test_dms_templates import fake  # noqa: F401  (a fake Collabora: dms's own check of a template reads its fields through it)
 from test_openteams_sbir import (FakeSbir, NOON, accept, assign_topics, batches, company_documents, decide, file_of, history_comments,
                                  kept, note_of, opened, read, ref_of, release, released_submission_template, reviewed, run_of, said_by,
-                                 sbir_gov, signed_meanings, words_of, word)  # noqa: F401  (firm: the overlay without its demo)
+                                 sbir_gov, signed_meanings, words_of, word)  # noqa: F401  (firm: the overlay on its own)
 from test_openteams_sbir import firm  # noqa: F401
 
 SUMMARY = "SBIR monthly summary template"
@@ -48,19 +48,18 @@ def bytes_of(h, rec):
 
 
 @pytest.fixture
-def demo(monkeypatch, fake):
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+def org(monkeypatch, fake):
     fake()
-    return snapshot_hub("openteams:sbir-templates-demo", "openteams", lambda h: install_with_people(h, demo=True))
+    return openteams_org(monkeypatch)
 
 
 @pytest.fixture
 def templated(firm):
-    """The firm with the summary template released, as the demo leaves it, the company's documents written first (released documents
+    """The firm with the summary template released, as the tests' set-up leaves it, the company's documents written first (released documents
     of the firm's stop ``company_documents`` writing them, and the analyst would find no fit) and the submission template loaded
     (accepting a batch makes a submission from it, and is refused with none)."""
     company_documents(firm)
-    made = tpl(firm).make_demo(firm, firm._lib.config.settings(firm))
+    made = ob.make_released(firm, firm._lib.config.settings(firm))
     assert [m["released"] for m in made] == [True]
     released_submission_template(firm)
     return firm
@@ -73,21 +72,21 @@ def draft_review(h, ref, body="The month in short.\n\n## Fit\n\n| Topic | Recomm
 
 
 # ------------------------------------------------------------------------------------------------------- the two templates
-def test_the_demo_has_the_summary_template_released_by_someone_who_did_not_keep_it_and_it_passes_the_template_check(demo):
+def test_the_test_organization_has_the_summary_template_released_by_someone_who_did_not_keep_it_and_it_passes_the_template_check(org):
     from dmstree import ref as ref_of_record
-    got = templates_of(demo)
+    got = templates_of(org)
     assert [d["title"] for d in got] == [SUMMARY]
-    space = next(s for s in demo.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Templates")
-    assert not [f for f in demo.records.search("DocumentFolder", limit=None) if f["title"] == "Templates"]   # no folder: it sits in the space
+    space = next(s for s in org.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Templates")
+    assert not [f for f in org.records.search("DocumentFolder", limit=None) if f["title"] == "Templates"]   # no folder: it sits in the space
     (d,) = got
     assert d["status"] == "released" and d["revision"] == 1 and d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent")
-    who = [by for by, _ in signed_meanings(demo, ref_of_record(d))]
+    who = [by for by, _ in signed_meanings(org, ref_of_record(d))]
     assert len(who) == 1 and who[0] != d["keeper"]                          # nobody released what they kept
-    lib = dms(demo)
-    data = bytes_of(demo, d)
+    lib = dms(org)
+    data = bytes_of(org, d)
     assert d["file"]["name"].endswith(".docx") and zipfile.ZipFile(io.BytesIO(data)).testzip() is None
     assert lib.template_check.file_problems(data, "dotx") == []             # the upload check of a template
-    assert lib.templates.template_problems(demo, d) == []                   # it is one that can be filled
+    assert lib.templates.template_problems(org, d) == []                   # it is one that can be filled
     found = lib.templates.read_fields(data, "docx")
     assert found["skipped"] == []
     assert [f["tag"] for f in found["fields"]] == ["month", "topic_count", "programs", "lead", "date", "topics", "summary", "review"]
@@ -106,7 +105,7 @@ def test_the_title_of_the_template_is_a_setting_with_a_default_and_there_is_no_p
 def test_a_place_takes_a_body_of_headings_paragraphs_and_a_table_and_a_field_alone_in_its_line_is_still_a_place(firm):
     """document control's fill_place, as a Word file Collabora saved the template leaves it (its place handed back as plain text)."""
     lib = dms(firm)
-    data = tpl(firm).monthly_summary(firm)
+    data = ob.monthly_summary(firm)
     xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode()
     plain = re.sub(r'(<w:sdt><w:sdtPr><w:alias w:val="Review"/><w:tag w:val="review"/><w:id w:val="\d+"/><w:showingPlcHdr/>)(</w:sdtPr><w:sdtContent>)<w:p>(.*?)</w:p>(</w:sdtContent></w:sdt>)',
                    r"<w:p>\1<w:text/>\2\3\4</w:p>", xml)
@@ -287,18 +286,18 @@ def sbir_space(h, name):
     return next((s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == name), None)
 
 
-def test_the_demo_keeps_the_templates_in_their_own_private_space_and_each_month_s_batch_in_the_documents_space(demo):
-    roles = sorted(demo.pack.scripts.sbir_config.SBIR_ROLES)
-    templates, documents = sbir_space(demo, "SBIR Templates"), sbir_space(demo, "SBIR Documents")
+def test_the_test_organization_keeps_the_templates_in_their_own_private_space_and_each_month_s_batch_in_the_documents_space(org):
+    roles = sorted(org.pack.scripts.sbir_config.SBIR_ROLES)
+    templates, documents = sbir_space(org, "SBIR Templates"), sbir_space(org, "SBIR Documents")
     assert templates and documents and templates["id"] != documents["id"]
     for space in (templates, documents):
         assert space["private"] is True and sorted(space["reach_roles"]) == roles   # the templates are read by no more people than the work
-    assert [d["owned_by"]["reference"] for d in templates_of(demo)] == [f"DocumentSpace/{templates['id']}"]
-    demo.engine.start(demo.member("priya"), "openteams-sbir-monthly")
-    (batch,) = [b for b in demo.records.search("SbirBatch", limit=None)]
-    assert demo.owner_chain(batch)[-1] == f"DocumentSpace/{documents['id']}"      # the month's batch is filed in SBIR Documents
-    assert not [d for d in demo.records.search("Document", limit=None) if d["id"] == batch["id"] and d.get("template")]
-    assert demo.owner_chain(templates_of(demo)[0])[-1] == f"DocumentSpace/{templates['id']}"
+    assert [d["owned_by"]["reference"] for d in templates_of(org)] == [f"DocumentSpace/{templates['id']}"]
+    org.engine.start(org.member("priya"), "openteams-sbir-monthly")
+    (batch,) = [b for b in org.records.search("SbirBatch", limit=None)]
+    assert org.owner_chain(batch)[-1] == f"DocumentSpace/{documents['id']}"      # the month's batch is filed in SBIR Documents
+    assert not [d for d in org.records.search("Document", limit=None) if d["id"] == batch["id"] and d.get("template")]
+    assert org.owner_chain(templates_of(org)[0])[-1] == f"DocumentSpace/{templates['id']}"
 
 
 def test_making_the_templates_makes_the_private_templates_space_when_it_is_not_there(firm):

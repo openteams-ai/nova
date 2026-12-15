@@ -1,0 +1,297 @@
+"""OpenTeams test data: the overlay installed on its own (its JSON definitions), then what a test organization starts from: the
+SBIR roles given to the policy owners, the agencies, the two private SBIR document spaces, and the invented monthly summary
+Word template, released by two different people. It makes no batch: the lead starts the month's. The data is invented, made
+for tests only; the SBIR stand-in (``tests/builders/sbir_standin.py``) is the topic feed the tests collect from, put in place
+by ``stand_in`` (``use_standin``).
+
+Call ``build`` through ``snapshot_hub`` (tests/conftest.py ``openteams_org``)."""
+
+import re
+import types
+
+from nova.hub import member_ref
+
+from . import sbir_standin
+
+scripts = None  # the overlay's scripts of the hub being built (``build`` and ``use`` set it)
+
+# (tag, name Word shows, what to write in it, kind)
+SUMMARY_FIELDS = (
+    ("month", "Month", "The month, such as December 2026", "text"),
+    ("topic_count", "New topics", "How many new topics there are", "text"),
+    ("programs", "Programs", "The programs the topics belong to, such as SBIR and STTR", "text"),
+    ("lead", "Lead", "Who leads this month's review", "text"),
+    ("date", "Date", "Pick the date", "date"),
+)
+SUMMARY_PLACES = (
+    ("topics", "Topics", "The month's topics as a table, with a drop-down to choose who each one goes to. Written when the lead keeps or drops the review."),
+    ("summary", "Summary", "Two or three sentences about what people decided. Written when the batch closes."),
+    ("review", "Review", "The analyst's review, once it is kept: its text, why each topic, and what it could not establish."),
+)
+SUMMARY_MARKDOWN = """# SBIR monthly summary
+
+**Month:** ⟦month⟧
+
+**New topics:** ⟦topic_count⟧
+
+**Programs:** ⟦programs⟧
+
+**Lead:** ⟦lead⟧
+
+**Date:** ⟦date⟧
+
+## Topics
+
+⟦⟦topics⟧⟧
+
+## Summary
+
+⟦⟦summary⟧⟧
+
+## Review
+
+⟦⟦review⟧⟧
+"""
+KINDS = (
+    ("summary", "summary_template", "SBIR monthly summary", SUMMARY_MARKDOWN, SUMMARY_FIELDS, SUMMARY_PLACES,
+     "The month's summary of new SBIR topics: the month, how many topics there are, their programs, a table of the topics, what people decided and, once "
+     "it is kept, the analyst's review. A batch's own Word file is made from the latest released revision of this template. "
+     "The words are invented."),
+)
+
+PLACEHOLDER_STYLE = ('<w:style w:type="character" w:styleId="PlaceholderText"><w:name w:val="Placeholder Text"/>'
+                     '<w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:semiHidden/>'
+                     '<w:rPr><w:color w:val="808080"/></w:rPr></w:style>')
+_BLOCK = re.compile(r'<w:p>(<w:pPr>.*?</w:pPr>)?<w:r><w:t(?: xml:space="preserve")?>⟦⟦(\w+)⟧⟧</w:t></w:r></w:p>')
+_RUN = re.compile(r'<w:r>(<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t(?: xml:space="preserve")?>([^<]*?)⟦(\w+)⟧([^<]*)</w:t></w:r>')
+
+
+
+def _lb():
+    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})
+
+
+def _lib(hub):
+    """The document control module's lib/ (Word writer, fields, office files)."""
+    return next(m.module for m in hub.pack.modules if m.id == "dms").lib
+
+
+def candidates(hub, title: str) -> list[dict]:
+    return scripts.sbir_templates.candidates(hub, title)
+
+
+# ---------------------------------------------------------------------------------------------------- the file
+def _esc(text: str) -> str:
+    from xml.sax.saxutils import escape
+    return escape(text, {'"': "&quot;"})
+
+
+def _placeholder(guidance: str) -> str:
+    return f'<w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>{_esc(guidance)}</w:t></w:r>'
+
+
+def _field(n: int, tag: str, alias: str, guidance: str, kind: str) -> str:
+    inner = ('<w:date><w:dateFormat w:val="yyyy-MM-dd"/><w:lid w:val="en-CA"/><w:storeMappedDataAs w:val="dateTime"/>'
+             '<w:calendar w:val="gregorian"/></w:date>' if kind == "date" else "<w:text/>")
+    return (f'<w:sdt><w:sdtPr><w:alias w:val="{_esc(alias)}"/><w:tag w:val="{tag}"/><w:id w:val="{n}"/><w:showingPlcHdr/>{inner}'
+            f'</w:sdtPr><w:sdtContent>{_placeholder(guidance)}</w:sdtContent></w:sdt>')
+
+
+def _place(n: int, tag: str, alias: str, guidance: str, ppr: str) -> str:
+    return (f'<w:sdt><w:sdtPr><w:alias w:val="{_esc(alias)}"/><w:tag w:val="{tag}"/><w:id w:val="{n}"/><w:showingPlcHdr/></w:sdtPr>'
+            f'<w:sdtContent><w:p>{ppr}{_placeholder(guidance)}</w:p></w:sdtContent></w:sdt>')
+
+
+def template_file(hub, title: str, markdown: str, fields, places) -> bytes:
+    """A Word template from ``markdown`` in the house style, each ``⟦tag⟧`` made a fill-in field of the table ``fields`` and each
+    ``⟦⟦tag⟧⟧`` on a line of its own a place of the table ``places``, showing its guidance."""
+    lib = _lib(hub)
+    flat = lib.office_flip
+    base = lib.word_write.document(markdown, title=title)
+    zf = flat.open_zip(base)
+    xml = flat.xml_text(zf, "word/document.xml")
+    styles = flat.xml_text(zf, "word/styles.xml")
+    ids = iter(range(101, 400))
+    by_field = {tag: (alias, guidance, kind) for tag, alias, guidance, kind in fields}
+    by_place = {tag: (alias, guidance) for tag, alias, guidance in places}
+    xml = _BLOCK.sub(lambda m: _place(next(ids), m.group(2), *by_place[m.group(2)], m.group(1) or ""), xml)
+
+    def inline(m):
+        before = f"<w:r>{m.group(1) or ''}<w:t xml:space=\"preserve\">{m.group(2)}</w:t></w:r>" if m.group(2) else ""
+        after = f"<w:r><w:t xml:space=\"preserve\">{m.group(4)}</w:t></w:r>" if m.group(4) else ""
+        return before + _field(next(ids), m.group(3), *by_field[m.group(3)]) + after
+    xml = _RUN.sub(inline, xml)
+    assert "⟦" not in xml, "a field of the template is not in its table"
+    styles = styles.replace("</w:styles>", PLACEHOLDER_STYLE + "</w:styles>")
+    return flat.rewrite(base, {"word/document.xml": xml.encode("utf-8"), "word/styles.xml": styles.encode("utf-8")})
+
+
+def monthly_summary(hub) -> bytes:
+    """The invented monthly summary template, as a Word file."""
+    kind = KINDS[0]
+    return template_file(hub, kind[2], kind[3], kind[4], kind[5])
+
+
+
+# -------------------------------------------------------------------------------------------- making the template
+def space_of(hub, cfg: dict) -> dict | None:
+    """The space the SBIR templates are kept in (``templates_space``), or None when it is not there."""
+    return _lb().pages.templates_space_of(hub, cfg)
+
+
+def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> list[dict]:
+    """The template made as a draft directly in the SBIR templates space (a private space like the SBIR work's, made when it is not
+    there), for a person to send for review and release: each one only when no document marked as a template carries its title,
+    wherever it is kept (found again, never made twice). ``keepers``: ``{"summary": member}``, who writes and
+    keeps it; one not named is kept by the lead the settings name (when they are an active person) and written by ``actor``.
+    Returns what was made, ``[{"kind", "ref", "title"}]``: [] when it is there already, or the space cannot be made."""
+    if hub.record_type("Document") is None or hub.record_type("DocumentSpace") is None:
+        return []
+    todo = [(kind, cfg[kind[1]]) for kind in KINDS if not candidates(hub, cfg[kind[1]])]
+    if not todo:
+        return []
+    try:
+        space = _lb().pages.ensure_space(hub, actor, cfg, which="templates_space")
+    except ValueError:
+        return []
+    lead = next((m for m in hub.members("person") if m["id"] == cfg.get("lead") and m.get("status") == "active"), None)
+    where = {"reference": f"DocumentSpace/{space['id']}"}   # directly in the space: owned by it, with no parent
+    made = []
+    for kind, title in todo:
+        keeper = (keepers or {}).get(kind[0]) or lead
+        by = (keepers or {}).get(kind[0]) or actor
+        att = hub.add_file(by, "Document", template_file(hub, kind[2], kind[3], kind[4], kind[5]), f"{title}.docx", _lib(hub).word_write.DOCX)
+        doc = hub.create_record(by, "Document", {"title": title, "owned_by": where, "template": True, "file": att,
+                                                 **({"keeper": keeper["id"]} if keeper else {})})
+        made.append({"kind": kind[0], "ref": f"Document/{doc['id']}", "title": title})
+    return made
+
+
+def _release(hub, ref: str, keeper: dict, releaser: dict) -> bool:
+    """From a draft to released by document control's own path: sent for review by its keeper, approved and signed by the other
+    person. Whether it is released."""
+    rtype, rid = ref.split("/", 1)
+    run = next((r for r in hub.db.runs.find({"workflow_id": "dms-document", "record": ref, "status": "running"})), None)
+    hub.update_record(keeper, ref, {"status": "review"})
+    item = run and hub.db.items.find_one({"run_id": run["id"], "step_id": "approve", "kind": {"$ne": "notice"},
+                                          "status": {"$in": ["open", "claimed"]}}, sort="n")
+    if item is None:
+        return False
+    hub.engine.claim(releaser, item["id"])
+    hub.engine.decide(releaser, item["id"], "approve", "Released for the tests.")
+    return hub.records.read(rtype, rid)["status"] == "released"
+
+
+def make_released(hub, cfg: dict) -> list[dict]:
+    """The template made and released by two different invented people who may do so (an author keeps it, a
+    document controller who did not write it releases it), so a batch is made from it at once. The people are
+    those of the organization who reach the SBIR space (hold an SBIR role) and hold ``document-author`` (to keep one) or
+    ``document-controller`` (to release one), the lead first; each template has another keeper and another releaser when there
+    are two to be had. A template made with nobody to release it is left a draft. Returns what was made, each with ``released``."""
+    people = [m for m in hub.members("person") if m.get("status") == "active" and set(m.get("roles") or []) & set(_lb().config.SBIR_ROLES)]
+    order = lambda m: (m["id"] != cfg.get("lead"), "document-controller" not in (m.get("roles") or []), m["id"])   # noqa: E731
+    authors = sorted((m for m in people if "document-author" in (m.get("roles") or [])), key=order)
+    controllers = sorted((m for m in people if "document-controller" in (m.get("roles") or [])), key=order)
+    if not authors:
+        return []
+    keepers, releasers = {}, {}
+    for kind in KINDS:
+        keeper = next((m for m in authors if m not in keepers.values()), authors[0])
+        others = [m for m in controllers if m["id"] != keeper["id"]]
+        keepers[kind[0]] = keeper
+        releasers[kind[0]] = next((m for m in others if m not in releasers.values()), others[0] if others else None)
+    made = make_drafts(hub, authors[0], cfg, keepers)
+    for m in made:
+        who = releasers[m["kind"]]
+        m["released"] = bool(who) and _release(hub, m["ref"], keepers[m["kind"]], who)
+    return made
+
+
+
+# the agencies by their codes (the names the stand-in's solicitations give them); any other code is its own name
+AGENCY_NAMES = {"DOE": "Department of Energy", "NSF": "National Science Foundation", "NASA": "National Aeronautics and Space Administration",
+                "DOD": "Department of Defense", "HHS": "Department of Health and Human Services"}
+
+
+def _agencies(hub, me: dict, cfg: dict, lead: dict) -> None:
+    """One Agency record for each code ``organization.sbir.agencies`` lists, when the organization has none of that code yet."""
+    if hub.record_type("Agency") is None:
+        return
+    have = {str(a.get("identifier") or "").upper() for a in hub.records.search("Agency", limit=None)}
+    for code in cfg["agencies"]:
+        if code.upper() not in have:
+            hub.create_record(me, "Agency", {"name": AGENCY_NAMES.get(code.upper(), code), "identifier": code, "responsible": lead["id"]})
+
+
+def _holders(hub, role: str) -> list[dict]:
+    return [m for m in hub.members("person") if m.get("status") == "active" and role in (m.get("roles") or [])]
+
+
+def _grant(hub, role: str, people: list[dict]) -> None:
+    """The role to those who should hold it, when nobody does (an overlay that gave it to its people keeps its choice)."""
+    if not _holders(hub, role):
+        hub.authz.write([(f"role:{role}", "assignee", member_ref(m["id"])) for m in people])
+
+
+def ensure_document_space(hub, maker: dict, which: str = "space") -> str:
+    """One of the organization's SBIR document spaces, found or made by ``maker`` (a document controller): ``"space"`` is the one its
+    settings name for the work ("SBIR Documents" when they name none; each month's folders are made in it when the month's batch is
+    opened, ``sbir_pages.month_folders``), ``"templates_space"`` the one the SBIR templates are kept in ("SBIR Templates"). Returns
+    the space's ref. Both are private and list the SBIR roles."""
+    cfg = scripts.sbir_config.settings(hub)
+    pages = scripts.sbir_pages
+    found = (pages.templates_space_of if which == "templates_space" else pages.space_of)(hub, cfg)
+    if found is None:
+        found = pages.ensure_space(hub, maker, cfg, which=which)
+    else:
+        # SBIR work is private, whatever space it was kept in before; the roles it lists are filled in only when it lists none
+        pages.fill_roles(hub, maker, found)
+    return f"DocumentSpace/{found['id']}"
+
+
+def build(hub) -> None:
+    """Install the overlay, then the invented SBIR set-up above, and put the test stand-in in place."""
+    global scripts
+    from nova.hub import Invalid
+    try:
+        hub.install("openteams")
+    except Invalid as exc:
+        raise AssertionError(f"{exc}: {exc.problems}") from None
+    scripts = hub.pack.scripts
+    from openteams_people import add_people   # the overlay names no person: the test organization's are invented here
+    add_people(hub)
+    make(hub)
+    use_standin(hub)
+
+
+def use_standin(hub) -> None:
+    """Put the test SBIR feed in the overlay's scripts, in the place the collector looks for its stand-in."""
+    global scripts
+    scripts = hub.pack.scripts
+    scripts.sbir_standin = sbir_standin
+
+
+def make(hub) -> None:
+    lb = scripts
+    try:
+        cfg = lb.sbir_config.settings(hub)
+    except ValueError:
+        return
+    if not hub.record_type("DocumentSpace"):
+        return
+    people = [m for m in hub.members("person") if m.get("status") == "active"]
+    owners = [m for m in people if hub.is_policy_owner(m)] or people[:1]
+    if not owners:
+        return
+    for role in ("sbir-lead", "sbir-manager", "sbir-sme", "document-controller"):
+        _grant(hub, role, owners if role != "sbir-sme" else people)
+    lead = next((m for m in _holders(hub, "sbir-lead") if m["id"] == cfg["lead"]), None) or _holders(hub, "sbir-lead")[0]
+    me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Test set-up", "status": "active"}
+    _agencies(hub, me, cfg, lead)
+    maker = next(iter(_holders(hub, "document-controller")), None)
+    if maker is not None:   # the document space each batch and its submissions are kept in (a document controller makes a space)
+        ensure_document_space(hub, maker)
+        ensure_document_space(hub, maker, "templates_space")   # the private space the SBIR templates are kept in
+    lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space, when it names another: each month's batch goes in it
+    lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"], "templates_space")   # likewise the templates' space
+    make_released(hub, cfg)   # the Word template a batch's file is made from, released by two people

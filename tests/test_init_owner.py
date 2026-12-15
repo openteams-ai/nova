@@ -37,3 +37,10 @@ def test_init_owner_with_a_seed_is_refused(state, tmp_path):
     with pytest.raises(SystemExit) as exc:
         cli.main(["--state", str(state), "init", "--overlay", "openteams", "--seed", str(tmp_path), "--owner", "Olivia Owner"])
     assert str(exc.value) == ("a seed holds its own people: pass --seed or --owner, not both (`nova seed load --owner` links one)")
+
+
+def test_init_owner_is_refused_when_the_overlay_already_names_a_policy_owner(state):
+    from conftest import workshop_overlay
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--state", str(state), "init", "--overlay", workshop_overlay(), "--owner", "Olivia Owner"])
+    assert str(exc.value) == "--owner was not used: the overlay already names a policy owner, so name none here"

@@ -6,6 +6,7 @@ itself). Not read by its due date it is overdue and the document's owner is told
 made obsolete, before it was read withdraws what was waiting; someone given a role later is asked the next morning.
 Agents and services are never asked."""
 
+from builders import dms as dms_data
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -22,7 +23,7 @@ READ = "I have read and understood this document"
 def dms(hub):
     def build(h):
         install(h, "dms")
-        next(m for m in h.pack.modules if m.id == "dms").module.demo(h)
+        dms_data.build(h)
     snapshot_onto(hub, "dms-training", build, modules=["dms"])
     return hub
 

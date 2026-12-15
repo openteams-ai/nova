@@ -32,7 +32,7 @@ def people(monkeypatch, tmp_path):
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent])  # where its overlay is found by name
     monkeypatch.setenv("NOVA_SECRET", SECRET_ONE)
     state, seed = tmp_path / "state-one", tmp_path / "seed"
-    _run("--state", str(state), "init", "--overlay", workshop_overlay(), "--demo")
+    _run("--state", str(state), "init", "--overlay", workshop_overlay(), "--demo")  # the picker under test is a demo's
     hub = Hub(state)
     hub.db.members.set("jo", {"external_id": ALICE, "tapas_hash": JOS_HASH})
     hub.db.members.set("sam", {"external_id": BOB, "tapas_hash": SAMS_HASH})

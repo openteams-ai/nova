@@ -19,22 +19,23 @@ import pytest
 
 import defs
 from conftest import M, snapshot_hub
-from openteams_people import add_people, install_with_people
+from openteams_people import PEOPLE, add_people
 from nova import pack as packmod
 from nova.portal import check_config
 from nova.hub import Hub
+from builders import openteams as ob
 from nova.web.server import App, make_handler
 from test_core_is_neutral import SKIP, _urls, _visible
 
 NAME = "openteams"
 OVERLAY = packmod.load(str(packmod.find(NAME)), run_code=False)
-MEMBERS = list({(tuple(m["roles"]), m.get("kind", "person")): m["id"] for m in OVERLAY.members}.values())
+MEMBERS = list({(tuple(m["groups"]), m.get("kind", "person")): m["id"] for m in PEOPLE}.values())
 DEFINED = {"types": "Agency", "views": "openteams-sbir-submissions", "skills": "openteams-sbir-review"}
 TYPES = ("Agency",)
 
 
-def _demo(h):
-    install_with_people(h, NAME, demo=True)
+def _built(h):
+    ob.build(h)
     me = h.member("sophie")
     agency = h.records.search("Agency", limit=1)[0]
     items = [i["id"] for i in h.db.items.find({"status": {"$in": ["open", "claimed"]}}, limit=2)]
@@ -47,7 +48,7 @@ def _demo(h):
 @pytest.fixture
 def firm(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    return snapshot_hub("openteams:subjectless-demo", NAME, _demo, result=True)
+    return snapshot_hub("openteams:subjectless", NAME, _built, result=True)
 
 
 def _client(hub, member="sophie"):

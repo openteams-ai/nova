@@ -136,7 +136,7 @@ def _agree(hub):
         assert {p: v for p, v in got["org"].items()} == want["org"], m["id"]
 
 
-def test_a_members_page_and_their_groups_pages_agree_in_the_openteams_demo(firm):  # noqa: F811
+def test_a_members_page_and_their_groups_pages_agree_in_the_openteams_organization(firm):  # noqa: F811
     _agree(firm)
 
 

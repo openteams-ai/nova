@@ -2,6 +2,7 @@
 description each) and its types name them, and the organization's access lists say who views, creates, edits, deletes
 and moves what, who starts each workflow and who takes each exit. The groups and the lists these tests run on are the
 test organizations' (tests/packs/workshop and tests/packs/flows), as the OpenTeams overlay's are its own."""
+from builders import dms as dms_data
 import json
 import shutil
 from pathlib import Path
@@ -46,11 +47,11 @@ def test_its_workflows_name_no_role_for_their_work_and_no_starter():
             assert not [w["id"] for w in state.get("work") or [] if "role" in w], (path.name, state.get("id"))
 
 
-def test_the_demo_puts_the_policy_owners_in_the_groups_its_work_is_for(hub):
+def test_the_test_data_puts_the_policy_owners_in_the_groups_its_work_is_for(hub):
     install(hub, "dms")
     rana = M(hub, "rana")
     assert not {"document-controller", "document-author"} & set(hub.member("rana")["roles"])
-    next(m for m in hub.pack.modules if m.id == "dms").module.demo(hub)
+    dms_data.build(hub)
     assert {"document-controller", "document-author"} <= set(hub.member("rana")["roles"])
     assert hub.allowed(rana, "edit", ("type", "Document")) and hub.allowed(rana, "create", ("type", "DocumentSpace"))
 
