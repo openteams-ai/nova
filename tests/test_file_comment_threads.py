@@ -1,0 +1,161 @@
+"""Reading a file's comment threads: the key, the parent, the thread and resolved, from the files Collabora CODE 26.04
+wrote (``tests/data/file-comments``). No Collabora runs and no database is used."""
+
+import io
+import pathlib
+import zipfile
+
+import pytest
+
+from nova import filecomments
+
+DATA = pathlib.Path(__file__).parent / "data" / "file-comments"
+W15 = "http://schemas.microsoft.com/office/word/2012/wordml"
+W14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+EXTS = pytest.mark.parametrize("ext", ["docx", "odt"])
+
+
+def read(name: str, ext: str) -> list[dict]:
+    return filecomments.comments_in((DATA / f"{name}.{ext}").read_bytes(), ext)
+
+
+def by_text(comments: list[dict], start: str) -> dict:
+    (got,) = [c for c in comments if c["text"].startswith(start)]
+    return got
+
+
+@EXTS
+def test_a_comment_keeps_its_key_across_saves_that_renumber_it(ext):
+    first, later = read("code-first-save", ext), read("code-threads", ext)
+    assert len({c["key"] for c in first}) == 3 == len({c["sent_key"] for c in first})
+    for start in ("Please check", "To be resolved"):
+        for k in ("key", "sent_key"):
+            assert by_text(first, start)[k] == by_text(later, start)[k]
+
+
+@EXTS
+def test_editing_a_comments_words_changes_its_sent_key_and_not_its_key_and_resolving_changes_neither(ext):
+    first, later = read("code-first-save", ext), read("code-threads", ext)
+    edited = by_text(later, "A point comment, edited")
+    assert edited["key"] == by_text(first, "A point comment")["key"]
+    assert edited["sent_key"] != by_text(first, "A point comment")["sent_key"]
+    assert (edited["author"], edited["date"]) == (by_text(first, "A point comment")["author"], by_text(first, "A point comment")["date"])
+    done = by_text(later, "To be resolved")
+    assert done["resolved"] is True and by_text(first, "To be resolved")["resolved"] is False
+    assert done["key"] == by_text(first, "To be resolved")["key"]
+    assert done["sent_key"] == by_text(first, "To be resolved")["sent_key"]
+
+
+@EXTS
+def test_a_reply_names_its_parents_key_through_a_reply_to_a_reply(ext):
+    c = read("code-threads", ext)
+    root, jordan, avery = by_text(c, "Please check"), by_text(c, "Reply from Jordan"), by_text(c, "Reply to the reply")
+    assert root["parent"] == "" and jordan["parent"] == root["key"] and avery["parent"] == jordan["key"]
+    assert (jordan["author"], avery["author"]) == ("Jordan Leblanc", "Avery Tremblay")
+    assert root["links"] == ["http://nova.example/team/analyst-agent"] and root["date"] and jordan["date"] != root["date"]
+
+
+@EXTS
+def test_the_comments_group_into_threads_in_file_order(ext):
+    t = filecomments.threads(read("code-threads", ext))
+    assert [[c["text"][:12] for c in x["comments"]] for x in t] == [
+        ["Please check", "Reply from J", "Reply to the"],
+        ["A point comm"],
+        ["To be resolv"],
+    ]
+    assert [x["resolved"] for x in t] == [False, False, True]
+    assert all(x["key"] == x["comments"][0]["key"] for x in t)
+
+
+@EXTS
+def test_a_reply_written_by_script_and_the_same_file_saved_by_code_hold_the_same_keys(ext):
+    written, saved = read("agent-reply-written", ext), read("agent-reply-saved-by-code", ext)
+    assert sorted(c["key"] for c in written) == sorted(c["key"] for c in saved)
+    reply = by_text(saved, "Answer from the agent")
+    assert reply["author"] == "Analyst agent" and reply["parent"] == by_text(saved, "Please check")["key"]
+    thread = [x for x in filecomments.threads(saved) if x["key"] == reply["parent"]][0]
+    assert [c["author"] for c in thread["comments"]][-1] in ("Analyst agent", "Avery Tremblay") and reply in thread["comments"]
+    assert len(thread["comments"]) == 4
+
+
+@EXTS
+def test_the_agents_reply_leaves_the_other_keys_as_they_were(ext):
+    before = {c["key"] for c in read("code-threads", ext)}
+    after = {c["key"] for c in read("agent-reply-written", ext)}
+    assert before < after and len(after - before) == 1
+
+
+def _docx(comments: str, extended: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/comments.xml", f'<w:comments xmlns:w="{W}" xmlns:w14="{W14}">{comments}</w:comments>')
+        z.writestr("word/commentsExtended.xml", f'<w15:commentsEx xmlns:w15="{W15}">{extended}</w15:commentsEx>')
+    return buf.getvalue()
+
+
+def _c(i: int, pid: str, text: str) -> str:
+    return f'<w:comment w:id="{i}" w:author="A" w:date="2026-01-01T00:00:0{i}Z"><w:p w14:paraId="{pid}"><w:r><w:t>{text}</w:t></w:r></w:p></w:comment>'
+
+
+def test_a_parent_that_is_missing_or_loops_back_starts_a_thread_instead_of_failing():
+    data = _docx(
+        _c(1, "0A", "one") + _c(2, "0B", "two") + _c(3, "0C", "orphan") + _c(4, "0D", "self"),
+        f'<w15:commentEx w15:paraId="0A" w15:paraIdParent="0B"/><w15:commentEx w15:paraId="0B" w15:paraIdParent="0A"/>'
+        f'<w15:commentEx w15:paraId="0C" w15:paraIdParent="FF"/><w15:commentEx w15:paraId="0D" w15:paraIdParent="0D"/>',
+    )
+    c = filecomments.comments_in(data, "docx")
+    assert [x["text"] for x in c] == ["one", "two", "orphan", "self"]
+    assert by_text(c, "orphan")["parent"] == "" and by_text(c, "self")["parent"] == ""
+    assert by_text(c, "two")["parent"] == "" and by_text(c, "one")["parent"] == by_text(c, "two")["key"]  # the loop is cut once
+    assert [len(t["comments"]) for t in filecomments.threads(c)] == [2, 1, 1]
+
+
+def test_editing_a_parents_words_moves_nothing_below_it():
+    def made(parent_words, reply_words="reply"):
+        return filecomments.comments_in(
+            _docx(_c(1, "0A", parent_words) + _c(2, "0B", reply_words), '<w15:commentEx w15:paraId="0B" w15:paraIdParent="0A"/>'),
+            "docx",
+        )
+
+    one, two = made("question"), made("question, reworded")
+    assert by_text(one, "question")["key"] == by_text(two, "question")["key"]
+    assert by_text(one, "question")["sent_key"] != by_text(two, "question")["sent_key"]
+    assert by_text(one, "reply") == by_text(two, "reply")  # its parent link, key and sent key
+    assert by_text(made("question", "reply, reworded"), "reply")["key"] == by_text(one, "reply")["key"]
+    assert by_text(made("question", "reply, reworded"), "reply, reworded")["sent_key"] != by_text(one, "reply")["sent_key"]
+
+
+def test_a_resolved_reply_does_not_resolve_its_thread():
+    data = _docx(_c(1, "0A", "ask") + _c(2, "0B", "answer"), '<w15:commentEx w15:paraId="0B" w15:paraIdParent="0A" w15:done="1"/>')
+    (t,) = filecomments.threads(filecomments.comments_in(data, "docx"))
+    assert [c["resolved"] for c in t["comments"]] == [False, True] and t["resolved"] is False
+
+
+def test_word_comments_come_in_the_order_of_their_references_then_by_date():
+    refs = "".join(f'<w:r><w:commentReference w:id="{i}"/></w:r>' for i in (3, 1))  # ids 2 and 4 are never referenced
+    late = _c(4, "0D", "four").replace("00:00:04Z", "00:00:00Z")  # unreferenced, and dated before "two"
+    data = _docx(_c(1, "0A", "one") + _c(2, "0B", "two") + _c(3, "0C", "three") + late, "")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(buf, "w") as out:
+        for i in src.infolist():
+            out.writestr(i, src.read(i))
+        out.writestr("word/document.xml", f'<w:document xmlns:w="{W}"><w:body><w:p>{refs}</w:p></w:body></w:document>')
+    assert [c["text"] for c in filecomments.comments_in(buf.getvalue(), "docx")] == ["three", "one", "four", "two"]
+
+
+def test_a_file_that_is_not_read_has_no_threads_and_other_kinds_have_none():
+    bomb = _docx("", "").replace(b"<w:comments", b'<!DOCTYPE x [<!ENTITY a "b">]><w:comments', 1)
+    assert filecomments.comments_in(bomb, "docx") == [] and filecomments.comments_in(b"nope", "docx") == []
+    assert filecomments.comments_in((DATA / "code-threads.docx").read_bytes(), "xlsx") == []
+    assert filecomments.threads([]) == []
+
+
+def test_two_replies_by_one_person_in_one_second_under_different_parents_have_different_keys():
+    data = _docx(
+        _c(1, "0A", "first") + _c(2, "0B", "second") + _c(3, "0C", "same words") + _c(3, "0D", "same words"),
+        '<w15:commentEx w15:paraId="0C" w15:paraIdParent="0A"/><w15:commentEx w15:paraId="0D" w15:paraIdParent="0B"/>',
+    )
+    c = filecomments.comments_in(data, "docx")
+    a, b = [x for x in c if x["text"] == "same words"]
+    assert a["parent"] != b["parent"] and a["key"] != b["key"] and a["sent_key"] != b["sent_key"]
