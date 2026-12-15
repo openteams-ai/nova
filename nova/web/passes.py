@@ -183,7 +183,7 @@ class PassPages:
         except Exception:  # noqa: BLE001
             return ""
         base, label = None, ""
-        for v in versions[1:]:
+        for v in versions:  # (the record is not in use, so none of these is it; a reader with no part in the draft is given the one in force first)
             if schema.first(v["data"], lc["path"]) == lc["in_use"]:
                 # named as its readers know it: its fields' changes say what it was (a revision's number among
                 # them), never the store's own version count, which a reader has no use for
