@@ -63,19 +63,6 @@ the signer's passphrase, as it does in use: someone who has set none (under Your
 someone who has set one gives it (then it is required, starred). `--agents` runs the
 agents in the same process, so they take new work as it appears.
 
-To sign as the demo's people the way a Nova install in use does (for a walkthrough or a recording), give them all one
-passphrase first. A member admin or policy owner sets it on the computer Nova runs on; it is read from
-`NOVA_PASSPHRASE`, or from stdin, never from the command's arguments:
-
-```sh
-read -rs NOVA_PASSPHRASE && export NOVA_PASSPHRASE   # at least 12 characters, a few words
-nova member set-passphrase --every-person --as sophie          # or name the people: ... set-passphrase priya ethan --as sophie
-```
-
-It is stored as any passphrase is (a salted scrypt hash), and the track says it was set, by whom, for each person,
-never what it is. Only a demo install takes it: one `init` set up without `--demo` refuses it, and there each person sets
-their own (below). No page or API call sets one.
-
 Sign in as:
 
 - **Sophie Tremblay** (director), to change settings and propose a workflow change;

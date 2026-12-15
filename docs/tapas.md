@@ -26,8 +26,7 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_SEED_SHA256` | the sha256 of that seed (`nova seed save` prints it): any other is refused before it is read | |
 | `NOVA_SEED_OWNER` | with `NOVA_SEED` and `NOVA_TAPAS_OWNER`: the member of the seed (id, or name) that Tapas name is linked to as the seed is loaded (below, "Who the people are") | |
 | `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed | |
-| `NOVA_DEMO_PICKER` | `1`: a viewer picks which of the demo's people they act as. Only for a hub made with `--demo`; Nova will not start with it set on any other, or outside Tapas mode. Never set in production | |
-| `NOVA_SHARED_ORIGIN_OK` | `1`: accept serving an organization while `NOVA_PUBLIC_URL` has a path. In path mode every app on the host shares one origin, so another app's page can act in Nova as whoever opens it; `nova serve` refuses that for every hub (a demo's too) unless this is set. For test apps with no real data only (the twin's apps and staging). Never set in production | |
+| `NOVA_SHARED_ORIGIN_OK` | `1`: accept serving an organization while `NOVA_PUBLIC_URL` has a path. In path mode every app on the host shares one origin, so another app's page can act in Nova as whoever opens it; `nova serve` refuses that for every hub unless this is set. For test apps with no real data only (the twin's apps and staging). Never set in production | |
 | `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses): an empty organization has no people, and their first visit makes them its owner (a policy owner and member admin, holding the organization's owner relation) and sponsor of the overlay's agents; everyone else signs in and leaves a request that a member admin admits into groups. With `NOVA_SEED_OWNER`, the name linked to that member of a seed | |
 | `NOVA_SEARCH_URL` | the web search agents use (SearXNG: the image runs one on `127.0.0.1:8888` and sets this) | |
 | `NOVA_ALLOW_INTERNET` | `1`: agents the organization names may read the web. Without it a step that reads the web is people's work | |
@@ -66,14 +65,11 @@ The others are for display. A request without it is a 401, and so is a name that
 
 Nova's own `/login`, `/setup`, dev sign-in and passphrases are off in Tapas mode.
 
-### The demo picker
+### Signing in and signing
 
-Staging's testers are not the demo's people. On a hub made with `--demo` and `NOVA_DEMO_PICKER=1`, a viewer goes to
-`/pick`, which lists the demo's own people (never agents, services, or a member who has a Tapas name: one admitted through Tapas, or the
-first owner), and acts as the one they pick. The pick is kept per
-Tapas name in the database, so it lasts as long as the demo does, and signing out clears it (a POST to `/logout`, from the "Act as someone else"
-menu item: opening `/logout` only shows the button). Signing asks for a passphrase only if the picked person has set one,
-and the signature's `through` says `picked` only for a picked person (a member who signs as themselves did not pick).
+Everyone signs in through Tapas, which Keycloak backs, and no one holds a passphrase in Tapas mode. A signature asks for
+none: it records the person's Tapas name, and that they signed in through Tapas (the signature's `through`), since Nova
+holds no token of theirs to check. Passphrases and set-up codes stay for installs that do not run under Tapas.
 
 ## Nova over MCP from Tapas
 
@@ -245,11 +241,10 @@ Tapas, or a seed from a Nova that was not on Tapas) name an owner:
   **new** member (for Jo Tremblay, whose seeded record is `jo`, the new one is `jo-tremblay`), with the groups chosen
   then. The old record keeps its history, its groups and whatever is assigned to it, has no Tapas name, and no page or
   command links a Tapas name to it. Hand its work on to the new member, and switch the old one off. To keep people on
-  their own records, load on the same Tapas with no owner named. On a demo with the picker the old records are listed
-  there.
+  their own records, load on the same Tapas with no owner named.
 - **Everything the seed carried that signs someone in is ended,** the owner's own too: every API and MCP token is
-  revoked, and sign-in sessions, setup codes, passphrases and the portal's sign-ins are deleted. All demo picks and
-  access requests are deleted. So each API or MCP client, a `nova agents run --url` process and a separate portal
+  revoked, and sign-in sessions, setup codes, passphrases and the portal's sign-ins are deleted. Access
+  requests are deleted. So each API or MCP client, a `nova agents run --url` process and a separate portal
   process needs a new token. The agents that `nova serve --agents` runs (the start script's) use no token and go on
   working.
 - The change is on the track as one `member.linked_at_seed` event: the owner's old and new name, the names cleared, and
@@ -281,7 +276,7 @@ image has h5py (what the `hdf5` extra adds); outside the image, steps 1b and 2 n
 4. **Set** `NOVA_SEED` to its path (or `s3://` address) and `NOVA_SEED_SHA256` to the sha256 from step 2. Where the
    Tapas names differ, also name an owner (`NOVA_SEED_OWNER` with `NOVA_TAPAS_OWNER`, "Who the people are", above).
 5. **Restart the app.** The start loads the file into the empty database; read the log for the load, the owner link
-   and the self-check. Anyone who needs a token or passphrase gets a new one after an export.
+   and the self-check. Anyone who needs a token gets a new one after an export.
 
 Two cautions:
 
@@ -379,14 +374,10 @@ and answers only a request from the same machine that carries this start's token
 each start and writes it to `selfcheck.token` in the state folder (mode 0600), and the self-check, the same user in the same
 pod, reads it and sends it in `X-Nova-Selfcheck` (compared in constant time; anything else gets a 404, as if there were no
 such endpoint). A loopback address alone is no proof, since behind a proxy or beside a sidecar every peer is loopback.
-Outside Tapas mode the checks that need the endpoint (modules, prefix, the demo's two) have nothing to ask and pass quietly.
+Outside Tapas mode the checks that need the endpoint (modules and prefix) have nothing to ask and pass quietly.
 
-**On a demo hub, if this start made the demo** (its own mongod and a new `nova init`; the script passes `--fresh`), it also
-fetches pages as a demo person, picked through the picker, and checks that every link, form action, script and stylesheet
-starts with the prefix; and it walks one demo item with its agent on the model its profile names. **A demo kept from an
-earlier start** (the laptop's `nova` app, in an outside Mongo) is written nothing: the line says these two were skipped.
-Outside a demo hub it writes nothing, sends no `X-Tapas-*` header, and renders no page as anyone. Nothing it writes holds a
-secret's value or a record's content.
+The check only reads. It writes no record, access request or pick, sends no `X-Tapas-*` header, and renders no page as
+anyone. Nothing it writes holds a secret's value or a record's content.
 
 ## Backups
 

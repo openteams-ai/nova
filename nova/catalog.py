@@ -1987,10 +1987,11 @@ class CatalogMixin:
         title = getattr(d, "label", None) or getattr(d, "title", None) or did
         meaning = meaning or f"I approve version {version} of the {title} {noun}"
         before = self.record_type(did) if kind == "type" else None
+        held = self._workflows_broken_by(kind, did)  # what is already wrong with them: not this change's to answer for
         with self.db:
             self._activate(kind, actor, did, version, row, meaning)
             self._defs_reset()
-            broken = self._workflows_broken_by(kind, did)
+            broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
             if broken:
                 raise Invalid(f"approving this {noun} would break workflows the organization runs", broken)
             if kind == "type":

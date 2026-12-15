@@ -9,18 +9,15 @@ The start script (``scripts/tapas-start.sh``) runs it once Nova answers, and its
 
 Anything worth knowing that is not a failure (a key that is not set, say) follows as ``nova selfcheck: note: ...``.
 
-It only reads. Outside a demo hub it writes nothing: no record, no access request, and it sends no ``X-Tapas-*``
-header and renders no page as anyone. On a demo hub two checks write (a stored demo pick, a work item done), and they run
-only when this start made the demo (``--fresh``: the start script's own mongod and a new ``nova init``): a demo kept from
-an earlier start (the laptop's, in an outside Mongo) is written nothing, and the result says so. It never writes a
-secret's value or a record's content: a secret is named and said to be set or missing, and what an error says is scrubbed
+It only reads: no check writes a record, an access request or a pick, and none sends an ``X-Tapas-*`` header or renders
+a page as anyone. It never writes a secret's value or a record's content: a secret is named and said to be set or missing, and what an error says is scrubbed
 of every secret in the environment and of any password in a URL.
 
 What the server alone knows (the prefix the gateway sent, the modules it is not running) comes from its
 ``/api/selfcheck``: the check runs as a separate process. That endpoint exists only in Tapas mode and answers only a
 request that carries the token ``nova serve`` wrote at its start (a 0600 file, ``selfcheck.token``, in the state folder).
-Outside Tapas mode the checks that need it (``modules``, ``prefix`` and the demo's two) have nothing to ask and pass
-without a word: the prefix and the gateway are Tapas's, and a demo is checked by the start script that makes one. The read-only checks run again every hour in ``nova serve
+Outside Tapas mode the checks that need it (``modules`` and ``prefix``) have nothing to ask and pass
+without a word: the prefix and the gateway are Tapas's. The checks run again every hour in ``nova serve
 --agents`` (``start_hourly``), with the same lines.
 
 The checks are a list of named functions, each registered with ``@check("name")``: a check returns a note (or None), or
@@ -29,8 +26,6 @@ raises ``CheckFailed`` saying what is wrong. To add one, write a function and re
 
 from __future__ import annotations
 
-import hashlib
-import html.parser
 import ipaddress
 import json
 import os
@@ -39,7 +34,6 @@ import socket
 import ssl
 import sys
 import threading
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -69,8 +63,6 @@ class NotInTapas(Exception):
 class Context:
     env: dict
     port: int = 8200
-    fresh: bool = False   # this start made the demo (its own mongod, a new `nova init`): the checks that write may run
-    hourly: bool = False  # a re-run inside the server: only the checks that read
     _status: dict | None = None
 
     def status(self) -> dict:
@@ -105,11 +97,9 @@ class Result:
 CHECKS: list[tuple[str, Callable[[Context], "str | None"]]] = []
 
 
-def check(name: str, writes: bool = False):
-    """Register a check: ``fn(ctx)`` returns None or a note, or raises ``CheckFailed``. ``writes``: it writes to the
-    database (so it is left out of the hourly run, and decides for itself whether this start may let it)."""
+def check(name: str):
+    """Register a check: ``fn(ctx)`` returns None or a note, or raises ``CheckFailed``. A check only reads."""
     def register(fn):
-        fn.writes = writes
         CHECKS.append((name, fn))
         return fn
     return register
@@ -271,11 +261,11 @@ def outside_hosts(ctx: Context):
 
 
 # ------------------------------------------------------------------------------------------- asking the server
-def fetch(ctx: Context, path: str, *, headers: dict | None = None, data: bytes | None = None,
+def fetch(ctx: Context, path: str, *, headers: dict | None = None,
           timeout: float | None = None) -> tuple[int, dict, bytes]:
     """One request to the server on this machine, redirects not followed: ``(status, headers, body)``. An error status
     is an answer, not a failure; a server that does not answer raises ``CheckFailed``."""
-    req = urllib.request.Request(f"http://127.0.0.1:{ctx.port}{path}", data=data, headers=headers or {})
+    req = urllib.request.Request(f"http://127.0.0.1:{ctx.port}{path}", headers=headers or {})
     try:
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout or TIMEOUT) as r:
             return r.status, dict(r.headers), r.read(4_000_000)
@@ -365,148 +355,13 @@ def modules_match(ctx: Context):
         raise CheckFailed("; ".join(bad)[:600])
 
 
-# ------------------------------------------------------------------------------------------------------ a demo hub
-# Only a demo hub (made by `nova init --demo`) has these. They write (a stored pick, a work item done), so they run
-# only when this start made the demo: a demo kept from an earlier start is written nothing.
-DEMO_PAGES = ("/", "/board", "/records", "/team")
-_ADDRESSES = {"href", "src", "action", "formaction", "poster"}
-
-
-class _Addresses(html.parser.HTMLParser):
-    """The addresses a page writes (links, forms, scripts, stylesheets, pictures), read the way a browser does."""
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.found: list[tuple[str, str]] = []
-
-    def handle_starttag(self, tag, attrs):
-        self.found += [(tag, v) for k, v in attrs if k in _ADDRESSES and v]
-
-
-def _off_prefix(page: str, prefix: str) -> list[str]:
-    """The addresses on ``page`` that start with one ``/`` and not with ``prefix``."""
-    parser = _Addresses()
-    parser.feed(page)
-    return [f"<{tag}> {v[:80]}" for tag, v in parser.found
-            if v.startswith("/") and not v.startswith("//") and not (v == prefix or v.startswith(
-                (prefix + "/", prefix + "?", prefix + "#")))]
-
-
-def _gateway_headers(ctx: Context, viewer: str, prefix: str) -> dict:
-    """What Tapas's gateway would send with a request for this viewer (the address people reach the app by, the prefix it
-    took off, who is signed in): the self-check asks as the gateway does, from this machine, which never counts as it."""
-    url = urllib.parse.urlsplit(tapas.public_url(ctx.env))
-    host = url.netloc or f"127.0.0.1:{ctx.port}"
-    return {"Host": host, "X-Forwarded-Proto": url.scheme or "http", "X-Forwarded-Prefix": prefix,
-            "Origin": f"{url.scheme or 'http'}://{host}", "X-Tapas-Id": viewer}
-
-
-@check("demo pages", writes=True)
-def demo_pages(ctx: Context):
-    """A demo hub's pages, fetched as one of the demo's people (picked through the picker), carry the prefix
-    ``NOVA_PUBLIC_URL`` names on every link, form action, script and stylesheet."""
-    status = ctx.status()
-    if not (status.get("tapas") and status.get("demo")):
-        return None
-    if not status.get("picker"):
-        return "NOVA_DEMO_PICKER is not set: no page is fetched as a demo person"
-    if not ctx.fresh:
-        return None if ctx.hourly else ("this demo was kept from an earlier start, and the check writes nothing there: "
-                                        "no page is fetched as a demo person (it would store a pick)")
-    prefix = tapas.expected_prefix(ctx.env)
-    if not prefix:
-        return "NOVA_PUBLIC_URL has no path: there is no prefix to look for"
-    viewer = "nova-selfcheck-" + hashlib.sha256(ctx.env.get("NOVA_SECRET", "x").encode()).hexdigest()[:8]
-    head = _gateway_headers(ctx, viewer, prefix)
-    code, _, body = fetch(ctx, "/pick", headers=head)
-    people = re.findall(r'name="member"\s+value="([^"]+)"', body.decode("utf-8", "replace"))
-    if code != 200 or not people:
-        raise CheckFailed(f"the picker answered {code} and listed {len(people)} people")
-    form = urllib.parse.urlencode({"member": people[0]}).encode()
-    code, _, _ = fetch(ctx, "/pick", headers={**head, "Content-Type": "application/x-www-form-urlencoded"}, data=form)
-    if code not in (200, 303):
-        raise CheckFailed(f"picking a demo person was answered {code}")
-    try:
-        problems, counted = [], 0
-        for path in DEMO_PAGES:
-            code, _, body = fetch(ctx, path, headers=head)
-            if code != 200:
-                problems.append(f"{path} answered {code}")
-                continue
-            off = _off_prefix(body.decode("utf-8", "replace"), prefix)
-            counted += 1
-            problems += [f"{path} has {x}" for x in off[:3]]
-    finally:
-        fetch(ctx, "/logout", headers={**head, "Content-Type": "application/x-www-form-urlencoded"},
-              data=b"")  # signing out (a POST) clears the pick
-    if problems:
-        raise CheckFailed("; ".join(problems)[:600])
-    return f"{counted} pages carry the prefix {prefix}"
-
-
-@check("demo item", writes=True)
-def demo_item_walked(ctx: Context):
-    """One demo item is walked by its agent, on the model its profile names (the stand-in, in tests): the agent takes
-    it, is asked, and answers in a way the hub accepts."""
-    status = ctx.status()
-    if not status.get("demo"):
-        return None
-    if not ctx.fresh:
-        return None if ctx.hourly else ("this demo was kept from an earlier start, and the check writes nothing there: "
-                                        "no item is walked")
-    import argparse
-    from . import cli
-    from .agents.runner import AgentRunner, LocalClient, Refused
-    hub = cli.build_hub(argparse.Namespace(state=ctx.env.get("NOVA_STATE") or None))
-    chosen = None
-    for agent in hub.members("agent"):
-        if agent["status"] != "active" or hub.is_web_agent(agent):
-            continue
-        try:
-            items = [i for i in LocalClient(hub, agent["id"]).inbox() if i.get("kind") != "notice"]
-        except Refused:
-            continue
-        if items:
-            chosen = (agent, items[0])
-            break
-    if chosen is None:
-        done = hub.db.events.find_one({"action": "item.completed", "actor_kind": "agent"})
-        if done:
-            return "the agents had already worked the demo's items: none was left to walk"
-        raise CheckFailed("the demo has no work for an agent to walk")
-    agent, item = chosen
-    gateway, used, said = hub.models, [], []
-    ask = gateway.answer
-
-    def answer(*a, **k):
-        out = ask(*a, **k)
-        used.append(str(out.get("model") or ""))
-        return out
-
-    gateway.answer = answer
-    try:
-        got = AgentRunner(LocalClient(hub, agent["id"]), gateway, said.append).handle(
-            LocalClient(hub, agent["id"]).me(), item)
-    finally:
-        gateway.answer = ask
-    spec = gateway.spec_of(agent)
-    if got != "done":
-        raise CheckFailed(f"{agent['id']} did not finish its item on {spec}: {(said[-1] if said else got)[:200]}")
-    if used != [spec] * len(used) or not used:
-        raise CheckFailed(f"{agent['id']}'s profile names {spec}, and the item was answered by {', '.join(used) or 'none'}")
-    return f"the {agent['id']} agent walked one demo item on {spec}"
-
-
 # ----------------------------------------------------------------------------------------------------- running them
-def run_checks(env=None, port: int = 8200, *, fresh: bool = False, hourly: bool = False) -> list[Result]:
-    """Every check, in order; one that raises anything but ``CheckFailed`` fails too, named and scrubbed. ``fresh``: this
-    start made the demo, so the checks that write may. ``hourly``: a re-run in the server, which leaves them out."""
+def run_checks(env=None, port: int = 8200) -> list[Result]:
+    """Every check, in order; one that raises anything but ``CheckFailed`` fails too, named and scrubbed."""
     env = dict(os.environ if env is None else env)
-    ctx = Context(env, port, fresh=fresh, hourly=hourly)
+    ctx = Context(env, port)
     results = []
     for name, fn in CHECKS:
-        if hourly and getattr(fn, "writes", False):
-            continue
         try:
             note = fn(ctx)
             results.append(Result(name, True, note or ""))
@@ -527,11 +382,11 @@ def render(results: list[Result], sha: str) -> list[str]:
     return lines
 
 
-def main(port: int = 8200, env=None, out=None, *, fresh: bool = False, hourly: bool = False) -> int:
+def main(port: int = 8200, env=None, out=None) -> int:
     """Run every check and write the result; the exit status is 0 when they all pass."""
     out = out or sys.stdout
     env = dict(os.environ if env is None else env)
-    results = run_checks(env, port, fresh=fresh, hourly=hourly)
+    results = run_checks(env, port)
     for line in render(results, commit(env)):
         print(line, file=out)
     out.flush()
@@ -539,7 +394,7 @@ def main(port: int = 8200, env=None, out=None, *, fresh: bool = False, hourly: b
 
 
 def start_hourly(port: int, interval: float = 3600.0, env=None, out=None) -> threading.Thread | None:
-    """In ``nova serve --agents``: the read-only checks again every ``interval`` seconds (an hour), the same lines to the
+    """In ``nova serve --agents``: the checks again every ``interval`` seconds (an hour), the same lines to the
     log. It asks the server it lives in by its port, as the check at the start does. ``interval`` 0 or less: none.
     The thread carries a ``stop`` event: set it (and join) and the clock ends at once."""
     if interval <= 0 or not port:
@@ -550,7 +405,7 @@ def start_hourly(port: int, interval: float = 3600.0, env=None, out=None) -> thr
     def loop():
         while not stop.wait(interval):
             try:
-                main(port=port, env=env, out=out, hourly=True)
+                main(port=port, env=env, out=out)
             except Exception as exc:  # noqa: BLE001 - the clock goes on; a check that cannot run says so
                 print(f"nova selfcheck: could not run: {type(exc).__name__}", file=out or sys.stdout, flush=True)
 

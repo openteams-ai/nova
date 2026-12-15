@@ -13,8 +13,8 @@
 - The hub is the product as it is, run with the project's own Python (.venv), in dev mode (sign-in by member, on
   127.0.0.1 only), or as it is used (``dev=False``: people sign in with their passphrase), with the portal beside it
   when a scene is on the portal.
-- People's passphrases are set as a demo's are (``member set-passphrase --every-person``, the words in
-  NOVA_PASSPHRASE for that command only): made for the recording, kept in its memory, never printed. Agents use the model their profiles name (the local Ollama default): NOVA_DEFAULT_MODEL is
+- People's passphrases: none can be set from the command line any more (#83); once the pipeline builds its state through the API, the words are made for the recording,
+  kept in its memory, never printed. Agents use the model their profiles name (the local Ollama default): NOVA_DEFAULT_MODEL is
   removed from the hub's environment, so a stand-in model cannot be set by accident. A rehearsal asks for the stand-in
   (``model="standin"``): its demo's agents are made with it, so nothing reaches Ollama or the GPU.
 """
@@ -161,18 +161,10 @@ class ScratchHub:
         return True
 
     def set_passphrases(self, members: list[str]) -> str:
-        """Every person's passphrase, as a demo's is set (by a policy owner, from the command line), for this
-        recording only. The words go to that one command in its environment and come back to the build's memory."""
-        words = passphrase(members)
-        owner = self.ctl("owner")
-        p = subprocess.run([self.python, "-m", "nova.cli", "--state", str(self.state), "member",
-                            "set-passphrase", "--every-person", "--as", owner], cwd=ROOT,
-                           env=dict(self.env, NOVA_PASSPHRASE=words), stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        if p.returncode:
-            raise RuntimeError("member set-passphrase failed:\n" + p.stdout[-2000:].replace(words, "…"))
-        self.log(f"[hub] every person's passphrase set for this recording (by {owner}, never shown)")
-        return words
+        """Gone with the demo (#83): Nova has no command that sets everyone's passphrase. The recording builds its own
+        state through the API, which phase 3b of that issue puts here."""
+        raise RuntimeError("`nova member set-passphrase` is gone with the demo: this pipeline needs to build its own "
+                           "state through the API (#83, phase 3b)")
 
     def _start(self, args: list[str], ready_line: str, what: str, port_of) -> subprocess.Popen:
         for attempt in range(5):

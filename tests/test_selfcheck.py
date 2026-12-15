@@ -15,7 +15,7 @@ from nova.integrations import tapas
 from tests.conftest import TEST_URI
 
 
-SERVED = {"status": {"tapas": False, "prefix": None, "demo": False, "picker": False, "modules_not_running": {},
+SERVED = {"status": {"tapas": False, "prefix": None, "modules_not_running": {},
                      "connectors_not_running": {}, "organization_not_running": ""},
           "root": 401, "headers": [], "paths": []}
 
@@ -35,6 +35,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/" and SERVED["root"] != 401:
             body = b"hello"
             self.send_response(SERVED["root"])
+            if 300 <= SERVED["root"] < 400:
+                self.send_header("Location", "/elsewhere")   # followed, it would answer 401
         else:
             body = b"sign in"
             self.send_response(401)
@@ -182,13 +184,13 @@ def test_it_writes_nothing_to_the_database(sound):
 
 
 # ------------------------------------------------------------------------------------------------ a real server
-# The checks that ask the server (no viewer, prefix, modules) and the demo's (pages, an item walked), against a Nova that
-# is served in Tapas mode on a port of its own.
+# The checks that ask the server (no viewer, prefix, modules), against a Nova that is served in Tapas mode on a port of
+# its own.
 PREFIX = "/u/owner/nova"
 PUBLIC = "https://apps.example.org" + PREFIX
 
 
-def serve_hub(monkeypatch, tmp_path, *, demo: bool):
+def serve_hub(monkeypatch, tmp_path):
     from conftest import workshop_overlay
     from nova.hub import Hub
     from nova.web import prefix as pfx
@@ -198,13 +200,9 @@ def serve_hub(monkeypatch, tmp_path, *, demo: bool):
     monkeypatch.setenv("NOVA_STATE", str(tmp_path / "state"))
     monkeypatch.setattr(selfcheck, "OUTSIDE_HOSTS", ())
     monkeypatch.delenv("NOVA_SEARCH_URL", raising=False)
-    if demo:
-        monkeypatch.setenv("NOVA_DEMO_PICKER", "1")
-    else:
-        monkeypatch.delenv("NOVA_DEMO_PICKER", raising=False)
     pfx.forget()
     hub = Hub(tmp_path / "state", pack=workshop_overlay())
-    hub.install(workshop_overlay(), demo=demo)
+    hub.install(workshop_overlay())
     app = App(hub)
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -213,15 +211,7 @@ def serve_hub(monkeypatch, tmp_path, *, demo: bool):
 
 @pytest.fixture
 def live(monkeypatch, tmp_path, tapas_runtime):
-    hub, app, httpd = serve_hub(monkeypatch, tmp_path, demo=True)
-    yield hub, app, httpd.server_address[1]
-    httpd.shutdown()
-    httpd.server_close()
-
-
-@pytest.fixture
-def live_plain(monkeypatch, tmp_path, tapas_runtime):
-    hub, app, httpd = serve_hub(monkeypatch, tmp_path, demo=False)
+    hub, app, httpd = serve_hub(monkeypatch, tmp_path)
     yield hub, app, httpd.server_address[1]
     httpd.shutdown()
     httpd.server_close()
@@ -243,6 +233,13 @@ def test_a_sound_tapas_install_passes_and_a_request_with_no_viewer_is_refused(li
     got = named(port)
     assert all(r.ok for r in got.values()), {n: r.detail for n, r in got.items() if not r.ok}
     assert got["no viewer is refused"].ok and got["anchors"].ok and got["modules"].ok
+
+
+def test_a_redirect_is_an_answer_and_is_not_followed(server, monkeypatch):
+    monkeypatch.setenv("NOVA_AUTH", "tapas")
+    SERVED["root"] = 302
+    got = named(server)
+    assert not got["no viewer is refused"].ok and "302, not 401" in got["no viewer is refused"].detail
 
 
 def test_a_server_that_answers_a_request_with_no_viewer_fails_the_check(server, monkeypatch):
@@ -267,7 +264,7 @@ def test_the_prefix_says_no_request_has_come_yet_then_that_it_matched_or_differs
 def test_the_self_checks_own_requests_never_count_as_the_gateway(live):
     from nova.web import prefix as pfx
     hub, app, port = live
-    named(port, fresh=True)  # it asks for pages with a prefix, from this machine
+    named(port)  # every check runs, from this machine
     assert pfx.prefix_status()["seen"] is False
     assert "no request has come through the gateway yet" in named(port)["prefix"].detail
 
@@ -323,13 +320,13 @@ def test_outside_tapas_mode_there_is_no_endpoint_and_the_checks_that_need_it_ask
     monkeypatch.setattr(selfcheck, "OUTSIDE_HOSTS", ())
     monkeypatch.delenv("NOVA_SEARCH_URL", raising=False)
     hub = Hub(tmp_path / "state", pack=workshop_overlay())
-    hub.install(workshop_overlay(), demo=False)
+    hub.install(workshop_overlay())
     app = App(hub)
     assert app.selfcheck_token == "" and not (tmp_path / "state" / "selfcheck.token").exists()
     for token in ("", "anything"):
         code, _, _ = app.handle("GET", "/api/selfcheck", {pfx.PEER_HEADER: "127.0.0.1", tapas.SELFCHECK_HEADER: token}, b"")
         assert code == 404
-    got = named(server, fresh=True)
+    got = named(server)
     assert all(r.ok for r in got.values()), {n: r.detail for n, r in got.items() if not r.ok}
     assert not [p for p in SERVED["paths"] if p.startswith("/api/selfcheck")]  # it did not even ask
 
@@ -351,61 +348,40 @@ def test_anchors_that_are_not_a_database_or_do_not_answer_are_named(live, monkey
     assert not bad.ok and "hunter2hunter2" not in bad.detail
 
 
-def test_on_a_fresh_demo_the_pages_carry_the_prefix_and_an_item_is_walked(live):
+def test_no_check_writes_and_none_asks_as_a_person(live, server):
+    """The self-check only reads: it writes no record, event, request or pick, and sends no ``X-Tapas-*`` header."""
     hub, app, port = live
-    before = hub.db.events.count({"action": "item.completed"})
-    got = named(port, fresh=True)
-    assert got["demo pages"].ok and got["demo item"].ok, {n: r.detail for n, r in got.items() if not r.ok}
-    assert got["demo item"].detail.endswith("walked one demo item on standin")  # (not "had already worked them")
-    assert f"pages carry the prefix {PREFIX}" in got["demo pages"].detail
-    assert hub.db.events.count({"action": "item.completed"}) == before + 1
-    assert not hub.db.demo_picks.find({})  # signed out again: no pick is left behind
-    assert hub.track.verify()["ok"]
-
-
-def test_a_page_with_a_link_that_skips_the_prefix_fails_the_demo_pages_check(live, monkeypatch):
-    from nova.web import prefix as pfx
-    hub, app, port = live
-    monkeypatch.setattr(pfx, "rewrite", lambda page, prefix: page)  # a page that forgot its prefix
-    bad = named(port, fresh=True)["demo pages"]
-    assert not bad.ok and "has <" in bad.detail
-
-
-def test_on_a_kept_demo_nothing_is_written_and_it_says_so(live):
-    hub, app, port = live
-    head = hub.track.head()["seq"]
-    got = named(port)  # not fresh: the demo was kept from an earlier start
-    assert all(r.ok for r in got.values())
-    assert "kept from an earlier start" in got["demo pages"].detail and "written nothing" not in got["demo item"].detail
-    assert "kept from an earlier start" in got["demo item"].detail
-    assert hub.track.head()["seq"] == head and not hub.db.demo_picks.find({})
-
-
-def test_without_the_picker_no_page_is_fetched_as_anyone(live, monkeypatch):
-    hub, app, port = live
-    app.picker = False
-    got = named(port, fresh=True)["demo pages"]
-    assert got.ok and "NOVA_DEMO_PICKER is not set" in got.detail
-
-
-def test_outside_a_demo_hub_it_writes_nothing_and_sends_no_tapas_header(live_plain, server, monkeypatch):
-    hub, app, port = live_plain
-    head = hub.track.head()["seq"]
-    got = named(port, fresh=True)
+    assert [n for n, _ in selfcheck.CHECKS] == ["nova answers", "mongo", "secrets", "search", "collabora", "outside hosts",
+                                                "no viewer is refused", "anchors", "sandbox", "prefix", "modules"]
+    assert not [n for n, fn in selfcheck.CHECKS if getattr(fn, "writes", False)]
+    import inspect
+    assert list(inspect.signature(selfcheck.run_checks).parameters) == ["env", "port"]   # no fresh run, no hourly one
+    counts = lambda: {c: hub.db[c].count({}) for c in hub.db.collections()}  # noqa: E731
+    head, before = hub.track.head()["seq"], counts()
+    got = named(port)
     assert all(r.ok for r in got.values()), {n: r.detail for n, r in got.items() if not r.ok}
-    assert got["demo pages"].detail == "" and got["demo item"].detail == ""
-    assert hub.track.head()["seq"] == head
-    # and what it sent: against a recording server that says it is no demo
+    assert hub.track.head()["seq"] == head and counts() == before
+    assert not hub.db.access_requests.find({}) and not hub.db.events.exists({"action": "demo.picked"})
+    # and what it sent: against a recording server
     SERVED["status"] = {**SERVED["status"], "tapas": True, "prefix": {"seen": False, "expected": PREFIX, "matches": False,
                                                                       "others": [], "bare": False, "prefix": ""}}
     try:
-        named(server, fresh=True)
+        named(server)
     finally:
         SERVED["status"] = {**SERVED["status"], "tapas": False, "prefix": None}
     assert SERVED["headers"] and not [k for h in SERVED["headers"] for k in h if k.lower().startswith("x-tapas-")]
+    assert not [p for p in SERVED["paths"] if p.split("?")[0] in ("/pick", "/logout", "/team", "/board", "/records")]
 
 
-def test_the_read_only_checks_run_again_every_hour_with_the_same_lines(live):
+def test_the_status_the_server_gives_the_self_check_names_no_demo_and_no_picker(live):
+    from nova.web import prefix as pfx
+    hub, app, port = live
+    code, _, body = app.handle("GET", "/api/selfcheck", {pfx.PEER_HEADER: "127.0.0.1",
+                                                         tapas.SELFCHECK_HEADER: app.selfcheck_token}, b"")
+    assert code == 200 and not {"demo", "picker"} & set(json.loads(body))
+
+
+def test_the_checks_run_again_every_hour_with_the_same_lines(live):
     hub, app, port = live
     out = io.StringIO()
     t = selfcheck.start_hourly(port, interval=0.05, out=out)
@@ -419,7 +395,6 @@ def test_the_read_only_checks_run_again_every_hour_with_the_same_lines(live):
     assert not t.is_alive()
     first = out.getvalue().splitlines()[0]
     assert first.startswith("nova selfcheck: passed (commit "), out.getvalue()
-    assert "demo" not in out.getvalue()  # the checks that write are not part of it
     assert selfcheck.start_hourly(port, interval=0) is None
 
 

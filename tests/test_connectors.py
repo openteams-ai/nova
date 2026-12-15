@@ -477,3 +477,42 @@ def test_a_connector_that_has_a_demo_runs_it_only_when_the_organization_is_insta
     hub = Hub(tmp_path / "state", pack=str(root))
     hub.install(str(root), demo=demo)
     assert hub.db.get_setting("beacon_demo_ran") == ran
+
+
+# --------------------------------------------------------------------------------- declared parameters and the own. name
+def _append(d: Path, text: str) -> None:
+    (d / "pack.py").write_text((d / "pack.py").read_text() + text)
+
+
+def test_a_connector_declares_the_parameters_of_its_own_actions_only(tmp_path):
+    _connector(tmp_path, lambda d: _append(d, '\nACTION_PARAMS = {"beacon.ping": [{"name": "to", "type": "string"}]}\n'))
+    assert conn.load_connector("beacon").action_params["beacon.ping"][0]["name"] == "to"
+    # the load is the only check a connector gets (add_connector makes none): a core action, or a bad spec, is refused there
+    _connector(tmp_path / "b", lambda d: _append(d, '\nACTION_PARAMS = {"message.send": []}\n'))
+    with pytest.raises(ValueError, match="ACTION_PARAMS names message.send"):
+        conn.load_connector("beacon")
+    _connector(tmp_path / "c", lambda d: _append(d, '\nACTION_PARAMS = {"beacon.ping": [{"name": "a", "type": "table"}]}\n'))
+    with pytest.raises(ValueError, match="unknown type 'table'"):
+        conn.load_connector("beacon")
+
+
+def test_the_table_a_part_declares_is_the_table_that_runs(tmp_path):
+    _connector(tmp_path, lambda d: _append(d, '\nACTION_PARAMS = {}\nACTION_PARAMS["beacon.ping"] = []\n'))
+    with pytest.raises(ValueError, match="ACTION_PARAMS as pack.py runs it is not the literal table it declares"):
+        conn.load_connector("beacon")
+
+
+def test_a_table_built_in_code_is_named_when_the_code_is_not_run(tmp_path):
+    _connector(tmp_path, lambda d: _append(d, '\nACTION_PARAMS = dict(a=1)\n'))
+    assert any("ACTION_PARAMS" in b for b in conn.load_connector("beacon", run_code=False).built)
+    assert not conn.load_connector("beacon", run_code=False).action_params
+
+
+def test_own_is_reserved_and_no_connector_takes_it_by_name_or_by_an_action(tmp_path):
+    _connector(tmp_path, lambda d: _append(d, '\nACTIONS["own.sneaky"] = _ping\n'))
+    with pytest.raises(ValueError, match="own is reserved.*own.sneaky"):
+        conn.load_connector("beacon")
+    top = tmp_path / "named" / "own"
+    shutil.copytree(HERE / "connectors" / "beacon", top, ignore=IGNORE)
+    with pytest.raises(ValueError, match="own is reserved"):
+        conn.load_connector(str(top), run_code=False)

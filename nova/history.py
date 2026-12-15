@@ -1,0 +1,396 @@
+"""A record's history as rows: one row for each thing that happened, in words the viewer may read.
+
+``Hub.history_rows(viewer, ref)`` is the one builder behind the History tab (and, later, its CSV and the API). It reads
+the record's versions, its track events and its comments once each, and gives plain dicts, oldest first::
+
+    {"seq", "group", "at", "actor": {"id", "name", "kind", "via", "authors"}, "kind", "field", "version", "change",
+     "before", "after", "full_before", "full_after", "hidden", "links", "note", ...}
+
+``kind`` is created, field, move, signature, file or comment. ``group`` is the write the row belongs to (the seq of its
+track event): a move's values, the signature that made it and what its edge ran share the move's group; a comment, or a
+signature given on its own, is a group alone; a version seeded with no event is the negative of its version number.
+``before`` and ``after`` are the words for a cell ("—" when there is nothing); ``full_before`` and ``full_after`` are the
+whole text ("" when there is nothing). A field the viewer may not read is one row, ``hidden``, naming no field and no
+value. The writes are told by ``MovesMixin._record_changes`` (never read twice here); what a viewer may read is decided
+there and by ``Hub.record_history`` (redaction, reach, a subject's directive), so no value is told that they may not read.
+
+A viewer who is an agent is given the versions framed (``keep.framed_history``); a version's note, a signature's comment and a
+comment's words are given as they are written, as ``Hub.record_history`` and ``Live.comments`` give them. A reader with no part in a
+revision of a document is told nothing of the draft (``Hub.record_history`` leaves its versions out).
+
+Nothing here knows any one record type or module.
+"""
+
+from __future__ import annotations
+
+import re
+
+from . import decimals, keep, schema, visibility
+from .store import ASC
+
+NONE = "—"
+HIDDEN = "Hidden"
+HIDDEN_CHANGE = "A field you may not read changed"
+WITHHELD = "Withheld at the subject's request"
+NOT_READABLE = "a record you may not read"
+WORDS_AT = 80
+
+
+class _Reads:
+    """What one build of words reads, each once: the viewer's reach, a member's name, whether a type may be read, the words of a
+    reference. A history of many versions names the same few members and records again and again."""
+
+    def __init__(self, hub, viewer):
+        self.hub, self.viewer = hub, viewer
+        self._reach = None
+        self._names: dict = {}
+        self._types: dict = {}
+        self._refs: dict = {}
+        self._groups: dict = {}
+        self._members = hub.member_types()
+
+    @property
+    def reach(self):
+        if self._reach is None:
+            self._reach = self.hub.reach(self.viewer)
+        return self._reach
+
+    def member_name(self, mid: str) -> str:
+        if mid not in self._names:
+            if str(mid).startswith(("workflow:", "trigger:")):
+                self._names[mid] = "automation"
+            else:
+                row = self.hub.db.members.get(mid)
+                self._names[mid] = (row or {}).get("name") or self.hub.actor_words(mid) or mid
+        return self._names[mid]
+
+    def readable_type(self, t: str) -> bool:
+        if t not in self._types:
+            self._types[t] = self.hub.record_type_for_reading(t) is not None and bool(self.hub.may_read(self.viewer, t))
+        return self._types[t]
+
+    def named_by(self, value) -> tuple[str, str]:
+        if value not in self._groups:
+            self._groups[value] = self.hub.named_by(value)
+        return self._groups[value]
+
+    def may_read_ref(self, ref: str) -> bool:
+        """Whether the viewer may read the record ``ref`` names: its type, and not out of their reach under scopes."""
+        t = ref.partition("/")[0]
+        return t not in self._members and self.readable_type(t) and not self.reach.keeps_from(ref)
+
+    def ref_text(self, ref: str) -> str:
+        """A reference in words for a viewer: a member by name; a record they may read by its key and title; one they may not
+        read (its type, or out of their reach) as "a record you may not read", never its ref; one gone, as its ref."""
+        if ref not in self._refs:
+            t, _, rid = ref.partition("/")
+            if t in self._members:
+                row = self.hub.db.members.get(rid)
+                self._refs[ref] = (row or {}).get("name") or ref
+            elif not self.may_read_ref(ref):
+                self._refs[ref] = NOT_READABLE
+            else:
+                rec = self.hub.records.read(t, rid)
+                self._refs[ref] = self.hub.labelled(rec, short=True) if rec else ref
+        return self._refs[ref]
+
+
+def value_lines(hub, viewer, rec: dict | None, f: dict, rt=None, *, strict: bool = False, reads: _Reads | None = None) -> list[str]:
+    """A field's value as lines of words, for a history and what changed in it: each value (each row of a table) on a
+    line; a reference by its key and title, a member by name, a choice in words, a number as written, yes or no. The
+    lifecycle's own field stays its code (the caller says it in the lifecycle's words). ``strict``: a reference to a
+    record the viewer may not read is "a record you may not read", never its bare ref (a history shows that; a page
+    that compares two versions has always shown the ref). ``reads``: the build's one set of reads, when it has one."""
+    from .views import ref_words
+    if rec is None:
+        return []
+    reads = reads or _Reads(hub, viewer)
+    state = (rt.lifecycle or {}).get("field") if rt is not None else None
+
+    def word(g, x) -> str:
+        if isinstance(x, bool):
+            return "Yes" if x else "No"
+        if isinstance(x, decimals.Decimal):
+            return decimals.words(x)
+        if g.get("type") == "member" and isinstance(x, str):
+            return reads.member_name(x.removeprefix("member:"))
+        if g.get("type") == "choice" and g.get("name") != state and isinstance(x, (str, int)):
+            return schema.choice_label(g, x)
+        if g.get("people") and isinstance(x, str):  # a role or a member, by name
+            kind, words = reads.named_by(x)
+            return f"{words} (group)" if kind == "role" else words
+        ref = schema.ref_of(x)
+        if ref and (isinstance(x, dict) or schema.REF_TEXT.fullmatch(x)):
+            if strict:
+                return reads.ref_text(ref)
+            return str(ref_words(hub, viewer, ref)) if viewer else ref
+        if isinstance(x, dict):
+            return schema.words(x)
+        return x if isinstance(x, str) else str(x)
+
+    out = []
+    for v in (v for v in schema.get(rec, f["path"]) if v not in (None, "", [], {})):
+        if f.get("type") == "table" and isinstance(v, list):  # a row a line: "No. 1 · Clause 7.4 · Grade Minor"
+            out += [" · ".join(f"{c['label']} {word(c, x)}" for c in f.get("columns") or []
+                               for x in [schema.first(row, c["path"])] if x not in (None, "", [], {}))
+                    for row in v if isinstance(row, dict)]
+            continue
+        for x in (v if isinstance(v, list) else [v]):
+            out.append(word(f, x))
+    return out
+
+
+def _refs_in_value(reads: _Reads, rec, f) -> list[str]:
+    """The records a field names that the viewer may read: what a row links to."""
+    out = []
+    for v in schema.get(rec or {}, f["path"]):
+        for x in (v if isinstance(v, list) else [v]):
+            ref = schema.ref_of(x)
+            if ref and (isinstance(x, dict) or schema.REF_TEXT.fullmatch(str(x))) and reads.may_read_ref(ref):
+                out.append(ref)
+    return out
+
+
+def _files_of(rec, f) -> list[dict]:
+    return [{"blob": x["blob"], "name": str(x.get("name") or x["blob"][:12]), "size": x.get("size")}
+            for v in schema.get(rec or {}, f["path"]) for x in (v if isinstance(v, list) else [v])
+            if isinstance(x, dict) and isinstance(x.get("blob"), str)]
+
+
+class HistoryMixin:
+    # The sources of rows, in the order they are read: each is a method that takes the build and returns rows. A source
+    # an extension adds (what an agent read, say) is added here and reads the same build.
+    HISTORY_SOURCES = ("_history_writes", "_history_signatures", "_history_comments")
+
+    def history_rows(self, viewer: dict, ref: str) -> list[dict]:
+        """Every row of ``ref``'s history as ``viewer`` may read it, oldest first (a write's rows in the order its group
+        tells them: the move, its signature, then its fields). Refused as the record is when it is out of their reach.
+        The record is noted as viewed, once."""
+        rtype, _, rid = ref.partition("/")
+        rt = self.type_at(self._type(rtype), ref)
+        self.require_allowed(viewer, "view", ("type", rtype), f"read {self.records_words(rtype)}")
+        self.require_reach(viewer, ref)
+        rows: list[dict] = []
+        with self.db.reads_once(), self.definitions_read_once():  # the definitions, lists and members it reads over and over are read once
+            b = _Build(self, viewer, rt, ref)
+            for source in self.HISTORY_SOURCES:
+                rows += getattr(self, source)(b)
+        self._history_regroup(rows)
+        rows.sort(key=lambda r: (max(r["group"], -1), (r["version"] or 0) if r["group"] < 0 else 0, r["_rank"], r["seq"], r["_sub"]))
+        for r in rows:
+            r.pop("_sub"), r.pop("_rank")
+        return rows
+
+    @staticmethod
+    def _history_regroup(rows: list[dict]) -> None:
+        """A workflow's signed decision is in the group of the move it made: the signature, what its run wrote on the way
+        (the numbers and dates its edge sets) and the move itself, up to the first move that run made after it."""
+        moves = sorted((r for r in rows if r["kind"] == "move" and r.get("run")), key=lambda r: r["seq"])
+        for sig in [r for r in rows if r["kind"] == "signature" and r.get("run") and r["group"] == r["seq"]]:
+            move = next((m for m in moves if m["run"] == sig["run"] and m["seq"] > sig["seq"]), None)
+            if move is None:
+                continue
+            for r in rows:
+                if r is sig or (r["run"] == sig["run"] and sig["seq"] < r["seq"] <= move["seq"] and r["kind"] != "comment"):
+                    r["group"] = move["group"]
+                    r["_rank"] = 1 if r is sig else 0 if r is move else 2   # the move, its signature, then what its run wrote
+
+
+    # ------------------------------------------------------------------------------------------ the writes
+    def _history_writes(self, b) -> list[dict]:
+        rt, ref, viewer = b.rt, b.ref, b.viewer
+        lc = rt.lifecycle or {}
+        state_label = (rt.field(lc["field"]) or {}).get("label") if lc.get("field") and rt.field(lc["field"]) else None
+        fields = [f for f in rt.fields if "*" not in f["path"] and not (lc and f["path"] == lc.get("path"))]
+        out = []
+        kept = b.withheld  # what a subject's directive withholds from this viewer: the whole record, or fields it names
+        for c in b.changes:
+            v = b.versions.get(c.get("version"))
+            if v is None:
+                continue
+            seq = c["seq"]
+            group = seq if seq >= 0 else -v["version"]
+            actor = b.actor(c["actor"], run=v.get("run_id") or c.get("run"), via=v.get("via"), authors=v.get("authors"))
+            note = c.get("comment") or ""
+            base = dict(seq=seq, group=group, at=v["at"], actor=actor, version=v["version"], note=note, run=v.get("run_id"))
+            kind = c["kind"]
+            if kept and kept.get("whole"):  # it says nothing of the record: not its states, values or notes
+                out.append(b.row(**{**base, "note": ""}, sub=0, kind="field", change=WITHHELD, before=HIDDEN, after=HIDDEN, hidden=True))
+                continue
+            if kind in ("filed", "created"):
+                after = rt.state_label(c.get("state")) if lc and c.get("state") else ""
+                out.append(b.row(**base, sub=0, kind="created", change="Created", after=after))
+                continue
+            if kind == "move":
+                ran = b.ran(c)
+                out.append(b.row(**base, sub=0, kind="move", change=state_label or "State",
+                                 before=rt.state_label(c.get("from")) if c.get("from") else "",
+                                 after=rt.state_label(c.get("to")) if c.get("to") else "", ran=ran))
+            elif kind == "same" and note:
+                out.append(b.row(**base, sub=0, kind="field", change="Saved with a note"))
+            if kind in ("move", "edit"):
+                prev = b.versions.get(v["version"] - 1)
+                if c.get("converted"):
+                    out.append(b.row(**base, sub=1, kind="field", change="Kind", before=c["converted"][0] or "",
+                                     after=c["converted"][1] or ""))
+                n = 2
+                for f in fields:
+                    if c.get("placed") and f.get("rank"):
+                        continue
+                    old = value_lines(self, viewer, prev["data"] if prev else None, f, rt, strict=True, reads=b.reads)
+                    new = value_lines(self, viewer, v["data"], f, rt, strict=True, reads=b.reads)
+                    if old == new:
+                        continue
+                    files = f.get("type") == "attachment"
+                    links = _refs_in_value(b.reads, v["data"], f) + _refs_in_value(b.reads, prev["data"] if prev else None, f)
+                    extra = {"before_files": _files_of(prev["data"] if prev else None, f),
+                             "after_files": _files_of(v["data"], f)} if files else {}
+                    out.append(b.row(**base, sub=n, kind="file" if files else "field", change=f["label"], field=f["name"],
+                                     before="\n".join(old), after="\n".join(new), links=[{"ref": r} for r in dict.fromkeys(links)],
+                                     **extra))
+                    n += 1
+                if c.get("unread") or c.get("hide"):
+                    classes = f" ({c['hide']})" if c.get("hide") else ""
+                    # (a field its scheme hides is hidden by its scheme, not withheld at a request)
+                    out.append(b.row(**base, sub=n, kind="field", change=WITHHELD if kept and b.scheme_hides <= set(kept.get("fields") or ()) else HIDDEN_CHANGE + classes,
+                                     before=HIDDEN, after=HIDDEN, hidden=True))
+        return out
+
+    def _history_signatures(self, b) -> list[dict]:
+        """Every signature the viewer may know of (a person's on the record, a signed decision of a workflow): in the group of
+        the move it made, else a group of its own."""
+        rtype, _, rid = b.ref.partition("/")
+        self.require_reach(b.viewer, b.ref)  # (history_rows has, too: the signatures' covering is worked out on the record as it is)
+        rec = self.records.read(rtype, rid)
+        if rec is None:
+            return []
+        moved = {}
+        for c in b.changes:
+            if c.get("signed") and c["signed"].get("seq") is not None:
+                moved[c["signed"]["seq"]] = c
+        out = []
+        for s in self._signatures_of(b.ref, rec):
+            c = moved.get(s["seq"])
+            tail = f"{s['name']}, covers version {s['version']}" if s.get("version") else s["name"]
+            if not s.get("current"):
+                tail += ", no longer current"
+            if not s.get("valid"):
+                tail += ", not valid"
+            who = b.actor(s["by"], run=s.get("run"))
+            out.append(b.row(seq=c["seq"] if c else s["seq"], group=c["seq"] if c else s["seq"], at=s["at"], actor=who,
+                             version=(b.versions.get(c.get("version")) or {}).get("version") if c else None,
+                             sub=1 if c else 0, kind="signature", change=f"Signed “{s['meaning']}”", after=tail,
+                             note=s.get("comment") or "", run=s.get("run"), signature={"seq": s["seq"], "by": s["by"], "version": s.get("version"),
+                                                                    "current": bool(s.get("current")), "valid": bool(s.get("valid"))}))
+        return out
+
+    # ------------------------------------------------------------------------------------------ the comments
+    def _history_comments(self, b) -> list[dict]:
+        refs = self.refs_of(b.ref)
+        events = self.db.events.find({"subject": {"$in": refs},
+                                      "action": {"$in": ["comment.added", "comment.replied", "comment.deleted"]}},
+                                     sort=[("seq", ASC)])
+        if not events:
+            return []
+        threads = {t["id"]: t for t in self.db.live_comments.find({"ref": {"$in": refs}})}
+        out = []
+        for e in events:
+            d = e.get("data") or {}
+            t = threads.get(d.get("comment"))
+            if t is None:
+                continue
+            rid = d.get("reply")
+            item = next((r for r in t.get("replies") or [] if r.get("id") == rid), None) if rid else t
+            if item is None:
+                continue
+            kind = "Reply" if rid else "Comment"
+            who = b.actor(e["actor"])
+            base = dict(seq=e["seq"], group=e["seq"], at=e["at"], actor=who, version=None, sub=0, kind="comment",
+                        links=[{"anchor": t["id"]}])
+            if e["action"] == "comment.deleted":
+                out.append(b.row(**base, change=f"{kind} deleted"))
+            else:
+                body = "" if item.get("deleted") else str(item.get("body") or "")
+                cut = body if len(body) <= WORDS_AT else body[:WORDS_AT - 1].rstrip() + "…"
+                out.append(b.row(**base, change=f"{kind} added",
+                                 after=cut if body else "This comment was deleted", full_after=body))
+        return out
+
+
+class _Build:
+    """What one build of a record's history reads once: its versions, the writes told against its events, the names."""
+
+    def __init__(self, hub, viewer, rt, ref):
+        self.hub, self.viewer, self.rt, self.ref = hub, viewer, rt, ref
+        self.reads = _Reads(hub, viewer)
+        self.rows: dict = {}  # a member's row, read once
+        self.names: dict = {}
+        self.runs: dict = {}
+        self.vias: dict = {}
+        rows = keep.framed_history(hub, viewer, ref, hub.record_history(viewer, ref))  # noted as viewed; an agent: framed
+        self.versions = {v["version"]: v for v in rows}
+        self.withheld = visibility.withheld(rows[0]["data"]) if rows else None  # (newest first)
+        # the fields of this type its data classes hide from the viewer: a hidden row is said withheld at a request only when
+        # a directive withholds every one of them (else it cannot be told which it was, and says only that it was hidden)
+        self.scheme_hides = {f["label"] for f in visibility.hidden_fields(hub, viewer, rt)}
+        self.changes = hub._record_changes(viewer, rt, ref)
+        self._activity = None
+
+    # ------------------------------------------------------------------ who
+    def actor(self, mid, *, run=None, via=None, authors=None) -> dict:
+        hub = self.hub
+        if mid not in self.rows:
+            self.rows[mid] = hub.db.members.get(mid) if mid else None
+        row = self.rows[mid]
+        kind = (row or {}).get("kind")
+        kind = kind if kind in ("person", "agent", "service") else "automation"
+        name = hub._who(self.names, mid) if row else (hub.actor_words(mid) or "Nova")
+        if kind == "automation" and run:
+            title = self.workflow_title(run)
+            if title:
+                name = f"the {title} workflow"
+        out = {"id": mid, "name": name, "kind": kind, "via": None, "authors": []}
+        if via is not None:
+            if via not in self.vias:
+                ev = hub.db.events.get(via)
+                who = hub.db.members.get(ev["actor"]) if ev else None   # the move of a person or an agent (not of another automation)
+                self.vias[via] = (who or {}).get("name") if (who or {}).get("kind") in ("person", "agent", "service") else None
+            if self.vias[via]:
+                out["via"] = {"seq": via, "name": self.vias[via]}
+        if authors:
+            out["authors"] = [hub._who(self.names, a) for a in authors]
+        return out
+
+    def workflow_title(self, run_id) -> str | None:
+        if run_id not in self.runs:
+            row = self.hub.db.runs.get(run_id) if run_id else None
+            title = None
+            if row:
+                try:
+                    title = self.hub.workflow(row["workflow_id"], row.get("version"))[0].title
+                except Exception:  # noqa: BLE001 - a workflow since removed
+                    title = row.get("workflow_id")
+            self.runs[run_id] = title
+        return self.runs[run_id]
+
+    # ------------------------------------------------------------------ what a move ran
+    def ran(self, c) -> list[dict]:
+        """What the edge a move took ran, as ``record_activity`` tells it: ``{"step", "title", "state", "said"}``."""
+        if not c.get("run"):
+            return []
+        if self._activity is None:
+            self._activity = self.hub.record_activity(self.viewer, self.ref)
+        mine = [m for m in self._activity if m.get("run") == c.get("run") and m.get("to") == c.get("to")]
+        m = min(mine, key=lambda m: abs((m.get("seq") or 0) - (c.get("moved") or c["seq"])), default=None)
+        return [{"step": r.get("step"), "title": r.get("title"), "state": r.get("state"), "said": r.get("said")}
+                for r in (m or {}).get("ran") or [] if not r.get("hidden")]
+
+    # ------------------------------------------------------------------ a row
+    @staticmethod
+    def row(*, seq, group, at, actor, version, sub, kind, change, before="", after="", full_before=None, full_after=None,
+            hidden=False, links=None, note="", field="", run=None, **extra) -> dict:
+        return {"seq": seq, "group": group, "at": at, "actor": actor, "kind": kind, "field": field, "version": version,
+                "change": change, "before": before or NONE, "after": after or NONE,
+                "full_before": before if full_before is None else full_before,
+                "full_after": after if full_after is None else full_after,
+                "hidden": hidden, "links": links or [], "note": note, "run": run, "_sub": sub, "_rank": 0, **extra}
