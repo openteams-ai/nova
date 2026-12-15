@@ -109,11 +109,17 @@ def test_a_package_is_made_from_the_revision_in_force_while_a_newer_one_is_a_dra
     h.update_record(M(h, "sam"), t["tech"], {"title": "Technical volume, next revision"})   # a changed word in the draft
     first = make(h, rec, {**PARAMS, "title": "While revision 2 is a draft"})
     titles_of = lambda out: {r["title"] for r in map(lambda x: read(h, x), h.owned_below(out["package"]))}
+    assert first["made"] is True
     assert "Technical volume" in titles_of(first) and "Technical volume, next revision" not in titles_of(first)
     assert read(h, first["package"])["made_from_revision"] == 1
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
+    in_review = make(h, rec, {**PARAMS, "title": "While revision 2 is in review"})
+    assert in_review["made"] is True and "Technical volume" in titles_of(in_review)
+    assert "Technical volume, next revision" not in titles_of(in_review)
+    assert read(h, in_review["package"])["made_from_revision"] == 1
     decide(h, t["template"], "approve")                                                    # revision 2 released
     second = make(h, rec, {**PARAMS, "title": "After revision 2 is released"})
+    assert second["made"] is True
     assert "Technical volume, next revision" in titles_of(second) and "Technical volume" not in titles_of(second)
     assert read(h, second["package"])["made_from_revision"] == 2
 
