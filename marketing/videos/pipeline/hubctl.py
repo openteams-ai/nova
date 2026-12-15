@@ -5,6 +5,7 @@ product's runtime (pymongo); the video tooling never imports the product into it
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR ack omar kayla
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR record CMP-3
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR clock
+    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR load '{"documents": {...}, "template": {...}}'
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR drop
 
 Each prints one JSON value. The database is the one NOVA_DATABASE_NAME names, which the build sets to the
@@ -26,10 +27,23 @@ def hub(state: str):
     return Hub(Path(state))
 
 
+def load_commands(plan: dict) -> list[tuple[str, list[str]]]:
+    """The loaders' command lines for a plan (loading.plan): documents first, then the template."""
+    out = []
+    if d := plan.get("documents"):
+        out.append(("documents", ["scripts/laptop-dms-load.py", d["path"], "--keeper", d["keeper"], "--approver",
+                                  d["approver"], "--no-warm", *(["--space", d["space"]] if d.get("space") else [])]))
+    if t := plan.get("template"):
+        out.append(("template", ["scripts/dms-template-load.py", t["path"], "--starter", t["starter"], "--release-by",
+                                 t["release_by"], *(["--space", t["space"]] if t.get("space") else []),
+                                 *(["--title", t["title"]] if t.get("title") else [])]))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
-    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "clock", "drop"])
+    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "clock", "load", "drop"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
     name = os.environ.get("NOVA_DATABASE_NAME", "")
@@ -64,6 +78,20 @@ def main():
                     h.engine.acknowledge(m, item["id"])
                     done += 1
         print(json.dumps({"acknowledged": done}))
+    elif a.cmd == "load":
+        # The local documents and the template the directions' [load] names (pipeline/loading.py plan(): paths already
+        # resolved): the two generic loaders in scripts/, run against this hub; each is idempotent.
+        import subprocess
+        plan = json.loads(a.args[0]) if a.args else {}
+        env = {**os.environ, "NOVA_STATE": a.state}
+        ran = []
+        for kind, argv in load_commands(plan):
+            p = subprocess.run([sys.executable, *argv], cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True)
+            if p.returncode:
+                raise SystemExit(f"loading the {kind} failed:\n{p.stdout[-3000:]}")
+            ran.append(kind)
+        print(json.dumps({"loaded": ran}))
     elif a.cmd == "models":
         # The model each agent answers with: the build refuses to record an agent scene with a stand-in.
         print(json.dumps({m["id"]: (m.get("profile") or {}).get("model") for m in h.members()

@@ -82,6 +82,7 @@ from pipeline import conform as CF  # noqa: E402
 from pipeline import directions as D  # noqa: E402
 from pipeline import gpu as G  # noqa: E402
 from pipeline import inset as INS  # noqa: E402
+from pipeline import loading as LOAD  # noqa: E402
 from pipeline import narration as N  # noqa: E402
 from pipeline import pace as P  # noqa: E402
 from pipeline import script as S  # noqa: E402
@@ -232,6 +233,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     directions = D.load(Path(a.directions) if a.directions else VIDEOS / "directions" / f"{slug}.toml")
     D.check_file(directions, sc.scenes)
+    load = LOAD.plan(directions, a.rehearse)  # a final build without its folders refuses before the hub starts
     live = a.live
     pace = C.pace_of(directions, a.pace, live)
     files = Path(a.files) if a.files else VIDEOS / "out" / "v3" / slug / "files"  # what attach puts on a form
@@ -375,6 +377,7 @@ def main():
             sign = sorted(set(directions.get("sign", people)) | set(people))
             words = hub.set_passphrases(sign)
             passphrases = {m: words for m in sign}
+            hub.load(load)  # the [load] table: local documents and the template, once the people are there
             ack = directions.get("ack", people)
             if ack:
                 log(f"[hub] the demo's earlier notices cleared: {hub.ctl('ack', *ack)}")
