@@ -117,6 +117,11 @@ def check_param_spec(spec) -> list[str]:
     return [p.replace("field ", "parameter ", 1) for p in problems]
 
 
+def _ref_ok(v) -> bool:
+    """A record's name as text, or as a reference field holds it (``{"reference": "Type/id"}``, read the same): none, or ``Type/id``."""
+    return isinstance(v, str) and (not v or bool(REF.fullmatch(v)))
+
+
 def param_literal_problem(spec: dict, value) -> str | None:
     """Why a literal ``value`` is not of the parameter's type (in words), or None when it is. A text holding ``{{`` is
     filled in when the step runs, so it is not judged."""
@@ -131,8 +136,7 @@ def param_literal_problem(spec: dict, value) -> str | None:
         "boolean": isinstance(value, bool), "list": isinstance(value, list),
         "choice": isinstance(value, str) and (not spec.get("choices") or value in spec["choices"]),
         "reference": isinstance(value, str), "object": isinstance(value, dict),
-        "ref": (isinstance(value, str) and (not value or bool(REF.fullmatch(value))))
-        or (isinstance(value, dict) and isinstance(value.get("reference"), str)), "json": True,
+        "ref": _ref_ok(value["reference"] if isinstance(value, dict) and "reference" in value else value), "json": True,
     }.get(type_, True)
     if ok:
         return None
