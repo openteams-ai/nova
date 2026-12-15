@@ -147,27 +147,36 @@ def test_the_comments_of_a_file_saved_before_the_store_are_taken_as_sent_but_a_n
 
 
 def test_two_saves_that_overlap_send_a_comment_once(wopi_docs, monkeypatch):
+    """The first save is held while sending until the second has looked whether the comment was sent (a save that does
+    its check, send and note in one transaction keeps the second out, so the hold ends at its limit and it looks after)."""
     import threading
     from nova.mentions import Mentions
+    from nova.store import Collection
     hub, ref, blob, w = wopi_docs
     new = hub.add_file(M(hub, "rana"), "Document", _thread(_first(AGENT)), "Visitors.odt", cool.mime_of("odt"))["blob"]
     fid, _ = _open(w, hub, ref, blob, "rana")
-    rana, second_started, first_in = M(hub, "rana"), threading.Event(), threading.Event()
-    real = Mentions.mention
+    rana, checked, first_in = M(hub, "rana"), threading.Event(), threading.Event()
+    real, real_get = Mentions.mention, Collection.get
 
     def mention(self, *a, **k):
-        if not first_in.is_set():  # the first save is sending: the other save starts now, and comes in behind it
+        if not first_in.is_set():
             first_in.set()
-            assert second_started.wait(30)
+            checked.wait(5)
         return real(self, *a, **k)
+
+    def get(self, _id):
+        got = real_get(self, _id)
+        if threading.current_thread().name == "second" and self.name == "file_comments" and not str(_id).endswith("*"):
+            checked.set()
+        return got
     monkeypatch.setattr(Mentions, "mention", mention)
-    one = threading.Thread(target=lambda: w._tell_mentioned(rana, w.db.get(fid), new))
+    monkeypatch.setattr(Collection, "get", get)
+    one = threading.Thread(target=lambda: w._tell_mentioned(rana, w.db.get(fid), new), name="first")
 
     def other():
         assert first_in.wait(30)
-        second_started.set()
         w._tell_mentioned(rana, w.db.get(fid), new)
-    two = threading.Thread(target=other)
+    two = threading.Thread(target=other, name="second")
     one.start(); two.start(); one.join(60); two.join(60)
     assert len(_notices(hub, AGENT)) == 1
     assert len([r for r in hub.db.file_comments.find() if not r.get("baseline")]) == 1
