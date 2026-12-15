@@ -259,7 +259,8 @@ def lead_of(hub, batch: dict | None) -> str:
     if who:
         return who
     try:
-        return _name(hub, _lb().config.settings(hub)["lead"])
+        cf = _lb().config
+        return _name(hub, cf.lead_id(hub, cf.settings(hub)["lead"]))
     except ValueError:
         return ""
 
@@ -285,7 +286,7 @@ def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> lis
     """The template made as a draft directly in the SBIR templates space (a private space like the SBIR work's, made when it is not
     there), for a person to send for review and release: each one only when no document marked as a template carries its title,
     wherever it is kept (found again, never made twice). ``keepers``: ``{"summary": member}``, who writes and
-    keeps it; one not named is kept by the lead the settings name (when they are an active person) and written by ``actor``.
+    keeps it; one not named is kept by the lead (the one the settings name, else the only person in the lead group) and written by ``actor``.
     Returns what was made, ``[{"kind", "ref", "title"}]``: [] when it is there already, or the space cannot be made."""
     if hub.record_type("Document") is None or hub.record_type("DocumentSpace") is None:
         return []
@@ -296,7 +297,8 @@ def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> lis
         space = _lb().pages.ensure_space(hub, actor, cfg, which="templates_space")
     except ValueError:
         return []
-    lead = next((m for m in hub.members("person") if m["id"] == cfg.get("lead") and m.get("status") == "active"), None)
+    named = _lb().config.lead_id(hub, cfg.get("lead") or "")
+    lead = next((m for m in hub.members("person") if m["id"] == named and m.get("status") == "active"), None)
     where = {"reference": f"DocumentSpace/{space['id']}"}   # directly in the space: owned by it, with no parent
     made = []
     for kind, title in todo:

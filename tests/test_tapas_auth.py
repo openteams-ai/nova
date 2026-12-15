@@ -446,7 +446,7 @@ def test_tapas_mode_will_not_serve_without_its_public_address(hub, monkeypatch):
         tapas.check_start(hub)
     assert "NOVA_PUBLIC_URL" in str(exc.value)
     tapas.check_start(hub, serving=False)  # building the app alone does not ask for it
-    monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/o/nova")
+    monkeypatch.setenv("NOVA_PUBLIC_URL", "https://o-nova.apps.example.org/")  # subdomain mode: no path in it
     tapas.check_start(hub)
 
 
@@ -462,7 +462,7 @@ def test_nova_serve_says_why_it_will_not_start(monkeypatch, tmp_path, capsys, ta
 
 
 def test_a_hub_that_is_not_a_demo_is_not_served_in_path_mode(fresh, hub, demo_flagged, monkeypatch, capsys):
-    """In path mode every app on the host shares one origin: only a demo's data is accepted there."""
+    """In path mode every app on the host shares one origin: no organization is accepted there unasked (a demo's no longer)."""
     assert fresh.is_demo() is False and hub.is_demo() is True
     monkeypatch.delenv("NOVA_SHARED_ORIGIN_OK", raising=False)
     monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/o/nova")
@@ -470,7 +470,8 @@ def test_a_hub_that_is_not_a_demo_is_not_served_in_path_mode(fresh, hub, demo_fl
         tapas.check_start(fresh)
     assert "NOVA_SHARED_ORIGIN_OK" in str(exc.value) and "/u/o/nova" in str(exc.value)
     tapas.check_start(fresh, serving=False)  # building the app alone does not ask for it
-    tapas.check_start(hub)  # a demo may
+    with pytest.raises(tapas.StartupError):  # a demo is no exception any more
+        tapas.check_start(hub)
     monkeypatch.setenv("NOVA_PUBLIC_URL", "https://o-nova.apps.example.org/")  # subdomain mode: no path
     tapas.check_start(fresh)
     monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/o/nova")
@@ -737,3 +738,62 @@ def test_the_sign_out_control_is_a_post_form(hub, picker):
                      page)
     assert 'href="/logout"' not in page and "href=\"/u/nova-owner/nova/logout\"" not in page
 
+
+
+# ------------------------------------------------------------------------- an organization that starts with no people
+@pytest.fixture
+def empty_team(tapas_env, monkeypatch):
+    """The OpenTeams overlay as ``nova init --overlay openteams`` leaves it: its groups and definitions, no people. The first owner
+    is ``NOVA_TAPAS_OWNER``."""
+    monkeypatch.setenv("NOVA_TAPAS_OWNER", ALICE)
+    h = Hub(None, pack="openteams")
+    h.install("openteams")
+    assert h.members() == []
+    return h
+
+
+def test_the_first_visit_by_the_named_owner_makes_the_owner_with_the_owner_relation_and_the_analyst_agent_they_sponsor(empty_team):
+    hub, app = empty_team, App(empty_team)
+    code, said, _ = Viewer(app).get("/api/me")
+    assert code == 200 and json.loads(said)["name"] == "Alice Example"
+    owner = hub.member_by_tapas(ALICE)
+    assert hub.is_policy_owner(owner) and hub.can(owner, "member_admin", "organization:main")
+    assert ("organization:main", "owner", f"member:{owner['id']}") in hub.authz.read(obj="organization:main", relation="owner")
+    agent = hub.member("sbir-analyst")   # made with the first owner, who is accountable for it
+    assert agent["kind"] == "agent" and agent["sponsor"] == owner["id"] and "sbir-analyst" in agent["roles"]
+    assert agent["profile"]["model"].startswith("anthropic/")
+    made = hub.db.events.find_one({"action": "member.owner_first"})
+    assert made["data"]["agents"] == ["sbir-analyst"] and made["actor_kind"] == "installer"
+    assert {m["id"] for m in hub.members()} == {owner["id"], "sbir-analyst"} and hub.track.verify()["ok"]
+    Viewer(app).get("/")   # a later visit makes no second owner and no second agent
+    assert len(hub.members()) == 2 and hub.db.events.count({"action": "member.owner_first"}) == 1
+
+
+def test_anyone_else_leaves_a_request_that_the_owner_admits_into_groups(empty_team):
+    hub, app = empty_team, App(empty_team)
+    code, page, _ = Viewer(app, who=BOB, **{"x-tapas-name": "Bob Example", "x-tapas-user": "bob"}).get("/")
+    assert code == 403 and "Ask an admin to add you" in page and not hub.members()   # no owner yet: nobody is made by asking
+    assert hub.db.access_requests.get(BOB)
+    Viewer(app).get("/")   # the owner's first visit
+    owner = hub.member_by_tapas(ALICE)
+    hub.admit_access_request(owner, BOB, ["sbir-lead", "document-author"])
+    bob = hub.member_by_tapas(BOB)   # (the groups the owner does not reach alone wait for a second approval, as ever)
+    assert bob["name"] == "Bob Example" and bob["external_id"] == BOB and bob["status"] == "active" and bob["kind"] == "person"
+    code, said, _ = Viewer(app, who=BOB, **{"x-tapas-name": "Bob Example", "x-tapas-user": "bob"}).get("/api/me")
+    assert code == 200 and json.loads(said)["id"] == bob["id"] and not hub.db.access_requests.get(BOB)
+
+
+def test_a_name_that_is_not_the_owner_is_never_made_one(empty_team):
+    hub, app = empty_team, App(empty_team)
+    Viewer(app, who=BOB).get("/")
+    assert hub.members() == [] and hub.policy_owner_count() == 0
+
+
+def test_make_first_owner_makes_one_owner_once_and_needs_a_name(empty_team):
+    """``make_first_owner`` is what ``nova init --owner`` calls: it makes one owner once, and nothing a second time."""
+    hub = empty_team
+    owner = hub.make_first_owner("Olivia Owner", how="test")
+    assert owner["id"] == "olivia-owner" and hub.member("sbir-analyst")["sponsor"] == "olivia-owner"
+    assert hub.make_first_owner("Another Person") is None and len(hub.members("person")) == 1
+    with pytest.raises(Invalid):
+        Hub(None, pack="openteams").make_first_owner("   ")

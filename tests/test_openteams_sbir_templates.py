@@ -269,23 +269,15 @@ def test_closing_a_plain_batch_still_puts_the_summary_section_after_its_note_and
 
 
 # ------------------------------------------------------------------------------------------------------ the upgrade
-def test_the_upgrade_makes_the_templates_as_drafts_for_a_person_to_release_and_does_nothing_twice(firm):
+def test_no_upgrade_makes_a_template_and_a_draft_is_no_template_yet(firm):
+    """The upgrade that once made the summary template as a draft is gone: an install and an upgrade add no records, and a person
+    loads the organization's own Word file."""
     uid = "openteams-4-sbir-templates"
-    assert uid in firm.pack.upgrades and int(firm.pack.version) >= 4
-    assert not templates_of(firm) and uid in firm.db.get_setting("pack_upgrades_done")   # a fresh install has nothing to upgrade
-    firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") if u != uid])
-    done = firm.run_pack_upgrades()
-    assert {"upgrade": uid, "templates": 1} in done
-    got = templates_of(firm)
-    assert [d["title"] for d in got] == [SUMMARY]
-    assert all(d["status"] == "draft" and d["keeper"] == "priya" and d["template"] for d in got)
-    (space,) = [s for s in firm.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Templates"]   # made by the upgrade: the firm had none
-    assert all(d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent") for d in got)
-    again = firm.pack.upgrades[uid](firm, {"id": "hub", "kind": "automation", "name": "Nova"})
-    assert again == {"templates": 0} and len(templates_of(firm)) == 1 and len(firm.records.search("DocumentFolder", limit=None)) == 0
-    firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") if u != uid])
-    assert firm.run_pack_upgrades() == [{"upgrade": uid, "templates": 0}] and len(templates_of(firm)) == 1
-    # a draft is no template yet: the review is written plain, saying so, until a person has it released
+    assert uid not in firm.pack.upgrades and not templates_of(firm)
+    assert firm.run_pack_upgrades() == [] and not templates_of(firm)
+    # a draft (made by hand) is no template yet: the review is written plain, saying so, until a person has it released
+    made = tpl(firm).make_drafts(firm, firm.member("priya"), firm._lib.config.settings(firm))
+    assert [m["title"] for m in made] == [SUMMARY]
     ref = reviewed(firm)
     assert NO_SUMMARY in " ".join(history_comments(firm, ref))
 

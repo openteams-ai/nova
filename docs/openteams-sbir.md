@@ -102,6 +102,7 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 }
 ```
 
+- `lead` is optional (the overlay sets none): the month's lead is the one active person in the `sbir-lead` group. With several, a policy owner names one in this setting; with none, or with several and none named, the monthly run stops, says why, and tells the owners (the clock does not try again until a person starts the month from the work's page). The first month made on a new organization also makes both SBIR spaces; the agencies are the setting's until there are Agency records.
 - `name` begins each batch's title; `space` is the private document space (name or key) that holds each month's batch and its submissions (SBIR Documents), and `templates_space` the private space the SBIR templates are kept in (SBIR Templates, with the same SBIR groups); each is made when it is not there.
 - **In the browser.** The overlay declares these keys' schema (`settings` in its pack.json, core 1.31): under Settings, **SBIR work** shows
   `name`, `lead`, `space`, `templates_space` (Template space), the names of a month's two folders (`topics_folder`, `submissions_folder`; Topics
@@ -162,9 +163,7 @@ released revision**, never a draft one, so a new revision applies to the next ba
   written as before and says so in words, in the action's note and the record's comment: "No released SBIR monthly summary template, so the review was written as
   a plain document." A batch is never held back for it. Accepting a batch with no released submission template makes no submission: nothing is made and the refusal says why.
 - **Made by.** The demo (`init --overlay openteams`) makes the monthly template and releases it through document control's own path, kept by one demo
-  person who may write documents and released by another who may release them (Priya and Ethan, one each way): the two-person rule holds. An overlay upgrade
-  (`openteams-4-sbir-templates`) makes it as a **draft** on an existing organization, kept by the lead, for a person to send for review and have released; it makes
-  nothing where a template with that title exists. Both are invented, built in code: no Word file is kept in the repository.
+  person who may write documents and released by another who may release them (Priya and Ethan, one each way): the two-person rule holds. (Overlay version 17: installing the overlay or upgrading it makes no template; the upgrade `openteams-4-sbir-templates` that made it as a draft is gone. An organization loads its own Word file as the summary template, and until one is released a batch is a plain document.) The template the demo made is invented, built in code: no Word file is kept in the repository.
 - The templates are controlled documents in force once released, but they are forms, not company knowledge: a document ticked as a template is left out of the analyst's `type:Document@in_use` source (document control's `Document` says `pattern_field = "template"`, core 1.37), as are the skeleton documents a template package holds. So the analyst reads none of them and cannot cite a blank form as a capability. A source that names a template (`record:Document/<id>`) would still read it.
 
 ## The agent only drafts
