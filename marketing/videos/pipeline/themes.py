@@ -202,6 +202,8 @@ def overlay_colours(theme: str) -> list[tuple[str, str, str, float, float]]:
     now = o["chip-now-bg"]
     pairs = [("lower third", o["lower-ink"], solid(o["lower-bg"], page), 4.5), ("strip: the name", o["strip-name"], o["strip-bg"], 4.5),
              ("strip: a chip", o["chip-ink"], o["strip-bg"], 4.5),
+             ("strip: a level's mark", o["level-ink"], o["strip-bg"], 4.5), ("strip: a level's name", o["level-name"], o["strip-bg"], 4.5),
+             ("strip: the level separator", o["level-sep"], o["strip-bg"], 3.0),   # a "›" mark, not text
              ("strip: a done chip", o["chip-done-ink"], over(o["chip-done-ink"], o["strip-bg"], .12), 4.5),
              ("strip: the current chip", o["chip-now-ink"], now, 4.5),
              ("strip: the tick", o["tick"], o["strip-bg"], 3.0),
