@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from nova import office_write, schema
+from nova import ids as newid
 from nova.store import utcnow
 
 READ = "I have read and understood this document"   # the document's signature, and the training record's move
@@ -720,7 +721,49 @@ def upgrade_spaces(hub, actor):
     return {"documents_moved": moved, "spaces_and_folders_made": home.get("made", []), "more": len(rows) == hub.UPGRADE_BATCH}
 
 
-UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-spaces": upgrade_spaces}
+BODY_NOTE = "Text this document held before documents lost their body:"
+
+
+def upgrade_body_to_comment(hub, actor):
+    """dms-56-body-to-comment: a document no longer has a body. Text one held stays in its stored record, untouched (a strict
+    type keeps a key its record already held, core 1.46), and is shown once as a comment by Nova that begins with
+    ``BODY_NOTE`` (that comment is what marks a document as done, so a second run posts none). No new version is written, so a
+    released document's digest and its signatures stay current. A body over a comment's length is split over several comments
+    in order; only the first carries the note. None until the Document type is in force; then a batch of documents a call, in id
+    order from where the last stopped."""
+    if hub.record_type("Document") is None:
+        return None
+    kinds = [t for t in hub.record_types() if hub.is_a(t, "Document")]
+    rows = hub.db.records.find({"type": {"$in": kinds}, "_id": {"$gt": hub.upgrade_state.get("after") or ""}},
+                               sort="_id", limit=hub.UPGRADE_BATCH, fields=["_id"])
+    posted = []
+    for row in rows:
+        hub.upgrade_state["after"] = row["_id"]
+        ref = row["_id"]
+        rec = hub.records.read(*ref.split("/", 1)) or {}
+        text = rec.get("body")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        if any(str(c.get("body") or "").startswith(BODY_NOTE) for c in hub.db.live_comments.find({"ref": ref})):
+            continue
+        text, first = text.strip(), True
+        while text:
+            head = (BODY_NOTE + "\n\n") if first else ""
+            chunk, text = text[:4900 - len(head)], text[4900 - len(head):]
+            cid = newid.new("c-")
+            with hub.db:
+                seq = hub.track.append(actor, "comment.added", ref, data={"comment": cid, "on": "page"})
+                hub.db.live_comments.insert({
+                    "_id": cid, "id": cid, "ref": ref, "field": "", "file": "", "quote": "", "before": "", "after": "",
+                    "body": head + chunk, "by": actor["id"], "agent": False, "at": utcnow(), "replies": [],
+                    "resolved": False, "mentions": [], "seq": seq})
+            first = False
+        posted.append(ref)
+    return {"documents_with_a_comment": posted, "more": len(rows) == hub.UPGRADE_BATCH}
+
+
+UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-spaces": upgrade_spaces,
+            "dms-56-body-to-comment": upgrade_body_to_comment}
 
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,
@@ -905,7 +948,7 @@ def _demo_procedure(hub, installer: dict, folder: str, keeper: str) -> None:
         data = office_write.docx(title, [("h1", title), *(("p", line) for line in says)])
         file = hub.add_file(installer, "Document", data, f"SOP-014 revision {number}.docx", DOCX)
         released = {"revision": number, "status": "released", "effective": on, "change_summary": changed,
-                    "file": file, "body": "\n\n".join(says)}
+                    "file": file}
         if not ref:
             made = hub.create_record(installer, "Document", {
                 "title": title, "number": "SOP-014", "owned_by": {"reference": f"DocumentFolder/{folder}"},

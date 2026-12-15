@@ -355,7 +355,7 @@ def test_a_document_released_there_asks_nobody_to_read_it_and_says_so(firm):
     ethan, priya = M(firm, "ethan"), M(firm, "priya")
     from dmstree import MIME, office
     file = firm.add_file(ethan, "Document", office("docx"), "Handling a visit.docx", MIME["docx"])
-    made = make_doc(firm, ethan, {"title": "Handling a visit", "body": "Greet them.", "keeper": "ethan",
+    made = make_doc(firm, ethan, {"title": "Handling a visit", "words": "Greet them.", "keeper": "ethan",
                                   "trainees": ["priya", "sbir-lead"], "file": file})
     ref = f"Document/{made['id']}"
     run = open_run(firm, "dms-document", ref)

@@ -91,10 +91,6 @@
       "help": "the document folder the batch is in (its owner): its month's Topics folder"
     },
     {
-      "name": "body",
-      "show": false
-    },
-    {
       "name": "file",
       "label": "Topics, summary and review",
       "attach": false,

@@ -576,8 +576,10 @@ def test_a_released_template_is_filled_by_the_values_given_and_filed_as_a_new_dr
     mref = f"Document/{made['id']}"
     assert made["status"] == "draft" and made["title"] == "Brief for the workshop move" and made["keeper"] == "rana"
     assert hub.key_of(mref).startswith("DOC-") and not made.get("template")  # keyed as any document is
-    assert f"[[{ref}|" in made["body"] and f"[[Document/{other['id']}|" in made["body"]
-    assert {"rel": "mentions", "ref": mref, "hand": False} in hub.linked(rana, ref)  # the template's page shows the draft made from it
+    assert "body" not in made   # the note of where it came from is the first version's comment, with made_from
+    assert made["change_summary"].startswith("First issue, filled from the template Project brief on ") and made["change_summary"].endswith(", for Hand hygiene.")
+    assert made["made_from"] == {"reference": ref}
+    assert {"rel": "made_from", "ref": mref, "hand": False} in hub.linked(rana, ref)  # the template's page shows the draft made from it
     assert {"rel": "mentions", "ref": mref, "hand": False} in hub.linked(rana, f"Document/{other['id']}")  # and so does what it is for
     data, _ = hub.read_file(rana, mref, made["file"]["blob"])
     xml = document_xml(data)

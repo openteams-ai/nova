@@ -407,7 +407,7 @@ def test_sending_a_document_for_review_asks_what_changed_in_the_same_dialog_and_
     hub = dms
     _step_asks(hub, monkeypatch, NOTE)
     rana = M(hub, "rana")
-    d = make_doc(hub, rana, {"title": "Mooring procedure", "body": "Tie up fore and aft.", "keeper": "rana", "file": _file(hub)})
+    d = make_doc(hub, rana, {"title": "Mooring procedure", "words": "Tie up fore and aft.", "keeper": "rana", "file": _file(hub)})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)
     app = App(hub, dev=True)
@@ -426,7 +426,7 @@ def test_the_move_dialog_keeps_what_was_typed_when_a_pick_is_missing(dms, monkey
     from test_module_workflows import open_run
     hub = dms
     _step_asks(hub, monkeypatch, NOTE)
-    d = make_doc(hub, M(hub, "rana"), {"title": "Haul-out procedure", "body": "Chock the keel.", "keeper": "rana", "file": _file(hub)})
+    d = make_doc(hub, M(hub, "rana"), {"title": "Haul-out procedure", "words": "Chock the keel.", "keeper": "rana", "file": _file(hub)})
     open_run(hub, "dms-document", f"Document/{d['id']}")
     app = App(hub, dev=True)
     code, _, page = post(app, f"/records/Document/{d['id']}/move", "rana", to="review", _screen="1", **{"task:note": "Chocks added"})
@@ -492,7 +492,7 @@ NOTE_FIELD = {"name": "note", "label": "What changed", "type": "text", "required
 
 def _move_to_review(hub, who="rana", **answer):
     from conftest import M, make_doc
-    d = make_doc(hub, M(hub, "rana"), {"title": "Slipway procedure", "body": "Wedge the cradle.", "keeper": "rana", "file": _file(hub)})
+    d = make_doc(hub, M(hub, "rana"), {"title": "Slipway procedure", "words": "Wedge the cradle.", "keeper": "rana", "file": _file(hub)})
     ref = f"Document/{d['id']}"
     return ref, lambda: hub.move_record(M(hub, who), ref, "review", {}, answer=answer,
                                         assign={"dms-document/approve": "amara"}, assign_required=True)

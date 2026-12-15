@@ -211,8 +211,8 @@ def test_the_sidebar_has_one_entry_document_spaces_and_the_documents_board_stays
     assert page[0] == 200 and not (tabs and "Controlled documents" in tabs.group(0))   # what it holds is in the tree beside it
     form = call(server, "GET", "/records/DocumentFolder/new", tok)[1]
     assert 'name="title"' in form
-    # a folder has no text of its own: its form has no body box, as a document's has
-    assert form.count('name="body"') == 0 < call(server, "GET", "/records/Document/new", tok)[1].count('name="body"')
+    # neither a folder nor a document has text of its own: no body box (a document's words are its file)
+    assert form.count('name="body"') == 0 == call(server, "GET", "/records/Document/new", tok)[1].count('name="body"')
 
 
 def _nav(html):

@@ -100,7 +100,7 @@ def arm(hub, mid):
 
 def a_document(hub):
     """A controlled document a person made (its reference), kept in a document space."""
-    rec = make_doc(hub, M(hub, "priya"), {"title": "A policy", "body": "Words."})
+    rec = make_doc(hub, M(hub, "priya"), {"title": "A policy", "words": "Words."})
     return f"Document/{rec['id']}"
 
 
@@ -307,7 +307,7 @@ def test_a_web_agent_is_refused_at_every_mutation_path_even_when_forced_to_hold_
     version = h.records.read(*ref.split("/"))["meta"]["versionId"]
     n_docs = len(h.records.search("Document", limit=None))
     paths = {
-        "create a record": lambda: make_doc(h, R, {"title": "No", "body": "No"}),
+        "create a record": lambda: make_doc(h, R, {"title": "No", "words": "No"}),
         "update a record": lambda: h.update_record(R, ref, {"title": "No"}),
         "move a record": lambda: h.move_record(R, ref, "review"),
         "start a workflow": lambda: h.engine.start(R, "dms-document", record=ref),

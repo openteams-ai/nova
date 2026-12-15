@@ -462,9 +462,9 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     assert code == 303
     sigs = call(server, "GET", f"/records/Document/{doc['id']}?tab=signatures", amara)[1]
     assert "Amara Okafor" in sigs and "current" in sigs
-    assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 422
+    assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"title": "New title"})[0] == 422
     assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft", "revision_reason": "Revised", "assign:dms-document/revise": "rana"})[0] == 303
-    assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 303
+    assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"title": "New title"})[0] == 303
     sigs = json.loads(call(server, "GET", f"/api/records/Document/{doc['id']}/signatures", amara)[1])
     assert sigs["signatures"][0]["current"] is False and len(sigs["seen"]) == 64
     # over the API the request's own token is the credential, and seen is still required
@@ -1333,10 +1333,9 @@ def test_formatted_text_starts_its_editor_from_the_servers_own_safe_rendering(no
     assert 'aria-describedby="md-body-help"' in page and 'id="md-body-help"' in page
     assert '<datalist id="md-body-titles">' in page and '<option value="On-call guide">' in page
 
-    # a controlled document's text is formatted text too
-    assert any(f["path"] == "body" and f["type"] == "markdown" for f in hub.record_type("Document").fields)
-    form = call(server, "GET", "/records/Document/new", amara)[1]
-    assert 'class="markdown"' in form and 'class="md-start"' in form
+    # a controlled document has no formatted text of its own: its words are its file
+    assert hub.record_type("Document").field("body") is None
+    assert 'name="body"' not in call(server, "GET", "/records/Document/new", amara)[1]
 
 
 def test_the_member_menu_and_settings(hub, server):
@@ -1452,7 +1451,7 @@ def test_a_refused_create_or_edit_keeps_everything_typed(hub, server):
     assert '<span class="req" aria-hidden="true"> *</span>' in page and "required</p>" in page
     assert 'href="/start" data-modal>← Back</a>' in page
     rana = _modules(hub, server)
-    doc = make_doc(hub, hub.member("rana"), {"title": "Sharps", "body": "B."})
+    doc = make_doc(hub, hub.member("rana"), {"title": "Sharps", "words": "B."})
     url = f"/records/Document/{doc['id']}"
     form = {"_version": str(doc["meta"]["versionId"]), "title": "", "body": "A new account of it"}
     code, page = call(server, "POST", f"{url}/edit", rana, form=form)

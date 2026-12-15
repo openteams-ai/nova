@@ -76,7 +76,7 @@ def firm(monkeypatch):
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-fill"]}})
         h.create_record(h.member("priya"), "DocumentSpace", {"name": "SBIR Documents", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
         home = h.create_record(h.member("priya"), "DocumentSpace", {"name": COMPANY})   # an open space, with the company's own document
-        make_doc(h, h.member("priya"), {"title": HANDBOOK, "body": "How the team works: weekly planning, review before release.",
+        make_doc(h, h.member("priya"), {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
                                         "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
     h = snapshot_hub("openteams:sbir", "openteams", build)
     ob.use_standin(h)   # the test topic feed, in the place the collector looks for its stand-in
@@ -152,7 +152,7 @@ def write_doc(h, by, title, body, number=None):
     who = h.member(by)
     word = h.add_file(who, "Document", office_write.docx(title, [("p", para) for para in body.split("\n\n")]), f"{title}.docx",
                       "application/vnd.openxmlformats-officedocument.wordprocessingml.document")   # a document is its file: no review of an empty page
-    d = make_doc(h, who, {"title": title, "body": body, "keeper": by, "file": word, **({"number": number} if number else {})})
+    d = make_doc(h, who, {"title": title, "words": body, "keeper": by, "file": word, **({"number": number} if number else {})})
     return f"Document/{d['id']}"
 
 

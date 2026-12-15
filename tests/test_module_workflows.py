@@ -20,9 +20,9 @@ def make_doc(hub, actor, data):
     from nova import office_write
     if not data.get("file"):
         title = data.get("title") or "Document"
-        data = {**data, "file": hub.add_file(actor, "Document", office_write.docx(title, [("h1", title), ("p", data.get("body") or title)]),
+        data = {**data, "file": hub.add_file(actor, "Document", office_write.docx(title, [("h1", title), ("p", data.get("words") or title)]),
                                              f"{title}.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")}
-    return _make_doc(hub, actor, data)
+    return _make_doc(hub, actor, {k: v for k, v in data.items() if k != "words"})
 
 
 def install(hub, name, by="rana"):
@@ -62,7 +62,7 @@ def docs(hub):
 def test_a_document_revision_is_walked_by_its_own_workflow_from_draft_to_in_force(docs):
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Hand hygiene", "words": "Wash.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)  # making it started its workflow, about it
     assert step_state(hub, run, "revise") == "active"  # a task, with its owner (or a document author)
@@ -98,7 +98,7 @@ def test_a_document_revision_is_walked_by_its_own_workflow_from_draft_to_in_forc
 def test_a_returned_document_goes_back_to_its_author_and_the_next_pass_is_reviewed_again(docs):
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Sharps", "body": "Bin."})
+    d = make_doc(hub, rana, {"title": "Sharps", "words": "Bin."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     first = open_run(hub, "dms-document", ref)
@@ -136,7 +136,7 @@ def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(d
     for typed in ({"revision": 9}, {"effective": "2020-01-01"}):
         with pytest.raises(Denied, match="changes only through a workflow"):
             make_doc(hub, rana, {"title": "Spill kit", **typed})
-    d = make_doc(hub, rana, {"title": "Spill kit", "body": "Absorb.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Spill kit", "words": "Absorb.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     page = str(app.page_record({"me": rana, "query": {}, "path": f"/records/{ref}"}, *ref.split("/", 1)))
     empty = "".join(re.findall(r"<th>Not filled in</th><td[^>]*>([^<]*)</td>", page))
@@ -193,7 +193,7 @@ def test_a_document_in_force_is_proposed_obsolete_with_its_reason_and_nothing_el
     dialog asks for (the reason it is withdrawn) and nothing else."""
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Sharps", "body": "Use the yellow bin."})
+    d = make_doc(hub, rana, {"title": "Sharps", "words": "Use the yellow bin."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     i = item_for(hub, open_run(hub, "dms-document", ref), "approve")
@@ -287,7 +287,7 @@ def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the
 
 def _three_passes(hub):
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Sharps bins", "body": "Use a bin.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Sharps bins", "words": "Use a bin.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     first = open_run(hub, "dms-document", ref)
@@ -312,7 +312,7 @@ def test_when_separation_of_duties_keeps_every_holder_out_a_policy_owner_is_told
     hub = docs
     rana = M(hub, "rana")
     holders = hub.active_holders("document-controller", persons_only=True)
-    d = make_doc(hub, rana, {"title": "Nobody to approve", "body": "B"})
+    d = make_doc(hub, rana, {"title": "Nobody to approve", "words": "B"})
     ref = f"Document/{d['id']}"
     for m in holders:  # every document controller writes part of it
         hub.update_record(M(hub, m["id"]), ref, {"body": f"B, {m['id']}"})
@@ -361,7 +361,7 @@ def earlier_dms(hub, tmp_path, monkeypatch):
 
 
 def _document(hub, title, by="rana"):
-    d = make_doc(hub, M(hub, by), {"title": title, "body": "B.", "keeper": by})
+    d = make_doc(hub, M(hub, by), {"title": title, "words": "B.", "keeper": by})
     return f"Document/{d['id']}"
 
 

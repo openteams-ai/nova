@@ -448,14 +448,14 @@ def act_fill(engine, run, step, params, actor):
     att = hub.add_file(actor, doc["resourceType"], made, f"{title}.docx", DOCX)   # what is made is the template's own kind of document
     about = _ref(params.get("record"))
     target = hub.records.read(*about.split("/", 1)) if "/" in about else None
-    lines = [f"Filled from the template [[{doc['resourceType']}/{doc['id']}|{hub.short_title(doc)}]] on {engine.now().date().isoformat()}."]
+    says = f"First issue, filled from the template {hub.short_title(doc)} on {engine.now().date().isoformat()}"
     if target is not None:
-        lines.append(f"It is for [[{about}|{hub.short_title(target)}]].")
+        says += f", for {hub.short_title(target)}"
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
     new = hub.create_record(actor, doc["resourceType"], {
         **where, "title": title, "keeper": params.get("keeper"), "file": att,
-        "change_summary": f"First issue, filled from the template {hub.short_title(doc)}.",
-        "body": "\n\n".join(lines),
+        "change_summary": says + ".",
+        "made_from": {"reference": f"{doc['resourceType']}/{doc['id']}"},
     }, run_id=run["id"])
     ref = f"{doc['resourceType']}/{new['id']}"
     return {"reference": ref, "id": new["id"], "blob": att["blob"],

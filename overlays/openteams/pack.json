@@ -37,7 +37,7 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.45",
+    "requires_core": "1.47",
     "changes": [
       "17: the overlay names no people: they come from Tapas (or `nova init --owner`), each admitted into groups by a member admin. The analyst agent is made with the first owner as its sponsor (its `sponsor` says first-owner), and the first owner holds the organization's owner relation. The SBIR lead is found from the SBIR lead group (one person; several: the Default owner setting names one; none: the month's run waits and tells the owners), no longer the member named in `lead`.",
       "17: installing the overlay makes no SBIR records: the two SBIR spaces are made when the lead opens the first month, the agencies come from the setting until there are Agency records, and a month's batch is a plain document until a summary template is released. The upgrade that made that template as a draft is gone.",

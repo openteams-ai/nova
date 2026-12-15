@@ -800,6 +800,13 @@ def make_doc(hub, actor, data):
     """A controlled document made by ``actor``, kept in the first document space there is (``data`` may say where it is
     kept: ``owned_by``, and ``parent`` for a folder). A document is never loose."""
     where = {} if data.get("owned_by") or data.get("parent") else {"owned_by": {"reference": a_document_space(hub)}}
+    data = dict(data)
+    words = data.pop("words", None)   # what the file says (a document has no body: its words are its file)
+    if words is not None and not data.get("file"):
+        from nova import office_write
+        title = data.get("title") or "Document"
+        data["file"] = hub.add_file(actor, "Document", office_write.docx(title, [("p", para) for para in str(words).split("\n\n")]),
+                                    f"{title}.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     return hub.create_record(actor, "Document", {**where, **data})
 
 

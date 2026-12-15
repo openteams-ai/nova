@@ -152,8 +152,8 @@ def dms(hub):
 
 def test_titles_written_before_a_type_kept_an_index_are_indexed_the_first_time_one_is_looked_up(dms):
     hub, rana = dms, M(dms, "rana")
-    a = make_doc(hub, rana, {"title": "Alpha policy", "body": "plain words"})
-    b = make_doc(hub, rana, {"title": "Beta policy", "body": "see [[Alpha policy]] and [[work:12]]"})
+    a = make_doc(hub, rana, {"title": "Alpha policy", "words": "plain words"})
+    b = make_doc(hub, rana, {"title": "Beta policy", "words": "see [[Alpha policy]] and [[work:12]]"})
     refs = [f"Document/{a['id']}", f"Document/{b['id']}"]
     for r in refs:  # as they were when the type had no index: nothing indexed, and the hub not told it had
         hub.db.titles.delete({"_id": r})
