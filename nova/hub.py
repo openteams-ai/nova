@@ -393,6 +393,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _stored_names_upgraded(self) -> None:
         db = self.db
+        if "demo_picks" in db.collections():  # who a viewer picked to act as: the picker is gone (its demo.picked events stay on the track)
+            db.db.drop_collection("demo_picks")
         with db:
             for old, new in self.OLDER_SETTINGS.items():
                 value = db.get_setting(old)

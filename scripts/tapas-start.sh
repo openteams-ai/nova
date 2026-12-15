@@ -94,7 +94,7 @@ stop_one() {  # stop_one <pid> <name>: ask, wait up to 30 s, then insist
 shutdown() {  # Nova first, then Collabora, then SearXNG, then mongod
     trap '' TERM INT
     say "stopping"
-    stop_one "$CHECK_PID" selfcheck   # before Nova, and before mongod: it may be walking an item
+    stop_one "$CHECK_PID" selfcheck   # before Nova, and before mongod
     stop_one "$NOVA_PID" nova
     stop_one "$COOL_PID" coolwsd
     stop_one "$SEARX_PID" searxng

@@ -7283,61 +7283,29 @@ def test_the_setup_code_refusal_names_who_may_issue_it_or_the_holders_command(hu
             assert ok == (refused is None), (actor["id"], target)
 
 
-def test_a_demo_hub_sets_its_peoples_passphrases_from_the_command_line_hashed_and_on_the_track(hub, demo_flagged, monkeypatch,
-                                                                                                capsys):
-    """A demo (``init --demo``) signs as its people: a member admin at the hub's computer sets their passphrase from
-    the command line (read from the environment or stdin, never an argument). Each is stored as any passphrase is,
-    hashed, and the track says it was set and by whom, never what it is; all or none; never an agent's."""
+def test_no_one_sets_another_persons_passphrase_from_the_command_line(hub, monkeypatch):
+    """A passphrase is set by its person (a setup code for the first): there is no command, call or page that sets
+    other people's, as the demo's ``member set-passphrase`` did."""
     from nova import cli
-    from nova.credentials import check_passphrase
-    words = "kettle orchard lantern"
-    rana = M(hub, "rana")
-    assert hub.is_demo()
-    with pytest.raises(Denied):
-        hub.set_demo_passphrases(M(hub, "jo"), ["jo"], words)  # not a member admin
-    with pytest.raises(Denied):
-        hub.set_demo_passphrases(M(hub, "scribe-agent"), ["jo"], words)  # an agent never does
-    with pytest.raises(Invalid, match="not a person"):
-        hub.set_demo_passphrases(rana, ["noor", "scribe-agent"], words)  # an agent never signs
-    with pytest.raises(Invalid, match="at least"):
-        hub.set_demo_passphrases(rana, ["noor"], "too short")
-    assert not hub.has_passphrase("noor")  # all or none
-    monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)
-    monkeypatch.setenv("NOVA_PASSPHRASE", words)
-    with pytest.raises(SystemExit):
-        cli.main(["member", "set-passphrase", "--as", "rana"])  # nobody named
-    cli.main(["member", "set-passphrase", "--every-person", "--as", "rana"])
-    assert words not in capsys.readouterr().out
-    people = [m["id"] for m in hub.members("person") if m["status"] == "active"]
-    assert "amara" in people and "scribe-agent" not in people
-    for mid in people:
-        row = hub.db.passphrases.get(mid)
-        assert row["set_by"] == "cli:rana" and row["issued_by"] is None
-        assert row["hash"].startswith("scrypt$") and words not in row["hash"] and check_passphrase(words, row["hash"])
-    hub.reauthenticate(M(hub, "amara"), words)  # she signs with it
-    with pytest.raises(Denied):
-        hub.reauthenticate(M(hub, "amara"), "")
-    track = hub.track.list(limit=5000)
-    set_ = {e["subject"]: e for e in track if e["action"] == "credential.passphrase_set"}
-    assert all(set_[f"member:{mid}"]["data"]["how"] == "set from the command line on a demo organization" for mid in people)
-    assert all(set_[f"member:{mid}"]["actor"] == "cli:rana" for mid in people)
-    assert words not in json.dumps(track, default=str)
-    from nova.web import server
-    assert "set_demo_passphrases" not in Path(server.__file__).read_text()  # no page or API call reaches it
+    assert not hasattr(hub, "set_demo_passphrases") and not hasattr(cli, "_passphrase_given")
+    with pytest.raises(SystemExit):  # the argument parser knows no such member command
+        cli.main(["member", "set-passphrase", "--every-person", "--as", "rana"])
+    with pytest.raises(Denied):  # not even a member admin sets it for someone else
+        hub.set_passphrase(M(hub, "rana"), "amara", "kettle orchard lantern")
+    assert not hub.has_passphrase("amara")
+    hub.set_passphrase(M(hub, "amara"), "amara", "kettle orchard lantern")  # the person does
+    assert hub.has_passphrase("amara")
 
 
-def test_a_hub_set_up_for_use_never_sets_a_passphrase_from_the_command_line(tmp_path, monkeypatch):
-    """Only a hub its signed track says was set up as a demo takes a passphrase from the command line: one set up for
-    use refuses it, and writing ``demo`` into its install event does not make it one."""
+def test_writing_demo_into_an_install_event_does_not_make_a_hub_a_demo(tmp_path, monkeypatch):
+    """Only what the signed track says counts: ``demo`` written into the install event by someone without the secret
+    does not make a hub a demo."""
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     state = tmp_path / "state"
     Hub(state, pack=workshop_overlay()).install(workshop_overlay())
     hub = Hub(state)
     assert not hub.is_demo()
-    with pytest.raises(Denied, match="only a demo organization"):
-        hub.set_demo_passphrases(M(hub, "rana"), ["amara"], "kettle orchard lantern")
-    assert not hub.has_passphrase("amara")
     first = hub.track.trusted({"action": "organization.installed"}, limit=1)[0]
     _raw_db().events.update({"seq": first["seq"]}, {"$set": {"data.demo": True}})  # by someone without the secret
     assert not Hub(state).is_demo()
