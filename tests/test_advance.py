@@ -282,9 +282,16 @@ def test_an_answer_that_does_not_pass_fails_the_calling_step_and_changes_nothing
 def test_answer_and_assign_are_tables(chores):
     hub = chores
     ref = _chore(hub)
-    run = _go(hub, ref, "working", 'answer = "no"\n')
+    from nova.hub import Invalid
+    # written out as text, they are refused when the workflow is written (the action declares them as tables)
+    for bad in ('answer = "no"\n', 'assign = "liam"\n'):
+        with pytest.raises(Invalid, match="the workflow has problems") as e:
+            _go(hub, ref, "working", bad)
+        assert any(bad.split(" =")[0] + " is a table" in p for p in e.value.problems), e.value.problems
+    # a value read from the run that turns out to be text fails the step
+    run = _go(hub, ref, "working", 'answer = "{{run.record}}"\n')
     assert run["steps"]["close"]["state"] == "failed" and "answer is a table" in run["steps"]["close"]["error"]
-    run = _go(hub, ref, "working", 'assign = "liam"\n')
+    run = _go(hub, ref, "working", 'assign = "{{run.record}}"\n')
     assert run["steps"]["close"]["state"] == "failed" and "assign is a table" in run["steps"]["close"]["error"]
     assert _status(hub, ref) == "waiting"
 
