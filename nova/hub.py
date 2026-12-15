@@ -1880,6 +1880,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with self.db:
             self.db.set_setting("pack", str(p.dir))
             self.db.set_setting("organization", p.organization)
+            if "blank_kinds" not in p.organization:   # a new organization starts on the OpenDocument blanks; an older one
+                local = self.db.get_setting("organization_local", {}) or {}   # without the key keeps reading office_format
+                self.db.set_setting("organization_local", {**local, "blank_kinds": list(self.BLANK_DEFAULTS["opendocument"])})
             self.db.set_setting("pack_config", self._pack_config(p))
             root = self.track.append(installer, "organization.installed", f"organization:{p.organization['id']}",
                                      data={"pack": p.id, "name": p.organization.get("name"), "version": p.version,

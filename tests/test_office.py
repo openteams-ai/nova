@@ -652,7 +652,12 @@ def test_new_document_offers_what_the_organization_ticked_that_the_field_accepts
     rana = M(hub, "rana")
     rec = make_doc(hub, rana, {"title": "Rota", "status": "draft"})
     path = f"/records/Document/{rec['id']}"
-    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "xlsx", "odp"]   # no setting: from office_format
+    assert hub.organization["blank_kinds"] == ["odt", "ods", "odp"]   # a new organization starts on these
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["odt", "ods", "odp"]
+    local = hub.db.get_setting("organization_local", {})   # an organization from before the setting: no key, so office_format
+    hub.db.set_setting("organization_local", {k: v for k, v in local.items() if k != "blank_kinds"})
+    assert "blank_kinds" not in hub.organization and hub.blank_kinds() == ["docx", "xlsx", "odp"]
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "xlsx", "odp"]
     hub.set_organization(rana, {"office_format": "opendocument"})
     assert hub.blank_kinds() == ["odt", "ods", "odp"]
     assert _new_document_kinds(_page(app, path)[2].decode()) == ["odt", "ods", "odp"]
@@ -677,8 +682,8 @@ def test_a_blank_kind_the_field_does_not_accept_is_not_offered(docs, mock_cool, 
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     app = App(hub, dev=True)
     f = dict(hub.record_type("Document").field("file"))
-    assert [k for k, _ in app.blank_kinds_for(f)] == ["docx", "xlsx", "odp"]
-    assert [k for k, _ in app.blank_kinds_for({**f, "accept": ["xlsx", "pdf"]})] == ["xlsx"]
+    assert [k for k, _ in app.blank_kinds_for(f)] == ["odt", "ods", "odp"]
+    assert [k for k, _ in app.blank_kinds_for({**f, "accept": ["ods", "pdf"]})] == ["ods"]
     assert app.blank_kinds_for({**f, "office": False}) == []
 
 
@@ -703,7 +708,7 @@ def test_the_settings_page_shows_the_blank_kinds_as_checkboxes_and_saves_them(do
     app = App(hub, dev=True)
     page = _page(app, "/settings/organization", "rana")[2].decode()
     assert "Exports are made as" in page and "Blank files offered" in page
-    assert re.search(r'name="blank_kinds" value="docx" checked', page) and not re.search(r'name="blank_kinds" value="odt" checked', page)
+    assert re.search(r'name="blank_kinds" value="odt" checked', page) and not re.search(r'name="blank_kinds" value="docx" checked', page)
     base = b"name=Test&escalation_role=document-controller&timezone=America%2FHalifax&_blank_kinds=1"
     code, _, body = _page(app, "/settings/organization", "rana", "POST", base + b"&blank_kinds=odt&blank_kinds=ods")
     assert code == 200, body.decode()[:300]
