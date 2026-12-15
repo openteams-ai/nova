@@ -85,7 +85,7 @@ from ..visibility import Viewer, without_kept, workflow_classes as visibility_cl
 from . import prefix as prefixmod
 from .holder import HolderWords, holder
 from .analytics_pages import AnalyticsPages
-from .assets import COLS_BOOT, CSS, ICON_SVG, ICONS, JS, font_file
+from .assets import COLS_BOOT, CSS, ICON_SVG, ICONS, JS, font_file, vendor_scripts, vendor_url
 from .bpmn_pages import BpmnPages
 from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
@@ -342,7 +342,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         self._local.memos = {}  # what a list of work asks again of each row, asked once a request (``_memo``)
         SIGNED_IN_THROUGH.set(None)  # how a signer signed in is said by this request alone (``confirm_tapas_signer``)
         try:
-            if path not in self.STATIC and not path.startswith("/static/fonts/"):
+            if path not in self.STATIC and not path.startswith(("/static/fonts/", "/static/vendor/")):
                 self.hub.sync_modules()  # a module the command line installed, upgraded or removed: loaded, or taken out
             if path.startswith("/wopi/"):  # Collabora, with an access token of its own (office_pages, wopi.py)
                 return self.handle_wopi(method, raw_path, headers, body)
@@ -383,6 +383,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if method == "GET" and path in self.STATIC:
             ctype, text = self.STATIC[path]
             return 200, {"Content-Type": ctype, "Cache-Control": "no-cache"}, text.encode()
+        if method == "GET" and path.startswith("/static/vendor/"):  # the vendored scripts (nova/web/vendor), by digest
+            script = vendor_scripts().get(path.rpartition("/")[2])
+            if script is not None:
+                return 200, {"Content-Type": "text/javascript; charset=utf-8",
+                             "Cache-Control": "public, max-age=31536000, immutable"}, script
         if method == "GET" and (face := font_file(path)) is not None:  # the bundled fonts (nova/web/fonts, SIL OFL)
             return 200, {"Content-Type": "font/woff2", "Cache-Control": "public, max-age=604800"}, face
         if not is_api:
@@ -955,11 +960,12 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     # ================================================================================================ pages
     def layout(self, req, title: str, body: str, *, crumbs=(), actions: str = "", subnav: str = "",
                heading: bool = True, above: str = "", status: str = "", bleed: bool = False,
-               wide: bool = False) -> str:
+               wide: bool = False, scripts: tuple = ()) -> str:
         """A page. ``status``: what sits beside its title (a record's state, who holds it, when it is due).
         ``bleed``: the page fills the window under the top bar, with no heading row and no padding. A page for
         no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
-        body; ``wide``: a wider card."""
+        body; ``wide``: a wider card.
+        ``scripts``: vendored scripts (``assets.VENDOR_SCRIPTS``) this page loads after Nova's own: a page that doesn't ask loads none."""
         me = req.get("me")
         p = self.hub.organization
         name = p.get("name", "Nova")
@@ -969,7 +975,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         head = (f'<!doctype html><html lang="en"{theme}{mode}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
                 f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
-                f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script></head><body>')
+                f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>'
+                + "".join(f'<script src="{e(vendor_url(s))}" defer></script>' for s in scripts) + '</head><body>')
         crumb = ""
         if crumbs:
             crumb = ('<div class="crumbs">' + '<span class="sep">/</span>'.join(

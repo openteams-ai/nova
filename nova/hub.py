@@ -1543,6 +1543,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         learns what each record is about from the organization's record types."""
         if self.pack:
             self.pack.skills_fn = self.skills_now
+            self.pack.actions_fn = self.own_action_keys
             self.pack.types_fn = self.type_ids
             self.pack.made_fn = self._made_rows
         if hasattr(self.records, "subject_fn"):
@@ -10653,6 +10654,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             except wfmod.DefinitionError:
                 raise exc from None
         problems += [p for p in self._block_problems(wf, approving=approving) if p not in problems]
+        problems += [p for p in self._own_action_problems(wf) if p not in problems]
         problems += [p for p in self._state_problems(wf) if p not in problems]
         problems += [p for p in self._field_problems(wf) if p not in problems]
         problems += [p for p in self._link_problems(wf) if p not in problems]
@@ -10910,6 +10912,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for path, value in (s.params.get("set") or {}).items() if isinstance(s.params.get("set"), dict) else ():
                 if tstate and path == tfield and isinstance(value, str) and "{{" not in value and value not in tstate:
                     problems.append(f"{where}: set: {value!r} is not a state of a {target.id} ({', '.join(tstate)})")
+        return problems
+
+    def own_action_keys(self) -> set[str]:
+        """The own actions in force, as a workflow step names them (``own.<id>``)."""
+        return {actionsmod.PREFIX + aid for aid in self.db.action_versions.distinct("action_id", {"status": "active"})}
+
+    def _own_action_problems(self, wf: wfmod.Workflow) -> list[str]:
+        """A step that names an own action: the action is in force (``Pack.knows_action`` says it is not), it works on the
+        workflow's record type, and the step is not run once per person or on cancel (not in this version)."""
+        problems = []
+        cancel = list(getattr(wf, "on_cancel", None) or [])
+        for s in [*wf.steps, *cancel]:
+            if not (s.action and s.action.startswith(actionsmod.PREFIX)):
+                continue
+            where = f"step {s.id}"
+            if any(s is c for c in cancel):
+                problems.append(f"on_cancel {s.id}: an own action does not run when a run is cancelled")
+            if getattr(s, "for_each", None):
+                problems.append(f"{where}: an own action does not run once per item (for_each) yet")
+            try:
+                a = self.action(s.action[len(actionsmod.PREFIX):])[0]
+            except NotFound:
+                continue  # said by the pack's check: there is no such action in force
+            if wf.record and not self.is_a(wf.record, a.record):
+                problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about {wf.record}")
+            elif not wf.record:
+                problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about no record")
         return problems
 
     def _block_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:
