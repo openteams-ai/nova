@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from conftest import M, snapshot_onto, make_doc
+from conftest import M, snapshot_onto, make_doc, a_document_space
 from nova.hub import Denied, Invalid
 from nova.integrations import collabora as cool, rsa
 from nova.integrations.wopi import EDITED_BY, Wopi
@@ -981,3 +981,86 @@ def test_the_record_edit_page_is_marked_to_ask_before_it_is_left(docs, mock_cool
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
     page = _page(App(hub, dev=True), f"/records/{ref}?edit=1")[2].decode()
     assert re.search(r'<form[^>]*action="/records/Document/[^"]*/edit"[^>]*data-leave-guard', page)
+
+
+# ------------------------------------------------------------------------------------------------ a blank on create
+def _create(app, hub, fields: dict, file=None, mid="rana"):
+    """POST the create form of a Document as the browser does (multipart: the file box is always sent)."""
+    b = "----blankcreate"
+    out = b""
+    for k, v in {"owned_by": a_document_space(hub), **fields}.items():
+        out += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+    name, ctype, data = file or ("", "application/octet-stream", b"")
+    out += (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+            f"Content-Type: {ctype}\r\n\r\n").encode() + data + f"\r\n--{b}--\r\n".encode()
+    return app.handle("POST", "/records/Document", {"cookie": f"nova_as={mid}", "host": "127.0.0.1:8204",
+                                                    "origin": "http://127.0.0.1:8204",
+                                                    "content-type": f"multipart/form-data; boundary={b}"}, out)
+
+
+def _the_new_document(hub, title):
+    found = [r for r in hub.records.search("Document", limit=None) if r.get("title") == title]
+    assert len(found) == 1
+    return found[0]
+
+
+def test_the_create_form_offers_one_drop_down_of_blank_kinds_then_attach_a_completed_file(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    hub.set_organization(M(hub, "rana"), {"blank_kinds": ["odt", "ods", "odp"]})
+    page = _page(App(hub, dev=True), "/records/Document/new")[2].decode()
+    box = page.split("data-attach>", 1)[1].split("</select>", 1)[0]
+    assert re.findall(r'<option value="(\w+)"( selected)?', box) == [("odt", " selected"), ("ods", ""), ("odp", ""), ("attach", "")]
+    assert "Attach a completed file" in box and "data-attach-box hidden" in page   # the file box waits for "attach"
+    monkeypatch.delenv("NOVA_COLLABORA_URL")   # no Collabora: the file box only
+    page = _page(App(hub, dev=True), "/records/Document/new")[2].decode()
+    assert "data-attach" not in page and 'type="file" name="file"' in page
+
+
+def test_creating_a_document_from_a_blank_names_it_after_the_title_and_opens_the_editor(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    rana = M(hub, "rana")
+    hub.set_organization(rana, {"blank_kinds": ["odt", "ods", "odp"]})
+    app = App(hub, dev=True)
+    for kind in ("odt", "ods", "odp"):
+        code, headers, body = _create(app, hub, {"title": f"Plan {kind}", "_blank_file": kind})
+        assert code == 303, body.decode()[:300]
+        rec = _the_new_document(hub, f"Plan {kind}")
+        att = rec["file"]
+        assert att["name"] == f"Plan {kind}.{kind}" and att["contentType"] == cool.mime_of(kind)
+        assert headers["Location"] == f"/records/Document/{rec['id']}/office/file/{att['blob']}"
+        z = zipfile.ZipFile(io.BytesIO(hub.read_file(rana, f"Document/{rec['id']}", att["blob"])[0]))
+        assert z.namelist()[0] == "mimetype" and z.infolist()[0].compress_type == zipfile.ZIP_STORED
+        assert z.read("mimetype") == cool.mime_of(kind).encode()
+        assert any(ev for ev in hub.db.events.find({"action": "record.created", "subject": f"Document/{rec['id']}"}))
+    assert _page(app, headers["Location"])[0] == 200   # the editor page opens on the new file
+
+
+def test_a_blank_kind_not_offered_or_with_a_file_too_is_refused_and_the_choice_is_kept(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    hub.set_organization(M(hub, "rana"), {"blank_kinds": ["odt"]})
+    app = App(hub, dev=True)
+    code, _, body = _create(app, hub, {"title": "Nope", "_blank_file": "ods"})
+    assert code == 422 and b"blank files offered" in body
+    code, _, body = _create(app, hub, {"title": "Both", "_blank_file": "odt"}, ("a.pdf", "application/pdf", b"%PDF-1.4 x"))
+    assert code == 422 and b"choose one" in body
+    page = body.decode()
+    assert re.search(r'<option value="odt" selected>', page)   # the choice is kept
+    assert not [r for r in hub.records.search("Document", limit=None) if r.get("title") in ("Nope", "Both")]
+    code, _, body = _create(app, hub, {"title": "Kept", "_blank_file": "attach"}, ("a.pdf", "application/pdf", b"%PDF-1.4 x"))
+    assert code == 303
+    rec = _the_new_document(hub, "Kept")
+    assert rec["file"]["name"] == "a.pdf" and rec["file"]["contentType"] == "application/pdf"
+    assert hub.read_file(M(hub, "rana"), f"Document/{rec['id']}", rec["file"]["blob"])[0] == b"%PDF-1.4 x"
+    assert "/office/" not in _create(app, hub, {"title": "Plain", "_blank_file": "attach"}, ("b.pdf", "application/pdf", b"%PDF-1.4 y"))[1]["Location"]
+
+
+def test_the_refused_form_keeps_attach_as_the_choice(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    hub.set_organization(M(hub, "rana"), {"blank_kinds": ["odt"]})
+    code, _, body = _create(App(hub, dev=True), hub, {"title": "", "_blank_file": "attach"}, ("a.pdf", "application/pdf", b"%PDF-1.4 x"))
+    assert code == 422
+    assert re.search(r'<option value="attach" selected>', body.decode()) and "data-attach-box hidden" not in body.decode()
