@@ -410,6 +410,11 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
     const typed = form().querySelector("[data-param=type] input"); typed.value = "Leg"; fire(typed, "input"); fire(typed, "change");
     await until(() => form().querySelector("[data-param=data] datalist"), "the names");
     out.dataKeys = [...form().querySelectorAll("[data-param=data] datalist option")].map((o) => o.value);
+    // text held for a number or yes/no field stays text while it is not typed over
+    await write({ type: "Leg", data: { days: "3", walked: "true" } }); toggle(); await until(() => form().querySelector("[data-param=data] input"), "the data rows");
+    for (const i of form().querySelectorAll("[data-param=data] input[aria-label^='value of']")) fire(i, "input");
+    toggle(); await until(jsonBox, "the JSON"); out.held = JSON.parse(jsonBox().value).data;
+    toggle(); await until(() => form().querySelector("[data-param=data]"), "the form");
     // an action that keeps any name (context.set) has the JSON box
     await choose("context.set", () => jsonBox());
     out.context = { json: !!jsonBox(), form: !!form().querySelector("[data-param]"), toggle: !!form().querySelector("[data-params-toggle]") };
@@ -433,4 +438,5 @@ def test_the_form_changes_no_value_it_was_not_typed_over_and_types_one_as_it_was
     leg = {f["path"] for f in firm.record_type("Leg").fields}
     trip = {f["path"] for f in firm.record_type("Trip").fields}
     assert got["dataKeys"] and set(got["dataKeys"]) <= leg and set(got["dataKeys"]) != trip
+    assert got["held"] == {"days": "3", "walked": "true"}
     assert got["context"] == {"json": True, "form": False, "toggle": False}
