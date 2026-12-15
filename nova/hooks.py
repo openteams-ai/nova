@@ -14,8 +14,12 @@ code (``nova/pack.py`` ``CODE_TABLES``):
   any page: ``{"kind": "record", "segment": "s", "handle": fn(app, req, rtype, rid, rest), "methods": ["GET"]}``.
 
 ``"own"`` and ``"pass"`` may say ``"side": true``: they are also served on the extra addresses ``nova serve --route-host``
-names (and nothing else is). A prefix is a first path segment that is none of the core's own (``pack.TOP_SEGMENTS``),
-and no two parts claim the same one. Routes are looked up for each request, because modules are installed and taken out
+names (and nothing else is). A prefix is a first path segment that is none of the core's own (``pack.TOP_SEGMENTS``)
+nor a subject's path of the organization's, a segment none of ``schema.RESERVED_SEGMENTS`` nor a part type's slug, and no
+two parts claim the same one. A ``record`` route is asked only for a person who may read the record: the core checks
+before the handler runs. These tables belong to a module or a connector (an organization is an overlay, which
+has no pack.py, and its scripts/ are not read for them), and
+no id starts with ``core.`` (the built-in entries'). Routes are looked up for each request, because modules are installed and taken out
 while Nova runs.
 
 ``VIEWERS``  ``{"<module>.<name>": spec}``, how a kind of file is shown in a record's page: ``"extensions"`` (each
@@ -27,7 +31,8 @@ among ``extensions`` it frames in the page, default all of them: the others only
 ``"commit"(hub, member, ref)`` (asked before a record moves: save what an open copy holds) and ``"edited_by"`` (the
 words a version it makes opens its comment with, or a function giving them).
 
-``SELFCHECKS``  ``{"name": fn(ctx)}``, run by ``nova selfcheck`` as its own are.
+``SELFCHECKS``  ``{"name": fn(ctx)}``, run by ``nova selfcheck`` as its own are. Only in Tapas mode, where the running
+server says which modules it runs (``/api/selfcheck``): a plain ``nova selfcheck`` runs the core's checks alone.
 
 ``ENV``  ``{"NOVA_NAME": words}``, an environment variable the module reads, listed in ``nova --help``.
 
@@ -35,11 +40,15 @@ words a version it makes opens its comment with, or a function giving them).
 
 from __future__ import annotations
 
+import logging
 import re
 import urllib.parse
 from typing import Callable
 
+from . import remarks, schema
 from .integrations import collabora as cool
+
+log = logging.getLogger(__name__)
 
 KINDS = ("own", "pass", "record")
 _PREFIX = re.compile(r"/[a-z0-9][a-z0-9._-]*/\Z")
@@ -146,13 +155,16 @@ def own_route(pack, path: str) -> dict | None:
 
 
 def pass_route(pack, path: str) -> dict | None:
-    """The ``"pass"`` route that wants this path."""
+    """The ``"pass"`` route that wants this path. ``wants`` only narrows what is under the route's prefixes (or is a
+    prefix without its last slash): a route takes nothing it did not declare, so the clash checks hold."""
     for spec in routes(pack).values():
         if spec.get("kind") != "pass":
             continue
         want = spec.get("wants")
-        if (want(path) if want else any(path.startswith(p) for p in _prefixes(spec))):
-            return spec
+        prefixes = _prefixes(spec)
+        if any(path.startswith(p) for p in prefixes) or (want and path + "/" in prefixes):
+            if not want or want(path):
+                return spec
     return None
 
 
@@ -177,10 +189,29 @@ def record_routes(pack, path: str):
 def viewer_for(pack, name: str, content_type: str = "") -> tuple[dict, str] | None:
     """``(viewer, extension)`` for the viewer that shows a file of this name and content type, else None."""
     for spec in viewers(pack).values():
-        ext = spec["extension"](name, content_type) if spec.get("extension") else _suffix(name)
+        ext = ask(spec, "extension", "", name, content_type, kind=str) if spec.get("extension") else _suffix(name)
         if ext and ext in spec["extensions"]:
             return spec, ext
     return None
+
+
+def ask(viewer: dict, name: str, default, *args, kind=None):
+    """What a viewer's function says, for a record's page: one the viewer has not, one that raises or one that answers
+    something else than ``kind`` gives ``default`` (logged), so that a module's bug costs its frame or button and never
+    the page. Not for ``commit``, whose refusal is meant to stop a move."""
+    fn = viewer.get(name)
+    if not fn:
+        return default
+    try:
+        got = fn(*args)
+    except Exception:  # noqa: BLE001 - a module's code
+        log.exception("a viewer's %s failed", name)
+        return default
+    if kind is not None and not isinstance(got, kind):
+        if got is not None:
+            log.error("a viewer's %s answered %s", name, type(got).__name__)
+        return default
+    return got
 
 
 def _suffix(name: str) -> str:
@@ -192,7 +223,7 @@ def edited_by(pack) -> list[str]:
     out = []
     for spec in viewers(pack).values():
         v = spec.get("edited_by")
-        v = v() if callable(v) else v
+        v = ask(spec, "edited_by", "", kind=str) if callable(v) else v
         if v:
             out.append(v)
     return out
@@ -207,6 +238,8 @@ def _id_of(key, module: str | None, table: str, where: str) -> str:
     if not isinstance(key, str) or not _ID.match(key):
         raise ValueError(f"{where}: {table}: {key!r} is not an id like \"<module>.<name>\" (lower-case letters, digits "
                          f"and dashes, one dot)")
+    if key.startswith("core."):
+        raise ValueError(f"{where}: {table}: {key!r}: ids that start with core. are the built-in entries'")
     if module and not key.startswith(module + "."):
         raise ValueError(f"{where}: {table}: {key!r} must start with the module's id and a dot ({module}.)")
     return key
@@ -238,6 +271,9 @@ def read_routes(table, module: str | None, where: str, top: frozenset | set) -> 
             if not isinstance(spec.get("segment"), str) or not _SEGMENT.match(spec["segment"]):
                 raise ValueError(f"{where}: ROUTES {key}: segment is one word, lower-case letters, digits and dashes "
                                  f"(/records/<type>/<id>/<segment>)")
+            if spec["segment"] in schema.RESERVED_SEGMENTS:
+                raise ValueError(f"{where}: ROUTES {key}: /records/<type>/<id>/{spec['segment']} is an address of the "
+                                 f"hub's own; give it another segment")
             _need_fn(spec, "handle", "fn(app, req, rtype, rid, rest)", where, key, "ROUTES")
             methods = spec.get("methods") or ["GET"]
             if not isinstance(methods, (list, tuple)) or not set(methods) <= {"GET", "POST"}:
@@ -315,6 +351,12 @@ def check_clash(pack, part, who: str) -> None:
     """What one part (a module or connector) claims is not already claimed by the core or another part: a prefix or a
     record segment, a file extension. The same id twice is the code-table check's."""
     mine = getattr(part, "routes", None) or {}
+    subjects = {sd["path"] for sd in getattr(pack, "subjects", None) or []}
+    for key, spec in mine.items():
+        for p in _prefixes(spec) if spec["kind"] != "record" else []:
+            if p.split("/")[1] in subjects:
+                raise ValueError(f"{who}: ROUTES {key}: {p} is where this organization's subjects are")
+    _check_part_slugs(pack, part, who)
     held = [(k, s) for k, s in {**BUILTIN_ROUTES, **(getattr(pack, "routes", None) or {})}.items() if k not in mine]
     for key, spec in mine.items():
         for other_key, other in held:
@@ -333,3 +375,27 @@ def check_clash(pack, part, who: str) -> None:
         for x in spec["extensions"]:
             if x in taken:
                 raise ValueError(f"{who}: VIEWERS {key}: .{x} is already shown by {taken[x]}")
+
+
+def _part_slugs(part) -> set[str]:
+    """The slugs of a unit's part types (those with an owner that hides them): the words that follow their owner's
+    address, where a record route's segment would follow it too."""
+    out = set()
+    for tid, src in (getattr(part, "type_sources", None) or {}).items():
+        doc = remarks.loads(src)
+        if doc.get("part_of") or (doc.get("owner") and doc.get("hidden")):
+            out.add(str(doc.get("slug") or re.sub(r"[^a-z0-9]+", "-", str(doc.get("plural") or tid).lower()).strip("-")))
+    return out
+
+
+def _segments(routes: dict) -> set[str]:
+    return {s["segment"] for s in routes.values() if s["kind"] == "record"}
+
+
+def _check_part_slugs(pack, part, who: str) -> None:
+    others = [p for p in pack.all_parts() if p is not part] if hasattr(pack, "all_parts") else []
+    mine = _segments(getattr(part, "routes", None) or {})
+    both = mine & set().union(_part_slugs(part), *map(_part_slugs, others))
+    both |= _part_slugs(part) & _segments(getattr(pack, "routes", None) or {})
+    if both:
+        raise ValueError(f"{who}: /records/<type>/<id>/{sorted(both)[0]} is claimed by a record route and by a part type")

@@ -18,7 +18,7 @@ from __future__ import annotations
 import difflib
 import html
 
-from .. import decimals, keep, schema
+from .. import history, keep, schema
 from ..visibility import Viewer
 
 e = html.escape
@@ -183,7 +183,7 @@ class PassPages:
         except Exception:  # noqa: BLE001
             return ""
         base, label = None, ""
-        for v in versions[1:]:
+        for v in versions:  # (the record is not in use, so none of these is it; a reader with no part in the draft is given the one in force first)
             if schema.first(v["data"], lc["path"]) == lc["in_use"]:
                 # named as its readers know it: its fields' changes say what it was (a revision's number among
                 # them), never the store's own version count, which a reader has no use for
@@ -214,45 +214,9 @@ class PassPages:
                 f'<dl>{"".join(changes)}</dl></details>')
 
     def _field_text(self, rec: dict | None, f, rt=None) -> str:
-        """A field's value as lines of words, for its history and what changed in it: each value (each row of a table)
-        on a line; a reference by its key and title, a member by name, a choice in words, a number as written, yes or
-        no. The lifecycle's own field stays its code (the caller says it in the lifecycle's words)."""
-        from ..views import ref_words
-        if rec is None:
-            return ""
+        """A field's value as lines of words, for what changed in it (``history.value_lines``)."""
         me = self.reader() if hasattr(self, "reader") else None
-        state = (rt.lifecycle or {}).get("field") if rt is not None else None
-
-        def word(g, x) -> str:
-            if isinstance(x, bool):
-                return "Yes" if x else "No"
-            if isinstance(x, decimals.Decimal):
-                return decimals.words(x)
-            if g.get("type") == "member" and isinstance(x, str):
-                return self.member_name(x.removeprefix("member:")) or x
-            if g.get("type") == "choice" and g.get("name") != state and isinstance(x, (str, int)):
-                return self._choice_label(g, x)
-            if g.get("people") and isinstance(x, str):  # a role or a member, by name
-                kind, words = self.hub.named_by(x)
-                return f"{words} (group)" if kind == "role" else words
-            ref = schema.ref_of(x)
-            if ref and (isinstance(x, dict) or schema.REF_TEXT.fullmatch(x)):
-                return str(ref_words(self.hub, me, ref)) if me else ref
-            if isinstance(x, dict):
-                return schema.words(x)
-            return x if isinstance(x, str) else str(x)
-
-        vals = [v for v in schema.get(rec, f["path"]) if v not in (None, "", [], {})]
-        out = []
-        for v in vals:
-            if f.get("type") == "table" and isinstance(v, list):  # a row a line: "No. 1 · Clause 7.4 · Grade Minor"
-                out += [" · ".join(f"{c['label']} {word(c, x)}" for c in f.get("columns") or []
-                                   for x in [schema.first(row, c["path"])] if x not in (None, "", [], {}))
-                        for row in v if isinstance(row, dict)]
-                continue
-            for x in (v if isinstance(v, list) else [v]):
-                out.append(word(f, x))
-        return "\n".join(out)
+        return "\n".join(history.value_lines(self.hub, me, rec, f, rt))
 
     # ------------------------------------------------------------------------------------------ waits and blocks
     def _wait_records_html(self, me, run: dict, step) -> str:
@@ -315,126 +279,3 @@ class PassPages:
             if s.kind == "wait" and (run.get("steps", {}).get(s.id) or {}).get("state") == "waiting":
                 return s
         return None
-
-    # ------------------------------------------------------------------------------------------ history in words
-    def _history_in_words(self, me, rt, ref: str, versions: list[dict]) -> str:
-        """A record's history as sentences, newest first: one row per change, each changed field with what it was
-        and what it became; the decisions its workflows took about it (who, how, the comment, what they signed)
-        between them; each row with the pass it belongs to; and who did it by name, or the workflow that did it
-        (never the housekeeping actor). The stored versions stay behind a Raw toggle."""
-        import json
-        runs, wfs, times = {}, {}, {}
-
-        def run_of(rid):
-            if rid and rid not in runs:
-                try:
-                    runs[rid] = self.hub.engine.run(rid)
-                except Exception:  # noqa: BLE001 - a run since removed
-                    runs[rid] = None
-            return runs.get(rid) if rid else None
-
-        def wf_of(run):
-            key = (run["workflow_id"], run["version"])
-            if key not in wfs:
-                try:
-                    wfs[key] = self.hub.workflow(*key)[0]
-                except Exception:  # noqa: BLE001
-                    wfs[key] = None
-            return wfs[key]
-
-        def pass_label(run):
-            """The work a change was made in, and which time the record was walked in it ("Control a document, 2nd
-            time"), as the strip on its page says it; a record walked once, the work alone."""
-            if not run:
-                return ""
-            wf = wf_of(run)
-            name = wf.title if wf else run["workflow_id"]
-            if run["id"] not in times:
-                n = self._pass_number(run)
-                times[run["id"]] = n if n > 1 or self._next_pass(run) else 0
-            n = times[run["id"]]
-            return f"{e(name)}, {e(self._ordinal(n))} time" if n else e(name)
-
-        def by_whom(actor, run):
-            try:
-                m = self.hub.member(actor) if actor else None
-            except Exception:  # noqa: BLE001
-                m = None
-            if m and m.get("kind") == "person":
-                return e(m["name"])
-            if run:
-                wf = wf_of(run)
-                return f"the {e(wf.title if wf else run['workflow_id'])} workflow"
-            return e(m["name"]) if m else e(self.hub.actor_words(actor) or "Nova")   # clock work: by its module's words
-
-        def short(t):
-            """Its words, each line cut at 160 characters, a dozen lines at most (a table's rows, a list's values)."""
-            lines = t.split("\n")
-            cut = [x if len(x) <= 160 else x[:157] + "…" for x in lines[:12]] + (["…"] if len(lines) > 12 else [])
-            return "<br>".join(e(x) for x in cut)
-
-        lc = rt.lifecycle or {}
-        rows = []  # (at, html)
-        for i, v in enumerate(versions):
-            prev = versions[i + 1]["data"] if i + 1 < len(versions) else None
-            run = run_of(v.get("run_id"))
-            said = []
-            for f in rt.fields:
-                if "*" in f["path"]:
-                    continue
-                new = self._field_text(v["data"], f, rt)
-                old = self._field_text(prev, f, rt) if prev is not None else ""
-                if new == old:
-                    continue
-                if f["name"] == lc.get("field"):
-                    old, new = (rt.state_label(old) if old else ""), (rt.state_label(new) if new else "")
-                if prev is None:
-                    said.append(f"<li>{e(f['label'])}: <b>{short(new)}</b></li>")
-                elif not new:
-                    said.append(f"<li>{e(f['label'])} cleared (was {short(old)})</li>")
-                elif not old:
-                    said.append(f"<li>{e(f['label'])} set to <b>{short(new)}</b></li>")
-                else:
-                    said.append(f"<li>{e(f['label'])}: {short(old)} → <b>{short(new)}</b></li>")
-            if prev is not None and not said and not v.get("comment"):
-                continue  # a version that changed nothing this reader sees (a value cleared that was never set) says nothing
-            what = "Made" if prev is None else "Changed"
-            note = f'<p class="muted">“{e(v["comment"])}”</p>' if v.get("comment") else ""
-            body = (f'<ul class="plain">{"".join(said)}</ul>' if said
-                    else '<p class="muted">Nothing you can see changed.</p>')
-            cmp_ = (f' <a href="/records/{e(rt.id)}/{e(ref.split("/", 1)[1])}/compare?a={versions[i + 1]["version"]}'
-                    f'&amp;b={v["version"]}">Compare</a>') if prev is not None else ""
-            rows.append((str(v.get("at") or ""), f'<tr><td>{what} by {by_whom(v.get("actor"), run)}{note}{body}</td>'
-                                                 f'<td>{pass_label(run)}</td><td class="muted">{self._at(v["at"])}'
-                                                 f'<br>v{v["version"]}{cmp_}</td>'
-                                                 f'</tr>'))
-        viewer = Viewer(self.hub, me)
-        for run in self.hub.engine.runs(record=ref, limit=200):
-            runs.setdefault(run["id"], run)
-            wf = wf_of(run)
-            if not wf:
-                continue
-            for s in wf.steps:
-                got = (run.get("ctx") or {}).get(s.id)
-                if s.kind != "gate" or not isinstance(got, dict) or not got.get("outcome"):
-                    continue
-                if not viewer.step_visible(wf, s.id)[0]:
-                    continue
-                ev = self.hub.db.events.find_one({"seq": got.get("event")}, fields=["at", "data"]) \
-                    if got.get("event") else None
-                at = (ev or {}).get("at") or ""
-                meaning = ((s.meanings or {}).get(got["outcome"]) or s.meaning or "") if s.signs(got["outcome"]) else ""
-                signed = f' and signed “{e(meaning)}”' if meaning else ""
-                said = f'<p class="muted">“{e(got["comment"])}”</p>' if got.get("comment") else ""
-                rows.append((str(at), f'<tr class="decision"><td><b>{e(s.title)}</b>: '
-                                      f'{e(self.human(got["outcome"]))}, decided by {by_whom(got.get("by"), run)}'
-                                      f'{signed}{said}</td><td>{pass_label(run)}</td>'
-                                      f'<td class="muted">{self._at(at) if at else ""}</td></tr>'))
-        if not rows:
-            return "<p class='muted'>No history.</p>"
-        rows.sort(key=lambda r: r[0], reverse=True)
-        raw = "".join(f'<h3>Version {v["version"]}</h3><pre>{e(json.dumps(v["data"], indent=1, default=str))}</pre>'
-                      for v in versions)
-        return ("<div class='tablewrap'><table class='history-words'><tr><th>What happened</th><th>In the work</th>"
-                "<th>When</th></tr>" + "".join(r for _, r in rows) + "</table></div>"
-                f"<details class='raw'><summary>Raw</summary>{raw}</details>")

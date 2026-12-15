@@ -84,10 +84,16 @@ then its fields as a Word table, as JSON and as a print view. A list exports to 
 "Uncontrolled copy"** (at the top and on the foot of every printed page): a paper copy is not the revision in force. It is said
 for any record whose type numbers its revisions (`version`), and Collabora's own print carries only the OBSOLETE watermark.
 
-**Word or OpenDocument.** What Nova makes for a person to open (New document, an exported record or list) is Word (`.docx`) and
-Excel (`.xlsx`) unless the organization chose OpenDocument: Settings > Organization > Office files (`office_format`, `word` or
-`opendocument`; a policy owner changes it, tracked). A file already made stays as it is, and both kinds are always taken by name
-(`?format=odt` and `?format=docx` both answer). A blank presentation is OpenDocument either way.
+**Word or OpenDocument.** An exported record or list is made as Word (`.docx`) and Excel (`.xlsx`) unless the organization chose
+OpenDocument: Settings > Organization > Office files, "Exports are made as" (`office_format`, `word` or `opendocument`; a policy
+owner changes it, tracked). A file already made stays as it is, and both kinds are always taken by name (`?format=odt` and
+`?format=docx` both answer).
+
+**Blank files.** Which blank files a person may start a document from (New document) is the organization's `blank_kinds` setting:
+a checkbox for each kind Nova makes (Word, Excel, text, spreadsheet, presentation), under "Blank files offered". Until it is
+saved, it follows `office_format` (Word, Excel and a presentation, or the three OpenDocument kinds). A field offers only the
+ticked kinds its `accept` lists and Collabora can edit; a kind not offered is refused. A file is never limited by this setting:
+anything a field accepts can still be attached.
 
 Word files are written in the browser, with no download. Where Nova runs as a Tapas app, Collabora Online (the CODE
 edition) runs inside Nova's own pod and the browser reaches it through Nova (`<prefix>/cool/...`), so the document page
