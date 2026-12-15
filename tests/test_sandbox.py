@@ -247,35 +247,32 @@ def no_boundary(monkeypatch):
     monkeypatch.setattr(sandbox, "_boundary", dict(NO_BOUNDARY))
 
 
-def test_as_a_tapas_app_python_blocks_are_refused_without_the_os_boundary(no_boundary, monkeypatch):
+def test_as_a_tapas_app_python_blocks_run_without_the_os_boundary_with_their_limits(no_boundary, monkeypatch):
     monkeypatch.setenv("NOVA_AUTH", "tapas")
-    why = sandbox.refusal()
-    assert why and "Python blocks do not run" in why and "namespaces" in why
-    with pytest.raises(sandbox.SandboxError, match="Python blocks do not run"):
-        sandbox.run_code(ADD, {"a": 1})
-    block = types.SimpleNamespace(code=ADD)
-    with pytest.raises(backends.EngineError, match="Python blocks do not run"):  # what the engine tells the run
-        backends.LocalPython().run(block, {"a": 1}, {})
+    assert sandbox.boundary_fact()["boundary"] is False
+    assert sandbox.run_code(ADD, {"a": 1})["output"] == {"n": 2}   # no refusal (sandboxing is deferred: issue #27)
     local = backends.LocalPython()
-    assert not local.configured() and "Python blocks do not run" in local.describe()
+    assert local.configured() and "no OS boundary here" in local.describe()
+    monkeypatch.setattr(sandbox, "CPU_SECONDS", 1)   # (the suite lengthens the wall clock, not this)
+    with pytest.raises(sandbox.SandboxError, match="CPU or memory allowance"):  # the limits still hold
+        sandbox.run_code("def run(input):\n    while True:\n        pass\n", {})
 
 
-def test_as_a_tapas_app_python_blocks_run_where_the_host_gives_the_boundary(monkeypatch):
+def test_where_the_host_gives_the_boundary_it_is_used_and_said(monkeypatch):
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     if not sandbox.os_boundary()["prefix"]:
         pytest.skip("no unprivileged user namespaces here")
-    assert sandbox.refusal() is None and backends.LocalPython().configured()
+    assert sandbox.boundary_fact()["boundary"] is True and backends.LocalPython().configured()
     assert sandbox.run_code(ADD, {"a": 1})["output"] == {"n": 2}
 
 
 def test_outside_tapas_python_blocks_still_run_without_the_boundary(no_boundary, monkeypatch):
     monkeypatch.delenv("NOVA_AUTH", raising=False)
-    assert sandbox.refusal() is None and backends.LocalPython().configured()
+    assert backends.LocalPython().configured()
     assert sandbox.run_code(ADD, {"a": 1})["output"] == {"n": 2}  # as before: the in-process guards and limits only
-    assert "no files, network or processes" in backends.LocalPython().describe()
 
 
-def test_the_refusal_comes_after_the_static_check(no_boundary, monkeypatch):
+def test_the_static_check_still_applies_as_a_tapas_app(no_boundary, monkeypatch):
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     with pytest.raises(sandbox.SandboxError, match="import"):
         sandbox.run_code("import os\ndef run(input):\n    return {}", {})
