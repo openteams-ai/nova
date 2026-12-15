@@ -305,7 +305,9 @@ def test_sends_to_one_record_are_capped_with_the_same_answer(hub):
     assert len(list(hub.db.events.find({"action": "portal.code_sent", "subject": ref}))) == 3
 
 
-def test_a_ceiling_on_everyones_sign_ins_in_a_minute(hub):
+def test_a_ceiling_on_everyones_sign_ins_in_a_minute(hub, monkeypatch, frozen_clock):
+    # the count is per wall-clock minute: with the clock running, the four calls could straddle a minute's end and
+    # land in two windows, so the clock is stopped (and the test below moves it on to a new minute)
     pack = _pack(hub)
     pack.portal["per_minute"] = 3
     hub.pack = pack
@@ -317,6 +319,9 @@ def test_a_ceiling_on_everyones_sign_ins_in_a_minute(hub):
     assert str(busy.value) == p.say("busy")
     with pytest.raises(Denied):
         p.register({"given": "X"}, client="10.6.9.2")
+    # a new minute starts a new count: the ceiling is a rate, not a lock-out
+    monkeypatch.setattr(clock, "real", lambda: frozen_clock + timedelta(seconds=60))
+    p.begin_sign_in("6666 000 998", {"birthDate": "1950-01-01"}, client="10.6.9.3")
 
 
 def test_a_code_expires(hub):
