@@ -110,6 +110,20 @@ Goal:
     and the chain is rooted in Tapas's code.
   - **No engine is needed.** A Tapas plan walks the spec's gates in order (pending, then each gate, then applying).
     It needs no states with work in them.
+  - **Apps themselves can require approval.** New plan kinds cover changes an owner makes directly today:
+    - `app-create`;
+    - `app-update`: a new image digest, a source upload, or a template change;
+    - `app-share`: sharing with others, or exposing publicly.
+
+    Their built-in floor is today's behaviour, applied at once by the owner, so personal sandboxes stay
+    prompt-fast. An admin can attach an approval spec by scope: a team, apps shared beyond their owner, public apps,
+    or apps asking for connectors or secrets.
+  - **The approver sees what will run.** That is the digest, the source diff, the template, the connectors and
+    secrets requested, and the exposure. An optional **check** before the first gate runs a Tapas job from a checker
+    app's image, with the candidate app as its argument (a scan or a review agent), and attaches its report to the
+    plan.
+  - **The approval binds the digest.** Tapas refuses to run any digest the spec required approval for and nobody
+    approved. A rebuild that changes the digest needs a new plan.
 - **T5. Job results.** A run-finished webhook, and structured JSON outputs read back through `RunView` instead of output
   files only.
 
@@ -217,7 +231,11 @@ Once nova-flow can call Tapas's app API as a service, an app-release workflow ca
     - every existing plans test passes on the built-in specs;
     - an attached spec that drops the owner's approval is refused;
     - a two-person redeploy waits for both people;
-    - a Tapas plan still decides while nova-flow is stopped.
+    - a Tapas plan still decides while nova-flow is stopped;
+    - with an app spec attached to a team, an `app-update` to a new digest waits for approval, and an unapproved
+      digest is refused at deploy;
+    - a personal app with no spec attached deploys at once, as today;
+    - the checker job's report is attached to the plan before the gate opens.
 - **Nova:** pytest on a real Mongo (`scripts/test-mongo.sh`). Each test must fail when its code is broken. CI on the PR
   and an Opus review are the gate.
   - Stage A: the `tapas` engine queues a step; a late answer changes nothing; outside writes become drafts.
