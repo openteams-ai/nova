@@ -168,3 +168,155 @@ def test_the_at_list_puts_those_whose_name_starts_with_the_letters_first(notes):
     assert match_rank("han", "Hannah Ward", "hannah") == 0 and match_rank("war", "Hannah Ward", "hannah") == 0
     assert match_rank("han", "Owen Price", "dr-hanley") == 1 and match_rank("mar", "Anne Marie Roy", "anne") == 1
     assert match_rank("han", "Ethan Clarke", "ethan") == 2 and match_rank("", "Ethan Clarke", "ethan") == 0
+
+
+# ------------------------------------------------------------------------------------------------ follow-ups in a thread
+OTHER = "checker-agent"
+
+
+def _second_agent(hub):
+    hub._create_member(M(hub, "rana"), {"id": OTHER, "kind": "agent", "name": "Checker agent", "sponsor": "rana",
+                                          "roles": [], "profile": {"max_risk": "low", "skills": []}})
+    _let_read(hub, OTHER)
+
+
+def _rows(hub, mid, anchor):
+    return hub.db.mentions.find({"member": mid, "anchor": anchor})
+
+
+def _answered_thread(hub, text=f"@{AGENT} please check"):
+    """A person's comment that brings the agent in, and the agent's answer (its notice is done)."""
+    _let_read(hub)
+    ref, _ = _page(hub, "On-call guide")
+    c = hub._live.comment(M(hub, "jo"), ref, text)
+    hub._live.reply(M(hub, AGENT), ref, c["id"], "It is still right.")
+    return ref, c
+
+
+def test_a_reply_without_an_at_reaches_the_agent_that_answered_in_the_thread_once(notes):
+    hub, jo = notes, M(notes, "jo")
+    ref, c = _answered_thread(hub)
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    rows = _rows(hub, AGENT, c["id"])
+    assert len(rows) == 2 and sum(1 for r in rows if not r["answered"]) == 1
+    assert not [i for i in hub.engine.inbox(M(hub, "noor")) if (i.get("output") or {}).get("mention")]
+
+
+def test_a_second_reply_before_the_agent_answers_adds_no_second_notice(notes):
+    hub, jo = notes, M(notes, "jo")
+    ref, c = _answered_thread(hub)
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    hub._live.reply(jo, ref, c["id"], "Also the holidays?")
+    assert len(_rows(hub, AGENT, c["id"])) == 2
+
+
+def test_a_reply_that_names_a_person_tells_only_that_person(notes):
+    hub, jo = notes, M(notes, "jo")
+    ref, c = _answered_thread(hub)
+    hub._live.reply(jo, ref, c["id"], "@noor can you check the weekend rota?")
+    assert len(_rows(hub, AGENT, c["id"])) == 1  # only the first, answered, notice
+    assert len(_rows(hub, "noor", c["id"])) == 1
+
+
+def test_an_agents_reply_reaches_no_other_agent_in_the_thread(notes):
+    hub, jo = notes, M(notes, "jo")
+    _second_agent(hub)
+    ref, c = _answered_thread(hub, f"@{AGENT} and @{OTHER} please check")
+    hub._live.reply(M(hub, OTHER), ref, c["id"], "Looks fine to me.")
+    hub._live.reply(M(hub, AGENT), ref, c["id"], f"Agreed, @{OTHER}.")
+    assert len(_rows(hub, OTHER, c["id"])) == 1 and not [r for r in _rows(hub, OTHER, c["id"]) if r.get("follow_up")]
+    assert len(_rows(hub, AGENT, c["id"])) == 1
+
+
+def test_a_web_agent_not_let_comment_is_not_told_of_a_follow_up(notes):
+    hub, jo = notes, M(notes, "jo")
+    ref, c = _answered_thread(hub)
+    hub.pack.internet = {"agents": [AGENT], "comments": []}  # it has since been made a web agent, not let comment
+    assert not hub.web_comments(M(hub, AGENT))
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    assert len(_rows(hub, AGENT, c["id"])) == 1
+    hub.pack.internet = {"agents": [AGENT], "comments": [AGENT]}  # let comment: it is told
+    hub._live.reply(jo, ref, c["id"], "And the holidays?")
+    assert len(_rows(hub, AGENT, c["id"])) == 2
+
+
+def test_an_agent_that_lost_read_access_is_not_told_and_the_refusal_is_on_the_track(notes):
+    hub, jo = notes, M(notes, "jo")
+    ref, c = _answered_thread(hub)
+    hub.authz.delete([("group:document-author", "member", member_ref(AGENT))])
+    before = hub.track.head()["seq"]
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    assert len(_rows(hub, AGENT, c["id"])) == 1
+    ev = [e for e in hub.db.events.find({"action": "mention.refused"}, sort="seq") if e["seq"] > before]
+    assert ev and ev[-1]["data"]["who"] == [AGENT] and ev[-1]["data"]["follow_up"] is True
+
+
+def test_a_follow_up_notice_says_who_replied_and_carries_the_follow_up_fields(notes):
+    hub, jo = notes, M(notes, "jo")
+    ref, c = _answered_thread(hub)
+    after = hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    row = next(r for r in _rows(hub, AGENT, c["id"]) if r.get("follow_up"))
+    assert row["follow_up"] is True and row["around"] == "And the weekend rota?"
+    assert row["source"] == after["replies"][-1]["id"] and row["by"] == "jo" and row["anchor"] == c["id"]
+    item = hub.db.items.get(row["item"])
+    assert item["title"] == f"{jo['name']} replied in a thread you are in on “{hub.short_title(hub.records.read(*ref.split('/', 1)))}”"
+    assert hub.db.events.find_one({"action": "mention.created", "data.mention": row["id"]})["data"]["follow_up"] is True
+    first = next(r for r in _rows(hub, AGENT, c["id"]) if not r.get("follow_up"))
+    assert "follow_up" not in first
+
+
+def _agent_notice(hub, mid, anchor):
+    return hub.db.items.get(next(r for r in _rows(hub, mid, anchor))["item"])
+
+
+def test_a_notice_acknowledged_without_an_answer_does_not_silence_the_agent_in_the_thread(notes):
+    hub, jo = notes, M(notes, "jo")
+    _let_read(hub)
+    ref, _ = _page(hub, "On-call guide")
+    c = hub._live.comment(jo, ref, f"@{AGENT} please check")
+    hub.engine.acknowledge(M(hub, AGENT), _agent_notice(hub, AGENT, c["id"])["id"])
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    rows = _rows(hub, AGENT, c["id"])
+    assert len(rows) == 2 and sum(1 for r in rows if r.get("follow_up")) == 1
+
+
+def test_a_notice_a_web_agent_put_aside_does_not_silence_it_in_the_thread(notes):
+    hub, jo = notes, M(notes, "jo")
+    _let_read(hub)
+    hub.pack.internet = {"agents": [AGENT], "comments": [AGENT]}
+    ref, _ = _page(hub, "On-call guide")
+    c = hub._live.comment(jo, ref, f"@{AGENT} please check")
+    hub.engine.acknowledge(M(hub, AGENT), _agent_notice(hub, AGENT, c["id"])["id"])
+    assert next(iter(_rows(hub, AGENT, c["id"])))["declined"] is True
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    assert sum(1 for r in _rows(hub, AGENT, c["id"]) if r.get("follow_up")) == 1
+    hub.authz.delete([("group:document-author", "member", member_ref(AGENT))])  # access gone: the refusal path applies
+    hub._live.reply(jo, ref, c["id"], "And the holidays?")
+    assert sum(1 for r in _rows(hub, AGENT, c["id"]) if r.get("follow_up")) == 1
+
+
+def test_an_agent_that_started_the_thread_gets_a_follow_up(notes):
+    hub, jo = notes, M(notes, "jo")
+    _let_read(hub)
+    ref, _ = _page(hub, "On-call guide")
+    c = hub._live.comment(M(hub, AGENT), ref, "I checked the rota.")  # started by the agent, naming no one
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    assert [r.get("follow_up") for r in _rows(hub, AGENT, c["id"])] == [True]
+
+
+def test_an_agent_that_replied_without_being_mentioned_gets_a_follow_up(notes):
+    hub, jo = notes, M(notes, "jo")
+    _let_read(hub)
+    ref, _ = _page(hub, "On-call guide")
+    c = hub._live.comment(jo, ref, "Is the rota right?")
+    hub._live.reply(M(hub, AGENT), ref, c["id"], "Yes.")
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    assert [r.get("follow_up") for r in _rows(hub, AGENT, c["id"])] == [True]
+
+
+def test_a_person_in_the_thread_gets_no_follow_up_row(notes):
+    hub, jo = notes, M(notes, "jo")
+    ref, c = _answered_thread(hub, f"@{AGENT} and @noor please check")
+    hub.engine.acknowledge(M(hub, "noor"), _agent_notice(hub, "noor", c["id"])["id"])  # her notice is closed: nothing else bars her
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    assert len(_rows(hub, "noor", c["id"])) == 1 and not [r for r in _rows(hub, "noor", c["id"]) if r.get("follow_up")]
