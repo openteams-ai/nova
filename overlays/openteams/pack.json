@@ -1,5 +1,5 @@
 {
-  "version": "17",
+  "version": "18",
   "base": "base",
   "requires": ["dms>=54"],
   "leave_out": {
@@ -39,6 +39,7 @@
     "escalation_role": "director",
     "requires_core": "1.46",
     "changes": [
+      "18: the SBIR monthly workflow has no limit of one batch a month: the clock still opens a month's batch once (and does nothing when the month has one), and a lead who starts it by hand opens a new run of the month, labelled December 2026-1, December 2026-2 and so on (the first run keeps the plain month). Each batch holds its run number (Run in the month).",
       "17: the overlay names no people: they come from Tapas (or `nova init --owner`), each admitted into groups by a member admin. The analyst agent is made with the first owner as its sponsor (its `sponsor` says first-owner), and the first owner holds the organization's owner relation. The SBIR lead is found from the SBIR lead group (one person; several: the Default owner setting names one; none: the month's run waits and tells the owners), no longer the member named in `lead`.",
       "17: installing the overlay makes no SBIR records: the two SBIR spaces are made when the lead opens the first month, the agencies come from the setting until there are Agency records, and a month's batch is a plain document until a summary template is released. The upgrade that made that template as a draft is gone.",
       "16: the analyst agent's fill skill says a missing fact is no reason to pass a chunk up: it leaves that tag empty ({REQUIRES INPUT} in red) and names it in gaps, and handles a judgement reserved to people (a commitment, a price to quote, an eligibility claim, a legal or security statement) the same way, naming it in gaps as a decision for the SME, fills a figure the documents state like any other fact, and escalates only for data that contradicts itself or looks suspicious; it is also told that a field may carry the template's guidance.",

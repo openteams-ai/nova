@@ -291,9 +291,10 @@ def test_every_begin_counts_against_the_identifier(hub):
     assert hub.db.signin_failures.get(key)["count"] == 2
 
 
-def test_sends_to_one_record_are_capped_with_the_same_answer(hub):
+def test_sends_to_one_record_are_capped_with_the_same_answer(hub, frozen_clock):
     """Blocker 2: three codes a quarter hour to one record (ten a day); past that the answer is the same and
-    nothing goes out, and the sends held back are one track event with their count."""
+    nothing goes out, and the sends held back are one track event with their count. The clock is stopped: the cap
+    counts in a wall-clock quarter hour, and six sends must not straddle its end."""
     p = Portal(hub, dev=True)
     ref = person(hub)
     answers = [p.begin_sign_in(CARD, {"birthDate": BORN}, client=f"10.5.0.{i}") for i in range(6)]
@@ -305,7 +306,9 @@ def test_sends_to_one_record_are_capped_with_the_same_answer(hub):
     assert len(list(hub.db.events.find({"action": "portal.code_sent", "subject": ref}))) == 3
 
 
-def test_a_ceiling_on_everyones_sign_ins_in_a_minute(hub):
+def test_a_ceiling_on_everyones_sign_ins_in_a_minute(hub, monkeypatch, frozen_clock):
+    # the count is per wall-clock minute: with the clock running, the four calls could straddle a minute's end and
+    # land in two windows, so the clock is stopped (and the test below moves it on to a new minute)
     pack = _pack(hub)
     pack.portal["per_minute"] = 3
     hub.pack = pack
@@ -315,8 +318,17 @@ def test_a_ceiling_on_everyones_sign_ins_in_a_minute(hub):
     with pytest.raises(Denied) as busy:
         p.begin_sign_in("6666 000 999", {"birthDate": "1950-01-01"}, client="10.6.9.1")
     assert str(busy.value) == p.say("busy")
-    with pytest.raises(Denied):
+    with pytest.raises(Denied) as busy:
         p.register({"given": "X"}, client="10.6.9.2")
+    assert str(busy.value) == p.say("busy")
+    # still the same minute 59 s on: a per-second window would let this through
+    monkeypatch.setattr(clock, "real", lambda: frozen_clock + timedelta(seconds=59))
+    with pytest.raises(Denied) as busy:
+        p.begin_sign_in("6666 000 997", {"birthDate": "1950-01-01"}, client="10.6.9.4")
+    assert str(busy.value) == p.say("busy")
+    # a new minute starts a new count: the ceiling is a rate, not a lock-out
+    monkeypatch.setattr(clock, "real", lambda: frozen_clock + timedelta(seconds=60))
+    p.begin_sign_in("6666 000 998", {"birthDate": "1950-01-01"}, client="10.6.9.3")
 
 
 def test_a_code_expires(hub):
