@@ -1,5 +1,5 @@
 {
-  "version": "18",
+  "version": "19",
   "base": "base",
   "requires": ["dms>=54"],
   "leave_out": {
@@ -24,7 +24,7 @@
   "models": {
     "hosted": [
       {
-        "remark": "Owner decisions, 2026-12-10: the analyst runs on Sonnet while Nova is being tested, to spend fewer credits (it was on Opus); it reads the company's released documents through Anthropic. Their words go to Anthropic, outside Canada, while it reviews topics and drafts (it is shown only the documents in force that the person its step is for may read). Without `files` it would be shown only their short body text and told so.",
+        "remark": "Owner decisions, 2026-12-10: the analyst runs on Sonnet while Nova is being tested, to spend fewer credits (it was on Opus); it reads the company's released documents through Anthropic. Their words go to Anthropic, outside Canada, while it reviews topics and drafts (it is shown only the documents in force that the person its step is for may read). Without `files` it would be shown only their other fields and told so.",
         "provider": "Anthropic",
         "region": "outside Canada",
         "models": ["anthropic/claude-sonnet-5-5"],
@@ -39,6 +39,7 @@
     "escalation_role": "director",
     "requires_core": "1.46",
     "changes": [
+      "19: documents have no body (dms 56): an SBIR batch's words are its Word file. A batch kept before with words only in its body is still read from there for a submission's review; the text is shown as a comment by the document upgrade. Needs core 1.46.",
       "18: the SBIR monthly workflow has no limit of one batch a month: the clock still opens a month's batch once (and does nothing when the month has one), and a lead who starts it by hand opens a new run of the month, labelled December 2026-1, December 2026-2 and so on (the first run keeps the plain month). Each batch holds its run number (Run in the month).",
       "17: the overlay names no people: they come from Tapas (or `nova init --owner`), each admitted into groups by a member admin. The analyst agent is made with the first owner as its sponsor (its `sponsor` says first-owner), and the first owner holds the organization's owner relation. The SBIR lead is found from the SBIR lead group (one person; several: the Default owner setting names one; none: the month's run waits and tells the owners), no longer the member named in `lead`.",
       "17: installing the overlay makes no SBIR records: the two SBIR spaces are made when the lead opens the first month, the agencies come from the setting until there are Agency records, and a month's batch is a plain document until a summary template is released. The upgrade that made that template as a draft is gone.",

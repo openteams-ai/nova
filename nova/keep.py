@@ -167,6 +167,8 @@ def framed_for(hub, member: dict, rec: dict, mark: dict | None = None) -> dict:
     paths = [path] if path else []
     if mark.get("model") and rt is not None:  # a model writes any field: all of its prose, not only the kept text
         paths += [f["path"] for f in rt.fields if f["type"] in ("text", "markdown") and "*" not in f["path"]]
+    if rt is not None and rt.strict:  # text a record still holds under a key its type dropped is framed too (1.46)
+        paths += [k for k in rec if k not in rt.top_keys() and k not in ("resourceType", "id", "meta")]
     for p in dict.fromkeys(paths):
         text = schema.first(rec, p)
         if isinstance(text, str) and text:

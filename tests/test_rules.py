@@ -1942,7 +1942,9 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
     review = run_on(hub, dref, "dms-document")
     i = item_for(hub, review, "approve")
     ctx = json.dumps(hub.engine.context(amara, i))
-    assert "document.txt" in ctx and hub.records.read(*dref.split("/", 1))["file"]["blob"] in ctx  # what is signed is shown: its file
+    blob = hub.records.read(*dref.split("/", 1))["file"]["blob"]
+    assert "document.txt" in ctx and blob in ctx  # what is signed is shown: its file
+    assert b"within one hour" in hub.db.get_file(blob)[0]  # and it says the words written
     with pytest.raises(Denied):  # its author does not approve it
         hub.engine.claim(rana, i)
     hub.engine.claim(amara, i)

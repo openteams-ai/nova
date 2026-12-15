@@ -101,6 +101,8 @@ def _review_text(hub, batch: dict, cap: int = REVIEW_CAP) -> str:
     data = _lb().pages.file_of(hub, batch)
     att = batch.get("file") if isinstance(batch.get("file"), dict) else {}
     text = (filetext.text_of(data, str(att.get("name") or "review.docx"), str(att.get("contentType") or "")) or "") if data else ""
+    if not text.strip():   # an older batch with no file: the words it held before documents lost their body
+        text = str(batch.get("body") or "")
     text = text[:cap]
     return web_access.framed(REVIEW_SOURCE, text) if text.strip() else ""
 

@@ -13,7 +13,7 @@ lets write one. Until the overlay lists a group, nobody may do what the list is 
 `Document` extends the core's `Page`: it has a `title`, a `parent` and a `keeper` (read on screen as **Owner**), so it sits in the one page
 tree with every other kind of page, and `[[Title]]` (or `[[SOP-014]]`, its number) links it. Its key
 is `DOC`, its scheme `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
-was the document's own `owner` field; the module's upgrade carries each document across). It has no body (version 56): its words are its file. Text an older document held stays in its stored record and is shown once as a comment by Nova (`dms-56-body-to-comment`; no new version, so signatures stay current). A change of a document's kind drops a key the new kind does not declare from the stored record (its versions and the track keep it), so the comment is where that text stays shown.
+was the document's own `owner` field; the module's upgrade carries each document across). It has no body (version 56): its words are its file. Text an older document held stays in its stored record and is shown once as a comment by Nova (`dms-56-body-to-comment`; no new version, so signatures stay current; for a document being revised the comment holds the version in force's text, never the draft's, which stays in the record). A change of a document's kind drops a key the new kind does not declare from the stored record (its versions and the track keep it), so the comment is where that text stays shown.
 
 ## Where documents are kept: document spaces and folders (version 13)
 

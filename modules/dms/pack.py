@@ -722,15 +722,19 @@ def upgrade_spaces(hub, actor):
 
 
 BODY_NOTE = "Text this document held before documents lost their body:"
+BODY_MARK = "dms-56-body-to-comment"   # on each comment the upgrade posts: what marks a document as done
 
 
 def upgrade_body_to_comment(hub, actor):
     """dms-56-body-to-comment: a document no longer has a body. Text one held stays in its stored record, untouched (a strict
     type keeps a key its record already held, core 1.46), and is shown once as a comment by Nova that begins with
-    ``BODY_NOTE`` (that comment is what marks a document as done, so a second run posts none). No new version is written, so a
-    released document's digest and its signatures stay current. A body over a comment's length is split over several comments
-    in order; only the first carries the note. None until the Document type is in force; then a batch of documents a call, in id
-    order from where the last stopped."""
+    ``BODY_NOTE`` and carries ``upgrade`` = ``BODY_MARK`` (so a second run posts none). No new version is written, so a
+    released document's digest and its signatures stay current. A comment is read by everyone who reads the document, so for a
+    document being revised the text is the version in force's, never the draft's (the draft's stays in the record, which only
+    those who see the draft are given). Text written after its author read words from outside (the record's ``kept`` mark) is
+    marked so on the comment. A body over a comment's length is split over several comments in order; only the first carries
+    the note. None until the Document type is in force; then a batch of documents a call, in id order from where the last
+    stopped."""
     if hub.record_type("Document") is None:
         return None
     kinds = [t for t in hub.record_types() if hub.is_a(t, "Document")]
@@ -741,11 +745,14 @@ def upgrade_body_to_comment(hub, actor):
         hub.upgrade_state["after"] = row["_id"]
         ref = row["_id"]
         rec = hub.records.read(*ref.split("/", 1)) or {}
-        text = rec.get("body")
+        rt = hub.record_type(rec.get("resourceType") or "")
+        in_force = hub._in_force_row(rt, rec) if rt is not None else None
+        text = (in_force["data"] if in_force else rec).get("body")
         if not isinstance(text, str) or not text.strip():
             continue
-        if any(str(c.get("body") or "").startswith(BODY_NOTE) for c in hub.db.live_comments.find({"ref": ref})):
+        if any(c.get("upgrade") == BODY_MARK for c in hub.db.live_comments.find({"ref": ref})):
             continue
+        outside = bool(((rec.get("meta") or {}).get("kept") or {}).get("outside"))
         text, first = text.strip(), True
         while text:
             head = (BODY_NOTE + "\n\n") if first else ""
@@ -756,7 +763,8 @@ def upgrade_body_to_comment(hub, actor):
                 hub.db.live_comments.insert({
                     "_id": cid, "id": cid, "ref": ref, "field": "", "file": "", "quote": "", "before": "", "after": "",
                     "body": head + chunk, "by": actor["id"], "agent": False, "at": utcnow(), "replies": [],
-                    "resolved": False, "mentions": [], "seq": seq})
+                    "resolved": False, "mentions": [], "seq": seq, "upgrade": BODY_MARK,
+                    **({"outside": True} if outside else {})})
             first = False
         posted.append(ref)
     return {"documents_with_a_comment": posted, "more": len(rows) == hub.UPGRADE_BATCH}
