@@ -1936,6 +1936,9 @@ class CatalogMixin:
         if kind == "block":
             from . import blocks as blockmod
             return blockmod.parse(source, self.pack)
+        if kind == "action":
+            from . import actions as actionsmod
+            return actionsmod.check_definition(self, source)
         return self._def_parse(kind, source, self)
 
     def with_module_additions(self, kind: str, source: str) -> str:

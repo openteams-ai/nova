@@ -114,6 +114,8 @@ SHAPES = {
                                            "approved_at module based_on replaced_by"),
     "view_versions": ('"view_id@version"', "view_id version status source author note created_at approved_by "
                                            "approved_at module based_on replaced_by"),
+    "action_versions": ('"action_id@version"', "action_id version status source author note created_at approved_by "
+                                               "approved_at module based_on replaced_by"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
@@ -210,6 +212,7 @@ INDEXES = {
     "type_versions": [("type_id", "status"), "status"],
     "view_versions": [("view_id", "status"), "status"],
     "skill_versions": [("skill_id", "status"), "status"],
+    "action_versions": [("action_id", "status"), "status"],
     "agent_profile_versions": [("agent_id", "status")],
     "hosted_listings": ["agent_id"],
     "policy_changes": [("kind", "key", "status"), "status"],
