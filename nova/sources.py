@@ -695,7 +695,8 @@ def step_search(hub, person: dict, agent: dict, specs: list[dict], query: str, l
     for h in hits:
         where = f", {h['where']}" if h["where"] else ""
         blocks.append(f"Document: {cite_words(h['cite'], h['title'])} {h['title']}{where}\n(cite it as written above; for "
-                      f"{read_tool}: ref {h['doc']}, passage {h['n']} of {h['of']})\n{h['text']}")
+                      f"{read_tool}: ref {h['doc']}, passage {h['n']} of {h['of']})\n"
+                      + (f"ref: {h['doc']}\n" if read_tool != "sources_read" else "") + h["text"])
     return {**got, "body": note + framed("\n\n---\n\n".join(blocks))[:LIMIT]}
 
 

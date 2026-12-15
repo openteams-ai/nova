@@ -460,6 +460,9 @@ the file in ``field`` it is about, when it is about a file rather than the field
         base["person"] = person["id"]
         specs = [{"kind": "record", "ref": ref}]
         if name == "mention_read":
+            # a model may copy more than the key (", passage 0 of 1"): the key is what leads, up to a space or comma. It is
+            # still looked up among this record's documents only (``specs``), so nothing else is ever read.
+            args = {**args, "ref": (str(args["ref"]).split() or [""])[0].split(",")[0]}
             got = srcs.step_read(hub, person, member, specs, str(args["ref"]), int(args["part"]))
             read = got["got"] if got else None
             tracked({"status": "ok" if read else ("withheld" if got else "empty"), "ref": str(args["ref"])[:200],

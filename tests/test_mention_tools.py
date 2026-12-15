@@ -245,6 +245,7 @@ def reader(queries, seen):
     passage it was shown, then no more calls. ``seen`` collects what the model was given."""
     def chat(ctx):
         seen.append(ctx)
+        assert len(seen) <= sources.MENTION_CALLS + 3, "the loop does not stop at the budget"   # fails fast, never hangs
         done = ctx["results"]
         if len(done) < len(queries):
             return {"calls": [{"id": f"c{len(done)}", "name": "mention_search", "args": {"query": queries[len(done)]}}]}
@@ -271,10 +272,23 @@ def test_an_agent_mentioned_in_a_file_comment_searches_the_file_and_answers_from
     assert hub.db.mentions.get(row["id"])["tool_calls"] == 1
     # the model was given the two tools, and the answer the framed result, as read
     assert seen[0]["tools"] == ["mention_search", "mention_read"] and seen[-1]["results"][0]["tool"] == "mention_search"
+    assert [r["tool"] for r in asked_with[0]["read"]] == ["mention_search"]   # what it read is in the answer's context
     [r] = asked_with[0]["read"]
     assert r["tool"] == "mention_search" and r["args"] == {"query": "gate code red binder"} and "DOCUMENT TEXT" in r["text"]
     evs = [e for e in tool_events(hub)]
     assert len(evs) == 1 and "wardens" not in json.dumps(evs[0])
+
+
+def test_a_read_ref_with_text_copied_after_it_still_reads_that_document_and_nothing_outside_the_record(ask):
+    hub, ref, row = ask
+    found = call(hub, row, "mention_search", {"query": "gate code"})["body"]
+    key = next(l for l in found.splitlines() if l.startswith("ref: "))[5:]
+    part = int(found.split("passage ")[1].split(" of")[0])
+    for tail in (", passage 0 of 1", " passage 0", ",x"):
+        got = call(hub, row, "mention_read", {"ref": key + tail, "part": part})
+        assert not got["error"] and "red binder" in got["body"]
+    other = call(hub, row, "mention_read", {"ref": "Document/not-this-record#file:abc, passage 0 of 1", "part": 0})
+    assert other["error"] and "red binder" not in other["body"]
 
 
 def test_the_agent_reads_more_of_a_document_a_search_named(ask):
