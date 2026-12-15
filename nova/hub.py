@@ -11107,6 +11107,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """An action's text parsed and checked against this organization, without proposing it. Raises Invalid with
         every problem."""
         try:
+            actionsmod.too_long(source)
             wfmod.no_comments(source)
             return actionsmod.check_definition(self, source)
         except wfmod.DefinitionError as exc:

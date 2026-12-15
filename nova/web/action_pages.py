@@ -13,6 +13,7 @@ import json
 import re
 
 from .. import actions as actionsmod
+from .. import remarks
 from .. import schema
 from .. import workflows as wfmod
 from ..hub import Denied, Invalid, NotFound
@@ -111,22 +112,35 @@ class ActionPages:
         return [n for n in re.split(r"[,\s]+", str(text or "")) if n]
 
     def _source_of(self, f: dict) -> str:
-        """The action's text (JSON) from the editor's fields."""
+        """The action's text (JSON) from the editor's fields. The version the editor opened (``base``) is where it starts:
+        what the form has no field for (a ``remark``) is kept."""
         problems, lists = [], {}
         for key, what in (("params", "parameters"), ("output", "outputs")):
             try:
                 lists[key] = json.loads(f.get(key) or "[]")
-            except ValueError:
+            except (ValueError, TypeError, RecursionError):
                 problems.append(f"{key}: the {what} are not valid JSON")
         if problems:
             raise Invalid("the action has problems", problems)
-        doc = {"id": str(f.get("id", "")).strip(), "title": str(f.get("title", "")).strip(),
-               "summary": str(f.get("summary", "")).strip(), "record": str(f.get("record", "")).strip(),
-               "params": lists["params"], "output": lists["output"], "reads": self._name_list(f.get("reads")),
-               "writes": {"set": self._name_list(f.get("set")), "create": self._name_list(f.get("create")),
-                          "comment": f.get("comment") in (True, "on", "true", "1")},
-               "code": str(f.get("code", "")).replace("\r\n", "\n")}
-        return json.dumps(doc, indent=2)
+        doc = self._base_doc(str(f.get("id", "")).strip(), f.get("base"))
+        writes = doc.get("writes") if isinstance(doc.get("writes"), dict) else {}
+        doc.update({"id": str(f.get("id", "")).strip(), "title": str(f.get("title", "")).strip(),
+                    "summary": str(f.get("summary", "")).strip(), "record": str(f.get("record", "")).strip(),
+                    "params": lists["params"], "output": lists["output"], "reads": self._name_list(f.get("reads")),
+                    "writes": {**writes, "set": self._name_list(f.get("set")), "create": self._name_list(f.get("create")),
+                               "comment": f.get("comment") in (True, "on", "true", "1")},
+                    "code": str(f.get("code", "")).replace("\r\n", "\n")})
+        try:
+            return json.dumps(doc, indent=2)
+        except RecursionError:
+            raise Invalid("the action has problems", ["The action is nested too deeply"]) from None
+
+    def _base_doc(self, aid: str, base) -> dict:
+        """The text of the version the editor opened, as data with its remarks; empty for a new action."""
+        for v in self.hub.action_versions(aid) if base else []:
+            if str(v["version"]) == str(base):
+                return remarks.raw(v["source"])
+        return {}
 
     # ------------------------------------------------------------------------------------------ the list
     def page_actions(self, req):
@@ -186,16 +200,19 @@ class ActionPages:
         if not versions:
             raise NotFound(f"there is no action {aid!r}")
         try:
-            a = self.hub.action(aid)[0]
+            row = self.hub.action(aid)[1]
         except NotFound:
-            a = actionsmod.parse(versions[0]["source"])
-        return self._action_editor(req, self._values_of(a))
+            row = versions[0]
+        return self._action_editor(req, self._values_of(row))
 
     @staticmethod
-    def _values_of(a) -> dict:
-        return {"id": a.id, "title": a.title, "record": a.record, "summary": a.summary,
-                "params": json.dumps(a.params), "output": json.dumps(a.output), "reads": ", ".join(a.reads),
-                "set": ", ".join(a.set), "create": ", ".join(a.create), "comment": a.comment, "code": a.code}
+    def _values_of(row) -> dict:
+        """The editor's fields for a stored version. Parameters and outputs are shown as written (with their remarks)."""
+        a, doc = actionsmod.parse(row["source"]), remarks.raw(row["source"])
+        return {"id": a.id, "base": row["version"], "title": a.title, "record": a.record, "summary": a.summary,
+                "params": json.dumps(doc.get("params") or []), "output": json.dumps(doc.get("output") or []),
+                "reads": ", ".join(a.reads), "set": ", ".join(a.set), "create": ", ".join(a.create),
+                "comment": a.comment, "code": a.code}
 
     def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=()):
         me = req["me"]
@@ -213,6 +230,7 @@ class ActionPages:
                 f'any workflow uses it. Check shows what Nova would refuse, and runs nothing.</p>{agent_note}{probs}'
                 f'<form method="post" action="/actions/propose" class="card" id="ac-form">'
                 f'<input type="hidden" name="id" value="{e(aid)}"><input type="hidden" name="record" value="{e(v["record"])}">'
+                f'<input type="hidden" name="base" value="{e(str(v.get("base", "")))}">'
                 f'<p>Works on <b>{e(rt.label if rt else v["record"])}</b> records. In a step: <code>own.{e(aid)}</code></p>'
                 f'{text("title", "Title")}{text("summary", "What it does")}'
                 f'{text("reads", "Fields it reads", "separated by commas; the code is given these")}'
@@ -277,10 +295,11 @@ class ActionPages:
     # ------------------------------------------------------------------------------------------ review
     def _action_body(self, a) -> str:
         flows = actionsmod.class_flows(self.hub, a)
+        said = a.writes_in_words()
         listed = ("<h3>Data it moves between access schemes</h3><ul>" + "".join(f"<li>{e(x)}</li>" for x in flows["listed"])
                   + "</ul>") if flows["listed"] else ("<p class='muted'>It moves no data from one access scheme to another.</p>")
         refused = "".join(f"<div class='error'>{e(x)}</div>" for x in flows["refused"])
-        return (f'<div class="section"><h2>What it writes</h2><p>{e(a.writes_in_words().capitalize())}.</p>'
+        return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'
@@ -299,16 +318,25 @@ class ActionPages:
             act, active = None, None
         main = []
         if act:
-            main.append(f'<p>{e(act.summary)}</p>{self._action_body(act)}')
+            main.append(f'<h2>In force (v{active["version"]})</h2><p>{e(act.summary)}</p>{self._action_body(act)}')
         rows = []
         for v in versions:
             extra = ""
             if v["status"] == "proposed":
+                # what Approve signs is this version's own code and writes, so its card shows them, whatever is in force
+                refusals = []
                 try:
                     pact = actionsmod.check_definition(hub, v["source"])
-                    body = self._action_body(pact) if not act else ""
                 except wfmod.DefinitionError as exc:
-                    body = "".join(f"<div class='error'>{e(p)}</div>" for p in exc.problems)
+                    refusals = exc.problems
+                    try:
+                        pact = actionsmod.parse(v["source"])
+                    except wfmod.DefinitionError:
+                        pact = None
+                body = "".join(f"<div class='error'>{e(p)}</div>" for p in refusals)
+                if pact:
+                    body += (f'<p>Version {v["version"]}: <b>{e(pact.title)}</b>. {e(pact.summary)}</p>'
+                             f'{self._action_body(pact)}')
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
                                                       v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
                 approve = ""

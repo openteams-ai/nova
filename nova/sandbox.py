@@ -82,6 +82,8 @@ def check_code(code: str, what: str = "block") -> list[str]:
         tree = ast.parse(code)
     except SyntaxError as exc:
         return [f"code: line {exc.lineno}: {exc.msg}"]
+    except (MemoryError, RecursionError, ValueError):  # the parser's own limits
+        return ["code: it cannot be read: it is nested too deeply, or holds a character Python does not take"]
     a_what = "an action" if what == "action" else f"a {what}"
     problems = []
     if not any(isinstance(n, ast.FunctionDef) and n.name == "run" for n in tree.body):
