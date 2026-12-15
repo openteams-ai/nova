@@ -12,6 +12,24 @@ from __future__ import annotations
 from pathlib import Path
 
 FONT_DIR = Path(__file__).parent / "fonts"
+VENDOR_DIR = Path(__file__).parent / "vendor"
+VENDOR_SCRIPTS = ("codemirror.js",)  # vendored scripts (nova/web/vendor/README.md): each is loaded only by a page that asks
+
+
+def vendor_scripts() -> dict[str, bytes]:
+    """The vendored scripts by file name, read once from nova/web/vendor."""
+    if not _VENDOR:
+        _VENDOR.update({name: (VENDOR_DIR / name).read_bytes() for name in VENDOR_SCRIPTS})
+    return _VENDOR
+
+
+_VENDOR: dict[str, bytes] = {}
+
+
+def vendor_url(name: str) -> str:
+    """The address of a vendored script, with its digest so a changed file is fetched anew (it is cached for a year)."""
+    import hashlib
+    return f"/static/vendor/{name}?v={hashlib.sha256(vendor_scripts()[name]).hexdigest()[:12]}"
 
 
 def font_file(path: str) -> bytes | None:
@@ -1421,6 +1439,14 @@ document.querySelectorAll("textarea[data-check]").forEach((t) => {
   }
   t.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 500); });
   if (t.value.trim() && !s.dataset.checked) check();
+});
+// A new document's file: "Attach a completed file" shows the file box; a blank kind hides it (delegated, for a form in a dialog).
+document.addEventListener("change", (ev) => {
+  const sel = ev.target.closest && ev.target.closest("select[data-attach-choice]");
+  const box = sel && sel.closest("[data-attach]").querySelector("[data-attach-box]");
+  if (!box) return;
+  box.hidden = sel.value !== "attach";
+  if (box.hidden) box.querySelectorAll("input[type=file]").forEach((i) => { i.value = ""; });
 });
 // An agent profile's model: choosing one the organization has not yet listed for the agent says where its work would go.
 document.querySelectorAll("select[data-asks-note]").forEach((sel) => {
@@ -6962,7 +6988,10 @@ RECWORK_CSS = r"""
 ol.timeline{list-style:none;padding:0;margin:0}
 ol.timeline li{padding:6px 0;border-bottom:1px solid var(--line)}
 .tl-at{display:inline-block;min-width:9em;font-size:13px}
-.tl-versions{margin-top:16px}
+.hist-views{margin:0 0 8px}.hist-filters{margin:0 0 8px}.hist-pages{margin:8px 0}
+table.history-table tbody.hist-group{border-top:2px solid var(--border)}
+table.history-table td{vertical-align:top}table.history-table .hist-kind{white-space:nowrap}
+table.history-table .hist-note{margin:2px 0 0}table.history-table .hist-ran{margin:2px 0 0;font-size:.9em}
 .filters.when{display:inline-flex;gap:4px;margin-left:8px}.filters.when .btn.selected{background:var(--selected-bg);color:var(--selected-fg)}
 .rw-activity{border-top:1px solid var(--line);padding-top:12px}
 .rw-activity>details>summary{cursor:pointer;list-style-position:outside}

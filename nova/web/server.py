@@ -85,7 +85,7 @@ from ..visibility import Viewer, without_kept, workflow_classes as visibility_cl
 from . import prefix as prefixmod
 from .holder import HolderWords, holder
 from .analytics_pages import AnalyticsPages
-from .assets import COLS_BOOT, CSS, ICON_SVG, ICONS, JS, font_file
+from .assets import COLS_BOOT, CSS, ICON_SVG, ICONS, JS, font_file, vendor_scripts, vendor_url
 from .bpmn_pages import BpmnPages
 from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
@@ -106,6 +106,7 @@ from .live_pages import LivePages
 from .module_pages import ModulePages
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
+from .history_pages import HistoryPages
 from .journey_pages import JourneyPages
 from .. import decimals
 
@@ -149,7 +150,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
+class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails,
           SearchPages, TapasPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -341,7 +342,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         self._local.memos = {}  # what a list of work asks again of each row, asked once a request (``_memo``)
         SIGNED_IN_THROUGH.set(None)  # how a signer signed in is said by this request alone (``confirm_tapas_signer``)
         try:
-            if path not in self.STATIC and not path.startswith("/static/fonts/"):
+            if path not in self.STATIC and not path.startswith(("/static/fonts/", "/static/vendor/")):
                 self.hub.sync_modules()  # a module the command line installed, upgraded or removed: loaded, or taken out
             if path.startswith("/wopi/"):  # Collabora, with an access token of its own (office_pages, wopi.py)
                 return self.handle_wopi(method, raw_path, headers, body)
@@ -382,6 +383,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if method == "GET" and path in self.STATIC:
             ctype, text = self.STATIC[path]
             return 200, {"Content-Type": ctype, "Cache-Control": "no-cache"}, text.encode()
+        if method == "GET" and path.startswith("/static/vendor/"):  # the vendored scripts (nova/web/vendor), by digest
+            script = vendor_scripts().get(path.rpartition("/")[2])
+            if script is not None:
+                return 200, {"Content-Type": "text/javascript; charset=utf-8",
+                             "Cache-Control": "public, max-age=31536000, immutable"}, script
         if method == "GET" and (face := font_file(path)) is not None:  # the bundled fonts (nova/web/fonts, SIL OFL)
             return 200, {"Content-Type": "font/woff2", "Cache-Control": "public, max-age=604800"}, face
         if not is_api:
@@ -954,11 +960,12 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     # ================================================================================================ pages
     def layout(self, req, title: str, body: str, *, crumbs=(), actions: str = "", subnav: str = "",
                heading: bool = True, above: str = "", status: str = "", bleed: bool = False,
-               wide: bool = False) -> str:
+               wide: bool = False, scripts: tuple = ()) -> str:
         """A page. ``status``: what sits beside its title (a record's state, who holds it, when it is due).
         ``bleed``: the page fills the window under the top bar, with no heading row and no padding. A page for
         no one signed in is a card on a quiet page (``AUTH_CSS``): Nova's mark, the organization, the heading, the
-        body; ``wide``: a wider card."""
+        body; ``wide``: a wider card.
+        ``scripts``: vendored scripts (``assets.VENDOR_SCRIPTS``) this page loads after Nova's own: a page that doesn't ask loads none."""
         me = req.get("me")
         p = self.hub.organization
         name = p.get("name", "Nova")
@@ -968,7 +975,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         head = (f'<!doctype html><html lang="en"{theme}{mode}><head><meta charset="utf-8">'
                 f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · {e(name)}</title>'
                 f'<link rel="icon" type="image/svg+xml" href="/static/nova.svg">'
-                f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script></head><body>')
+                f'<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script>'
+                + "".join(f'<script src="{e(vendor_url(s))}" defer></script>' for s in scripts) + '</head><body>')
         crumb = ""
         if crumbs:
             crumb = ('<div class="crumbs">' + '<span class="sep">/</span>'.join(
@@ -1212,6 +1220,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        key=lambda t: t.plural.lower())
         fmts = "".join(f'<option value="{e(k)}"{" selected" if k == self.hub.office_format() else ""}>{e(v)}</option>'
                        for k, v in self.hub.OFFICE_FORMATS.items())
+        from ..integrations import collabora as _cool
+        ticked = self.hub.blank_kinds()
+        blanks = "".join(f'<label class="radio multi"><input type="checkbox" class="opt-input" name="blank_kinds" value="{e(k)}"'
+                         f'{" checked" if k in ticked else ""}> <span>{e(lbl)} (.{e(k)})</span></label>'
+                         for k, lbl in _cool.BLANK_KINDS.items())
         chosen = p.get("shortcuts") or []
         chip = lambda v, words: (f'<label class="radio multi"><input type="checkbox" class="opt-input" name="shortcuts" '
                                  f'value="{e(v)}"{" checked" if v in chosen else ""}> <span>{e(words)}</span></label>')
@@ -1246,10 +1259,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'<h2>When work is stuck</h2><div class="field"><label>Who hears<select name="escalation_role" '
                 f'aria-describedby="h-esc">{roles}</select></label><small class="help" id="h-esc">the group told when a '
                 f'step fails, is overdue with no one to escalate to, or a message cannot be sent</small></div>'
-                f'<h2>Office files</h2><div class="field"><label>New documents and exports are<select name="office_format" '
-                f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">what a new '
-                f'document, an exported record and an exported list are made as; a file already made stays as it is</small>'
-                f'</div>'
+                f'<h2>Office files</h2><div class="field"><label>Exports are made as<select name="office_format" '
+                f'aria-describedby="h-office">{fmts}</select></label><small class="help" id="h-office">an exported '
+                f'record and an exported list are made as Word and Excel or as OpenDocument; a file already made stays as it is</small>'
+                f'</div><fieldset class="choices options"><legend>Blank files offered</legend>{blanks}</fieldset>'
+                f'<small class="help">What a person may start a new document from, instead of attaching a file: only the kinds '
+                f'a field accepts are offered there. A file of any kind is always taken by name, or attached already completed.'
+                f'</small><input type="hidden" name="_blank_kinds" value="1">'
                 f'<h2>Shortcuts</h2><p class="muted">On the work sidebar and the top bar, for everyone who may use '
                 f'them. Modules add their own.</p><fieldset class="choices options"><legend>Records</legend>{chips}'
                 f'</fieldset>' + (f'<fieldset class="choices options"><legend>Start work</legend>{starts}</fieldset>'
@@ -1270,6 +1286,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         changes["escalation_role"] = f.get("escalation_role", "")
         if f.get("office_format"):
             changes["office_format"] = f["office_format"]
+        if f.get("_blank_kinds"):
+            got = f.get("blank_kinds", [])
+            changes["blank_kinds"] = got if isinstance(got, list) else [got]
         if f.get("_shortcuts"):
             got = f.get("shortcuts", [])
             changes["shortcuts"] = got if isinstance(got, list) else [got]

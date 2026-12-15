@@ -118,6 +118,9 @@ class _Without:
         return getattr(self._rt, k)
 
 
+ATTACH = "attach"   # the create form's choice to attach a completed file instead of starting from a blank
+
+
 class RecordPages:
     @staticmethod
     def refusal_html(error, lead: str = "", doing: str = "") -> str:
@@ -1515,15 +1518,30 @@ class RecordPages:
 
     def _new_files_html(self, rt, me, kept: dict | None) -> str:
         """A file box for each of them; a form shown again after a refusal asks for its files again (a browser
-        never fills a file box in)."""
+        never fills a file box in). A single office field also offers a blank file to start from: one drop-down of the
+        blank kinds on offer (``blank_kinds_for``) and "Attach a completed file", which shows the file box; the first
+        blank kind is the choice unless the form was refused with another."""
         out = []
         for f in self._new_files(rt, me):
             name = f["path"].removesuffix(".*")
             helps = ([f["help"]] if f.get("help") else []) + [f"at most {self.hub.MAX_FILE // (1024 * 1024)} MB"] + (
                 ["choose the file again"] if (kept or {}).get("_files") else [])
             cid, ids = self._control_id(name, True)
-            req = " required" if f.get("required") else ""
-            out.append(self._labelled(f, f'<input type="file" name="{e(name)}"{ids}{req} data-max-bytes="{self.hub.MAX_FILE}">', cid, helps))
+            blanks = [] if f["path"].endswith(".*") else self.blank_kinds_for(f)
+            if not blanks:
+                req = " required" if f.get("required") else ""
+                out.append(self._labelled(f, f'<input type="file" name="{e(name)}"{ids}{req} data-max-bytes="{self.hub.MAX_FILE}">', cid, helps))
+                continue
+            chosen = ((kept or {}).get("_blank") or {}).get(name, blanks[0][0])
+            opts = "".join(f'<option value="{e(k)}"{" selected" if k == chosen else ""}>Blank {e(lbl.lower())} (.{e(k)})</option>'
+                           for k, lbl in blanks)
+            opts += f'<option value="{ATTACH}"{" selected" if chosen == ATTACH else ""}>Attach a completed file</option>'
+            out.append(
+                f'<div class="field" data-attach><label>{self._label_words(f)}<select name="_blank_{e(name)}" data-attach-choice>'
+                f'{opts}</select></label>'
+                f'<div data-attach-box{"" if chosen == ATTACH else " hidden"}><label>Completed file'
+                f'<input type="file" name="{e(name)}"{ids} data-max-bytes="{self.hub.MAX_FILE}"></label></div>'
+                f'<small id="{cid}-help" class="help">{" · ".join(e(h) for h in helps)}</small></div>')
         return "".join(out)
 
     def _graph_panels(self, me, rt, rec, ref: str) -> str:
@@ -2555,6 +2573,8 @@ class RecordPages:
         sent = (req.get("headers") or {}).get("content-type", "").lower().startswith("multipart/form-data")
         f = multipart(req) if sent else self.form(req)
         of = self._owner_field(rt)
+        blank = None   # (field name, blob) of a blank file made for the new record: its page opens in the editor
+        chosen: dict[str, str] = {}   # what each office field's drop-down said, kept when the form is shown again
         try:
             data = self._from_form(rt, f, partial=False, op="create")
             if of and of["path"] not in data and f.get(of["path"]):  # the owner, set before the form (not on its screen)
@@ -2562,7 +2582,21 @@ class RecordPages:
             for fld in self._new_files(rt, me):  # each file kept first, then named in the record at its field
                 key = fld["path"].removesuffix(".*")
                 got = f.get(key)
-                if isinstance(got, tuple) and got[2]:
+                sent = isinstance(got, tuple) and got[2]
+                kind = f.get(f"_blank_{key}")
+                kind = kind if isinstance(kind, str) else ""
+                if kind:
+                    chosen[key] = kind
+                if kind and kind != ATTACH:
+                    if sent:
+                        raise Invalid(f"{fld['label']}: choose one, a blank file or a file attached")
+                    if kind not in dict(self.blank_kinds_for(fld)) or fld["path"].endswith(".*"):
+                        raise Invalid(f"{fld['label']}: pick one of the blank files offered, or attach a completed file")
+                    title = self.hub.title({"resourceType": rtype, **data})
+                    att = self.make_blank(me, rtype, kind, title if title and title != rtype else "")
+                    data[key] = att
+                    blank = blank or (fld["name"], att["blob"])
+                elif sent:
                     att = self.hub.add_file(me, rtype, got[2], got[0], got[1])
                     data[key] = [att] if fld["path"].endswith(".*") else att
             rec = self.hub.create_record(me, rtype, data)
@@ -2577,8 +2611,11 @@ class RecordPages:
                 kept["_from"] = "start"
             if any(isinstance(v, tuple) and v[2] for v in f.values()):
                 kept["_files"] = True
+            kept["_blank"] = chosen
             raise Rendered(409 if isinstance(exc, Conflict) else 422,
                            self.page_record_new({**req, "query": {}}, rtype, kept=kept, error=exc)) from None
+        if blank:  # started from a blank file: open it in the editor
+            raise self._redirect(f"/records/{rtype}/{rec['id']}/office/{blank[0]}/{blank[1]}")
         owner = self.hub.owner_of(rec)
         if owner:  # added to its owner: back to the owner, at the section it was added to
             raise self._redirect(f"{self.record_href(owner)}#part-{rtype}")
@@ -3904,7 +3941,7 @@ class RecordPages:
         elif tab == "links":
             panel = links_html
         elif tab == "history":
-            panel = parts["recap"] + self._history_panel(me, rt, ref)
+            panel = parts["recap"] + self._history_panel(me, rt, ref, req["query"])
         else:
             panel = self.work_rows(req, me, ref, runs) if runs else "<p class='muted'>No work about this record yet. Moving it along, or starting work on it, shows up here.</p>"
             starts = self.start_buttons(me, rtype, ref, walks=False)  # the work walking it is beside its moves
@@ -4486,24 +4523,6 @@ class RecordPages:
         if listed:
             out.append("<h2>Linked records</h2><ul class='plain'>" + "".join(listed) + "</ul>")
         return ("".join(out) or "<p class='muted'>Nothing links to or from this record yet. Use Link to connect it to another record.</p>"), len(contains) + len(listed)
-
-    def _history_panel(self, me, rt, ref) -> str:
-        """Its history nested by stage (``JourneyPages._journey_html`` over ``Hub.record_journey``): where it has
-        been, the work done in each stage and by whom, and each move with what it ran; what the member may not read
-        is one quiet line. Each version, in detail, is folded below."""
-        versions = keep.framed_history(self.hub, me, ref, self.hub.record_history(me, ref))  # an agent: framed
-        url = e(self.record_href(ref)) if rt.part_of else f"/records/{e(ref)}"
-        out = self._journey_html(me, rt, ref, url)
-        out += (f'<details class="tl-versions"><summary>Each version, in detail</summary>'
-                f'{self._history_in_words(me, rt, ref, versions)}</details>')
-        if self.hub.is_policy_owner(me):  # the privacy officer answers "who looked at my chart?"
-            seen = self.hub.views_of(me, ref)
-            vrows = "".join(f'<tr><td>{self.who(v["actor"])}</td><td>{self._how((v.get("data") or {}).get("how"), me)}</td>'
-                            f'<td class="muted">{self._at(v["at"])}</td></tr>' for v in seen)
-            out += ("<h3>Who viewed it</h3>" + (f"<div class='tablewrap'><table><tr><th scope='col'>Who</th>"
-                    f"<th scope='col'>How</th><th scope='col'>When</th></tr>{vrows}</table></div>" if vrows
-                    else "<p class='muted'>No one has viewed it.</p>"))
-        return out
 
     def page_move(self, req, rtype, rid):
         """A transition screen: what a move asks for (its fields, a comment, a signature) before the record moves."""
