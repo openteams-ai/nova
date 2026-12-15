@@ -91,7 +91,8 @@ class _Reads:
                 self._refs[ref] = NOT_READABLE
             else:
                 rec = self.hub.records.read(t, rid)
-                self._refs[ref] = self.hub.labelled(rec, short=True) if rec else ref
+                kept = self.reach.keeps_from(ref)  # (``may_read_ref`` asked it too: a read of a record is told only past the guard)
+                self._refs[ref] = NOT_READABLE if kept else self.hub.labelled(rec, short=True) if rec else ref
         return self._refs[ref]
 
 
@@ -351,7 +352,8 @@ class _Build:
         if via is not None:
             if via not in self.vias:
                 ev = hub.db.events.get(via)
-                self.vias[via] = hub._who(self.names, ev["actor"]) if ev else None
+                who = hub.db.members.get(ev["actor"]) if ev else None   # the move of a person or an agent (not of another automation)
+                self.vias[via] = (who or {}).get("name") if (who or {}).get("kind") in ("person", "agent", "service") else None
             if self.vias[via]:
                 out["via"] = {"seq": via, "name": self.vias[via]}
         if authors:
