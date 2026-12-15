@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import acting
+from . import actions as actionsmod
 from . import blocks as blockmod
 from . import clock
 from . import filetext
@@ -43,6 +44,7 @@ from .credentials import CredentialsMixin
 from .outbox import OutboxMixin
 from .moves import MovesMixin
 from .activity import ActivityMixin
+from .history import HistoryMixin
 from .journey import JourneyMixin
 from .owners import OwnersMixin, Package
 from .tapas_people import TapasMixin
@@ -283,7 +285,7 @@ class _OutsideCalls:
                     self.actor, "outside.called", f"outside:{self.service_id}", data=data))
 
 
-class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, OwnersMixin,
+class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
           RetypeMixin, TapasMixin, PolicyMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None):
@@ -393,6 +395,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _stored_names_upgraded(self) -> None:
         db = self.db
+        if "demo_picks" in db.collections():  # who a viewer picked to act as: the picker is gone (its demo.picked events stay on the track)
+            db.db.drop_collection("demo_picks")
         with db:
             for old, new in self.OLDER_SETTINGS.items():
                 value = db.get_setting(old)
@@ -2434,6 +2438,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _install_extensions(self, actor: dict, m: packmod.Pack, root: int) -> None:
         """What a module adds to types and views it does not own: a new version of each, the organization's own text
         followed by the module's additions, marked so an upgrade or removal finds them again."""
+        held = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did)]  # already wrong: not its to answer for
         for (kind, did), fragment in m.extensions.items():
             row = self._active_row(kind, did)
             if not row:
@@ -2447,7 +2452,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             src = self._extended_source(row["source"], m.id, fragment)
             self._check_source(kind, did, src)
             self._put_version(actor, kind, did, src, f"Extended by the {m.id} {m.kind}", m.id, root, f"{kind}.extended")
-        broken = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did)]
+        broken = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did) if p not in held]
         if broken:
             raise Invalid(f"the module {m.id}'s additions would break workflows the organization runs", broken)
 
@@ -4236,7 +4241,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     continue  # (one a module's install or upgrade proposed waits on the module's own page; and the
                     # list is the Approve button's: what its author, or whoever may not approve it, is not offered)
                 href = (f"/define/{self.PAGES[kind][0]}/{row[col]}#v{row['version']}" if kind in self.PAGES else
-                        f"/workflows/{row[col]}#v{row['version']}" if kind == "workflow" else f"/blocks/{row[col]}")
+                        f"/workflows/{row[col]}#v{row['version']}" if kind == "workflow" else f"/{kind}s/{row[col]}")
                 name = self._definition_name(kind, row[col], row["source"])
                 out.append({"what": f"A change to the {name} {self.PAGES.get(kind, (None, kind))[1]}",
                             "by": row["author"], "at": row["created_at"], "href": href})
@@ -6229,8 +6234,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.require_reach(member, ref)
         self.note_view(member, ref, how="history")
         rows = self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)])
-        return [{**{k: v for k, v in r.items() if k not in ("_id", "refs")}, "data": self.redact(member, r["data"])}
-                for r in rows]
+        # a reader with no part in a revision is shown the revision in force, never the draft: the versions written
+        # since are not theirs (the rule of ``read_record`` and ``face_of``)
+        held = self._in_force_for(member, self.records.read(rtype, rid) or {}) if rows else None
+        if held:
+            rows = [r for r in rows if r["version"] <= held["version"]]
+        with self.db.reads_once(), self.definitions_read_once():  # each version is read through the same definitions and lists: once, not for each
+            rt = self.record_type_for_reading(rtype)
+            reach = self.reach(member)  # one for the lot, and the type's hidden fields: the same in each version
+            hidden = visibility.hidden_fields(self, member, rt) + visibility.from_files(self, member, rt)
+            seen = [visibility.redact(self, member, r["data"], reach=reach, hidden=hidden) for r in rows]
+            return [{**{k: v for k, v in r.items() if k not in ("_id", "refs")}, "data": d} for r, d in zip(rows, seen)]
 
     def named_refs(self, ref: str | None, name: str) -> list[str]:
         """The records a record names in one of its reference fields (``name``: the field, or the list it sits in,
@@ -10243,7 +10257,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # owner approves, and the approval is signed with the source's hash. Runs use what was active when they started.
     KINDS = {"workflow": ("workflow_versions", "workflow_id"), "block": ("block_versions", "block_id"),
              "type": ("type_versions", "type_id"), "view": ("view_versions", "view_id"),
-             "skill": ("skill_versions", "skill_id")}
+             "skill": ("skill_versions", "skill_id"), "action": ("action_versions", "action_id")}
 
     SEALS = ("approved", "installed", "extended", "unextended", "upgraded", "overridden", "remarked")
 
@@ -10264,8 +10278,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did}, sort=[("version", DESC)], fields=["source"])
         try:
-            return (wfmod.parse(row["source"]) if kind == "workflow" else blockmod.parse(row["source"], self.pack)).title \
-                if row else None
+            parse = {"workflow": wfmod.parse, "action": actionsmod.parse}.get(kind) or \
+                (lambda text: blockmod.parse(text, self.pack))
+            return parse(row["source"]).title if row else None
         except Exception:  # noqa: BLE001
             return None
 
@@ -11028,6 +11043,77 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def withdraw_block(self, actor: dict, bid: str, version: int, reason: str = "") -> None:
         self._withdraw("block", actor, bid, version, reason)
+
+    # ------------------------------------------------------------------ own actions
+    def action(self, aid: str, version: int | None = None) -> tuple[actionsmod.Action, dict]:
+        """An own action, as approved: its active version, or ``version``. Fails closed (``_require_sealed``)."""
+        if version is None:
+            row = self.db.action_versions.find_one({"action_id": aid, "status": "active"})
+        else:
+            row = self.db.action_versions.get(f"{aid}@{version}")
+        if not row:
+            raise NotFound(f"there is no action {aid!r}" + (f" version {version}" if version else ""))
+        if row["status"] in ("active", "retired"):
+            self._require_sealed("action", row)
+        return actionsmod.parse(row["source"]), row
+
+    def actions(self) -> list[dict]:
+        """Every own action with an active or proposed version."""
+        out = []
+        for aid in self.db.action_versions.distinct("action_id", {"status": {"$in": ["active", "proposed"]}}):
+            try:
+                a, row = self.action(aid)
+            except NotFound:
+                row = self.db.action_versions.find_one({"action_id": aid, "status": "proposed"}, sort=[("version", DESC)])
+                a, row = actionsmod.parse(row["source"]), {**row, "version": None}
+            out.append({"action": a, "row": row,
+                        "proposed": self.db.action_versions.count({"action_id": aid, "status": "proposed"})})
+        return out
+
+    def action_versions(self, aid: str) -> list[dict]:
+        return self.db.action_versions.find({"action_id": aid}, sort=[("version", DESC)])
+
+    def check_action(self, source: str) -> actionsmod.Action:
+        """An action's text parsed and checked against this organization, without proposing it. Raises Invalid with
+        every problem."""
+        try:
+            wfmod.no_comments(source)
+            return actionsmod.check_definition(self, source)
+        except wfmod.DefinitionError as exc:
+            raise Invalid("the action has problems", exc.problems) from None
+
+    def propose_action(self, actor: dict, source: str, note: str = "") -> dict:
+        """Code is written by a person: only an active person proposes an action, never an agent. A different policy
+        owner approves it (``approve_action``)."""
+        if actor.get("status") != "active":
+            raise Denied("an inactive member cannot propose changes")
+        if actor.get("kind") != "person":
+            raise Denied("code is written by a person: an agent never proposes an action")
+        a = self.check_action(source)
+        return self._propose_edit("action", actor, a.id, source, note)
+
+    def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "") -> dict:
+        """A different policy owner approves, and signs the version, its code, the writes it declares and the flows
+        between schemes it was allowed (``actions.class_flows``). What is signed is composed here, never given: a
+        ``meaning`` the approver gives is added to it as their own note."""
+        row = self._approvable("action", actor, aid, version)
+        try:
+            a = actionsmod.check_definition(self, row["source"])
+        except wfmod.DefinitionError as exc:
+            raise Invalid("the action no longer validates", exc.problems) from None
+        flows = actionsmod.class_flows(self, a)["listed"]
+        said = (f"I approve version {version} of the {a.title} action, including its Python code "
+                f"(sha256 {a.code_sha256}) and the writes it declares: {a.writes_in_words()}"
+                + (f"; and these flows between access schemes: {'; '.join(flows)}" if flows else ""))
+        if meaning.strip():
+            said += f". My note: {meaning.strip()}"
+        with self.db:
+            self._activate("action", actor, aid, version, row, said,
+                           extra={"code_sha256": a.code_sha256, "writes": a.declared_writes(), "flows": flows})
+        return {"action_id": aid, "version": version}
+
+    def withdraw_action(self, actor: dict, aid: str, version: int, reason: str = "") -> None:
+        self._withdraw("action", actor, aid, version, reason)
 
     def block_users(self, bid: str) -> list[wfmod.Workflow]:
         """Active workflows that use a block (new runs of them pick up a newly approved version)."""

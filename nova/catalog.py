@@ -1936,6 +1936,9 @@ class CatalogMixin:
         if kind == "block":
             from . import blocks as blockmod
             return blockmod.parse(source, self.pack)
+        if kind == "action":
+            from . import actions as actionsmod
+            return actionsmod.check_definition(self, source)
         return self._def_parse(kind, source, self)
 
     def with_module_additions(self, kind: str, source: str) -> str:
@@ -1984,10 +1987,11 @@ class CatalogMixin:
         title = getattr(d, "label", None) or getattr(d, "title", None) or did
         meaning = meaning or f"I approve version {version} of the {title} {noun}"
         before = self.record_type(did) if kind == "type" else None
+        held = self._workflows_broken_by(kind, did)  # what is already wrong with them: not this change's to answer for
         with self.db:
             self._activate(kind, actor, did, version, row, meaning)
             self._defs_reset()
-            broken = self._workflows_broken_by(kind, did)
+            broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
             if broken:
                 raise Invalid(f"approving this {noun} would break workflows the organization runs", broken)
             if kind == "type":

@@ -18,7 +18,7 @@ from __future__ import annotations
 import difflib
 import html
 
-from .. import decimals, keep, schema
+from .. import history, keep, schema
 from ..visibility import Viewer
 
 e = html.escape
@@ -183,7 +183,7 @@ class PassPages:
         except Exception:  # noqa: BLE001
             return ""
         base, label = None, ""
-        for v in versions[1:]:
+        for v in versions:  # (the record is not in use, so none of these is it; a reader with no part in the draft is given the one in force first)
             if schema.first(v["data"], lc["path"]) == lc["in_use"]:
                 # named as its readers know it: its fields' changes say what it was (a revision's number among
                 # them), never the store's own version count, which a reader has no use for
@@ -214,45 +214,9 @@ class PassPages:
                 f'<dl>{"".join(changes)}</dl></details>')
 
     def _field_text(self, rec: dict | None, f, rt=None) -> str:
-        """A field's value as lines of words, for its history and what changed in it: each value (each row of a table)
-        on a line; a reference by its key and title, a member by name, a choice in words, a number as written, yes or
-        no. The lifecycle's own field stays its code (the caller says it in the lifecycle's words)."""
-        from ..views import ref_words
-        if rec is None:
-            return ""
+        """A field's value as lines of words, for what changed in it (``history.value_lines``)."""
         me = self.reader() if hasattr(self, "reader") else None
-        state = (rt.lifecycle or {}).get("field") if rt is not None else None
-
-        def word(g, x) -> str:
-            if isinstance(x, bool):
-                return "Yes" if x else "No"
-            if isinstance(x, decimals.Decimal):
-                return decimals.words(x)
-            if g.get("type") == "member" and isinstance(x, str):
-                return self.member_name(x.removeprefix("member:")) or x
-            if g.get("type") == "choice" and g.get("name") != state and isinstance(x, (str, int)):
-                return self._choice_label(g, x)
-            if g.get("people") and isinstance(x, str):  # a role or a member, by name
-                kind, words = self.hub.named_by(x)
-                return f"{words} (group)" if kind == "role" else words
-            ref = schema.ref_of(x)
-            if ref and (isinstance(x, dict) or schema.REF_TEXT.fullmatch(x)):
-                return str(ref_words(self.hub, me, ref)) if me else ref
-            if isinstance(x, dict):
-                return schema.words(x)
-            return x if isinstance(x, str) else str(x)
-
-        vals = [v for v in schema.get(rec, f["path"]) if v not in (None, "", [], {})]
-        out = []
-        for v in vals:
-            if f.get("type") == "table" and isinstance(v, list):  # a row a line: "No. 1 · Clause 7.4 · Grade Minor"
-                out += [" · ".join(f"{c['label']} {word(c, x)}" for c in f.get("columns") or []
-                                   for x in [schema.first(row, c["path"])] if x not in (None, "", [], {}))
-                        for row in v if isinstance(row, dict)]
-                continue
-            for x in (v if isinstance(v, list) else [v]):
-                out.append(word(f, x))
-        return "\n".join(out)
+        return "\n".join(history.value_lines(self.hub, me, rec, f, rt))
 
     # ------------------------------------------------------------------------------------------ waits and blocks
     def _wait_records_html(self, me, run: dict, step) -> str:

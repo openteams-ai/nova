@@ -83,11 +83,9 @@ SHAPES = {
     # Tapas identity (iss, newline, sub), kept once an MCP call matched it to them (``Hub.member_by_tapas_hash``)
     "members": ("id", "id kind name title email sponsor status profile prefs created_at answers_from external_id "
                       "tapas_hash"),
-    # Nova as a Tapas app (nova/tapas_people.py): who asked to be added, the emails an admin invited ahead, and which
-    # of a demo's people each Tapas viewer acts as
+    # Nova as a Tapas app (nova/tapas_people.py): who asked to be added, and the emails an admin invited ahead
     "access_requests": ("the Tapas name", "id username email display groups at seen_at"),
     "access_invites": ("the email, lower-cased", "email roles invited_by at"),
-    "demo_picks": ("the Tapas name", "id member at"),
     # people_only: 1 when only a person may hold the role (an agent or service is refused it); agents_only: 1 when only an agent or
     # service may hold it (a person is refused it); made_by: the person who proposed
     # a role or data class made under Settings (approved by another): None for one a pack or module brought
@@ -114,6 +112,8 @@ SHAPES = {
                                            "approved_at module based_on replaced_by"),
     "view_versions": ('"view_id@version"', "view_id version status source author note created_at approved_by "
                                            "approved_at module based_on replaced_by"),
+    "action_versions": ('"action_id@version"', "action_id version status source author note created_at approved_by "
+                                               "approved_at module based_on replaced_by"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by"),
     "agent_profile_versions": ('"agent_id@version"', "agent_id version status profile source author note created_at "
@@ -210,6 +210,7 @@ INDEXES = {
     "type_versions": [("type_id", "status"), "status"],
     "view_versions": [("view_id", "status"), "status"],
     "skill_versions": [("skill_id", "status"), "status"],
+    "action_versions": [("action_id", "status"), "status"],
     "agent_profile_versions": [("agent_id", "status")],
     "hosted_listings": ["agent_id"],
     "policy_changes": [("kind", "key", "status"), "status"],
