@@ -83,7 +83,7 @@ class JourneyPages:
         live = ""
         if j["live"]:
             live = (f'<p class="jr-live"><span class="muted small">Some of this is still going on.</span> '
-                    f'<a href="{url}?tab=history#journey">Refresh</a></p>')
+                    f'<a href="{url}?tab=history&amp;hv=stages#journey">Refresh</a></p>')
         # the keys are the marks the lines carry: the avatar's shape for who did it, the gear for what no one did
         key = lambda kind, word: f'<span class="jr-k"><span class="av {kind}" aria-hidden="true"></span> {word}</span>'
         legend = ('<p class="jr-legend muted small">' + key("person", "a person") + key("agent", "an agent")
