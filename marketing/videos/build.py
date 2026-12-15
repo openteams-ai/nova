@@ -86,6 +86,7 @@ from pipeline import narration as N  # noqa: E402
 from pipeline import pace as P  # noqa: E402
 from pipeline import script as S  # noqa: E402
 from pipeline import sheets as SH  # noqa: E402
+from pipeline import themes as T  # noqa: E402
 from pipeline.hub import CACHE, ScratchHub  # noqa: E402
 from pipeline.recorder import GAP, Failed, Recorder, Shot  # noqa: E402
 
@@ -372,13 +373,17 @@ def main():
                     raise SystemExit("a scene is on the portal: the directions name its member and issuer (portal = "
                                      "{member = ..., issuer = ...})")
                 hub.serve_portal(portal["member"], portal["issuer"])
+            theme = T.theme_of(directions)
+            if theme == "light":  # every recorded person's Appearance is Light, whatever the machine prefers
+                log(f"[hub] Appearance set to Light for: {hub.ctl('theme', 'light')}")
             sign = sorted(set(directions.get("sign", people)) | set(people))
             words = hub.set_passphrases(sign)
             passphrases = {m: words for m in sign}
             ack = directions.get("ack", people)
             if ack:
                 log(f"[hub] the demo's earlier notices cleared: {hub.ctl('ack', *ack)}")
-            rec = Recorder(hub.base, work / "frames", log=log, passphrases=passphrases, dev=dev, slow=1.0 / pace)
+            rec = Recorder(hub.base, work / "frames", log=log, passphrases=passphrases, dev=dev, slow=1.0 / pace,
+                           theme=theme)
             for s in sorted(scenes + unseen, key=lambda x: x.n):
                 rec.strip(strips[s.n])  # off camera: the strip as the scenes before this one left it
                 rec.inset(None)  # an inset goes with its scene

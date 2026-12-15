@@ -18,6 +18,7 @@ the words. The exit status is 1 when anything is marked.
 No hub, no GPU, nothing recorded.
 """
 import argparse
+import json
 import sys
 import tomllib
 from pathlib import Path
@@ -25,6 +26,7 @@ from pathlib import Path
 VIDEOS = Path(__file__).resolve().parent
 sys.path.insert(0, str(VIDEOS))
 from pipeline import storycards as SC  # noqa: E402
+from pipeline import themes as T  # noqa: E402
 
 OUT = VIDEOS / "out" / "v3" / "cards-preview"
 
@@ -159,6 +161,7 @@ def main():
     ap.add_argument("names", nargs="*", help="only the cards whose name starts with one of these")
     ap.add_argument("--stress", action="store_true", help="also the long cases")
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--theme", default="dark", choices=T.THEMES, help="the look to draw in (pipeline/themes.py)")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
 
@@ -171,7 +174,7 @@ def main():
     a.out.mkdir(parents=True, exist_ok=True)
 
     marked = 0
-    for what, colour, on, ratio, least in SC.colours():
+    for what, colour, on, ratio, least in SC.colours(a.theme):
         if ratio < least:
             marked += 1
             print(f"[!] {what}: {colour} on {on} is {ratio}:1, and needs {least}:1")
@@ -181,6 +184,7 @@ def main():
                                   reduced_motion="no-preference")
         overlay = VIDEOS / "pipeline" / "overlay.js"
         if overlay.exists():
+            ctx.add_init_script(script="window.__phvPalette = " + json.dumps(T.OVERLAY[a.theme]) + ";")
             ctx.add_init_script(path=str(overlay))
 
         def opened(file: Path):
@@ -195,7 +199,7 @@ def main():
                 old.unlink()
             file = a.out / f"{name}.html"
             try:
-                file.write_text(SC.html(spec))
+                file.write_text(SC.html(spec, a.theme))
             except ValueError as err:
                 marked += 1
                 print(f"{name}:\n    [!] {err}")
