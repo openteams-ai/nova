@@ -6961,12 +6961,13 @@ def make_handler(app, only: bool = False, *, max_body=MAX_BODY, timeout: float |
                 self.rfile.readline(4)
 
         def _do(self):
-            if only and not hooks.on_side(app.hub.pack, self.path.split("?", 1)[0]):
+            if only and not hooks.on_side(getattr(getattr(app, "hub", None), "pack", None), self.path.split("?", 1)[0]):
                 self.send_response(404)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            passed = None if only else hooks.pass_route(app.hub.pack, self.path.split("?", 1)[0])
+            pack = getattr(getattr(app, "hub", None), "pack", None)  # the portal's app has no hub of its own
+            passed = None if only else hooks.pass_route(pack, self.path.split("?", 1)[0])
             if passed:  # a module's own connection handling, a websocket's say (nova/hooks.py)
                 return passed["handle"](self)
             try:
