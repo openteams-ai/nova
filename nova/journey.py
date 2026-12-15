@@ -69,9 +69,12 @@ class JourneyMixin:
         messages), the last write of the record itself (a view is not one) and who is asking. Cheap: nothing is
         built, so a page that asks again and again is answered from a few index reads."""
         ids = [r["id"] for r in self.db.runs.find({"record": ref}, fields=["id"])]
-        a = self.db.events.max("seq", {"run_id": {"$in": ids}}, default=0) if ids else 0
-        b = self.db.events.max("seq", {"subject": {"$in": self.refs_of(ref)}, "action": {"$in": _OWN_ACTIONS}}, default=0)
-        c = self.db.thoughts.max("tick", {"run_id": {"$in": ids}}, default=0) if ids else 0  # a model thinking
+        cut = self._told_through(viewer, ref)   # a draft the viewer has no part in changes nothing of what they are told
+        upto = {"seq": {"$lt": cut[1]}} if cut and cut[1] is not None else {}
+        a = self.db.events.max("seq", {"run_id": {"$in": ids}, **upto}, default=0) if ids else 0
+        b = self.db.events.max("seq", {"subject": {"$in": self.refs_of(ref)}, "action": {"$in": _OWN_ACTIONS}, **upto},
+                               default=0)
+        c = self.db.thoughts.max("tick", {"run_id": {"$in": ids}}, default=0) if ids and not upto else 0  # a model thinking
         return hashlib.sha256(f"{viewer.get('id')}|{ref}|{a}|{b}|{c}".encode()).hexdigest()[:24]
 
     def record_journey(self, viewer: dict, ref: str) -> dict:
@@ -164,8 +167,12 @@ class _Journey:
     def build(self) -> dict:
         hub, ref = self.hub, self.ref
         self.changes = hub._record_changes(self.viewer, self.rt, ref)
+        cut = hub._told_through(self.viewer, ref)
+        before = cut[1] if cut else None  # the first event of a draft the viewer has no part in
+        found = hub.db.runs.find({"record": ref})
+        found = hub._runs_told(found, before)
         self.runs, self.laps = [], {}  # each time round a run went, its own run here (``laps_of``)
-        for r in sorted(hub.db.runs.find({"record": ref}), key=lambda r: (str(r.get("created_at") or ""), r.get("n") or 0, r["id"])):
+        for r in sorted(found, key=lambda r: (str(r.get("created_at") or ""), r.get("n") or 0, r["id"])):
             laps, kept = laps_of(r), r.get("laps") or []
             for lap in laps:
                 last = lap is laps[-1]
@@ -189,6 +196,8 @@ class _Journey:
                         "data.approved_by", "data.attested", "data.failed", "data.ms", "data.how", "data.note",
                         "data.attempt", "data.problems", "data.from", "data.to", "data.claimed", "data.switched_off",
                         "data.level"])
+        if before is not None:
+            self.events = [e for e in self.events if e["seq"] < before]
         for e in self.events:
             e["run_id"] = self.lap_of(e["run_id"], seq=e["seq"])
         self.by_seq = {e["seq"]: e for e in self.events}
@@ -198,7 +207,9 @@ class _Journey:
             if isinstance(sid, str):
                 self.by_step.setdefault((e["run_id"], sid), []).append(e)
         self.thoughts: dict = {}
-        if self.runs:
+        # thinking and open items are the run's as it is now, so a reader cut at a draft (``before``) is told neither (a
+        # thought or an item kept on a step they are told of may be the draft's; the events above are what is theirs)
+        if self.runs and before is None:
             for t in hub.db.thoughts.find({"run_id": {"$in": ids}},
                                           sort=[("started_at", ASC), ("attempt", ASC)]):
                 self.thoughts.setdefault((self.lap_of(t["run_id"], at=t.get("started_at")), t["step_id"]), []).append(t)
@@ -206,7 +217,7 @@ class _Journey:
             {"run_id": {"$in": [r["_of"] for r in self.runs if r.get("status") == "running"]},
              "kind": {"$ne": "notice"}}, fields=["id", "run_id", "step_id", "kind", "status", "claimed_by", "updated_at", "role", "assignee",
                                               "persons_only"])} \
-            if self.runs else {}
+            if self.runs and before is None else {}
         insts = [i for run in self.runs for i in self.edges_taken(run)]
         bounds = self.boundaries(insts)
         stages = self.stages(bounds)
