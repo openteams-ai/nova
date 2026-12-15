@@ -26,7 +26,7 @@ def _load(name: str, stub: bool = False):
     venv's libraries this machine lacks (playwright, numpy, soundfile) are stood in for, for the tests that drive no
     browser and no audio (the recorder's wiring, the directions' check), so CI runs them."""
     sys.path.insert(0, str(VIDEOS))
-    stubbed = []
+    stubbed, before = [], set(sys.modules)
     if stub:
         for mod in ("playwright", "playwright.sync_api", "numpy", "soundfile"):
             try:
@@ -40,6 +40,10 @@ def _load(name: str, stub: bool = False):
         sys.path.remove(str(VIDEOS))
         for mod in stubbed:
             sys.modules.pop(mod, None)
+        if stubbed:  # nothing newly imported stays bound to the stand-ins
+            for mod in set(sys.modules) - before:
+                if mod.startswith("pipeline."):
+                    sys.modules.pop(mod, None)
 
 
 SP = _load("split")
@@ -373,3 +377,19 @@ def test_the_stage_strip_is_kept_and_drawn_on_the_left_pane_only():
     assert not any("__phvStrip" in str(h.src) for h in rec.panes[1].ctx.scripts)
     rec.panes.append(rec._new_pane(960, 1048))  # a pane opened later doesn't get it either
     assert not any("__phvStrip" in str(h.src) for h in rec.panes[2].ctx.scripts)
+
+
+def test_stubbed_loads_leave_no_pipeline_module_bound_to_the_stand_ins():
+    _load("recorder", stub=True)
+    if all(_importable(m) for m in ("playwright", "numpy", "soundfile")):
+        pytest.skip("nothing is stubbed where the libraries are installed")
+    left = [m for m in ("pipeline.recorder", "pipeline.pace", "pipeline.narration") if m in sys.modules]
+    assert left == []
+
+
+def _importable(mod):
+    try:
+        importlib.import_module(mod)
+    except ImportError:
+        return False
+    return True

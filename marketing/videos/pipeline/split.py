@@ -32,7 +32,7 @@ def layout(theme: str = T.DEFAULT) -> dict:
     sit on, the name's ink and the divider's."""
     c = T.CARDS[T.check(theme)]
     return {"w": W, "h": H, "label": LABEL, "divider": DIVIDER, "pane": PANE_W,
-            "ground": c["ground"], "ink": c["ink"], "line": c["quiet"]}
+            "ground": c["ground"], "ink": c["ink"], "line": c["line"]}
 
 
 def split_of(directions: dict, n: int) -> list[str] | None:
