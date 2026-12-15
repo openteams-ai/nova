@@ -182,7 +182,7 @@ def test_the_history_tells_the_hand_up_and_the_ask_again_and_keeps_both_attempts
         eng.think(agent, iid, 1, "late")
     assert [t["text"] for t in hub.db.thoughts.find({"item": iid}, sort=[("attempt", 1)])][0] == "First take: no doctor here"
     chart = addr(hub, run["record"])
-    page = call(server, "GET", f"{chart}?tab=history", token(hub, "rana"))[1]  # a policy owner reads a hand-off's note
+    page = call(server, "GET", f"{chart}?tab=history&hv=stages", token(hub, "rana"))[1]  # a policy owner reads a hand-off's note
     text = html.unescape(page)
     assert "Scheduling agent passed this to people" in text and "customer asked for &lt;b&gt;a doctor&lt;/b&gt; not here" in page
     assert "<b>a doctor</b>" not in page
@@ -192,5 +192,5 @@ def test_the_history_tells_the_hand_up_and_the_ask_again_and_keeps_both_attempts
     # someone who may not see the work is told neither the notes nor the thinking
     hidden = next((m for m in hub.members("person") if not hub.may_read(m, "Customer")), None)
     if hidden is not None:
-        other = call(server, "GET", f"{chart}?tab=history", token(hub, hidden["id"]))
+        other = call(server, "GET", f"{chart}?tab=history&hv=stages", token(hub, hidden["id"]))
         assert "ready" not in other[1] and "a doctor" not in other[1]

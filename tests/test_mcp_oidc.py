@@ -339,7 +339,6 @@ def test_under_tapas_mcp_needs_only_the_token_and_reads_no_tapas_headers(hub, pr
                                                                         tapas_runtime):
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/nova-owner/nova")
-    monkeypatch.delenv("NOVA_DEMO_PICKER", raising=False)
     open_to(hub)
     hub.db.members.set("amara", {"external_id": tapas_name("amara", "sub-amara")})
     app = App(hub)

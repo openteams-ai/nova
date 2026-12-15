@@ -129,6 +129,7 @@ class Pack:
     outside_read: dict = field(default_factory=dict)
     unread_read: dict = field(default_factory=dict)
     built: list = field(default_factory=list)
+    action_params: dict = field(default_factory=dict)  # ACTION_PARAMS: action id -> its parameters (field specs), read from the pack.py's bytes
     block_sources: dict = field(default_factory=dict)
     type_sources: dict = field(default_factory=dict)
     view_sources: dict = field(default_factory=dict)
@@ -139,6 +140,7 @@ class Pack:
     module_sha256: str = ""          # of the code (a module's pack.py and lib/, an overlay's scripts/): written to the track at install and upgrade
     digest: str = ""                 # of every file in the module (a definition by what it says, other files by their bytes): what a second policy owner reviews
     byte_digest: str = ""            # the digest as it was taken before definitions were JSON: every file by its bytes
+    actions_fn: object = None        # set by the hub: the ``own.<id>`` actions in force (written in Nova, under change control)
     skills_fn: object = None         # set by the hub: the skills the organization runs now (under change control)
     types_fn: object = None          # set by the hub: the record types the organization has now
     requires: list = field(default_factory=list)  # modules this one builds on (a type of its points at a Document)
@@ -310,6 +312,47 @@ class Pack:
         scheme = self.__dict__["_type_schemes"].get(rtype)
         return list((((self.access or {}).get("schemes") or {}).get(scheme) or {}).get("move") or [])
 
+    def knows_action(self, name: str) -> bool:
+        """Whether a workflow step may name this action: a core action, a part's, or an own action in force."""
+        from .engine import CORE_ACTIONS
+        if name in CORE_ACTIONS or name in self.actions:
+            return True
+        return name.startswith("own.") and bool(self.actions_fn) and name in self.actions_fn()
+
+    def action_param_specs(self, action: str) -> tuple[list | None, bool]:
+        """``(parameters, open)`` an action declares (field specs; ``open``: any other name is kept too), or ``(None,
+        False)`` when it declares none (it stays unchecked)."""
+        from .engine import CORE_ACTION_OPEN, CORE_ACTION_PARAMS
+        if action in CORE_ACTION_PARAMS:
+            return CORE_ACTION_PARAMS[action], action in CORE_ACTION_OPEN
+        got = self.action_params.get(action)
+        return (got, False) if isinstance(got, list) else (None, False)
+
+    def _param_problems(self, step, where: str) -> list[str]:
+        """What a step gives its action that the action's declared parameters refuse: a name it does not have, one it
+        needs and is not given, a literal of the wrong type. A value that holds ``{{...}}`` is filled in when the step runs
+        and passes. An action that declares nothing is not checked."""
+        from .fields import param_literal_problem
+        specs, is_open = self.action_param_specs(step.action) if step.action else (None, False)
+        if specs is None:
+            return []
+        params = step.params or {}
+        by_name = {sp["name"]: sp for sp in specs}
+        problems = []
+        if not is_open:
+            for k in params:
+                if k not in by_name:
+                    problems.append(f"{where}: {step.action} has no parameter {k!r} (parameters: "
+                                    f"{', '.join(by_name) or 'none'})")
+        for sp in specs:
+            if sp.get("required") and sp["name"] not in params:
+                problems.append(f"{where}: {step.action} needs its parameter {sp['name']!r}: {sp.get('label') or sp['name']}")
+        for k, v in params.items():
+            why = param_literal_problem(by_name[k], v) if k in by_name else None
+            if why:
+                problems.append(f"{where}: {step.action}: {why}")
+        return problems
+
     def check_workflow(self, wf) -> list[str]:
         """Pack-level checks of a parsed workflow (groups, skills, actions, schemes exist)."""
         from .engine import CORE_ACTIONS, CORE_PROVIDERS
@@ -330,9 +373,10 @@ class Pack:
             problems.append(f"trigger.start_guard: there is no guard {wf.start_guard!r} (a pack.py's GUARDS names "
                             f"it)")
         for s in getattr(wf, "on_cancel", None) or []:
-            if s.action and s.action not in CORE_ACTIONS and s.action not in self.actions:
+            if s.action and not self.knows_action(s.action):
                 known = sorted(set(CORE_ACTIONS) | set(self.actions))
                 problems.append(f"on_cancel {s.id}: there is no action {s.action!r} (actions: {', '.join(known)})")
+            problems += self._param_problems(s, f"on_cancel {s.id}")
         for s in wf.steps:
             for r in (s.escalate_to, s.people_role, *s.reassign_by):
                 if r and r not in roles:
@@ -348,9 +392,10 @@ class Pack:
                     if r not in roles:
                         problems.append(f"step {s.id}: field {f['name']}: there is no group {r!r} (groups: "
                                         f"{', '.join(sorted(roles))})")
-            if s.action and s.action not in CORE_ACTIONS and s.action not in self.actions:
+            if s.action and not self.knows_action(s.action):
                 known = sorted(set(CORE_ACTIONS) | set(self.actions))
                 problems.append(f"step {s.id}: there is no action {s.action!r} (actions: {', '.join(known)})")
+            problems += self._param_problems(s, f"step {s.id}")
             for c in s.context:
                 if c.startswith("record:"):
                     if c[7:] not in classes:
@@ -1166,6 +1211,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     problems = access_keys(doc, kind, f"the {kind} {pack_dir.name}")
     if problems:
         raise ValueError("; ".join(problems))
+    if "own" in (pack_id, pack_dir.name):
+        raise ValueError(f"the {kind} {pack_dir.name}: own is reserved for the actions people write in the web (own.<name>): "
+                         f"name it something else")
     mod = _load_module(pack_dir, pack_id, code) if run_code and code else None
     script_ns = overlay_scripts.run(pack_dir, pack_dir.name, scripts, mod) if run_code and scripts else None
     pack = Pack(id=pack_id, dir=pack_dir, organization=doc["organization"], roles=list(doc.get("groups", [])), on_base=kind == "organization",
@@ -1218,15 +1266,29 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         if old:
             raise ValueError(f"the organization {pack_dir.name} builds on {', '.join(old)}")
         _apply_type_words(pack, doc.get("types"), f"the organization {pack_dir.name}")
-    from .web_access import agree, read_actions, read_tables, unread_not_own
+    from .web_access import agree, check_action_params, read_action_params, read_actions, read_tables, unread_not_own
     declared, unreadable = read_tables(code)  # from the very bytes hashed above and run below
+    params_read, params_built = read_action_params(code)
+    # (not read_actions: a pack.py also adds actions to ACTIONS in code, from lib/, so its literal is not all of them; with
+    # the code not run, the actions it names are checked once it runs, here and in add_module)
+    check_action_params(params_read, set(getattr(mod, "ACTIONS", {})) if mod is not None else None,
+                        f"the {kind} {pack_dir.name}")
     unread_not_own(declared["UNREAD"], set(getattr(mod, "ACTIONS", {})) if mod is not None else read_actions(code),
                    f"the {kind} {pack_dir.name}")
     pack.outside_read, pack.unread_read = declared["OUTSIDE"], declared["UNREAD"]
+    pack.action_params = params_read
+    if mod is not None and getattr(mod, "ACTION_PARAMS", {}) != params_read:
+        raise ValueError(f"the {kind} {pack_dir.name}: ACTION_PARAMS as pack.py runs it is not the literal table it declares. "
+                         f"Write it out as a literal table and change it nowhere else, so what the editor and the checks "
+                         f"read is what runs")
     if mod is None:
-        pack.built = [f"{pack_id}: {n}" for n in unreadable]
+        pack.built = [f"{pack_id}: {n}" for n in [*unreadable, *(["ACTION_PARAMS"] if params_built else [])]]
     if mod is not None:
         pack.actions = dict(getattr(mod, "ACTIONS", {}))
+        sneaky = sorted(a for a in pack.actions if str(a).startswith("own."))
+        if sneaky:
+            raise ValueError(f"the {kind} {pack_dir.name}: own is reserved for the actions people write in the web: "
+                             f"{', '.join(sneaky)} cannot be given by code")
         pack.providers = dict(getattr(mod, "PROVIDERS", {}))
         pack.standins = dict(getattr(mod, "STANDINS", {}))
         pack.guards = dict(getattr(mod, "GUARDS", {}))
@@ -1888,7 +1950,7 @@ def too_old(m: Pack, versions: dict) -> list[str]:
 # organization's: a module's upgrades are run as the organization's own are (``Hub.run_pack_upgrades``), under ids of their own
 CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "writes", "ticks", "outside", "unread", "panels", "pages",
                "upgrades")
-READ_TABLES = ("outside_read", "unread_read")  # declared in a pack.py and read, not run: never what is dispatched
+READ_TABLES = ("outside_read", "unread_read", "action_params")  # declared in a pack.py and read, not run: never what is dispatched
 
 
 def add_module(pack: Pack, m: Pack) -> None:
@@ -1908,6 +1970,10 @@ def add_module(pack: Pack, m: Pack) -> None:
         clash = sorted(k for k in set(mine) & set(theirs) if mine[k] is not theirs[k])
         if clash:
             raise ValueError(f"module {m.id}: {what} {', '.join(clash)} already exist in this organization")
+    if m.id == "own" or any(str(a).startswith("own.") for a in m.actions):
+        raise ValueError(f"module {m.id}: own is reserved for the actions people write in the web (own.<name>)")
+    from .web_access import check_action_params
+    check_action_params(m.action_params, set(m.actions) if m.module is not None else None, f"module {m.id}")
     ids = {r["id"] for p in pack.all_parts() if p is not m for r in p.roles}
     clash = sorted(ids & {r["id"] for r in m.roles})
     if clash:

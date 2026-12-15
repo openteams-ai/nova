@@ -6840,7 +6840,10 @@ RECWORK_CSS = r"""
 ol.timeline{list-style:none;padding:0;margin:0}
 ol.timeline li{padding:6px 0;border-bottom:1px solid var(--line)}
 .tl-at{display:inline-block;min-width:9em;font-size:13px}
-.tl-versions{margin-top:16px}
+.hist-views{margin:0 0 8px}.hist-filters{margin:0 0 8px}.hist-pages{margin:8px 0}
+table.history-table tbody.hist-group{border-top:2px solid var(--border)}
+table.history-table td{vertical-align:top}table.history-table .hist-kind{white-space:nowrap}
+table.history-table .hist-note{margin:2px 0 0}table.history-table .hist-ran{margin:2px 0 0;font-size:.9em}
 .filters.when{display:inline-flex;gap:4px;margin-left:8px}.filters.when .btn.selected{background:var(--selected-bg);color:var(--selected-fg)}
 .rw-activity{border-top:1px solid var(--line);padding-top:12px}
 .rw-activity>details>summary{cursor:pointer;list-style-position:outside}
@@ -7133,8 +7136,8 @@ document.addEventListener("click", (ev) => {
 """
 JS = JS + PANEL_JS
 
-# ---- the sign-in pages (no one signed in): a card on a quiet page, the demo picker's people as cards (``App.layout``,
-# ``page_pick`` in tapas_pages.py, ``page_login`` in server.py). Everything is under ``body.auth`` or ``.pick-*``.
+# ---- the sign-in pages (no one signed in): a card on a quiet page, the dev sign-in's people as cards (``App.layout``,
+# ``page_login`` in server.py). Everything is under ``body.auth`` or ``.pick-*``.
 AUTH_CSS = r"""
 body.auth{background:var(--sunken)}
 body.auth .auth-main{min-height:100vh;box-sizing:border-box;display:flex;align-items:flex-start;justify-content:center;

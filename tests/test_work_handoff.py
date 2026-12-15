@@ -140,7 +140,7 @@ def test_history_reads_a_switch_off_as_one_and_tells_each_hand_off(yard):  # noq
     off = next(ln for ln in lines if ln["what"] == "switched-off")
     assert off["from"]["name"] == "Bo Zwicker" and off["to"]["name"] == "Cam Rafuse"
     app = App(hub, dev=True)
-    said = get(app, f"{app.record_href(ref)}?tab=history")[2]
+    said = get(app, f"{app.record_href(ref)}?tab=history&hv=stages")[2]
     assert "Bo Zwicker was switched off" in said and "went to Cam Rafuse" in said and "gave it back" not in said
     flat = " | ".join(r["text"] for r in hub.record_timeline(una, ref))
     assert "taken by Bo Zwicker" in flat and "when Bo Zwicker was switched off" in flat
@@ -158,7 +158,7 @@ def test_history_tells_a_reassignment_and_the_queue(yard):  # noqa: F811
     assert given["from"] is None and given["to"]["name"] == "Bo Zwicker" and given["note"] == "Bo has it"
     assert back["from"]["name"] == "Bo Zwicker" and back["to"] is None
     app = App(hub, dev=True)
-    said = get(app, f"{app.record_href(ref)}?tab=history")[2]
+    said = get(app, f"{app.record_href(ref)}?tab=history&hv=stages")[2]
     assert "Una Falk gave" in said and "to Bo Zwicker" in said and "back to the queue" in said
 
 
@@ -181,7 +181,7 @@ def test_history_never_tells_why_someone_was_switched_off_and_the_person_given_t
     for who in ("una", "mel", "cam"):                             # the one who switched them off reads it no more than a reader
         assert "when Bo Zwicker was switched off" in _said(hub, who, ref) and "medical leave" not in _said(hub, who, ref)
         assert _handovers(hub, who, ref, "switched-off")[0]["note"] is None
-        assert "medical leave" not in get(app, f"{app.record_href(ref)}?tab=history", who)[2]
+        assert "medical leave" not in get(app, f"{app.record_href(ref)}?tab=history&hv=stages", who)[2]
     assert any("on medical leave" in n["title"] and "it is yours" in n["title"] for n in notices(hub, "cam"))
 
 
@@ -209,8 +209,8 @@ def test_a_note_on_giving_work_to_a_person_is_read_by_its_parties_and_not_by_a_p
         assert "given to Bo Zwicker by Una Falk" in _said(hub, who, ref) and "Bo knows the pump" not in _said(hub, who, ref)
         assert _handovers(hub, who, ref, "reassigned")[0]["note"] is None
     app = App(hub, dev=True)
-    assert "Bo knows the pump" in get(app, f"{app.record_href(ref)}?tab=history", "bo")[2]
-    assert "Bo knows the pump" not in get(app, f"{app.record_href(ref)}?tab=history", "mel")[2]
+    assert "Bo knows the pump" in get(app, f"{app.record_href(ref)}?tab=history&hv=stages", "bo")[2]
+    assert "Bo knows the pump" not in get(app, f"{app.record_href(ref)}?tab=history&hv=stages", "mel")[2]
     assert any("Bo knows the pump" in n["title"] for n in notices(hub, "bo"))       # the notice to the receiver keeps it
 
 

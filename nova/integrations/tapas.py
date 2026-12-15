@@ -128,12 +128,6 @@ def owner_name(env=None) -> str:
     return str(env.get("NOVA_TAPAS_OWNER", "")).strip()
 
 
-def picker_enabled(env=None) -> bool:
-    """``NOVA_DEMO_PICKER=1``: a viewer picks which of a demo's people they act as."""
-    env = os.environ if env is None else env
-    return str(env.get("NOVA_DEMO_PICKER", "")).strip().lower() in ("1", "true", "yes", "on")
-
-
 def shared_origin_ok(env=None) -> bool:
     """``NOVA_SHARED_ORIGIN_OK=1``: a hub may be served in path mode, where every app on the host shares one origin.
     For test apps (the twin's apps, staging) only."""
@@ -146,18 +140,10 @@ class StartupError(Exception):
 
 
 def check_start(hub, env=None, *, serving: bool = True) -> None:
-    """Refuse a Tapas setting Nova cannot run with. The demo picker is for a hub made with ``--demo`` only, and works
-    only in Tapas mode. ``serving``: also that ``NOVA_PUBLIC_URL`` is set, as ``nova serve`` needs (the app's prefix and
+    """Refuse a Tapas setting Nova cannot run with. ``serving``: also that ``NOVA_PUBLIC_URL`` is set, as ``nova serve`` needs (the app's prefix and
     the links that leave a page come from it), and that no hub is served in path mode: there every app on the host shares
     one origin, so another app's page can act in Nova as whoever opens it. ``NOVA_SHARED_ORIGIN_OK=1`` waives it for a
     test app (no organization is exempt for what it holds)."""
-    if picker_enabled(env):
-        if not enabled(env):
-            raise StartupError("NOVA_DEMO_PICKER needs NOVA_AUTH=tapas: the picker lists a demo's people to the viewer "
-                               "Tapas signed in")
-        if hub is not None and not hub.is_demo():
-            raise StartupError("NOVA_DEMO_PICKER is set, but this organization was not made with `nova init --demo`: "
-                               "the picker lets anyone act as anyone, so only a demo takes it")
     if not enabled(env):
         return
     if serving and not public_url(env):
