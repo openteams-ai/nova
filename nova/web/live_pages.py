@@ -315,8 +315,15 @@ class LivePages:
                 f'aria-describedby="c-rec-help"></textarea></label><small id="c-rec-help">'
                 f'{e(self.mention_help(ref, "record"))}</small>'
                 f'<div class="filters"><button class="primary">Comment</button></div></form>')
+        from .. import filecomments
+        from ..integrations import collabora as cool
+        sheets = any(filecomments.holds_no_links(cool.extension(str(a.get("name") or ""), str(a.get("contentType") or "")))
+                     for f in rt.fields if f["type"] == "attachment"
+                     for v in schema.get(rec, f["path"]) for a in (v if isinstance(v, list) else [v])
+                     if isinstance(a, dict) and a.get("blob"))
         return ('<section class="page-comments record-comments" id="comments" '
                 'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>'
+                + (f'<p class="muted" data-sheet-mention-hint>{e(filecomments.NO_MENTION_NOTICE)}</p>' if sheets else "")
                 + (threads(opened) if opened else "")
                 + ('<p class="muted c-none">No comments yet. Write one below.</p>' if not items else "")
                 + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")

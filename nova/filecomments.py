@@ -37,6 +37,17 @@ _MEMBER_PAGE = re.compile(r"(?:^|/)team/([^/?#]+)/?$")
 _ID = re.compile(r"[a-z0-9][a-z0-9_.-]*[a-z0-9]")  # a member id as ``@id`` reads it
 
 
+# Spreadsheets and presentations: their comments hold no link, so a mention can't be read from them (``comments_in`` gives
+# none for these kinds).
+NO_LINK_KINDS = {"ods", "xls", "xlsx", "xlsm", "xlsb", "xltx", "xltm", "csv", "odp", "ppt", "pptx", "pptm", "ppsx", "potx"}
+NO_MENTION_NOTICE = ("Mentions work in text documents. To ask someone about this file, use the comments on the record page.")
+
+
+def holds_no_links(ext: str) -> bool:
+    """True for a spreadsheet or a presentation: an ``@`` in a comment written in it reaches no one."""
+    return (ext or "").lower() in NO_LINK_KINDS
+
+
 def comments_in(data: bytes, ext: str) -> list[dict]:
     """The comments of a Word or OpenDocument text file as ``[{"text", "links"}]``: the words of each and the addresses
     of the links in them, in file order. ``[]`` for any other kind of file, and for a file that is not read."""

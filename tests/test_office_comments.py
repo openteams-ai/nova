@@ -180,6 +180,7 @@ def test_the_editor_page_answers_collaboras_at_list_and_says_where_a_reader_comm
     js = _page(app, "/static/office.js")[2].decode()
     assert "'UI_Mention'" in js and "type === 'autocomplete'" in js and "'Action_Mention'" in js
     assert "/api/mentions/candidates?ref=" in js and "filter(m => m.may_read)" in js
+    assert "dataset.nolinks" in js and "Action_Mention', {list: []}" in js  # a sheet or a deck is answered with no names
     assert "pfx.url('/team/'" in js and "n !== asked" in js  # the page's address, under the prefix; the latest ask only
     path = f"/records/{ref}/office/file/{blob}"
     editing, reading = (_page(app, path, who)[2].decode() for who in ("rana", "jo"))
@@ -190,3 +191,31 @@ def test_the_editor_page_answers_collaboras_at_list_and_says_where_a_reader_comm
     asked = _page(app, f"/api/mentions/candidates?ref={ref}&q=am")[2]
     assert [m["id"] for m in json.loads(asked)["members"]][:1] == ["amara"]  # the list the page answers Collabora with
     assert re.search(r'"may_read": true', asked.decode())
+
+
+def _file_doc(hub, name, data, ctype):
+    rana = M(hub, "rana")
+    att = hub.add_file(rana, "Document", data, name, ctype)
+    rec = make_doc(hub, rana, {"title": name, "number": "SOP-" + name[:3], "status": "draft", "file": att})
+    return f"Document/{rec['id']}", att["blob"]
+
+
+@pytest.mark.parametrize("name,kind,ctype", [
+    ("Budget.xlsx", "xlsx", cool.mime_of("xlsx")),
+    ("Deck.pptx", "odp", "application/vnd.openxmlformats-officedocument.presentationml.presentation")])
+def test_a_sheet_or_a_deck_tells_the_person_mentions_work_in_text_documents_and_the_record_page_says_it_too(
+        docs, mock_cool, monkeypatch, name, kind, ctype):
+    hub, text_ref, text_blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    app = App(hub, dev=True)
+    ref, blob = _file_doc(hub, name, cool.blank_document(kind), ctype)
+    notice = filecomments.NO_MENTION_NOTICE
+    assert notice == ("Mentions work in text documents. To ask someone about this file, use the comments on the record page.")
+    for path in (f"/records/{ref}/office/file/{blob}", f"/records/{ref}/office/file/{blob}?embed=1"):
+        page = _page(app, path)[2].decode()
+        assert f'data-office-mention-hint>{notice}<' in page and 'data-nolinks="1"' in page  # in the page, not a list item
+    assert f'data-sheet-mention-hint>{notice}<' in _page(app, f"/records/{ref}")[2].decode()
+    # a text document says neither
+    text = f"/records/{text_ref}/office/file/{text_blob}"
+    assert "data-office-mention-hint" not in _page(app, text)[2].decode() and "data-nolinks" not in _page(app, text)[2].decode()
+    assert "data-sheet-mention-hint" not in _page(app, f"/records/{text_ref}")[2].decode()

@@ -16,7 +16,7 @@ import json
 import re
 import urllib.parse
 
-from .. import schema
+from .. import filecomments, schema
 from ..hub import Invalid, NotFound
 from ..integrations import collabora as cool
 from ..integrations import tapas
@@ -49,6 +49,7 @@ EDITOR_JS = r"""(() => {
   const mention = async text => {
     const n = ++asked, ref = document.body.dataset.ref;
     if (!ref) return;
+    if (document.body.dataset.nolinks) { post('Action_Mention', {list: []}); return; }  // a sheet or a deck: no names (the page says why)
     let got;
     try {
       const res = await fetch(pfx.url('/api/mentions/candidates?ref=' + encodeURIComponent(ref) + '&q=' + encodeURIComponent(text)),
@@ -418,6 +419,9 @@ class OfficePages:
         said = (f'<span class="muted" data-office-comments-hint>{e(COMMENTS_HINT)}</span>'
                 '<span class="office-note" id="office-refused" role="alert" hidden></span>') if commenting else ""
         mark = ' data-comments="1"' if commenting else ""
+        if write and filecomments.holds_no_links(ext):   # their comments can't hold a link: no names, and the page says where to ask
+            said += f'<span class="muted" data-office-mention-hint>{e(filecomments.NO_MENTION_NOTICE)}</span>'
+            mark += ' data-nolinks="1"'
         if embed:
             page = (f'<!doctype html><html lang="en"{theme}><head><meta charset="utf-8">'
                     f'<meta name="viewport" content="width=device-width, initial-scale=1">'
