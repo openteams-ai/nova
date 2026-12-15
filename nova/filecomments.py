@@ -71,21 +71,23 @@ def comments_in(data: bytes, ext: str) -> list[dict]:
 
 
 def _keyed(rows: list[dict], parents: list[int | None]) -> list[dict]:
-    """Give each row its ``key``, ``sent_key`` and ``parent`` (a key), given the index of each row's parent in the file. A parent that
-    is missing, or that loops back, makes a first comment."""
+    """Give each row its ``key``, ``sent_key`` and ``parent`` (a key), given the index of each row's parent in the file.
+    A parent that is missing, or that loops back, makes a first comment. Parents are walked up without recursion: a
+    file may chain thousands of replies."""
     keys: dict[int, str] = {}
-
-    def key_of(i: int, seen: tuple = ()) -> str:
-        if i not in keys:
-            up = parents[i]
-            parent = key_of(up, seen + (i,)) if up is not None and up != i and up not in seen else ""
-            r = rows[i]
-            keys[i] = _hash(r["author"], r["date"], parent)
-            r["parent"] = parent
-        return keys[i]
-
+    for start in range(len(rows)):
+        path = []  # from this row up to the first one already keyed, or to where the chain ends or loops
+        i: int | None = start
+        while i is not None and i not in keys and i not in path:
+            path.append(i)
+            i = parents[i]
+        above = keys.get(i, "") if i is not None else ""  # the key of the parent of the last row in the path
+        for j in reversed(path):
+            r = rows[j]
+            r["parent"] = above
+            keys[j] = above = _hash(r["author"], r["date"], above)
     for i, r in enumerate(rows):
-        r["key"] = key_of(i)
+        r["key"] = keys[i]
         r["sent_key"] = _hash(r["key"], r["text"])
     return rows
 

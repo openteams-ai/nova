@@ -75,8 +75,8 @@ def test_a_reply_written_by_script_and_the_same_file_saved_by_code_hold_the_same
     reply = by_text(saved, "Answer from the agent")
     assert reply["author"] == "Analyst agent" and reply["parent"] == by_text(saved, "Please check")["key"]
     thread = [x for x in filecomments.threads(saved) if x["key"] == reply["parent"]][0]
-    assert [c["author"] for c in thread["comments"]][-1] in ("Analyst agent", "Avery Tremblay") and reply in thread["comments"]
-    assert len(thread["comments"]) == 4
+    assert [c["author"] for c in thread["comments"]] == ["Avery Tremblay", "Jordan Leblanc", "Avery Tremblay", "Analyst agent"]
+    assert reply in thread["comments"]
 
 
 @EXTS
@@ -101,7 +101,7 @@ def _c(i: int, pid: str, text: str) -> str:
 def test_a_parent_that_is_missing_or_loops_back_starts_a_thread_instead_of_failing():
     data = _docx(
         _c(1, "0A", "one") + _c(2, "0B", "two") + _c(3, "0C", "orphan") + _c(4, "0D", "self"),
-        f'<w15:commentEx w15:paraId="0A" w15:paraIdParent="0B"/><w15:commentEx w15:paraId="0B" w15:paraIdParent="0A"/>'
+        '<w15:commentEx w15:paraId="0A" w15:paraIdParent="0B"/><w15:commentEx w15:paraId="0B" w15:paraIdParent="0A"/>'
         f'<w15:commentEx w15:paraId="0C" w15:paraIdParent="FF"/><w15:commentEx w15:paraId="0D" w15:paraIdParent="0D"/>',
     )
     c = filecomments.comments_in(data, "docx")
@@ -192,3 +192,19 @@ def test_an_odt_point_comment_with_no_name_takes_a_reply_and_the_reply_stays_wit
         assert reply["parent"] == point["key"] and point["parent"] == ""
         (t,) = [x for x in filecomments.threads(c) if x["key"] == point["key"]]
         assert [x["key"] for x in t["comments"]] == [point["key"], reply["key"]]
+
+
+def test_a_chain_of_over_a_thousand_replies_listed_child_first_is_still_read_whole():
+    n = 1500
+    comments = "".join(
+        f'<w:comment w:id="{i}" w:author="A" w:date="2026-01-01T00:00:00Z"><w:p w14:paraId="{i + 1:08X}"><w:r><w:t>c{i}</w:t></w:r></w:p></w:comment>'
+        for i in reversed(range(n))  # the deepest reply first, the first comment last
+    )
+    ext = "".join(f'<w15:commentEx w15:paraId="{i + 1:08X}" w15:paraIdParent="{i:08X}"/>' for i in range(1, n))
+    c = filecomments.comments_in(_docx(comments, ext), "docx")
+    assert len(c) == n
+    by = {x["text"]: x for x in c}
+    assert by["c0"]["parent"] == "" and by["c1"]["parent"] == by["c0"]["key"] and by[f"c{n - 1}"]["parent"] == by[f"c{n - 2}"]["key"]
+    assert len({x["key"] for x in c}) == n
+    (t,) = filecomments.threads(c)
+    assert len(t["comments"]) == n
