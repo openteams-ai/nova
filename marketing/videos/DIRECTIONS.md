@@ -296,6 +296,26 @@ is a fresh demo whose schedules have never fired, and its own clock is off: noth
   schedule, whether it wasn't due yet, or had fired already or found nothing to start (a schedule that runs for
   each record starts only on the ones its condition picks).
 
+### Split screen
+
+A hub scene may show two people side by side:
+
+```toml
+[scene.7]
+split = ["ethan", "chloe"]                       # two different people the directions sign in: left, then right
+steps = [
+  {at = 1, click = "Edit"},                       # no `pane`: the left one
+  {at = 2, click = "Comment", pane = "right"},    # `pane` is "left" or "right", and only in a split scene
+]
+```
+
+Each person has a browser context of their own (their own cookie), 960 px wide and 1048 px high, under a 32 px bar
+with their name (from `[[people]]`, else their id); the two are joined into one 1920 x 1080 frame with a 4 px divider,
+both captured on the one clock, so `at = k` keeps its place against the narration. Each pane draws its own cursor and
+callouts. A `cut` takes its own `pane` (its steps run there unless they name one). `switch` changes the person in the
+pane it runs in. A card or a cover covers the pane it is put in. The scene must be a hub scene (it has a member).
+pipeline/split.py has the rules and the joining.
+
 ## Story cards
 
 A card scene (`- sign in as: none (a story card)`, `- page: a story card (<kind>)`) shows a card made from its
