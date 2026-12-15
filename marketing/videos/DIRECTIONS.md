@@ -58,6 +58,10 @@ steps = [
   The build runs `nova init --force --overlay <overlay> --owner <name>`, with no demo. `init` makes the owner's id
   from the name (`Ana Ng` is `ana-ng`); the build stops if that isn't the `id` written here. Directions without
   `[org]` are refused.
+- `[[people]]` (`id`, `name`, `groups`, optional `theme`) are added by the owner after init, in order
+  (`hubctl people`). A group that reaches further than the owner (every group of the openteams overlay today) is
+  asked for and approved by the owner alone once #121 is built; until then the step stops and says so. The top-level
+  `theme = "light"` or `"dark"` is every person's Appearance (a person's own `theme` overrides it).
 - In a final build every person's passphrase is made for the recording and kept in the build's memory. It's never
   printed, and you never write one in a file.
 - Who is signed in comes from the scene's `sign in as:` line. Change person mid-scene with `switch`.

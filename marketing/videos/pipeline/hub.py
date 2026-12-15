@@ -24,7 +24,6 @@ import fcntl
 import json
 import os
 import re
-import secrets
 import socket
 import subprocess
 import threading
@@ -78,14 +77,6 @@ def free_port(taken: set[int] = frozenset()) -> int:
     raise RuntimeError(f"no free port from {PORTS.start} to {PORTS.stop - 1}")
 
 
-def passphrase(members: list[str]) -> str:
-    """Words for this recording only: long enough, varied, and holding no one's member id."""
-    while True:
-        words = "-".join(secrets.token_urlsafe(6) for _ in range(3))
-        if len(set(words)) >= 8 and not any(m.lower() in words.lower() for m in members):
-            return words
-
-
 class ScratchHub:
     def __init__(self, slug: str, overlay: str, out: Path, log=print, port: int | None = None,
                  install: str | None = None, db: str | None = None, state: Path | None = None,
@@ -134,9 +125,10 @@ class ScratchHub:
             raise RuntimeError(f"nova {' '.join(args)} failed:\n{p.stdout[-3000:]}")
         return p.stdout
 
-    def ctl(self, cmd: str, *args: str):
+    def ctl(self, cmd: str, *args: str, stdin: str | None = None):
         p = subprocess.run([self.python, str(Path(__file__).with_name("hubctl.py")), "--state", str(self.state), cmd,
-                            *args], cwd=ROOT, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                            *args], cwd=ROOT, env=self.env, input=stdin, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, text=True)
         if p.returncode:
             raise RuntimeError(f"hubctl {cmd} failed:\n{p.stderr[-3000:]}")
         return json.loads(p.stdout.strip().splitlines()[-1])
@@ -168,6 +160,19 @@ class ScratchHub:
                              f"[org] owner id is {self.owner_id!r}: change one to match")
         self.marker.write_text(self.overlay)
         return True
+
+    def people(self, people: list[dict], theme: str | None = None) -> list[str]:
+        """The people the directions list, added by the owner (hubctl people): their groups, held-back ones approved,
+        each one's theme. The list goes to hubctl on its stdin; nothing in it is secret."""
+        done = self.ctl("people", stdin=json.dumps({"people": people, "theme": theme}))
+        self.log(f"[hub] people added: {', '.join(done['added']) or 'none'}; theme set for {len(done['themed'])}")
+        return done["added"]
+
+    def passphrases(self, members: list[str]) -> dict[str, str]:
+        """Each member's passphrase for this recording: made inside hubctl from a setup code (issued by the owner,
+        redeemed at once) and handed back on its stdout pipe, so the words exist only in this process's memory: never
+        in argv, the environment, a file, the log or the state folder. The Recorder types them at sign-in."""
+        return self.ctl("passphrases", *members)["words"]
 
     def _start(self, args: list[str], ready_line: str, what: str, port_of) -> subprocess.Popen:
         for attempt in range(5):
