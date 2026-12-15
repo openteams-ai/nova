@@ -2438,6 +2438,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _install_extensions(self, actor: dict, m: packmod.Pack, root: int) -> None:
         """What a module adds to types and views it does not own: a new version of each, the organization's own text
         followed by the module's additions, marked so an upgrade or removal finds them again."""
+        held = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did)]  # already wrong: not its to answer for
         for (kind, did), fragment in m.extensions.items():
             row = self._active_row(kind, did)
             if not row:
@@ -2451,7 +2452,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             src = self._extended_source(row["source"], m.id, fragment)
             self._check_source(kind, did, src)
             self._put_version(actor, kind, did, src, f"Extended by the {m.id} {m.kind}", m.id, root, f"{kind}.extended")
-        broken = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did)]
+        broken = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did) if p not in held]
         if broken:
             raise Invalid(f"the module {m.id}'s additions would break workflows the organization runs", broken)
 
