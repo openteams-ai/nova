@@ -47,12 +47,12 @@ def main():
         return
     h = hub(a.state)
     if a.cmd == "owner":
-        # Who sets the demo's passphrases from the command line: a policy owner (or member admin) of the organization.
+        # The organization's first owner (a policy owner or member admin): the build checks it against the directions' [org] owner id.
         for m in h.members("person"):
             if m["status"] == "active" and (h.is_policy_owner(m) or h.can(m, "member_admin", "organization:main")):
                 print(json.dumps(m["id"]))
                 return
-        raise SystemExit("no active policy owner or member admin to set the demo's passphrases")
+        raise SystemExit("no active policy owner or member admin in the organization")
     elif a.cmd == "ack":
         # The demo's notices from before the recording (its seed work): acknowledged, as a person clearing their
         # inbox would, so a notice that appears on screen is one the recorded work made.

@@ -57,7 +57,8 @@ steps = [
 - The directions start with an `[org]` table: `overlay = "openteams"` and `owner = { id = "ana", name = "Ana Ng" }`.
   The build runs `nova init --force --overlay <overlay> --owner <name>`, with no demo. `init` makes the owner's id
   from the name (`Ana Ng` is `ana-ng`); the build stops if that isn't the `id` written here. Directions without
-  `[org]` are refused.
+  `[org]` are refused. `directions/dms.toml` and `dms-upkeep.toml` predate `[org]` and are refused until they
+  get one.
 - In a final build every person's passphrase is made for the recording and kept in the build's memory. It's never
   printed, and you never write one in a file.
 - Who is signed in comes from the scene's `sign in as:` line. Change person mid-scene with `switch`.

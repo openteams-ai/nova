@@ -1,6 +1,8 @@
 """The video pipeline sets its organization up from the directions' [org] overlay, with no demo and no passphrase
 command (#173)."""
+import os
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -36,7 +38,9 @@ def test_nothing_in_the_pipeline_sets_passphrases_or_installs_a_demo():
 
 
 def _hub(tmp_path, **k):
-    return H.ScratchHub("pipe", "openteams", tmp_path / "out", db="scratch_pipe_org", state=tmp_path / "state",
+    # its own database per test, so CI's shards (which run at once on one Mongo) never drop each other's
+    name = f"scratch_pipe_org_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    return H.ScratchHub("pipe", "openteams", tmp_path / "out", db=name, state=tmp_path / "state",
                         model="standin", owner="Ana Ng", owner_id="ana-ng", log=lambda *_: None, **k)
 
 
