@@ -152,16 +152,17 @@ class HistoryPages:
     def _history_group(self, group: list[dict]) -> str:
         """One write: its rows together. A note is said once, on the first row that has it (a move and its fields share it; a
         signature's own comment is its own)."""
-        out, said = [], None
+        out, said = [], set()
         for n, r in enumerate(group):
-            out.append(self._history_row(r, repeat=bool(n), note=r.get("note") if r.get("note") != said else ""))
-            said = r.get("note") or said
+            note = r.get("note") or ""
+            out.append(self._history_row(r, repeat=bool(n), note="" if note in said else note))
+            said.add(note)
         return f'<tbody class="hist-group">{"".join(out)}</tbody>'
 
     def _history_row(self, r: dict, *, repeat: bool, note: str | None = None) -> str:
         mark = " hist-repeat muted" if repeat else ""
         note = r.get("note") if note is None else note
-        icon, word = next(((i, w) for k, i, w in KINDS if k == r["kind"]), ("•", schema_human(r["kind"])))
+        icon, word = next(((i, w) for k, i, w in KINDS if k == r["kind"]), ("•", e(schema_human(r["kind"]))))
         said = f'<p class="muted hist-note">“{e(note)}”</p>' if note else ""
         ran = "".join(f"<li>{e(x['said'] or x['title'] or '')}</li>" for x in r.get("ran") or [] if x.get("said") or x.get("title"))
         ran = f'<ul class="plain muted hist-ran">{ran}</ul>' if ran else ""

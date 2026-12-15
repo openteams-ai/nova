@@ -186,8 +186,8 @@ def test_html_in_a_value_a_note_a_name_and_a_filter_is_escaped(yard, web):
     ref = made(hub)
     hub.update_record(ann(hub), ref, {"log": "<b>bold</b>\n<script>x()</script>"}, comment="<i>why</i>")
     hub.update_record(M(hub, "eli"), ref, {"note": "Rounds, again"})
-    page = history(web, hub, "ann", ref, "&" + urllib.parse.urlencode({"from": '"><svg onload=x>', "actor": "<q>"}))
-    for raw in ("<b>bold</b>", "<script>x()</script>", "<i>why</i>", "<u>Eli</u>", "<svg onload=x>", "<q>"):
+    page = history(web, hub, "ann", ref, "&" + urllib.parse.urlencode({"from": '"><svg onload=x>', "actor": "<q>", "kind": '"><i onclick=x>'}))
+    for raw in ("<b>bold</b>", "<script>x()</script>", "<i>why</i>", "<u>Eli</u>", "<svg onload=x>", "<q>", "<i onclick=x>"):
         assert raw not in page, raw
     clean = history(web, hub, "ann", ref)
     for safe in ("&lt;b&gt;bold&lt;/b&gt;", "&lt;i&gt;why&lt;/i&gt;", "&lt;u&gt;Eli&lt;/u&gt;"):
@@ -281,3 +281,18 @@ def test_the_refresh_link_of_a_journey_still_going_on_stays_in_by_stage(yard, we
     monkeypatch.setattr(hub, "record_journey", lambda *a, **k: {**real(*a, **k), "live": True})   # some of it is still going on
     page = history(web, hub, "ann", ref, "&hv=stages")
     assert 'id="journey"' in page and f'href="/records/{ref}?tab=history&amp;hv=stages#journey">Refresh</a>' in page
+
+
+def test_html_in_a_field_label_the_ran_text_and_an_unlisted_kind_is_escaped(yard):
+    out = render(yard, row_(kind="<s>odd</s>", change="<b>Label</b>",
+                            ran=[{"step": "t", "title": "<u>T</u>", "state": "done", "said": "<em>Told</em>"}]))
+    for raw in ("<b>Label</b>", "<u>T</u>", "<em>Told</em>", "<s>odd</s>"):
+        assert raw not in out, raw
+    assert "&lt;b&gt;Label&lt;/b&gt;" in out and "&lt;em&gt;Told&lt;/em&gt;" in out
+
+
+def test_a_moves_note_is_not_said_again_after_a_signatures_own_comment(yard):
+    mv = row_(kind="move", change="State", note="MOVENOTE")
+    sig = row_(kind="signature", change="Signed", note="SIGNNOTE")
+    fld = row_(note="MOVENOTE")
+    assert render(yard, mv, sig, fld).count("“MOVENOTE”") == 1
