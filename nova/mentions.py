@@ -189,11 +189,13 @@ class Mentions:
 
     # ------------------------------------------------------------------ mentioning
     def mention(self, author: dict, ref: str, text: str, *, anchor: str = "", quote: str = "", field: str = "",
-                file: str = "", cause: int | None = None, skip_refused: bool = False, source: str = "") -> list[dict]:
+                file: str = "", cause: int | None = None, skip_refused: bool = False, source: str = "",
+                comment: str = "", thread: str = "") -> list[dict]:
         """Record and send each mention in ``text`` (written by ``author`` on ``ref``). ``anchor`` is where it was
         written (a comment thread's id, or a field of the record); ``source`` the comment or reply it is in (so deleting that
         comment can be told to the one who is later given it); ``quote`` the passage it is about; ``file`` the name of
-the file in ``field`` it is about, when it is about a file rather than the field's text. With
+the file in ``field`` it is about, when it is about a file rather than the field's text; ``comment`` and ``thread`` the
+        key of the comment inside that file it was made in, and of the first comment of its thread. With
         ``skip_refused`` (text saved by several people at once), a member who may not read ``ref`` is left out and
         the refusal is tracked, instead of stopping the save."""
         if skip_refused:
@@ -208,10 +210,11 @@ the file in ``field`` it is about, when it is about a file rather than the field
             if m["id"] == author["id"]:
                 continue
             out.append(self._send(author, ref, m, text=text, anchor=anchor, quote=quote, field=field, file=file,
-                                  cause=cause, source=source))
+                                  cause=cause, source=source, comment=comment, thread=thread))
         return out
 
-    def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="") -> dict:
+    def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="", comment="",
+              thread="") -> dict:
         hub = self.hub
         from .engine import _item_doc, _new_id, home_run
         mid = newid.new("mn-")
@@ -234,7 +237,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
                 output={"about": ref, "mention": mid}))
             doc = {"_id": mid, "id": mid, "ref": ref, "who": member_ref(m["id"]), "member": m["id"],
                    "kind": m["kind"], "by": author["id"], "anchor": anchor, "field": field, "file": file or "",
-                   "quote": quote[:500], **({"source": source} if source else {}),
+                   "comment": comment or "", "thread": thread or "", "quote": quote[:500], **({"source": source} if source else {}),
                    "around": _around(text, m["id"]), "at": utcnow(), "item": item_id, "run": run_id,
                    "answered": False}
             self.db.mentions.insert(doc)

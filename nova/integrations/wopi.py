@@ -32,9 +32,10 @@ the version's comment and are its ``authors``, so a review that is "not by the r
 them, whoever's save it was. Opening a document to read (Open) makes nobody an author.
 
 **Comments in the file.** A comment may be written in the document itself (Collabora's own comments), and a mention in one
-is a link to the member's page. When Nova keeps a save, each member the file's comments newly link to is mentioned
-(``_tell_mentioned``, ``filecomments.py``), by whoever saved, as a comment on the record would; a comment written and
-left, or never saved, sends nothing, and a mention already in the file before is not sent again.
+is a link to the member's page. When Nova receives a save (an autosave too), each comment in the file it has not sent before is
+sent (``_tell_mentioned``, ``filecomments.py``): to each member it links to and, for a person's reply in a thread, to each agent
+in that thread, by whoever saved, as a comment on the record would. ``file_comments`` remembers the comments sent (by
+``sent_key``), so each is sent once, whatever else the file mentions; a comment never saved sends nothing.
 
 **Comments only.** While a record is in a state its lifecycle's ``comment_by`` names (a document in review), whoever holds the
 open work it names (the approval) opens the file with editing, so that they can comment in it (this Collabora has no
@@ -364,7 +365,6 @@ class Wopi:
         self.db.update({"_id": sess["_id"]}, {"$set": {"base": work, "working": None, "editors": [], "refused": None,
                                                         "updated_at": _iso(_now())},
                                               "$addToSet": {"was": sess["base"]}})  # an address naming it still finds the file
-        self._tell_mentioned(member, sess, was, new)
         return rec
 
     def _words(self, blob: str, sess: dict) -> str | None:
@@ -391,34 +391,47 @@ class Wopi:
         if sha(now) != was:
             raise CommentsOnly(COMMENTS_ONLY)
 
-    def _tell_mentioned(self, member: dict, sess: dict, was: dict, new: dict) -> None:
-        """A save Nova keeps: each member the file's comments now link to (``filecomments``: Collabora writes a mention as a
-        link to the member's page) and the file before did not is mentioned, by the person who saved, with that comment as
-        the quote. Only the kept save sends: a comment written and left, or taken out before the save, sends nothing, and
-        a mention in the file before is not sent again. A member who may not read the record is left out, as in any
-        comment. Noting it never fails the save."""
+    def _tell_mentioned(self, member: dict, sess: dict, blob: str) -> None:
+        """A save Nova has received (an autosave too): each comment of the file that was not sent before (a comment is told
+        by its ``sent_key``, kept in ``file_comments``) is sent, by the person who saved, to each member it links to and,
+        when it is a person's reply in a thread, to each agent already in that thread (mentioned in it, or having written
+        in it). An agent's own comment sends nothing, and the saver is not sent their own. A member who may not read the
+        record is left out, as in any comment. Noting it never fails the save."""
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
         if ext not in ("docx", "odt"):
             return
         try:
-            after, before = self.hub.db.get_file(new["blob"]), self.hub.db.get_file(was["blob"])
-            if not after or not before:  # without the file before, what is new cannot be told
+            got = self.hub.db.get_file(blob)
+            comments = filecomments.comments_in(got[0], ext) if got else []
+            if not comments:
                 return
-            named = filecomments.mentioned(filecomments.comments_in(after[0], ext))
-            if not named:
-                return
-            old = filecomments.mentioned(filecomments.comments_in(before[0], ext))
+            ref, field = sess["ref"], sess["field"]
+            agents = {m["name"]: m["id"] for m in self.hub.members("agent")}
             from ..mentions import mentions_of
             mentions = mentions_of(self.hub)
-            ref, field = sess["ref"], sess["field"]
-            for mid, words in named.items():
-                if mid in old or mid == member["id"]:
-                    continue
-                quote = words[:500]
-                if self.hub.db.mentions.find_one({"ref": ref, "member": mid, "anchor": f"field:{field}", "quote": quote}):
-                    continue  # this comment has told them already (the file went back and forth)
-                mentions.mention(member, ref, f"@{mid} " + words.replace("@", ""), anchor=f"field:{field}", quote=quote,
-                                 field=field, skip_refused=True)
+            for t in filecomments.threads(comments):
+                present: dict[str, None] = {}  # the agents in this thread so far
+                for c in t["comments"]:
+                    if c["author"] in agents:
+                        present[agents[c["author"]]] = None
+                        continue
+                    row = self.hub.db.file_comments.get(f"{ref}|{field}|{c['sent_key']}")
+                    if row:
+                        present.update({m: None for m in row["sent_to"] if m in agents.values()})
+                        continue
+                    ids = [m for m in dict.fromkeys([*filecomments.linked(c), *(present if c["parent"] else ())])
+                           if m != member["id"]]
+                    if not ids:
+                        continue
+                    words = c["text"][:500]
+                    sent = mentions.mention(member, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
+                                            anchor=f"file:{field}:{t['key']}", quote=words, field=field, file=sess["name"],
+                                            skip_refused=True, comment=c["key"], thread=t["key"])
+                    to = [r["member"] for r in sent]
+                    self.hub.db.file_comments.insert({"_id": f"{ref}|{field}|{c['sent_key']}", "ref": ref, "field": field,
+                                                      "key": c["key"], "sent_key": c["sent_key"], "thread": t["key"],
+                                                      "by": member["id"], "sent_to": to, "at": _iso(_now())})
+                    present.update({m: None for m in to if m in agents.values()})
         except Exception:  # noqa: BLE001 - a notice that cannot be sent never costs the person their save
             return
 
@@ -716,6 +729,7 @@ class Wopi:
                                                         "editors": editors, "updated_at": modified},
                                               "$unset": {"conflict": ""}})
         sess = self.db.get(sess["_id"])
+        self._tell_mentioned(member, sess, att["blob"])  # every save, an autosave too: each comment is sent once
         if exitsave or not autosave:
             if sess["working"] == sess["base"]:  # saved, but unchanged: no new version
                 self.db.update({"_id": sess["_id"]}, {"$set": {"working": None, "editors": []}})
