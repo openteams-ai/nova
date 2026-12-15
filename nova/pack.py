@@ -333,7 +333,7 @@ class Pack:
         problems = []
         if not is_open:
             for k in params:
-                if k not in by_name and k != "remark":  # a remark is a note to readers, never a parameter
+                if k not in by_name:
                     problems.append(f"{where}: {step.action} has no parameter {k!r} (parameters: "
                                     f"{', '.join(by_name) or 'none'})")
         for sp in specs:
@@ -1203,6 +1203,9 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     problems = access_keys(doc, kind, f"the {kind} {pack_dir.name}")
     if problems:
         raise ValueError("; ".join(problems))
+    if "own" in (pack_id, pack_dir.name):
+        raise ValueError(f"the {kind} {pack_dir.name}: own is reserved for the actions people write in the web (own.<name>): "
+                         f"name it something else")
     mod = _load_module(pack_dir, pack_id, code) if run_code and code else None
     script_ns = overlay_scripts.run(pack_dir, pack_dir.name, scripts, mod) if run_code and scripts else None
     pack = Pack(id=pack_id, dir=pack_dir, organization=doc["organization"], roles=list(doc.get("groups", [])), on_base=kind == "organization",
@@ -1257,9 +1260,6 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         _apply_type_words(pack, doc.get("types"), f"the organization {pack_dir.name}")
     from .web_access import agree, check_action_params, read_action_params, read_actions, read_tables, unread_not_own
     declared, unreadable = read_tables(code)  # from the very bytes hashed above and run below
-    if "own" in (pack_id, pack_dir.name):
-        raise ValueError(f"the {kind} {pack_dir.name}: own is reserved for the actions people write in the web (own.<name>): "
-                         f"name it something else")
     params_read, params_built = read_action_params(code)
     # (not read_actions: a pack.py also adds actions to ACTIONS in code, from lib/, so its literal is not all of them; with
     # the code not run, the actions it names are checked once it runs, here and in add_module)
@@ -1277,6 +1277,10 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         pack.built = [f"{pack_id}: {n}" for n in [*unreadable, *(["ACTION_PARAMS"] if params_built else [])]]
     if mod is not None:
         pack.actions = dict(getattr(mod, "ACTIONS", {}))
+        sneaky = sorted(a for a in pack.actions if str(a).startswith("own."))
+        if sneaky:
+            raise ValueError(f"the {kind} {pack_dir.name}: own is reserved for the actions people write in the web: "
+                             f"{', '.join(sneaky)} cannot be given by code")
         pack.providers = dict(getattr(mod, "PROVIDERS", {}))
         pack.standins = dict(getattr(mod, "STANDINS", {}))
         pack.guards = dict(getattr(mod, "GUARDS", {}))
