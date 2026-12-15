@@ -738,7 +738,7 @@ STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 # gives: field specs of nova/fields.py). Only the actions that take params from a workflow's edge are declared here.
 ACTION_PARAMS = {
     "dms.notify": [
-        {"name": "to", "label": "Who is told", "type": "text", "required": True,
+        {"name": "to", "label": "Who is told", "type": "json", "required": True,
          "help": "keeper (the document's keeper, or whoever wrote this revision), readers (whoever it asks to read it, or has read it), "
                  "or a member's id; one or a list"},
         {"name": "text", "label": "What it says", "type": "text", "required": True,
@@ -763,9 +763,9 @@ ACTION_PARAMS = {
          "help": "the run's record's reference field the package is written to; a record that already names one is left as it is"},
         {"name": "note", "label": "Record field for the note", "type": "string",
          "help": "the run's record's text field that says 'No document package was made: <why>' (or what the making left out); empty when all went well"},
-        {"name": "values", "label": "Values the record already knows", "type": "text",
+        {"name": "values", "label": "Values the record already knows", "type": "object",
          "help": "an object keyed by a field's tag (Word) or fill_ name (Excel), with the words to write into each document of a new package where that field is still unfilled; {{record.<field>}} in each value"},
-        {"name": "fields", "label": "Fields of the package", "type": "text",
+        {"name": "fields", "label": "Fields of the package", "type": "object",
          "help": "an object keyed by the new package's own field names (a kind of package the organization defines may have some), with the value each holds from the start; {{record.<field>}} in each value; a field the kind has not is refused"},
         {"name": "values_from", "label": "Where the values came from", "type": "string",
          "help": "said by the fill-in form beside each field Nova filled, as 'Filled from DOC-12': a short name of the record; or {{record.<field>}}"},
@@ -783,7 +783,7 @@ ACTION_PARAMS = {
     "dms.fill-package": [
         {"name": "package", "label": "Package", "type": "string",
          "help": "the package whose draft documents are filled: DocumentPackage/<id>, or {{record.<field>}} (the run's record when not given)"},
-        {"name": "values", "label": "Values", "type": "text",
+        {"name": "values", "label": "Values", "type": "object",
          "help": "an object keyed by each field's tag (Word) or fill_ name (Excel); a field already filled is never written over"},
         {"name": "mark", "label": "Mark what is left", "type": "boolean",
          "help": "each field still unfilled after holds {REQUIRES INPUT} in red, for a person to write"},
@@ -797,7 +797,7 @@ ACTION_PARAMS = {
          "help": "the record's field that holds its Word file (file when not given)"},
         {"name": "field", "label": "Table field", "type": "string", "required": True,
          "help": "the record's table field whose rows are written"},
-        {"name": "columns", "label": "Columns", "type": "text", "required": True,
+        {"name": "columns", "label": "Columns", "type": "json", "required": True,
          "help": "a list, one object for each column, in order: label (the column's head), field (the row's field it shows), and optionally "
                  "link (the row's field holding an address, which makes the words a link), group (a drop-down of the active people in "
                  "it), none (the words of its empty choice, Not assigned when not given) and weight (its relative width). Called again, only "
@@ -847,7 +847,7 @@ ACTION_PARAMS = {
     "dms.fill-document": [
         {"name": "document", "label": "Document", "type": "string",
          "help": "the draft whose own Word file is filled: Document/<id>, or {{run.record}} (the run's record when not given)"},
-        {"name": "values", "label": "Values", "type": "text",
+        {"name": "values", "label": "Values", "type": "object",
          "help": "a JSON object keyed by each fill-in field's tag, with the words to write (a tag left out, or \"\", stays as it is); or {{step.values}} of a step that supplied them so"},
         {"name": "answer", "label": "Answer", "type": "string",
          "help": "instead of values: {{step}}, the answer of a task that asked each of the document's fields on its own (fields_from: fields.form of dms.document-fields)"},

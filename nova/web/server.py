@@ -4676,19 +4676,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     @staticmethod
     def human(key) -> str:
         """A key or slug as words: found_in_chart, review-flagged, valueQuantity -> Found in chart, ..."""
-        text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(key)).replace("_", " ").replace("-", " ").strip()
-        if not text or text.isupper():
-            return text
-        # a lone capital after the first word is a name's own letter ("Lab A", "Bay B"), not a word to lower
-        words = [w if i and len(w) == 1 and w.isupper() else w.lower() for i, w in enumerate(text.split(" "))]
-        return " ".join(words)[:1].upper() + " ".join(words)[1:]
+        return schema.human(key)
 
     def _choice_label(self, f: dict | None, v) -> str:
         """A choice in words: the field's label for it, else the code as words (new-concern -> New concern)."""
-        if v is None:
-            return ""
-        words = schema.choice_words(f, v)
-        return self.human(words) if words == str(v) and re.fullmatch(r"[a-z][a-z0-9_-]*", words) else words
+        return schema.choice_label(f, v)
 
     # keys whose value is a member's id: said by name
     MEMBER_KEYS = frozenset({"by", "about", "who", "member", "assignee", "actor", "signer", "owner", "agent", "person"})

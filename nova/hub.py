@@ -44,6 +44,7 @@ from .credentials import CredentialsMixin
 from .outbox import OutboxMixin
 from .moves import MovesMixin
 from .activity import ActivityMixin
+from .history import HistoryMixin
 from .journey import JourneyMixin
 from .owners import OwnersMixin, Package
 from .tapas_people import TapasMixin
@@ -284,7 +285,7 @@ class _OutsideCalls:
                     self.actor, "outside.called", f"outside:{self.service_id}", data=data))
 
 
-class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, OwnersMixin,
+class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
           RetypeMixin, TapasMixin, PolicyMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None):
@@ -2437,6 +2438,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _install_extensions(self, actor: dict, m: packmod.Pack, root: int) -> None:
         """What a module adds to types and views it does not own: a new version of each, the organization's own text
         followed by the module's additions, marked so an upgrade or removal finds them again."""
+        held = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did)]  # already wrong: not its to answer for
         for (kind, did), fragment in m.extensions.items():
             row = self._active_row(kind, did)
             if not row:
@@ -2450,7 +2452,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             src = self._extended_source(row["source"], m.id, fragment)
             self._check_source(kind, did, src)
             self._put_version(actor, kind, did, src, f"Extended by the {m.id} {m.kind}", m.id, root, f"{kind}.extended")
-        broken = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did)]
+        broken = [p for kind, did in m.extensions for p in self._workflows_broken_by(kind, did) if p not in held]
         if broken:
             raise Invalid(f"the module {m.id}'s additions would break workflows the organization runs", broken)
 
@@ -6232,8 +6234,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.require_reach(member, ref)
         self.note_view(member, ref, how="history")
         rows = self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)])
-        return [{**{k: v for k, v in r.items() if k not in ("_id", "refs")}, "data": self.redact(member, r["data"])}
-                for r in rows]
+        # a reader with no part in a revision is shown the revision in force, never the draft: the versions written
+        # since are not theirs (the rule of ``read_record`` and ``face_of``)
+        held = self._in_force_for(member, self.records.read(rtype, rid) or {}) if rows else None
+        if held:
+            rows = [r for r in rows if r["version"] <= held["version"]]
+        with self.db.reads_once(), self.definitions_read_once():  # each version is read through the same definitions and lists: once, not for each
+            rt = self.record_type_for_reading(rtype)
+            reach = self.reach(member)  # one for the lot, and the type's hidden fields: the same in each version
+            hidden = visibility.hidden_fields(self, member, rt) + visibility.from_files(self, member, rt)
+            seen = [visibility.redact(self, member, r["data"], reach=reach, hidden=hidden) for r in rows]
+            return [{**{k: v for k, v in r.items() if k not in ("_id", "refs")}, "data": d} for r, d in zip(rows, seen)]
 
     def named_refs(self, ref: str | None, name: str) -> list[str]:
         """The records a record names in one of its reference fields (``name``: the field, or the list it sits in,
