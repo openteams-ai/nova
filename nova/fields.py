@@ -95,6 +95,52 @@ def check_spec(spec: dict) -> list[str]:
     return problems
 
 
+# the types only an action's parameter has: ``object`` (a table of name = value), ``ref`` (a record's reference,
+# ``Type/id``) and ``json`` (any value)
+PARAM_ONLY_TYPES = {"object", "ref", "json"}
+PARAM_TYPES = TYPES | PARAM_ONLY_TYPES
+
+
+def check_param_spec(spec) -> list[str]:
+    """The problems in one declared parameter of an action (a field spec of :func:`check_spec`, whose type may also be
+    ``object``, ``ref`` or ``json``); [] when it reads."""
+    if not isinstance(spec, dict):
+        return [f"a parameter is a table with a name, e.g. {{\"name\": \"to\", \"type\": \"string\"}}, not {spec!r}"]
+    name = spec.get("name")
+    type_ = spec.get("type", "string")
+    if type_ in PARAM_ONLY_TYPES:
+        problems = check_spec({**spec, "type": "string"})
+        if type_ != "object" and spec.get("choices"):
+            problems.append(f"parameter {name!r}: choices are for a choice")
+        return problems
+    problems = check_spec(spec)
+    return [p.replace("field ", "parameter ", 1) for p in problems]
+
+
+def param_literal_problem(spec: dict, value) -> str | None:
+    """Why a literal ``value`` is not of the parameter's type (in words), or None when it is. A text holding ``{{`` is
+    filled in when the step runs, so it is not judged."""
+    if isinstance(value, str) and "{{" in value:
+        return None
+    type_ = spec.get("type", "string")
+    ok = {
+        "text": isinstance(value, str), "string": isinstance(value, str), "member": isinstance(value, str),
+        "date": isinstance(value, str), "datetime": isinstance(value, str),
+        "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+        "decimal": isinstance(value, (int, float, str)) and not isinstance(value, bool),
+        "boolean": isinstance(value, bool), "list": isinstance(value, list),
+        "choice": isinstance(value, str) and (not spec.get("choices") or value in spec["choices"]),
+        "reference": isinstance(value, str), "object": isinstance(value, dict),
+        "ref": isinstance(value, str) and (not value or bool(REF.fullmatch(value))), "json": True,
+    }.get(type_, True)
+    if ok:
+        return None
+    want = {"object": "a table of name = value", "ref": "a record's reference such as Type/id", "list": "a list",
+            "boolean": "true or false", "number": "a number", "decimal": "a number or exact text such as \"1.50\"",
+            "choice": f"one of {', '.join(map(str, spec.get('choices') or []))}"}.get(type_, "text")
+    return f"{spec.get('name')} is {want}, not {value!r}"
+
+
 MAX_FROM_RUN = 200  # the fields a task asks from what its run holds (``fields_from``), at most
 
 
