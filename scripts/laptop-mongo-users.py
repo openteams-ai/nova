@@ -4,7 +4,7 @@
     laptop-mongo-users.py check|users|verify|reset|names <config dir> <host:port>
 
 Passwords are read from 0600 files in the config dir and never printed. The demo's database is `nova` unless the config
-dir's `database` file names another (``laptop-data.sh demo-db``); its anchors are then in `<name>_anchors`. The users keep
+dir's `database` file names another (``laptop-data.sh db``); its anchors are then in `<name>_anchors`. The users keep
 their rights on every demo database named so far (`databases`), so switching back finds the old demo as it was.
   nova          readWrite on each demo database                  (NOVA_DATABASE)
   nova_anchors  find + insert only on each one's anchors          (NOVA_ANCHORS)

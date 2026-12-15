@@ -78,13 +78,12 @@ as it was. The `nova` app's demo, made once, is still there.
 | | `nova-staging` | `nova` |
 |---|---|---|
 | Data | mongod inside its pod, emptied at each start (`NOVA_DATABASE` is not set) | the laptop's Mongo and S3, kept |
-| Demo | `NOVA_DEMO=1`, `NOVA_DEMO_PICKER=1`, made at each start | the same; `nova init --if-new` makes it once, and it lasts |
+| Organization | empty (the overlay's definitions, no people), set up at each start | the same; `nova init --if-new` sets it up once, and it lasts |
 | Secrets (Tapas secrets, set by the script) | `NOVA_SECRET` (from `NOVA_STAGING_SECRET`) | `NOVA_SECRET`, `NOVA_DATABASE`, `NOVA_ANCHORS`, `NOVA_BACKUP_DATABASE`, `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` |
 
 Both: `NOVA_AUTH=tapas`, `NOVA_PUBLIC_URL` (the app's address, checked against Tapas's `status.url`),
 `NOVA_OVERLAY=openteams`, port 8200, size medium, idle stop Off, no API access. Shared with `alice` and `bob` (people
-the twin knows), never `carol`. `NOVA_TAPAS_OWNER` is set only with `--owner <username or Tapas name>`: on a demo hub
-the picker covers sign-in.
+the twin knows), never `carol`. `NOVA_TAPAS_OWNER` is set with `--owner <username or Tapas name>` for both apps: that person's first visit makes them the owner, and everyone else asks to be admitted into groups. Both apps set `NOVA_SHARED_ORIGIN_OK=1`: they run in path mode.
 
 On powershift a person enters secrets and sets sharing in the browser; the script does both here only because every
 value is local and made up. The Tapas secrets are named like the variables.
@@ -145,8 +144,8 @@ The laptop's Nova CLI runs on the laptop against `127.0.0.1:27200`, the same dat
 and runs `python -m nova.cli`:
 
 ```sh
-# make the demo (the app does this at its first start with NOVA_DEMO=1; by hand it is the same call)
-scripts/laptop-nova.sh init --overlay openteams --demo --if-new
+# set the organization up, empty (the app does this at its first start; by hand it is the same call)
+scripts/laptop-nova.sh init --overlay openteams --if-new
 
 # a backup into a new directory, and a restore from it (stop the app first; restart it after)
 scripts/laptop-nova.sh backup ~/.local/share/nova/laptop/backups/2026-12-09
@@ -155,16 +154,16 @@ scripts/laptop-nova.sh track restored --as <a policy owner> --note "restored fro
 scripts/laptop-nova.sh verify
 ```
 
-`init`, `backup` and `restore` are `nova init [--overlay O] [--demo] [--force] [--if-new]`, `nova backup <dest>` and
+`init`, `backup` and `restore` are `nova init [--overlay O] [--owner NAME] [--force] [--if-new]`, `nova backup <dest>` and
 `nova restore <src> [--force]` (`nova/cli.py`). Restore needs a user that may create collections and indexes, so it runs
 as `--root`. After Phase 3B (anchors in Mongo), `NOVA_ANCHORS` is the `mongodb://` URL above, and `backup` copies the
 anchors from it. `scripts/laptop-nova.sh --backup-user backup <dest>` runs it as the backup user (read-only: it makes no index and no event), and
 it succeeded against the demo (checked 2026-12-09). The web UI of the `nova` app is the other way in: sign in through Tapas, pick a
 demo person.
 
-**Load a folder of demo documents.** `scripts/laptop-dms-load.py` files every file under a folder as an approved,
+**Load a folder of documents.** `scripts/laptop-dms-load.py` files every file under a folder as an approved,
 in-force controlled document (the `dms` module must be installed, and two people hold `document-author` and
-`document-controller`). It holds no data, takes the folder as an argument and refuses a hub that is not a demo:
+`document-controller`). It holds no data and takes the folder as an argument; it works on any organization, and the keeper and the approver must be allowed to write (it says so when they are not):
 
 ```sh
 scripts/laptop-nova.sh --run scripts/laptop-dms-load.py <folder> --keeper <person> --approver <other person> [--dry-run]
@@ -175,23 +174,23 @@ folders become document folders in one document space (the documents sit in them
 skipped, so it is safe to run again. At the end it warms the sources index. Keep the folder out of the repository: it
 is the owner's material.
 
-**A fresh demo, the old one kept.** Name a new database; the app's next start makes the demo there, and the earlier one
+**A fresh organization, the old one kept.** Name a new database; the app's next start sets an empty organization up there, and the earlier one
 stays as it was:
 
 ```sh
-scripts/laptop-data.sh demo-db nova_demo_1209     # the demo database from now on; its anchors in nova_demo_1209_anchors
-scripts/tapas-local.sh up nova --replace-secrets  # the app moves to it; its start runs `nova init --if-new --demo`
+scripts/laptop-data.sh db nova_1209               # the database from now on; its anchors in nova_1209_anchors
+scripts/tapas-local.sh up nova --replace-secrets  # the app moves to it; its start runs `nova init --if-new`
 ```
 
-`demo-db` with no name says which database is in use. The users keep their rights on every database named before, so
-`demo-db nova` (or any earlier name) then `up nova --replace-secrets` goes back. The laptop's CLI
+`db` with no name says which database is in use. The users keep their rights on every database named before, so
+`db nova` (or any earlier name) then `up nova --replace-secrets` goes back. The laptop's CLI
 (`scripts/laptop-nova.sh`) follows the same name.
 
-**Reset the demo.** The laptop holds demo data only, so a reset drops it:
+**Reset.** The laptop holds test data only, so a reset drops it:
 
 ```sh
-scripts/laptop-data.sh reset-demo --yes       # drops the demo database in use and its anchors; users and the replica set stay
-scripts/tapas-local.sh restart nova           # its start runs `nova init --if-new --demo`: a new demo
+scripts/laptop-data.sh reset-db --yes         # drops the database in use and its anchors; users and the replica set stay
+scripts/tapas-local.sh restart nova           # its start runs `nova init --if-new`: a new, empty organization
 ```
 
 It drops those two databases only, by name, as root, and asks for `--yes`. The anchors go too, because a new track
