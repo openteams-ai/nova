@@ -43,6 +43,9 @@ def build(overlay: str):
     from nova.hub import Hub
     h = Hub(None, pack=overlay)
     h.install(overlay)
+    if h.pack.id == "openteams":   # the tables were made with the people the overlay once named: they are test data now
+        from openteams_people import add_people
+        add_people(h)
     return h
 
 

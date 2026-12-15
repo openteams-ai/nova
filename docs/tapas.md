@@ -22,14 +22,13 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_BACKUP_DATABASE` | the address of the backup user (MongoDB's `backup` role: it reads and writes nothing). `nova backup` runs as it, and makes no index and no event. The start script does not pass it to Nova: it keeps it in a 0600 file, `/tmp/nova-run/backup-database`, for a backup job | **secret** |
 | `NOVA_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_PATH_STYLE` | where backups go (an S3 bucket, or a server that speaks S3). Not secrets. Their values on the laptop are in `docs/tapas-laptop.md` | |
 | `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` | the bucket's key pair | **secret** |
-| `NOVA_SEED` | a seed to load into an empty database instead of `nova init` (below, "Starting from a seed"): a path inside the app's home folder, or `s3://<bucket>/<key>`. Not with `NOVA_DEMO=1` | |
+| `NOVA_SEED` | a seed to load into an empty database instead of `nova init` (below, "Starting from a seed"): a path inside the app's home folder, or `s3://<bucket>/<key>` | |
 | `NOVA_SEED_SHA256` | the sha256 of that seed (`nova seed save` prints it): any other is refused before it is read | |
 | `NOVA_SEED_OWNER` | with `NOVA_SEED` and `NOVA_TAPAS_OWNER`: the member of the seed (id, or name) that Tapas name is linked to as the seed is loaded (below, "Who the people are") | |
 | `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed | |
-| `NOVA_DEMO` | `1`: set the overlay up with its demo records and work (`nova init --demo`) | |
 | `NOVA_DEMO_PICKER` | `1`: a viewer picks which of the demo's people they act as. Only for a hub made with `--demo`; Nova will not start with it set on any other, or outside Tapas mode. Never set in production | |
-| `NOVA_SHARED_ORIGIN_OK` | `1`: accept serving an organization that is not a demo while `NOVA_PUBLIC_URL` has a path. In path mode every app on the host shares one origin, so another app's page can act in Nova as whoever opens it; `nova serve` refuses that for any hub not made with `--demo` unless this is set. For test apps with no real data only (the twin's `nova-signin`). Never set in production | |
-| `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses); with `NOVA_SEED_OWNER`, the name linked to that member of a seed | |
+| `NOVA_SHARED_ORIGIN_OK` | `1`: accept serving an organization while `NOVA_PUBLIC_URL` has a path. In path mode every app on the host shares one origin, so another app's page can act in Nova as whoever opens it; `nova serve` refuses that for every hub (a demo's too) unless this is set. For test apps with no real data only (the twin's apps and staging). Never set in production | |
+| `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses): an empty organization has no people, and their first visit makes them its owner (a policy owner and member admin, holding the organization's owner relation) and sponsor of the overlay's agents; everyone else signs in and leaves a request that a member admin admits into groups. With `NOVA_SEED_OWNER`, the name linked to that member of a seed | |
 | `NOVA_SEARCH_URL` | the web search agents use (SearXNG: the image runs one on `127.0.0.1:8888` and sets this) | |
 | `NOVA_ALLOW_INTERNET` | `1`: agents the organization names may read the web. Without it a step that reads the web is people's work | |
 | `NOVA_ALLOW_EXTERNAL_MODELS` | `1`: agents may use a model hosted outside the premises, if the organization approved it for that agent | |
@@ -186,8 +185,8 @@ A workflow that needs one fails in words; none of the shipped modules does.
 2. starts SearXNG on `127.0.0.1:8888`. mongod and SearXNG are started with `env -i` and a short list (PATH, HOME, the locale and
    time zone, the cache and config folders, SearXNG's own settings path and key, and a web proxy if the pod has one), so
    they never hold `NOVA_SECRET`, `ANTHROPIC_API_KEY` or a database address;
-3. loads the seed `NOVA_SEED` names into an empty database, or else runs `nova init --if-new` for `NOVA_OVERLAY` (with
-   `--demo` where `NOVA_DEMO=1`);
+3. loads the seed `NOVA_SEED` names into an empty database, or else runs `nova init --if-new` for `NOVA_OVERLAY`: the
+   overlay's definitions in force and nothing else, no people and no records;
 4. starts `nova serve --agents` on 8200 last, since Tapas counts the app ready once its port takes connections;
 5. runs `nova selfcheck` once Nova answers, and on a stop stops it, then Nova, then Collabora, then SearXNG, then mongod.
 
@@ -218,7 +217,7 @@ in place of `nova init`.
   them) and start again.
 - `NOVA_OVERLAY`, when set, is the overlay the seed is loaded on; unset, the image's overlay of the same name as the
   seed's. The load never takes a place or a module from the seed: only Nova's own modules, by name, and no file the
-  seed's manifest does not name. `NOVA_DEMO=1` with `NOVA_SEED` is refused.
+  seed's manifest does not name.
 - The seed keeps the source's people as they were, unless an owner is named for it (below). The self-check writes
   nothing to a seeded organization.
 - A load seals the track under this app's `NOVA_SECRET`. A seed holds real records and files: treat it as you would a
@@ -395,3 +394,5 @@ is run from a developer's computer, against a scratch database first.
 
 - `docs/tapas-laptop.md`: the local Tapas twin, the laptop's Mongo and S3, and `scripts/tapas-local.sh`.
 - `docs/plans/nova-in-tapas.md`: the plan, its phases and its checks.
+
+**Until the owner may grant groups alone (#121).** The first owner is a policy owner and member admin only; the groups beyond their reach (such as the SBIR ones) wait for a second policy owner. Whoever holds the server and the track's secret can give a person a policy owner's role with `nova owners recover --grant <member>` (`NOVA_SECRET` set), which is how a second director is made today.

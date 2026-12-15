@@ -2,7 +2,7 @@
 # Run Nova's own CLI on the laptop against the laptop's Mongo (127.0.0.1:27200), with the same secret the twin's `nova`
 # app uses, so what it writes verifies in the app. Everything after the script's name is `nova`'s arguments:
 #
-#   scripts/laptop-nova.sh init --overlay openteams --demo --if-new
+#   scripts/laptop-nova.sh init --overlay openteams --if-new
 #   scripts/laptop-nova.sh backup ~/.local/share/nova/laptop/backups/2026-12-09
 #   scripts/laptop-nova.sh --root restore ~/.local/share/nova/laptop/backups/2026-12-09 --force   (as the root user)
 #   scripts/laptop-nova.sh --backup-user backup <dest>       (as the backup user, the same one the pod's schedule uses)

@@ -10,6 +10,7 @@ import pytest
 
 import defs
 from conftest import M
+from openteams_people import add_people
 from nova import mcp_client, web_access
 from nova import pack as packmod
 from nova.hub import Hub
@@ -37,7 +38,9 @@ def installed(tmp_path, monkeypatch):
         net["only"] = {WEB: ["mcp:docs"]}
     defs.edit(copy / "pack", declare)
     state = tmp_path / "state"
-    Hub(state, pack=str(copy)).install(str(copy))
+    seeded = Hub(state, pack=str(copy))
+    seeded.install(str(copy))
+    add_people(seeded)
     return state, copy
 
 

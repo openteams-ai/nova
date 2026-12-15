@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Load a folder of files into a demo Nova as approved, in-force controlled documents (the `dms` module).
+"""Load a folder of files into a Nova as approved, in-force controlled documents (the `dms` module).
 
-It holds no data: the folder is an argument, and it refuses to run unless the hub was set up as a demo. Each file is
+It holds no data: the folder is an argument, and it works on any organization: the keeper and approver must be allowed to write
+(the hub refuses the load for anyone who is not, and the script says why). Each file is
 filed as a Document by its keeper (the first person), sent for review, and approved and signed by the other person,
 through the `dms-document` workflow's own edges and signatures, never by writing a state. Run it through the laptop
 CLI's environment (database, secret, state), which `scripts/laptop-nova.sh --run` sets:
@@ -9,7 +10,7 @@ CLI's environment (database, secret, state), which `scripts/laptop-nova.sh --run
     scripts/laptop-nova.sh --run scripts/laptop-dms-load.py FOLDER --keeper <person> --approver <other person>
 
 * title: the file name without its extension; number: whatever dms assigns (the key, DOC-n); file: the file itself,
-  kept as it is (never converted); body: a one-line note of the folder it came from and that it was loaded for a demo.
+  kept as it is (never converted); body: a one-line note of the folder it came from.
 * Every Document is kept in a document space (``--space``, made once by the approver, a document controller). The folder
   structure is kept as document folders in that space (made by the keeper): each Document is in its folder's document
   folder. With ``--tree none`` the Documents are at the top of the space and the folder path is in the body only.
@@ -65,7 +66,7 @@ class Walk:
             if r.get("name") == space_name:
                 return r
         return hub.create_record(self.approver, "DocumentSpace", {
-            "name": space_name, "description": "Folders of documents loaded for the demo; each document is in its folder."})
+            "name": space_name, "description": "Folders of documents loaded from a folder; each document is in its folder."})
 
     def folder_of(self, space, parts: tuple[str, ...], made: dict) -> str | None:
         """The document folder of a folder (made with its parents, once), as a ref; None for the folder the load started in."""
@@ -91,7 +92,7 @@ class Walk:
         att = hub.add_file(self.keeper, "Document", data, path.name, content_type(path))
         where = "/".join(rel.parent.parts) or "(the folder it was loaded from)"
         rec = {"title": path.stem, "keeper": self.keeper["id"], "file": att,
-               "body": f"From the folder {where}. Loaded for the demo."}
+               "body": f"From the folder {where}."}
         rec["owned_by"] = {"reference": folder or f"DocumentSpace/{space['id']}"}
         if folder:
             rec["parent"] = {"reference": folder}
@@ -114,7 +115,7 @@ class Walk:
             if item is None:
                 raise Invalid(f"{ref} is in review but has nothing to approve")
             hub.engine.claim(self.approver, item["id"])
-            hub.engine.decide(self.approver, item["id"], "approve", "Loaded for the demo.")
+            hub.engine.decide(self.approver, item["id"], "approve", "Loaded from a folder.")
             status = hub.records.read(rtype, rid)["status"]
         return status
 
@@ -140,8 +141,6 @@ def main(argv=None) -> int:
     if args.keeper == args.approver:
         raise SystemExit("the keeper and the approver are two different people: nobody approves their own document")
     hub = build_hub(argparse.Namespace(state=args.state))
-    if not hub.is_demo():
-        raise SystemExit("this hub was not set up as a demo (nova init --demo): this script loads demo data only")
     if not hub.record_type("Document"):
         raise SystemExit("the dms module is not installed here: install it first (nova module review, then install)")
     people = {}
@@ -152,6 +151,9 @@ def main(argv=None) -> int:
             raise SystemExit(f"there is no member {mid}") from None
         if people[role]["kind"] != "person" or people[role]["status"] != "active":
             raise SystemExit(f"{mid} is not an active person")
+    for role, group in (("keeper", "document-author"), ("approver", "document-controller")):
+        if group not in (people[role].get("roles") or []):
+            raise SystemExit(f"{people[role]['id']} is not allowed to write here as the {role}: they are not in the {group} group")
     w = Walk(hub, people["keeper"], people["approver"])
 
     have = {}

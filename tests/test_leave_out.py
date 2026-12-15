@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M, snapshot_hub
+from openteams_people import install_with_people
 from nova import pack as packmod, web_access
 from nova.hub import Hub, Invalid, NotFound
 
@@ -331,7 +332,7 @@ def firm(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv(web_access.ENV, "1")
     web_access.forget_tools()
-    return snapshot_hub("openteams:leave-out", "openteams", lambda h: h.install("openteams"))
+    return snapshot_hub("openteams:leave-out", "openteams", lambda h: install_with_people(h))
 
 
 LEFT_OUT = ("dms-training", "dms-training-ask", "dms-training-due", "dms-read-signed", "dms-periodic-review",

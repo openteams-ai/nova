@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # The laptop's data services for Nova on the local Tapas twin: MongoDB (replica set, auth on) and an S3-compatible
 # server for the backups bucket. They stand in for what the AWS build-out will provide, so moving there is a change of
-# URLs and keys (docs/tapas-laptop.md). The data is demo data only.
+# URLs and keys (docs/tapas-laptop.md). The data is test data only.
 #
 #   scripts/laptop-data.sh up       start both (made on first use), make the users, write the env files, and join
 #                                   the twin's k3s container to their network when it runs
 #   scripts/laptop-data.sh down     stop both; the data stays
 #   scripts/laptop-data.sh status   what runs, and whether each answers with its key
 #   scripts/laptop-data.sh attach   join the twin's k3s container to the data network (tapas-twin.sh does this too)
-#   scripts/laptop-data.sh reset-demo --yes   drop the demo's database and its anchors (demo data), users stay
-#   scripts/laptop-data.sh demo-db [<name>]   name the demo database the laptop's Nova uses (`nova` until named; anchors
-#                                   in <name>_anchors), then rewrite the env files; an empty one gets a fresh demo at the
-#                                   app's next start. Nothing is dropped: the users keep their rights on the earlier ones
+#   scripts/laptop-data.sh reset-db --yes   drop the app's database and its anchors (test data), users stay
+#   scripts/laptop-data.sh db [<name>]   name the database the laptop's Nova uses (`nova` until named; anchors
+#                                   in <name>_anchors), then rewrite the env files; an empty one gets an empty organization
+#                                   (the overlay's definitions, no people) at the app's next start. Nothing is dropped: the users keep their rights on the earlier ones
 #   scripts/laptop-data.sh addrs    the two private addresses pods reach (one per line)
 #
 # Containers: nova-laptop-mongo (127.0.0.1:27200) and nova-laptop-s3 (127.0.0.1:27201), on the Docker network
@@ -183,7 +183,7 @@ case "${1:-}" in
     echo "stopped; data kept in $DATA" ;;
   status) status ;;
   attach) attach ;;
-  demo-db)
+  db)
     if [ -z "${2:-}" ]; then "$PY" "$here/laptop-mongo-users.py" names "$CONF" -; exit 0; fi
     [[ "$2" =~ ^[a-z][a-z0-9_]{0,40}$ ]] && [[ "$2" != *_anchors ]] || { echo "a database name is lower-case letters, digits and _ (not ending in _anchors)" >&2; exit 2; }
     running nova-laptop-mongo || { echo "mongo is not running (run: $0 up)" >&2; exit 1; }
@@ -191,16 +191,16 @@ case "${1:-}" in
     "$PY" "$here/laptop-mongo-users.py" users "$CONF" "127.0.0.1:$MONGO_PORT"
     write_env
     if "$PY" "$here/laptop-mongo-users.py" exists "$CONF" "127.0.0.1:$MONGO_PORT" "$2"; then
-      echo "demo database: $2 (it holds data already, and is used as it is)"
+      echo "database: $2 (it holds data already, and is used as it is)"
     else
-      echo "demo database: $2 (empty: the app's next start makes the demo there)"
+      echo "database: $2 (empty: the app's next start sets the organization up there)"
     fi
     echo "now move the app to it: scripts/tapas-local.sh up nova --replace-secrets" ;;
-  reset-demo)
-    [ "${2:-}" = --yes ] || { echo "this drops the laptop's demo database ($("$PY" "$here/laptop-mongo-users.py" names "$CONF" -)) and its data; run: $0 reset-demo --yes" >&2; exit 2; }
+  reset-db)
+    [ "${2:-}" = --yes ] || { echo "this drops the laptop's database ($("$PY" "$here/laptop-mongo-users.py" names "$CONF" -)) and its data; run: $0 reset-db --yes" >&2; exit 2; }
     running nova-laptop-mongo || { echo "mongo is not running" >&2; exit 1; }
     "$PY" "$here/laptop-mongo-users.py" reset "$CONF" "127.0.0.1:$MONGO_PORT"
-    echo "now restart the app: scripts/tapas-local.sh restart nova (its start makes the demo again)" ;;
+    echo "now restart the app: scripts/tapas-local.sh restart nova (its start sets the organization up again, empty)" ;;
   addrs) echo "$MONGO_IP"; echo "$S3_IP" ;;
-  *) echo "usage: $0 up|down|status|attach|demo-db [<name>]|reset-demo|addrs" >&2; exit 2 ;;
+  *) echo "usage: $0 up|down|status|attach|db [<name>]|reset-db|addrs" >&2; exit 2 ;;
 esac

@@ -258,6 +258,8 @@ def build(hub) -> None:
     except Invalid as exc:
         raise AssertionError(f"{exc}: {exc.problems}") from None
     scripts = hub.pack.scripts
+    from openteams_people import add_people   # the overlay names no person: the test organization's are invented here
+    add_people(hub)
     make(hub)
     use_standin(hub)
 
