@@ -214,7 +214,8 @@ class HistoryMixin:
         """Every signature the viewer may know of (a person's on the record, a signed decision of a workflow): in the group of
         the move it made, else a group of its own."""
         rtype, _, rid = b.ref.partition("/")
-        rec = self.records.read(rtype, rid)  # reach is required by history_rows before this runs
+        self.require_reach(b.viewer, b.ref)  # (history_rows has, too: the signatures' covering is worked out on the record as it is)
+        rec = self.records.read(rtype, rid)
         if rec is None:
             return []
         moved = {}
