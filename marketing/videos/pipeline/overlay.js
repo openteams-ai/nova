@@ -58,7 +58,15 @@
   .phv-chip.done{color:#e2e8f0;border-color:transparent;background:rgba(148,163,184,.18)}
   .phv-chip.done .phv-tick{max-width:24px;opacity:1;margin-right:7px}
   .phv-chip.now{color:#0f1b2d;background:#f8fafc;border-color:#f8fafc;box-shadow:0 0 0 4px rgba(248,250,252,.22)}
-  .phv-chip.pulse{animation:phv-pulse .7s ease}
+  .phv-chip.now{animation:phv-ring 2.8s ease-in-out infinite}
+  .phv-chip.now.pulse{animation:phv-pulse .7s ease,phv-ring 2.8s ease-in-out infinite}
+  .phv-chip.future{opacity:.55;border-style:dashed}
+  @keyframes phv-ring{0%,100%{box-shadow:0 0 0 4px rgba(248,250,252,.22)}50%{box-shadow:0 0 0 9px rgba(248,250,252,.06)}}
+  .phv-level{display:inline-flex;align-items:center}
+  .phv-level-name{color:#94a3b8;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+    white-space:nowrap;margin-right:10px}
+  .phv-level-stage{color:#e2e8f0;font-size:var(--fs,17px);font-weight:600;white-space:nowrap}
+  .phv-level-sep{color:#64748b;font-size:20px;margin:0 14px}
   @keyframes phv-pulse{0%{transform:scale(1)}35%{transform:scale(1.12)}100%{transform:scale(1)}}
   .phv-sep{width:var(--sep,22px);height:2px;margin:0 5px;background:rgba(148,163,184,.4);
     transition:background-color .45s ease}
@@ -119,6 +127,10 @@
   // their places below it.
   let stripEl, shiftEl, covered = false, swapTimer, shiftTimer;
   const stripState = () => window.__phvStrip || { track: [], stage: null, on: false, name: null };
+  // A nested strip (state.levels: [{name, track, stage}, ...]): the levels down to the deepest one with a stage lit
+  // (the first at least) are shown; the earlier ones as "Name  Stage", the last as "Name" and its stages' chips.
+  const shownLevels = (s) => { const L = s.levels || []; let n = 1;
+    L.forEach((l, i) => { if (l.stage) n = i + 1; }); return L.slice(0, n); };
   const stripUp = () => { const s = stripState(); return !!(s.on && s.track && s.track.length) &&
     location.protocol !== "file:"; };
   const stripRoom = () => (stripUp() ? STRIP : 0);  // the room the strip takes at the top of the viewport
@@ -190,15 +202,25 @@
     shiftEl.dataset.on = on ? "1" : "";
     if (ease) shiftTimer = setTimeout(() => { shiftEl.textContent = shiftEl.textContent.replace(ease, ""); }, 600);
   }
-  function chips(row, track, named, title) {  // named: the strip's name at its left, whose room the centred chips leave
+  function chips(row, track, named, title, levels) {  // named: the strip's name at its left, whose room the centred chips leave
     row.textContent = "";
     named.textContent = title || "";
     const room = innerWidth - 48 - (named.textContent ? 2 * (named.offsetWidth + 20) : 0);
+    let holder = row;
+    (levels || []).forEach((l, i) => {
+      if (i) { const x = document.createElement("span"); x.className = "phv-level-sep"; x.textContent = "›"; row.appendChild(x); }
+      const lv = document.createElement("span"); lv.className = "phv-level";
+      const nm = document.createElement("span"); nm.className = "phv-level-name"; nm.textContent = l.name; lv.appendChild(nm);
+      if (i < levels.length - 1) {
+        const st = document.createElement("span"); st.className = "phv-level-stage"; st.textContent = l.stage || ""; lv.appendChild(st);
+      } else holder = lv;
+      row.appendChild(lv);
+    });
     track.forEach((name, i) => {
-      if (i) { const sep = document.createElement("span"); sep.className = "phv-sep"; row.appendChild(sep); }
+      if (i) { const sep = document.createElement("span"); sep.className = "phv-sep"; holder.appendChild(sep); }
       const c = document.createElement("span"); c.className = "phv-chip";
       const tick = document.createElement("span"); tick.className = "phv-tick"; tick.textContent = "✓";
-      c.appendChild(tick); c.appendChild(document.createTextNode(name)); row.appendChild(c);
+      c.appendChild(tick); c.appendChild(document.createTextNode(name)); holder.appendChild(c);
     });
     for (const [fs, pad, sep] of [[17, 14, 22], [16, 12, 16], [15, 11, 12], [14, 10, 8], [13, 8, 6], [12, 7, 4]]) {
       stripEl.style.setProperty("--fs", fs + "px"); stripEl.style.setProperty("--pad", pad + "px");
@@ -212,6 +234,7 @@
       const was = c.classList.contains("now");
       c.classList.toggle("done", cur >= 0 && i < cur);
       c.classList.toggle("now", i === cur);
+      c.classList.toggle("future", cur < 0 || i > cur);
       if (animate && i === cur && !was) { c.classList.remove("pulse"); c.offsetWidth; c.classList.add("pulse"); }
     });
     row.querySelectorAll(".phv-sep").forEach((p, i) => p.classList.toggle("done", cur >= 0 && i < cur));
@@ -230,10 +253,11 @@
       root.appendChild(stripEl);
     }
     const s = stripState(), row = stripEl.querySelector(".phv-row"), named = stripEl.querySelector(".phv-name");
-    const key = JSON.stringify([s.name || "", s.track || []]);
+    const lv = shownLevels(s);  // the nested strip's earlier levels' stages are part of what is drawn, the last one's are lit
+    const key = JSON.stringify([s.name || "", s.track || [], lv.map((l, i) => [l.name, i < lv.length - 1 ? l.stage : null])]);
     if (!animate) stripEl.classList.add("still");
     clearTimeout(swapTimer); row.classList.remove("out"); named.classList.remove("out");
-    const fill = () => { stripEl.dataset.track = key; chips(row, s.track, named, s.name); light(row, s.stage, false); };
+    const fill = () => { stripEl.dataset.track = key; chips(row, s.track, named, s.name, lv); light(row, s.stage, false); };
     if (up && stripEl.dataset.track !== key) {
       if (animate && stripEl.classList.contains("on")) {  // a new workflow's strip: its name and chips cross-fade
         row.classList.add("out"); named.classList.add("out");
