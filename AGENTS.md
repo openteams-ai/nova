@@ -227,6 +227,10 @@ locally you run only the tests your change touches (`-k`, or the one file), not 
 (files older than two days are removed; a file's name carries a fingerprint of the code, packs, helpers and defining test
 file, and of today's date, so a changed hub is built again); `NOVA_SNAPSHOTS_FRESH=1` builds them all anew for that run.
 CI always builds fresh.
+Test runs stop at the first failure: `scripts/test-parallel.sh` and every CI shard run pytest with `-x`, the first
+failing shard stops the others of its run, and one failing CI job cancels the rest. For the full list of failures use
+`NOVA_TEST_ALL=1 scripts/test-parallel.sh`, or on CI `gh workflow run tests.yml --ref <branch> -f all=true`
+(`-f coverage=true` always runs everything).
 
 ```sh
 scripts/test-mongo.sh   # a one-node MongoDB replica set on 127.0.0.1:27118; every test gets its own database
