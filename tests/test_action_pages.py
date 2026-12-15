@@ -7,6 +7,7 @@ import urllib.parse
 import pytest
 from conftest import M
 
+from nova import actions
 from nova.web.server import App
 
 FORM = {"content-type": "application/x-www-form-urlencoded"}
@@ -121,3 +122,19 @@ def test_only_the_action_pages_load_the_editor_script(hub, app):
     for path in ("/actions", "/actions/new", "/actions/tidy-note", "/board", "/blocks", "/blocks/new", "/team", "/workflows"):
         code, page = get(app, hub, "jo", path)
         assert code == 200 and "/static/vendor/" not in page, path
+
+
+def test_saving_from_the_editor_keeps_the_declared_outputs_and_parameters(hub, app):
+    """What the editor shows for an action, sent back unchanged, is the same action."""
+    import html
+    import re
+    sent = {**FIELDS, "params": '[{"name": "limit", "type": "number"}]', "output": '[{"name": "flagged", "type": "boolean"}]',
+            "code": "def run(input):\n    return {'output': {'flagged': True}}\n"}
+    assert post(app, hub, "amara", "/actions/propose", sent)[0] in (302, 303)
+    page = get(app, hub, "amara", "/actions/tidy-note/edit")[1]
+    shown = {name: html.unescape(re.search(rf'<textarea name="{name}"[^>]*>(.*?)</textarea>', page, re.S).group(1))
+             for name in ("params", "output", "code")}
+    assert post(app, hub, "amara", "/actions/propose", {**FIELDS, **shown, "note": "again"})[0] in (302, 303)
+    second, first = (actions.parse(v["source"]) for v in hub.action_versions("tidy-note")[:2])
+    assert (second.params, second.output, second.code) == (first.params, first.output, first.code)
+    assert first.output and first.params

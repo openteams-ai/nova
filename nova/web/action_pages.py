@@ -13,7 +13,7 @@ import json
 import re
 
 from .. import actions as actionsmod
-from .. import remarks
+from .. import schema
 from .. import workflows as wfmod
 from ..hub import Denied, Invalid, NotFound
 
@@ -28,7 +28,7 @@ def skeleton(title: str, rt, fields: list[str]) -> str:
     nothing. The record type's field names are listed in a comment."""
     named = ", ".join(fields) or "none"
     return (f"# {title or 'An action'}: say here what it does, in a sentence.\n"
-            f"# It works on a {rt.label} record. Its parameters are in input; return what to write:\n"
+            f"# It works on {schema.a_an(rt.label)} record. Its parameters are in input; return what to write:\n"
             f"# \"set\" (fields to set), \"create\" (records to make), \"comment\" and \"output\".\n"
             f"# Fields of {rt.label}: {named}\n"
             f"def run(input):\n"
@@ -112,16 +112,17 @@ class ActionPages:
 
     def _source_of(self, f: dict) -> str:
         """The action's text (JSON) from the editor's fields."""
-        problems = []
-        try:
-            params = json.loads(f.get("params") or "[]")
-        except ValueError:
-            params, problems = [], ["params: the parameters are not valid JSON"]
+        problems, lists = [], {}
+        for key, what in (("params", "parameters"), ("output", "outputs")):
+            try:
+                lists[key] = json.loads(f.get(key) or "[]")
+            except ValueError:
+                problems.append(f"{key}: the {what} are not valid JSON")
         if problems:
             raise Invalid("the action has problems", problems)
         doc = {"id": str(f.get("id", "")).strip(), "title": str(f.get("title", "")).strip(),
                "summary": str(f.get("summary", "")).strip(), "record": str(f.get("record", "")).strip(),
-               "params": params, "reads": self._name_list(f.get("reads")),
+               "params": lists["params"], "output": lists["output"], "reads": self._name_list(f.get("reads")),
                "writes": {"set": self._name_list(f.get("set")), "create": self._name_list(f.get("create")),
                           "comment": f.get("comment") in (True, "on", "true", "1")},
                "code": str(f.get("code", "")).replace("\r\n", "\n")}
@@ -160,7 +161,7 @@ class ActionPages:
             if self.hub.action_versions(q["id"]):
                 return self._action_new_form(req, [f"There is already an action {q['id']!r}: edit that one."])
             title = q.get("title", "").strip() or q["id"]
-            return self._action_editor(req, {"id": q["id"], "title": title, "record": rt.id, "summary": "", "params": "[]",
+            return self._action_editor(req, {"id": q["id"], "title": title, "record": rt.id, "summary": "", "params": "[]", "output": "[]",
                                              "reads": "", "set": "", "create": "", "comment": False,
                                              "code": skeleton(title, rt, self._readable_fields(req["me"], rt))}, new=True)
         return self._action_new_form(req, [])
@@ -193,7 +194,7 @@ class ActionPages:
     @staticmethod
     def _values_of(a) -> dict:
         return {"id": a.id, "title": a.title, "record": a.record, "summary": a.summary,
-                "params": json.dumps([{k: v for k, v in p.items()} for p in a.params]), "reads": ", ".join(a.reads),
+                "params": json.dumps(a.params), "output": json.dumps(a.output), "reads": ", ".join(a.reads),
                 "set": ", ".join(a.set), "create": ", ".join(a.create), "comment": a.comment, "code": a.code}
 
     def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=()):
@@ -221,6 +222,8 @@ class ActionPages:
                 f'record (add a parameter <code>by</code> of type <code>member</code>)</label>'
                 f'<label>Parameters (JSON)<textarea name="params" rows="3" class="code" spellcheck="false">'
                 f'{e(v.get("params", "[]"))}</textarea></label>'
+                f'<label>Outputs (JSON): what it returns as <code>output</code>, for later steps'
+                f'<textarea name="output" rows="3" class="code" spellcheck="false">{e(v.get("output", "[]"))}</textarea></label>'
                 f'<label for="ac-code">Code (Python)</label>'
                 f'<textarea name="code" id="ac-code" rows="22" class="code" spellcheck="false" data-record="{e(v["record"])}">'
                 f'{e(v["code"])}</textarea>'
@@ -281,6 +284,7 @@ class ActionPages:
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
                 f'{refused}{listed}</div>'
                 f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'
+                f'<div class="section"><h2>Outputs</h2>{self._fields_table(a.output)}</div>'
                 f'<div class="section"><h2>Code</h2><pre class="code">{e(a.code.strip())}</pre>'
                 f'<p class="muted">SHA-256 {e(a.code_sha256)}</p></div>')
 

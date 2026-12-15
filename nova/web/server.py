@@ -1044,7 +1044,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                   "structure"),
                  ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
-                 ("/actions", "Actions", "code that does one thing to a record", "block"),
+                 ("/actions", "Actions", "code that does one thing to a record", "code"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
                   "globe"),
