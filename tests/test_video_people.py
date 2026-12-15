@@ -1,8 +1,10 @@
 """The video pipeline adds the directions' people, sets their themes and gives them passphrases made for the recording
 (#173): in a scratch_pipe_* database, the passphrases only ever in memory."""
 import json
+import os
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -45,6 +47,15 @@ SIGN_IN = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=
            "except Exception:\n print(json.dumps(False))")
 
 
+def _database_text(hub) -> str:
+    """Every document of every collection of the scratch database, as text (the plain passphrase words would show)."""
+    code = ("import json,sys;from nova.db import open_database;s=open_database();"
+            "print(json.dumps({n:[d for d in s.db[n].find()] for n in s.db.list_collection_names()},default=str))")
+    out = subprocess.run([hub.python, "-c", code], env=hub.env, cwd=H.ROOT, text=True, stdout=subprocess.PIPE,
+                         check=True).stdout
+    return out
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("people")
@@ -54,17 +65,20 @@ def built(tmp_path_factory):
     def spy(args, *a, **k):
         calls.append((list(args), dict(k.get("env") or {})))
         return real(args, *a, **k)
-    H.subprocess.run = spy
-    hub = H.ScratchHub("pipe", "openteams", tmp / "out", db="scratch_pipe_people", state=tmp / "state",
+    # its own database per fixture instance, so CI's shards (which run at once on one Mongo) never drop each other's
+    name = f"scratch_pipe_people_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    hub = H.ScratchHub("pipe", "openteams", tmp / "out", db=name, state=tmp / "state",
                        model="standin", owner="Ana Ng", owner_id="ana-ng", log=log.append)
-    try:
-        hub.init()
-        hub.people(people(DIRECTIONS), DIRECTIONS["theme"])
-        words = hub.passphrases(["priya", "sam"])
-        yield hub, words, log, calls
-    finally:
-        H.subprocess.run = real
-        hub.stop()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(H.subprocess, "run", spy)
+        try:
+            hub.init()
+            hub.people(people(DIRECTIONS), DIRECTIONS["theme"])
+            words = hub.passphrases(["priya", "sam"])
+            yield hub, words, log, calls
+        finally:
+            mp.undo()
+            hub.stop()
 
 
 def test_members_and_groups_exist_and_each_themes_is_set(built):
@@ -82,22 +96,56 @@ def test_each_person_signs_in_with_the_passphrase_held_in_memory(built):
         assert _run(hub, SIGN_IN, json.dumps([who, w + "x"])) is False
 
 
-def test_no_passphrase_reaches_the_state_folder_the_log_or_a_child_process(built):
+def test_no_passphrase_reaches_the_state_folder_the_database_the_log_stderr_or_a_child_process(built):
+    # (the server is not started in this test, so hub.lines holds nothing to scan; the log the build writes is `log`)
     hub, words, log, calls = built
-    for w in words.values():
+    stored = _database_text(hub)
+    p = subprocess.run([hub.python, str(Path(H.__file__).with_name("hubctl.py")), "--state", str(hub.state),
+                        "passphrases", "sam"], cwd=H.ROOT, env=hub.env, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, text=True, check=True)
+    fresh = json.loads(p.stdout.strip().splitlines()[-1])["words"]["sam"]
+    assert fresh and fresh != words["sam"] and p.stderr.count(fresh) == 0 and not p.stderr.strip()
+    stored_after = _database_text(hub)
+    for w in [*words.values(), fresh]:
         raw = w.encode()
         assert not [f for f in hub.state.rglob("*") if f.is_file() and raw in f.read_bytes()]
         assert not [f for f in hub.state.parent.rglob("*") if f.is_file() and raw in f.read_bytes()]
+        assert w not in stored and w not in stored_after
         assert not any(w in line for line in log) and not any(w in line for line in hub.lines)
         assert not any(w in " ".join(map(str, argv)) for argv, _ in calls)
         assert not any(w in str(v) for _, env in calls for v in env.values())
+    assert not stored_after.count("passphrase") == 0  # the scan reads the real collections (hashes live there)
 
 
-@pytest.mark.xfail(strict=True, reason="the owner approves alone only once #121 is built: today every group of the "
-                   "openteams overlay is held back and needs a second policy owner")
+GROUP_AFTER = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Path(sys.argv[1]));"
+               "o=h.member('ana-ng');inst={'id':'installer:test','kind':'installer'}\n"
+               "h.add_member(o,{'id':'lee','kind':'person','name':'Lee Tran','roles':[]})\n"
+               "h._apply_roles(inst,'lee',set(),{'sbir-lead'})\n"
+               "print(json.dumps({'roles':h.member('lee')['roles'],'beyond':sorted(h.beyond_roles(o))}))")
+INBOX = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Path(sys.argv[1]));"
+         "print(json.dumps([i['title'] for i in h.engine.inbox(h.member('lee'))]))")
+
+
+def test_a_person_in_a_group_the_owner_does_not_reach_gets_a_passphrase_and_no_setup_notice(built):
+    hub, *_ = built
+    got = _run(hub, GROUP_AFTER)
+    assert "sbir-lead" in got["roles"] and "sbir-lead" in got["beyond"]  # a group the owner cannot issue a code for
+    words = hub.passphrases(["lee"])["lee"]
+    assert _run(hub, SIGN_IN, json.dumps(["lee", words])) is True
+    assert not [t for t in _run(hub, INBOX) if "setup code" in t.lower()]
+
+
+@pytest.mark.xfail(strict=True, raises=RuntimeError, reason="the owner approves alone only once #121 Phase 2 gives "
+                   "approve_roles alone=\"<reason>\" (hubctl passes it as soon as the parameter exists): today every "
+                   "group of the openteams overlay is held back and needs a second policy owner")
 def test_a_held_back_group_ends_approved_by_the_owner(built):
     hub, *_ = built
-    hub.people([{"id": "kit", "name": "Kit Roy", "groups": ["director"], "theme": None}])
+    try:
+        hub.people([{"id": "kit", "name": "Kit Roy", "groups": ["director"], "theme": None}])
+    except RuntimeError as e:  # the stop that names #121 is the expected failure; any other is a real one
+        if "#121" not in str(e):
+            pytest.fail(f"people step failed for another reason: {e}")
+        raise
     assert "director" in _run(hub, SHOW)["kit"][0]
 
 

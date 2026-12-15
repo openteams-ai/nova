@@ -152,8 +152,8 @@ class ScratchHub:
         for f in self.state.iterdir():
             if f.is_file():
                 f.unlink()
-        self.log("[hub] " + self._cli("init", "--force", "--overlay", self.overlay, "--owner",
-                                      self.owner).strip().splitlines()[-1])
+        for line in self._cli("init", "--force", "--overlay", self.overlay, "--owner", self.owner).strip().splitlines():
+            self.log("[hub] " + line)
         got = self.ctl("owner")
         if self.owner_id and got != self.owner_id:
             raise SystemExit(f"init made the first owner {got!r} from the name {self.owner!r}; the directions' "

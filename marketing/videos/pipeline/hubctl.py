@@ -14,6 +14,7 @@ video's own scratch database (scratch_video_<slug>, a rehearsal's scratch_rehear
 scratch_pipe_*); every command refuses any other name.
 """
 import argparse
+import inspect
 import json
 import os
 import secrets
@@ -65,12 +66,12 @@ def main():
         return
     h = hub(a.state)
     if a.cmd == "owner":
-        # Who sets the demo's passphrases from the command line: a policy owner (or member admin) of the organization.
+        # The organization's first owner (a policy owner or member admin): the build checks it against the directions' [org] owner id.
         for m in h.members("person"):
             if m["status"] == "active" and (h.is_policy_owner(m) or h.can(m, "member_admin", "organization:main")):
                 print(json.dumps(m["id"]))
                 return
-        raise SystemExit("no active policy owner or member admin to set the demo's passphrases")
+        raise SystemExit("no active policy owner or member admin in the organization")
     elif a.cmd == "ack":
         # The demo's notices from before the recording (its seed work): acknowledged, as a person clearing their
         # inbox would, so a notice that appears on screen is one the recorded work made.
@@ -95,10 +96,13 @@ def main():
                 added.append(p["id"])
             if h.role_request(p["id"]):  # a held-back group: asked, not yet given
                 try:
-                    h.approve_roles(owner, p["id"])
+                    if "alone" in inspect.signature(h.approve_roles).parameters:  # #121 Phase 2
+                        h.approve_roles(owner, p["id"], alone="the recording's owner adds its own people")
+                    else:
+                        h.approve_roles(owner, p["id"])
                 except Denied as e:
-                    raise SystemExit(f"{p['id']}'s held-back groups need the owner's approval alone (#121), which "
-                                     f"Nova does not give yet: {e}") from None
+                    raise RuntimeError(f"{p['id']}'s held-back groups need the owner's approval alone (#121), which "
+                                       f"Nova does not give yet: {e}") from None
             if p.get("theme"):
                 h.set_preferences(h.member(p["id"]), {"theme": p["theme"]})
                 themed.append(p["id"])
@@ -107,13 +111,16 @@ def main():
             themed.append(owner["id"])
         print(json.dumps({"added": added, "themed": themed}))
     elif a.cmd == "passphrases":
-        # A setup code from the owner, redeemed at once, for each member: the words are made here and printed on this
-        # command's stdout, which the build reads from a pipe. Never argv, the environment, a file or stderr.
-        owner = h.member(_owner_id(h))
+        # A setup code for each member, redeemed at once: the words are made here and printed on this command's stdout,
+        # which the build reads from a pipe. Never argv, the environment, a file or stderr. The code is issued as the
+        # server holder does it (`nova member passphrase-link <id> --as <id>`): an installer actor. The build holds
+        # this server, so that is legitimate; it works for a person in a group the owner doesn't reach, and sends no
+        # "setup code issued by ..." notice that would name the owner on screen.
         words = {}
         for mid in a.args:
             w = _words(mid)
-            h.redeem_setup_code(mid, h.issue_setup_code(owner, mid)["code"], w)
+            holder = {"id": f"cli:{mid}", "kind": "installer", "name": f"{mid} (command line)"}
+            h.redeem_setup_code(mid, h.issue_setup_code(holder, mid)["code"], w)
             words[mid] = w
         print(json.dumps({"words": words}))
     elif a.cmd == "models":

@@ -22,13 +22,22 @@ def org(directions: dict) -> dict:
     return {"overlay": ov.strip(), "owner": {"id": ow["id"], "name": " ".join(ow["name"].split())}}
 
 
-THEMES = ("light", "dark")
-
-
 def theme(v, where: str = "theme"):
-    if v is not None and v not in THEMES:
-        raise SystemExit(f"{where} = {v!r}: \"light\" or \"dark\" (a person's Appearance)")
-    return v
+    """A theme name, checked by the one place that knows them: pipeline/themes.py (#172). Until that lands, the
+    hub's own Appearance choices (there is no second list here)."""
+    if v is None:
+        return v
+    try:
+        from . import themes
+    except ImportError:
+        from nova.hub import Hub
+        if v not in Hub.PREFERENCES["theme"] or v == "system":
+            raise SystemExit(f"{where} = {v!r}: \"light\" or \"dark\" (a person's Appearance)") from None
+        return v
+    try:
+        return themes.check(v)
+    except ValueError as e:
+        raise SystemExit(f"{where}: {e}") from None
 
 
 def people(directions: dict) -> list[dict]:

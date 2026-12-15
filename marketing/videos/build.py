@@ -354,7 +354,8 @@ def main():
                 log(f"[hub] scenes {', '.join(str(s.n) for s in unseen)} are not played again: the shared install "
                     "stands as the earlier recordings left it")
                 unseen = []
-            if (listed := D.people(directions)) or directions.get("theme"):
+            listed = D.people(directions)
+            if listed or directions.get("theme"):
                 hub.people(listed, directions.get("theme"))
             models = hub.ctl("models")
             stand = sorted(m for m, model in models.items() if not model or str(model).startswith("standin"))
@@ -376,9 +377,10 @@ def main():
                                      "{member = ..., issuer = ...})")
                 hub.serve_portal(portal["member"], portal["issuer"])
             sign = sorted(set(directions.get("sign", people)) | set(people))
-            # dev mode signs in by member; otherwise each person's passphrase is made for this recording (setup code,
-            # redeemed in hubctl) and comes back over a pipe into this memory only
-            passphrases = {} if dev else hub.passphrases(sign)
+            # whoever signs has a passphrase made for this recording (setup code, redeemed in hubctl), dev mode or not,
+            # so the sign dialog never reads "optional in dev mode"; both panes of a split screen (the listed people
+            # too) have one. It comes back over a pipe into this memory only.
+            passphrases = hub.passphrases(sorted(set(sign) | {p["id"] for p in listed}))
             ack = directions.get("ack", people)
             if ack:
                 log(f"[hub] the demo's earlier notices cleared: {hub.ctl('ack', *ack)}")
