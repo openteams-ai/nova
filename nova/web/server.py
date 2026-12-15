@@ -4096,6 +4096,39 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         from ..engine import CORE_ACTIONS
         return set(CORE_ACTIONS) | set(self.hub.pack.actions if self.hub.pack else {})
 
+    def _action_catalog(self) -> list[dict]:
+        """Every action a step may name, for the editor: ``{id, title, source, params, open}``. ``source`` says where it comes
+        from (``core``, ``module``: a module's, a connector's or an overlay's, ``own``: one written in the web); ``params``
+        are the declared parameters (field specs), ``None`` when it declares none (the editor keeps its JSON box);
+        ``open``: it keeps any name it is given."""
+        from ..engine import CORE_ACTION_OPEN, CORE_ACTION_WORDS
+        pack = self.hub.pack
+        out = []
+        for aid in sorted(self._actions()):
+            specs, is_open = pack.action_param_specs(aid) if pack else (None, False)
+            out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid,
+                        "source": "core" if aid in CORE_ACTION_WORDS else "module",
+                        "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in specs] if specs is not None else None,
+                        "open": bool(is_open or aid in CORE_ACTION_OPEN)})
+        return out
+
+    def _record_fields(self, me) -> dict:
+        """The fields of each record type the person may pick as a workflow's record (the same types the editor's About list
+        offers), as ``{type: [{name, label, type}]}``: for an ``object`` parameter such as ``set`` to pick its keys from. A
+        field in a scheme the person may not read is left out."""
+        from .. import visibility
+        hub = self.hub
+        types = hub.record_types()
+        out = {}
+        for t in self._workflow_types(me):
+            rt = types.get(t["id"])
+            if rt is None:
+                continue
+            hidden = {f["path"] for f in visibility.hidden_fields(hub, me, rt)}
+            out[rt.id] = [{"name": f["path"], "label": f.get("label") or f["name"], "type": f.get("type", "string")}
+                          for f in rt.fields if "*" not in f["path"] and f["path"] not in hidden]
+        return out
+
     def _workflow_types(self, me) -> list[dict]:
         """The record types a workflow may be about, for the editor's About list: every type of the organization the
         person may read (a workflow reads its record), the main subject first. A person who is not known (a read-only
@@ -4118,7 +4151,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             "roles": [{"id": r["id"], "name": r.get("name", r["id"])} for p in (pack.all_parts() if pack else []) for r in p.roles],
             "skills": {s.id: {"id": s.id, "title": s.title, "output": [f["name"] for f in s.output]}
                        for s in self.hub.skills_now().values()},
-            "actions": sorted(self._actions()),
+            "actions": self._action_catalog(),
+            "record_fields": self._record_fields(me),
             "providers": sorted(set(CORE_PROVIDERS) | set(pack.providers if pack else {})),
             "data_classes": [{"id": d["id"], "name": d.get("name", d["id"])} for d in (pack.all_data_classes() if pack else [])],
             "subject": self.main["type"] if self.main else "", "subject_label": self.main["label"] if self.main else "",
@@ -6811,6 +6845,9 @@ NEW_BLOCKS = {
 
 # A workflow to start from, as JSON. SUBJECT and CLASS are the organization's own (App._new_workflow). Who may start it and
 # who takes each way out are lists of groups in the organization's access (the workflow's Access tab), not written here.
+# what the editor reads of a declared parameter (``fields.check_param_spec``'s keys it draws a control from)
+PARAM_KEYS = {"name", "label", "type", "required", "help", "choices", "default", "labels"}
+
 NEW_WORKFLOW = r'''{
   "id": "my-workflow",
   "title": "My workflow",

@@ -281,3 +281,71 @@ def test_no_arrow_of_the_trip_workflow_runs_through_a_box_and_the_way_back_goes_
     assert back, "the way back to Drafting legs, from the automation that says what to change"
     assert "Say what to change" in words[back[0]["from"]]
     assert any("Make a leg for each row" in w for w in words.values())  # the box it used to run through is there
+
+
+# ---------------------------------------------------------------------------------- the editor's typed form for an action
+ACTION_FORM = SCRIPT + """
+const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
+(async () => {
+  try {
+    await until(() => document.querySelector("#wf-visual g.wf-node.k-start"), "the editor's graph");
+    click(document.querySelector("#wf-visual g.wf-node.k-start"));
+    const panel = document.getElementById("wf-panel");
+    await until(() => [...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)), "the start panel");
+    click([...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)));
+    const form = () => panel.querySelector("[data-action-form]");
+    await until(form, "the automation");
+    out.first = { kind: form().dataset.actionForm, params: [...form().querySelectorAll("[data-param]")].map((l) => l.dataset.param) };
+    // choose record.update: its declared parameters are the form
+    const action = [...form().querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "record.update"));
+    action.value = "record.update"; fire(action, "change");
+    await until(() => form().querySelector("[data-param=set]"), "the record.update form");
+    out.update = { params: [...form().querySelectorAll("[data-param]")].map((l) => l.dataset.param), json: !!form().querySelector("textarea[aria-label='Parameters (JSON)']") };
+    // fill set from the form: a name picked from the record's fields, and a value read from the run
+    click([...form().querySelectorAll("[data-param=set] button")].find((b) => b.textContent === "+ Add"));
+    const names = () => form().querySelectorAll("[data-param=set] input[aria-label=name]");
+    await until(() => names().length === 1, "a row");
+    out.keys = [...form().querySelectorAll("[data-param=set] datalist option")].map((o) => o.value);
+    const key = names()[0]; key.value = out.keys[0]; fire(key, "change");
+    await until(() => form().querySelector("[data-param=set] input[aria-label='value of " + out.keys[0] + "']"), "the renamed row");
+    const val = form().querySelector("[data-param=set] input[aria-label='value of " + out.keys[0] + "']");
+    val.value = "Planned: "; fire(val, "input");
+    const ins = form().querySelector("[data-param=set] select[aria-label='Insert from the run']");
+    out.refs = [...ins.options].map((o) => o.value);
+    ins.value = "run.today"; fire(ins, "change");
+    await wait(0);
+    const refParam = form().querySelector("[data-param=ref] input"); refParam.value = "{{run.record}}"; fire(refParam, "input");
+    // the JSON shows what the form wrote; a name the form does not know is kept when the JSON is edited and the form comes back
+    click(form().querySelector("[data-params-toggle]"));
+    await until(() => form().querySelector("textarea[aria-label='Parameters (JSON)']"), "the JSON");
+    const box = form().querySelector("textarea[aria-label='Parameters (JSON)']");
+    out.json = JSON.parse(box.value);
+    const edited = Object.assign({}, out.json, { future_key: { kept: [1, 2] } });
+    box.value = JSON.stringify(edited); fire(box, "input");
+    click(form().querySelector("[data-params-toggle]"));
+    await until(() => form().querySelector("[data-param=set]"), "the form again");
+    out.kept = form().textContent;
+    out.back = { set: [...form().querySelectorAll("[data-param=set] input[aria-label='value of " + out.keys[0] + "']")].map((i) => i.value) };
+    // saved: what the page sends is the model with every one of them
+    const sent = document.querySelector("#wf-propose");
+    sent.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));  // the page's own handler writes the model into the form
+    out.model = JSON.parse(sent.querySelector("input[name=model]").value);
+    out.params = out.model.start.do[out.model.start.do.length - 1].params;
+  } catch (e) { out.error = String(e) + " | done: " + Object.keys(out); }
+  document.getElementById("out").textContent = JSON.stringify(out);
+})();
+"""
+
+
+def test_an_action_s_settings_are_a_typed_form_that_writes_the_params_and_keeps_what_it_does_not_know(firm):  # noqa: F811
+    got = served(firm, "/workflows/flows-trip/edit", ACTION_FORM, 1440, 900)
+    assert got.get("error") is None, got.get("error")
+    assert got["first"]["kind"] == "typed" and "to" in got["first"]["params"]          # message.send, declared
+    assert got["update"]["params"] == ["ref", "set", "increment", "decrement", "append", "by_signature"]
+    assert not got["update"]["json"]
+    assert got["keys"] and all(isinstance(k, str) for k in got["keys"])                  # the record's fields to pick from
+    assert {"run.record", "run.today"} <= set(got["refs"]) and any(r.startswith("record.") for r in got["refs"]) and any(r.endswith(".outcome") for r in got["refs"])
+    key = got["keys"][0]
+    assert got["json"] == {"set": {key: "Planned: {{run.today}}"}, "ref": "{{run.record}}"} or got["json"] == {"ref": "{{run.record}}", "set": {key: "Planned: {{run.today}}"}}
+    assert "future_key" in got["kept"] and got["back"]["set"] == ["Planned: {{run.today}}"]
+    assert got["params"] == {"set": {key: "Planned: {{run.today}}"}, "ref": "{{run.record}}", "future_key": {"kept": [1, 2]}}

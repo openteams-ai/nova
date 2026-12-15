@@ -217,3 +217,50 @@ def test_the_starters_for_a_new_workflow_and_new_blocks_are_json_that_opens_with
     for runtime, text in NEW_BLOCKS.items():
         assert remarks.is_json(text) and remarks.dumps(remarks.raw(text)) == text, runtime
         assert blockmod.parse(text, hub.pack).runtime == runtime
+
+
+def _boot(hub, server, path="/workflows/new"):  # noqa: F811
+    code, page = call(server, "GET", path, token(hub, "jo"))
+    return json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S).group(1))
+
+
+def test_the_catalog_lists_each_action_with_its_declared_parameters_and_each_type_with_its_fields(hub, server):  # noqa: F811
+    from nova.engine import CORE_ACTION_PARAMS, CORE_ACTION_WORDS
+    cat = _boot(hub, server)["catalog"]
+    by_id = {a["id"]: a for a in cat["actions"]}
+    assert [a["id"] for a in cat["actions"]] == sorted(by_id)               # sorted, each one once
+    assert all(set(a) == {"id", "title", "source", "params", "open"} for a in cat["actions"])
+    update = by_id["record.update"]
+    assert update["source"] == "core" and update["title"] == CORE_ACTION_WORDS["record.update"] and not update["open"]
+    assert [p["name"] for p in update["params"]] == [p["name"] for p in CORE_ACTION_PARAMS["record.update"]]
+    assert {"name", "label", "type"} <= set(update["params"][0]) and update["params"][1]["type"] == "object"
+    assert by_id["context.set"]["open"] is True and by_id["context.set"]["params"] == []
+    assert "notice.send" in by_id and "record.child" in by_id
+    # an action of a module is a module's, and one that declares nothing has no parameters (the JSON box stays)
+    hub.pack.actions["yard.odd"] = lambda *a: {}
+    odd = {a["id"]: a for a in _boot(hub, server)["catalog"]["actions"]}["yard.odd"]
+    assert odd["source"] == "module" and odd["params"] is None and odd["title"] == "yard.odd"
+    # the fields of the record types a person may pick, for an object parameter such as set to take its names from
+    main = cat["subject"]
+    names = {f["name"] for f in cat["record_fields"][main]}
+    assert names and names <= {f["path"] for f in hub.record_type(main).fields}
+    assert set(cat["record_fields"]) == {t["id"] for t in cat["types"]}
+    assert {"name", "label", "type"} == set(cat["record_fields"][main][0])
+
+
+def test_a_parameter_the_form_does_not_know_is_kept_on_the_way_through_and_the_check_names_it(hub, server):  # noqa: F811
+    model = json.loads(json.dumps(MODEL))
+    model["edge"][1]["do"][0]["params"]["future_key"] = {"kept": [1, 2]}
+    assert remarks.raw(editor_text(model))["edge"][1]["do"][0]["params"]["future_key"] == {"kept": [1, 2]}
+    res = json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": model})[1])
+    assert not res["ok"] and any("message.send has no parameter 'future_key'" in p for p in res["problems"])
+    assert "(parameters: " in " ".join(res["problems"])
+    del model["edge"][1]["do"][0]["params"]["future_key"]
+    assert json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": model})[1])["ok"]
+
+
+def test_the_page_draws_the_typed_form_and_the_json_toggle():
+    for word in ("function actionForm(", "function paramControl(", "function objectControl(", "Insert from the run",
+                 "Edit as JSON", "data-params-toggle", "cat.record_fields"):
+        assert word in JS, word
+    assert "cat.actions.map((a) => [a, a])" not in JS   # the action list is objects now
