@@ -1,0 +1,338 @@
+"""The own-action pages (docs/plans/actions-editor.md, Phase C2): the list, the create form that opens a skeleton, the code
+editor and the review page, under the admin area beside the block pages.
+
+The editor is CodeMirror (``nova/web/vendor``, loaded only by these two pages) over a plain textarea: without the script
+the textarea saves the same text. Autocomplete words and "Check" come from Nova (``/api/actions/words``, ``/api/actions/check``);
+checking runs nothing. Saving is a proposal (``Hub.propose_action``): a different policy owner approves it on the review page."""
+
+from __future__ import annotations
+
+import difflib
+import html
+import json
+import re
+
+from .. import actions as actionsmod
+from .. import remarks
+from .. import workflows as wfmod
+from ..hub import Denied, Invalid, NotFound
+
+e = html.escape
+
+WRITE_WORDS = ("set", "create", "comment", "output")  # the keys an action's code returns
+LINE = re.compile(r"\bline (\d+)\b")
+
+
+def skeleton(title: str, rt, fields: list[str]) -> str:
+    """What a new action's code starts as: a short header, a function that reads ``input`` and returns writes that do
+    nothing. The record type's field names are listed in a comment."""
+    named = ", ".join(fields) or "none"
+    return (f"# {title or 'An action'}: say here what it does, in a sentence.\n"
+            f"# It works on a {rt.label} record. Its parameters are in input; return what to write:\n"
+            f"# \"set\" (fields to set), \"create\" (records to make), \"comment\" and \"output\".\n"
+            f"# Fields of {rt.label}: {named}\n"
+            f"def run(input):\n"
+            f"    return {{\"set\": {{}}, \"comment\": None}}\n")
+
+
+def marks_of(problems: list[str]) -> list[dict]:
+    """The problems that name a line of the code, as ``{line, message}`` marks for the editor."""
+    out = []
+    for p in problems:
+        m = LINE.search(p) if p.startswith("code:") else None
+        if m:
+            out.append({"line": int(m.group(1)), "message": p})
+    return out
+
+
+def words(rt, fields: list[str], params: list[str]) -> list[dict]:
+    """The words the editor offers: ``input`` and its keys, the type's fields, the write keys."""
+    out = [{"label": "input", "type": "variable", "detail": "the action's parameters"}]
+    out += [{"label": p, "type": "property", "detail": "a parameter"} for p in params]
+    out += [{"label": f, "type": "property", "detail": f"a field of {rt.label}"} for f in fields]
+    out += [{"label": k, "type": "keyword", "detail": "a write the action returns"} for k in WRITE_WORDS]
+    return out
+
+
+def _redirect(to: str):
+    from .server import Redirect
+    return Redirect(to)
+
+
+class ActionPages:
+    def action_page_routes(self, R) -> None:
+        R("GET", r"/api/actions/words", self.api_action_words)
+        R("POST", r"/api/actions/check", self.api_action_check)
+        R("GET", r"/actions", self.page_actions)
+        R("GET", r"/actions/new", self.page_action_new)
+        R("POST", r"/actions/propose", self.post_action_propose)
+        R("GET", r"/actions/(?P<aid>[a-z][a-z0-9-]*)", self.page_action)
+        R("GET", r"/actions/(?P<aid>[a-z][a-z0-9-]*)/edit", self.page_action_edit)
+        R("POST", r"/actions/(?P<aid>[a-z][a-z0-9-]*)/(?P<ver>\d+)/(?P<verb>approve|withdraw)", self.post_action_verb)
+
+    # ------------------------------------------------------------------------------------------ what a person may name
+    def _readable_fields(self, me, rt) -> list[str]:
+        """The record type's field names an action may read, and the person may: not the lifecycle, a stamp, the number or
+        a file, and none kept in a scheme the person may not view."""
+        banned = actionsmod.unsettable(rt)
+        return [f["name"] for f in rt.fields if f["name"] not in banned
+                and self.hub.allowed(me, "view", ("scheme", rt.field_class(f)))]
+
+    def _type_for(self, me, name: str):
+        rt = self.hub.record_type(name) if name else None
+        if rt is None or rt.abstract or not self.hub.may_read(me, rt.id):
+            raise NotFound(f"there is no record type {name!r} you can read")
+        return rt
+
+    # ------------------------------------------------------------------------------------------ the two API calls
+    def api_action_words(self, req):
+        me, q = req["me"], req["query"]
+        try:
+            rt = self._type_for(me, q.get("type", ""))
+        except NotFound:
+            return {"words": words(type("T", (), {"label": "the record"}), [], []), "fields": []}
+        fields = self._readable_fields(me, rt)
+        params = [p for p in q.get("params", "").split(",") if re.fullmatch(r"\w+", p)]
+        return {"words": words(rt, fields, params), "fields": fields}
+
+    def api_action_check(self, req):
+        """Parse and check an action, as it would be proposed; nothing is run. ``marks`` are the lines the code's problems name."""
+        b = self.body_json(req)
+        try:
+            source = str(b["source"]) if "source" in b else self._source_of(b)
+            self.hub.check_action(source)
+            return {"ok": True, "problems": [], "marks": []}
+        except Invalid as exc:
+            return {"ok": False, "problems": exc.problems, "marks": marks_of(exc.problems)}
+
+    # ------------------------------------------------------------------------------------------ the text from a form
+    @staticmethod
+    def _name_list(text) -> list[str]:
+        return [n for n in re.split(r"[,\s]+", str(text or "")) if n]
+
+    def _source_of(self, f: dict) -> str:
+        """The action's text (JSON) from the editor's fields."""
+        problems = []
+        try:
+            params = json.loads(f.get("params") or "[]")
+        except ValueError:
+            params, problems = [], ["params: the parameters are not valid JSON"]
+        if problems:
+            raise Invalid("the action has problems", problems)
+        doc = {"id": str(f.get("id", "")).strip(), "title": str(f.get("title", "")).strip(),
+               "summary": str(f.get("summary", "")).strip(), "record": str(f.get("record", "")).strip(),
+               "params": params, "reads": self._name_list(f.get("reads")),
+               "writes": {"set": self._name_list(f.get("set")), "create": self._name_list(f.get("create")),
+                          "comment": f.get("comment") in (True, "on", "true", "1")},
+               "code": str(f.get("code", "")).replace("\r\n", "\n")}
+        return json.dumps(doc, indent=2)
+
+    # ------------------------------------------------------------------------------------------ the list
+    def page_actions(self, req):
+        rows = []
+        for a in self.hub.actions():
+            act, row = a["action"], a["row"]
+            prop = f' <span class="badge proposed">{a["proposed"]} proposed</span>' if a["proposed"] else ""
+            state = f'v{row["version"]}' if row.get("version") else "not approved yet"
+            rows.append(f'<tr><td><a href="/actions/{e(act.id)}"><b>{e(act.title)}</b></a>{prop}</td>'
+                        f'<td><code>{e(act.key)}</code></td><td>{e(act.record)}</td><td>{e(act.writes_in_words())}</td>'
+                        f'<td>{e(state)}</td></tr>')
+        body = ('<p class="muted">An action is Python an organization writes to do one thing to a record: it reads the '
+                'record and returns the changes it wants, and Nova makes them. A workflow step names it as '
+                '<code>own.&lt;id&gt;</code>. Every action is approved and signed by a second policy owner, and its code '
+                'runs in a sandbox.</p>'
+                '<p><a class="btn" href="/actions/new">New action</a></p>'
+                f'<table><tr><th>Action</th><th>Name in a step</th><th>Record</th><th>Writes</th><th>Version</th></tr>'
+                f'{"".join(rows) or "<tr><td colspan=5 class=muted>No actions yet.</td></tr>"}</table>')
+        return self.layout(req, "Actions", body)
+
+    # ------------------------------------------------------------------------------------------ create
+    def page_action_new(self, req):
+        q = req["query"]
+        if q.get("record"):
+            try:
+                rt = self._type_for(req["me"], q["record"])
+            except NotFound as exc:
+                return self._action_new_form(req, [str(exc)])
+            if not actionsmod.ID.fullmatch(q.get("id", "")):
+                return self._action_new_form(req, ["id: give the action an id of lower-case letters, digits and dashes, "
+                                                   "up to 48 long (a workflow step names it own.<id>)"])
+            if self.hub.action_versions(q["id"]):
+                return self._action_new_form(req, [f"There is already an action {q['id']!r}: edit that one."])
+            title = q.get("title", "").strip() or q["id"]
+            return self._action_editor(req, {"id": q["id"], "title": title, "record": rt.id, "summary": "", "params": "[]",
+                                             "reads": "", "set": "", "create": "", "comment": False,
+                                             "code": skeleton(title, rt, self._readable_fields(req["me"], rt))}, new=True)
+        return self._action_new_form(req, [])
+
+    def _action_new_form(self, req, problems):
+        me = req["me"]
+        types = [rt for rt in self.hub.record_types().values() if not rt.abstract and self.hub.may_read(me, rt.id)]
+        opts = "".join(f'<option value="{e(rt.id)}">{e(rt.label)}</option>' for rt in sorted(types, key=lambda t: t.label))
+        probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
+        note = ("<div class='warn'>Code is written by a person: an agent does not propose an action.</div>"
+                if me["kind"] != "person" else "")
+        body = (f'{note}{probs}<form method="get" action="/actions/new" class="card">'
+                f'<label>Name (an id)<input name="id" required pattern="[a-z][a-z0-9\\-]*" maxlength="48" '
+                f'placeholder="flag-overdue"></label><label>Title<input name="title" required></label>'
+                f'<label>Record type it works on<select name="record" required>{opts}</select></label>'
+                f'<button>Start writing</button></form>')
+        return self.layout(req, "New action", body, crumbs=[("/actions", "Actions")])
+
+    # ------------------------------------------------------------------------------------------ the editor
+    def page_action_edit(self, req, aid):
+        versions = self.hub.action_versions(aid)
+        if not versions:
+            raise NotFound(f"there is no action {aid!r}")
+        try:
+            a = self.hub.action(aid)[0]
+        except NotFound:
+            a = actionsmod.parse(versions[0]["source"])
+        return self._action_editor(req, self._values_of(a))
+
+    @staticmethod
+    def _values_of(a) -> dict:
+        return {"id": a.id, "title": a.title, "record": a.record, "summary": a.summary,
+                "params": json.dumps([{k: v for k, v in p.items()} for p in a.params]), "reads": ", ".join(a.reads),
+                "set": ", ".join(a.set), "create": ", ".join(a.create), "comment": a.comment, "code": a.code}
+
+    def _action_editor(self, req, v: dict, *, new: bool = False, note: str = "", problems=()):
+        me = req["me"]
+        rt = self.hub.record_type(v["record"])
+        fields = self._readable_fields(me, rt) if rt else []
+        probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
+        agent_note = ("<div class='warn'>Code is written by a person: an agent does not propose an action.</div>"
+                      if me["kind"] != "person" else "")
+        aid = v["id"]
+
+        def text(name, label, help_=""):
+            return (f'<label>{label}<input name="{name}" value="{e(str(v.get(name, "")))}">'
+                    f'{f"<span class=muted>{help_}</span>" if help_ else ""}</label>')
+        body = (f'<p class="muted">Saving is a proposal: a policy owner who did not write it approves and signs it before '
+                f'any workflow uses it. Check shows what Nova would refuse, and runs nothing.</p>{agent_note}{probs}'
+                f'<form method="post" action="/actions/propose" class="card" id="ac-form">'
+                f'<input type="hidden" name="id" value="{e(aid)}"><input type="hidden" name="record" value="{e(v["record"])}">'
+                f'<p>Works on <b>{e(rt.label if rt else v["record"])}</b> records. In a step: <code>own.{e(aid)}</code></p>'
+                f'{text("title", "Title")}{text("summary", "What it does")}'
+                f'{text("reads", "Fields it reads", "separated by commas; the code is given these")}'
+                f'{text("set", "Fields it may set", "separated by commas")}'
+                f'{text("create", "Records it may create", "record types, separated by commas")}'
+                f'<label><input type="checkbox" name="comment"{" checked" if v.get("comment") else ""}> It may comment on the '
+                f'record (add a parameter <code>by</code> of type <code>member</code>)</label>'
+                f'<label>Parameters (JSON)<textarea name="params" rows="3" class="code" spellcheck="false">'
+                f'{e(v.get("params", "[]"))}</textarea></label>'
+                f'<label for="ac-code">Code (Python)</label>'
+                f'<textarea name="code" id="ac-code" rows="22" class="code" spellcheck="false" data-record="{e(v["record"])}">'
+                f'{e(v["code"])}</textarea>'
+                f'<div class="filters"><button type="button" class="secondary" id="ac-check">Check</button></div>'
+                f'<div class="status" id="ac-status" role="status"></div>'
+                f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
+                f'<button>Propose action</button></form>{self._editor_script()}')
+        title = f"New action: {aid}" if new else f"Edit action: {aid}"
+        crumbs = [("/actions", "Actions")] + ([] if new else [(f"/actions/{aid}", aid)])
+        return self.layout(req, title, body, crumbs=crumbs, scripts=("codemirror.js",))
+
+    @staticmethod
+    def _editor_script() -> str:
+        return ('<script>window.addEventListener("load",function(){'
+                'const t=document.getElementById("ac-code"),f=document.getElementById("ac-form"),'
+                's=document.getElementById("ac-status"),btn=document.getElementById("ac-check");'
+                'let ed=null,list=[];'
+                'const val=()=>ed?ed.get():t.value;'
+                'const names=n=>(f.elements[n].value||"").split(/[,\\s]+/).filter(Boolean);'
+                'async function load(){try{let ps=[];try{ps=JSON.parse(f.elements.params.value||"[]").map(p=>p.name).filter(Boolean)}catch(x){}'
+                'const r=await fetch("/api/actions/words?type="+encodeURIComponent(t.dataset.record)+"&params="+encodeURIComponent(ps.join(",")),'
+                '{credentials:"same-origin"});list=(await r.json()).words||[]}catch(x){}}'
+                'async function check(){const body={};for(const el of f.elements){if(!el.name)continue;'
+                'body[el.name]=el.type==="checkbox"?el.checked:el.value}body.code=val();'
+                'try{const r=await fetch("/api/actions/check",{method:"POST",credentials:"same-origin",'
+                'headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json();'
+                's.textContent="";if(ed)ed.mark(j.marks||[]);'
+                'if(j.ok){s.innerHTML=\'<span class="loz done">ready</span> Nova accepts this action.\';return}'
+                'const ul=document.createElement("ul");ul.className="ed-problems";'
+                'for(const p of j.problems||[]){const li=document.createElement("li");li.textContent=p;ul.append(li)}'
+                'const b=document.createElement("span");b.className="loz bad";'
+                'b.textContent=(j.problems||[]).length+" problem"+((j.problems||[]).length===1?"":"s");s.append(b,ul)}'
+                'catch(x){s.textContent="Could not reach Nova to check."}}'
+                'load().then(()=>{if(window.NovaCodeMirror){ed=window.NovaActionEditor=window.NovaCodeMirror.create(t.parentNode,'
+                '{doc:t.value,words:()=>list,label:"Code (Python)"});t.hidden=true;'
+                'const box=ed.view.dom;box.id="ac-editor";t.parentNode.insertBefore(box,t.nextSibling)}});'
+                'btn.addEventListener("click",check);'
+                'f.addEventListener("submit",()=>{t.value=val()})});</script>')
+
+    def post_action_propose(self, req):
+        f = self.form(req)
+        try:
+            source = self._source_of(f)
+            out = self.hub.propose_action(req["me"], source, f.get("note", ""))
+        except Invalid as exc:
+            return self._action_editor(req, {**f, "comment": f.get("comment") == "on", "params": f.get("params", "[]"),
+                                             "set": f.get("set", "")}, new=not self.hub.action_versions(f.get("id", "")),
+                                       note=f.get("note", ""), problems=exc.problems)
+        raise _redirect(f"/actions/{out['action_id']}#v{out['version']}")
+
+    # ------------------------------------------------------------------------------------------ review
+    def _action_body(self, a) -> str:
+        flows = actionsmod.class_flows(self.hub, a)
+        listed = ("<h3>Data it moves between access schemes</h3><ul>" + "".join(f"<li>{e(x)}</li>" for x in flows["listed"])
+                  + "</ul>") if flows["listed"] else ("<p class='muted'>It moves no data from one access scheme to another.</p>")
+        refused = "".join(f"<div class='error'>{e(x)}</div>" for x in flows["refused"])
+        return (f'<div class="section"><h2>What it writes</h2><p>{e(a.writes_in_words().capitalize())}.</p>'
+                f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
+                f'{refused}{listed}</div>'
+                f'<div class="section"><h2>Parameters</h2>{self._fields_table(a.params)}</div>'
+                f'<div class="section"><h2>Code</h2><pre class="code">{e(a.code.strip())}</pre>'
+                f'<p class="muted">SHA-256 {e(a.code_sha256)}</p></div>')
+
+    def page_action(self, req, aid):
+        me, hub = req["me"], self.hub
+        versions = hub.action_versions(aid)
+        if not versions:
+            raise NotFound(f"there is no action {aid!r}")
+        try:
+            act, active = hub.action(aid)
+        except NotFound:
+            act, active = None, None
+        main = []
+        if act:
+            main.append(f'<p>{e(act.summary)}</p>{self._action_body(act)}')
+        rows = []
+        for v in versions:
+            extra = ""
+            if v["status"] == "proposed":
+                try:
+                    pact = actionsmod.check_definition(hub, v["source"])
+                    body = self._action_body(pact) if not act else ""
+                except wfmod.DefinitionError as exc:
+                    body = "".join(f"<div class='error'>{e(p)}</div>" for p in exc.problems)
+                diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
+                                                      v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
+                approve = ""
+                if (newer := hub.stale_by(v)) is not None:
+                    approve = self._stale_note(newer)
+                elif me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
+                    approve = (f'<form method="post" action="/actions/{e(aid)}/{v["version"]}/approve" class="inline">'
+                               f'<button>Approve and sign</button></form>')
+                withdraw = ""
+                if v["author"] == me["id"] or hub.is_policy_owner(me):
+                    withdraw = (f'<form method="post" action="/actions/{e(aid)}/{v["version"]}/withdraw" class="inline">'
+                                f'<label>Why <input name="reason"></label> <button class="secondary">'
+                                f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
+                extra = (f'<div class="card"><h3>Before you approve</h3>{body}<details{" open" if act else ""}><summary>'
+                         f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
+                         f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
+            rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
+                        f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
+                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>'
+                        + (f'<tr><td colspan="5">{extra}</td></tr>' if extra else ""))
+        main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
+                    f'<th>Approved by</th></tr>{"".join(rows)}</table></div>')
+        return self.layout(req, act.title if act else aid, "".join(main), crumbs=[("/actions", "Actions")],
+                           actions=f'<a class="btn" href="/actions/{e(aid)}/edit">Edit action</a>')
+
+    def post_action_verb(self, req, aid, ver, verb):
+        if verb == "approve":
+            self.hub.approve_action(req["me"], aid, int(ver))
+        else:
+            self.hub.withdraw_action(req["me"], aid, int(ver), self.form(req).get("reason", ""))
+        raise _redirect(f"/actions/{aid}")

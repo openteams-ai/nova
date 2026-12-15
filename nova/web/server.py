@@ -103,6 +103,7 @@ from .mcp_pages import McpPages
 from .passes import PassPages
 from .office_pages import OfficePages
 from .live_pages import LivePages
+from .action_pages import ActionPages
 from .module_pages import ModulePages
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
@@ -150,7 +151,7 @@ def _json(obj) -> bytes:
 
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
           SearchPages, TapasPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -306,6 +307,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         self.analytics_routes(R)
         self.bpmn_routes(R)
         self.pack_page_routes(R)
+        self.action_page_routes(R)
         R("GET", rf"/api/keys/(?P<key>{KEY_PATH})", self.api_key)
         R("GET", rf"/(?P<key>{KEY_PATH})", self.page_key)  # last: every page with a name of its own first
 
@@ -1049,6 +1051,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                   "structure"),
                  ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
+                 ("/actions", "Actions", "code that does one thing to a record", "block"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
                   "globe"),
@@ -1075,7 +1078,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                     "these; you may read them, and propose a change where a page offers one.",
                        "Audit": "What the organization did, and who may see what."}
     # pages that open in the admin shell (the settings), not in the work layout
-    ADMIN_PREFIXES = ("/settings", "/team", "/modules", "/workflows", "/define", "/blocks", "/track", "/access",
+    ADMIN_PREFIXES = ("/settings", "/team", "/modules", "/workflows", "/define", "/blocks", "/actions", "/track", "/access",
                       "/outbox")
 
     def _is_admin(self, req, me) -> bool:
