@@ -181,7 +181,8 @@ Useful `organization` settings:
 |---|---|
 | `name`, `timezone`, `jurisdiction`, `data_residency` | who the organization is, and whose clock "today" follows |
 | `escalation_role` | the group that gets work nobody else can take, and events no workflow took |
-| `office_format` | `word` (the default) or `opendocument`: what a new document and an exported record or list are made as (Word and Excel, or OpenDocument); Settings > Organization > Office files |
+| `office_format` | `word` (the default) or `opendocument`: what an exported record or list is made as (Word and Excel, or OpenDocument); Settings > Organization > Office files, "Exports are made as" |
+| `blank_kinds` | the blank files offered to start a document from: a list of extensions (`docx`, `xlsx`, `odt`, `ods`, `odp`), at least one. A new organization starts with `odt`, `ods` and `odp`; an older one without the key follows `office_format` (Word and Excel and a presentation, or the OpenDocument three). Only kinds the field `accept`s and Collabora can edit are offered; Settings > Organization > Office files, "Blank files offered" |
 | `shortcuts` | record types listed first in the sidebar; `"start:<workflow>"` puts a workflow on the top bar |
 | `agent_rules` | sentences said to every agent of the organization in its system prompt, such as "You never give legal advice" (but not to a skill that says `"organization_rules": false`: a module's, whose work is in no trade's words) |
 | `organization.outbox.<channel>` | how long a queued message may wait before someone is asked to deliver it by hand |

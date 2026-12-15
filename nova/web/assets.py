@@ -1440,6 +1440,14 @@ document.querySelectorAll("textarea[data-check]").forEach((t) => {
   t.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 500); });
   if (t.value.trim() && !s.dataset.checked) check();
 });
+// A new document's file: "Attach a completed file" shows the file box; a blank kind hides it (delegated, for a form in a dialog).
+document.addEventListener("change", (ev) => {
+  const sel = ev.target.closest && ev.target.closest("select[data-attach-choice]");
+  const box = sel && sel.closest("[data-attach]").querySelector("[data-attach-box]");
+  if (!box) return;
+  box.hidden = sel.value !== "attach";
+  if (box.hidden) box.querySelectorAll("input[type=file]").forEach((i) => { i.value = ""; });
+});
 // An agent profile's model: choosing one the organization has not yet listed for the agent says where its work would go.
 document.querySelectorAll("select[data-asks-note]").forEach((sel) => {
   const note = document.getElementById(sel.dataset.asksNote);

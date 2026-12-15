@@ -304,6 +304,21 @@ def anchors_answer(ctx: Context):
         raise CheckFailed(f"{type(exc).__name__}: {scrub(str(exc), ctx.env)[:200]}") from None
 
 
+@check("sandbox")
+def sandbox_boundary(ctx: Context):
+    """A fact, never a failure: whether the code of a Python block or an own action runs inside the OS boundary
+    (``unshare --user --net``: no network, no privileges). Where the host gives none (Tapas's restricted pods) it runs with
+    its limits only, as the server's user (sandboxing is deferred: issue #27)."""
+    from . import sandbox
+    if not tapas.enabled(ctx.env):
+        return None  # said for a Tapas app, whose pods may give none; elsewhere it is the host's own business
+    fact = sandbox.boundary_fact()
+    if fact["boundary"]:
+        return "boundary yes (no network, no privileges)"
+    return (f"boundary no: code runs with its time, CPU, memory and size limits, as {fact['user']}, with the "
+            f"network the host has")
+
+
 @check("prefix")
 def prefix_seen(ctx: Context):
     """As a Tapas app: whether a request has come through the gateway yet, and whether its ``X-Forwarded-Prefix`` is the

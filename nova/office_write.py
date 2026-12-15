@@ -1,7 +1,8 @@
 """Word (``.docx``) and Excel (``.xlsx``) files the core writes, with the standard library only.
 
-What Nova makes for a person to open (an export of a record or a list, a new blank document) is a Word or Excel file
-unless the organization chose OpenDocument (``Hub.office_format``, its setting under Settings > Organization):
+What Nova makes for a person to open as an export (of a record or a list) is a Word or Excel file unless the organization
+chose OpenDocument (``Hub.office_format``, "Exports are made as" under Settings > Organization). Blank files follow
+``Hub.blank_kinds``:
 
 * :func:`docx` a document of blocks: ``("h1" | "h2" | "p" | "note", words)``, ``("kv", [(label, words)])`` and
   ``("table", header, rows)``, the same blocks the OpenDocument and print writers take (``nova/export.py``).
