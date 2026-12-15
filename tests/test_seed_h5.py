@@ -316,7 +316,7 @@ def _says(length):
     (_unwritten_manifest, "not laid out as a seed (at /manifest)"),
     (_filled_rows, "not laid out as a seed (at /collections/exotics)"),
     (_other_chunks, "not laid out as a seed (at /collections/exotics)"),
-    (_filtered_twice, "not laid out as a seed (at /collections/exotics)"),
+    (_filtered_twice, "/collections/exotics has a filter a seed does not use"),
     (_chunk(lambda stored: stored + bytes(1 << 24)), "has a chunk that is not a chunk's size"),
     (_chunk(_says(4_000_000_000)), "a row that says it is 4000000000 bytes"),
     (_chunk(_says(100_000_000)), "rows come to more than the file's"),

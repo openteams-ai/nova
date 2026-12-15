@@ -44,7 +44,9 @@ def add(f, name="000001", fid="two", size=len(FILE), data=FILE, **kw):
     if data is not None:
         kw["data"] = np.frombuffer(data, dtype="u1")
     ds = f["files"].create_dataset(name, **kw)
-    ds.attrs["id"], ds.attrs["size"], ds.attrs["sha256"], ds.attrs["metadata"] = fid, size, "0" * 64, "{}"
+    ds.attrs["size"] = size
+    for attr, text in (("id", fid), ("sha256", "0" * 64), ("metadata", "{}")):  # held in place, as the sink holds them
+        ds.attrs.create(attr, text.encode(), dtype=h5py.string_dtype(length=len(text)))
 
 
 def test_what_the_sink_writes_opens(made):
@@ -90,6 +92,7 @@ def test_rows_that_were_never_written_are_refused_at_the_first(made):
 
     def unwritten(f):
         del f["collections"]["settings"]
-        ds = f["collections"].create_dataset("settings", shape=(10 ** 12,), dtype=h5py.string_dtype(), chunks=(256,))
+        ds = f["collections"].create_dataset("settings", shape=(10 ** 12,), dtype=h5py.string_dtype(), chunks=(256,),
+                                             compression="gzip")
         ds.attrs["count"] = 10 ** 12
     assert "has a row that holds nothing" in opened(changed(unwritten))

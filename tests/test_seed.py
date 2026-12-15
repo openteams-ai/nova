@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from conftest import TEST_URI, M, workshop_overlay
-from nova import cli, pack as packmod
+from nova import acting, cli, pack as packmod
 from nova.hub import Hub
 from nova.store import client_for
 from nova.track import Track
@@ -38,6 +38,8 @@ def seeded(monkeypatch, tmp_path):
     hub = Hub(state)
     jo = M(hub, "jo")
     rec = hub.create_record(jo, "Customer", {"name": [{"given": ["Ada"], "family": "Lane"}], "birthDate": "1990-02-03"})
+    with acting.acting_for(hub, jo, "desk-model") as me:  # its row remembers that (``by_model``)
+        hub.create_record(me, "Customer", {"name": [{"given": ["Bea"], "family": "Cole"}], "birthDate": "1991-03-04"})
     hub.db.put_file(FILE_ID, FILE, {"filename": "a.txt"})
     hub.track.append(jo, "test.signed", "test", signed={"meaning": "I agree"})
     hub.track.anchor()
@@ -80,6 +82,7 @@ def test_a_seed_loaded_under_another_secret_has_the_same_records_and_files_and_a
     state = _load_into(seeded, monkeypatch, tmp_path, name)
     assert "track verifies" in capsys.readouterr().out
     assert list(raw[name]["records"].find().sort("_id", 1)) == before
+    assert [r["by_model"] for r in before if "by_model" in r] == ["desk-model"]
     hub = Hub(state)
     got = hub.db.get_file(FILE_ID)
     assert got is not None and got[0] == FILE
