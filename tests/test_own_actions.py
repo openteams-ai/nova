@@ -127,6 +127,10 @@ def test_the_declared_output_and_a_created_record_count_as_writes_in_their_own_s
     a_problem(problems(hub, action(params=[], reads=["what"], writes={"create": ["Customer"]})),
               "reads what (scheme workshop-service) and would create Customer (scheme workshop-demographics)")
     hub.check_action(action(params=[], reads=["what"], writes={"create": ["Task"]}))          # the same scheme: fine
+    # a value kept apart from its record, put in a record made in the value's own scheme: everyone in that scheme reads
+    # it, people who may not read visits among them
+    a_problem(problems(hub, action(record="Visit", params=[], reads=["reason_text"], writes={"create": ["Task"]})),
+              "reads reason_text (scheme workshop-service) and would create Follow-up (scheme workshop-service)")
 
 
 # --------------------------------------------------------------------------------------------- change control

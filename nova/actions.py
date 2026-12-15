@@ -199,26 +199,28 @@ def class_flows(hub, a: Action, rt=None) -> dict:
     A scheme guards a value (a field's own, else its record type's: ``rt.field_class``). What the action may write is
     each field it sets, each type it creates (in that type's scheme), its comment and its declared output (the run's
     context, read by later steps and its page: in the record's scheme). Reading a value in one scheme and writing outside
-    that scheme is refused: it would carry the value to people who may not read it. The one flow allowed is a value
+    that scheme is refused (and a value kept apart from its record is never put in a record made, whatever its scheme): it would carry the value to people who may not read it. The one flow allowed is a value
     from the record's own scheme into a field the record type keeps in a scheme of its own (a narrower audience): it is
     listed, recorded on the approval and part of what the approver signs."""
     rt = rt or hub.record_type(a.record)
     if rt is None:
         return {"refused": [], "listed": []}
     reads = {n: rt.field_class(f) for n in a.reads if (f := rt.field(n))}
-    targets = {f"set {n}": (rt.field_class(f), True) for n in a.set if (f := rt.field(n))}
+    targets = {f"set {n}": (rt.field_class(f), True, False) for n in a.set if (f := rt.field(n))}
     for t in a.create:
         ct = hub.record_type(t)
         if ct is not None:
-            targets[f"create {ct.label}"] = (ct.scheme, False)
+            targets[f"create {ct.label}"] = (ct.scheme, False, True)
     if a.comment:
-        targets["comment"] = (rt.scheme, False)
+        targets["comment"] = (rt.scheme, False, False)
     if a.output:
-        targets["output"] = (rt.scheme, False)
+        targets["output"] = (rt.scheme, False, False)
     refused, listed = [], []
     for name, source in reads.items():
-        for what, (scheme, is_field) in targets.items():
-            if scheme == source:
+        for what, (scheme, is_field, makes) in targets.items():
+            # a record made from a value kept apart from its own record is read by all of its scheme, including people
+            # who may not read the record the value is kept on: refused even in the value's own scheme
+            if scheme == source and not (makes and source != rt.scheme):
                 continue
             said = f"reads {name} (scheme {source}) and would {what} (scheme {scheme})"
             if is_field and source == rt.scheme:  # into a field kept apart: a narrower audience than the record's
