@@ -22,9 +22,10 @@ and only the last one is a security boundary in the strict sense:
   allows unprivileged user namespaces, inside ``unshare --user --net``: no network at all and no privileges. Run as
   root, the child drops to ``nobody``.
 
-As a Tapas app (``NOVA_AUTH=tapas``) Nova refuses to run a python block on a host that gives no such boundary
-(``refusal()``): Tapas runs apps under a restricted pod security level, where ``unshare`` may not be allowed, and a
-block would then run in the server's own process group, as the server's user, able to read the server's secrets.
+As a Tapas app (``NOVA_AUTH=tapas``) the host may give no such boundary: Tapas runs apps under a restricted pod
+security level, where ``unshare`` may not be allowed. Sandboxing is deferred (issue #27): the code then runs with the
+limits and the audit hook but without the boundary, as the server's own user, so it could read the server's secrets if it
+tried. ``boundary_fact()`` says which it is, and the self-check reports it (``sandbox: boundary no``).
 
 For production, run python blocks on an isolated engine (gVisor, nsjail or a Firecracker VM around this sandbox, or
 an external engine block) rather than relying on this process alone. ``os_boundary()`` says what this host provides.
@@ -44,7 +45,6 @@ import threading
 import types
 
 from . import decimals
-from .integrations import tapas
 
 # Modules a block may import. None of them may be reached *through* another module in block code (``re.enum``,
 # ``statistics.sys``): check_code refuses attributes of a module that are themselves modules.
@@ -62,7 +62,12 @@ NOBODY = 65534
 
 
 class SandboxError(Exception):
-    """The code failed, was refused, or ran too long. The message is for a person."""
+    """The code failed, was refused, or ran too long. The message is for a person; ``log`` is what the code printed and
+    ``traceback`` where in its code it stopped (empty when it never ran)."""
+
+    def __init__(self, message: str, log: str = "", traceback: str = ""):
+        super().__init__(message)
+        self.log, self.traceback = log, traceback
 
 
 def _module(name: str):
@@ -98,6 +103,12 @@ def check_code(code: str, what: str = "block") -> list[str]:
                     problems.append(f"code: line {node.lineno}: `import {a.name}` is not allowed (allowed: {allowed})")
                 else:
                     modules[a.asname or a.name] = mod
+    for node in ast.walk(tree):  # a name given as text reaches what an attribute may not (a class's ``__match_args__``)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("__"):
+            problems.append(f"code: line {node.lineno}: the text {node.value!r} is not allowed (it names a private attribute)")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "type" \
+                and len(node.args) == 3:
+            problems.append(f"code: line {node.lineno}: `type()` with three arguments builds a class and is not allowed")
     attr_values = set()
     for node in ast.walk(tree):
         line = getattr(node, "lineno", "?")
@@ -121,6 +132,10 @@ def check_code(code: str, what: str = "block") -> list[str]:
                 if isinstance(getattr(modules[node.value.id], node.attr, None), types.ModuleType):
                     problems.append(f"code: line {line}: `{node.value.id}.{node.attr}`: reaching a module through "
                                     f"another module is not allowed; import what you need")
+        elif isinstance(node, ast.MatchClass):  # ``case C(attr=x)`` looks attr up by name, with no Attribute node
+            for attr in node.kwd_attrs:
+                if attr.startswith("_") or attr in FORBIDDEN_ATTRS:
+                    problems.append(f"code: line {line}: `{attr}` is not allowed as a name in a class pattern")
         elif isinstance(node, (ast.Global, ast.Nonlocal)):
             problems.append(f"code: line {line}: `global` and `nonlocal` are not allowed; return what you compute")
     for node in ast.walk(tree):
@@ -188,6 +203,12 @@ def main():
         if issubclass(kind, ValueError):
             return "it was given a value it cannot use" + more
         return "it hit an error it has no plain words for (%%s%%s)" %% (kind.__name__, (": " + said) if said else "")
+    def trace(exc):                                # where it stopped: the line of each frame, named by the parent
+        lines, tb = [], exc.__traceback__
+        while tb is not None:
+            lines.append(tb.tb_lineno)
+            tb = tb.tb_next
+        return {"lines": lines[1:], "what": type(exc).__name__ + ((": " + str(exc)) if str(exc) else "")}
     def exact_in(d):                               # {"$decimal": "12.30"}: an exact number (decimals.tag)
         if len(d) == 1 and isinstance(d.get("$decimal"), str):
             return decimal.Decimal(d["$decimal"])
@@ -240,6 +261,10 @@ def main():
             payload = {"ok": False, "error": ("the block stopped: %%s" %% plain(exc)).rstrip(": ")}
         except BaseException:
             payload = {"ok": False, "error": "the block failed"}
+        try:
+            payload["traceback"] = trace(exc)
+        except BaseException:
+            pass
     try:
         payload["log"] = log.getvalue()[-2000:]
         try:
@@ -285,14 +310,15 @@ def os_boundary() -> dict:
         return _boundary
 
 
-def refusal() -> str | None:
-    """Why python blocks do not run here, in words for a person, or None when they do. As a Tapas app they need the OS
-    boundary (no network, no privileges): without it the child is only a lower-privileged process of the same pod."""
-    if tapas.enabled() and not os_boundary()["prefix"]:
-        return ("Python blocks do not run in this app: it runs under Tapas, whose restricted pod does not let Nova "
-                "start a locked-down process (no unprivileged user namespaces), and without that a block would run "
-                "beside the server's secrets. Use an external engine block, or a host that allows it.")
-    return None
+def boundary_fact() -> dict:
+    """What this host gives the child, as a fact for the self-check to report: ``{"boundary": bool, "network": bool,
+    "user": str}``. ``boundary`` is whether the child runs inside ``unshare --user --net`` (no network, no privileges).
+    Where it is False (Tapas runs apps under a restricted pod security level) the child still has a fresh process, an
+    empty environment, the time, CPU, memory and size limits and the audit hook, which guard against runaway code but not
+    hostile code: it runs as the server's own user. That is accepted while the pod holds nothing worth protecting
+    (sandboxing is deferred: issue #27)."""
+    b = os_boundary()
+    return {"boundary": bool(b["prefix"]), "network": b["network"], "user": b["user"]}
 
 
 _ZONE = re.compile(r"^(UTC|[A-Z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+){1,2})$")
@@ -317,14 +343,74 @@ def _zones(code: str, inputs) -> list[str]:
     return sorted(k for k in found if len(k) < 64 and _ZONE.match(k))[:32]
 
 
+class _TooMuch(Exception):
+    """The child wrote more than MAX_IO bytes."""
+
+
+def _run_bounded(cmd: list[str], request: str, timeout: float, cwd: str) -> types.SimpleNamespace:
+    """Run the child, reading at most MAX_IO bytes of its output (and of its error stream): past that it is killed, so
+    code that floods its pipes cannot fill this process's memory. Raises ``subprocess.TimeoutExpired`` or ``_TooMuch``."""
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env={},
+                            close_fds=True, **_as_nobody())
+    got: dict[str, bytes] = {}
+
+    def drain(name, pipe):
+        got[name] = pipe.read(MAX_IO + 1)
+        if len(got[name]) > MAX_IO:
+            proc.kill()
+        pipe.close()
+    feed = threading.Thread(target=lambda: _feed(proc, request.encode()), daemon=True)
+    readers = [threading.Thread(target=drain, args=(n, p), daemon=True)
+               for n, p in (("out", proc.stdout), ("err", proc.stderr))]
+    for t in (feed, *readers):
+        t.start()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        for t in (feed, *readers):
+            t.join(5)
+    if any(len(v) > MAX_IO for v in got.values()):
+        raise _TooMuch()
+    return types.SimpleNamespace(returncode=proc.returncode, stdout=got.get("out", b"").decode(errors="replace"),
+                                 stderr=got.get("err", b"").decode(errors="replace"))
+
+
+def _feed(proc, data: bytes) -> None:
+    try:
+        proc.stdin.write(data)
+        proc.stdin.close()
+    except OSError:  # the child stopped before reading it all
+        pass
+
+
+def _traceback(code: str, found) -> str:
+    """The child's report of where it stopped (the line of each frame, its own code only) as text, each line named by
+    the function that holds it in ``code`` (worked out here, not in the child)."""
+    if not isinstance(found, dict):
+        return ""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return str(found.get("what") or "")
+    defs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+    def holder(line: int) -> str:
+        inside = [d for d in defs if d.lineno <= line <= (d.end_lineno or d.lineno)]
+        return max(inside, key=lambda d: d.lineno).name if inside else "<module>"
+    rows = [f"  line {n}, in {holder(n)}" for n in found.get("lines") or [] if isinstance(n, int)]
+    return ("Traceback (most recent call last):\n" + "\n".join(rows) + "\n" if rows else "") + str(found.get("what") or "")
+
+
 def run_code(code: str, inputs: dict, *, timeout: float = TIMEOUT) -> dict:
     """Run ``run(inputs)`` in a sandboxed interpreter. Returns ``{"output": dict, "log": str}`` or raises
     SandboxError."""
     problems = check_code(code)
     if problems:
         raise SandboxError("; ".join(problems))
-    if (why := refusal()):
-        raise SandboxError(why)
     request = json.dumps({"code": code, "input": decimals.tag(inputs), "zones": _zones(code, inputs)}, default=str)
     if len(request) > MAX_IO:
         raise SandboxError("the block's input is too large")
@@ -333,15 +419,14 @@ def run_code(code: str, inputs: dict, *, timeout: float = TIMEOUT) -> dict:
     with tempfile.TemporaryDirectory(prefix="nova-block-") as tmp:
         os.chmod(tmp, 0o555)
         try:
-            proc = subprocess.run([*boundary["prefix"], sys.executable, "-I", "-S", "-B", "-c", child],
-                                  input=request, capture_output=True, text=True, timeout=timeout, cwd=tmp, env={},
-                                  close_fds=True, **_as_nobody())
+            proc = _run_bounded([*boundary["prefix"], sys.executable, "-I", "-S", "-B", "-c", child], request,
+                                timeout, tmp)
         except subprocess.TimeoutExpired:
             raise SandboxError(f"the block ran longer than {timeout:g} seconds and was stopped") from None
+        except _TooMuch:
+            raise SandboxError("the block's output is too large") from None
         finally:
             os.chmod(tmp, 0o700)
-    if len(proc.stdout) > MAX_IO:
-        raise SandboxError("the block's output is too large")
     try:
         payload = json.loads(proc.stdout)
         if not isinstance(payload, dict):
@@ -351,7 +436,8 @@ def run_code(code: str, inputs: dict, *, timeout: float = TIMEOUT) -> dict:
             (proc.stderr.strip().splitlines() or ["no output"])[-1][:300]
         raise SandboxError(f"the block stopped without an answer: {why}") from None
     if not payload.get("ok"):
-        raise SandboxError(str(payload.get("error") or "the block failed"))
+        raise SandboxError(str(payload.get("error") or "the block failed"), str(payload.get("log", "")),
+                           _traceback(code, payload.get("traceback")))
     if not isinstance(payload.get("output"), dict):
         raise SandboxError("the block's answer is not an object")
     return {"output": decimals.untag(payload["output"]), "log": str(payload.get("log", ""))}
