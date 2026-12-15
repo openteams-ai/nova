@@ -6,6 +6,8 @@ product's runtime (pymongo); the video tooling never imports the product into it
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR record CMP-3
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR clock
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR load '{"documents": {...}, "template": {...}}'
+    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR people < people.json   # {"people": [...], "theme": ...}
+    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR passphrases ana priya   # {"words": {id: words}}
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR drop
 
 Each prints one JSON value. The database is the one NOVA_DATABASE_NAME names, which the build sets to the
@@ -15,6 +17,9 @@ scratch_pipe_*); every command refuses any other name.
 import argparse
 import json
 import os
+import re
+import secrets
+import subprocess
 import sys
 from pathlib import Path
 
@@ -40,10 +45,39 @@ def load_commands(plan: dict) -> list[tuple[str, list[str]]]:
     return out
 
 
+SAFE = re.compile(r"^(stopped: .*|\d+ file\(s\) in the folder: [^:]*)$")  # a loader's words that name no file
+
+
+def run_loader(kind: str, argv: list[str], env: dict) -> tuple[bool, str]:
+    """Run one loader. (ok, what may be shown): on a failure only its kind, its exit status and the loader's own lines
+    that name no file (its `stopped:` line, its counts), never its raw output, which can carry real file names."""
+    p = subprocess.run([sys.executable, *argv], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       text=True)
+    if not p.returncode:
+        return True, ""
+    safe = [line.strip() for line in p.stdout.splitlines() if SAFE.match(line.strip())]
+    return False, f"loading the {kind} failed (exit status {p.returncode})" + "".join(f"\n  {line}" for line in safe[-3:])
+
+
+def _owner_id(h) -> str:
+    for m in h.members("person"):
+        if m["status"] == "active" and h.is_policy_owner(m) and h.can(m, "member_admin", "organization:main"):
+            return m["id"]
+    raise SystemExit("no active owner (a policy owner and member admin) to add people")
+
+
+def _words(mid: str) -> str:
+    """Words for this recording only: long enough, varied, and holding no one's member id."""
+    while True:
+        words = "-".join(secrets.token_urlsafe(6) for _ in range(3))
+        if len(set(words)) >= 8 and mid.lower() not in words.lower():
+            return words
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
-    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "clock", "load", "drop"])
+    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "people", "passphrases", "clock", "load", "drop"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
     name = os.environ.get("NOVA_DATABASE_NAME", "")
@@ -81,17 +115,49 @@ def main():
     elif a.cmd == "load":
         # The local documents and the template the directions' [load] names (pipeline/loading.py plan(): paths already
         # resolved): the two generic loaders in scripts/, run against this hub; each is idempotent.
-        import subprocess
         plan = json.loads(a.args[0]) if a.args else {}
         env = {**os.environ, "NOVA_STATE": a.state}
         ran = []
         for kind, argv in load_commands(plan):
-            p = subprocess.run([sys.executable, *argv], cwd=ROOT, env=env, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True)
-            if p.returncode:
-                raise SystemExit(f"loading the {kind} failed:\n{p.stdout[-3000:]}")
+            ok, said = run_loader(kind, argv, env)
+            if not ok:
+                raise SystemExit(said)
             ran.append(kind)
         print(json.dumps({"loaded": ran}))
+    elif a.cmd == "people":
+        # The owner adds each person (Hub.add_member) with their groups, approves a held-back group (the owner's own
+        # approval), and each person's Appearance is set as the settings page saves it (Hub.set_preferences, their own).
+        from nova.hub import Denied
+        want = json.load(sys.stdin)
+        owner = h.member(_owner_id(h))
+        added, themed = [], []
+        for p in want["people"]:
+            if not h.db.members.exists({"_id": p["id"]}):
+                h.add_member(owner, {"id": p["id"], "kind": "person", "name": p["name"], "roles": p["groups"]})
+                added.append(p["id"])
+            if h.role_request(p["id"]):  # a held-back group: asked, not yet given
+                try:
+                    h.approve_roles(owner, p["id"])
+                except Denied as e:
+                    raise SystemExit(f"{p['id']}'s held-back groups need the owner's approval alone (#121), which "
+                                     f"Nova does not give yet: {e}") from None
+            if p.get("theme"):
+                h.set_preferences(h.member(p["id"]), {"theme": p["theme"]})
+                themed.append(p["id"])
+        if want.get("theme"):
+            h.set_preferences(owner, {"theme": want["theme"]})
+            themed.append(owner["id"])
+        print(json.dumps({"added": added, "themed": themed}))
+    elif a.cmd == "passphrases":
+        # A setup code from the owner, redeemed at once, for each member: the words are made here and printed on this
+        # command's stdout, which the build reads from a pipe. Never argv, the environment, a file or stderr.
+        owner = h.member(_owner_id(h))
+        words = {}
+        for mid in a.args:
+            w = _words(mid)
+            h.redeem_setup_code(mid, h.issue_setup_code(owner, mid)["code"], w)
+            words[mid] = w
+        print(json.dumps({"words": words}))
     elif a.cmd == "models":
         # The model each agent answers with: the build refuses to record an agent scene with a stand-in.
         print(json.dumps({m["id"]: (m.get("profile") or {}).get("model") for m in h.members()

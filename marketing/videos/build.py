@@ -12,10 +12,10 @@ A final build, in order:
    voice at its own speed with the director's holds, a tail; the video's pace (1.5 by default) divides all that isn't
    speech. Then it takes one of the build slots and the GPU lock, shared (pipeline/gpu.py): it waits while narration
    has the GPU, or while NOVA_BUILD_SLOTS final builds are running (4 unless set), and says for whom.
-3. Sets up the video's own hub: a fresh demo of the script's pack in the database scratch_video_<slug>, served in dev
-   mode on the first free port from 8340 (or, with `dev = false` in the directions, as it is used: people sign in
-   with their passphrase; and the portal beside it, for a scene on the portal). Every person's passphrase is set as a
-   demo's is (member set-passphrase --every-person), for this recording only, kept in memory and never shown.
+3. Sets up the video's own hub: a fresh organization from the directions' overlay (no demo: `init --overlay --owner`, the directions' [org]) in the database
+   scratch_video_<slug>, served in dev mode on the first free port from 8340 (or, with `dev = false` in the directions, as it is used: people sign in
+   with their passphrase; and the portal beside it, for a scene on the portal). A final build's people get passphrases for
+   this recording only, kept in memory and never shown (no command sets them from the command line any more).
    --install NAME records from a shared install instead (scratch_video_NAME): set up by the first video that names
    it, used as the earlier recordings left it by the next, and dropped by the one given --drop.
 4. Records each scene in headless Chromium, each sentence's steps starting as it starts on the timeline, with the
@@ -233,6 +233,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     directions = D.load(Path(a.directions) if a.directions else VIDEOS / "directions" / f"{slug}.toml")
     D.check_file(directions, sc.scenes)
+    org = D.org(directions)
     load = LOAD.plan(directions, a.rehearse)  # a final build without its folders refuses before the hub starts
     live = a.live
     pace = C.pace_of(directions, a.pace, live)
@@ -340,21 +341,26 @@ def main():
             f"at pace {pace:g}")
     else:
         if a.rehearse:
-            hub = ScratchHub(slug, sc.pack.split()[0], out, log=log, port=a.port,
+            hub = ScratchHub(slug, org['overlay'], out, owner=org['owner']['name'], owner_id=org['owner']['id'], log=log, port=a.port,
                              db=a.db or "scratch_rehearse_" + re.sub(r"[^a-z0-9_]", "_", slug.lower()),
                              state=where / "state", model="standin")
             work = out / "rehearsal"
         else:
-            hub = ScratchHub(slug, sc.pack.split()[0], out, log=log, port=a.port, install=a.install, db=a.db)
+            hub = ScratchHub(slug, org['overlay'], out, owner=org['owner']['name'], owner_id=org['owner']['id'], log=log, port=a.port, install=a.install, db=a.db)
             work = out
         dev = directions.get("dev", True)
         rec = None
         shots, results, fitted = {}, {}, {}
         try:
-            if not hub.init(fresh=a.fresh) and unseen:
+            fresh = hub.init(fresh=a.fresh)
+            if not fresh and unseen:
                 log(f"[hub] scenes {', '.join(str(s.n) for s in unseen)} are not played again: the shared install "
                     "stands as the earlier recordings left it")
                 unseen = []
+            if (listed := D.people(directions)) or directions.get("theme"):
+                hub.people(listed, directions.get("theme"))
+            if fresh:
+                hub.load(load)  # [load]: local documents and the template, once the people are there (never on a shared install that stands)
             models = hub.ctl("models")
             stand = sorted(m for m, model in models.items() if not model or str(model).startswith("standin"))
             if a.rehearse:
@@ -375,9 +381,9 @@ def main():
                                      "{member = ..., issuer = ...})")
                 hub.serve_portal(portal["member"], portal["issuer"])
             sign = sorted(set(directions.get("sign", people)) | set(people))
-            words = hub.set_passphrases(sign)
-            passphrases = {m: words for m in sign}
-            hub.load(load)  # the [load] table: local documents and the template, once the people are there
+            # dev mode signs in by member; otherwise each person's passphrase is made for this recording (setup code,
+            # redeemed in hubctl) and comes back over a pipe into this memory only
+            passphrases = {} if dev else hub.passphrases(sign)
             ack = directions.get("ack", people)
             if ack:
                 log(f"[hub] the demo's earlier notices cleared: {hub.ctl('ack', *ack)}")

@@ -113,9 +113,50 @@ def test_a_final_build_without_the_variable_refuses_and_a_rehearsal_uses_the_fix
 def test_the_pipeline_and_the_scripts_hold_no_absolute_home_path():
     home = re.compile(r"/home/[A-Za-z]|/Users/[A-Za-z]|/root/")
     bad = []
-    for base in (VIDEOS, ROOT / "scripts"):
-        for p in base.rglob("*"):
-            if p.is_file() and "out" not in p.relative_to(base).parts[:1] and p.suffix in (".py", ".toml", ".md", ".sh", ".js", ".json"):
-                if home.search(p.read_text(errors="ignore")):
-                    bad.append(str(p.relative_to(ROOT)))
+    tracked = subprocess.run(["git", "ls-files", "marketing/videos", "scripts"], cwd=ROOT, stdout=subprocess.PIPE,
+                             text=True, check=True).stdout.split("\n")
+    for name in filter(None, tracked):
+        p = ROOT / name
+        if p.is_file() and p.suffix in (".py", ".toml", ".md", ".sh", ".js", ".json"):
+            if home.search(p.read_text(errors="ignore")):
+                bad.append(name)
     assert bad == []
+
+
+def test_a_rerun_leaves_a_revision_in_progress_alone(organization):
+    assert run_template(organization) == 0
+    hub = Hub(organization)
+    (tpl,) = hub.records.search("Template", limit=None)
+    hub.update_record(hub.member("kay"), f"Template/{tpl['id']}", {"status": "draft"})   # revised: back to a draft
+    before = counts(organization)
+    assert run_template(organization) == 0
+    (tpl,) = Hub(organization).records.search("Template", limit=None)
+    assert tpl["status"] == "draft" and tpl["revision"] == 1
+    assert counts(organization) == before
+
+
+def test_a_template_that_does_not_end_up_released_stops_the_load(organization, monkeypatch, capsys):
+    loader = script("dms-template-load")
+    monkeypatch.setattr(loader, "release", lambda hub, ref, starter, releaser: None)   # the release does not happen
+    code = loader.main([str(loading.INVENTED["template"]), "--starter", "kay", "--release-by", "ced",
+                        "--state", str(organization)])
+    assert code == 1 and "not released" in capsys.readouterr().out
+
+
+def test_the_loader_checks_its_people_are_in_the_right_groups(organization, capsys):
+    code = script("dms-template-load").main([str(loading.INVENTED["template"]), "--starter", "ced", "--release-by", "kay",
+                                             "--state", str(organization)])
+    assert code == 1 and "document-author" in capsys.readouterr().out
+    assert counts(organization)["Template"] == 0
+
+
+def test_a_failing_loader_shows_no_file_names(tmp_path):
+    sys.path.insert(0, str(VIDEOS / "pipeline"))
+    import hubctl
+    fake = tmp_path / "fake_loader.py"
+    fake.write_text("import sys\nprint('refused: Secret Plan.docx: no')\nprint('  DOC-1  released  filed  Secret Plan')\n"
+                    "print('3 file(s) in the folder: 2 filed, 1 refused')\nprint('Traceback ... Secret Plan.docx', file=sys.stderr)\n"
+                    "sys.exit(1)\n")
+    ok, said = hubctl.run_loader("documents", [str(fake)], dict(os.environ))
+    assert ok is False and "Secret Plan" not in said and "Secret" not in said
+    assert "documents" in said and "exit status 1" in said and "3 file(s) in the folder" in said

@@ -12,9 +12,12 @@ first release is revision 1. Nothing is written as a state.
         [--state DIR] [--dry-run]
 
 * title: ``--title``, else the folder's name; file titles are the file names without their extension.
-* Idempotent: a Template with the title that is not withdrawn is left as it is and reported (one left part-way, in draft
-  or in review, is walked on to released when ``--release-by`` is given). Running it twice changes nothing.
-* Without ``--release-by`` the template stays a draft.
+* Idempotent: a Template with the title that is not withdrawn is left as it is and reported. One that was never
+  released (no revision yet, left part-way in draft or review) is walked on to released when ``--release-by`` is given;
+  one that has been released once is never touched again, whatever it is now (a revision in progress is somebody's work).
+  Running it twice changes nothing.
+* Without ``--release-by`` the template stays a draft. With it, a template that does not end up released stops the load
+  (exit status 1).
 
 Prints ids, statuses and counts only: never a title or a file's name.
 """
@@ -33,6 +36,8 @@ TYPES = {  # what the standard library may not know
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ".xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".potx": "application/vnd.openxmlformats-officedocument.presentationml.template",
     ".pdf": "application/pdf",
 }
 
@@ -100,6 +105,14 @@ def load(hub, folder, starter_id: str, release_by_id: str | None = None, title: 
             people[role] = hub.member(mid)
         except Exception:  # noqa: BLE001 - NotFound, in words
             raise Stop(f"there is no member {mid}") from None
+    for role, group in (("starter", "document-author"), ("releaser", "document-controller")):
+        who = people.get(role)
+        if who is None:
+            continue
+        if who["kind"] != "person" or who["status"] != "active":
+            raise Stop(f"{who['id']} is not an active person")
+        if group not in (who.get("roles") or []):
+            raise Stop(f"{who['id']} is not allowed to write here as the {role}: they are not in the {group} group")
     if release_by_id == starter_id:
         raise Stop("--release-by is a different person from --starter: nobody releases their own template")
     starter, releaser = people["starter"], people.get("releaser")
@@ -108,10 +121,13 @@ def load(hub, folder, starter_id: str, release_by_id: str | None = None, title: 
     result = {"template": None, "status": None, "folders": len(folders), "documents": len(files), "made": False}
     if there:
         ref = _ref("Template", there[0])
-        if releaser is not None and not dry_run:
+        never_released = not there[0].get("revision")
+        if releaser is not None and never_released and not dry_run:
             release(hub, ref, starter, releaser)
         result.update(template=ref, status=_status(hub, ref))
         say(f"{ref} is already there, {result['status']}: nothing made")
+        if releaser is not None and never_released and not dry_run and result["status"] != "released":
+            raise Stop(f"{ref} is {result['status']}, not released")
         return result
     if dry_run:
         say(f"dry run: would make 1 template, {len(folders)} folder(s), {len(files)} document(s)"
@@ -147,6 +163,8 @@ def load(hub, folder, starter_id: str, release_by_id: str | None = None, title: 
         release(hub, tref, starter, releaser)
     result["status"] = _status(hub, tref)
     say(f"{tref} is {result['status']}")
+    if releaser is not None and result["status"] != "released":
+        raise Stop(f"{tref} is {result['status']}, not released")
     return result
 
 
