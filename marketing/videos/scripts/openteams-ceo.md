@@ -283,11 +283,11 @@
      - Nova: a schedule, routing, checks, releases, revisions and the record.
 
      Count every number on the card from the walk as recorded.
-  2. The line, on the last sentence: "Nova governs AI and keeps order, so businesses adopt AI in the processes they
-     already run."
+  2. The line, on the last sentence: "Nova governs AI and maintains order, so businesses can seamlessly adopt AI
+     using existing processes."
 - callouts: none
 - narration: "People decided, wrote together, and signed. The agent prepared. Nova did the rest. Nova governs AI
-  and keeps order... so a business can adopt AI seamlessly, in the processes it already runs."
+  and maintains order... so businesses can seamlessly adopt AI using existing processes."
 - backed by: the counts from the walk log.
 
 ## Scene 13: Close
@@ -296,7 +296,7 @@
 - page: a story card (close)
 - shots:
   1. The series' end card: "Nova" / "Agents prepare. People decide. Nova does the rest." Under it, smaller, the call
-     to action: "Governed AI, in the processes you already run." Hold 6 s, not the series' 4, so it can be read.
+     to action: "Governed AI, using existing processes." Hold 6 s, not the series' 4, so it can be read.
 - callouts: none
 - narration: ""
 - backed by: STORY.md, "The close".
@@ -319,4 +319,4 @@ built, so scene 5 is filmed in the document's own comment thread; the page watch
 becomes the real page once it lands; "Track" keeps its name, on purpose.
 
 None left. The call to action is the owner's: "Nova governs AI and maintains order so businesses can seamlessly
-adopt AI using existing processes", said in scene 12 and shortened on the close card.
+adopt AI using existing processes", said word for word in scene 12 and shortened on the close card.
