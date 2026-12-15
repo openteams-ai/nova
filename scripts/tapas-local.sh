@@ -11,9 +11,9 @@
 #                                       connected, tool modes from Nova's readOnlyHint (docs/tapas.md)
 #   scripts/tapas-local.sh status | logs <app> [--tail N] | card <app> | stop <app> | start <app> | restart <app> | delete <app>
 #
-#   nova-staging  the demo and the picker, mongod in its pod (emptied at each start)
-#   nova          the demo and the picker too, on the laptop's Mongo and S3 (scripts/laptop-data.sh up first); the demo
-#                 is made once and kept. NOVA_TAPAS_OWNER is set only with --owner.
+#   nova-staging  an empty organization, mongod in its pod (emptied at each start)
+#   nova          an empty organization too, on the laptop's Mongo and S3 (scripts/laptop-data.sh up first); made once and
+#                 kept. NOVA_TAPAS_OWNER (the first owner) is set with --owner; both apps set NOVA_SHARED_ORIGIN_OK=1 (path mode).
 #   Both: NOVA_AUTH=tapas, NOVA_PUBLIC_URL, NOVA_OVERLAY=openteams, port 8200, size medium.
 set -euo pipefail
 

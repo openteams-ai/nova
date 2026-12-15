@@ -17,10 +17,12 @@
 # Settings (environment):
 #   NOVA_DATABASE        a MongoDB URL; when set, no mongod is started (a database outside the pod)
 #   NOVA_ANCHORS         the track's anchors; made here when mongod runs here and it is unset
-#   NOVA_OVERLAY         the overlay `nova init --if-new` sets up (a name under overlays/, or a path)
-#   NOVA_DEMO=1          init with --demo
+#   NOVA_OVERLAY         the overlay `nova init --if-new` sets up (a name under overlays/, or a path): the
+#                        overlay's definitions in force, no people and no records
+#   NOVA_TAPAS_OWNER     the first owner's Tapas name: their first visit makes them the organization's owner, with the overlay's
+#                        agents sponsored by them; everyone else signs in and asks, and a member admin admits them into groups
 #   NOVA_SEED            a seed to load into an empty database instead of init (scripts/tapas_seed.py): a path under the
-#                        app's home folder, or s3://<bucket>/<key> (with the NOVA_BACKUP_S3_* settings). Not with NOVA_DEMO=1
+#                        app's home folder, or s3://<bucket>/<key> (with the NOVA_BACKUP_S3_* settings)
 #   NOVA_SEED_SHA256     the seed's sha256 (`nova seed save` prints it): any other seed is refused
 #   NOVA_SEED_OWNER      with NOVA_SEED and NOVA_TAPAS_OWNER: the member of the seed (id or name) that Tapas name is linked
 #                        to as it is loaded; every other member's Tapas name is cleared and every token and sign-in the seed
@@ -102,10 +104,6 @@ on_signal() { shutdown; exit 0; }
 trap on_signal TERM INT
 
 fail() { say "$*"; shutdown; exit 1; }
-
-if [ -n "${NOVA_SEED:-}" ] && [ "${NOVA_DEMO:-}" = "1" ]; then
-    fail "NOVA_SEED and NOVA_DEMO=1 are both set: a seed holds its own records, so set one or the other"
-fi
 
 # ------------------------------------------------------------------------------------------- 1. mongod
 if [ -z "${NOVA_DATABASE:-}" ]; then
@@ -242,22 +240,16 @@ if [ -n "${NOVA_SEED:-}" ]; then
 fi
 
 # ------------------------------------------------------------------------------------------ 4. nova init
-# FRESH: this start made the demo (mongod here, and `nova init` set up a new organization), so the self-check may write to
-# it. A demo kept from an earlier start, in a database outside the pod, is written nothing.
-FRESH=()
 if [ -n "$SEEDED" ]; then
-    :   # the seed is the organization; the self-check writes nothing to it
+    :   # the seed is the organization
 elif [ -n "${NOVA_OVERLAY:-}" ]; then
-    DEMO=()
-    [ "${NOVA_DEMO:-}" = "1" ] && DEMO=(--demo)
-    say "nova init --if-new --overlay $NOVA_OVERLAY ${DEMO[*]:-}"
-    nova init --if-new --overlay "$NOVA_OVERLAY" "${DEMO[@]}" > "$RUN/init.out" 2>&1
+    # an empty database gets the overlay's definitions and nothing else: no people (they come from Tapas: NOVA_TAPAS_OWNER is
+    # the first owner) and no records
+    say "nova init --if-new --overlay $NOVA_OVERLAY"
+    nova init --if-new --overlay "$NOVA_OVERLAY" > "$RUN/init.out" 2>&1
     INIT_CODE=$?
     cat "$RUN/init.out"
     [ "$INIT_CODE" -eq 0 ] || fail "nova init failed"
-    if [ -n "$MONGO_PID" ] && [ "${NOVA_DEMO:-}" = "1" ] && grep -q " is set up in the database " "$RUN/init.out"; then
-        FRESH=(--fresh)
-    fi
 else
     say "NOVA_OVERLAY is not set: no organization is set up here"
 fi
@@ -274,7 +266,7 @@ NOVA_PID=$!
 import socket, sys
 socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=1).close()
 PY
-        then exec nova selfcheck --port "$PORT" "${FRESH[@]}"; fi   # exec: CHECK_PID is the self-check itself
+        then exec nova selfcheck --port "$PORT"; fi   # exec: CHECK_PID is the self-check itself
         sleep 0.5
     done
     exit 1

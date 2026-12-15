@@ -300,7 +300,7 @@ What the lines say:
   with stays.
 - A scheme's `"restricted": false` is only for data anyone may see (opening hours). Putting an agent or a service in a
   group that may view a restricted scheme waits for a second policy owner.
-- A member that is an agent needs a `sponsor`: an active person.
+- A member that is an agent needs a `sponsor`: an active person. An overlay that names no people says `"sponsor": "first-owner"`: the agent is made when the organization's first owner is (the first visit by `NOVA_TAPAS_OWNER` under Tapas, or `nova init --owner "Name"` without it), with that person as its sponsor. The first owner also holds the organization's `owner` relation. An overlay names no people of its own: they come from Tapas, each admitted into groups by a member admin.
 - Who may do what is in `groups`, `schemes`, `members[].groups` and `access`, and nowhere else. The next section says how.
 
 A key the overlay says replaces the base's whole (`groups`, `members`...), except `organization`, which is said a key at a

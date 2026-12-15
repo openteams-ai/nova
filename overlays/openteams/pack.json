@@ -1,5 +1,5 @@
 {
-  "version": "16",
+  "version": "17",
   "base": "base",
   "requires": ["dms>=54"],
   "leave_out": {
@@ -37,8 +37,10 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.38",
+    "requires_core": "1.45",
     "changes": [
+      "17: the overlay names no people: they come from Tapas (or `nova init --owner`), each admitted into groups by a member admin. The analyst agent is made with the first owner as its sponsor (its `sponsor` says first-owner), and the first owner holds the organization's owner relation. The SBIR lead is found from the SBIR lead group (one person; several: the Default owner setting names one; none: the month's run waits and tells the owners), no longer the member named in `lead`.",
+      "17: installing the overlay makes no SBIR records: the two SBIR spaces are made when the lead opens the first month, the agencies come from the setting until there are Agency records, and a month's batch is a plain document until a summary template is released. The upgrade that made that template as a draft is gone.",
       "16: the analyst agent's fill skill says a missing fact is no reason to pass a chunk up: it leaves that tag empty ({REQUIRES INPUT} in red) and names it in gaps, and handles a judgement reserved to people (a commitment, a price to quote, an eligibility claim, a legal or security statement) the same way, naming it in gaps as a decision for the SME, fills a figure the documents state like any other fact, and escalates only for data that contradicts itself or looks suspicious; it is also told that a field may carry the template's guidance.",
       "16: when the SME hands in a chunk, the gaps comment says what is still not known and no longer names the analyst agent.",
       "16: the analyst agent's answer to a field may not just copy that field's guidance (the whole of it, or the start of one the form cut short with an ellipsis): it is refused, naming the tags, as an answer that repeats the form's own words; the overlay needs dms 54, which shows each field's guidance in the form.",
@@ -70,7 +72,6 @@
         "simulation"
       ],
       "max_topics": 30,
-      "lead": "priya",
       "space": "SBIR Documents",
       "templates_space": "SBIR Templates",
       "topics_folder": "Topics",
@@ -291,57 +292,11 @@
   },
   "members": [
     {
-      "id": "sophie",
-      "name": "Sophie Tremblay",
-      "title": "Managing director",
-      "groups": ["director", "sbir-manager"],
-      "owner": true
-    },
-    {
-      "id": "ethan",
-      "name": "Ethan Bouchard",
-      "title": "Senior engineer",
-      "groups": ["sbir-sme", "document-author", "document-controller"]
-    },
-    {
-      "id": "chloe",
-      "name": "Chloe Campbell",
-      "title": "Engineer",
-      "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
-      "groups": ["sbir-sme", "document-author"]
-    },
-    {
-      "id": "noah",
-      "name": "Noah Wilson",
-      "title": "Engineer",
-      "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
-      "groups": ["sbir-sme", "document-author"]
-    },
-    {
-      "id": "hannah",
-      "name": "Hannah Roy",
-      "title": "Engineer",
-      "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
-      "groups": ["sbir-sme", "document-author"]
-    },
-    {
-      "id": "daniel",
-      "name": "Daniel MacDonald",
-      "title": "Director of delivery",
-      "groups": ["director", "sbir-manager"]
-    },
-    {
-      "id": "priya",
-      "name": "Priya Singh",
-      "title": "Engagement lead",
-      "groups": ["sbir-lead", "document-author", "document-controller"]
-    },
-    {
       "id": "sbir-analyst",
       "kind": "agent",
       "name": "SBIR analyst agent",
       "title": "Reviews each month's new SBIR topics against what the company has done, and fills the submission for each topic taken",
-      "sponsor": "sophie",
+      "sponsor": "first-owner",
       "groups": ["sbir-analyst"],
       "profile": {
         "model": "anthropic/claude-sonnet-5-5",
