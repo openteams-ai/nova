@@ -271,7 +271,7 @@ image has h5py (what the `hdf5` extra adds); outside the image, steps 1b and 2 n
 4. **Set** `NOVA_SEED` to its path (or `s3://` address) and `NOVA_SEED_SHA256` to the sha256 from step 2. Where the
    Tapas names differ, also name an owner (`NOVA_SEED_OWNER` with `NOVA_TAPAS_OWNER`, "Who the people are", above).
 5. **Restart the app.** The start loads the file into the empty database; read the log for the load, the owner link
-   and the self-check. Anyone who needs a token or passphrase gets a new one after an export.
+   and the self-check. Anyone who needs a token gets a new one after an export.
 
 Two cautions:
 

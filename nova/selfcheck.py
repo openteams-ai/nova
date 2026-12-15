@@ -261,11 +261,11 @@ def outside_hosts(ctx: Context):
 
 
 # ------------------------------------------------------------------------------------------- asking the server
-def fetch(ctx: Context, path: str, *, headers: dict | None = None, data: bytes | None = None,
+def fetch(ctx: Context, path: str, *, headers: dict | None = None,
           timeout: float | None = None) -> tuple[int, dict, bytes]:
     """One request to the server on this machine, redirects not followed: ``(status, headers, body)``. An error status
     is an answer, not a failure; a server that does not answer raises ``CheckFailed``."""
-    req = urllib.request.Request(f"http://127.0.0.1:{ctx.port}{path}", data=data, headers=headers or {})
+    req = urllib.request.Request(f"http://127.0.0.1:{ctx.port}{path}", headers=headers or {})
     try:
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout or TIMEOUT) as r:
             return r.status, dict(r.headers), r.read(4_000_000)

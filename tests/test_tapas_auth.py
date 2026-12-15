@@ -622,6 +622,18 @@ def test_a_member_signs_with_no_passphrase_even_when_they_hold_one(hub, tapas_en
     assert 'action="/logout"' not in v.get("/board")[1] and "Act as someone else" not in v.get("/board")[1]
 
 
+def test_the_team_page_offers_no_passphrase_under_tapas(hub, tapas_env):
+    """Tapas signs people in: a member admin's page for a person has no Passphrase card (no set-up code, no issued
+    passphrase), and a person's own profile no place to set one."""
+    admit_as(hub, "rana", ALICE)   # a policy owner who manages members
+    assert hub.can(M(hub, "rana"), "member_admin", "organization:main") or hub.is_policy_owner(M(hub, "rana"))
+    v = Viewer(App(hub))
+    for mid in ("amara", "rana"):
+        code, page, _ = v.get(f"/team/{mid}")
+        assert code == 200 and "<h2>Passphrase</h2>" not in page, mid
+        assert "setup-code" not in page and "issue-passphrase" not in page and 'id="passphrase"' not in page, mid
+
+
 # ------------------------------------------------------------------------- an organization that starts with no people
 @pytest.fixture
 def empty_team(tapas_env, monkeypatch):

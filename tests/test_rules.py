@@ -7283,13 +7283,16 @@ def test_the_setup_code_refusal_names_who_may_issue_it_or_the_holders_command(hu
             assert ok == (refused is None), (actor["id"], target)
 
 
-def test_no_one_sets_another_persons_passphrase_from_the_command_line(hub, monkeypatch):
+def test_no_one_sets_another_persons_passphrase_from_the_command_line(hub, monkeypatch, capsys):
     """A passphrase is set by its person (a setup code for the first): there is no command, call or page that sets
     other people's, as the demo's ``member set-passphrase`` did."""
     from nova import cli
     assert not hasattr(hub, "set_demo_passphrases") and not hasattr(cli, "_passphrase_given")
-    with pytest.raises(SystemExit):  # the argument parser knows no such member command
+    monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)  # so a refusal is the parser's, not "no such member"
+    with pytest.raises(SystemExit) as exc:  # the argument parser knows no such member command
         cli.main(["member", "set-passphrase", "--every-person", "--as", "rana"])
+    assert exc.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
     with pytest.raises(Denied):  # not even a member admin sets it for someone else
         hub.set_passphrase(M(hub, "rana"), "amara", "kettle orchard lantern")
     assert not hub.has_passphrase("amara")

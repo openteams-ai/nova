@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.47"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.49"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -97,7 +97,7 @@ CORE_CONTRACT = "1.47"  # 1.1: a decimal field (exact text) and a table field (a
 # tuples are ``group:`` and ``scheme:`` ones; the core base type ``Group`` (a group's record: name, what it is for, only
 # people, only agents, no longer defined; a group's ``agents_only`` is the other side of ``people_only``: a person is refused it), and the type ``UserGroup`` under it that Nova keeps, one record for each group; the older keys (``roles``, ``data_classes``, ``grants``, ``role_words``, ``members[].roles``, a type's or field's ``data_class``, ``trigger.starters``, a work's ``role``) are refused at load, who takes a state's work is the groups that take the exits out of it (an exit with no list uses the Move list of the record type's scheme), and Settings has no role or access class proposals
 # 1.45: an overlay may name no people: a member of an overlay may say ``"sponsor": "first-owner"`` (an agent or service made with the organization's first owner as its sponsor, when that person is made), and the first owner (``NOVA_TAPAS_OWNER``'s first visit, or ``nova init --owner``) also holds the organization's ``owner`` relation
-# 1.47: no demo picker: Tapas mode has no ``/pick`` page and no one acts as another person, a signature there asks for no passphrase, ``nova member set-passphrase`` and ``nova selfcheck --fresh`` are gone, the self-check only reads, and an upgrade drops the ``demo_picks`` collection
+# 1.49: no demo picker: Tapas mode has no ``/pick`` page and no one acts as another person, a signature there asks for no passphrase, ``nova member set-passphrase`` and ``nova selfcheck --fresh`` are gone, the self-check only reads, and an upgrade drops the ``demo_picks`` collection
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
