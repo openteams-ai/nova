@@ -4309,12 +4309,15 @@ def field_problems(rt: RecordType, rec: dict, names, *, members=None, is_a=None)
             for p in [_field_problem(rt, f, rec, True, members, is_a)] if p]
 
 
-def validate(rt: RecordType, rec: dict, *, partial_ok: bool = False, members=None, is_a=None) -> list[str]:
+def validate(rt: RecordType, rec: dict, *, partial_ok: bool = False, members=None, is_a=None,
+             before: dict | None = None) -> list[str]:
     """Every problem with ``rec`` as a record of type ``rt``. ``is_a(type, target)``: whether a type stands for a
-    reference's target (a ``Subject`` target takes a Client when Client extends Subject)."""
+    reference's target (a ``Subject`` target takes a Client when Client extends Subject). ``before``: the record as it
+    was held; under ``strict`` a top-level key no field declares that it already held, unchanged, still saves (a type
+    that dropped a field keeps what its records held; a new or changed one is refused)."""
     problems = []
     if rt.strict:
-        extra = sorted(k for k in rec if k not in rt.top_keys())
+        extra = sorted(k for k in rec if k not in rt.top_keys() and not (before and k in before and before[k] == rec[k]))
         if extra:
             problems.append(f"{rt.label}: {', '.join(extra)} {'is not a field' if len(extra) == 1 else 'are not fields'}"
                             f" of this record type")
