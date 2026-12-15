@@ -66,6 +66,8 @@ class TapasMixin:
         return found
 
     # ------------------------------------------------------------------ the first owner
+    FIRST_OWNER = "first-owner"   # what a pack member's ``sponsor`` says for "whoever is made the first owner"
+
     def first_tapas_owner(self, viewer: tapas.Viewer) -> dict | None:
         """On a fresh install, the first visit by ``NOVA_TAPAS_OWNER`` makes that Tapas name the organization's first
         owner, by the installer (as ``recover_policy_owner`` does for the server holder). None when it is not that
@@ -75,27 +77,52 @@ class TapasMixin:
             return None
         if self.policy_owner_count() or self.member_by_tapas(viewer.id):
             return self.member_by_tapas(viewer.id)
-        installer = {"id": f"tapas:{viewer.id}", "kind": "installer"}
+        return self.make_first_owner(viewer.name or viewer.user or viewer.id, email=viewer.email, tapas_id=viewer.id,
+                                     how="NOVA_TAPAS_OWNER, the first time they opened a fresh install")
+
+    def make_first_owner(self, name: str, *, email: str = "", tapas_id: str = "", how: str = "") -> dict | None:
+        """The organization's first owner, made by the installer: a person in the groups that hold ``policy_owner`` and
+        ``member_admin``, with the organization's ``owner`` relation, and then every agent the overlay says is
+        sponsored by ``"first-owner"`` (an agent has no Tapas name to be found by, so it is made with the person who
+        is accountable for it). Used for the first visit of ``NOVA_TAPAS_OWNER`` and by ``nova init --owner``. None when
+        the organization has a policy owner already."""
+        from .hub import Invalid, member_ref
+        name = " ".join(str(name or "").split())
+        if not name:
+            raise Invalid("the first owner needs a name")
+        installer = {"id": f"tapas:{tapas_id}" if tapas_id else "installer:first-owner", "kind": "installer"}
 
         def granted(rel):
             return {t[2].removeprefix("group:").removesuffix("#member")
                     for t in self.authz.read(obj="organization:main", relation=rel) if t[2].startswith("group:")}
         owners, admins = granted("policy_owner"), granted("member_admin")
         roles = sorted(owners & admins) or sorted(owners | admins)  # one role that does both, else the roles that do
-        name = viewer.name or viewer.user or viewer.id
         mid = self._free_member_id(_slug(name) or "owner")
         with self.db:
-            if self.policy_owner_count() or self.member_by_tapas(viewer.id):  # another visit got there first
-                return self.member_by_tapas(viewer.id)
-            self._create_member(installer, {"id": mid, "kind": "person", "name": name, "email": viewer.email,
-                                            "roles": roles, "external_id": viewer.id})
+            if self.policy_owner_count() or (tapas_id and self.member_by_tapas(tapas_id)):  # another visit got there first
+                return self.member_by_tapas(tapas_id) if tapas_id else None
+            self._create_member(installer, {"id": mid, "kind": "person", "name": name, "email": email, "roles": roles,
+                                            **({"external_id": tapas_id} if tapas_id else {})})
             if not roles:
                 self.authz.write([("organization:main", "policy_owner", f"member:{mid}"),
                                   ("organization:main", "member_admin", f"member:{mid}")])
+            self.authz.write([("organization:main", "owner", member_ref(mid))])
+            made = self._make_agents_of_first_owner(installer, mid)
             self.track.append(installer, "member.owner_first", f"member:{mid}",
-                              data={"tapas_id": viewer.id, "roles": roles,
-                                    "by": "NOVA_TAPAS_OWNER, the first time they opened a fresh install"})
+                              data={"tapas_id": tapas_id or None, "roles": roles, "agents": made,
+                                    "by": how or "the person who set the organization up"})
         return self.member(mid)
+
+    def _make_agents_of_first_owner(self, installer: dict, owner_id: str) -> list[str]:
+        """The agents and services the overlay (or a module) names with ``"sponsor": "first-owner"``, made now with the first
+        owner as their sponsor, unless they are there already."""
+        made = []
+        for part in self.pack.all_parts() if getattr(self, "pack", None) else []:
+            for m in part.members:
+                if m.get("sponsor") == self.FIRST_OWNER and not self.db.members.exists({"_id": m["id"]}):
+                    self._create_member(installer, {**m, "sponsor": owner_id})
+                    made.append(m["id"])
+        return made
 
     def _free_member_id(self, base: str) -> str:
         """``base``, or ``base-2``, ``base-3`` ... the first no member has."""

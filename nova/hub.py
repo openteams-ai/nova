@@ -1910,6 +1910,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._install_part(installer, c, c.id, croot)
             self._install_part(installer, p, "", root)
             for m in sorted(p.members, key=lambda m: m.get("kind", "person") != "person"):
+                if m.get("sponsor") == self.FIRST_OWNER:   # made with the first owner (``make_first_owner``)
+                    continue
                 self._create_member(installer, m, cause=root)
                 if m.get("owner"):
                     self.authz.write([("organization:main", "owner", member_ref(m["id"]))])

@@ -1,6 +1,7 @@
 """nova: set up an organization, serve it, run its agents, check its track.
 
     nova init --overlay <name or path> --demo   an overlay by example name or path
+    nova init --overlay <name or path> --owner "Name"   the same, with the first owner named (installs without Tapas)
     nova overlay status|review|upgrade           the installed overlay, under change control
     nova serve --dev                             web + API on http://127.0.0.1:8200/
     nova portal serve --dev --token-file portal.token   the booking portal on http://127.0.0.1:8210/,
@@ -161,6 +162,8 @@ def cmd_init(args):
         from . import seed as seedmod
         if args.demo:
             raise SystemExit("a seed holds its own records: pass --seed or --demo, not both")
+        if getattr(args, "owner", None):
+            raise SystemExit("a seed holds its own people: pass --seed or --owner, not both (`nova seed load --owner` links one)")
         manifest = seedmod.read(Path(seed_dir), path)  # refused before anything is dropped
     with database() as store:
         if store.load_mark() and not args.force:  # half a seed is neither there already nor to be replaced unasked
@@ -183,6 +186,11 @@ def cmd_init(args):
     hub = build_hub(args, pack=path, access_warnings=False)
     hub.install(path, demo=args.demo)
     hub.db.set_setting("overlay", str(hub.pack.dir))  # alongside `pack`: later commands know the overlay
+    if getattr(args, "owner", None):  # an install without Tapas: the first owner is named here, by the installer
+        try:
+            hub.make_first_owner(args.owner, how="nova init --owner")
+        except HubError as exc:
+            raise SystemExit(str(exc)) from None
     say_access_warnings(hub)  # now that its workflows are in force
     p = hub.organization
     print(f"{p.get('name')} is set up in the database {name} (state in {sd}/) with the {overlay} "
@@ -1360,6 +1368,10 @@ def main(argv=None):
     p.add_argument("--overlay", help="the overlay to set up: a directory holding one, or the name of an example "
                                      "under overlays/ (required)")
     p.add_argument("--demo", action="store_true", help="add the overlay's demo records and start some work")
+    p.add_argument("--owner", metavar="NAME",
+                   help="the first owner's name, for an install without Tapas (under Tapas the first visit by NOVA_TAPAS_OWNER "
+                        "makes the first owner): a person who is a policy owner and member admin and holds the organization's "
+                        "owner relation, with the agents the overlay sponsors by its first owner")
     p.add_argument("--force", action="store_true",
                    help="replace an existing organization: drops its database and sets its track's anchors aside")
     p.add_argument("--seed", help="start from a seed (`nova seed save`) instead of installing the overlay: its records, "
