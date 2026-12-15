@@ -3170,7 +3170,7 @@ def test_starting_the_monthly_check_by_hand_lands_on_the_batch_it_opened_and_the
     code, dialog = call(web, "GET", "/start/openteams-sbir-monthly", token(firm, "priya"))
     assert code == 200
     first = re.search(r'<p class="muted">(.*?)</p>', dialog, re.S).group(1)
-    assert first == "Opens this month&#x27;s batch of new solicitation topics for review, unless it is already open. The clock also does this on the first of each month."
+    assert first == "Opens a batch of new solicitation topics for review. The clock opens the month&#x27;s first on the 1st; by hand, it opens another, such as December 2026-1."
     code, where = _start_by_hand(web, firm, "priya", "openteams-sbir-monthly")
     (b,) = batches(firm)
     assert code == 303 and where == f"/records/SbirBatch/{b['id']}"        # the batch's page (no prefix: the gateway adds it), not the run's
