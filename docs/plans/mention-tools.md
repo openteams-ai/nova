@@ -28,6 +28,8 @@ keeps its range.
     `commentRangeStart w:id="N"` until `commentRangeEnd w:id="N"`.
   - The markers are siblings of runs inside a `w:p`. A range can span runs and paragraphs; CODE ends it with an empty
     `<w:r/>` before the end marker.
+  - Limit: every range in these fixtures sits inside one paragraph. No file here has a range across paragraphs, so
+    joining paragraphs (with `"\n"`, as `filetext` does) is the rule but is not proven on a CODE file.
   - Example (`code-threads.docx`):
     `<w:commentRangeStart w:id="0"/><w:r><w:t xml:space="preserve">The pump </w:t></w:r><w:r/><w:commentRangeEnd w:id="0"/>`.
 - odt:
