@@ -35,6 +35,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         elif self.path == "/" and SERVED["root"] != 401:
             body = b"hello"
             self.send_response(SERVED["root"])
+            if 300 <= SERVED["root"] < 400:
+                self.send_header("Location", "/elsewhere")   # followed, it would answer 401
         else:
             body = b"sign in"
             self.send_response(401)

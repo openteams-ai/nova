@@ -7312,20 +7312,23 @@ def test_the_member_command_issues_a_setup_code_moves_a_sponsor_and_revokes_a_cr
     hub.redeem_setup_code(who, code, "kettle orchard lantern")   # the code is real, and sets their passphrase
     assert hub.has_passphrase(who)
     agent = hub.member("scribe-agent")
-    other = None
-    for m in hub.members("person"):   # the first person who may be named (a sponsor must reach as far as the agent)
-        if m["status"] == "active" and m["id"] not in (agent["sponsor"], "rana"):
-            try:
-                cli.main(["member", "sponsor", "scribe-agent", m["id"], "--as", "rana"])
-            except SystemExit:
-                continue
-            other = m["id"]
-            break
-    assert other and hub.member("scribe-agent")["sponsor"] == other
+    assert agent["sponsor"] == "amara"
+    other = "noor"   # reaches as far as the agent does; rana, who runs the command, may not name themselves
+    cli.main(["member", "sponsor", "scribe-agent", other, "--as", "rana"])
+    assert hub.member("scribe-agent")["sponsor"] == other
     token = hub.issue_token(M(hub, other), "scribe-agent", "cli")
     live = next(t for t in hub.tokens(M(hub, "rana"), "scribe-agent") if not t["revoked"])
     cli.main(["member", "revoke", "scribe-agent", live["id"], "--as", "rana"])
     assert hub.credential(token) is None
+
+
+def test_the_member_command_approves_a_waiting_change_of_groups(hub, monkeypatch, capsys):
+    from nova import cli
+    monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)
+    hub.add_member(M(hub, "rana"), {"id": "dr-chen", "name": "Dr. Wei Chen", "roles": ["workshop-director"]})
+    assert "workshop-director" not in hub.member("dr-chen")["roles"]   # waits for a second policy owner
+    cli.main(["member", "approve-groups", "dr-chen", "--as", "amara"])
+    assert "workshop-director" in hub.member("dr-chen")["roles"] and "is in: " in capsys.readouterr().out
 
 
 def test_writing_demo_into_an_install_event_does_not_make_a_hub_a_demo(tmp_path, monkeypatch):
