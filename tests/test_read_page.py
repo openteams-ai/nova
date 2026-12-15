@@ -56,7 +56,7 @@ class Site:
                 elif path == "/image":
                     self.send(200, b"\x89PNG\r\n\x1a\n" + b"0" * 50, "image/png")
                 elif path == "/to-http":  # an address on another host over http, which a https-only read must not follow
-                    self.send(302, extra=[("Location", "http://192.0.2.1/x")])
+                    self.send(302, extra=[("Location", "http://93.184.216.34/x")])
                 elif path == "/untyped-binary":
                     self.send(200, b"\x00\x01\x02binary" * 20, "")
                 elif path == "/utf16":  # a UTF-16 page with a byte-order mark and no Content-Type
@@ -130,10 +130,17 @@ def test_the_test_hook_lets_its_own_http_server_through(hub, site):
             hub.read_page(f"http://127.0.0.1:{int(site.netloc.split(':')[1]) + 1}/page")
 
 
-def test_a_redirect_to_a_hop_that_is_not_https_is_refused(hub, site):
+def test_a_redirect_to_a_hop_that_is_not_https_is_refused(hub, site, monkeypatch):
     # No https server is served in a test: the start is the hooked http server (exempt), the redirect goes to an
     # http address the hook does not name, which the https-only check refuses at that hop (the same loop an https
-    # start runs), so nothing is sent to it.
+    # start runs), so nothing is sent to it. A TEST-NET address would be refused earlier as not public and leave the
+    # hop check untested, so the public-looking address stays and any connection to it fails the test.
+    real = internet._Plain
+
+    def guarded(host, *a, **k):
+        assert host != "93.184.216.34", "a connection was made to the redirect's address"
+        return real(host, *a, **k)
+    monkeypatch.setattr(internet, "_Plain", guarded)
     with pytest.raises(internet.Blocked, match="only https"):
         hub.read_page(site.url + "/to-http")
     assert site.hits == ["/to-http"]
