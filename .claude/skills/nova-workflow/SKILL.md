@@ -76,6 +76,9 @@ something else. Refer to the issue in each PR (`Part of #N`, or `Closes #N` on t
 
 - The whole suite runs on GitHub Actions (`.github/workflows/tests.yml`) for every PR. A green PR run is what lets a
   change merge.
+- **Tests stop at the first failure** (pytest `-x`; the first failing shard stops the others; one failing CI job cancels
+  the rest). For the full list of failures: `NOVA_TEST_ALL=1` locally, or `gh workflow run tests.yml --ref <branch>
+  -f all=true` on CI (`-f coverage=true` also runs everything).
 - Locally, run only targeted tests: the file or `-k` your change touches, against `scripts/test-mongo.sh`. Don't run
   the full suite locally. Leave other sessions' containers alone.
 - **Wait for CI without polling.** Get the run id with `gh run list --repo spectre-ns/nova --branch <branch> -L 1`.

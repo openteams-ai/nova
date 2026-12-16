@@ -9,6 +9,7 @@ import pytest
 
 from nova import filetext, pdf, sources
 from nova.integrations import collabora as cool
+from nova.integrations import convert as conv
 from test_filetext_office import deck, small_xlsx, slide
 
 NS = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
@@ -21,7 +22,7 @@ NS = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
 def odf(kind: str, body: str) -> bytes:
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w") as z:
-        z.writestr("mimetype", cool.mime_of(kind))
+        z.writestr("mimetype", conv.mime_of(kind))
         z.writestr("content.xml", f'<office:document-content {NS}><office:body>{body}</office:body>'
                                   f'</office:document-content>')
     return b.getvalue()
@@ -97,7 +98,7 @@ class Fake:
 def fake(monkeypatch):
     for k in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_DISCOVERY_URL", "NOVA_COLLABORA_CONVERT_URL"):
         monkeypatch.delenv(k, raising=False)
-    cool.reset_conversion()
+    conv.reset_conversion()
     made = []
 
     def make(results, **kw):
@@ -109,7 +110,7 @@ def fake(monkeypatch):
     yield make
     for f in made:
         f.close()
-    cool.reset_conversion()
+    conv.reset_conversion()
 
 
 def test_the_multipart_request(fake):
@@ -163,7 +164,7 @@ def test_xlsx_goes_to_collabora_and_falls_back_when_it_fails(fake, caplog):
 
 def test_a_timeout_falls_back_and_is_logged(fake, monkeypatch, caplog):
     fake({"odp": ODP}, delay=30.0)  # answers only when the test is over: the 0.2 s timeout comes first, whatever the load
-    monkeypatch.setattr(cool, "CONVERT_TIMEOUT", 0.2)
+    monkeypatch.setattr(conv, "CONVERT_TIMEOUT", 0.2)
     deck_bytes = deck(["s.xml"], {"s.xml": slide("Native", ["words"])})
     with caplog.at_level("WARNING", logger="nova.collabora"):
         assert filetext.text_of(deck_bytes, "secret-plans.pptx") == "Slide 1: Native\nwords"
@@ -171,13 +172,13 @@ def test_a_timeout_falls_back_and_is_logged(fake, monkeypatch, caplog):
 
 
 def test_unreachable_collabora_is_not_asked_again_for_a_while(monkeypatch, caplog):
-    cool.reset_conversion()
+    conv.reset_conversion()
     monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:1")  # nothing listens there
     with caplog.at_level("WARNING", logger="nova.collabora"):
         assert filetext.text_of(b"x", "a.xls") is None
         assert filetext.text_of(b"x", "b.doc") is None
     assert [r.getMessage() for r in caplog.records] == ["Collabora could not convert a .xls file (unreachable)"]
-    cool.reset_conversion()
+    conv.reset_conversion()
 
 
 def test_no_server_configured_uses_only_the_native_readers(fake, monkeypatch):
@@ -191,13 +192,13 @@ def test_no_server_configured_uses_only_the_native_readers(fake, monkeypatch):
 def test_the_url_settings(monkeypatch):
     for k in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_DISCOVERY_URL", "NOVA_COLLABORA_CONVERT_URL"):
         monkeypatch.delenv(k, raising=False)
-    assert cool.convert_url() is None
+    assert conv.convert_url() is None
     monkeypatch.setenv("NOVA_COLLABORA_URL", "https://office.example.ca/")
-    assert cool.convert_url() == "https://office.example.ca"
+    assert conv.convert_url() == "https://office.example.ca"
     monkeypatch.setenv("NOVA_COLLABORA_DISCOVERY_URL", "http://collabora:9980")
-    assert cool.convert_url() == "http://collabora:9980"
+    assert conv.convert_url() == "http://collabora:9980"
     monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:9999/")
-    assert cool.convert_url() == "http://127.0.0.1:9999"
+    assert conv.convert_url() == "http://127.0.0.1:9999"
 
 
 def test_the_convert_url_alone_leaves_the_office_buttons_off(monkeypatch):
@@ -210,13 +211,13 @@ def test_the_convert_url_alone_leaves_the_office_buttons_off(monkeypatch):
 
 def test_a_file_over_the_upload_cap_is_not_sent(fake, monkeypatch):
     f = fake({"ods": ODS})
-    monkeypatch.setattr(cool, "MAX_UPLOAD", 10)
+    monkeypatch.setattr(conv, "MAX_UPLOAD", 10)
     assert filetext.text_of(b"x" * 11, "a.xls") is None and f.requests == []
 
 
 def test_a_result_over_the_cap_is_refused(fake, monkeypatch, caplog):
     fake({"ods": ODS})
-    monkeypatch.setattr(cool, "MAX_CONVERTED", 100)
+    monkeypatch.setattr(conv, "MAX_CONVERTED", 100)
     with caplog.at_level("WARNING", logger="nova.collabora"):
         assert filetext.text_of(b"x", "a.xls") is None
     assert caplog.records[0].getMessage() == "Collabora could not convert a .xls file (result too large)"
@@ -239,3 +240,16 @@ def test_an_empty_index_is_read_again_when_collabora_could_read_it(fake, monkeyp
     assert sources._read_again({**row, "at": sources._now()}, d) is False  # just tried
     assert sources._read_again({**row, "note": ""}, d) is False  # it had words
     assert sources._read_again(row, {**d, "name": "photo.png"}) is False  # a kind Collabora does not convert
+
+
+def test_collabora_still_names_what_convert_holds_and_shares_its_pause(monkeypatch):
+    """The editor's callers still import the conversion names from ``collabora``: they are ``convert``'s own, and its template
+    calls stop for the same pause after the converter could not be reached."""
+    for name in ("convert", "convert_url", "convert_target", "reset_conversion", "extension", "mime_of", "OFFICE_EXTENSIONS"):
+        assert getattr(cool, name) is getattr(conv, name), name
+    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:9")
+    conv.reset_conversion()
+    conv.note_down()
+    with pytest.raises(cool.CollaboraError, match="could not be reached a moment ago"):
+        cool.structure(b"x", "docx")
+    conv.reset_conversion()

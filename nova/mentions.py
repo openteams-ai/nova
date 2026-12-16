@@ -211,7 +211,50 @@ the file in ``field`` it is about, when it is about a file rather than the field
                                   cause=cause, source=source))
         return out
 
-    def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="") -> dict:
+    def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None) -> list[dict]:
+        """A person's ``reply`` in the thread ``c`` reaches the agents already in it (one mentioned there, or one that
+        wrote there), though it names none of them. Only a person's words do: an agent's reply tells no one. An ``@``
+        in the reply names who it is for, so then nobody else is told. An agent with a notice still open in this thread
+        gets no second one (it reads the whole thread when it answers); one that may no longer read the record, or that
+        only answers and is not let comment, is not told (the first on the track)."""
+        if author.get("kind") != "person" or reply.get("mentions"):
+            return []
+        cid = c["id"]
+        ids = list(dict.fromkeys(
+            [*(c.get("mentions") or []), *([c["by"]] if c.get("agent") else [])]
+            + [i for r in c.get("replies") or [] for i in [*(r.get("mentions") or []), *([r["by"]] if r.get("agent") else [])]]))
+        told, refused = [], []
+        for mid in ids:
+            try:
+                m = self.hub.member(mid)
+            except NotFound:
+                continue
+            if m["kind"] != "agent" or m.get("status") != "active" or not self.hub.hears_mentions(m):
+                continue
+            if self._has_open_notice(mid, ref, cid):
+                continue
+            if not self.may_see(m, ref):
+                refused.append(mid)
+                continue
+            told.append(m)
+        if refused:
+            self.hub.track.append(author, "mention.refused", ref, cause=cause,
+                                  data={"who": refused, "follow_up": True, "anchor": cid})
+        return [self._send(author, ref, m, text=reply["body"], anchor=cid, quote=c.get("quote") or "",
+                           field=c.get("field") or "", file=c.get("file") or "", cause=cause, source=reply["id"],
+                           follow_up=True) for m in told]
+
+    def _has_open_notice(self, mid: str, ref: str, anchor: str) -> bool:
+        """Whether a notice to ``mid`` from this thread is still open or claimed. The notice decides, not the mention
+        row: one acknowledged or put aside (``declined``) is closed whatever its row says."""
+        for row in self.db.mentions.find({"ref": ref, "anchor": anchor, "member": mid}):
+            item = self.db.items.get(row.get("item") or "")
+            if item and item.get("status") in ("open", "claimed"):
+                return True
+        return False
+
+    def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="",
+              follow_up: bool = False) -> dict:
         hub = self.hub
         from .engine import _item_doc, _new_id, home_run
         mid = newid.new("mn-")
@@ -222,7 +265,8 @@ the file in ``field`` it is about, when it is about a file rather than the field
         with self.db:
             seq = hub.track.append(author, "mention.created", ref, cause=cause,
                                    data={"mention": mid, "who": m["id"], "kind": m["kind"], "anchor": anchor,
-                                         "field": field, **({"file": file} if file else {})})
+                                         "field": field, **({"file": file} if file else {}),
+                                         **({"follow_up": True} if follow_up else {})})
             run_id = home_run(hub, MENTION_WORKFLOW, title=f"You were mentioned: {title}", started_by=author["id"],
                               cause=seq, record=ref, ctx={"mention": mid})
             item_id = _new_id("item")
@@ -230,13 +274,15 @@ the file in ``field`` it is about, when it is about a file rather than the field
             self.db.items.insert(_item_doc(
                 hub, id=item_id, run_id=run_id, step_id="look", kind="notice", role=None, assignee=m["id"],
                 persons_only=0, status="open", cause=seq,
-                title=f"{author['name']} {what} on “{title}”",
+                title=(f"{author['name']} replied in a thread you are in on “{title}”" if follow_up
+                       else f"{author['name']} {what} on “{title}”"),
                 output={"about": ref, "mention": mid}))
             doc = {"_id": mid, "id": mid, "ref": ref, "who": member_ref(m["id"]), "member": m["id"],
                    "kind": m["kind"], "by": author["id"], "anchor": anchor, "field": field, "file": file or "",
                    "quote": quote[:500], **({"source": source} if source else {}),
-                   "around": _around(text, m["id"]), "at": utcnow(), "item": item_id, "run": run_id,
-                   "answered": False}
+                   "around": text.strip()[:160] if follow_up else _around(text, m["id"]),
+                   **({"follow_up": True} if follow_up else {}),
+                   "at": utcnow(), "item": item_id, "run": run_id, "answered": False}
             self.db.mentions.insert(doc)
         if m["kind"] == "agent":
             hub.wake_agents()
