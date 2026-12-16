@@ -389,9 +389,13 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     if "/" not in ref:
         return []
     one = hub.is_a(ref.split("/", 1)[0], "Document")
-    if not one and (hub.records.read(*ref.split("/", 1)) or {}).get("every_field_required"):
-        left = lib.package_fields.still_to_fill(hub, ref)   # noqa: F821
-        return [f"Approving it is refused. {lib.package_fields.refusal(hub, ref, left)}"] if left else []   # noqa: F821
+    pkg = {} if one else (hub.records.read(*ref.split("/", 1)) or {})
+    if not one and (pkg.get("limits") or pkg.get("every_field_required")):
+        pf = lib.package_fields   # noqa: F821
+        problems, notes = pf.limit_problems(hub, pkg) if pkg.get("limits") else ([], [])
+        left = pf.still_to_fill(hub, ref) if pkg.get("every_field_required") else []
+        return ([f"Approving it is refused. {pf.limits_refusal(hub, ref, problems)}"] if problems else []) + notes \
+            + ([f"Approving it is refused. {pf.refusal(hub, ref, left)}"] if left else [])
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
     docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None}
     left = [r for r, d in docs.items() if d.get("status") != "released"
@@ -428,13 +432,17 @@ def provide_package_left(engine, run, step, member) -> list[str]:
     if not hub.is_a(ref.split("/", 1)[0], "DocumentPackage"):
         ref = schema.ref_of(rec.get("package")) or ""
         rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
-    if rec is None or not rec.get("every_field_required"):
+    if rec is None:
         return []
-    docs = lib.package_fields.unfilled_fields(hub, ref)   # noqa: F821
+    over = []
+    if rec.get("limits"):
+        problems, notes = lib.package_fields.limit_problems(hub, rec)   # noqa: F821
+        over = ([f"The package {hub.key_of(ref) or ref} is over its limits and is not sent on while it is:", *problems] if problems else []) + notes
+    docs = lib.package_fields.unfilled_fields(hub, ref) if rec.get("every_field_required") else []   # noqa: F821
     if not docs:
-        return []
+        return over
     n = sum(len(d["fields"]) for d in docs)
-    return [f"The package {hub.key_of(ref) or ref} has {n} field{'' if n == 1 else 's'} left to fill in {len(docs)} "
+    return over + [f"The package {hub.key_of(ref) or ref} has {n} field{'' if n == 1 else 's'} left to fill in {len(docs)} "
             f"document{'' if len(docs) == 1 else 's'}: it is not sent on while any is. Each document's page has Fill in its fields.",
             *[f"{d['document']} {d['title']}".strip() + ": " + ", ".join(f["title"] for f in d["fields"]) for d in docs]]
 
@@ -976,6 +984,8 @@ ACTION_PARAMS = {
          "help": "the type the package is made as: a kind of Document package the organization defines (one whose moves only its workflow makes, for instance); none: a document package"},
         {"name": "every_field_required", "label": "Every field required", "type": "boolean",
          "help": "the package is not sent for review, approved or released while any field of its documents is empty, still shows the template's guidance, or is marked {REQUIRES INPUT}"},
+        {"name": "limits", "label": "Limits", "type": "object",
+         "help": "what the package's documents may not go over, each part optional: fields {tag: most words}, sections {heading: most words} (the words under a heading of a Word document), pages {document title: most pages}, format {font, size (points), margins_in}; the package is not sent for review, approved or released while one is over"},
     ],
     "dms.package-fields": [
         {"name": "package", "label": "Package", "type": "string",

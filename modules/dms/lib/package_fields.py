@@ -11,6 +11,7 @@ dms 22 (the provider dms-still-to-fill). Standard library only."""
 
 import hashlib
 import json
+import re
 import zipfile
 from html import unescape
 
@@ -170,14 +171,311 @@ def check_package_filled(record: dict, hub, record_type=None) -> list[str]:
     """dms.package-filled, on the moves that send a package for review, approve it and release it: a package that says every
     field is required (``every_field_required``) goes on only once no document in it has a field that is empty, still
     shows the template's guidance, or holds :data:`MARK`. One that does not say so is not asked (dms-still-to-fill warns)."""
-    if not record.get("every_field_required") or not record.get("id"):
+    if not record.get("id"):
         return []
     rtype = getattr(record_type, "id", None) or record.get("resourceType") or "DocumentPackage"
     pkg = f"{rtype}/{record['id']}"
-    left = still_to_fill(hub, pkg)
-    if not left:
+    out = []
+    if record.get("every_field_required") and (left := still_to_fill(hub, pkg)):
+        out.append(schema.Sentence(refusal(hub, pkg, left)))
+    if record.get("limits") and (problems := limit_problems(hub, {**record, "resourceType": rtype})[0]):
+        out.append(schema.Sentence(limits_refusal(hub, pkg, problems)))   # dms 58: a package over its limits
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------------- limits
+LIMIT_KEYS = ("fields", "sections", "pages", "format")
+LISTED_PER_DOCUMENT = 3   # what is wrong in one document that a refusal names, one by one: past this it says how many more
+
+
+def check_limits(raw) -> dict:
+    """The ``limits`` a package is made with, as an object (an object, or its JSON text; blank is none): ``{"fields": {tag:
+    most words}, "sections": {heading: most words}, "pages": {document title: most pages}, "format": {"font": name, "size":
+    points, "margins_in": inches}}``, each part optional. Raises ValueError, in words, for anything else."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw) if raw.strip() else {}
+        except ValueError:
+            raise ValueError("limits is a JSON object with fields, sections, pages and format.") from None
+    if raw in (None, ""):
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("limits is an object with fields, sections, pages and format.")
+    odd = [k for k in raw if k not in LIMIT_KEYS]
+    if odd:
+        raise ValueError(f"limits has no part called {odd[0]}: its parts are fields, sections, pages and format.")
+
+    def count(v) -> bool:
+        return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+    keyed = {"fields": ("words", "a field's tag"), "sections": ("words", "a heading"), "pages": ("pages", "a document title")}
+    out: dict = {}
+    for part, (what, by) in keyed.items():
+        got = raw.get(part)
+        if got in (None, {}):
+            continue
+        if not isinstance(got, dict):
+            raise ValueError(f"limits.{part} is an object keyed by {by}, each with the most {what} it may have.")
+        for k, v in got.items():
+            if not str(k).strip() or not count(v):
+                raise ValueError(f"limits.{part}: {k!r} needs a whole number of {what} above zero, not {v!r}.")
+        out[part] = {str(k): int(v) for k, v in got.items()}
+    fmt = raw.get("format")
+    if fmt not in (None, {}):
+        if not isinstance(fmt, dict) or [k for k in fmt if k not in ("font", "size", "margins_in")]:
+            raise ValueError("limits.format is an object with font, size and margins_in, each optional.")
+        font, size, margins = fmt.get("font"), fmt.get("size"), fmt.get("margins_in")
+        if font is not None and not (isinstance(font, str) and font.strip()):
+            raise ValueError("limits.format.font is the name of a font, such as Times New Roman.")
+        for name, v in (("size", size), ("margins_in", margins)):
+            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
+                raise ValueError(f"limits.format.{name} is a number above zero ({'points' if name == 'size' else 'inches'}).")
+        out["format"] = {k: v for k, v in fmt.items() if v is not None}
+    return out
+
+
+def _word_count(text: str) -> int:
+    return len(str(text or "").split())
+
+
+def _field_texts(data: bytes, ext: str) -> dict[str, tuple[str, str]]:
+    """``{tag: (title, words)}`` of each field that holds an answer (not empty, not guidance, not marked) in a Word document
+    or a workbook; a tag that is in more than one place counts its first."""
+    flat = lib.office_flip   # noqa: F821
+    out: dict[str, tuple[str, str]] = {}
+    try:
+        if ext == "docx":
+            wc = lib.word_controls   # noqa: F821
+            zf = flat.open_zip(data)
+            for part in _word_parts(zf):
+                xml = flat.xml_text(zf, part) or ""
+                for c in wc.scan(xml):
+                    if wc.is_field(c) and c.tag not in out and wc.state(c) == "filled":
+                        out[c.tag] = ((c.alias or c.tag).strip(), unescape(c.shown))
+        elif ext == "xlsx":
+            titles = {fd.alias: fd.title for fd, st in lib.xlsx_fill.field_states(data) if st == "filled"}   # noqa: F821
+            for alias, words in lib.xlsx_fill.field_words(data).items():   # noqa: F821
+                out[alias] = (titles.get(alias, alias), words)
+    except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):
+        return {}
+    return out
+
+
+def _word_problems(hub, pkg_docs: list, fields: dict) -> list[str]:
+    asked = {str(k).casefold().removeprefix("fill_"): (k, int(v)) for k, v in fields.items()}
+    out = []
+    for ref, doc in pkg_docs:
+        got = _file(hub, doc)
+        if not got:
+            continue
+        for tag, (title, words) in _field_texts(*got).items():
+            if (hit := asked.get(tag.casefold().removeprefix("fill_"))) and (n := _word_count(words)) > hit[1]:
+                out.append(f"{title} in {_named(hub, ref, doc)} has {n} words, {n - hit[1]} more than the {hit[1]} it may have")
+    return out
+
+
+_PARA = re.compile(r"<w:p(?:\s[^>]*)?>(.*?)</w:p>", re.S)
+_PLACEHOLDER_RUN = re.compile(r'<w:r(?:\s[^>]*)?>(?:(?!</w:r>).)*?<w:rStyle\s+w:val="(?:ContentControlPlaceholder|PlaceholderText)"\s*/>.*?</w:r>', re.S)
+_TEXT = re.compile(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>")
+_LEVEL_STYLE = re.compile(r'<w:pStyle\s+w:val="Heading\s*(\d)"', re.I)
+_LEVEL_OUTLINE = re.compile(r'<w:outlineLvl\s+w:val="(\d)"')
+_NUMBERING = re.compile(r"^(?:\(?(?:[ivxlcdm]+|[a-z])[.)]\s+|\d+(?:\.\d+)*[.)]?\s+)", re.I)
+
+
+def _heading_key(text: str) -> str:
+    """A heading as compared: spaces and case ignored, a leading number (``I.``, ``2)``, ``1.2``) left off."""
+    t = " ".join(str(text or "").split())
+    return _NUMBERING.sub("", t, count=1).strip().casefold()
+
+
+def section_words(data: bytes) -> dict[str, tuple[str, int]]:
+    """The words under each heading of a Word document's body, by the heading as compared (:func:`_heading_key`):
+    ``{key: (heading as written, words)}``, the words of every paragraph (fields and tables included, a field's placeholder
+    not) after it up to the next heading of the same or a higher level (a lower one belongs to it). A heading that comes
+    twice counts both."""
+    flat = lib.office_flip   # noqa: F821
+    try:
+        zf = flat.open_zip(data)
+        xml = flat.xml_text(zf, flat.main_part(zf, "word/document.xml")) or ""
+    except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):
+        return {}
+    out: dict[str, tuple[str, int]] = {}
+    open_: list[tuple[int, str]] = []   # (level, key) of the headings the paragraphs now belong to
+    for m in _PARA.finditer(xml):
+        body = m.group(1)
+        lvl = _LEVEL_STYLE.search(body)
+        lvl = int(lvl.group(1)) if lvl else (int(o.group(1)) + 1 if (o := _LEVEL_OUTLINE.search(body)) else 0)
+        text = unescape("".join(_TEXT.findall(_PLACEHOLDER_RUN.sub("", body))))
+        if lvl:
+            open_ = [h for h in open_ if h[0] < lvl]
+            key = _heading_key(text)
+            if key:
+                open_.append((lvl, key))
+                out.setdefault(key, (" ".join(text.split()), 0))
+            continue
+        n = _word_count(text)
+        for _, key in open_:
+            out[key] = (out[key][0], out[key][1] + n)
+    return out
+
+
+def _section_problems(hub, pkg_docs: list, sections: dict) -> list[str]:
+    asked = {_heading_key(k): (k, int(v)) for k, v in sections.items()}
+    out = []
+    for ref, doc in pkg_docs:
+        att = doc.get("file") if isinstance(doc.get("file"), dict) else None
+        got = hub.db.get_file(att["blob"]) if att and att.get("blob") and _ext(att) == "docx" else None
+        if got is None:
+            continue
+        for key, (heading, n) in section_words(got[0]).items():
+            if (hit := asked.get(key)) and n > hit[1]:
+                out.append(f"The section {heading} in {_named(hub, ref, doc)} has {n} words, {n - hit[1]} more than the {hit[1]} it may have")
+    return out
+
+
+def pdf_pages(data: bytes, ext: str) -> int | None:
+    """How many pages a Word document comes to, by having Collabora make it a PDF and counting its pages; None when
+    Collabora is not set up or the conversion fails. A test puts its own in place of this."""
+    from nova.integrations import collabora
+    if not collabora.convert_url():
+        return None
+    pdf = collabora.convert(data, ext, "pdf")
+    if not pdf:
+        return None
+    try:
+        import io
+
+        from pypdf import PdfReader
+        return len(PdfReader(io.BytesIO(pdf)).pages)
+    except Exception:  # noqa: BLE001 - pypdf raises many kinds for a file it cannot read: no count
+        return None
+
+
+def _page_problems(hub, pkg_docs: list, pages: dict) -> tuple[list[str], list[str]]:
+    asked = {str(k).strip().casefold(): (k, int(v)) for k, v in pages.items()}
+    problems, notes = [], []
+    for ref, doc in pkg_docs:
+        hit = asked.get(str(doc.get("title") or "").strip().casefold()) or asked.get(hub.short_title(doc).strip().casefold())
+        att = doc.get("file") if isinstance(doc.get("file"), dict) else None
+        if not hit or not att or not att.get("blob") or _ext(att) != "docx":
+            continue
+        got = hub.db.get_file(att["blob"])
+        n = pdf_pages(got[0], "docx") if got is not None else None
+        if n is None:
+            notes.append(f"pages not checked: {_named(hub, ref, doc)} could not be made into a PDF to count its pages "
+                         f"(the office editor may not be set up)")
+        elif n > hit[1]:
+            problems.append(f"{_named(hub, ref, doc)} is {n} pages, {n - hit[1]} more than the {hit[1]} it may have")
+    return problems, notes
+
+
+_FONT = re.compile(r'<w:rFonts\b[^>]*?\bw:ascii="([^"]*)"')
+_SIZE = re.compile(r'<w:sz\s+w:val="(\d+)"')
+_RUN = re.compile(r"<w:r(?:\s[^>]*)?>(.*?)</w:r>", re.S)
+_RPR = re.compile(r"<w:rPr>(.*?)</w:rPr>", re.S)
+_PGMAR = re.compile(r"<w:pgMar\b([^>]*)/?>")
+_SIDES = ("top", "right", "bottom", "left")
+
+
+def _pts(half) -> str:
+    v = int(half) / 2
+    return str(int(v)) if v == int(v) else str(v)
+
+
+def _format_of(data: bytes, fmt: dict, name: str) -> list[str]:
+    """What is wrong with one Word document against ``fmt`` (``font``, ``size``, ``margins_in``), each in words: its default
+    font and size, runs set to another, sections with a narrower margin. The document is read as it is saved, not laid out."""
+    flat = lib.office_flip   # noqa: F821
+    font, size, margin = fmt.get("font"), fmt.get("size"), fmt.get("margins_in")
+    try:
+        zf = flat.open_zip(data)
+        styles = flat.xml_text(zf, "word/styles.xml") or ""
+        parts = [(part, flat.xml_text(zf, part) or "") for part in _word_parts(zf)]
+    except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):
         return []
-    return [schema.Sentence(refusal(hub, pkg, left))]
+    out: list[str] = []
+    default_font = default_size = None
+    dd = re.search(r"<w:docDefaults>.*?</w:docDefaults>", styles, re.S)
+    normal = re.search(r'<w:style\b[^>]*w:styleId="Normal"[^>]*>.*?</w:style>', styles, re.S)
+    for block in (dd.group(0) if dd else "", normal.group(0) if normal else ""):
+        if (m := _FONT.search(block)):
+            default_font = m.group(1)
+        if (m := _SIZE.search(block)):
+            default_size = m.group(1)
+    if font and default_font and default_font.casefold() != font.casefold():
+        out.append(f"{name} is set in {default_font}, not {font}")
+    if size and default_size and int(default_size) != round(size * 2):
+        out.append(f"{name} is set at {_pts(default_size)} point, not {_pts(round(size * 2))}")
+    bad_font, bad_size = {}, {}
+    for part, xml in parts:
+        for run in _RUN.finditer(xml):
+            if "<w:t" not in run.group(1) or not (rpr := _RPR.search(run.group(1))):
+                continue
+            f, z = _FONT.search(rpr.group(1)), _SIZE.search(rpr.group(1))
+            if font and f and f.group(1).casefold() != font.casefold():
+                bad_font[f.group(1)] = bad_font.get(f.group(1), 0) + 1
+            if size and z and int(z.group(1)) != round(size * 2):
+                bad_size[z.group(1)] = bad_size.get(z.group(1), 0) + 1
+    out += [f"{name} has {n} run{'' if n == 1 else 's'} of text in {f}, not {font}" for f, n in bad_font.items()]
+    out += [f"{name} has {n} run{'' if n == 1 else 's'} of text at {_pts(z)} point, not {_pts(round(size * 2))}"
+            for z, n in bad_size.items()]
+    if margin:
+        for part, xml in parts:
+            for m in _PGMAR.finditer(xml):
+                narrow = []
+                for side in _SIDES:
+                    v = re.search(rf'w:{side}="(-?\d+)"', m.group(1))
+                    if v is not None and int(v.group(1)) < margin * 1440 - 1:
+                        narrow.append(f"{side} {int(v.group(1)) / 1440:.2f} inch")
+                if narrow:
+                    out.append(f"{name} has margins narrower than {margin:g} inch ({', '.join(narrow)})")
+    return out
+
+
+def _format_problems(hub, pkg_docs: list, fmt: dict) -> list[str]:
+    out = []
+    for ref, doc in pkg_docs:
+        att = doc.get("file") if isinstance(doc.get("file"), dict) else None
+        if not att or not att.get("blob") or _ext(att) != "docx":
+            continue
+        got = hub.db.get_file(att["blob"])
+        said = _format_of(got[0], fmt, _named(hub, ref, doc)) if got is not None else []
+        out += said[:LISTED_PER_DOCUMENT]
+        if len(said) > LISTED_PER_DOCUMENT:
+            out.append(f"{_named(hub, ref, doc)} has {len(said) - LISTED_PER_DOCUMENT} more things wrong with its format")
+    return out
+
+
+def limit_problems(hub, record: dict) -> tuple[list[str], list[str]]:
+    """``(problems, notes)`` of a package against its ``limits``: ``problems`` are what is over a limit, each in words naming
+    the document by its key and title and a field by its title (a field or a section with more words than its most, a
+    document with more pages than its most, a Word document whose font, size or margins are not the ones asked for);
+    ``notes`` are what could not be checked (the pages, when the office editor cannot make the PDF). Both are empty for a
+    package with no limits."""
+    limits = record.get("limits") if isinstance(record.get("limits"), dict) else None
+    if not limits or not record.get("id"):
+        return [], []
+    rtype = record.get("resourceType") or "DocumentPackage"
+    docs = package_documents(hub, f"{rtype}/{record['id']}")
+    problems, notes = [], []
+    if limits.get("fields"):
+        problems += _word_problems(hub, docs, limits["fields"])
+    if limits.get("sections"):
+        problems += _section_problems(hub, docs, limits["sections"])
+    if limits.get("format"):
+        problems += _format_problems(hub, docs, limits["format"])
+    if limits.get("pages"):
+        more, said = _page_problems(hub, docs, limits["pages"])
+        problems += more
+        notes += said
+    return problems, notes
+
+
+def limits_refusal(hub, pkg: str, problems: list[str]) -> str:
+    name = hub.key_of(pkg) or hub.short_title(hub.records.read(*pkg.split("/", 1)) or {}) or pkg
+    n = len(problems)
+    return (f"{name} is over its limits and does not go on: {n} thing{'' if n == 1 else 's'} to put right. "
+            + "; ".join(problems) + ". Change the documents in the office editor (Edit), then try again.")
 
 
 # ------------------------------------------------------------------------------------------------------------- filling
