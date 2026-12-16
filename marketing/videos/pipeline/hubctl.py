@@ -4,9 +4,8 @@ product's runtime (pymongo); the video tooling never imports the product into it
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR owner
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR ack omar kayla
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR record CMP-3
-    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR theme light
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR clock
-    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR people < people.json   # {"people": [...], "theme": ...}
+    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR people < people.json   # {"people": [...], "theme": ...}: each one's Appearance
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR passphrases ana priya   # {"words": {id: words}}
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR drop
 
@@ -122,9 +121,11 @@ def main():
             if p.get("theme"):
                 h.db.atomic(h.set_preferences, h.member(p["id"]), {"theme": p["theme"]})
                 themed.append(p["id"])
-        if want.get("theme"):
-            h.db.atomic(h.set_preferences, owner, {"theme": want["theme"]})
-            themed.append(owner["id"])
+        if want.get("theme"):  # everyone else who is active (the owner, seeded people) takes the directions' theme
+            for m in h.members("person"):
+                if m["status"] == "active" and m["id"] not in themed:
+                    h.db.atomic(h.set_preferences, h.member(m["id"]), {"theme": want["theme"]})
+                    themed.append(m["id"])
         print(json.dumps({"added": added, "themed": themed}))
     elif a.cmd == "passphrases":
         # A setup code for each member, redeemed at once: the words are made here and printed on this command's stdout,

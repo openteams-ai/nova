@@ -208,3 +208,17 @@ def test_hubctl_acknowledges_a_notice_again_when_the_database_loses_the_transact
     assert got.returncode == 0, got.stderr[-1500:]
     out = json.loads(got.stdout.strip().splitlines()[-1])
     assert out["commits"] >= 2 and out["left"] == 0
+
+
+SEEDED = ("import sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Path(sys.argv[1]));o=h.member('ana-ng')\n"
+          "h.add_member(o,{'id':'rae','kind':'person','name':'Rae Wong','roles':[]})\n"
+          "h.set_preferences(h.member('rae'),{'theme':'dark'});print('true')")
+
+
+def test_a_person_already_stored_as_dark_comes_out_light_under_the_directions_theme(built):
+    hub, *_ = built
+    _run(hub, SEEDED)
+    assert _run(hub, SHOW)["rae"][1] == "dark"
+    hub.people([{"id": "priya", "name": "Priya Rao", "groups": [], "theme": "dark"}], "light")
+    got = _run(hub, SHOW)
+    assert got["rae"][1] == "light" and got["priya"][1] == "dark"  # her own entry still wins
