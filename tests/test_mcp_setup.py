@@ -457,3 +457,46 @@ def test_a_proposal_through_the_http_endpoint_carries_the_credentials_client(hub
     assert not res["isError"] and res["structuredContent"]["status"] == "proposed"
     (ev,) = proposed_events(hub, "type")
     assert ev["data"]["client"] == "test client" and ev["data"]["via"] == "model"
+
+
+# ================================================================== the version page (phase 4)
+NOTE = "Proposed from the Tapas chat: a model wrote this for"
+
+
+def page(hub, path, who="amara"):
+    from nova.web.server import App
+    code, _, body = App(hub, dev=True).handle("GET", path, {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")
+    assert code == 200, path
+    return body.decode()
+
+
+def test_the_version_page_says_a_type_came_from_the_chat_and_not_when_it_came_from_a_page(hub):
+    on(hub)
+    chat = text_of(propose(hub, "jo", kind="type", id="Visit", ops=BAY))
+    assert NOTE in page(hub, chat["link"].split("#")[0])
+    assert "Read it as you would anything a model wrote." in page(hub, "/define/types/Visit")
+    by_page = hub.propose("type", M(hub, "jo"), visit_with(hub, {"name": "dock", "label": "Dock", "type": "string"}),
+                          "by hand", based_on=chat["version"])
+    html = page(hub, "/define/types/Visit")
+    assert html.count(NOTE) == 1  # the one version, not the page's
+    assert by_page["version"] > chat["version"]
+
+
+def test_the_workflow_and_view_pages_say_so_too(hub):
+    on(hub)
+    wf = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
+    wf["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting"})
+    got = text_of(propose(hub, "jo", kind="workflow", id="workshop-referral", text=json.dumps(wf)))
+    assert got["status"] == "proposed" and NOTE in page(hub, "/workflows/workshop-referral")
+    view = json.dumps({"id": "open-visits", "title": "Open visits",
+                       "widget": [{"kind": "table", "title": "Visits", "type": "Visit", "columns": ["title"], "limit": 20}]})
+    text_of(propose(hub, "jo", kind="view", id="open-visits", text=view))
+    assert NOTE in page(hub, "/define/views/open-visits")
+
+
+def test_a_workflow_proposed_on_a_page_has_no_chat_line(hub):
+    wf = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
+    wf["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting"})
+    hub.propose_workflow(M(hub, "jo"), json.dumps(wf), "by hand")
+    html = page(hub, "/workflows/workshop-referral")
+    assert "Before you approve" not in html and "What changes for agents" in html and NOTE not in html
