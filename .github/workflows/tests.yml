@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
   # A manual run can also measure which lines the suite reaches:
-  #   gh workflow run tests.yml --repo spectre-ns/nova --ref <branch> -f coverage=true
+  #   gh workflow run tests.yml --repo openteams-ai/nova --ref <branch> -f coverage=true
   # Each job then keeps its shards' data files as the artifact coverage-<job>; download them all into one folder and
   # run `coverage combine` there (with .github/coveragerc) to get one report. A run without it is unchanged.
   workflow_dispatch:

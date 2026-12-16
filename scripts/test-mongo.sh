@@ -17,9 +17,14 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
   # NOVA_TEST_MONGO_TMPFS=1: the data in memory instead. Commits then wait on no disk (under WSL the disk is what keeps
   # the shards idle), at the cost of memory the kernel cannot drop. Applies when the container is (re)created.
   mem=""; [ -n "${NOVA_TEST_MONGO_TMPFS:-}" ] && mem="--tmpfs /data/db"
+  # localLogicalSessionTimeoutMinutes: the server drops a session idle this long on the wall clock, while pymongo
+  # judges a pooled session's age with a monotonic clock that stands still while the machine is suspended. After a
+  # long suspend the server had reaped sessions the client still reused (error 11601 "operation was interrupted").
+  # A day outlasts any suspend.
   # shellcheck disable=SC2086
   docker run -d --name "$NAME" -p "$bind" --ulimit nofile=1048576:1048576 --rm $mem \
-    "$IMAGE" --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB "$CACHE" >/dev/null
+    "$IMAGE" --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB "$CACHE" \
+    --setParameter localLogicalSessionTimeoutMinutes=1440 >/dev/null
 fi
 PORT=$(docker port "$NAME" 27017/tcp | head -n 1 | sed 's/.*://')
 PY=$(dirname "$0")/../.venv/bin/python
