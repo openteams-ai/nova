@@ -8,7 +8,7 @@ that reads photos uses it, and scanned PDFs are read with `glm-ocr` (`ollama pul
 ## 1. Get the code
 
 ```sh
-git clone https://github.com/spectre-ns/nova.git
+git clone https://github.com/openteams-ai/nova.git
 cd nova
 python3 -m venv .venv
 . .venv/bin/activate
