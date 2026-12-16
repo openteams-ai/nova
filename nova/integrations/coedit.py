@@ -64,6 +64,9 @@ UNDO_SECONDS = 10.0      # taking the steps back after a stop
 TEXT_KINDS = {"docx", "doc", "odt", "rtf"}  # what Writer opens: a spreadsheet's set step is a later phase
 MAX_TEXT_READ = 4 * 1024 * 1024  # the words of a document read back for a check
 
+PLAN_EXAMPLE = ('{"steps": [{"op": "replace", "find": "words as written", "with": "new words"}, '
+                '{"op": "insert", "after": "words as written", "text": "added words"}, '
+                '{"op": "comment", "on": "words as written", "text": "why"}]}')
 OPS = {"replace": ("find", "with"), "insert": ("after", "text"), "comment": ("on", "text")}
 
 
@@ -121,6 +124,30 @@ def check_plan(plan) -> list[dict]:
     if problems:
         raise Invalid("; ".join(problems[:6]))
     return out
+
+
+def report_words(steps: list[dict], result: dict) -> str:
+    """What the agent tells the thread after an edit: each step in order, what it asked and whether it was applied (and if not,
+    why), then whether the changes were saved (the version) or why not. Plain words, made here, so a reply never depends on
+    what a model says of its own edit."""
+    def q(v: str) -> str:
+        return "\u201c" + v + "\u201d"
+    lines = []
+    for st, got in zip(steps, result["steps"]):
+        op = st["op"]
+        what = (f"replace {q(st['find'])} with {q(st['with'])}" if op == "replace" else
+                f"insert {q(st['text'])} after {q(st['after'])}" if op == "insert" else
+                f"comment {q(st['text'])} on {q(st['on'])}")
+        lines.append(f"Step {got['n']}, {what}: " + ("applied." if got["applied"] else f"not applied: {got['why']}"))
+    n, total = result["applied"], len(steps)
+    if result["stopped"]:
+        head = f"The edit stopped before it was saved, so nothing was changed in the document: {result['stopped']}."
+    elif result["saved"]:
+        head = (f"I made {n} of {total} step{'s' if total != 1 else ''} as tracked changes and saved them"
+                + (f" as version {result['version']}" if result.get("version") else "") + ". Accept or reject each change in the document.")
+    else:
+        head = f"I changed nothing: none of the {total} step{'s' if total != 1 else ''} could be applied."
+    return "\n".join([head, *lines])
 
 
 # ------------------------------------------------------------------------------------------------ the transport (b)
@@ -252,7 +279,18 @@ class Coedit:
         self.edit_seconds = EDIT_SECONDS if edit_seconds is None else edit_seconds
 
     # -------------------------------------------------------------------------------------------- may it start
-    def allow(self, mention_id: str) -> Edit:
+    def offer(self, mention_id: str) -> str:
+        """``""`` when the agent may edit for this mention now, else why not in words. The same rules as :meth:`allow`, asked
+        quietly: nothing is joined, opened or put on the track (the runner asks it to know whether to offer ``edit_file``)."""
+        try:
+            self.allow(mention_id, quiet=True)
+        except Denied as exc:
+            return str(exc) or "the agent may not edit here"
+        except HubError as exc:
+            return str(exc) or "the agent may not edit here"
+        return ""
+
+    def allow(self, mention_id: str, *, quiet: bool = False) -> Edit:
         """Whether the agent may edit now, as the mention's comment assigned it, and what edit that is. :class:`EditRefused`
         in words when not (and ``coedit.refused`` on the track): the mention is not open or not for an agent that acts, the
         comment's writer is not an active person who may edit this draft, the document is not a draft."""
@@ -268,8 +306,9 @@ class Coedit:
             raise EditRefused("the agent this comment mentions is not active, so it edits nothing")
 
         def refuse(why: str):
-            hub.db.surviving(lambda: hub.track.append(agent, "coedit.refused", row["ref"], run_id=row.get("run"),
-                                                      data={"mention": mention_id, "why": why[:300]}))
+            if not quiet:
+                hub.db.surviving(lambda: hub.track.append(agent, "coedit.refused", row["ref"], run_id=row.get("run"),
+                                                          data={"mention": mention_id, "why": why[:300]}))
             raise EditRefused(why)
         if row.get("answered") or row.get("declined") or row.get("deleted"):
             refuse("this mention is closed (answered, put aside or deleted), so it asks nothing more of the agent")
@@ -314,6 +353,8 @@ class Coedit:
             raise
         except HubError as exc:
             refuse(str(exc))
+        if quiet:
+            return Edit(id="", mention=row, agent=agent, writer=writer, ref=ref, field=fld, sess={}, deadline=0.0)
         sess = w.open(writer, ref, fld, att["blob"])
         if sess.get("in_force") or sess.get("past") is not None:
             refuse("the revision in force is not edited")

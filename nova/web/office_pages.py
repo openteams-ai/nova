@@ -172,6 +172,7 @@ class OfficePages:
     def office_routes(self, R):
         self.collabora = cool.Collabora.from_env()
         self.wopi = Wopi(self.hub, self.collabora) if self.collabora else None
+        self.hub.wopi = self.wopi  # a mentioned agent edits through it (``Mentions``, ``integrations.coedit``)
         R("GET", r"/static/office.js", self.office_js, auth=False)
         # the record's own ``office`` segment is a built-in route (``hooks.BUILTIN_ROUTES``), asked after the core's: ``office_record``
 
