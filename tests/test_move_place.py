@@ -38,7 +38,7 @@ def test_a_move_changes_only_the_place_and_makes_no_version(dms, frozen_clock):
     h = dms
     where = space(h, "Manual")
     one, two = folder(h, "rana", "One", where), folder(h, "rana", "Two", where)
-    d = ref(doc(h, "rana", "Hand washing", one, body="Words."))
+    d = ref(doc(h, "rana", "Hand washing", one))
     before, n = read(h, d), versions(h, d)
     events = h.db.events.count({"action": {"$in": ["record.updated", "record.transitioned", "record.signed"]}, "subject": d})
     got = h.place(M(h, "rana"), d, ref(two))
@@ -145,7 +145,7 @@ def test_the_history_tells_a_move_as_a_move_and_a_past_revision_keeps_its_place(
     h = dms
     where = space(h, "Manual")
     one, two = folder(h, "rana", "One", where), folder(h, "rana", "Two", where)
-    d = ref(doc(h, "rana", "Hand washing", one, body="Words."))
+    d = ref(doc(h, "rana", "Hand washing", one))
     h.place(M(h, "rana"), d, ref(two))
     rows = h.record_timeline(M(h, "rana"), d)
     (said,) = [r for r in rows if r["text"].startswith("Moved from")]
