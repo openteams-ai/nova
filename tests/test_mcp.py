@@ -259,7 +259,7 @@ def test_every_installed_module_has_a_server_with_tools_from_its_definitions(hub
     install_dms(hub)
     hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
     hub.approve_roles(M(hub, "amara"), "jo")  # documents are beyond the workshop manager's own reach
-    assert [s["id"] for s in mcp.servers(hub)] == ["core", "organization", "dms"]
+    assert [s["id"] for s in mcp.servers(hub)] == ["core", "organization", "setup", "dms"]
     jo = {t["name"]: t for t in mcp.tools(hub, "dms", M(hub, "jo"))}
     assert {"search_document", "read_document", "create_document", "update_document", "move_document",
             "view_dms_documents"} <= set(jo)
