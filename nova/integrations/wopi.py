@@ -32,8 +32,10 @@ the version's comment and are its ``authors``, so a review that is "not by the r
 them, whoever's save it was. Opening a document to read (Open) makes nobody an author.
 
 **Comments in the file.** A comment may be written in the document itself (Collabora's own comments), and a mention in one
-is a link to the member's page. When Nova receives a save (an autosave too), each comment in the file it has not sent before is
-sent (``_tell_mentioned``, ``filecomments.py``): to each member it links to and, for a person's reply in a thread, to each agent
+is a link to the member's page (in a spreadsheet or a presentation, which hold no link, the words ``@<name>``, read against the
+members the editor offers for the record: a name that is no one, or more than one, sends nothing and is noted on the track as
+``mention.unmatched``). When Nova receives a save (an autosave too), each comment in the file it has not sent before is
+sent (``_tell_mentioned``, ``filecomments.py``): to each member it names and, for a person's reply in a thread, to each agent
 in that thread, by whoever saved, as a comment on the record would. ``file_comments`` remembers the comments sent (by
 ``sent_key``), so each is sent once, whatever else the file mentions; a comment never saved sends nothing.
 
@@ -402,7 +404,7 @@ class Wopi:
         was kept. A comment is checked, sent and noted in one transaction, so two saves that overlap send it once. Noting
         it never fails the save."""
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
-        if ext not in ("docx", "odt"):
+        if not filecomments.reads(ext):
             return
         try:
             got = self.hub.db.get_file(blob)
@@ -417,6 +419,7 @@ class Wopi:
             for m in self.hub.members():
                 people.setdefault(m["name"], []).append(m["id"])
             agents = {m["id"] for m in self.hub.members("agent")}
+            offered = None  # a spreadsheet's or presentation's comments carry no link: names are read against these
             for t in filecomments.threads(comments):
                 present: dict[str, None] = {}  # the agents mentioned in this thread so far
                 for c in t["comments"]:
@@ -426,12 +429,22 @@ class Wopi:
                             if row:
                                 present.update({m: None for m in row["sent_to"] if m in agents})
                                 continue
-                            named = people.get(c["author"]) or []
-                            writer = named[0] if len(named) == 1 else member["id"]
-                            ids = [m for m in dict.fromkeys([*filecomments.linked(c), *(present if c["parent"] else ())])
-                                   if m != writer]
-                            if not ids:
+                            authors = people.get(c["author"]) or []
+                            writer = authors[0] if len(authors) == 1 else member["id"]
+                            unmatched: list[str] = []
+                            if ext in filecomments.PLAIN_KINDS:
+                                if offered is None:
+                                    offered = self._offered(mentions, member, ref)
+                                named, unmatched = filecomments.named(c["text"], offered)
+                            else:
+                                named = filecomments.linked(c)
+                            ids = [m for m in dict.fromkeys([*named, *(present if c["parent"] else ())]) if m != writer]
+                            if not ids and not unmatched:
                                 continue
+                            if unmatched:  # one row for the comment, said once: the comment is noted below, so later saves do not say it again
+                                self.hub.track.append(member, "mention.unmatched", ref, data={
+                                    "field": field, "file": sess["name"], "comment": c["key"],
+                                    "none": unmatched.count("none"), "several": unmatched.count("several")})
                             sent = mentions.mention(
                                 member, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
                                 anchor=f"file:{field}:{t['key']}", quote=c["text"][:500], field=field, file=sess["name"],
@@ -464,6 +477,15 @@ class Wopi:
                              "thread": t["key"], "by": "", "sent_to": [], "at": _iso(_now()), "baseline": True})
             self.hub.db.file_comments.insert({"_id": marker, "ref": ref, "field": field, "key": "", "sent_key": "*",
                                               "thread": "", "by": "", "sent_to": [], "at": _iso(_now()), "baseline": True})
+
+    @staticmethod
+    def _offered(mentions, member: dict, ref: str) -> list[dict]:
+        """Whom the editor offers ``member`` to mention on ``ref`` (the list ``UI_Mention`` answers): who a typed name is
+        read against. Nobody when ``member`` may not mention anyone here."""
+        try:
+            return [{"id": m["id"], "name": m["name"]} for m in mentions.candidates(member, ref)]
+        except HubError:
+            return []
 
     def _may_still_write(self, mid: str, rtype: str) -> bool:
         try:
