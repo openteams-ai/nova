@@ -11,6 +11,8 @@ import pytest
 
 import defs
 from conftest import M, make_doc
+from notes import notes  # noqa: F401 - a fixture: dms and a few notes
+from test_web import server  # noqa: F401 - a fixture the notes use
 from nova.hub import Denied, Invalid
 from nova.records import fold
 # fixtures and helpers of the rules tests (none of these files imports this one)
@@ -150,16 +152,21 @@ def dms(hub):
     return hub
 
 
-def test_titles_written_before_a_type_kept_an_index_are_indexed_the_first_time_one_is_looked_up(dms):
-    hub, rana = dms, M(dms, "rana")
-    a = make_doc(hub, rana, {"title": "Alpha policy", "body": "plain words"})
-    b = make_doc(hub, rana, {"title": "Beta policy", "body": "see [[Alpha policy]] and [[work:12]]"})
-    refs = [f"Document/{a['id']}", f"Document/{b['id']}"]
-    for r in refs:  # as they were when the type had no index: nothing indexed, and the hub not told it had
+def test_titles_written_before_a_type_kept_an_index_are_indexed_the_first_time_one_is_looked_up(notes):  # noqa: F811
+    """A Document's title, and the names a page's text mentions (the test Note: a document has no text of its own)."""
+    hub = notes[0]
+    rana = M(hub, "rana")
+    a = make_doc(hub, rana, {"title": "Alpha policy"})
+    book = hub.records.search("Notebook", limit=1)[0]
+    b = hub.create_record(rana, "Note", {"title": "Beta policy", "body": "see [[Alpha policy]] and [[work:12]]", "keeper": "rana",
+                                         "owned_by": {"reference": f"Notebook/{book['id']}"}})
+    refs = [f"Document/{a['id']}", f"Note/{b['id']}"]
+    for r in refs:  # as they were when the types had no index: nothing indexed, and the hub not told it had
         hub.db.titles.delete({"_id": r})
         hub.db.mention_names.delete({"from_ref": r})
-    hub.db.set_setting("titles.indexed.2.Document", False)
-    assert hub.mention_ref(hub.record_type("Document"), "ALPHA policy") == refs[0]
+    for t in ("Document", "Note"):
+        hub.db.set_setting(f"titles.indexed.2.{t}", False)
+    assert hub.mention_ref(hub.record_type("Note"), "ALPHA policy") == refs[0]
     assert hub.db.titles.get(refs[0])["key"] == fold("Alpha policy") and hub.db.titles.get(refs[1])["key"] == "beta policy"
     assert [m["key"] for m in hub.db.mention_names.find({"from_ref": refs[1]})] == ["alpha policy"]  # not the work: one
     assert hub.db.get_setting("titles.indexed.2.Document") is True

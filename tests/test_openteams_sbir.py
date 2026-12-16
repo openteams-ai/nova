@@ -76,7 +76,7 @@ def firm(monkeypatch):
         h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-fill"]}})
         h.create_record(h.member("priya"), "DocumentSpace", {"name": "SBIR Documents", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
         home = h.create_record(h.member("priya"), "DocumentSpace", {"name": COMPANY})   # an open space, with the company's own document
-        make_doc(h, h.member("priya"), {"title": HANDBOOK, "body": "How the team works: weekly planning, review before release.",
+        make_doc(h, h.member("priya"), {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
                                         "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
     h = snapshot_hub("openteams:sbir", "openteams", build)
     ob.use_standin(h)   # the test topic feed, in the place the collector looks for its stand-in
@@ -152,7 +152,7 @@ def write_doc(h, by, title, body, number=None):
     who = h.member(by)
     word = h.add_file(who, "Document", office_write.docx(title, [("p", para) for para in body.split("\n\n")]), f"{title}.docx",
                       "application/vnd.openxmlformats-officedocument.wordprocessingml.document")   # a document is its file: no review of an empty page
-    d = make_doc(h, who, {"title": title, "body": body, "keeper": by, "file": word, **({"number": number} if number else {})})
+    d = make_doc(h, who, {"title": title, "words": body, "keeper": by, "file": word, **({"number": number} if number else {})})
     return f"Document/{d['id']}"
 
 
@@ -643,8 +643,7 @@ def test_keeping_the_review_writes_the_topics_as_a_table_in_the_batch_s_word_doc
     assert text.index("Why, topic by topic") < text.rindex("Topics")   # no released template: a plain document gets the table at its end, under a heading
     assert rt.field("topics")["by"] == "workflow" and not schema.shows(rt, rt.field("topics"), b)   # Nova's own copy, shown nowhere
     refused(lambda: assign_table(firm, ref, {"DEMO-C01-01": "ethan"}), Denied)   # and no second place to assign in
-    shown = {f["name"]: schema.shows(rt, f, {}) for f in rt.fields if f["name"] in ("body", "file")}
-    assert shown == {"body": False, "file": True}   # the batch's words are its Word file
+    assert rt.field("body") is None and schema.shows(rt, rt.field("file"), {})   # the batch's words are its Word file; it has no body
 
 
 def assign_table(h, ref, who, by="priya"):
@@ -1368,13 +1367,16 @@ def test_a_submission_s_workflow_starts_in_filling_with_the_analyst_agent_and_no
     assert run_of(firm, ref, "openteams-sbir-batch")["status"] == "completed"
 
 
+_VOLUME = ("Technical volume.docx", __import__("nova.office_write", fromlist=["docx"]).docx("Technical volume", [("p", "Technical objectives.")]))   # a document is its file
+
+
 def released_submission_template(h, where="SBIR Documents") -> str:
     """A released template titled "SBIR submission template" (the batch's accept edge finds it by that title) in the SBIR space (``where``
     names the space), with one document in it: written by Priya, released by Ethan, who wrote none of it."""
     from dmstree import doc, ref as ref_of_record, release, template
     space = ref_of("DocumentSpace", space_page(h, where))
     t = template(h, "priya", "SBIR submission template", space)
-    doc(h, "priya", "Technical volume", t, body="Technical objectives.")
+    doc(h, "priya", "Technical volume", t, file=_VOLUME)
     ref = ref_of_record(t)
     release(h, ref, who="priya", controller="ethan")
     return ref
@@ -1445,8 +1447,8 @@ def test_an_sme_has_one_row_of_work_for_each_submission_the_package_gives_its_ke
         docs = [d for d in firm.records.search("Document", limit=None) if schema.ref_of(d.get("owned_by") or {}) == pkg]
         assert docs, "the package holds the documents made from the template"
         draft = next(d for d in docs if d["status"] == "draft")
-        edited = firm.update_record(firm.member(sme), f"Document/{draft['id']}", {"body": "Edited by the SME."})
-        assert edited["body"] == "Edited by the SME."
+        edited = firm.update_record(firm.member(sme), f"Document/{draft['id']}", {"title": "Edited by the SME."})
+        assert edited["title"] == "Edited by the SME."
     filled(firm, pref(firm, "DEMO-C01-01"))
     (row,) = rows("ethan")
     assert row["step_id"] == "finish" and row["step_title"] == "Finish the submission's documents, then send them to management"
@@ -1663,7 +1665,7 @@ def test_a_submission_is_made_from_the_released_template_titled_sbir_submission_
     assert '"template": "SBIR submission template"' in json.dumps(wf, indent=2) and "SBIR proposal template" not in json.dumps(wf)
     from dmstree import doc, ref as ref_of_record, release, template
     old = template(firm, "priya", "SBIR proposal template", ref_of("DocumentSpace", space_page(firm)))
-    doc(firm, "priya", "Technical volume", old, body="Technical objectives.")
+    doc(firm, "priya", "Technical volume", old, file=_VOLUME)
     release(firm, ref_of_record(old), who="priya", controller="ethan")
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
@@ -2670,8 +2672,8 @@ def test_the_batch_and_each_submission_sit_in_the_document_tree_in_their_month_s
     assert firm.owner_chain(read(firm, pref(firm, "DEMO-C01-01"))) == [folder, month["month"], sref]
     back = {x["ref"] for x in firm.linked(lee, ref)}   # the batch's page lists its submissions (Linked): the submissions made from it
     assert {pref(firm, "DEMO-C01-01"), pref(firm, "DEMO-N02-01")} <= back
-    # a [[Title]] in a page reaches the batch, and the key names it
-    assert firm.mention_ref(firm.record_type("Document"), batch_title) == ref and firm.find_key(lee, "SBIRB-1")["ref"] == ref
+    # a [[Key]] in a page's text reaches the batch (a controlled document has no text of its own, so no title link is made from one)
+    assert firm.mention_ref(None, "SBIRB-1") == ref and firm.find_key(lee, "SBIRB-1")["ref"] == ref
 
 
 def test_a_member_without_an_sbir_role_sees_neither_the_space_nor_the_batch_nor_its_submissions(firm):
@@ -2877,10 +2879,10 @@ def test_the_batch_s_topics_are_in_its_word_document_from_keeping_to_assigning_a
     ref = reviewed(firm)
     rt, tok = firm.record_type("SbirBatch"), token(firm, "priya")
     shows = lambda name: schema.shows(rt, rt.field(name), read(firm, ref))   # noqa: E731
-    assert rt.field("workbook") is None and shows("topics") is False and shows("file") is True and shows("body") is False
+    assert rt.field("workbook") is None and shows("topics") is False and shows("file") is True and rt.field("body") is None
     assert ".xlsx" not in call(web, "GET", f"/records/{ref}", tok)[1]
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
-    assert shows("topics") is False and shows("body") is False
+    assert shows("topics") is False and rt.field("body") is None
     assert read(firm, ref)["topics"] and read(firm, ref)["topic_count"] == len(read(firm, ref)["topics"])
     after = call(web, "GET", f"/records/{ref}", tok)[1]
     assert ".xlsx" not in after and "Assign the topics" in after and ">New topics<" not in after
@@ -2907,7 +2909,7 @@ def test_a_submission_that_reaches_a_final_state_seals_its_documents(firm, path)
     got = read(firm, ref)
     assert got["status"] == ("withdrawn" if path == "withdrawn" else "released") and got.get("result") == {"selected": "selected", "not-selected": "not-selected"}.get(path)
     for d in docs:
-        assert refused(lambda d=d: firm.update_record(kim, d, {"body": "And more."}), Exception)
+        assert refused(lambda d=d: firm.update_record(kim, d, {"title": "And more."}), Exception)
         assert not Wopi(firm, None).may_edit(kim, read(firm, d), "file")
 
 

@@ -3452,6 +3452,9 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
         at = {x.get(name): i for i, x in enumerate(merged) if name and isinstance(x, dict)}
         for x in mine:
             i = at.get(x.get(name)) if name and isinstance(x, dict) else None
+            if (k == "field" and i is None and isinstance(x, dict) and "type" not in x
+                    and (pdoc.get("base") or {}).get(x.get("name")) is False):
+                continue  # a narrowing of a base field the parent has since dropped: never a new field of the kind's own
             if k == "unique" and x in merged:
                 continue
             if i is None and k == "signature" and isinstance(x, dict) and x.get("drop"):

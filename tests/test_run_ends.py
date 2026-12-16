@@ -128,7 +128,7 @@ def test_a_released_document_revised_again_and_again_still_goes_round_one_run_a_
     amara = M(hub, "amara")
     from dmstree import MIME, office
     file = hub.add_file(rana, "Document", office("docx"), "Hand hygiene.docx", MIME["docx"])
-    doc = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash.", "keeper": "rana", "file": file})
+    doc = make_doc(hub, rana, {"title": "Hand hygiene", "words": "Wash.", "keeper": "rana", "file": file})
     ref = f"Document/{doc['id']}"
     seen = []
     for round_ in range(2):

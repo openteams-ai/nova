@@ -819,6 +819,8 @@ class Live:
         held = {rt.lifecycle["path"].split(".")[0]} if rt.lifecycle else set()
         held |= {f["path"].split(".")[0] for f in rt.fields if f.get("by") in ("workflow", "move")}  # not by hand
         held |= visibility.hidden_keys(self.hub, member, rtype, write=True)  # a field they may not write stays
+        if rt.strict:  # a key no field declares any more is kept as the record holds it, never restored or cleared (1.46)
+            held |= {k for k in {*cur, *row["data"]} if k not in rt.top_keys()}
         old = row["data"]
         data = {k: v for k, v in old.items() if k not in ("resourceType", "id", "meta") and k not in held}
         for k in cur:  # a field the old version did not have is cleared

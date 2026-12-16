@@ -1104,15 +1104,15 @@ def _dms_code_runs(hub) -> bool:
     return hub.pack.summarize({"resourceType": "Document", "number": "SOP-1", "title": "T"}) == "SOP-1 T"
 
 
-def _a_file(hub, actor):
+def _a_file(hub, actor, text="The document, as written."):
     """A file for a document: one is sent for review only once it holds one."""
-    return hub.add_file(actor, "Document", b"The document, as written.", "document.txt", "text/plain")
+    return hub.add_file(actor, "Document", text.encode(), "document.txt", "text/plain")
 
 
 def make_doc(hub, actor, data):
     """A controlled document, with a file unless ``data`` gives one: a document is its file, and none is sent for review
     without it."""
-    if "file" not in data:
+    if "file" not in data and "words" not in data:
         data = {**data, "file": _a_file(hub, actor)}
     return _make_doc(hub, actor, data)
 
@@ -1276,9 +1276,9 @@ def test_a_signature_stops_covering_a_record_that_changed(docs):
     dref = _doc(hub)
     hub.sign_record(amara, dref, "I have read and understood this document")
     with pytest.raises(Invalid):  # an approved document is not edited in place
-        hub.update_record(amara, dref, {"body": "Changed after signing"})
+        hub.update_record(amara, dref, {"file": _a_file(hub, amara, "Changed after signing")})
     hub.update_record(amara, dref, {"status": "draft", "revision_reason": "Revised"})  # Revise
-    hub.update_record(amara, dref, {"body": "Changed after signing"})
+    hub.update_record(amara, dref, {"file": _a_file(hub, amara, "Changed after signing")})
     assert not hub.signatures(amara, dref)[0]["current"]
 
 
@@ -1322,7 +1322,7 @@ def test_a_signature_can_be_limited_to_a_role_and_a_state(docs):
     src = edited(hub.record_type("Document").source, lambda d: d.setdefault("signature", []).append(
         {"meaning": meaning, "states": ["released"], "roles": ["document-controller"]}))
     hub.approve(M(hub, "amara"), "type", "Document", hub.propose("type", rana, src, "an audit check")["version"])
-    draft = make_doc(hub, rana, {"title": "T", "body": "B"})
+    draft = make_doc(hub, rana, {"title": "T", "words": "B"})
     with pytest.raises(Invalid):  # only while it is in force
         hub.sign_record(rana, f"Document/{draft['id']}", meaning)
     with pytest.raises(Denied):  # only a document controller
@@ -1335,7 +1335,7 @@ def test_runs_made_in_the_same_second_come_back_newest_first_every_time(docs, mo
     from datetime import datetime, timezone
     from nova.engine import home_run
     hub = docs
-    ref = f"Document/{make_doc(hub, M(hub, 'rana'), {'title': 'Tied', 'body': 'Same second.'})['id']}"
+    ref = f"Document/{make_doc(hub, M(hub, 'rana'), {'title': 'Tied', 'words': 'Same second.'})['id']}"
     monkeypatch.setattr(clock, "instant", lambda: datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc))
     made = [home_run(hub, "follow-notice", title=f"Notice {k}", started_by="hub", cause=None, record=ref)
             for k in range(8)]
@@ -1348,7 +1348,7 @@ def test_runs_made_in_the_same_second_come_back_newest_first_every_time(docs, mo
 def test_a_gate_decision_is_a_signature_on_its_record_and_survives_the_move_it_makes(docs):
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash."})
+    d = make_doc(hub, rana, {"title": "Hand hygiene", "words": "Wash."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     i = item_for(hub, run_on(hub, ref, "dms-document"), "approve")
@@ -1362,12 +1362,12 @@ def test_a_gate_decision_is_a_signature_on_its_record_and_survives_the_move_it_m
 def test_cancelled_work_hands_the_record_back_instead_of_stranding_it(docs):
     hub = docs
     rana = M(hub, "rana")
-    d = make_doc(hub, rana, {"title": "Sharps", "body": "Bin."})
+    d = make_doc(hub, rana, {"title": "Sharps", "words": "Bin."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     hub.engine.cancel(rana, run_on(hub, ref, "dms-document")["id"], "wrong draft")
     assert hub.records.read("Document", d["id"])["status"] == "draft"  # abandoned = { review = draft }
-    hub.update_record(rana, ref, {"body": "Use the yellow bin."})  # editable again
+    hub.update_record(rana, ref, {"file": _a_file(hub, rana, "Use the yellow bin.")})  # editable again
 
 
 def test_a_lifecycle_whose_states_only_workflows_leave_must_say_where_abandoned_work_goes(hub):
@@ -1387,7 +1387,7 @@ def test_a_signature_that_moves_a_record_waits_for_open_work_on_it(docs):
         {"meaning": "Withdrawn", "states": ["review"], "moves_to": "draft", "roles": ["document-controller"]}))
     p = hub.propose("type", rana, src, "a withdrawal signature")
     hub.approve(M(hub, "amara"), "type", "Document", p["version"])
-    d = make_doc(hub, rana, {"title": "X", "body": "Y"})
+    d = make_doc(hub, rana, {"title": "X", "words": "Y"})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     with pytest.raises(Invalid):  # the review is open: it decides, not a signature beside it
@@ -1936,13 +1936,15 @@ def test_every_member_reads_documents_and_the_approver_sees_what_they_sign(docs)
     with pytest.raises(Denied):
         hub.update_record(liam, dref, {"status": "draft"})
     hub.update_record(rana, dref, {"status": "draft", "revision_reason": "Revised"})
-    hub.update_record(rana, dref, {"body": "Call back every critical result within one hour", "file": _a_file(hub, rana),
+    hub.update_record(rana, dref, {"file": _a_file(hub, rana, "Call back every critical result within one hour"),
                                   "keeper": "liam"})  # the keeper is no approver, so Amara (its keeper) hands it on
     hub.update_record(rana, dref, {"status": "review"})
     review = run_on(hub, dref, "dms-document")
     i = item_for(hub, review, "approve")
     ctx = json.dumps(hub.engine.context(amara, i))
-    assert "within one hour" in ctx  # what is signed is shown
+    blob = hub.records.read(*dref.split("/", 1))["file"]["blob"]
+    assert "document.txt" in ctx and blob in ctx  # what is signed is shown: its file
+    assert b"within one hour" in hub.db.get_file(blob)[0]  # and it says the words written
     with pytest.raises(Denied):  # its author does not approve it
         hub.engine.claim(rana, i)
     hub.engine.claim(amara, i)
@@ -1966,12 +1968,12 @@ def test_staff_keep_the_approved_version_while_a_document_is_revised(docs):
     hub = docs
     rana, liam = M(hub, "rana"), M(hub, "liam")
     dref = _doc(hub)
-    old = hub.read_record(liam, dref).get("body")
+    old = hub.read_record(liam, dref).get("file")
     assert hub.in_use_version(liam, dref) is None  # it is approved now
     hub.update_record(rana, dref, {"status": "draft", "revision_reason": "Revised"})
-    hub.update_record(rana, dref, {"body": "A half-written revision"})
+    hub.update_record(rana, dref, {"file": _a_file(hub, rana, "A half-written revision")})
     used = hub.in_use_version(liam, dref)
-    assert used["data"]["status"] == "released" and used["data"].get("body") == old
+    assert used["data"]["status"] == "released" and used["data"].get("file") == old
     hub.update_record(rana, dref, {"status": "retiring", "obsolete_reason": "Replaced"})  # proposed obsolete
     g = item_for(hub, _own_run(hub, dref, "dms-document"), "retire")
     hub.engine.claim(M(hub, "amara"), g)
@@ -2163,7 +2165,7 @@ def test_only_the_authors_of_this_revision_may_not_approve_it(docs):
 
     def revise(by, text, approver):
         hub.update_record(by, dref, {"status": "draft", "revision_reason": "Revised"})
-        hub.update_record(by, dref, {"body": text, "file": _a_file(hub, by), "keeper": "liam"})  # a document is its file; neither controller keeps it
+        hub.update_record(by, dref, {"file": _a_file(hub, by, text), "keeper": "liam"})  # a document is its file; neither controller keeps it
         hub.update_record(by, dref, {"status": "review"})
         run = hub.db.runs.find_one({"workflow_id": "dms-document", "status": "running"})
         i = item_for(hub, hub.engine.run(run["id"]), "approve")
@@ -4271,57 +4273,19 @@ def test_lists_nest_in_formatted_text_and_a_list_item_holds_what_is_indented_und
     assert markup.render("\n".join("  " * k + "- x" for k in range(500))).count("x") == 500  # deep text is cut, not lost
 
 
-def test_documents_form_a_tree_and_link_each_other_by_title_even_before_the_document_exists(docs):
+def test_documents_form_a_tree_under_their_folder(docs):
+    """(How a page's text links another by title, even before it exists, is tried on the test Note type: tests/test_page_links.py.)"""
     hub, amara = docs, M(docs, "amara")
     folder = _procedures(hub)
-    home = _draft(hub, "Workshop handbook", folder, body="Start with the [[On-call guide]] and [[SOP-014]].")
+    home = _draft(hub, "Workshop handbook", folder)
     tree = [(d, r["title"]) for d, r in hub.tree(amara, "DocumentFolder")]
     assert (0, "Procedures") in tree and (1, "Workshop handbook") in tree
-    # the handbook named the on-call guide before it existed; the link is made when the guide is created
-    sop = next(r for r in hub.records.search("Document") if r.get("number") == "SOP-014")
-    assert hub.mention_links(hub.record_type("Document"), home) == [("mentions", f"Document/{sop['id']}")]
-    oncall = _draft(hub, "On-call guide", folder, body="Who is on call this week.")
-    assert ("mentions", f"Document/{oncall['id']}") in hub.mention_links(hub.record_type("Document"), home)
-    assert {"rel": "mentions", "ref": f"Document/{home['id']}", "hand": False} in hub.linked(amara, f"Document/{oncall['id']}")
-    # a document links another; the other names it on its Linked tab
-    assert {"rel": "mentions", "ref": f"Document/{home['id']}", "hand": False} in hub.linked(amara, f"Document/{sop['id']}")
+    oncall = _draft(hub, "On-call guide", folder)
     # a folder knows what is above it and below it
     # (above the folder is its document space, which has a name, not a title: hub.title reads either)
     assert [hub.title(a) for a in hub.ancestors(amara, f"Document/{oncall['id']}")][-1] == "Procedures"
     assert [k["title"] for k in hub.children(amara, folder)] == ["On-call guide", "Handling a critical lab result", "Workshop handbook"]  # by title (SOP-014 ...)
-
-
-def test_a_page_links_a_record_by_its_key_or_the_number_people_call_it_and_only_its_readers_are_told_which(docs):
-    """[[DOC-7]] or [[SOP-014]] in a page's text links the record people name so, in any case: its key, or the value of
-    a field marked ``identifier`` (a document's number); the record names the page on its Linked tab. A page naming a
-    number no record has yet links the record given it, and no longer one that gives it up. Which record a number
-    names is told (the search box, the link box) only to who may read its type."""
-    from nova.workflows import DefinitionError
-    from nova import schema
-    hub, amara = docs, M(docs, "amara")
-    sop = next(r for r in hub.records.search("Document") if r.get("number") == "SOP-014")
-    sref = f"Document/{sop['id']}"
-    key = hub.key_of(sref)
-    assert hub.find_key(amara, " sop-014 ") == {"key": key, "ref": sref, "identifier": "SOP-014"}
-    outsider = M(hub, "scribe-agent")
-    assert not hub.may_read(outsider, "Document")
-    assert hub.find_key(outsider, "SOP-014") is None
-    page = _draft(hub, "Critical results", _procedures(hub),
-                  body=f"Follow [[sop-014]] (or [[{key.lower()}|the procedure]]); the form is [[FRM-900]].")
-    pref = f"Document/{page['id']}"
-    assert hub.mention_links(hub.record_type("Document"), page) == [("mentions", sref)]
-    assert {"rel": "mentions", "ref": pref, "hand": False} in hub.linked(amara, sref)
-    form = make_doc(hub, HUB_ITSELF, {"title": "Critical result form", "number": "FRM-900",
-                                                      "status": "draft", "keeper": "amara"})
-    fref = f"Document/{form['id']}"
-    assert {"rel": "mentions", "ref": pref, "hand": False} in hub.linked(amara, fref)  # named before it had the number
-    hub.update_record(HUB_ITSELF, fref, {"number": "FRM-901"})
-    assert {"rel": "mentions", "ref": pref, "hand": False} not in hub.linked(amara, fref)
-    assert hub.mention_links(hub.record_type("Document"), hub.records.read("Document", page["id"])) == \
-        [("mentions", sref)]
-    for bad in ('type = "number"\nidentifier = true\n', 'type = "list"\nidentifier = true\n'):
-        with pytest.raises(DefinitionError, match="identifier is for a string field of one value"):
-            schema.parse('id = "X"\nscheme = "documents"\n[[field]]\nname = "n"\n' + bad)
+    assert home["parent"] == folder
 
 
 def test_a_key_or_number_begun_offers_the_records_whose_names_start_so_shortest_first_and_only_to_their_readers(docs):
@@ -4944,7 +4908,7 @@ def test_records_nothing_walks_are_picked_up_after_an_approval_once_per_version_
     batches; once per version of the workflow. A workflow version that stops starting itself is approved only
     after the type that names it (``Hub._check_hand_over``; tests/test_module_workflows.py)."""
     install(hub, "dms")
-    doc = hub.records.create("Document", {"resourceType": "Document", "title": "Filed before", "body": "B",
+    doc = hub.records.create("Document", {"resourceType": "Document", "title": "Filed before",
                                           "status": "draft", "keeper": "rana"})
     ref = f"Document/{doc['id']}"
     assert not hub.db.runs.find_one({"record": ref})
@@ -4964,7 +4928,7 @@ def test_a_resting_wait_is_rechecked_only_by_its_own_record_is_not_open_work_and
     module stops it rather than being refused."""
     install(hub, "dms")
     rana = M(hub, "rana")
-    docs = [hub.records.create("Document", {"resourceType": "Document", "title": f"SOP {n}", "body": "B",
+    docs = [hub.records.create("Document", {"resourceType": "Document", "title": f"SOP {n}",
                                             "status": "released", "revision": 1, "keeper": "rana"}) for n in (1, 2)]
     hub.db.set_setting(hub.WALKED, {})
     hub.walk_unwalked()
@@ -6476,7 +6440,7 @@ def test_run_today_is_the_day_a_step_or_edge_is_done_not_the_day_its_run_began(d
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     hub.engine._now = _utc(2026, 11, 2, 15, 0)  # 11:00 in Halifax
-    d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Sterile field", "words": "Keep it sterile.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)
     assert hub.engine.run(run["id"])["ctx"]["run"]["today"] == "2026-11-02"
@@ -6498,7 +6462,7 @@ def test_a_step_done_keeps_its_doers_name_for_the_text_a_later_step_writes(docs)
     from test_module_workflows import open_run
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Sterile field", "words": "Keep it sterile.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)
     hub.update_record(rana, ref, {"status": "review"})
@@ -6518,7 +6482,7 @@ def test_a_persons_move_out_of_an_automated_state_heads_what_it_set_going(docs):
     from test_module_workflows import open_run
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Sterile field", "body": "Keep it sterile.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Sterile field", "words": "Keep it sterile.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)
     hub.update_record(rana, ref, {"status": "review"})

@@ -1,5 +1,6 @@
 """The batch's accept, before the lead's decision is taken (the walk-fix lane W3): a missing template is said in the dialog."""
 
+from test_openteams_sbir import _VOLUME  # noqa: F401
 from test_openteams_sbir import (  # noqa: F401  (fixtures and helpers shared with the batch tests)
     accept, assign_topics, decide, fielded_submission_template, firm, history_comments, kept, package_docs, read, refused, released_submission_template, web, word_field,
 )
@@ -18,7 +19,7 @@ def test_accepting_with_a_template_that_is_not_released_yet_says_so(firm):
     from dmstree import doc, ref as ref_of_record, template
     from test_openteams_sbir import ref_of, space_page
     t = template(firm, "priya", "SBIR submission template", ref_of("DocumentSpace", space_page(firm, "SBIR Documents")))
-    doc(firm, "priya", "Technical volume", t, body="Technical objectives.")
+    doc(firm, "priya", "Technical volume", t, file=_VOLUME)
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     said = " ".join(refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")))

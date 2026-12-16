@@ -1,6 +1,6 @@
 {
   "remark": [
-    "A controlled document: a policy, a procedure (SOP) or a form, a page in the one page tree (the core's Page: title, body,",
+    "A controlled document: a policy, a procedure (SOP) or a form, a page in the one page tree (the core's Page: title,",
     "parent, keeper; [[Title]] links). Only a signed review releases it; anyone who works on it may sign that they have read",
     "it. Its text is its file: a Word file (.docx) or an OpenDocument file (.odt, .ods, .odp) is written in the browser,",
     "together, with Collabora Online while the document is a draft (read only once it is sent for review), each save a new version; a PDF is kept as",
@@ -11,6 +11,7 @@
     "superseded. Its status is where that work is. Superseding it is a document controller's signed decision too. A",
     "superseded document is not walked. The periodic review (dms-periodic-review) is a companion started by the clock: it never moves",
     "the status, it only asks for a revision (revise_asked), and the document's own workflow opens it.",
+    "base: a document has no body of its own: its words are its file (documents held one before dms 57; it is kept in the record and shown as a comment)",
     "layout: a controlled document is its file, its review and its signatures: a record page, not a text page",
     "owner: every document is in a document space (at its top) or in a document folder, and never loose; its owner and its",
     "parent are one record, as a folder's are, and it is never under another kind of page: its parent is a document folder.",
@@ -21,6 +22,9 @@
   ],
   "id": "Document",
   "extends": "Page",
+  "base": {
+    "body": false
+  },
   "owner": ["DocumentSpace", "DocumentFolder", "Template", "DocumentPackage"],
   "key": "DOC",
   "label": "Controlled document",
@@ -92,17 +96,6 @@
       "label": "Released on",
       "type": "date",
       "by": "workflow"
-    },
-    {
-      "remark": [
-        "name: the core Page's text, narrowed to its label here: the document's own words beside its file",
-        "live: a kind of document laid out as a page (layout = \"page\") is edited together, in the live editor with the @ list;",
-        "a document is not edited while it is in review, released, retiring or superseded (lifecycle.locked), in the editor as anywhere"
-      ],
-      "name": "body",
-      "label": "Body",
-      "type": "markdown",
-      "live": true
     },
     {
       "remark": "office: edited in the office suite (Collabora): each save is a new version of the document",
@@ -289,11 +282,18 @@
     },
     {
       "name": "made_from_version",
-      "label": "Revision it was made from",
+      "label": "Version it was made from",
       "type": "number",
       "by": "workflow",
       "show": false,
-      "help": "the revision of the document it was made from, as it stood then"
+      "help": "the version of the record it was made from, as it stood then"
+    },
+    {
+      "name": "made_from_revision",
+      "label": "Revision of the template",
+      "type": "number",
+      "by": "workflow",
+      "help": "the revision of the template that was filled to make it, as it was in force then"
     },
     {
       "remark": [

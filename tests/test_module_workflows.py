@@ -10,7 +10,7 @@ import shutil
 import defs
 import pytest
 
-from conftest import give_workflow_to, M, item_for, snapshot_onto, make_doc as _make_doc, remove_module
+from conftest import words_file, give_workflow_to, M, item_for, snapshot_onto, make_doc as _make_doc, remove_module
 from nova.hub import Denied, Invalid
 from test_web import call, server, token  # noqa: F401 - server is a fixture: the pages a signer reads
 
@@ -20,9 +20,9 @@ def make_doc(hub, actor, data):
     from nova import office_write
     if not data.get("file"):
         title = data.get("title") or "Document"
-        data = {**data, "file": hub.add_file(actor, "Document", office_write.docx(title, [("h1", title), ("p", data.get("body") or title)]),
+        data = {**data, "file": hub.add_file(actor, "Document", office_write.docx(title, [("h1", title), ("p", data.get("words") or title)]),
                                              f"{title}.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")}
-    return _make_doc(hub, actor, data)
+    return _make_doc(hub, actor, {k: v for k, v in data.items() if k != "words"})
 
 
 def install(hub, name, by="rana"):
@@ -62,7 +62,7 @@ def docs(hub):
 def test_a_document_revision_is_walked_by_its_own_workflow_from_draft_to_in_force(docs):
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Hand hygiene", "body": "Wash.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Hand hygiene", "words": "Wash.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     run = open_run(hub, "dms-document", ref)  # making it started its workflow, about it
     assert step_state(hub, run, "revise") == "active"  # a task, with its owner (or a document author)
@@ -88,7 +88,7 @@ def test_a_document_revision_is_walked_by_its_own_workflow_from_draft_to_in_forc
     assert hub.records.read("Document", d["id"])["revision"] == before + 1
     nxt = open_run(hub, "dms-document", ref)
     assert nxt["ctx"]["run"]["previous"] == run["id"] and step_state(hub, nxt, "revise") == "active"
-    hub.update_record(amara, ref, {"body": "Wash for 20 seconds."})  # amara writes this revision
+    hub.update_record(amara, ref, {"file": words_file(hub, amara, "Wash for 20 seconds.")})  # amara writes this revision
     hub.update_record(amara, ref, {"status": "review"})
     i = item_for(hub, nxt, "approve")
     with pytest.raises(Denied):
@@ -98,7 +98,7 @@ def test_a_document_revision_is_walked_by_its_own_workflow_from_draft_to_in_forc
 def test_a_returned_document_goes_back_to_its_author_and_the_next_pass_is_reviewed_again(docs):
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Sharps", "body": "Bin."})
+    d = make_doc(hub, rana, {"title": "Sharps", "words": "Bin."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     first = open_run(hub, "dms-document", ref)
@@ -110,7 +110,7 @@ def test_a_returned_document_goes_back_to_its_author_and_the_next_pass_is_review
     assert not rec.get("revision")  # returned, not revised after approval: the same revision
     assert hub.engine.run(first["id"])["status"] == "completed"
     second = open_run(hub, "dms-document", ref)
-    hub.update_record(rana, ref, {"body": "The yellow bin."})
+    hub.update_record(rana, ref, {"file": words_file(hub, rana, "The yellow bin.")})
     hub.update_record(rana, ref, {"status": "review"})
     i = item_for(hub, second, "approve")
     hub.engine.claim(amara, i)
@@ -136,7 +136,7 @@ def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(d
     for typed in ({"revision": 9}, {"effective": "2020-01-01"}):
         with pytest.raises(Denied, match="changes only through a workflow"):
             make_doc(hub, rana, {"title": "Spill kit", **typed})
-    d = make_doc(hub, rana, {"title": "Spill kit", "body": "Absorb.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Spill kit", "words": "Absorb.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     page = str(app.page_record({"me": rana, "query": {}, "path": f"/records/{ref}"}, *ref.split("/", 1)))
     empty = "".join(re.findall(r"<th>Not filled in</th><td[^>]*>([^<]*)</td>", page))
@@ -160,12 +160,12 @@ def test_a_documents_revision_and_effective_date_are_its_workflows_never_typed(d
     edit = str(app.page_record({"me": rana, "query": {"edit": "1"}, "path": f"/records/{ref}"}, *ref.split("/", 1)))
     form = edit[edit.index('id="edit"'):]
     form = form[:form.index("</form>")]
-    assert 'name="body"' in form and 'name="change_summary"' in form   # what the author writes this revision
+    assert 'name="body"' not in form and 'name="change_summary"' in form   # what the author writes this revision (its words are its file)
     assert 'name="revision"' not in form and 'name="effective"' not in form
     for typed in ({"revision": 9}, {"effective": "2020-01-01"}):
         with pytest.raises(Denied, match="changes only through a workflow"):
             hub.update_record(rana, ref, typed)
-    hub.update_record(rana, ref, {"body": "Absorb, then bag it."})   # the rest of the draft is still hers to write
+    hub.update_record(rana, ref, {"file": words_file(hub, rana, "Absorb, then bag it.")})   # the rest of the draft is still hers to write
     kept = hub.records.read("Document", d["id"])
     assert kept["revision"] == draft["revision"] and not kept.get("effective")   # the draft has no date: not in force
     assert hub.in_use_version(rana, ref)["data"]["effective"] == approved["effective"]   # the one in force keeps its own
@@ -193,7 +193,7 @@ def test_a_document_in_force_is_proposed_obsolete_with_its_reason_and_nothing_el
     dialog asks for (the reason it is withdrawn) and nothing else."""
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Sharps", "body": "Use the yellow bin."})
+    d = make_doc(hub, rana, {"title": "Sharps", "words": "Use the yellow bin."})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     i = item_for(hub, open_run(hub, "dms-document", ref), "approve")
@@ -201,15 +201,15 @@ def test_a_document_in_force_is_proposed_obsolete_with_its_reason_and_nothing_el
     hub.engine.decide(amara, i, "approve")
     assert hub.records.read("Document", d["id"])["status"] == "released"
     with pytest.raises(Invalid, match="is not edited"):
-        hub.update_record(rana, ref, {"body": "Use any bin."})
+        hub.update_record(rana, ref, {"file": words_file(hub, rana, "Use any bin.")})
     with pytest.raises(Invalid, match="is not edited"):  # the move does not carry an edit with it
-        hub.update_record(rana, ref, {"status": "retiring", "obsolete_reason": "Replaced", "body": "Use any bin."})
+        hub.update_record(rana, ref, {"status": "retiring", "obsolete_reason": "Replaced", "file": words_file(hub, rana, "Use any bin.")})
     with pytest.raises(Invalid):  # and its reason is still required: spaces say nothing
         hub.move_record(rana, ref, "retiring", {"obsolete_reason": "   "})
     hub.move_record(rana, ref, "retiring", {"obsolete_reason": "Replaced by the sharps procedure"})
     rec = hub.records.read("Document", d["id"])
     assert rec["status"] == "retiring" and rec["obsolete_reason"] == "Replaced by the sharps procedure"
-    assert rec["body"] == "Use the yellow bin."
+    assert rec["file"] == d["file"]
 
 
 def _in_force(hub, doc, by="rana", controller="amara"):
@@ -265,9 +265,9 @@ def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the
     # how the 2nd time ended, in a box of its own; which time it is, the status says (never "Pass 3")
     assert "Say where the bins are" in page and "The time before ended at" in page
     assert "Pass 3" not in page and "pass before" not in page
-    assert "Use the yellow bin by the sink." in page  # the record is the page; beside Decide, what changed in it
+    assert "Sharps bins by the sink.docx" in page  # the record is the page; beside Decide, what changed in it
     sign = page.split('id="work"')[1]
-    assert "What changed since the version in use" in sign and "Use a bin." in sign  # against the approved one
+    assert "What changed since the version in use" in sign and "Sharps bins.docx" in sign  # against the approved one (its file, by name)
     run_page = page  # the run's page is the record's
     status = run_page.split('class="rec-status"', 1)[1].split('id="work"', 1)[0]  # the status and the workflow strip above the work, in words
     # re-walk 3: the status carries no count of the times the record was walked ("Control a document, 5th time" after a few
@@ -277,7 +277,7 @@ def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the
     hist = call(server, "GET", f"/records/{ref}?tab=history", token(hub, "rana"))[1]
     table = hist.split("<table class='history-table'>", 1)[1].split("</table>", 1)[0] if "<table class='history-table'>" in hist \
         else hist.split('<table class="history-table">', 1)[1].split("</table>", 1)[0]
-    assert "Use the yellow bin." in table and "Use the yellow bin by the sink." in table   # the Body: what it was, what it became
+    assert "Yellow bin.docx" in table and "Sharps bins by the sink.docx" in table   # the File: what it was, what it became
     assert ", pass " not in hist and "<th>Pass</th>" not in hist
     stages = call(server, "GET", f"/records/{ref}?tab=history&hv=stages", token(hub, "rana"))[1]
     assert "Say where the bins are" in stages  # decisions, by which time, in the record told by stage
@@ -290,7 +290,7 @@ def test_the_signer_reads_the_record_and_what_changed_and_each_pass_says_how_the
 
 def _three_passes(hub):
     rana, amara = M(hub, "rana"), M(hub, "amara")
-    d = make_doc(hub, rana, {"title": "Sharps bins", "body": "Use a bin.", "keeper": "rana"})
+    d = make_doc(hub, rana, {"title": "Sharps bins", "words": "Use a bin.", "keeper": "rana"})
     ref = f"Document/{d['id']}"
     hub.update_record(rana, ref, {"status": "review"})
     first = open_run(hub, "dms-document", ref)
@@ -298,14 +298,14 @@ def _three_passes(hub):
     hub.engine.claim(amara, i)
     hub.engine.decide(amara, i, "approve")
     hub.update_record(rana, ref, {"status": "draft", "revision_reason": "Revised"})  # Revise
-    hub.update_record(rana, ref, {"body": "Use the yellow bin."})
+    hub.update_record(rana, ref, {"file": words_file(hub, rana, "Use the yellow bin.", "Yellow bin")})
     hub.update_record(rana, ref, {"status": "review"})
     second = open_run(hub, "dms-document", ref)
     i = item_for(hub, second, "approve")
     hub.engine.claim(amara, i)
     hub.engine.decide(amara, i, "return", "Say where the bins are")
     third = open_run(hub, "dms-document", ref)
-    hub.update_record(rana, ref, {"body": "Use the yellow bin by the sink."})
+    hub.update_record(rana, ref, {"file": words_file(hub, rana, "Use the yellow bin by the sink.", "Sharps bins by the sink")})
     hub.update_record(rana, ref, {"status": "review"})
     i = item_for(hub, third, "approve")
     return i, third, ref
@@ -315,10 +315,10 @@ def test_when_separation_of_duties_keeps_every_holder_out_a_policy_owner_is_told
     hub = docs
     rana = M(hub, "rana")
     holders = hub.active_holders("document-controller", persons_only=True)
-    d = make_doc(hub, rana, {"title": "Nobody to approve", "body": "B"})
+    d = make_doc(hub, rana, {"title": "Nobody to approve", "words": "B"})
     ref = f"Document/{d['id']}"
     for m in holders:  # every document controller writes part of it
-        hub.update_record(M(hub, m["id"]), ref, {"body": f"B, {m['id']}"})
+        hub.update_record(M(hub, m["id"]), ref, {"file": words_file(hub, M(hub, m["id"]), f"B, {m['id']}")})
     hub.update_record(rana, ref, {"status": "review"})
     run = open_run(hub, "dms-document", ref)
     i = item_for(hub, run, "approve")
@@ -364,7 +364,7 @@ def earlier_dms(hub, tmp_path, monkeypatch):
 
 
 def _document(hub, title, by="rana"):
-    d = make_doc(hub, M(hub, by), {"title": title, "body": "B.", "keeper": by})
+    d = make_doc(hub, M(hub, by), {"title": title, "words": "B.", "keeper": by})
     return f"Document/{d['id']}"
 
 
@@ -521,7 +521,7 @@ def test_a_controlled_documents_periodic_review_confirms_it_or_asks_for_a_revisi
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Sharps", "number": "SOP-090", "keeper": "rana",
-                                             "body": "Use the yellow bin."})
+                                             "words": "Use the yellow bin."})
     ref = f"Document/{d['id']}"
     first = open_run(hub, "dms-document", ref)
     hub.update_record(rana, ref, {"change_summary": "First issue.", "status": "review"})
@@ -565,7 +565,7 @@ def test_a_controlled_documents_periodic_review_ends_with_the_document_made_obso
     hub = docs
     rana, amara = M(hub, "rana"), M(hub, "amara")
     d = make_doc(hub, rana, {"title": "Sharps", "number": "SOP-091", "keeper": "rana",
-                                             "body": "Use the yellow bin."})
+                                             "words": "Use the yellow bin."})
     ref = f"Document/{d['id']}"
     first = open_run(hub, "dms-document", ref)
     hub.update_record(rana, ref, {"change_summary": "First issue.", "status": "review"})

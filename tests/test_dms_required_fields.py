@@ -36,7 +36,7 @@ def bid_template(h) -> str:
     doc(h, "sam", "Cover letter", t, ("Cover.dotx", dotx(para("Client: ", sdt(1, "client", "Client")), para("Theme: ", sdt(2, "theme", "Theme")),
                                                        para("Lead: ", sdt(3, "lead", "Lead")))))
     doc(h, "sam", "Costs", t, ("Costs.xltx", book(NAMES, template=True)))
-    doc(h, "sam", "Notes", t, body="Only words: no fields.")
+    doc(h, "sam", "Notes", t)
     release(h, ref(t))
     return ref(t)
 
