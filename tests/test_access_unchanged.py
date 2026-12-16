@@ -12,7 +12,8 @@ import access_matrix as am
 
 ROOT = Path(__file__).resolve().parent.parent
 BEFORE = Path(__file__).parent / "access_before"
-NEWER = ("type:UserGroup:",)   # kinds of record the core has gained since the tables were made: not in them, and not a change
+# kinds of record, and the workflows watching a page adds, that came after the tables were made: not in them, and not a change
+NEWER = ("type:UserGroup:", "type:WatchedPage:", "exit:dms-page-changed/", "exit:dms-page-unreadable/")
 # exits a later, reviewed change lists for everyone where the table had nobody: a trainee's reading (dms-training's read) lists
 # everyone since an exit with no list became the Move list's for a named person too. It is still given to the trainee named
 # alone, and nobody else takes, does or is given it

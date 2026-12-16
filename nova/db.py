@@ -138,13 +138,17 @@ SHAPES = {
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it
-    "mentions": ("id", "id ref who member kind by anchor field file quote around at item run answered answered_at declined declined_at source deleted"),
+    "mentions": ("id", "id ref who member kind by anchor field file comment thread quote around at item run answered answered_at declined declined_at source deleted follow_up tool_calls read_docs"),
     # a person's own choice about a record (nova/following.py): asked (they chose to follow), commented (following
     # came with their comment) or off (they stopped, which also stops a type's ``followers`` naming them); a person a
     # type's ``followers`` names and who never chose has no row
     "follows": ('"member|Type/id"', "member ref how at"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
                                                         "editors lock joined was refused updated_at in_force past saves save_result conflict words"),
+    # a comment written inside an office file that Nova has sent on (nova/integrations/wopi.py ``_tell_mentioned``): one
+    # row per comment text, so a saved file sends each new comment or reply once; ``key``, ``sent_key`` and ``thread``
+    # (the first comment's ``key``) are those of nova/filecomments.py, ``sent_to`` the members it was sent to
+    "file_comments": ('"Type/id|field|sent_key", or "Type/id|field|*" once the file was first seen', "ref field key sent_key thread by sent_to at baseline"),
     "live_sessions": ('"Type/id#field"', "ref field base_version base_text base_seq text seq members contributors "
                                          "pv started last_op checkpoints saved_at saved_reason outside_at ended"),
     "live_ops": ('"session@seq"', "session seq cid op by at outside"),
@@ -205,6 +209,7 @@ INDEXES = {
                 {"fields": ["key"], "unique": True, "partial": {"key": {"$type": "string"}}},
                 {"fields": ["number", "number_of"], "unique": True, "partial": {"number_of": {"$type": "string"}}}],
     "office_drafts": [("ref", "field", "base"), ("ref", "working")],
+    "file_comments": [("ref", "field", "thread")],
     "workflow_versions": [("workflow_id", "status"), "status"],
     "block_versions": [("block_id", "status"), "status"],
     "type_versions": [("type_id", "status"), "status"],

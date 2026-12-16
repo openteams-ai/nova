@@ -6,7 +6,7 @@ product's runtime (pymongo); the video tooling never imports the product into it
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR record CMP-3
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR clock
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR load '{"documents": {...}, "template": {...}}'
-    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR people < people.json   # {"people": [...], "theme": ...}
+    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR people < people.json   # {"people": [...], "theme": ...}: each one's Appearance
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR passphrases ana priya   # {"words": {id: words}}
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR drop
 
@@ -15,6 +15,7 @@ video's own scratch database (scratch_video_<slug>, a rehearsal's scratch_rehear
 scratch_pipe_*); every command refuses any other name.
 """
 import argparse
+import inspect
 import json
 import os
 import re
@@ -74,6 +75,20 @@ def _words(mid: str) -> str:
             return words
 
 
+def set_passphrase(h, mid: str, words: str) -> None:
+    """A setup code for `mid`, issued as the server holder (an installer actor: it works for a person in a group the
+    owner doesn't reach and sends no "issued by ..." notice), redeemed with `words`. One unit of work in `atomic`, which
+    runs it again when the database loses the transaction for a reason that goes away (the words are made by the caller,
+    outside it, so a rerun is safe). The web server's callers retry; hubctl has none."""
+    holder = {"id": f"cli:{mid}", "kind": "installer", "name": f"{mid} (command line)"}
+    h.db.atomic(lambda: h.redeem_setup_code(mid, h.issue_setup_code(holder, mid)["code"], words))
+
+
+def acknowledge(h, member: dict, item_id: str) -> None:
+    """One notice acknowledged, as one unit of work in `atomic` (retried when the database loses the transaction)."""
+    h.db.atomic(lambda: h.engine.acknowledge(member, item_id))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
@@ -95,12 +110,12 @@ def main():
         return
     h = hub(a.state)
     if a.cmd == "owner":
-        # Who sets the demo's passphrases from the command line: a policy owner (or member admin) of the organization.
+        # The organization's first owner (a policy owner or member admin): the build checks it against the directions' [org] owner id.
         for m in h.members("person"):
             if m["status"] == "active" and (h.is_policy_owner(m) or h.can(m, "member_admin", "organization:main")):
                 print(json.dumps(m["id"]))
                 return
-        raise SystemExit("no active policy owner or member admin to set the demo's passphrases")
+        raise SystemExit("no active policy owner or member admin in the organization")
     elif a.cmd == "ack":
         # The demo's notices from before the recording (its seed work): acknowledged, as a person clearing their
         # inbox would, so a notice that appears on screen is one the recorded work made.
@@ -109,7 +124,7 @@ def main():
             m = h.member(mid)
             for item in h.engine.inbox(m):
                 if item["kind"] == "notice" and item["status"] in ("open", "claimed"):
-                    h.engine.acknowledge(m, item["id"])
+                    acknowledge(h, m, item["id"])
                     done += 1
         print(json.dumps({"acknowledged": done}))
     elif a.cmd == "load":
@@ -133,29 +148,37 @@ def main():
         added, themed = [], []
         for p in want["people"]:
             if not h.db.members.exists({"_id": p["id"]}):
-                h.add_member(owner, {"id": p["id"], "kind": "person", "name": p["name"], "roles": p["groups"]})
+                h.db.atomic(h.add_member, owner, {"id": p["id"], "kind": "person", "name": p["name"],
+                                                  "roles": p["groups"]})
                 added.append(p["id"])
             if h.role_request(p["id"]):  # a held-back group: asked, not yet given
                 try:
-                    h.approve_roles(owner, p["id"])
+                    if "alone" in inspect.signature(h.approve_roles).parameters:  # #121 Phase 2
+                        h.db.atomic(h.approve_roles, owner, p["id"], alone="the recording's owner adds its own people")
+                    else:
+                        h.db.atomic(h.approve_roles, owner, p["id"])
                 except Denied as e:
-                    raise SystemExit(f"{p['id']}'s held-back groups need the owner's approval alone (#121), which "
-                                     f"Nova does not give yet: {e}") from None
+                    raise RuntimeError(f"{p['id']}'s held-back groups need the owner's approval alone (#121), which "
+                                       f"Nova does not give yet: {e}") from None
             if p.get("theme"):
-                h.set_preferences(h.member(p["id"]), {"theme": p["theme"]})
+                h.db.atomic(h.set_preferences, h.member(p["id"]), {"theme": p["theme"]})
                 themed.append(p["id"])
-        if want.get("theme"):
-            h.set_preferences(owner, {"theme": want["theme"]})
-            themed.append(owner["id"])
+        if want.get("theme"):  # everyone else who is active (the owner, seeded people) takes the directions' theme
+            for m in h.members("person"):
+                if m["status"] == "active" and m["id"] not in themed:
+                    h.db.atomic(h.set_preferences, h.member(m["id"]), {"theme": want["theme"]})
+                    themed.append(m["id"])
         print(json.dumps({"added": added, "themed": themed}))
     elif a.cmd == "passphrases":
-        # A setup code from the owner, redeemed at once, for each member: the words are made here and printed on this
-        # command's stdout, which the build reads from a pipe. Never argv, the environment, a file or stderr.
-        owner = h.member(_owner_id(h))
+        # A setup code for each member, redeemed at once: the words are made here and printed on this command's stdout,
+        # which the build reads from a pipe. Never argv, the environment, a file or stderr. The code is issued as the
+        # server holder does it (`nova member passphrase-link <id> --as <id>`): an installer actor. The build holds
+        # this server, so that is legitimate; it works for a person in a group the owner doesn't reach, and sends no
+        # "setup code issued by ..." notice that would name the owner on screen.
         words = {}
         for mid in a.args:
             w = _words(mid)
-            h.redeem_setup_code(mid, h.issue_setup_code(owner, mid)["code"], w)
+            set_passphrase(h, mid, w)
             words[mid] = w
         print(json.dumps({"words": words}))
     elif a.cmd == "models":

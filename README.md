@@ -351,7 +351,7 @@ optional and off until you point Nova at a Collabora server; nothing about it is
 - Set `NOVA_COLLABORA_URL` (Collabora as browsers reach it), `NOVA_WOPI_BASE` (Nova as Collabora
   reaches it) and, if Nova must use another address, `NOVA_COLLABORA_DISCOVERY_URL`. Collabora's
   `aliasgroup1` names the WOPI base, so it opens files from this Nova install only. `docker compose --profile office`
-  runs one; for local work, `nova serve --wopi-host 172.17.0.1` also listens on the docker bridge, for
+  runs one; for local work, `nova serve --route-host 172.17.0.1` also listens on the docker bridge, for
   `/wopi/` calls only.
 - **Reading office files for agents.** Collabora also converts files (`POST /cool/convert-to/<format>`): when it is
   configured, agents can search and read spreadsheets, slide decks and the formats Nova has no reader of (`.xls`,

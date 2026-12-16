@@ -247,3 +247,13 @@ def test_a_connector_says_it_the_same_way(tmp_path):
     (c / "types" / "WidgetPart.toml").write_text('id = "WidgetPart"\nextends = "Record"\n[[field]]\nname = "name"\n')
     got = packmod._load(c, "connector", None, False)
     assert got.replaces_types == {"WidgetPart": "WidgetItem"}
+
+
+def test_the_comments_a_file_has_sent_stay_sent_under_the_new_type(old_hub, modules_dir):  # noqa: F811
+    ref = f"Alpha/{old_hub.alpha[0]['id']}"
+    old_hub.db.file_comments.insert({"_id": f"{ref}|file|abc", "ref": ref, "field": "file", "key": "k", "sent_key": "abc",
+                                     "thread": "k", "by": "lee", "sent_to": [], "at": "2026-12-15T09:00:00"})
+    upgrade(old_hub, modules_dir)
+    new = f"Beta/{old_hub.alpha[0]['id']}"
+    assert old_hub.db.file_comments.get(f"{new}|file|abc")["ref"] == new
+    assert not old_hub.db.file_comments.get(f"{ref}|file|abc")

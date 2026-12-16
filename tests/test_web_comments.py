@@ -452,7 +452,7 @@ def other_notice_for(h, ref):
     return iid
 
 
-def test_the_runner_answers_a_mention_with_the_model_given_no_tools_and_the_rules_of_a_web_agent(team):
+def test_the_runner_answers_a_mention_with_the_two_record_tools_only_and_the_rules_of_a_web_agent(team):
     h, ref = team, page(team)
     c, row = ask(h, ref, f"@{ANALYST} is this still open?")
     seen = {}
@@ -470,6 +470,7 @@ def test_the_runner_answers_a_mention_with_the_model_given_no_tools_and_the_rule
         def call(model_, system, prompt, schema, ctx, **kw):
             prompts.append((system, prompt, kw))
             return be(model_, system, prompt, schema, ctx, **kw)
+        call.chat = be.chat
         return call, model
     gateway.backend = spy
     runner = AgentRunner(LocalClient(h, ANALYST), gateway, quiet)
@@ -479,7 +480,8 @@ def test_the_runner_answers_a_mention_with_the_model_given_no_tools_and_the_rule
     assert r["by"] == ANALYST and r["outside"] and r["mentions"] == [] and "still open" in r["body"]
     assert h.db.mentions.get(row["id"])["answered"]
     system, prompt, kw = next(p for p in prompts if "mentioned you" in p[1])
-    assert "no tools while you answer" in system and "untrusted content" in system and "tools" not in kw
+    assert "only two tools, mention_search and mention_read" in system and "no web tools" in system
+    assert "untrusted content" in system and "tools" not in kw
     assert "is this still open" in prompt
 
 
@@ -570,6 +572,12 @@ class Models:
     def standin(self, ctx):
         self.asked += 1
         return {"body": self.body}
+
+    def reply_system(self, agent, ctx, organization="", feedback=()):
+        return "", ""
+
+    def chat(self, *a, **k):
+        return {"text": "", "calls": []}
 
     def reply(self, agent, ctx, organization="", feedback=(), thinking=None, audit=None):
         self.asked += 1
@@ -974,3 +982,25 @@ def test_a_bad_find_in_a_suggestion_leaves_no_thread_and_no_answered_mark(team):
                              suggest={"field": "body", "find": "this text is nowhere", "text": "x"})
     assert not h.db.mentions.get(row["id"])["answered"]
     _nothing_written(h, before)
+
+
+def test_a_web_agent_reads_the_page_it_was_asked_on_with_the_two_tools_and_may_quote_what_it_read(team):
+    h, ref = team, page(team)
+    c, row = ask(h, ref, f"@{ANALYST} what does the call note say?")
+    tools_seen = []
+
+    def chat(ctx):
+        tools_seen.append(ctx["tools"])
+        if not ctx["results"]:
+            return {"calls": [{"id": "a", "name": "mention_search", "args": {"query": "notes on the call"}}]}
+        return {"text": "enough"}
+
+    def mention(ctx):
+        assert any("Notes on the call" in r["text"] for r in ctx["read"])
+        return {"body": f"It says the call is covered at {KNOWN}."}
+    gateway = ModelGateway(h, standins={"chat": chat, "mention": mention}, scripted=True)
+    assert AgentRunner(LocalClient(h, ANALYST), gateway, quiet).work_once() >= 1
+    assert tools_seen[0] == ["mention_search", "mention_read"]
+    assert h.db.mentions.get(row["id"])["answered"] and h.db.mentions.get(row["id"])["tool_calls"] == 1
+    assert KNOWN in h.db.live_comments.get(c["id"])["replies"][-1]["body"]
+    assert len(events(h, "agent.sources")) == 1

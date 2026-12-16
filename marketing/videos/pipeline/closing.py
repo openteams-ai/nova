@@ -40,23 +40,26 @@ from html import escape
 
 try:
     from .brand import NAME
-except ImportError:  # run as a script (its checks, below): brand.py is beside it
+    from . import themes as T
+except ImportError:  # run as a script (its checks, below): brand.py and themes.py are beside it
     from brand import NAME
+    import themes as T
 
 W, H = 1920, 1080
 MARGIN = 0.05           # of the frame, each side: nothing is drawn outside it
 SMALLEST = 38           # px: no type under this
 CAPTIONS = 800          # px from the top: words and the nova end here; the burned-in captions' box starts at 836
-GROUND = "#0f1b2d"
+GROUND = T.CLOSING["dark"]["sky"]   # the series' (dark) sky; a theme's own is T.CLOSING[theme]["sky"]
 
-# The series' three, as the story cards tint them (pipeline/storycards.py, ACTORS): `tint` for type, `fill` for a mark
-# (here, the light each beat gives the nebula).
-ACTORS = {
-    "agent": {"fill": "#7c3aed", "tint": "#a78bfa"},
-    "person": {"fill": "#0d9488", "tint": "#14b8a6"},
-    "hub": {"fill": "#3b82f6", "tint": "#7dd3fc"},
-    "other": {"fill": "#475569", "tint": "#cbd5e1"},
-}
+# The series' three, as the story cards tint them (pipeline/storycards.py, ACTORS; both in pipeline/themes.py): `tint`
+# for type, `fill` for a mark (here, the light each beat gives the nebula).
+def _actors(theme: str) -> dict:
+    """The three's fill and tint in this theme, and a plain one for any other beat."""
+    a = {k: v for k, v in T.CARDS[T.check(theme)]["actors"].items() if k in ("agent", "person", "hub")}
+    return {**a, "other": T.CLOSING[theme]["other"]}
+
+
+ACTORS = _actors("dark")
 BEATS = [("agent", "Agents prepare."), ("person", "People decide."), ("hub", f"{NAME} does the rest.")]
 
 # ------------------------------------------------------------------------------------------------------- the nova
@@ -115,17 +118,19 @@ def _svg(cls: str, inner: str, step: str = "") -> str:
             f'aria-hidden="true">{inner}</svg>')
 
 
-def _nova(beats) -> str:
+def _nova(beats, theme: str = T.DEFAULT) -> str:
     c = BOX / 2
+    sky, actors = T.CLOSING[theme], _actors(theme)
+    top, mid, low = sky["glow"]
     defs = ""
     glows = ""
     for k, (dx, dy, w, h, rot, seed) in enumerate(GLOWS):   # each with its beat's step (none for a beat not given)
         if k >= len(beats):
             continue
-        fill = ACTORS[beats[k][0]]["fill"]
-        defs += (f'<radialGradient id="glow{k}"><stop offset="0" stop-color="{fill}" stop-opacity=".62"/>'
-                 f'<stop offset=".4" stop-color="{fill}" stop-opacity=".36"/>'
-                 f'<stop offset=".72" stop-color="{fill}" stop-opacity=".1"/>'
+        fill = actors[beats[k][0]]["fill"]
+        defs += (f'<radialGradient id="glow{k}"><stop offset="0" stop-color="{fill}" stop-opacity="{top:g}"/>'
+                 f'<stop offset=".4" stop-color="{fill}" stop-opacity="{mid:g}"/>'
+                 f'<stop offset=".72" stop-color="{fill}" stop-opacity="{low:g}"/>'
                  f'<stop offset="1" stop-color="{fill}" stop-opacity="0"/></radialGradient>'
                  f'<filter id="cloud{k}" x="-30%" y="-30%" width="160%" height="160%" '
                  f'color-interpolation-filters="sRGB">'
@@ -151,9 +156,9 @@ def _nova(beats) -> str:
              '<feTurbulence type="fractalNoise" baseFrequency=".0035" numOctaves="2" seed="5"/>'
              '<feDisplacementMap in="SourceGraphic" scale="9" xChannelSelector="R" yChannelSelector="G"/>'
              '<feGaussianBlur stdDeviation="7"/></filter>'
-             '<linearGradient id="limb" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e0f2fe"/>'
-             '<stop offset=".5" stop-color="#bfdbfe" stop-opacity=".6"/>'
-             '<stop offset="1" stop-color="#93c5fd" stop-opacity=".22"/></linearGradient>')
+             '<linearGradient id="limb" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sky["limb"][0] + '"/>'
+             '<stop offset=".5" stop-color="' + sky["limb"][1] + '" stop-opacity=".6"/>'
+             '<stop offset="1" stop-color="' + sky["limb"][2] + '" stop-opacity=".22"/></linearGradient>')
     ring = f'cx="{c:g}" cy="{c:g}" r="{SHELL_FROM}" fill="none" stroke="url(#limb)"'
     shell = _svg("shell", f'<circle class="edge" {ring} stroke-width="14" stroke-opacity=".35" '
                           f'filter="url(#rimglow)"/><circle class="edge" {ring} stroke-width="1.8" '
@@ -267,28 +272,28 @@ def plan(spec: dict, n_sentences: int) -> dict[int, int]:
 # ------------------------------------------------------------------------------------------------------- the page
 CSS = """
 *{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;background:{ground};color:#f8fafc;overflow:hidden;
+html,body{margin:0;width:100%;height:100%;background:{ground};color:{ink};overflow:hidden;
   font-family:"Ubuntu Sans","Ubuntu","DejaVu Sans",sans-serif;font-kerning:normal;text-rendering:geometricPrecision}
 body{--s:1}
 h1,p{margin:0;padding:0;font-weight:400}
 
 /* the night: a few faint stars */
 .star{position:absolute;border-radius:50%;opacity:var(--o);
-  background:radial-gradient(closest-side,#f1f5f9,#e0f2fe 45%,rgba(224,242,254,0))}
+  background:{star}}
 .star.tw{animation:twinkle 8s ease-in-out infinite alternate}
 @keyframes twinkle{to{opacity:calc(var(--o) * .4)}}
 
 /* the nova: every bit of its light in one square about the star */
 .nova{position:absolute;left:{box_left}px;top:{box_top}px;width:{box}px;height:{box}px;pointer-events:none}
-.mark{position:absolute;border-radius:50%;mix-blend-mode:screen}
-.gather{background:radial-gradient(closest-side,rgba(191,219,254,.55),rgba(147,197,253,.16) 48%,rgba(147,197,253,0));
+.mark{position:absolute;border-radius:50%;mix-blend-mode:{blend}}
+.gather{background:{gather};
   animation:gather {end}s linear both}
-.point{background:radial-gradient(closest-side,#fff,rgba(224,242,254,.9) 30%,rgba(186,230,253,0));
+.point{background:{point};
   animation:point {end}s ease-in both}
-.flash{background:radial-gradient(closest-side,#fff,#fff 7%,rgba(224,242,254,.88) 15%,rgba(186,230,253,.42) 30%,
-  rgba(96,165,250,.12) 55%,rgba(59,130,246,0));animation:flash {end}s linear both}
-.bloom{background:radial-gradient(closest-side,rgba(191,219,254,.26),rgba(147,197,253,.14) 22%,
-  rgba(96,165,250,.05) 48%,rgba(59,130,246,.012) 70%,rgba(59,130,246,0) 86%);animation:bloom {end}s linear both}
+.flash{background:{flash};
+  animation:flash {end}s linear both}
+.bloom{background:{bloom};
+  animation:bloom {end}s linear both}
 svg.mark{left:0;top:0;border-radius:0;overflow:visible}
 .shell{animation:shell {shell_s}s ease-in-out {peak}s both}
 .shell circle{animation:spread {shell_s}s linear {peak}s both}
@@ -299,9 +304,9 @@ svg.mark{left:0;top:0;border-radius:0;overflow:visible}
 .nebula{position:absolute;inset:0;isolation:isolate;
   animation:breathe {breath}s ease-in-out infinite alternate}
 @keyframes breathe{from{transform:scale(1);opacity:1}to{transform:scale(1.035);opacity:.86}}
-.core{background:radial-gradient(closest-side,#fff,rgba(240,249,255,.92) 9%,rgba(191,219,254,.45) 26%,
-  rgba(96,165,250,.12) 55%,rgba(59,130,246,0));animation:stay {end}s linear both}
-.halo{background:radial-gradient(closest-side,rgba(147,197,253,.15),rgba(96,165,250,.06) 45%,rgba(59,130,246,0));
+.core{background:{core};
+  animation:stay {end}s linear both}
+.halo{background:{halo};
   animation:stay {end}s linear both}
 .glow{opacity:0;transition:opacity 1.6s ease calc(var(--b,0s) + .25s)}
 .glow.on{opacity:1}
@@ -309,7 +314,7 @@ svg.mark{left:0;top:0;border-radius:0;overflow:visible}
 
 /* the words: at the left, as on every card; the script below sets their height */
 .content{position:absolute;left:180px;top:100px;width:960px;
-  text-shadow:0 0 22px rgba(15,27,45,.9),0 0 6px rgba(15,27,45,.6)}
+  text-shadow:0 0 22px {halo_text}}
 .bar{width:96px;height:8px;border-radius:4px;background:linear-gradient(90deg,#7c3aed,#0f766e);
   margin-bottom:calc(var(--s)*40px)}
 h1{font-size:max(80px,calc(var(--s)*168px));font-weight:700;letter-spacing:-.035em;line-height:1;
@@ -413,16 +418,19 @@ JS = """
 """
 
 
-def html(spec: dict) -> str:
-    """The closing panel as a whole page. Open it at 1920x1080; window.reveal(n) builds it."""
+def html(spec: dict, theme: str = T.DEFAULT) -> str:
+    """The closing panel as a whole page, in the theme's sky (pipeline/themes.py). Open it at 1920x1080; window.reveal(n) builds it."""
     spec = spec or {}
     title = str(spec.get("title") or NAME)
     beats = _beats(spec)
     cta = _cta(spec)
 
-    actors = "\n".join(f".{who}{{--t:{a['tint']}}}" for who, a in ACTORS.items())
+    sky = T.CLOSING[T.check(theme)]
+    actors = "\n".join(f".{who}{{--t:{a['tint']}}}" for who, a in _actors(theme).items())
     css = CSS
-    for key, value in {"{actors}": actors, "{motion}": _motion(), "{ground}": GROUND,
+    for key, value in {"{actors}": actors, "{motion}": _motion(), "{ground}": sky["sky"], "{ink}": T.CARDS[theme]["ink"], "{blend}": sky["blend"],
+                       "{halo_text}": sky["halo_text"], **{"{%s}" % k: sky[k] for k in
+                                                           ("star", "gather", "point", "flash", "bloom", "core", "halo")},
                        "{box_left}": NOVA_X - BOX // 2, "{box_top}": NOVA_Y - BOX // 2,
                        "{box}": BOX, "{end}": f"{SETTLED + 0.1:g}", "{peak}": f"{PEAK:g}",
                        "{shell_s}": f"{SHELL_S:g}", "{shell_from}": SHELL_FROM, "{within}": WITHIN, "{breath}": f"{BREATH:g}"}.items():
@@ -439,7 +447,7 @@ def html(spec: dict) -> str:
                f'<p class="beats">{beat_html}</p>'
                f'<p class="cta"{cta_step}>{words(cta) or "&nbsp;"}</p>'
                f'</div>')
-    body = _stars() + _nova(beats) + content
+    body = _stars() + _nova(beats, theme) + content
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' + escape(title)
             + "</title><style>" + css + "</style></head><body>" + body + "<script>" + js + "</script></body></html>")
 
@@ -453,6 +461,9 @@ def loops() -> dict[str, float]:
 
 
 if __name__ == "__main__":
+    for theme in T.THEMES:
+        for what, c, on, ratio, least in T.closing_colours(theme):
+            print(f"{'ok ' if ratio >= least else 'LOW'} {theme:5} {ratio:5.2f}:1 (needs {least}:1)  {c} on {on}  {what}")
     for spec, n, want in [
             ({}, 4, {1: 1, 2: 2, 3: 3, 4: 4}),                         # "Nova. Agents prepare. People decide..."
             ({}, 6, {1: 1, 2: 2, 3: 3, 4: 4}),

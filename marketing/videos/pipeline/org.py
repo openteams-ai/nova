@@ -22,13 +22,19 @@ def org(directions: dict) -> dict:
     return {"overlay": ov.strip(), "owner": {"id": ow["id"], "name": " ".join(ow["name"].split())}}
 
 
-THEMES = ("light", "dark")
-
-
 def theme(v, where: str = "theme"):
-    if v is not None and v not in THEMES:
-        raise SystemExit(f"{where} = {v!r}: \"light\" or \"dark\" (a person's Appearance)")
-    return v
+    """A theme name, checked by the one place that knows them: pipeline/themes.py. This module runs in the video venv,
+    which has no `nova`: nothing here imports the product."""
+    if v is None:
+        return v
+    try:
+        from . import themes
+    except ImportError:  # run beside it, as a script
+        import themes
+    try:
+        return themes.check(v)
+    except ValueError as e:
+        raise SystemExit(f"{where}: {e}") from None
 
 
 def people(directions: dict) -> list[dict]:

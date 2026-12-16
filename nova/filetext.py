@@ -482,16 +482,16 @@ def _pptx_marks(zf: zipfile.ZipFile) -> _Budget | None:
 
 
 def _converted(data: bytes, ext: str, ctype: str) -> tuple[bytes, str] | None:
-    """The file made OpenDocument (or a PDF) by Collabora, as ``(bytes, extension)``, when Collabora is configured for
+    """The file made OpenDocument (or a PDF) by the document converter, as ``(bytes, extension)``, when Collabora is configured for
     conversion and the file is a kind it reads and Nova does not read itself (or reads less well: a spreadsheet or a
     deck); None otherwise, and when the conversion fails (it is logged there): the caller then reads the file itself."""
     if ext in ODF or ext == "docx" or data[:5] == b"%PDF-":
         return None
-    from .integrations import collabora
-    target = collabora.convert_target(ext, ctype)
-    if target is None or collabora.convert_url() is None:
+    from .integrations import convert
+    target = convert.convert_target(ext, ctype)
+    if target is None or convert.convert_url() is None:
         return None
-    out = collabora.convert(data, target[1], target[0])
+    out = convert.convert(data, target[1], target[0])
     return (out, target[0]) if out is not None else None
 
 

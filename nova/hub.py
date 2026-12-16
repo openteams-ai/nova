@@ -25,7 +25,7 @@ from . import blocks as blockmod
 from . import clock
 from . import filetext
 from . import markup
-from . import definitions, remarks
+from . import definitions, hooks, remarks
 from . import schema
 from . import ranks
 from .natural import natural_key
@@ -1065,6 +1065,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for coll in ("mentions", "live_comments", "office_drafts"):
             for row in db[coll].find({"ref": ref}):
                 db[coll].set(row["_id"], {"ref": new_ref})
+        for row in db.file_comments.find({"ref": ref}):  # the ref is in its id: the comments sent stay sent
+            db.file_comments.delete({"_id": row["_id"]})
+            db.file_comments.insert({**row, "_id": swap(row["_id"]), "ref": new_ref})
         for row in db.live_sessions.find({"ref": ref}):
             db.live_sessions.delete({"_id": row["_id"]})
             db.live_sessions.replace({**row, "_id": swap(row["_id"]), "ref": new_ref})
@@ -1444,6 +1447,55 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if actor.get("kind") == "agent" and self.is_web_agent(actor):
             raise Denied("an agent that only answers does not call an outside service")
         return _OutsideCalls(self, str(service_id), Service(base, read_env, write_env, public=public, forms=forms), actor)
+
+    def read_page(self, url: str, *, actor=None) -> dict:
+        """Read one outside web page as readable text, for a record that watches it (``nova.internet.fetch``: public
+        addresses only, every redirect checked again, scripts, styles, menus and forms left out). The address comes
+        from a person's record, so no list of hosts applies; it must be https (an http one is reached only by a test's
+        own local server, through ``internet._TEST_REACHABLE``). Returns ``{url, status, content_type, title, text,
+        truncated, fingerprint}``, the fingerprint being ``pagewatch.readable_fingerprint(text)``. Raises
+        ``internet.Blocked`` (an address that is refused, at the start or at a redirect), ``internet.Failed`` (a
+        request that did not work, or an answer that is not text: an image, an archive, a PDF with no text layer) and
+        ``Denied`` for an agent that only answers. Only https is followed, at every redirect too. An answer with a
+        status of 400 or more is returned like any other: a caller treats it as a failed read. Every read is on the track as ``outside.called`` (service ``page``,
+        method GET, the host and path without the query, any ``;params`` or any user name, the status, the error kind and who),
+        whether it worked or not, and it stays if the transaction around it is undone. ``actor`` (a member row or an
+        automation actor) is who the track names; the hub's own automation when not given. Reached from reviewed code
+        (a module's TICKS or ACTIONS), never from an agent's tools."""
+        from urllib.parse import urlsplit
+        from . import internet, pagewatch
+        actor = actor or {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}
+        if actor.get("kind") == "agent" and self.is_web_agent(actor):
+            raise Denied("an agent that only answers does not read a page")
+        status, error = None, None
+        try:
+            try:
+                parts = urlsplit(str(url or "").strip())
+                host, port = parts.hostname, parts.port
+            except ValueError:
+                raise internet.Blocked("the address is not a plain web address") from None
+            if parts.scheme != "https" and not (parts.scheme == "http" and (host, port) in internet._TEST_REACHABLE):
+                raise internet.Blocked("a watched page must be an https address")
+            got = internet.fetch(str(url).strip(), {}, https_only=True)
+            status = got["status"]
+            if internet._kind(got["content_type"]) == "other" or got["text"].startswith(("[a PDF, not read", "[unknown type: not text")):
+                error = "NotText"
+                raise internet.Failed("the page did not answer with text")
+            return {**got, "fingerprint": pagewatch.readable_fingerprint(got["text"])}
+        except Exception as exc:  # noqa: BLE001 - noted by its kind alone, then the caller's
+            error = error or type(exc).__name__
+            raise
+        finally:
+            try:
+                p = urlsplit(str(url or "").strip())
+                shown = ((p.hostname or "") + (f":{p.port}" if p.port else "") + p.path.split(";", 1)[0]
+                         if p.scheme in ("http", "https") and p.hostname else "")
+            except ValueError:
+                shown = ""
+            shown = re.sub(r"[\x00-\x1f\x7f]", "", shown)[:200]
+            data = {"service": "page", "method": "GET", "path": shown, "status": status, "actor": actor["id"],
+                    **({"error": error} if error else {})}
+            self.db.surviving(lambda: self.track.append(actor, "outside.called", "outside:page", data=data))
 
     def module_version(self, mid: str) -> str | None:
         """The version of a module installed here: as loaded, else as its last install or upgrade signed it."""
@@ -3960,14 +4012,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return frozenset(out)
 
     WEB_ROUTES = re.compile(r"/api/items/[\w-]+/(claim|complete|release|thinking|model|internet|sources)")
-    WEB_COMMENT_ROUTES = re.compile(r"/api/mentions/mn-[0-9a-f]+/reply")  # not /suggest: it only comments
+    WEB_COMMENT_ROUTES = re.compile(r"/api/mentions/mn-[0-9a-f]+/(reply|sources)")  # not /suggest: it only comments
     WEB_ACK_ROUTE = re.compile(r"/api/items/([\w-]+)/ack")  # only its own mention notice (``web_route_ok`` checks it)
 
     def web_route_ok(self, member: dict, method: str, path: str) -> bool:
         """Whether an agent that only answers may make this call over the HTTP API: an agent with internet access, the
         calls of a step it holds (the hub still decides each one); never a decision, a
         take-over or an acknowledgement. An agent the pack lets comment (``web_comments``) may also answer a mention
-        (``/api/mentions/<id>/reply``; the hub checks it is its own, and open) and acknowledge its own open mention
+        (``/api/mentions/<id>/reply``; the hub checks it is its own, and open) or read the record the mention is on
+        (``/api/mentions/<id>/sources``; ``Mentions.read_tool`` makes the same web checks itself) and acknowledge its own open mention
         notice (``/api/items/<id>/ack``; checked here, and again by the bottom guard)."""
         if not (self.is_web_agent(member) and method == "POST"):
             return False
@@ -4647,7 +4700,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if target["status"] == "active" and target["kind"] == "person":
                 def lose(rel):
                     return self.can(target, rel, "organization:main") and not self._held_through(mid, rel, after)
-                self._keep_a_policy_owner(owners, now=owners - (1 if lose("policy_owner") else 0))
+                self._keep_a_policy_owner(owners, now=owners - (1 if lose("policy_owner") else 0), without=mid)
                 self._keep_a_member_admin(admins, now=admins - (1 if lose("member_admin") else 0))
             if after - before and target["kind"] != "person":
                 self._sponsor_reaches(target, after - before)
@@ -4698,22 +4751,70 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._clear_passphrase(actor, mid, "set with a setup code from someone who does not reach the groups now "
                                                "given: a policy owner who does issues a new one")
 
-    MIN_POLICY_OWNERS = 2  # every change is approved by a second person, so it takes two to approve anything
+    MIN_POLICY_OWNERS = 2  # two approve each change; the organization's owner alone is enough (``_keep_a_policy_owner``)
+
+    ALONE_REASON_MAX = 300
 
     def policy_owner_count(self) -> int:
         """Active people who are policy owners."""
         return sum(1 for m in self.members("person") if m["status"] == "active" and self.is_policy_owner(m))
 
-    def _keep_a_policy_owner(self, before: int | None = None, *, now: int | None = None) -> None:
-        """Changes are approved by a second policy owner, so an organization needs two. Refuse whatever takes it below two
-        (or leaves it with none). With fewer than two, the server holder adds one: ``nova owners recover``.
-        ``now``: the count a change would leave, checked before it is written."""
+    def is_organization_owner(self, member: dict) -> bool:
+        """Whether this member holds the organization's ``owner`` relation directly (``("organization:main", "owner",
+        member:<id>)``): not through a group, and whatever their status or kind (``_owner_alone`` asks for those)."""
+        return member_ref(member["id"]) in {t[2] for t in self.authz.read(obj="organization:main", relation="owner")}
+
+    def organization_owners(self) -> list[dict]:
+        """Active people who hold the ``owner`` relation."""
+        return [m for m in self.members("person") if m["status"] == "active" and self.is_organization_owner(m)]
+
+    def _owner_alone(self, actor: dict, reason: str) -> dict:
+        """The check for approving a change alone, as the organization's owner, and the data the approval's event carries:
+        ``{"alone": "owner", "alone_reason": reason}``. Refused (``Denied``) for anyone who is not an active person holding
+        the ``owner`` relation directly (an agent, a service, a policy owner by group, an owner who is switched off) and for
+        a reason that is empty or longer than ``ALONE_REASON_MAX`` characters."""
+        row = self.db.members.get(actor.get("id") or "") or {}
+        if (actor.get("kind") != "person" or row.get("kind") != "person" or row.get("status") != "active"
+                or not self.is_organization_owner(actor)):
+            raise Denied("only the organization's owner, an active person, may approve alone")
+        reason = " ".join(str(reason or "").split())
+        if not reason:
+            raise Denied("approving alone needs a reason")
+        if len(reason) > self.ALONE_REASON_MAX:
+            raise Denied(f"the reason for approving alone is at most {self.ALONE_REASON_MAX} characters")
+        return {"alone": "owner", "alone_reason": reason}
+
+    def may_approve_alone(self, actor: dict, refusal: str | None) -> bool:
+        """Whether a page should offer "approve alone" to ``actor`` for a change whose plain approval is refused with
+        ``refusal`` (None where it is not refused): they are the organization's owner, an active person, and the two-person
+        rule is what stops them."""
+        if not refusal:
+            return False
+        try:
+            self._owner_alone(actor, "x")
+        except HubError:
+            return False
+        return True
+
+    def _keep_a_policy_owner(self, before: int | None = None, *, now: int | None = None, without: str | None = None) -> None:
+        """Changes are approved by a second policy owner, so an organization needs two; one is enough when that one is the
+        organization's owner, who may approve alone. Refuse whatever takes it below two (or leaves none). With fewer than
+        two, the server holder adds one: ``nova owners recover``.
+        ``now``: the count a change would leave, checked before it is written; ``without``: for the check before the write only: the member
+        that change takes out of the count, so it knows who the one left is (after the write, they are already out)."""
         now = self.policy_owner_count() if now is None else now
         if now == 0:
             raise Invalid("that would leave the organization with no active policy owner to approve changes")
         if before is not None and now < before and now < self.MIN_POLICY_OWNERS:
+            left = [m for m in self.members("person")
+                    if m["status"] == "active" and m["id"] != without and self.is_policy_owner(m)]
+            owners = self.organization_owners()
+            if len(left) == 1 and self.is_organization_owner(left[0]):
+                return  # the owner approves everything alone
+            named = f" ({' and '.join(m['name'] for m in owners)} is the owner but would not be left)" if owners else ""
             raise Invalid(f"that would leave the organization with {now} active policy owner; changes need a second one "
-                          f"to approve them. Give another person a policy owner's group first")
+                          f"to approve them, or the organization's owner{named}. Give another person a policy owner's "
+                          f"group first")
 
     def recover_policy_owner(self, mid: str, reason: str = "") -> dict:
         """The recovery path when fewer than two active policy owners are left (one left, was ill, or locked the
@@ -5692,6 +5793,25 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         return self._in_force_row(rt, rec)
 
+    def _told_through(self, viewer: dict | None, ref: str) -> tuple[int, int | None] | None:
+        """For a record being revised that the viewer has no part in, how far its history is told to them: ``(version,
+        seq)``, the revision in force and the first event they are not told of (the draft's first write; None when the draft
+        has no event of its own). None for anyone told everything. Events pair with versions from the tail, as
+        ``_record_changes`` reads them: the first versions written with no event come first."""
+        rtype, _, rid = ref.partition("/")
+        held = self._in_force_for(viewer, self.records.read(rtype, rid) or {})
+        if not held:
+            return None
+        versions = [v["version"] for v in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", ASC)],
+                                                                       fields=["version"])]
+        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {
+            "$in": ["record.created", "record.updated", "record.converted"]}}, sort=[("seq", ASC)])
+        seqs = [e["seq"] for e in events if e["action"] != "record.converted" or (e.get("data") or {}).get("kind_change")]
+        lead = len(versions) - len(seqs)
+        after = sum(1 for v in versions if v <= held["version"]) - lead   # how many of the writes are told
+        boundary = seqs[max(0, after)] if max(0, after) < len(seqs) else None
+        return held["version"], boundary
+
     def face_of(self, member: dict | None, rec: dict | None, reach=None) -> dict | None:
         """The stored record as the member may see it: redacted, and, for a record being revised that they have no
         part in, the revision in force in the draft's place (its values and files; the record's own meta)."""
@@ -6063,7 +6183,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     # ------------------------------------------------------------------ files (attachments), in GridFS
     MAX_FILE = 25 * 1024 * 1024
-    office_commit = None  # set by the WOPI host: ``(member, ref)`` saves what an editor has kept but not made a version
+    office_commit = None  # set by the WOPI host: ``(member, ref)`` saves what an editor has kept but not made a version (the built-in viewer's ``commit``)
 
     _CTYPE = re.compile(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
 
@@ -6267,9 +6387,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rows = self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)])
         # a reader with no part in a revision is shown the revision in force, never the draft: the versions written
         # since are not theirs (the rule of ``read_record`` and ``face_of``)
-        held = self._in_force_for(member, self.records.read(rtype, rid) or {}) if rows else None
-        if held:
-            rows = [r for r in rows if r["version"] <= held["version"]]
+        cut = self._told_through(member, f"{rtype}/{rid}") if rows else None
+        if cut:
+            rows = [r for r in rows if r["version"] <= cut[0]]
         with self.db.reads_once(), self.definitions_read_once():  # each version is read through the same definitions and lists: once, not for each
             rt = self.record_type_for_reading(rtype)
             reach = self.reach(member)  # one for the lot, and the type's hidden fields: the same in each version
@@ -8677,7 +8797,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         anyone else, or any other change, is a change they did not see. A save may also credit people whose own saves
         of the document the form already holds (a sitting that has not ended carries them as authors): their words
         were seen. Anyone else it credits wrote something the form did not show."""
-        from .integrations.wopi import EDITED_BY
+        edited_by = tuple(hooks.edited_by(self.pack))  # what a viewer's save says it is (``VIEWERS[...]["edited_by"]``)
         try:
             seen = int(str(expected_version))
         except ValueError:
@@ -8688,11 +8808,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         held = {member["id"]}  # whose words the form shows: its own person, and each who saved the document before it
         for v in self.db.record_versions.find({"type": rtype, "id": rid, "version": {"$lte": seen}},
                                               fields=["actor", "authors", "comment"]):
-            if str(v.get("comment") or "").startswith(EDITED_BY):
+            if str(v.get("comment") or "").startswith(edited_by):
                 held |= {v.get("actor"), *(v.get("authors") or [])}
         return all(
             v.get("actor") == member["id"] and set(v.get("authors") or [member["id"]]) <= held
-            and str(v.get("comment") or "").startswith(EDITED_BY) for v in later)
+            and str(v.get("comment") or "").startswith(edited_by) for v in later)
 
     def _no_model_into_force(self, rt, old, new) -> None:
         """A model never puts anything into force (``nova/acting.py``). Held here, where a record's state is written,
@@ -8747,12 +8867,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id,
                                 action="move" if _moved else "edit")   # a move of the record is the Move list's
         words = self._file_words(rt, data)  # a file's words, read before the transaction
-        if self.office_commit is not None and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
+        if hooks.commits(self.pack) and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
             was = self.records.read(rtype, rid)
             if was and schema.first(was, rt.lifecycle["path"]) != schema.first(data, rt.lifecycle["path"]):
                 # a move: what an office editor has saved into a working copy is made a version first, so the record
                 # does not lock on text the editor already holds (refused, in words, when it cannot be)
-                self.office_commit(member, ref)
+                for commit in hooks.commits(self.pack):  # each viewer's (nova/hooks.py)
+                    commit(self, member, ref)
         with self.db:  # read, check and write as one step: a change made in between is never lost or skipped
             before = self.records.read(rtype, rid)
             if not before:
@@ -11136,6 +11257,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """An action's text parsed and checked against this organization, without proposing it. Raises Invalid with
         every problem."""
         try:
+            actionsmod.too_long(source)
             wfmod.no_comments(source)
             return actionsmod.check_definition(self, source)
         except wfmod.DefinitionError as exc:

@@ -351,6 +351,9 @@ def _views(hub, sid: str):
     return [v for v in (hub.view(vid) for vid in _owned(hub, "view", sid)) if v is not None]
 
 
+MENTION_CALLS = frozenset({"answer_mention", "mention_search", "mention_read"})
+
+
 def acts_as_agent(member: dict) -> bool:
     """Whether a rule about models applies: an agent or a service, or a model acting for a person (``nova/acting.py``).
     It is not otherwise an agent: what a person's model may write is what the person may."""
@@ -680,6 +683,21 @@ def _core_tools(member: dict) -> list[dict]:
          "inputSchema": sources.READ_SCHEMA, "annotations": {**READ, "title": "Read a document"},
          "_call": ("sources_read", None)},
     ]
+    if member.get("kind") == "agent":  # the tools of an agent @-mentioned on a record (``Mentions``): agents only, not a person's model
+        mention = {"mention": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$",
+                               "description": "the mention's id (mention.id in what read_item gives for its notice)"}}
+        out += [
+            {"name": "answer_mention", "title": "Answer a mention",
+             "description": "Answer the comment that @-mentioned you, in its thread. The mention is then answered and "
+                            "closed.",
+             "inputSchema": _obj({**mention, "body": {"type": "string", "description": "your answer"}},
+                                 ["mention", "body"]),
+             "annotations": {**WRITE, "title": "Answer a mention"}, "_call": ("answer_mention", None)},
+            *({"name": t["name"], "title": t["name"].replace("_", " ").capitalize(), "description": t["description"],
+               "inputSchema": {**t["schema"], "properties": {**mention, **t["schema"]["properties"]},
+                               "required": ["mention", *t["schema"]["required"]]},
+               "annotations": {**READ, "title": t["name"].replace("_", " ").capitalize()}, "_call": (t["name"], None)}
+              for t in sources.MENTION_TOOLS)]
     if not acts_as_agent(member):  # a person sends work an agent passed up back to the agents (decisions are theirs, on the item's page)
         out.insert(5, {
             "name": "ask_agent_again", "title": "Ask the agent again",
@@ -814,8 +832,9 @@ def run_tool(hub, sid: str, member: dict, name: str, args: dict, *, ts: list[dic
             raise Invalid("the arguments have problems", problems)
         what, target = tool["_call"]
         out = _run(hub, sid, member, what, target, args, seq, f"{how} {sid}/{name}")
+        failed = bool(out.pop("_error", False))  # a call the hub answered in words that it could not do
         text = out.pop("_text", None) or json.dumps(out, default=str)[:400]
-        return seq, {"content": [{"type": "text", "text": text}], "structuredContent": out, "isError": False}
+        return seq, {"content": [{"type": "text", "text": text}], "structuredContent": out, "isError": failed}
     except (Refused, HubError) as exc:
         problems = list(getattr(exc, "problems", None) or [])
         hub.track.append(member, "mcp.refused", f"mcp:{sid}", cause=seq,
@@ -907,6 +926,16 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
             raise NotFound(f"there is no document {a['ref']}")
         hub.note_view(member, got["doc"]["record"], how="file" if got["doc"]["file"] else how)
         return {"document": got["doc"], "_text": got["body"]}
+    if what in MENTION_CALLS and member.get("kind") != "agent":  # whatever listed the tool: they are an agent's
+        raise Denied(f"{what} is for agents answering a mention")
+    if what == "answer_mention":
+        from .mentions import mentions_of
+        mentions_of(hub).reply(member, a["mention"], a["body"])  # the thread is not returned: it may hold what is hidden
+        return {"mention": a["mention"], "answered": True, "_text": "answered"}
+    if what in ("mention_search", "mention_read"):
+        from .mentions import mentions_of
+        got = mentions_of(hub).read_tool(member, a["mention"], what, {k: v for k, v in a.items() if k != "mention"})
+        return {**got, "_error": got["error"], "_text": got["body"]}
     if what == "context":
         ctx = eng.context(member, a["item"])
         if acting.is_model(member):  # never the item's history, answers or notes; no words beside a hidden reference

@@ -87,6 +87,8 @@ from pipeline import narration as N  # noqa: E402
 from pipeline import pace as P  # noqa: E402
 from pipeline import script as S  # noqa: E402
 from pipeline import sheets as SH  # noqa: E402
+from pipeline import split as SP  # noqa: E402
+from pipeline import themes as T  # noqa: E402
 from pipeline.hub import CACHE, ScratchHub  # noqa: E402
 from pipeline.recorder import GAP, Failed, Recorder, Shot  # noqa: E402
 
@@ -120,9 +122,21 @@ def hold(path: Path, what: str):
     return fd
 
 
+def enter(rec: Recorder, s: S.Scene, directions: dict):
+    """Off camera, before a hub scene: its person signed in on a full-size page, or, if it is split, its two people on
+    a pane each (pipeline/split.py)."""
+    split = SP.split_of(directions, s.n)
+    if split:
+        rec.open_split(split, SP.labels(directions, split))
+        rec.sign_in_split()
+    else:
+        rec.close_split()
+        rec.sign_in(s.member)
+
+
 def play_through(rec: Recorder, hub: ScratchHub, s: S.Scene, prep: list, steps: dict, passphrases: dict, loose: bool,
                  standin: bool = False, track: list | None = None, track_name: str | None = None,
-                 files: Path | None = None):
+                 files: Path | None = None, directions: dict | None = None):
     """A scene's actions, off camera and at speed (no pauses, nothing typed key by key): the state a later scene
     starts from. Returns the targets it did not find, and the stand-in's answers an `expect` didn't want."""
     actor = D.Actor(rec, hub, s, passphrases, log=log, strict=False,
@@ -137,7 +151,7 @@ def play_through(rec: Recorder, hub: ScratchHub, s: S.Scene, prep: list, steps: 
         if s.portal:
             rec.leave()
         else:
-            rec.sign_in(s.member)
+            enter(rec, s, directions or {})
         rec.sentence = "prep"
         for act in prep:
             run(act)
@@ -357,7 +371,8 @@ def main():
                 log(f"[hub] scenes {', '.join(str(s.n) for s in unseen)} are not played again: the shared install "
                     "stands as the earlier recordings left it")
                 unseen = []
-            if (listed := D.people(directions)) or directions.get("theme"):
+            listed = D.people(directions)
+            if listed or directions.get("theme"):
                 hub.people(listed, directions.get("theme"))
             if fresh:
                 hub.load(load)  # [load]: local documents and the template, once the people are there (never on a shared install that stands)
@@ -373,22 +388,26 @@ def main():
             else:
                 log(f"[hub] agents answer with: {models}")
             people = sorted({s.member for s in sc.scenes if s.member})
-            hub.serve(dev=dev)
+            hub.serve(dev=dev, reach=D.uses_page(directions))
             if any(s.portal for s in scenes + unseen):
                 portal = directions.get("portal") or {}
                 if not portal.get("member") or not portal.get("issuer"):
                     raise SystemExit("a scene is on the portal: the directions name its member and issuer (portal = "
                                      "{member = ..., issuer = ...})")
                 hub.serve_portal(portal["member"], portal["issuer"])
+            theme = T.theme_of(directions)
             sign = sorted(set(directions.get("sign", people)) | set(people))
-            # dev mode signs in by member; otherwise each person's passphrase is made for this recording (setup code,
-            # redeemed in hubctl) and comes back over a pipe into this memory only
-            passphrases = {} if dev else hub.passphrases(sign)
+            # whoever signs has a passphrase made for this recording (setup code, redeemed in hubctl), dev mode or not,
+            # so the sign dialog never reads "optional in dev mode"; both panes of a split screen (the listed people
+            # too) have one. It comes back over a pipe into this memory only.
+            passphrases = hub.passphrases(sorted(set(sign) | {p["id"] for p in listed}))
             ack = directions.get("ack", people)
             if ack:
                 log(f"[hub] the demo's earlier notices cleared: {hub.ctl('ack', *ack)}")
-            rec = Recorder(hub.base, work / "frames", log=log, passphrases=passphrases, dev=dev, slow=1.0 / pace)
+            rec = Recorder(hub.base, work / "frames", log=log, passphrases=passphrases, dev=dev, slow=1.0 / pace,
+                           theme=theme)
             for s in sorted(scenes + unseen, key=lambda x: x.n):
+                rec.close_split()  # a split scene opens its two panes when it starts (enter)
                 rec.strip(strips[s.n])  # off camera: the strip as the scenes before this one left it
                 rec.inset(None)  # an inset goes with its scene
                 rec.lower_at(D.lower_at(directions, s.n))  # where this scene's lower thirds go
@@ -396,7 +415,8 @@ def main():
                     t = time.time()
                     _, _, prep, steps, _ = timing[s.n]
                     misses, answers = play_through(rec, hub, s, prep, steps, passphrases, loose=a.loose,
-                                                   standin=a.rehearse, track=track, track_name=track_name, files=files)
+                                                   standin=a.rehearse, track=track, track_name=track_name, files=files,
+                                                   directions=directions)
                     results[s.n] = {"status": "played off camera", "not_found": misses, "stand_in_answers": answers}
                     log(f"scene {s.n} {s.name!r}: played off camera in {time.time() - t:.0f}s"
                         + (f"; {len(misses)} targets not found" if misses else ""))
@@ -421,7 +441,7 @@ def main():
                         actor = D.Actor(rec, hub, s, passphrases, log=log, strict=not a.loose or a.rehearse,
                                         standin=a.rehearse, track=track, order=D.in_order(prep, steps),
                                         track_name=track_name, files=files)
-                        rec.sign_in(s.member)
+                        enter(rec, s, directions)
                         rec.sentence = "prep"
                         for act in prep:
                             actor.run(act)

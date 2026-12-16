@@ -1,6 +1,9 @@
 """The video pipeline sets its organization up from the directions' [org] overlay, with no demo and no passphrase
 command (#173)."""
+import os
+import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -36,7 +39,9 @@ def test_nothing_in_the_pipeline_sets_passphrases_or_installs_a_demo():
 
 
 def _hub(tmp_path, **k):
-    return H.ScratchHub("pipe", "openteams", tmp_path / "out", db="scratch_pipe_org", state=tmp_path / "state",
+    # its own database per test, so CI's shards (which run at once on one Mongo) never drop each other's
+    name = f"scratch_pipe_org_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    return H.ScratchHub("pipe", "openteams", tmp_path / "out", db=name, state=tmp_path / "state",
                         model="standin", owner="Ana Ng", owner_id="ana-ng", log=lambda *_: None, **k)
 
 
@@ -77,3 +82,15 @@ def _members(hub):
             "print(json.dumps([{'id':m['id'],'kind':m['kind'],'sponsor':m.get('sponsor')} for m in h.members()]))")
     return subprocess.run([hub.python, "-c", code, str(hub.state)], env=hub.env, cwd=H.ROOT, text=True,
                           stdout=subprocess.PIPE, check=True).stdout.strip().splitlines()[-1]
+
+
+def test_org_checks_a_theme_with_the_shared_list_in_a_venv_without_nova():
+    """The build's video venv has no `nova`: pipeline.org checks a theme with pipeline/themes.py alone."""
+    code = ("import sys;sys.modules['nova']=None;sys.path.insert(0,sys.argv[1])\n"
+            "from pipeline.org import theme\nfrom pipeline import themes\n"
+            "assert theme('light')=='light' and theme(None) is None\n"
+            "try:\n theme('blue')\nexcept SystemExit as e:\n assert 'blue' in str(e) and 'light' in str(e)\n"
+            "else:\n raise AssertionError('blue was accepted')\nprint(','.join(themes.THEMES))")
+    p = subprocess.run([sys.executable, "-I", "-c", code, str(VIDEOS)], text=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE)
+    assert p.returncode == 0 and "light" in p.stdout, p.stderr[-1500:]
