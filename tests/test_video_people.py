@@ -48,6 +48,9 @@ SIGN_IN = ("import json,sys;from pathlib import Path;from nova.hub import Hub, D
            "except Denied:\n print(json.dumps(False))")
 
 
+MARK = "&appName=nova-video-people"
+
+
 def _database_text(hub) -> str:
     """Every document of every collection of the scratch database, as text (the plain passphrase words would show)."""
     code = ("import json,sys;from nova.db import open_database;s=open_database();"
@@ -69,13 +72,14 @@ def built(tmp_path_factory):
     # its own database per fixture instance, so CI's shards (which run at once on one Mongo) never drop each other's
     name = f"scratch_pipe_people_{os.getpid()}_{uuid.uuid4().hex[:8]}"
     with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("NOVA_DATABASE", TEST_URI)  # the run's test Mongo (a module fixture is set up before conftest's)
+        # the run's test Mongo (a module fixture is set up before conftest's); the marker makes it differ from the
+        # pipeline's default even when NOVA_TEST_DATABASE is unset, so the check below needs this line
+        mp.setenv("NOVA_DATABASE", TEST_URI + MARK)
         mp.setattr(H.subprocess, "run", spy)
         hub = H.ScratchHub("pipe", "openteams", tmp / "out", db=name, state=tmp / "state",
                            model="standin", owner="Ana Ng", owner_id="ana-ng", log=log.append)
         try:
-            assert hub.env["NOVA_DATABASE"] == TEST_URI  # the run's Mongo, not the pipeline's default
-            assert ":27118" not in TEST_URI or "NOVA_TEST_DATABASE" not in os.environ  # a run given its own Mongo uses it
+            assert hub.env["NOVA_DATABASE"] == TEST_URI + MARK != H.DEFAULT_DB
             hub.init()
             hub.people(people(DIRECTIONS), DIRECTIONS["theme"])
             words = hub.passphrases(["priya", "sam"])
@@ -184,3 +188,23 @@ def test_a_held_back_group_waits_for_the_owners_approval_and_the_build_says_so(b
         hub.people([{"id": "dee", "name": "Dee Fox", "groups": ["director"], "theme": None}])
     assert "#121" in str(e.value)
     assert _run(hub, SHOW)["dee"][2]["roles"] == ["director"]
+
+
+ACK = ("import sys,json\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[2])\nimport hubctl\n"
+       "from nova.hub import Hub\nfrom nova import store\n"
+       "h=Hub(Path(sys.argv[1]));m=h.member('sam');h.issue_setup_code(h.member('ana-ng'),'sam')\nids=[i['id'] for i in h.engine.inbox(m) if i['kind']=='notice']\n"
+       "real=store.Store._commit;n=[0]\n"
+       "def once(self,s):\n n[0]+=1\n if n[0]==1: raise store.Transient('injected: the transaction was lost')\n return real(self,s)\n"
+       "store.Store._commit=once\n"
+       "hubctl.acknowledge(h,m,ids[0])\n"
+       "print(json.dumps({'commits':n[0],'left':len([i for i in h.engine.inbox(m) if i['id']==ids[0] and i['status'] in ('open','claimed')])}))")
+
+
+def test_hubctl_acknowledges_a_notice_again_when_the_database_loses_the_transaction_once(built):
+    hub, *_ = built
+    # the script gives sam a notice (the owner issuing a setup code sends one), then acknowledges it
+    got = subprocess.run([hub.python, "-c", ACK, str(hub.state), str(Path(H.__file__).parent)], env=hub.env,
+                         cwd=H.ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert got.returncode == 0, got.stderr[-1500:]
+    out = json.loads(got.stdout.strip().splitlines()[-1])
+    assert out["commits"] >= 2 and out["left"] == 0

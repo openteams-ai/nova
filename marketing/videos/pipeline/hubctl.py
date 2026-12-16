@@ -54,6 +54,11 @@ def set_passphrase(h, mid: str, words: str) -> None:
     h.db.atomic(lambda: h.redeem_setup_code(mid, h.issue_setup_code(holder, mid)["code"], words))
 
 
+def acknowledge(h, member: dict, item_id: str) -> None:
+    """One notice acknowledged, as one unit of work in `atomic` (retried when the database loses the transaction)."""
+    h.db.atomic(lambda: h.engine.acknowledge(member, item_id))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
@@ -89,7 +94,7 @@ def main():
             m = h.member(mid)
             for item in h.engine.inbox(m):
                 if item["kind"] == "notice" and item["status"] in ("open", "claimed"):
-                    h.engine.acknowledge(m, item["id"])
+                    acknowledge(h, m, item["id"])
                     done += 1
         print(json.dumps({"acknowledged": done}))
     elif a.cmd == "people":
@@ -101,22 +106,23 @@ def main():
         added, themed = [], []
         for p in want["people"]:
             if not h.db.members.exists({"_id": p["id"]}):
-                h.add_member(owner, {"id": p["id"], "kind": "person", "name": p["name"], "roles": p["groups"]})
+                h.db.atomic(h.add_member, owner, {"id": p["id"], "kind": "person", "name": p["name"],
+                                                  "roles": p["groups"]})
                 added.append(p["id"])
             if h.role_request(p["id"]):  # a held-back group: asked, not yet given
                 try:
                     if "alone" in inspect.signature(h.approve_roles).parameters:  # #121 Phase 2
-                        h.approve_roles(owner, p["id"], alone="the recording's owner adds its own people")
+                        h.db.atomic(h.approve_roles, owner, p["id"], alone="the recording's owner adds its own people")
                     else:
-                        h.approve_roles(owner, p["id"])
+                        h.db.atomic(h.approve_roles, owner, p["id"])
                 except Denied as e:
                     raise RuntimeError(f"{p['id']}'s held-back groups need the owner's approval alone (#121), which "
                                        f"Nova does not give yet: {e}") from None
             if p.get("theme"):
-                h.set_preferences(h.member(p["id"]), {"theme": p["theme"]})
+                h.db.atomic(h.set_preferences, h.member(p["id"]), {"theme": p["theme"]})
                 themed.append(p["id"])
         if want.get("theme"):
-            h.set_preferences(owner, {"theme": want["theme"]})
+            h.db.atomic(h.set_preferences, owner, {"theme": want["theme"]})
             themed.append(owner["id"])
         print(json.dumps({"added": added, "themed": themed}))
     elif a.cmd == "passphrases":
