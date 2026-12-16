@@ -1,0 +1,39 @@
+{
+  "remark": "A plate: a name, a status and one file, which the stage's viewer shows when it is a .nvw file.",
+  "id": "Plate",
+  "label": "Plate",
+  "plural": "Plates",
+  "scheme": "plates",
+  "title": "{name}",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "status",
+      "label": "Status",
+      "type": "choice",
+      "choices": ["open", "closed"],
+      "required": true
+    },
+    {
+      "name": "file",
+      "label": "File",
+      "type": "attachment"
+    }
+  ],
+  "lifecycle": {
+    "field": "status",
+    "initial": "open",
+    "transition": [
+      {
+        "from": ["open"],
+        "to": "closed",
+        "label": "Close"
+      }
+    ]
+  }
+}

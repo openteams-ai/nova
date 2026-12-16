@@ -1,6 +1,7 @@
 import copy
 import os
 import re
+import signal
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,14 @@ import pymongo
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# scripts/test-parallel.sh and scripts/ci-shards.sh stop the other shards of a run with SIGTERM when one fails. Python
+# would end at once and leave fixtures (docker containers, databases) behind; as a KeyboardInterrupt, pytest tears them down.
+def _terminate(signum, frame):
+    raise KeyboardInterrupt
+
+
+signal.signal(signal.SIGTERM, _terminate)
 
 # The suite needs no model: an agent added without one is given the pack's stand-ins, not the hub's default (Ollama).
 # A test of the default itself unsets this.
@@ -239,9 +248,9 @@ def _nothing_remembered(monkeypatch):
     the Mongo clients and the lease table (``store``, ``anchors``)."""
     from nova import internet, mcp_client, models, remarks, restrictions, web_access
     from nova.engine import Engine
-    from nova.integrations import collabora
+    from nova.integrations import collabora, convert
     from nova.web import module_pages, portal_app, prefix
-    collabora.reset_conversion()    # the 30 s memo that Collabora could not be reached
+    convert.reset_conversion()    # the 30 s memo that Collabora could not be reached
     web_access.forget_tools()       # what an outside server listed, kept for a while
     models._NEAR.clear()            # hosts found on the premises (a DNS answer)
     prefix.forget()                 # the prefixes a gateway was seen to send
@@ -253,7 +262,7 @@ def _nothing_remembered(monkeypatch):
     # until the code that changes what it holds says so, or the test that wants it to run out sets its own duration.
     forever = 1e9
     for owner, name in [(restrictions, "_TTL"), (Hub, "OFF_PREMISES_FOR"), (Hub, "INTERNET_FRESH"), (Engine, "ZONE_FOR"),
-                        (collabora, "DOWN_FOR"), (collabora.Collabora, "TTL"), (collabora.Collabora, "RETRY"),
+                        (convert, "DOWN_FOR"), (collabora.Collabora, "TTL"), (collabora.Collabora, "RETRY"),
                         (web_access, "KEEP_SECONDS"), (web_access, "KEEP_FAILED_SECONDS"), (models.ModelGateway, "OFFERED_FOR"),
                         (models.LiteLLM, "ROUTES_FOR"), (module_pages, "SAID_FOR"), (portal_app, "CONFIG_SECONDS")]:
         monkeypatch.setattr(owner, name, forever)

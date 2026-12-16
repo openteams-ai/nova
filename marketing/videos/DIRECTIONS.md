@@ -35,6 +35,7 @@ track = ["Received", "Triage", "Reportability", "Investigation", "Reporting", "C
 track_name = "Complaint"         # optional: the strip's name, at its left
 lower_at = "top"                 # optional: where lower thirds go ("bottom", the default; "top"; or px up: see lower)
 pace = 1.5                       # optional: the video's pace (1.5 by default; see "Timing"); --pace overrides it
+theme = "light"                  # optional: the video's look, "dark" (the series', the default) or "light"; see "Themes"
 
 [scene.4]
 lower_at = 420                   # optional: this scene's lower thirds (else the file's)
@@ -51,7 +52,7 @@ steps = [
 
 - `at` is a sentence number, counted as the build counts them (`tools/sentences.py`), or `"end"`.
 - A step has one action key (`click`, `box`, ...; only `track` and `stage` may go together) and any modifiers (`at`,
-  `after`, `on`, `into`, `nav`, `dialog`, `cps`, `end`, `newline`, `to`, `place`, `track_name`, `lower_at`).
+  `after`, `on`, `into`, `nav`, `dialog`, `cps`, `end`, `newline`, `to`, `place`, `track_name`, `lower_at`, `level`).
 - A scene with no `[scene.N]` signs in as its member, opens the path on its `page:` line, and boxes its callouts in
   turn, each on the first quoted phrase of its `on` description. That's a draft, not a shot list.
 - Every person's passphrase is set for the recording (`member set-passphrase --every-person`) and kept in the build's
@@ -245,6 +246,30 @@ clock: it animates while the next step runs.
   with the chips. A step's `track = [...]` takes a `track_name` of its own, or has none; the name cross-fades with the
   chips. `{at = 5, track = ["Drafting", "In review", "Filed"], track_name = "Report", stage = "Drafting"}`
 
+**A nested strip.** A workflow that starts others (a monthly check, its batch, a submission) shows each level's
+place at once: `track` may be a list of levels, outermost first, each `{name = "...", stages = [...]}` (names, and
+each level's stages, once each). At the top of the file, or in a step (`track = [...]`) as before:
+
+```toml
+track = [
+  {name = "Monthly check", stages = ["Waiting", "Reviewing", "Done"]},
+  {name = "Batch",         stages = ["Draft", "Accepted", "Closed"]},
+  {name = "Submission",    stages = ["Drafting", "In review", "Filed"]},
+]
+```
+
+- `stage` on a nested strip says which level with `level` (its name; it may be left out only with one level):
+  `{at = 2, stage = "Reviewing", level = "Monthly check"}`, `{at = 4, stage = "Accepted", level = "Batch"}`. A stage
+  or level that isn't there stops the build before it starts. `level` goes with `stage` in the same step (the step may set the track too: `{track = [...], stage = "...", level = "Batch"}`, `{track = true, stage = ..., level = ...}`). A level can be lit only once every level outside it is lit (light the outer one first); the build stops otherwise.
+- The strip shows the levels down to the deepest one with a stage lit (the first, before any is): each outer level
+  as its name and its current stage, then the deepest as its name and all its stages (done ticked, the current one
+  ringed with a slow pulse, the ones to come greyed). Lighting a level starts the ones inside it again (a new batch
+  has no submission yet).
+- A nested strip names itself through its levels: `track_name` doesn't go with it. `track = []` takes it down and
+  clears every level; `track = true` brings the top-level one back.
+- The ring's pulse never stops, so the screencast keeps sending frames while a strip is up (more disk and CPU than a still page).
+- One-level strips are unchanged (their later chips are now greyed too, as the nested ones are).
+
 A scene starts with the strip as the scenes before it left it, worked out from the directions, so `--scenes 6` starts
 right. A `stage` that isn't on the strip at that point stops the build before the hub starts, and names it. To see a
 page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed" --stage Triage --track-name Order`.
@@ -272,6 +297,11 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
   start, and overdue work is flagged. In prep, or in a cut with a `reload` after it so the page shows what it
   started. The agent steps of the runs it starts need an `agents` pass after it.
   `prep = [{tick = true}, {agents = true}]`, or `{at = 2, cut = [{tick = true}, {reload = true}]}`
+- `page`: move the stand-in outside page (`tools/watched_page.py`, "Example Agency (invented)") to a stage: `"rfi"`,
+  `"draft-rfp"` (a new closing date and a changed requirement), `"draft-rfp-reflowed"` (the same words, other
+  whitespace and a changing script nonce: no change a reader would see) or `"final-rfp"`. In prep or in a cut. The hub must be served
+  with `reach` (`hub.serve(reach=True)`), which starts the stand-in and runs `nova` through `pipeline/serve_reachable.py`
+  so that one loopback port, and no other, can be read as an outside page. `{at = 2, cut = [{page = "draft-rfp"}, {tick = true}, {reload = true}]}`
 - `ack`: clear these members' notices. `{ack = ["omar"]}`
 - `wait`: let the page sit, on camera, for seconds (divided by the pace). It is recording time, not a silence: where
   the page is still, the conform shortens it to fit the sentence. `{at = 1, wait = 2.8}`
@@ -295,6 +325,60 @@ is a fresh demo whose schedules have never fired, and its own clock is off: noth
 - A tick that starts no scheduled run fails the take. Its report gives the organization's clock and, for each
   schedule, whether it wasn't due yet, or had fired already or found nothing to start (a schedule that runs for
   each record starts only on the ones its condition picks).
+
+## Themes
+
+`theme = "light"` at the top of the file gives the whole video a light look; without it the video keeps the series'
+dark one, so no existing video changes. Both palettes sit side by side in `pipeline/themes.py`; nothing else knows
+which theme it is drawing in. The actors keep their colours (agent violet, person teal, the hub blue, a rule amber);
+what changes is the ground and the inks, and the actor tints are one step darker so type keeps its 4.5:1.
+
+With `light`:
+
+- Every active person's Appearance setting is set to Light for the recording (`hubctl.py theme light`, the hub's own
+  `set_preferences`, as the settings page saves it), and the browser reports `prefers-color-scheme: light`, so Nova's
+  pages and Collabora are light whatever the machine prefers.
+- The story cards, the map, the recorder's own cards, the lower thirds, the stage strip and the insets are drawn on a
+  light ground. The closing is a pale dawn: the star's flash and its shell of light are drawn as a deeper blue glow
+  that darkens the ground, not as light added to a night.
+- `theme = "bogus"` stops the build before the hub starts, as a misspelt key does.
+
+Check the palettes: `python3 marketing/videos/pipeline/themes.py` (also run by `storycards.py` and `closing.py`) lists
+every pair's contrast on its ground, 4.5:1 for type and 3:1 for marks; `storycards_preview.py --theme light` and
+`closing_preview.py --theme light` draw the stills.
+
+### Split screen
+
+A hub scene may show two people side by side:
+
+```toml
+[scene.7]
+split = ["ethan", "chloe"]                       # two different people the directions sign in: left, then right
+steps = [
+  {at = 1, click = "Edit"},                       # no `pane`: the left one
+  {at = 2, click = "Comment", pane = "right"},    # `pane` is "left" or "right", and only in a split scene
+]
+```
+
+Each person has a browser context of their own (their own cookie), 960 px wide and 1048 px high, under a 32 px bar
+with their name (from `[[people]]`, else their id); the two are joined into one 1920 x 1080 frame with a 4 px divider,
+both captured on the one clock, so `at = k` keeps its place against the narration. The bars and divider take the
+video's theme. Each pane draws its own cursor and callouts. A `cut` takes its own `pane` (its steps run there unless
+they name one). A card or a cover covers the pane it is put in. The scene must be a hub scene (it has a member).
+pipeline/split.py has the rules and the joining.
+
+- **960 px is not the narrow layout, and not the full one either.** It is above Nova's 900 px narrow layout (no drawer,
+  tables don't stack), but inside its mid band: the sidebar is the 56 px icon rail, the navigator is folded, the quick
+  button in the header is gone (1100 px and under) and the editor's two columns become one. Collabora has no Nova
+  shell, so it gets the whole pane, but Writer's own sidebar takes a third of it unless the scene closes it.
+- **Verbs with no `pane` run in the left one.** `unbox = "all"` is the exception: it takes the callouts down in both
+  panes (a reading clock marks them all down). A numbered `unbox` and `box` act in the pane they run in.
+- **The lower third shows once across the frame:** in the pane the step names (`pane`, default left). The stage strip
+  (`stage`, `track`) shows once too, on the left pane only; the right one never draws it.
+- **`switch` is refused in a split scene:** each pane's person and name bar are fixed by `split`.
+- **The reading clock is one for both panes.** What is put up to read (callouts, the lower third) is counted together,
+  so a `goto` or `reload` in one pane waits for what is up in the other as well: expect an extra pause, never a wrong
+  frame.
 
 ## Story cards
 

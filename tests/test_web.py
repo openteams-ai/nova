@@ -1631,7 +1631,8 @@ def test_settings_are_a_screen_of_their_own_with_a_ribbon(hub, server):
     for path, lit in [("/settings", "/settings"), ("/team", "/team"), ("/team/new", "/team"), ("/team/jo", "/team"),
                       ("/modules", "/modules"), ("/workflows", "/workflows"), ("/workflows/workshop-customer-question", "/workflows"),
                       ("/define/types", "/define/types"), ("/define/types/Customer", "/define/types"),
-                      ("/define/views", "/define/views"), ("/blocks", "/blocks"), ("/define/skills", "/define/skills"),
+                      ("/define/views", "/define/views"), ("/blocks", "/blocks"), ("/actions", "/actions"), ("/actions/new", "/actions"),
+                      ("/define/skills", "/define/skills"),
                       ("/track", "/track"), ("/access", "/access"), ("/outbox", "/outbox")]:
         code, page = call(server, "GET", path, rana)
         assert code == 200, (path, page[:300])

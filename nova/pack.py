@@ -56,7 +56,7 @@ import types
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import definitions, remarks
+from . import definitions, hooks, remarks
 from . import overlay_scripts
 from .fields import check_spec, normalize
 
@@ -123,6 +123,10 @@ class Pack:
     unread: dict = field(default_factory=dict)     # UNREAD: action id -> {params, words}: actions that may send an agent's words unread
     panels: dict = field(default_factory=dict)     # PANELS: "<module>.<name>" -> {"of": type, "show": fn}: a record page's side panels
     pages: dict = field(default_factory=dict)      # PAGES: "<module>.<name>" -> {"title", "exists", "may", "show", "act", "list_of"}: a page of the module's own
+    routes: dict = field(default_factory=dict)     # ROUTES: "<module>.<name>" -> {"kind": "own" | "pass" | "record", ...}: an address the module answers (nova/hooks.py)
+    viewers: dict = field(default_factory=dict)    # VIEWERS: "<module>.<name>" -> {"extensions", "embed", ...}: how the module shows a kind of file in a record's page
+    selfchecks: dict = field(default_factory=dict)  # SELFCHECKS: check name -> fn(ctx): a check the module adds to ``nova selfcheck``
+    env: dict = field(default_factory=dict)        # ENV: "NOVA_..." -> words: an environment variable the module reads, listed in ``nova --help``
     # the same two tables as pack.py DECLARES them, read from the bytes that are hashed without running them: for the
     # checks on workflows and what owners are shown, never to dispatch (nova/web_access.py); ``built``: those a part's
     # code builds, which cannot be read while it is not run ("<part>: UNREAD")
@@ -592,7 +596,7 @@ def _load_module(pack_dir: Path, pack_id: str, code: dict[str, bytes] | None = N
 # The first part of every address the core serves: a subject's path is none of these (``/clients`` is the pack's to
 # name, ``/records`` is not). tests/test_neutral_pack.py holds this to the web app's routes.
 TOP_SEGMENTS = frozenset({
-    "", "access", "api", "blocks", "board", "create", "define", "items", "login", "logout", "me", "modules", "notices",
+    "", "access", "actions", "api", "blocks", "board", "create", "define", "items", "login", "logout", "me", "modules", "notices",
     "outbox", "records", "runs", "schedule", "settings", "setup", "start", "static", "team", "track", "views",
     "workflows", "wopi", "oidc", "mcp", "oauth", ".well-known", "chat", "agents", "pages", "organization", "search"})
 SUBJECT_KEYS = {"type", "label", "plural", "path", "icon", "registered_event", "register_label", "search_hint"}
@@ -1297,6 +1301,12 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         pack.ticks = _ticks(getattr(mod, "TICKS", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
         pack.panels = _panels(getattr(mod, "PANELS", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
         pack.pages = _pages(getattr(mod, "PAGES", {}), pack_id if kind != "organization" else None, f"the {kind} {pack_dir.name}")
+        where = f"the {kind} {pack_dir.name}"
+        owner = pack_id if kind != "organization" else None
+        pack.routes = hooks.read_routes(getattr(mod, "ROUTES", {}), owner, where, TOP_SEGMENTS)
+        pack.viewers = hooks.read_viewers(getattr(mod, "VIEWERS", {}), owner, where)
+        pack.selfchecks = hooks.read_selfchecks(getattr(mod, "SELFCHECKS", {}), where)
+        pack.env = hooks.read_env(getattr(mod, "ENV", {}), where)
         pack.outside = dict(getattr(mod, "OUTSIDE", {}))
         pack.unread = dict(getattr(mod, "UNREAD", {}))
         agree({"OUTSIDE": pack.outside, "UNREAD": pack.unread}, declared, unreadable, f"the {kind} {pack_dir.name}")
@@ -1949,7 +1959,7 @@ def too_old(m: Pack, versions: dict) -> list[str]:
 # the code tables a part's pack.py brings (ACTIONS, PROVIDERS, STANDINS, GUARDS, CHECKS, UPGRADES), merged into the
 # organization's: a module's upgrades are run as the organization's own are (``Hub.run_pack_upgrades``), under ids of their own
 CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "writes", "ticks", "outside", "unread", "panels", "pages",
-               "upgrades")
+               "upgrades", "routes", "viewers", "selfchecks", "env")
 READ_TABLES = ("outside_read", "unread_read", "action_params")  # declared in a pack.py and read, not run: never what is dispatched
 
 
@@ -1974,6 +1984,7 @@ def add_module(pack: Pack, m: Pack) -> None:
         raise ValueError(f"module {m.id}: own is reserved for the actions people write in the web (own.<name>)")
     from .web_access import check_action_params
     check_action_params(m.action_params, set(m.actions) if m.module is not None else None, f"module {m.id}")
+    hooks.check_clash(pack, m, f"module {m.id}")
     ids = {r["id"] for p in pack.all_parts() if p is not m for r in p.roles}
     clash = sorted(ids & {r["id"] for r in m.roles})
     if clash:
