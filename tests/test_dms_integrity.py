@@ -38,7 +38,7 @@ def test_a_second_document_with_the_same_number_is_refused_naming_the_first(dms)
 def _page(server, h, who, r):
     code, html = call(server, "GET", f"/records/{r}", token(h, who))
     assert code == 200
-    return html
+    return re.sub(r' data-refuses="[^"]*"', "", html)   # (what each place refuses is the navigator's drag data, never said in the page)
 
 
 def test_a_document_in_a_released_template_offers_nothing_it_would_refuse_and_says_so_once(dms, server):

@@ -389,33 +389,17 @@ def test_a_new_folders_in_folder_choices_are_its_owner_and_what_is_inside_it_nev
     assert {f"DocumentFolder/{away['id']}", f"DocumentFolder/{inner['id']}", f"Template/{tpl['id']}"} <= choices("")   # no owner given: every one, as before
 
 
-def test_a_documents_edit_form_moves_it_only_within_its_own_space_and_names_each_place_by_its_path(dms, server):
-    """Walk 4: a private space's record could be put, by its Edit form, in any folder of every space, the folders named
-    alike and no space shown. A record already made is moved within the space it is kept in, each place named by its
-    path from the space down, so two folders of one name are told apart."""
+def test_a_documents_edit_form_does_not_offer_a_place_it_is_moved_not_edited(dms, server):
+    """Walk 4 once let a private space's record be put, by its Edit form, in any folder of every space. A record already made is
+    not given a place by its form at all now: it is moved (``Hub.place``, tests/test_move_place.py), which makes no version."""
     hub = dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
-    mine, other = _space(hub, "SBIR documents"), _space(hub, "Quality manual")
-    mref, oref = f"DocumentSpace/{mine['id']}", f"DocumentSpace/{other['id']}"
-    here = _folder(hub, rana, "Reviews", mref)
-    deeper = _folder(hub, rana, "June", f"DocumentFolder/{here['id']}")
-    away = _folder(hub, rana, "Reviews", oref)   # the same name, in another space
-    doc = make_doc(hub, rana, {"title": "Summary", "parent": f"DocumentFolder/{deeper['id']}"})
+    mine = _space(hub, "SBIR documents")
+    here = _folder(hub, rana, "Reviews", f"DocumentSpace/{mine['id']}")
+    doc = make_doc(hub, rana, {"title": "Summary", "parent": f"DocumentFolder/{here['id']}"})
     code, html = call(server, "GET", f"/records/Document/{doc['id']}?edit=1", tok)
-    assert code == 200
-
-    def options(name):
-        sel = html.split(f'<select name="{name}"', 1)[1].split("</select>", 1)[0]
-        return dict(re.findall(r'<option value="([^"]+)"[^>]*>([^<]*)</option>', sel))
-    key = lambda rec: hub.records.read("DocumentFolder", rec["id"])["meta"]["key"]
-    assert '<select name="parent"' not in html   # the parent follows the Location: it is asked once
-    for name in ("owned_by",):
-        got = options(name)
-        assert f"DocumentFolder/{away['id']}" not in got and oref not in got, (name, got)   # nothing of another space
-        assert got[f"DocumentFolder/{here['id']}"] == f"Reviews ({key(here)}), in SBIR documents", got
-        assert got[f"DocumentFolder/{deeper['id']}"] == f"June ({key(deeper)}), in SBIR documents › Reviews", got
-    assert mref in options("owned_by")   # kept at the top of its own space, still offered
+    assert code == 200 and '<select name="owned_by"' not in html and '<select name="parent"' not in html
 
 
 def test_a_package_in_a_folder_says_its_folder_once_in_its_details(dms, server):

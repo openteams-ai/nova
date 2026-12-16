@@ -9151,6 +9151,57 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except ValueError:
             return data  # a rank that cannot be split further: left unplaced, to be dragged
 
+    def place(self, member: dict, ref: str, to: str) -> dict:
+        """Move a record to another place (a space, or a folder) it may be kept in: ``to``, a reference ("Type/id"). Where a record is
+        kept is not part of what it says, so a move changes only the record's place links (its owner and, in a tree of folders,
+        its parent): it makes no version, and the version, the content, the signatures, the approvals and the state are as they
+        were, for a draft and for a record in force alike. It is one change on the track, ``record.moved`` (where it was, where it
+        is, by whom). The place's own rule (``Places.problem``) and every check of a write of the record are kept, and the
+        member must be able to edit the record and read the place (a place in another space is one: where it is read is then
+        the page's to ask about first). Moving it where it already is
+        changes nothing. Refused, in words, and nothing is written. Returns the record as the member may read it."""
+        ref = self.resolve_ref(ref) or ref
+        rtype, rid = ref.split("/", 1)
+        rt = self._type(rtype)
+        from .places import is_folder_tree
+        if not is_folder_tree(self, rt):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is not kept in a tree of folders, so it is not moved to a place")
+        self.require_writer(member, rt, f"move {self.records_words(rtype)} to another place")
+        target = self.resolve_ref(to) or to
+        with self.db:
+            before = self.records.read(rtype, rid)
+            if not before:
+                raise NotFound(f"there is no {ref}")
+            rt = self.type_for(rt, before)
+            self._check_reach_before(member, rt, ref, before)
+            was = schema.ref_of(schema.first(before, rt.owner["path"]))
+            if not isinstance(target, str) or "/" not in target or self.records.read(*target.split("/", 1)) is None:
+                raise Invalid(f"There is no place {to!r} to move it to.")
+            if target == was:
+                return self.redact(member, before)
+            after = schema.put(before, rt.owner["path"], target)
+            after = {k: v for k, v in self.owner_follows_parent(rt, before, after).items() if v is not None}
+            places = self.places()
+            why = places.problem(rt, target, rec=before)
+            if why:
+                raise Invalid(why)
+            self._check_refs_readable(member, rt, after, before)   # (another space is allowed: the page asks first)
+            self._check_reach_after(member, rt, ref, before, after)
+            self._check_edit_by(member, rt, ref, before, after, None)
+            self._check_owner_kept(rt, ref, before, after)
+            self._check_package_lock(rt, before, after, member, None)
+            self._check_record(rt, after, before, member)
+            handed = self._handing_over(rt, before, after)
+            if (handed and handed[0] != handed[1]) or self._rekeyed(rt, before, after):
+                raise Invalid(f"Moving it there would change its number or the workflow it follows: it is not moved "
+                              f"by dragging it. Make a new one there instead.")
+            rec = self.records.place(rtype, rid, after)
+            self._relink(rt, rec)
+            self._parts_follow_scope(rt, ref, before, rec)
+            self.track.append(member, "record.moved", ref, data={
+                "from": was, "to": target, "field": rt.owner["field"]})
+        return self.redact(member, rec)
+
     def place_record(self, member: dict, ref: str, *, after: str | None = None, before: str | None = None,
                      rank: str | None = None, sections: str | None = None, section: str | None = None,
                      expected_version: str | None = None, list_of: tuple[str, int, str] | None = None) -> dict:
