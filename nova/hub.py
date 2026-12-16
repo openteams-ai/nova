@@ -4698,7 +4698,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._clear_passphrase(actor, mid, "set with a setup code from someone who does not reach the groups now "
                                                "given: a policy owner who does issues a new one")
 
-    MIN_POLICY_OWNERS = 2  # every change is approved by a second person, so it takes two to approve anything, unless the owner
+    MIN_POLICY_OWNERS = 2  # two approve each change; the organization's owner alone is enough (``_keep_a_policy_owner``)
 
     ALONE_REASON_MAX = 300
 
@@ -4747,8 +4747,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Changes are approved by a second policy owner, so an organization needs two; one is enough when that one is the
         organization's owner, who may approve alone. Refuse whatever takes it below two (or leaves none). With fewer than
         two, the server holder adds one: ``nova owners recover``.
-        ``now``: the count a change would leave, checked before it is written; ``without``: the member that change takes
-        out of the count (to know who the one left is)."""
+        ``now``: the count a change would leave, checked before it is written; ``without``: for the check before the write only: the member
+        that change takes out of the count, so it knows who the one left is (after the write, they are already out)."""
         now = self.policy_owner_count() if now is None else now
         if now == 0:
             raise Invalid("that would leave the organization with no active policy owner to approve changes")
@@ -4758,7 +4758,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             owners = self.organization_owners()
             if len(left) == 1 and self.is_organization_owner(left[0]):
                 return  # the owner approves everything alone
-            named = f" ({', '.join(m['name'] for m in owners)} may approve alone, but would not be the one left)" if owners else ""
+            named = f" ({' and '.join(m['name'] for m in owners)} is the owner but would not be left)" if owners else ""
             raise Invalid(f"that would leave the organization with {now} active policy owner; changes need a second one "
                           f"to approve them, or the organization's owner{named}. Give another person a policy owner's "
                           f"group first")

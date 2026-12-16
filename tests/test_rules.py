@@ -3610,9 +3610,11 @@ def test_a_forced_reinstall_sets_the_dropped_tracks_anchors_aside(tmp_path, monk
 
 
 # ----------------------------------------------------------------------------------- two policy owners
-def test_the_organization_keeps_two_policy_owners(hub):
+def test_the_organization_keeps_two_policy_owners_or_the_owner_alone(hub):
     rana = M(hub, "rana")
-    assert hub.policy_owner_count() == 2
+    assert hub.policy_owner_count() == 2 and hub.is_organization_owner(rana)
+    # without an owner, one policy owner left is refused
+    hub.authz.delete([("organization:main", "owner", "member:rana")])
     with pytest.raises(Invalid):
         hub.set_status(rana, "amara", "disabled", "leaving", stop="all")
     with pytest.raises(Invalid):
@@ -3620,6 +3622,10 @@ def test_the_organization_keeps_two_policy_owners(hub):
     assert hub.policy_owner_count() == 2
     with pytest.raises(Denied):
         hub.recover_policy_owner("liam", "nobody missing")  # two owners: the ordinary way applies
+    # with the owner, the other director may go and the owner is left
+    hub.authz.write([("organization:main", "owner", "member:rana")])
+    hub.set_status(rana, "amara", "disabled", "leaving", stop="all")
+    assert hub.policy_owner_count() == 1 and hub.is_policy_owner(rana)
 
 
 def test_the_server_holder_recovers_a_second_policy_owner(hub):

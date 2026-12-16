@@ -76,5 +76,14 @@ def test_the_one_left_must_be_the_owner_and_the_refusal_names_the_owner(hub):
         hub._keep_a_policy_owner(2, now=0, without="rana")
 
 
+def test_with_the_owner_switched_off_a_non_owner_director_left_alone_is_refused(hub):
+    hub.set_roles(M(hub, "rana"), "liam", ["workshop-technician", "workshop-director"])   # a third director
+    hub.approve_roles(M(hub, "amara"), "liam")
+    hub.db.members.set("rana", {"status": "disabled"})   # the owner is out: Amara and Liam are the policy owners
+    assert hub.policy_owner_count() == 2 and hub.organization_owners() == []
+    with pytest.raises(Invalid, match="changes need a second one"):
+        hub._keep_a_policy_owner(2, now=1, without="liam")   # Amara would be left, and she is not the owner
+
+
 def test_the_two_person_minimum_stays_two_for_the_recovery_path(hub):
     assert hub.MIN_POLICY_OWNERS == 2

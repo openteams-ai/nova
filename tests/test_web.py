@@ -3704,3 +3704,11 @@ def test_an_approval_made_alone_shows_the_badge_and_the_reason_in_the_track(hub,
     assert "Alone:" not in text   # the badge says it: no "alone: owner" line beside it
     other = html.unescape(call(server, "GET", f"/track/{plain}", token(hub, "rana"))[1])
     assert "approved alone" not in other and "Reason for approving alone" not in other
+
+
+def test_the_reason_an_owner_approved_alone_is_shown_escaped(hub, server, frozen_clock):
+    alone = hub._owner_alone(M(hub, "rana"), '<b>x</b> & "y"')
+    seq = hub.track.append(M(hub, "rana"), "member.roles_changed", "member:jo", data={"added": [], **alone})
+    page = call(server, "GET", f"/track/{seq}", token(hub, "rana"))[1]
+    assert "&lt;b&gt;x&lt;/b&gt; &amp;" in page and "<b>x</b>" not in page
+
