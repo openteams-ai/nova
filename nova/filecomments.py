@@ -14,6 +14,7 @@ for them.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 import urllib.parse
@@ -32,14 +33,32 @@ _PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
 _OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 _TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 _XLINK = "http://www.w3.org/1999/xlink"
+_DC = "http://purl.org/dc/elements/1.1/"
+_W14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+_W15 = "http://schemas.microsoft.com/office/word/2012/wordml"
+_LOEXT = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
 _FIELD_LINK = re.compile(r'^\s*HYPERLINK\s+"([^"]{1,2000})"', re.I)
 _MEMBER_PAGE = re.compile(r"(?:^|/)team/([^/?#]+)/?$")
 _ID = re.compile(r"[a-z0-9][a-z0-9_.-]*[a-z0-9]")  # a member id as ``@id`` reads it
 
 
 def comments_in(data: bytes, ext: str) -> list[dict]:
-    """The comments of a Word or OpenDocument text file as ``[{"text", "links"}]``: the words of each and the addresses
-    of the links in them, in file order. ``[]`` for any other kind of file, and for a file that is not read."""
+    """The comments of a Word or OpenDocument text file, in file order, each as ``{"key", "author", "date", "parent",
+    "sent_key", "resolved", "text", "links"}``: the words and the addresses of the links in them, and where the comment
+    sits in its thread. ``parent`` is the ``key`` of the comment it replies to ('' for the first of a thread). ``[]``
+    for any other kind of file, and for a file that is not read. A Word file's comments come in the order of their
+    references in the document (then by date), an OpenDocument text's in document order.
+
+    Collabora renumbers a Word comment's ``w:id`` and ``w14:paraId`` on every save, and writes an OpenDocument
+    annotation's name on only some comments, so neither can name a comment across saves. Two keys do, both hashes:
+
+    - ``key``, the identity: the author, the date and the parent's ``key``, no words. It is the reply target and the
+      anchor of a thread. Editing a comment's words, or resolving it, keeps it, so nothing below it moves.
+    - ``sent_key``: the ``key`` and the comment's own words. Whether a mention or follow-up was already sent is told
+      by it: editing a comment's words gives it a new one, and the same identity.
+
+    Two comments by one author in the same second (a Word date has whole seconds) with the same parent share a
+    ``key``."""
     if ext not in ("docx", "odt") or not data:
         return []
     try:
@@ -49,6 +68,53 @@ def comments_in(data: bytes, ext: str) -> list[dict]:
             return _docx(zf) if ext == "docx" else _odt(zf)
     except (zipfile.BadZipFile, OSError, ValueError, RuntimeError, NotImplementedError):
         return []
+
+
+def _keyed(rows: list[dict], parents: list[int | None]) -> list[dict]:
+    """Give each row its ``key``, ``sent_key`` and ``parent`` (a key), given the index of each row's parent in the file.
+    A parent that is missing, or that loops back, makes a first comment. Parents are walked up without recursion: a
+    file may chain thousands of replies."""
+    keys: dict[int, str] = {}
+    for start in range(len(rows)):
+        path = []  # from this row up to the first one already keyed, or to where the chain ends or loops
+        i: int | None = start
+        while i is not None and i not in keys and i not in path:
+            path.append(i)
+            i = parents[i]
+        above = keys.get(i, "") if i is not None else ""  # the key of the parent of the last row in the path
+        for j in reversed(path):
+            r = rows[j]
+            r["parent"] = above
+            keys[j] = above = _hash(r["author"], r["date"], above)
+    for i, r in enumerate(rows):
+        r["key"] = keys[i]
+        r["sent_key"] = _hash(r["key"], r["text"])
+    return rows
+
+
+def _hash(*parts: str) -> str:
+    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16]
+
+
+def threads(comments: list[dict]) -> list[dict]:
+    """The comments grouped by thread, in file order: ``[{"key", "resolved", "comments"}]``, ``key`` that of the first
+    comment, ``comments`` the first comment and every reply to it (to a reply too), in file order, and ``resolved`` as
+    the first comment's. A comment whose parent is not among ``comments`` starts a thread of its own."""
+    parent_of = {c["key"]: c.get("parent") or "" for c in comments}
+
+    def root(key: str) -> str:
+        while parent_of.get(key) in parent_of:
+            key = parent_of[key]
+        return key
+
+    out: dict[str, dict] = {}
+    for c in comments:
+        top = root(c["key"])
+        t = out.setdefault(top, {"key": top, "resolved": False, "comments": []})
+        t["comments"].append(c)
+        if c["key"] == top:
+            t["resolved"] = bool(c.get("resolved"))
+    return list(out.values())
 
 
 def _docx(zf: zipfile.ZipFile) -> list[dict]:
@@ -61,7 +127,17 @@ def _docx(zf: zipfile.ZipFile) -> list[dict]:
         if r.get("Id") and r.get("Target"):
             rels[r.get("Id")] = r.get("Target")
     W = "{%s}" % _W
-    out = []
+    W14, W15 = "{%s}" % _W14, "{%s}" % _W15
+    extra = {}  # paraId -> (parent paraId, done), from commentsExtended.xml
+    ex = filetext._xml(zf, "word/commentsExtended.xml")
+    for e in ex.iter(W15 + "commentEx") if ex is not None else ():
+        if e.get(W15 + "paraId"):
+            extra[e.get(W15 + "paraId")] = (e.get(W15 + "paraIdParent") or "", (e.get(W15 + "done") or "") in ("1", "true"))
+    doc = filetext._xml(zf, "word/document.xml")
+    refs = {}  # w:id -> place of its reference in the document
+    for el in doc.iter(W + "commentReference") if doc is not None else ():
+        refs.setdefault(el.get(W + "id"), len(refs))
+    out, para_ids, placed = [], [], []
     for c in root.iter(W + "comment"):
         if len(out) >= MAX_COMMENTS:
             break
@@ -86,22 +162,50 @@ def _docx(zf: zipfile.ZipFile) -> list[dict]:
                     if got:
                         links.append(got.group(1))
             paras.append("".join(words))
-        out.append({"text": "\n".join(paras).strip()[:MAX_WORDS], "links": links[:MAX_LINKS]})
-    return out
+        pid = next((p.get(W14 + "paraId") for p in reversed(list(c.iter(W + "p"))) if p.get(W14 + "paraId")), "")
+        para_ids.append(pid)
+        placed.append(refs.get(c.get(W + "id"), len(refs)))
+        out.append(
+            {
+                "author": c.get(W + "author") or "",
+                "date": c.get(W + "date") or "",
+                "resolved": extra.get(pid, ("", False))[1],
+                "text": "\n".join(paras).strip()[:MAX_WORDS],
+                "links": links[:MAX_LINKS],
+            }
+        )
+    at = {pid: i for i, pid in enumerate(para_ids) if pid}
+    up = [at.get(extra[pid][0]) if pid in extra and extra[pid][0] else None for pid in para_ids]
+    order = sorted(range(len(out)), key=lambda i: (placed[i], out[i]["date"], i))
+    back = {old: new for new, old in enumerate(order)}
+    return _keyed([out[i] for i in order], [None if up[i] is None else back.get(up[i]) for i in order])
 
 
 def _odt(zf: zipfile.ZipFile) -> list[dict]:
     root = filetext._xml(zf, "content.xml")
     if root is None:
         return []
-    out = []
-    for a in root.iter("{%s}annotation" % _OFFICE):
+    O, L = "{%s}" % _OFFICE, "{%s}" % _LOEXT
+    out, names, wanted = [], [], []
+    for a in root.iter(O + "annotation"):
         if len(out) >= MAX_COMMENTS:
             break
         paras = ["".join(p.itertext()) for p in a.iter("{%s}p" % _TEXT)]
         links = [x.get("{%s}href" % _XLINK) for x in a.iter("{%s}a" % _TEXT) if x.get("{%s}href" % _XLINK)]
-        out.append({"text": "\n".join(paras).strip()[:MAX_WORDS], "links": links[:MAX_LINKS]})
-    return out
+        who, when = a.find("{%s}creator" % _DC), a.find("{%s}date" % _DC)
+        names.append(a.get(O + "name") or "")
+        wanted.append(a.get(L + "parent-name") or "")
+        out.append(
+            {
+                "author": (who.text or "") if who is not None else "",
+                "date": (when.text or "") if when is not None else "",
+                "resolved": (a.get(L + "resolved") or "") == "true",
+                "text": "\n".join(paras).strip()[:MAX_WORDS],
+                "links": links[:MAX_LINKS],
+            }
+        )
+    at = {n: i for i, n in enumerate(names) if n}
+    return _keyed(out, [at.get(w) if w else None for w in wanted])
 
 
 def member_of(link: str) -> str:
@@ -109,6 +213,11 @@ def member_of(link: str) -> str:
     path = urllib.parse.unquote(urllib.parse.urlsplit(link or "").path)
     got = _MEMBER_PAGE.search(path)
     return got.group(1) if got and _ID.fullmatch(got.group(1)) else ""
+
+
+def linked(comment: dict) -> list[str]:
+    """The member ids one comment links to, in order, once each."""
+    return list(dict.fromkeys(m for m in (member_of(x) for x in comment["links"]) if m))
 
 
 def mentioned(comments: list[dict]) -> dict[str, str]:
