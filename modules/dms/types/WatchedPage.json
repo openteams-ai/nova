@@ -1,0 +1,161 @@
+{
+  "remark": [
+    "A watched page: an outside web page (a standard's page, a regulator's notice, a customer's instructions) that a",
+    "controlled document or template has to follow, with the person who looks after it (ISO 9001 7.5.3.2, external documents).",
+    "Nova reads the page itself, once a day (the clock's dms.watch-pages, through Hub.read_page; no agent reads it). The",
+    "first read, and the first after the address is changed, only sets the baseline. A later read whose readable text differs",
+    "gives the watcher a task with the difference (dms-page-changed); a page that cannot be read is counted and tried again",
+    "with a longer wait, and the third failure in a row gives the watcher a task to look at the address (dms-page-unreadable).",
+    "It is its own record, not a field of the document: a released document is locked, and the watch must stay editable (its",
+    "address, its person, paused). Not in a space or a folder in this version: it is kept by its type, as a training record is.",
+    "address: https only (dms.page-address); every edit is in the record's history and every read is on the track.",
+    "the fields only the clock and the workflows write are notes (they never change what a document says): the fingerprint",
+    "and the address it was read at, when it was last read and last changed, how many changes were seen, the last difference,",
+    "the page's latest readable text (a text file), why the last read failed and how many failed in a row.",
+    "awaiting: a change's task is open, so a second change only updates the difference and starts no second task.",
+    "check_asked: Check now was chosen; the next pass of the clock reads this page."
+  ],
+  "id": "WatchedPage",
+  "extends": "Record",
+  "key": "WATCH",
+  "label": "Watched page",
+  "plural": "Watched pages",
+  "scheme": "documents",
+  "title": "{title}",
+  "date": "checked_at",
+  "order": 14,
+  "summary": "An outside web page a document or template follows: Nova reads it every day and gives its watcher a task when its text changes.",
+  "field": [
+    {
+      "name": "title",
+      "label": "Name",
+      "required": true,
+      "max_length": 200,
+      "help": "what the page is, in words a person knows it by"
+    },
+    {
+      "name": "address",
+      "label": "Page address",
+      "type": "string",
+      "required": true,
+      "max_length": 500,
+      "help": "the web address of the page (https://...), a public page; Nova reads it every day"
+    },
+    {
+      "name": "about",
+      "label": "What to keep in step",
+      "type": "reference",
+      "target": ["Document", "Template"],
+      "help": "the document or template that has to follow this page; its page opens from the task"
+    },
+    {
+      "name": "watcher",
+      "label": "Who looks after it",
+      "type": "member",
+      "required": true,
+      "help": "the named person who gets the task when the page changes, or cannot be read"
+    },
+    {
+      "name": "paused",
+      "label": "Paused",
+      "type": "boolean",
+      "help": "a paused watch is not read"
+    },
+    {
+      "name": "fingerprint",
+      "label": "Fingerprint",
+      "by": "workflow",
+      "note": true,
+      "show": false,
+      "help": "a digest of the page's readable text at the last read"
+    },
+    {
+      "name": "read_address",
+      "label": "Address read",
+      "by": "workflow",
+      "note": true,
+      "show": false,
+      "help": "the address the fingerprint belongs to: a new address sets a new baseline"
+    },
+    {
+      "name": "checked_at",
+      "label": "Last checked",
+      "type": "datetime",
+      "by": "workflow",
+      "note": true
+    },
+    {
+      "name": "changed_at",
+      "label": "Last changed",
+      "type": "datetime",
+      "by": "workflow",
+      "note": true
+    },
+    {
+      "name": "changes",
+      "label": "Changes seen",
+      "type": "number",
+      "by": "workflow",
+      "note": true
+    },
+    {
+      "name": "diff",
+      "label": "What changed",
+      "type": "text",
+      "max_length": 20100,
+      "by": "workflow",
+      "note": true,
+      "show": false,
+      "help": "the last difference in the page's text, as lines removed and added"
+    },
+    {
+      "name": "snapshot",
+      "label": "The page's text",
+      "type": "attachment",
+      "accept": ["txt"],
+      "by": "workflow",
+      "note": true,
+      "show": false,
+      "help": "the page's latest readable text, kept so the next change can be shown as a difference"
+    },
+    {
+      "name": "check_error",
+      "label": "Why it could not be read",
+      "type": "text",
+      "max_length": 400,
+      "by": "workflow",
+      "note": true,
+      "show": "record.check_error != null and record.check_error != ''"
+    },
+    {
+      "name": "failures",
+      "label": "Failed reads in a row",
+      "type": "number",
+      "by": "workflow",
+      "note": true,
+      "show": "record.failures != null and record.failures > 0"
+    },
+    {
+      "name": "awaiting",
+      "label": "A change is waiting for its watcher",
+      "type": "boolean",
+      "by": "workflow",
+      "note": true,
+      "show": false
+    },
+    {
+      "name": "check_asked",
+      "label": "Check now was asked for",
+      "type": "boolean",
+      "by": "workflow",
+      "note": true,
+      "show": false
+    }
+  ],
+  "check": [
+    {
+      "remark": "code: the address is a plain https address (an http one is reached only by a test's own local server)",
+      "code": "dms.page-address"
+    }
+  ]
+}

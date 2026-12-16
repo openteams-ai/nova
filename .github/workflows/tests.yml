@@ -11,13 +11,19 @@ on:
   push:
     branches: [main]
   # A manual run can also measure which lines the suite reaches:
-  #   gh workflow run tests.yml --repo spectre-ns/nova --ref <branch> -f coverage=true
+  #   gh workflow run tests.yml --repo openteams-ai/nova --ref <branch> -f coverage=true
   # Each job then keeps its shards' data files as the artifact coverage-<job>; download them all into one folder and
   # run `coverage combine` there (with .github/coveragerc) to get one report. A run without it is unchanged.
   workflow_dispatch:
     inputs:
       coverage:
         description: Measure line coverage and keep each job's data files as an artifact (slower)
+        type: boolean
+        default: false
+      # A run stops at the first failure (pytest -x in every shard, and one failing job cancels the others). To see every
+      # failure instead:  gh workflow run tests.yml --repo openteams-ai/nova --ref <branch> -f all=true
+      all:
+        description: Run every test to the end and let every job finish, for the full list of failures
         type: boolean
         default: false
 
@@ -35,8 +41,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     strategy:
-      # one shard failing says nothing of the others: let them all finish
-      fail-fast: false
+      # tests stop at the first failure: one failing job cancels the rest, and inside a job the shards run pytest -x and the
+      # first failing shard stops its siblings. A manual run with all=true, or with coverage=true (coverage must
+      # measure everything), lets every job finish and runs every test.
+      fail-fast: ${{ !(inputs.all || inputs.coverage) }}
       matrix:
         job: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
@@ -80,6 +88,10 @@ jobs:
           exe="$HOME/.cache/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-linux64/chrome-headless-shell"
           "$exe" --version
           echo "NOVA_TEST_CHROME=$exe" >> "$GITHUB_ENV"
+
+      - name: Run every test
+        if: inputs.all || inputs.coverage
+        run: echo "NOVA_TEST_ALL=1" >> "$GITHUB_ENV"
 
       # Only a manual run with coverage=true comes here: on a pull request or a push inputs.coverage is empty and
       # NOVA_CI_COVERAGE is never set, so scripts/ci-shards.sh runs pytest as it always did.

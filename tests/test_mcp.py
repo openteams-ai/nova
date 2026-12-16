@@ -11,9 +11,12 @@ from pathlib import Path
 import pytest
 
 from conftest import M, a_document_space
-from nova import mcp, remarks
+from nova import acting, mcp, remarks
+from nova.mentions import mentions_of
 from nova.hub import Denied
 from nova.web.server import App, make_handler
+from test_mention_tools import ask  # noqa: F401 - a fixture
+from test_office_mentions import doc  # noqa: F401 - a fixture (ask uses it)
 
 
 def install_dms(hub):
@@ -504,3 +507,113 @@ def test_resources_do_not_list_a_document_withheld_from_the_member(hub):
         "allow_members": [{"reference": "Practitioner/amara"}]})
     assert uri in listed(amara)
     assert uri not in listed(jo)
+
+
+# ------------------------------------------------------------------ an agent's mention tools
+
+def _mcp_call(hub, who, name, args):
+    return mcp.call_tool(hub, "core", M(hub, who), name, args)
+
+
+def test_an_agent_is_given_the_three_mention_tools_and_a_person_none(ask):
+    hub, ref, row = ask
+    from test_office_mentions import AGENT
+    names = {"answer_mention", "mention_search", "mention_read"}
+    agent = {t["name"]: t for t in mcp.tools(hub, "core", M(hub, AGENT))}
+    assert names <= set(agent)
+    assert not names & {t["name"] for t in mcp.tools(hub, "core", M(hub, "jo"))}
+    assert agent["mention_search"]["inputSchema"]["required"] == ["mention", "query"]
+    assert agent["mention_read"]["inputSchema"]["required"] == ["mention", "ref", "part"]
+    assert agent["answer_mention"]["inputSchema"]["required"] == ["mention", "body"]
+    assert agent["mention_read"]["annotations"]["readOnlyHint"] and not agent["answer_mention"]["annotations"]["readOnlyHint"]
+    refused = _mcp_call(hub, "jo", "mention_search", {"mention": row["id"], "query": "gate"})
+    assert refused["isError"] and "not one of the tools" in refused["content"][0]["text"]
+
+
+def test_an_agent_reads_its_mention_notice_searches_the_file_and_answers_over_mcp(ask):
+    hub, ref, row = ask
+    from test_office_mentions import AGENT
+    item = hub.db.items.get(row["item"])
+    ctx = _mcp_call(hub, AGENT, "read_item", {"item": item["id"]})["structuredContent"]
+    mid = ctx["context"]["mention"]["mention"]["id"]
+    assert mid == row["id"]
+    found = _mcp_call(hub, AGENT, "mention_search", {"mention": mid, "query": "gate code red binder"})
+    assert not found["isError"] and "red binder" in found["structuredContent"]["body"]
+    line = next(x for x in found["structuredContent"]["body"].splitlines() if "ref " in x)
+    key, part = line.split("ref ")[1].split(",")[0], int(line.split("passage ")[1].split(" of")[0])
+    read = _mcp_call(hub, AGENT, "mention_read", {"mention": mid, "ref": key, "part": part})
+    assert not read["isError"] and "red binder" in read["structuredContent"]["body"]
+    done = _mcp_call(hub, AGENT, "answer_mention", {"mention": mid, "body": "It is kept in the red binder."})
+    assert not done["isError"] and hub.db.mentions.get(mid)["answered"]
+    assert done["structuredContent"] == {"mention": mid, "answered": True}  # not the thread: it may hold what is hidden
+    thread = hub.db.mentions.get(mid)
+    assert any("red binder" in (r.get("body") or "")
+               for r in mentions_of(hub).thread(ref, thread["anchor"])["replies"])  # it is written, only not handed back
+    calls = [e["data"]["tool"] for e in hub.db.events.find({"action": "mcp.called", "actor": AGENT}, sort="seq")]
+    assert calls[-3:] == ["mention_search", "mention_read", "answer_mention"]
+    late = _mcp_call(hub, AGENT, "mention_search", {"mention": mid, "query": "gate"})  # answered: closed
+    assert late["isError"] and "closed" in late["content"][0]["text"]
+
+
+def test_another_agents_mention_is_refused_over_mcp_with_the_hubs_reason_and_a_spent_budget_is_an_error_with_spent(ask):
+    hub, ref, row = ask
+    from test_office_mentions import AGENT
+    from nova import sources
+    other = next(m["id"] for m in hub.db.members.find({"kind": "agent"}) if m["id"] != AGENT)
+    for name, args in (("mention_search", {"query": "gate"}), ("answer_mention", {"body": "mine now"})):
+        out = _mcp_call(hub, other, name, {"mention": row["id"], **args})
+        assert out["isError"] and out["structuredContent"]["error"] == "denied"
+        assert out["structuredContent"]["reason"] == "this mention is for someone else"
+    assert not hub.db.mentions.get(row["id"])["answered"]
+    hub.db.mentions.set(row["id"], {"tool_calls": sources.MENTION_CALLS})
+    out = _mcp_call(hub, AGENT, "mention_search", {"mention": row["id"], "query": "gate"})
+    assert out["isError"] and out["structuredContent"]["spent"] is True and out["structuredContent"]["refused"] is True
+    bad = _mcp_call(hub, AGENT, "mention_search", {"mention": row["id"]})  # no query: the schema says so
+    assert bad["isError"] and bad["structuredContent"]["error"] == "invalid"
+
+
+def _asked_rana(hub, ref):
+    c = hub._live.comment(M(hub, "jo"), ref, "@rana where is the gate code kept?")
+    return hub.db.mentions.find_one({"anchor": c["id"], "member": "rana"})
+
+
+def test_a_person_acted_for_by_a_model_is_given_none_of_the_mention_tools_and_is_refused_them(ask):
+    hub, ref, row = ask
+    mine = _asked_rana(hub, ref)  # a mention of the person herself: only the kind of member bars her model
+    assert mine
+    names = {"answer_mention", "mention_search", "mention_read"}
+    with acting.acting_for(hub, M(hub, "rana"), "desk-model") as me:
+        assert acting.is_model(me)
+        assert not names & {t["name"] for t in mcp.tools(hub, "core", me)}
+        for name, args in (("mention_search", {"query": "gate"}), ("answer_mention", {"body": "mine now"})):
+            out = mcp.call_tool(hub, "core", me, name, {"mention": mine["id"], **args})
+            assert out["isError"] and "not one of the tools" in out["content"][0]["text"]
+    assert not hub.db.mentions.get(mine["id"])["answered"]
+
+
+def test_a_mention_tool_run_for_a_non_agent_is_refused_even_if_listed(ask):
+    hub, ref, row = ask
+    mine = _asked_rana(hub, ref)
+    with acting.acting_for(hub, M(hub, "rana"), "desk-model") as me:
+        with pytest.raises(Denied):
+            mcp._run(hub, "core", me, "answer_mention", None, {"mention": mine["id"], "body": "x"}, 1, "test")
+    assert not hub.db.mentions.get(mine["id"])["answered"]
+
+
+def test_the_error_flag_is_not_in_what_an_agent_is_handed(ask):
+    hub, ref, row = ask
+    from test_office_mentions import AGENT
+    for query in ("gate", "nothing at all zzqx"):
+        out = _mcp_call(hub, AGENT, "mention_search", {"mention": row["id"], "query": query})
+        assert "_error" not in out["structuredContent"] and "_error" not in out["content"][0]["text"]
+    hub.db.mentions.set(row["id"], {"tool_calls": mcp.sources.MENTION_CALLS})
+    out = _mcp_call(hub, AGENT, "mention_search", {"mention": row["id"], "query": "gate"})
+    assert out["isError"] and "_error" not in out["structuredContent"] and "_error" not in out["content"][0]["text"]
+
+
+def test_answer_mention_hands_back_only_that_it_is_answered_not_the_thread(ask):
+    hub, ref, row = ask
+    from test_office_mentions import AGENT
+    out = _mcp_call(hub, AGENT, "answer_mention", {"mention": row["id"], "body": "Red binder."})
+    assert out["structuredContent"] == {"mention": row["id"], "answered": True}
+    assert "thread" not in json.dumps(out)

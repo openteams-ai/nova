@@ -12,10 +12,10 @@ A final build, in order:
    voice at its own speed with the director's holds, a tail; the video's pace (1.5 by default) divides all that isn't
    speech. Then it takes one of the build slots and the GPU lock, shared (pipeline/gpu.py): it waits while narration
    has the GPU, or while NOVA_BUILD_SLOTS final builds are running (4 unless set), and says for whom.
-3. Sets up the video's own hub: a fresh demo of the script's pack in the database scratch_video_<slug>, served in dev
-   mode on the first free port from 8340 (or, with `dev = false` in the directions, as it is used: people sign in
-   with their passphrase; and the portal beside it, for a scene on the portal). Every person's passphrase is set as a
-   demo's is (member set-passphrase --every-person), for this recording only, kept in memory and never shown.
+3. Sets up the video's own hub: a fresh organization from the directions' overlay (no demo: `init --overlay --owner`, the directions' [org]) in the database
+   scratch_video_<slug>, served in dev mode on the first free port from 8340 (or, with `dev = false` in the directions, as it is used: people sign in
+   with their passphrase; and the portal beside it, for a scene on the portal). A final build's people get passphrases for
+   this recording only, kept in memory and never shown (no command sets them from the command line any more).
    --install NAME records from a shared install instead (scratch_video_NAME): set up by the first video that names
    it, used as the earlier recordings left it by the next, and dropped by the one given --drop.
 4. Records each scene in headless Chromium, each sentence's steps starting as it starts on the timeline, with the
@@ -86,6 +86,8 @@ from pipeline import narration as N  # noqa: E402
 from pipeline import pace as P  # noqa: E402
 from pipeline import script as S  # noqa: E402
 from pipeline import sheets as SH  # noqa: E402
+from pipeline import split as SP  # noqa: E402
+from pipeline import themes as T  # noqa: E402
 from pipeline.hub import CACHE, ScratchHub  # noqa: E402
 from pipeline.recorder import GAP, Failed, Recorder, Shot  # noqa: E402
 
@@ -119,9 +121,21 @@ def hold(path: Path, what: str):
     return fd
 
 
+def enter(rec: Recorder, s: S.Scene, directions: dict):
+    """Off camera, before a hub scene: its person signed in on a full-size page, or, if it is split, its two people on
+    a pane each (pipeline/split.py)."""
+    split = SP.split_of(directions, s.n)
+    if split:
+        rec.open_split(split, SP.labels(directions, split))
+        rec.sign_in_split()
+    else:
+        rec.close_split()
+        rec.sign_in(s.member)
+
+
 def play_through(rec: Recorder, hub: ScratchHub, s: S.Scene, prep: list, steps: dict, passphrases: dict, loose: bool,
                  standin: bool = False, track: list | None = None, track_name: str | None = None,
-                 files: Path | None = None):
+                 files: Path | None = None, directions: dict | None = None):
     """A scene's actions, off camera and at speed (no pauses, nothing typed key by key): the state a later scene
     starts from. Returns the targets it did not find, and the stand-in's answers an `expect` didn't want."""
     actor = D.Actor(rec, hub, s, passphrases, log=log, strict=False,
@@ -136,7 +150,7 @@ def play_through(rec: Recorder, hub: ScratchHub, s: S.Scene, prep: list, steps: 
         if s.portal:
             rec.leave()
         else:
-            rec.sign_in(s.member)
+            enter(rec, s, directions or {})
         rec.sentence = "prep"
         for act in prep:
             run(act)
@@ -232,6 +246,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     directions = D.load(Path(a.directions) if a.directions else VIDEOS / "directions" / f"{slug}.toml")
     D.check_file(directions, sc.scenes)
+    org = D.org(directions)
     live = a.live
     pace = C.pace_of(directions, a.pace, live)
     files = Path(a.files) if a.files else VIDEOS / "out" / "v3" / slug / "files"  # what attach puts on a form
@@ -338,12 +353,12 @@ def main():
             f"at pace {pace:g}")
     else:
         if a.rehearse:
-            hub = ScratchHub(slug, sc.pack.split()[0], out, log=log, port=a.port,
+            hub = ScratchHub(slug, org['overlay'], out, owner=org['owner']['name'], owner_id=org['owner']['id'], log=log, port=a.port,
                              db=a.db or "scratch_rehearse_" + re.sub(r"[^a-z0-9_]", "_", slug.lower()),
                              state=where / "state", model="standin")
             work = out / "rehearsal"
         else:
-            hub = ScratchHub(slug, sc.pack.split()[0], out, log=log, port=a.port, install=a.install, db=a.db)
+            hub = ScratchHub(slug, org['overlay'], out, owner=org['owner']['name'], owner_id=org['owner']['id'], log=log, port=a.port, install=a.install, db=a.db)
             work = out
         dev = directions.get("dev", True)
         rec = None
@@ -353,6 +368,9 @@ def main():
                 log(f"[hub] scenes {', '.join(str(s.n) for s in unseen)} are not played again: the shared install "
                     "stands as the earlier recordings left it")
                 unseen = []
+            listed = D.people(directions)
+            if listed or directions.get("theme"):
+                hub.people(listed, directions.get("theme"))
             models = hub.ctl("models")
             stand = sorted(m for m, model in models.items() if not model or str(model).startswith("standin"))
             if a.rehearse:
@@ -365,21 +383,26 @@ def main():
             else:
                 log(f"[hub] agents answer with: {models}")
             people = sorted({s.member for s in sc.scenes if s.member})
-            hub.serve(dev=dev)
+            hub.serve(dev=dev, reach=D.uses_page(directions))
             if any(s.portal for s in scenes + unseen):
                 portal = directions.get("portal") or {}
                 if not portal.get("member") or not portal.get("issuer"):
                     raise SystemExit("a scene is on the portal: the directions name its member and issuer (portal = "
                                      "{member = ..., issuer = ...})")
                 hub.serve_portal(portal["member"], portal["issuer"])
+            theme = T.theme_of(directions)
             sign = sorted(set(directions.get("sign", people)) | set(people))
-            words = hub.set_passphrases(sign)
-            passphrases = {m: words for m in sign}
+            # whoever signs has a passphrase made for this recording (setup code, redeemed in hubctl), dev mode or not,
+            # so the sign dialog never reads "optional in dev mode"; both panes of a split screen (the listed people
+            # too) have one. It comes back over a pipe into this memory only.
+            passphrases = hub.passphrases(sorted(set(sign) | {p["id"] for p in listed}))
             ack = directions.get("ack", people)
             if ack:
                 log(f"[hub] the demo's earlier notices cleared: {hub.ctl('ack', *ack)}")
-            rec = Recorder(hub.base, work / "frames", log=log, passphrases=passphrases, dev=dev, slow=1.0 / pace)
+            rec = Recorder(hub.base, work / "frames", log=log, passphrases=passphrases, dev=dev, slow=1.0 / pace,
+                           theme=theme)
             for s in sorted(scenes + unseen, key=lambda x: x.n):
+                rec.close_split()  # a split scene opens its two panes when it starts (enter)
                 rec.strip(strips[s.n])  # off camera: the strip as the scenes before this one left it
                 rec.inset(None)  # an inset goes with its scene
                 rec.lower_at(D.lower_at(directions, s.n))  # where this scene's lower thirds go
@@ -387,7 +410,8 @@ def main():
                     t = time.time()
                     _, _, prep, steps, _ = timing[s.n]
                     misses, answers = play_through(rec, hub, s, prep, steps, passphrases, loose=a.loose,
-                                                   standin=a.rehearse, track=track, track_name=track_name, files=files)
+                                                   standin=a.rehearse, track=track, track_name=track_name, files=files,
+                                                   directions=directions)
                     results[s.n] = {"status": "played off camera", "not_found": misses, "stand_in_answers": answers}
                     log(f"scene {s.n} {s.name!r}: played off camera in {time.time() - t:.0f}s"
                         + (f"; {len(misses)} targets not found" if misses else ""))
@@ -412,7 +436,7 @@ def main():
                         actor = D.Actor(rec, hub, s, passphrases, log=log, strict=not a.loose or a.rehearse,
                                         standin=a.rehearse, track=track, order=D.in_order(prep, steps),
                                         track_name=track_name, files=files)
-                        rec.sign_in(s.member)
+                        enter(rec, s, directions)
                         rec.sentence = "prep"
                         for act in prep:
                             actor.run(act)

@@ -13,7 +13,7 @@ lets write one. Until the overlay lists a group, nobody may do what the list is 
 `Document` extends the core's `Page`: it has a `title`, a `parent` and a `keeper` (read on screen as **Owner**), so it sits in the one page
 tree with every other kind of page, and `[[Title]]` (or `[[SOP-014]]`, its number) links it. Its key
 is `DOC`, its scheme `documents`. The owner (the `keeper` field) is the person who writes its revisions (before module version 11 this
-was the document's own `owner` field; the module's upgrade carries each document across). It has no body (version 56): its words are its file. Text an older document held stays in its stored record and is shown once as a comment by Nova (`dms-56-body-to-comment`; no new version, so signatures stay current; for a document being revised the comment holds the version in force's text, never the draft's, which stays in the record). A change of a document's kind drops a key the new kind does not declare from the stored record (its versions and the track keep it), so the comment is where that text stays shown.
+was the document's own `owner` field; the module's upgrade carries each document across). It has no body (version 57): its words are its file. Text an older document held stays in its stored record and is shown once as a comment by Nova (`dms-57-body-to-comment`; no new version, so signatures stay current; for a document being revised the comment holds the version in force's text, never the draft's, which stays in the record). A change of a document's kind drops a key the new kind does not declare from the stored record (its versions and the track keep it), so the comment is where that text stays shown. A template fill writes no note and no link to the record it was filled for (owner decision): the new document's first version has no change summary, and versioning is in the template's own text. `made_from` names the template, with `made_from_version` and `made_from_revision` (the exact version and revision filled, as it stood then, so a later revision never changes an earlier fill's).
 
 ## Where documents are kept: document spaces and folders (version 13)
 
@@ -382,6 +382,30 @@ A workflow that has an agent fill a big package, such as one of 350 fields, hand
 - **`dms.package-fields`** says `next`, true while a chunk is left to fill, so a workflow can go round again until it is not.
 - **`dms.make-package`** takes `fields`: an object of the new package's own field values, which `{{record.<field>}}` may name in the
   action's other params. The package's kind validates them as it does any record's fields.
+
+## Watched pages (version 56)
+
+A `WatchedPage` (key `WATCH`) is an outside web page that a controlled document or template follows: a standard's page, a regulator's
+notice, a customer's instructions (ISO 9001 7.5.3.2, external documents). It holds the page's `address` (https only: the check
+`dms.page-address` refuses anything else), `about` (the document or template to keep in step), `watcher` (a named person, required,
+picked), and `paused`. It is a record of its own, so a released document stays locked while the watch stays editable.
+
+- **Nova reads it, not an agent.** The clock's `dms.watch-pages` (every 15 minutes) reads each page that is due through the core's
+  `Hub.read_page`: public addresses only, every redirect checked again, scripts, menus and forms left out. A page is due a day after its
+  last good read, or when Check now was chosen. At most five are read in one pass, the longest unread first. Each read is on the
+  track as `outside.called`.
+- **What "changed" means.** The page's readable text, with its whitespace collapsed (`nova/pagewatch.py`). A changed word or date counts;
+  a new tracking tag or a menu does not. The first read, and the first after the address is edited, only sets the baseline.
+- **A change is a task.** `dms-page-changed` gives the watcher a task, due in 7 days and escalated to a document controller, with the
+  difference on the record's panel (`dms.page-watch`) and the linked document opening beside it. They revise it under document control
+  (Revise, a reason, review, release), then choose **Updated** (signed), or **No change needed** (not signed; the comment is required).
+  A second change while the task is open updates the difference and starts no second task.
+- **A page that cannot be read.** Each failed read is counted on the record and tried again after 1 hour, then 6 hours, then each
+  day; the third in a row starts `dms-page-unreadable` for the watcher: **Fixed** (read again at once) or **Stop watching** (pauses it,
+  with a comment). A read that works clears the count.
+- **Check now** (`dms-check-page-now`) asks for the page to be read at the clock's next pass.
+- **Who may use it.** The record is in the `documents` scheme. The organization says who starts Check now and who takes each exit.
+  An organization may replace a workflow by its id to word the task its own way, and may extend `WatchedPage` for its own kinds.
 
 ## Version 11 (from 10)
 

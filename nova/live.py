@@ -667,6 +667,7 @@ class Live:
                                             **({"file": suggestion["file"]} if suggestion.get("file") else {})})
             self.mentions.mention(member, ref, body, anchor=cid, quote=c.get("quote") or "", field=c.get("field") or "",
                                   file=c.get("file") or "", cause=seq, source=r["id"])
+            self.mentions.follow_up(member, ref, c, r, cause=seq)
             self.mentions.answered(member, ref, cid, cause=seq)
             self.hub.following.commented(member, ref, cause=seq)
         return self.db.live_comments.get(cid)

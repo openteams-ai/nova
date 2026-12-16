@@ -13,8 +13,8 @@
 - The hub is the product as it is, run with the project's own Python (.venv), in dev mode (sign-in by member, on
   127.0.0.1 only), or as it is used (``dev=False``: people sign in with their passphrase), with the portal beside it
   when a scene is on the portal.
-- People's passphrases: none can be set from the command line any more (#83); once the pipeline builds its state through the API, the words are made for the recording,
-  kept in its memory, never printed. Agents use the model their profiles name (the local Ollama default): NOVA_DEFAULT_MODEL is
+- The organization is built from an overlay (``init --overlay <overlay> --owner <name>``, from the directions' [org]
+  table), with no demo. Its people are added afterwards (hubctl people). Agents use the model their profiles name (the local Ollama default): NOVA_DEFAULT_MODEL is
   removed from the hub's environment, so a stand-in model cannot be set by accident. A rehearsal asks for the stand-in
   (``model="standin"``): its demo's agents are made with it, so nothing reaches Ollama or the GPU.
 """
@@ -24,7 +24,6 @@ import fcntl
 import json
 import os
 import re
-import secrets
 import socket
 import subprocess
 import threading
@@ -78,22 +77,16 @@ def free_port(taken: set[int] = frozenset()) -> int:
     raise RuntimeError(f"no free port from {PORTS.start} to {PORTS.stop - 1}")
 
 
-def passphrase(members: list[str]) -> str:
-    """Words for this recording only: long enough, varied, and holding no one's member id."""
-    while True:
-        words = "-".join(secrets.token_urlsafe(6) for _ in range(3))
-        if len(set(words)) >= 8 and not any(m.lower() in words.lower() for m in members):
-            return words
-
-
 class ScratchHub:
-    def __init__(self, slug: str, pack: str, out: Path, log=print, port: int | None = None,
+    def __init__(self, slug: str, overlay: str, out: Path, log=print, port: int | None = None,
                  install: str | None = None, db: str | None = None, state: Path | None = None,
-                 model: str | None = None):
-        """db, state: another database (a name DATABASES allows) and state folder than a video's own;
+                 model: str | None = None, owner: str = "", owner_id: str = ""):
+        """overlay, owner: the overlay `init` sets up and the first owner's name and the id the directions expect for them (the directions' [org]; `init` makes the id from the
+        name, and a different one stops the build);
+        db, state: another database (a name DATABASES allows) and state folder than a video's own;
         model: the model the demo's agents are made with (a rehearsal's "standin"), instead of their profiles'."""
         self.slug = re.sub(r"[^a-z0-9_]", "_", (install or slug).lower())
-        self.pack, self.log, self.want_port = pack, log, port
+        self.overlay, self.owner, self.owner_id, self.log, self.want_port = overlay, owner, owner_id, log, port
         self.shared = bool(install)
         self.state = Path(state) if state else (out.parent / "installs" / self.slug / "state") if install \
             else out / "state"
@@ -112,6 +105,9 @@ class ScratchHub:
             env["NOVA_DEFAULT_MODEL"] = model
         self.env = env
         self.proc: subprocess.Popen | None = None
+        self.page_proc: subprocess.Popen | None = None  # the stand-in for an outside page (serve(reach=True))
+        self.page_port = 0
+        self.reach = ""  # "127.0.0.1:<page_port>" once the hub is served through serve_reachable.py
         self.portal_proc: subprocess.Popen | None = None
         self.port = self.portal_port = 0
         self.dev = True
@@ -125,16 +121,24 @@ class ScratchHub:
     def base(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
+    def _nova(self) -> list[str]:
+        """The command that runs `nova`: through serve_reachable.py (one loopback port, the stand-in page's, let through
+        the address rules) when the hub was served with reach, else plain `nova.cli`."""
+        if self.reach:
+            return [self.python, str(Path(__file__).with_name("serve_reachable.py")), "--reach", self.reach]
+        return [self.python, "-m", "nova.cli"]
+
     def _cli(self, *args: str, timeout: float | None = None) -> str:
-        p = subprocess.run([self.python, "-m", "nova.cli", "--state", str(self.state), *args], cwd=ROOT,
+        p = subprocess.run([*self._nova(), "--state", str(self.state), *args], cwd=ROOT,
                            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
         if p.returncode:
             raise RuntimeError(f"nova {' '.join(args)} failed:\n{p.stdout[-3000:]}")
         return p.stdout
 
-    def ctl(self, cmd: str, *args: str):
+    def ctl(self, cmd: str, *args: str, stdin: str | None = None):
         p = subprocess.run([self.python, str(Path(__file__).with_name("hubctl.py")), "--state", str(self.state), cmd,
-                            *args], cwd=ROOT, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                            *args], cwd=ROOT, env=self.env, input=stdin, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, text=True)
         if p.returncode:
             raise RuntimeError(f"hubctl {cmd} failed:\n{p.stderr[-3000:]}")
         return json.loads(p.stdout.strip().splitlines()[-1])
@@ -144,34 +148,49 @@ class ScratchHub:
         return self.state.parent / "installed"
 
     def init(self, fresh: bool = False) -> bool:
-        """A fresh demo of the pack (True); a shared install that stands (its marker, for this pack) is used as it is
-        (False)."""
-        if self.shared and not fresh and self.marker.exists() and self.marker.read_text().strip() == self.pack:
-            self.log(f"[hub] the shared {self.pack} demo in {self.db_name}, as the earlier recordings left it")
+        """A fresh organization from the overlay, its first owner named (True); a shared install that stands (its
+        marker, for this overlay) is used as it is (False)."""
+        if self.shared and not fresh and self.marker.exists() and self.marker.read_text().strip() == self.overlay:
+            self.log(f"[hub] the shared {self.overlay} organization in {self.db_name}, as the earlier recordings left it")
             return False
-        self.log(f"[hub] a fresh {self.pack} demo in {self.db_name}")
+        if not self.owner.strip():
+            raise SystemExit("the directions' [org] names no owner: init needs the first owner's name")
+        self.log(f"[hub] a fresh {self.overlay} organization in {self.db_name}")
         self.marker.unlink(missing_ok=True)
-        # The state folder keeps the track's anchors, taken while the last demo served. A new database under the
-        # same name would not verify against them ("events were removed or the database was replaced").
+        # The state folder keeps the track's anchors, taken while the last organization served. A new database under
+        # the same name would not verify against them ("events were removed or the database was replaced").
         for f in self.state.iterdir():
             if f.is_file():
                 f.unlink()
-        self.log("[hub] " + self._cli("init", "--force", "--pack", self.pack, "--demo").strip().splitlines()[-1])
-        self.marker.write_text(self.pack)
+        for line in self._cli("init", "--force", "--overlay", self.overlay, "--owner", self.owner).strip().splitlines():
+            self.log("[hub] " + line)
+        got = self.ctl("owner")
+        if self.owner_id and got != self.owner_id:
+            raise SystemExit(f"init made the first owner {got!r} from the name {self.owner!r}; the directions' "
+                             f"[org] owner id is {self.owner_id!r}: change one to match")
+        self.marker.write_text(self.overlay)
         return True
 
-    def set_passphrases(self, members: list[str]) -> str:
-        """Gone with the demo (#83): Nova has no command that sets everyone's passphrase. The recording builds its own
-        state through the API, which phase 3b of that issue puts here."""
-        raise RuntimeError("`nova member set-passphrase` is gone with the demo: this pipeline needs to build its own "
-                           "state through the API (#83, phase 3b)")
+    def people(self, people: list[dict], theme: str | None = None) -> list[str]:
+        """The people the directions list, added by the owner (hubctl people): their groups, held-back ones approved,
+        each one's theme. The list goes to hubctl on its stdin; nothing in it is secret."""
+        done = self.ctl("people", stdin=json.dumps({"people": people, "theme": theme}))
+        self.log(f"[hub] people added: {', '.join(done['added']) or 'none'}; theme set for {len(done['themed'])}")
+        return done["added"]
+
+    def passphrases(self, members: list[str]) -> dict[str, str]:
+        """Each member's passphrase for this recording: made inside hubctl from a setup code (issued by an installer
+        actor, as the server holder does, and redeemed at once) and handed back on its stdout pipe, so the words exist
+        only in this process's memory: never in argv, the environment, a file, the log or the state folder. The
+        Recorder types them at sign-in."""
+        return self.ctl("passphrases", *members)["words"]
 
     def _start(self, args: list[str], ready_line: str, what: str, port_of) -> subprocess.Popen:
         for attempt in range(5):
             port = port_of()
             if port in NEVER:
                 raise SystemExit(f"port {port} is not ours to use")
-            proc = subprocess.Popen([self.python, "-m", "nova.cli", *args(port)], cwd=ROOT, env=self.env,
+            proc = subprocess.Popen([*self._nova(), *args(port)], cwd=ROOT, env=self.env,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             ready = threading.Event()
 
@@ -192,9 +211,34 @@ class ScratchHub:
             self.log(f"[hub] {what} on port {port} did not come up; trying another")
         raise RuntimeError(f"the {what} did not start:\n" + "\n".join(self.lines[-30:]))
 
-    def serve(self, dev: bool = True):
-        """The hub, in dev mode (sign-in by member) or as it is used (sign-in with a passphrase)."""
+    def serve_page(self):
+        """The stand-in for an outside agency's page (tools/watched_page.py) on a free port, starting as its RFI."""
+        port = free_port({self.port})
+        self.page_proc = subprocess.Popen([self.python, str(ROOT / "marketing" / "videos" / "tools" / "watched_page.py"),
+                                           "--port", str(port)], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+        if not (self.page_proc.stdout.readline() or "").startswith("Watched page on http://"):
+            self.page_proc.kill()
+            release(port)
+            raise RuntimeError("the stand-in page did not start")
+        self.page_port, self.reach = port, f"127.0.0.1:{port}"
+        self.log(f"[hub] the stand-in page on http://{self.reach}/")
+
+    def page(self, stage: str):
+        """Move the stand-in page to a stage (rfi, draft-rfp, draft-rfp-reflowed or final-rfp), as a person publishing a change would."""
+        if not self.page_port:
+            raise RuntimeError("no stand-in page: serve the hub with reach=True")
+        subprocess.run([self.python, str(ROOT / "marketing" / "videos" / "tools" / "watched_page.py"),
+                        "--port", str(self.page_port), "--switch", stage], cwd=ROOT, check=True,
+                       stdout=subprocess.DEVNULL)
+        self.log(f"[hub] the stand-in page is now the {stage}")
+
+    def serve(self, dev: bool = True, reach: bool = False):
+        """The hub, in dev mode (sign-in by member) or as it is used (sign-in with a passphrase). reach: also start the
+        stand-in page and run nova (this serve, `tick`, `agents`) through serve_reachable.py so that one port can be
+        read as an outside page; nothing else is let through."""
         self.dev = dev
+        if reach and not self.page_proc:
+            self.serve_page()
         self.proc, self.port = self._start(
             lambda port: ["--state", str(self.state), "serve", *(["--dev"] if dev else []), "--port", str(port),
                           "--tick-interval", "0"],
@@ -241,8 +285,15 @@ class ScratchHub:
                     proc.wait(10)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+        if self.page_proc and self.page_proc.poll() is None:
+            self.page_proc.terminate()
+            try:
+                self.page_proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.page_proc.kill()
+        self.page_proc, page_port, self.page_port, self.reach = None, self.page_port, 0, ""
         (self.state / "portal.token").unlink(missing_ok=True)
-        for port in (self.port, self.portal_port):
+        for port in (self.port, self.portal_port, page_port):
             release(port)
         if drop:
             self.ctl("drop")

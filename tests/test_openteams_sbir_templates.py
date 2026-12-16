@@ -373,7 +373,7 @@ def test_the_analyst_s_step_context_lists_neither_the_summary_template_nor_the_s
 
 
 def test_a_batch_kept_before_with_words_only_in_its_body_is_still_read_for_a_review(firm):
-    """Documents lost their body (dms 56): an older batch with no Word file has its words in its stored record only."""
+    """Documents lost their body (dms 57): an older batch with no Word file has its words in its stored record only."""
     review = firm._lib.providers._review_text
     assert "Old review words." in review(firm, {"resourceType": "SbirBatch", "id": "x", "body": "Old review words."})
     assert review(firm, {"resourceType": "SbirBatch", "id": "x"}) == ""

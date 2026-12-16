@@ -57,7 +57,7 @@ $VV review_kit.py dms
    (see "The GPU"). A rehearsal takes no lock.
    Each scene is then laid on its timeline (`pipeline/pace.py`): a short lead, the voice at its own speed with any
    hold the director asks for, a short tail. Every sentence's start comes from that, never from the screen.
-3. It initialises a fresh demo of the script's pack in its own database, `scratch_video_<slug>` (a rehearsal:
+3. It sets up a fresh organization from the directions' `[org]` overlay (`init --overlay --owner`, no demo) in its own database, `scratch_video_<slug>` (a rehearsal:
    `scratch_rehearse_<slug>`, with its state in `~/.cache/practicehub-video/rehearse/<slug>/`), and serves it in dev
    mode on the first free port from 8340.
 4. It runs the agents where the directions say so. In a final build these are the real agents: their profiles name

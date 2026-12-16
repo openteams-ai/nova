@@ -553,6 +553,39 @@ def ids(hub) -> set:
     return {d["id"] for d in hub.records.search("Document", limit=None)}
 
 
+def test_a_filled_document_names_the_exact_version_and_revision_of_the_template_it_was_filled_from(dms, fake):
+    """Owner decision: each fill keeps made_from (the template), made_from_version (its record version) and made_from_revision
+    (its revision), as the template stood then: a later revision of the template does not change an earlier fill's."""
+    hub = dms
+    fake()
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    ref = release(hub, "Project brief", worksheet())
+
+    def fill(title):
+        before = ids(hub)
+        run = hub.engine.start(rana, "dms-template-fill", record=ref, inputs={"title": title})
+        i = item_for(hub, run, "supply")
+        hub.engine.claim(rana, i)
+        hub.engine.complete(rana, i, {"theme": "T", "owner": "Rana", "due": "2026-12-31"})
+        (made,) = new_documents(hub, before)
+        return hub.records.read("Document", made["id"])
+    first = fill("First fill")
+    v1, r1 = hub.record_version(ref), hub.records.read(*ref.split("/", 1))["revision"]
+    assert first["made_from"] == {"reference": ref} and first["made_from_version"] == v1 and first["made_from_revision"] == r1
+    hub.move_record(rana, ref, "draft", {"revision_reason": "A new heading"})
+    hub.move_record(rana, ref, "review", {"change_summary": "A new heading"})
+    i = item_for(hub, open_run(hub, "dms-document", ref), "approve")
+    hub.engine.claim(amara, i)
+    hub.engine.decide(amara, i, "approve")
+    assert hub.records.read(*ref.split("/", 1))["status"] == "released"
+    second = fill("Second fill")
+    r2 = hub.records.read(*ref.split("/", 1))["revision"]
+    assert r2 == r1 + 1 and second["made_from_revision"] == r2 and second["made_from_version"] == hub.record_version(ref) > v1
+    assert second["made_from"] == {"reference": ref}
+    again = hub.records.read("Document", first["id"])
+    assert again["made_from_revision"] == r1 and again["made_from_version"] == v1   # the first still names its own
+
+
 def test_a_released_template_is_filled_by_the_values_given_and_filed_as_a_new_draft(dms, fake):
     hub = dms
     f = fake()
@@ -576,11 +609,10 @@ def test_a_released_template_is_filled_by_the_values_given_and_filed_as_a_new_dr
     mref = f"Document/{made['id']}"
     assert made["status"] == "draft" and made["title"] == "Brief for the workshop move" and made["keeper"] == "rana"
     assert hub.key_of(mref).startswith("DOC-") and not made.get("template")  # keyed as any document is
-    assert "body" not in made   # the note of where it came from is the first version's comment, with made_from
-    assert made["change_summary"].startswith("First issue, filled from the template Project brief on ") and made["change_summary"].endswith(", for Hand hygiene.")
+    assert "body" not in made and not made.get("change_summary")   # no note of where it came from: the template's own text carries versioning
     assert made["made_from"] == {"reference": ref}
     assert {"rel": "made_from", "ref": mref, "hand": False} in hub.linked(rana, ref)  # the template's page shows the draft made from it
-    # what it is for is named in its first version's comment (above); with no body, the new document holds no link to it
+    # what it is for is not recorded (owner decision): the new document holds no link to it
     assert not [x for x in hub.linked(rana, f"Document/{other['id']}") if x["ref"] == mref]
     data, _ = hub.read_file(rana, mref, made["file"]["blob"])
     xml = document_xml(data)

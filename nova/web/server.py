@@ -105,6 +105,7 @@ from .mcp_pages import McpPages
 from .passes import PassPages
 from .office_pages import OfficePages
 from .live_pages import LivePages
+from .action_pages import ActionPages
 from .module_pages import ModulePages
 from .record_work import RecordWork
 from .records_pages import REQ, Download, RecordPages, a_an, file_response, keep_dates, lines_html, multipart
@@ -153,7 +154,7 @@ def _json(obj) -> bytes:
 
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
-          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, FlowDetails,
+          McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
           SearchPages, TapasPages):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
@@ -305,6 +306,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         self.analytics_routes(R)
         self.bpmn_routes(R)
         self.pack_page_routes(R)
+        self.action_page_routes(R)
         R("GET", rf"/api/keys/(?P<key>{KEY_PATH})", self.api_key)
         R("GET", rf"/(?P<key>{KEY_PATH})", self.page_key)  # last: every page with a name of its own first
 
@@ -1066,6 +1068,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                   "structure"),
                  ("/define/views", "Views", "boards and tables of records", "view"),
                  ("/blocks", "Blocks", "reusable steps", "block"),
+                 ("/actions", "Actions", "code that does one thing to a record", "code"),
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
                   "globe"),
@@ -1092,7 +1095,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                     "these; you may read them, and propose a change where a page offers one.",
                        "Audit": "What the organization did, and who may see what."}
     # pages that open in the admin shell (the settings), not in the work layout
-    ADMIN_PREFIXES = ("/settings", "/team", "/modules", "/workflows", "/define", "/blocks", "/track", "/access",
+    ADMIN_PREFIXES = ("/settings", "/team", "/modules", "/workflows", "/define", "/blocks", "/actions", "/track", "/access",
                       "/outbox")
 
     def _is_admin(self, req, me) -> bool:
@@ -3527,7 +3530,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return f
 
     def _signed_badge(self, ev) -> str:
-        """A person's signature, or an agent's attested decision, which is never a signature."""
+        """A person's signature, or an agent's attested decision, which is never a signature. An approval the
+        organization's owner made alone (``data.alone``) says so beside it."""
+        alone = (' <span class="badge alone">approved alone by the owner</span>'
+                 if (ev.get("data") or {}).get("alone") == "owner" else "")
+        return alone + self._signature_badge(ev)
+
+    def _signature_badge(self, ev) -> str:
         if ev.get("signature"):  # (a signing says it already: "Record signed", never "Record signed signed")
             return "" if str(ev.get("action") or "").endswith(".signed") else ' <span class="badge signed">signed</span>'
         att = (ev.get("data") or {}).get("attested")
@@ -3647,13 +3656,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
         lines = []
         for k, v in data.items():
-            if k in self.EVENT_QUIET or k == "action" and step is not None:
-                continue  # (an automation's step names what it did: not its action's id)
+            if k in self.EVENT_QUIET or k == "action" and step is not None or k == "alone":
+                continue  # (an automation's step names what it did: not its action's id; "alone" is the badge's)
             if k == "step" and step is not None and ev.get("subject") == f"step:{step.id}":
                 continue  # the step it is on, named once (``_event_on``)
             text = say(k, v)
             if text:
-                name = ("Kind of file" if k in self.EVENT_FILE_KIND else "Groups" if k == "roles" else "Group" if k in ("role", "to_role") else self.human(k))
+                name = ("Kind of file" if k in self.EVENT_FILE_KIND else "Groups" if k == "roles" else "Group" if k in ("role", "to_role")
+                        else "Reason for approving alone" if k == "alone_reason" else self.human(k))
                 lines.append(f'<li><span class="muted">{e(name)}:</span> {text}</li>')
         plain = f'<ul class="plain ev-lines">{"".join(lines[:10])}</ul>' if lines else ""
         if not raw:

@@ -688,8 +688,10 @@ def test_an_upgrade_whose_new_types_need_a_changed_type_puts_that_change_in_forc
     later = {p: p.read_text() for p in [*d.glob("types/*.json"), *d.glob("workflows/*.json")]}
     for name in ("types/Template.json", "types/DocumentPackage.json", "workflows/dms-package.json",
                  "workflows/dms-template.json", "workflows/dms-use-template.json",
-                 "workflows/dms-folder-to-template.json"):
-        (d / name).unlink()   # the earlier version: no templates, no packages
+                 "workflows/dms-folder-to-template.json",
+                 "types/WatchedPage.json", "workflows/dms-check-page-now.json", "workflows/dms-page-changed.json",
+                 "workflows/dms-page-unreadable.json"):
+        (d / name).unlink()   # the earlier version: no templates, no packages, no watched pages (they point at a template)
     for name in ("types/DocumentFolder.json", "types/Document.json"):
         p = d / name
         p.write_text(p.read_text().replace(', "Template", "DocumentPackage"', ""))

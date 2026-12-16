@@ -33,7 +33,7 @@ from pipeline import closing as C  # noqa: E402
 
 OUT = VIDEOS / "out" / "v3" / "cards-preview"
 LIBS = Path.home() / ".cache" / "practicehub-video" / "chromelibs" / "lib"
-STILLS = [0.5, 1.5, 3, 5, 8]
+STILLS = [0.5, 1.4, 1.5, 3, 5, 8]
 FPS, SECONDS = 30, 8
 NAME = "closing-nova"
 LONG = {"title": f"{C.NAME} Organization Platform",
@@ -95,6 +95,7 @@ def main():
     ap.add_argument("--no-video", action="store_true", help="the stills only")
     ap.add_argument("--cta", default="", help="a call to action to show (none: its line is kept blank)")
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--theme", default="dark", choices=C.T.THEMES, help="the look to draw in (pipeline/themes.py)")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
     import imageio_ffmpeg
@@ -103,9 +104,9 @@ def main():
     spec = {"cta": a.cta} if a.cta else {}
     a.out.mkdir(parents=True, exist_ok=True)
     page_file = a.out / f"{NAME}.html"
-    page_file.write_text(C.html(spec))
+    page_file.write_text(C.html(spec, a.theme))
     long_file = Path(tempfile.mkdtemp(prefix="closing-long-")) / "long.html"
-    long_file.write_text(C.html(LONG))
+    long_file.write_text(C.html(LONG, a.theme))
     marked = []
 
     env = None

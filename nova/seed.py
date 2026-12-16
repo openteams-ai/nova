@@ -597,9 +597,17 @@ def link_owner(hub, said: str, tapas_name: str) -> str:
         for who in [mid, *(c["member"] for c in cleared)]:
             hub.db.members.update({"_id": who}, {"$unset": {"external_id": "", "tapas_hash": ""}})
         hub.db.members.set(mid, {"external_id": tapas_name})
+        # the organization's owner is the linked member: whoever runs this host may not be the owner the seed carried
+        held = hub.authz.read(obj="organization:main", relation="owner")
+        owner_from = sorted(t[2].removeprefix("member:") for t in held if t[2].startswith("member:") and t[2] != f"member:{mid}")
+        gone = [t for t in held if t[2] != f"member:{mid}"]
+        if gone:
+            hub.authz.delete(gone)
+        if f"member:{mid}" not in {t[2] for t in held}:
+            hub.authz.write([("organization:main", "owner", f"member:{mid}")])
         ended = _end_carried(hub)
         hub.track.append(HUB, "member.linked_at_seed", f"member:{mid}",
-                         data={"tapas_id": tapas_name, "was": old, "cleared": cleared, "ended": ended})
+                         data={"tapas_id": tapas_name, "was": old, "cleared": cleared, "owner_from": owner_from, "ended": ended})
     return (f"linked the Tapas name {tapas_name} to {member['name']} (member {mid}); the Tapas names of "
             f"{len(cleared)} other member(s) were cleared\nended what the seed carried: "
             + ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in ended.items()))

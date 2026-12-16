@@ -1,6 +1,7 @@
 import copy
 import os
 import re
+import signal
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,14 @@ import pymongo
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# scripts/test-parallel.sh and scripts/ci-shards.sh stop the other shards of a run with SIGTERM when one fails. Python
+# would end at once and leave fixtures (docker containers, databases) behind; as a KeyboardInterrupt, pytest tears them down.
+def _terminate(signum, frame):
+    raise KeyboardInterrupt
+
+
+signal.signal(signal.SIGTERM, _terminate)
 
 # The suite needs no model: an agent added without one is given the pack's stand-ins, not the hub's default (Ollama).
 # A test of the default itself unsets this.

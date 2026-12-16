@@ -7,19 +7,28 @@ says who was mentioned.
 
 The file is untrusted, and is read as ``filetext`` reads one (the same limits, no entities, nothing followed): a file
 declaring a DTD is not read, no more than :data:`filetext.MAX_XML` bytes of XML are inflated, and an archive of more
-than :data:`MAX_PARTS` parts, or holding more than :data:`MAX_COMMENTS` comments, is read only as far as that. A
-spreadsheet's and a presentation's comments cannot hold a link, so they name nobody here: :func:`comments_in` gives none
-for them.
+than :data:`MAX_PARTS` parts, or holding more than :data:`MAX_COMMENTS` comments, is read only as far as that.
+
+A spreadsheet's and a presentation's comments are read too (``xlsx``, ``ods``, ``pptx``, ``odp``), but Collabora writes no
+link in them, and no reply: a mention there is the plain words ``@<name>`` that the person typed, and :func:`named` reads
+it against the members offered for the record. :data:`READ_KINDS` is the one list of the kinds whose comments Nova reads.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
+import posixpath
 import re
+import unicodedata
 import urllib.parse
 import zipfile
 
 from . import filetext
+
+LINK_KINDS = ("docx", "odt")  # a mention in a comment is a link to the member's page
+PLAIN_KINDS = ("xlsx", "ods", "pptx", "odp")  # a mention in a comment is the words "@<name>"
+READ_KINDS = LINK_KINDS + PLAIN_KINDS  # the kinds of file whose comments Nova reads (``comments_in``, ``Wopi._tell_mentioned``)
 
 MAX_PARTS = 5000  # parts of one archive: more is not read
 MAX_COMMENTS = 2000  # comments of one file read
@@ -32,23 +41,101 @@ _PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
 _OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 _TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 _XLINK = "http://www.w3.org/1999/xlink"
+_DC = "http://purl.org/dc/elements/1.1/"
+_W14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+_W15 = "http://schemas.microsoft.com/office/word/2012/wordml"
+_OOO = "http://openoffice.org/2009/office"
+_SS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
+_LOEXT = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
 _FIELD_LINK = re.compile(r'^\s*HYPERLINK\s+"([^"]{1,2000})"', re.I)
 _MEMBER_PAGE = re.compile(r"(?:^|/)team/([^/?#]+)/?$")
 _ID = re.compile(r"[a-z0-9][a-z0-9_.-]*[a-z0-9]")  # a member id as ``@id`` reads it
 
 
+def reads(ext: str) -> bool:
+    """Whether Nova reads the comments of a file of this kind."""
+    return (ext or "").lower() in READ_KINDS
+
+
 def comments_in(data: bytes, ext: str) -> list[dict]:
-    """The comments of a Word or OpenDocument text file as ``[{"text", "links"}]``: the words of each and the addresses
-    of the links in them, in file order. ``[]`` for any other kind of file, and for a file that is not read."""
-    if ext not in ("docx", "odt") or not data:
+    """The comments of an office file (a Word or OpenDocument text, a spreadsheet, a presentation), in file order, each
+    as ``{"key", "author", "date", "parent", "sent_key", "resolved", "text", "links"}``: the words and the addresses of
+    the links in them, and where the comment sits in its thread. ``parent`` is the ``key`` of the comment it replies to
+    ('' for the first of a thread). ``[]`` for any other kind of file, and for a file that is not read. A spreadsheet's
+    and a presentation's comments have no ``links`` and no parent (Collabora writes neither); an Excel note's identity
+    is its author and words (not its cell, which moves; two notes of one author with the same words are one). A Word file's comments come in the order of their references in
+    the document (then by date), an OpenDocument text's in document order.
+
+    Collabora renumbers a Word comment's ``w:id`` and ``w14:paraId`` on every save, and writes an OpenDocument
+    annotation's name on only some comments, so neither can name a comment across saves. Two keys do, both hashes:
+
+    - ``key``, the identity: the author, the date and the parent's ``key``, no words. It is the reply target and the
+      anchor of a thread. Editing a comment's words, or resolving it, keeps it, so nothing below it moves.
+    - ``sent_key``: the ``key`` and the comment's own words. Whether a mention or follow-up was already sent is told
+      by it: editing a comment's words gives it a new one, and the same identity.
+
+    Two comments by one author in the same second (a Word date has whole seconds) with the same parent share a
+    ``key``."""
+    ext = (ext or "").lower()
+    if ext not in READ_KINDS or not data:
         return []
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             if len(zf.infolist()) > MAX_PARTS:
                 return []
-            return _docx(zf) if ext == "docx" else _odt(zf)
+            if ext == "docx":
+                return _docx(zf)
+            return {"xlsx": _xlsx, "pptx": _pptx}.get(ext, _odt)(zf)
     except (zipfile.BadZipFile, OSError, ValueError, RuntimeError, NotImplementedError):
         return []
+
+
+def _keyed(rows: list[dict], parents: list[int | None]) -> list[dict]:
+    """Give each row its ``key``, ``sent_key`` and ``parent`` (a key), given the index of each row's parent in the file.
+    A parent that is missing, or that loops back, makes a first comment. Parents are walked up without recursion: a
+    file may chain thousands of replies."""
+    keys: dict[int, str] = {}
+    for start in range(len(rows)):
+        path = []  # from this row up to the first one already keyed, or to where the chain ends or loops
+        i: int | None = start
+        while i is not None and i not in keys and i not in path:
+            path.append(i)
+            i = parents[i]
+        above = keys.get(i, "") if i is not None else ""  # the key of the parent of the last row in the path
+        for j in reversed(path):
+            r = rows[j]
+            r["parent"] = above
+            keys[j] = above = _hash(r["author"], r["date"], above)
+    for i, r in enumerate(rows):
+        r["key"] = keys[i]
+        r["sent_key"] = _hash(r["key"], r["text"])
+    return rows
+
+
+def _hash(*parts: str) -> str:
+    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16]
+
+
+def threads(comments: list[dict]) -> list[dict]:
+    """The comments grouped by thread, in file order: ``[{"key", "resolved", "comments"}]``, ``key`` that of the first
+    comment, ``comments`` the first comment and every reply to it (to a reply too), in file order, and ``resolved`` as
+    the first comment's. A comment whose parent is not among ``comments`` starts a thread of its own."""
+    parent_of = {c["key"]: c.get("parent") or "" for c in comments}
+
+    def root(key: str) -> str:
+        while parent_of.get(key) in parent_of:
+            key = parent_of[key]
+        return key
+
+    out: dict[str, dict] = {}
+    for c in comments:
+        top = root(c["key"])
+        t = out.setdefault(top, {"key": top, "resolved": False, "comments": []})
+        t["comments"].append(c)
+        if c["key"] == top:
+            t["resolved"] = bool(c.get("resolved"))
+    return list(out.values())
 
 
 def _docx(zf: zipfile.ZipFile) -> list[dict]:
@@ -61,7 +148,17 @@ def _docx(zf: zipfile.ZipFile) -> list[dict]:
         if r.get("Id") and r.get("Target"):
             rels[r.get("Id")] = r.get("Target")
     W = "{%s}" % _W
-    out = []
+    W14, W15 = "{%s}" % _W14, "{%s}" % _W15
+    extra = {}  # paraId -> (parent paraId, done), from commentsExtended.xml
+    ex = filetext._xml(zf, "word/commentsExtended.xml")
+    for e in ex.iter(W15 + "commentEx") if ex is not None else ():
+        if e.get(W15 + "paraId"):
+            extra[e.get(W15 + "paraId")] = (e.get(W15 + "paraIdParent") or "", (e.get(W15 + "done") or "") in ("1", "true"))
+    doc = filetext._xml(zf, "word/document.xml")
+    refs = {}  # w:id -> place of its reference in the document
+    for el in doc.iter(W + "commentReference") if doc is not None else ():
+        refs.setdefault(el.get(W + "id"), len(refs))
+    out, para_ids, placed = [], [], []
     for c in root.iter(W + "comment"):
         if len(out) >= MAX_COMMENTS:
             break
@@ -86,22 +183,202 @@ def _docx(zf: zipfile.ZipFile) -> list[dict]:
                     if got:
                         links.append(got.group(1))
             paras.append("".join(words))
-        out.append({"text": "\n".join(paras).strip()[:MAX_WORDS], "links": links[:MAX_LINKS]})
-    return out
+        pid = next((p.get(W14 + "paraId") for p in reversed(list(c.iter(W + "p"))) if p.get(W14 + "paraId")), "")
+        para_ids.append(pid)
+        placed.append(refs.get(c.get(W + "id"), len(refs)))
+        out.append(
+            {
+                "author": c.get(W + "author") or "",
+                "date": c.get(W + "date") or "",
+                "resolved": extra.get(pid, ("", False))[1],
+                "text": "\n".join(paras).strip()[:MAX_WORDS],
+                "links": links[:MAX_LINKS],
+            }
+        )
+    at = {pid: i for i, pid in enumerate(para_ids) if pid}
+    up = [at.get(extra[pid][0]) if pid in extra and extra[pid][0] else None for pid in para_ids]
+    order = sorted(range(len(out)), key=lambda i: (placed[i], out[i]["date"], i))
+    back = {old: new for new, old in enumerate(order)}
+    return _keyed([out[i] for i in order], [None if up[i] is None else back.get(up[i]) for i in order])
 
 
 def _odt(zf: zipfile.ZipFile) -> list[dict]:
     root = filetext._xml(zf, "content.xml")
     if root is None:
         return []
-    out = []
-    for a in root.iter("{%s}annotation" % _OFFICE):
+    O, L = "{%s}" % _OFFICE, "{%s}" % _LOEXT
+    out, names, wanted = [], [], []
+    notes = {O + "annotation", "{%s}annotation" % _OOO}  # a text's and a sheet's, and a slide's (Impress writes its own)
+    for a in (el for el in root.iter() if el.tag in notes):
         if len(out) >= MAX_COMMENTS:
             break
         paras = ["".join(p.itertext()) for p in a.iter("{%s}p" % _TEXT)]
         links = [x.get("{%s}href" % _XLINK) for x in a.iter("{%s}a" % _TEXT) if x.get("{%s}href" % _XLINK)]
-        out.append({"text": "\n".join(paras).strip()[:MAX_WORDS], "links": links[:MAX_LINKS]})
+        who, when = a.find("{%s}creator" % _DC), a.find("{%s}date" % _DC)
+        names.append(a.get(O + "name") or "")
+        wanted.append(a.get(L + "parent-name") or "")
+        out.append(
+            {
+                "author": (who.text or "") if who is not None else "",
+                "date": (when.text or "") if when is not None else "",
+                "resolved": (a.get(L + "resolved") or "") == "true",
+                "text": "\n".join(paras).strip()[:MAX_WORDS],
+                "links": links[:MAX_LINKS],
+            }
+        )
+    at = {n: i for i, n in enumerate(names) if n}
+    return _keyed(out, [at.get(w) if w else None for w in wanted])
+
+
+class _Inflate:
+    """The XML one file's readers may inflate in all (:data:`filetext.MAX_XML` bytes): each part's declared size is spent
+    before it is read (the relationship files and the workbook or deck too, not only the comments), and once it is
+    spent nothing more is read."""
+
+    def __init__(self, zf: zipfile.ZipFile) -> None:
+        self.zf = zf
+        self.spent = 0
+
+    def xml(self, member: str):
+        """The parsed part, or None when it is absent, unreadable or would pass the budget."""
+        try:
+            self.spent += self.zf.getinfo(member).file_size
+        except KeyError:
+            return None
+        return None if self.spent > filetext.MAX_XML else filetext._xml(self.zf, member)
+
+    def rels(self, part: str) -> dict[str, tuple[str, str]]:
+        """``filetext._rels`` of ``part``, its relationships file spent from the budget first."""
+        folder, name = posixpath.split(part)
+        member = posixpath.join(folder, "_rels", name + ".rels")
+        try:
+            size = self.zf.getinfo(member).file_size
+        except KeyError:
+            return {}
+        self.spent += size
+        return {} if self.spent_out else filetext._rels(self.zf, part)
+
+    @property
+    def spent_out(self) -> bool:
+        return self.spent > filetext.MAX_XML
+
+
+def _comment_parts(budget: _Inflate, root_part: str, pages_of) -> list[tuple[str, str]]:
+    """The comment parts of a workbook or a deck, in the order of its sheets or slides: ``[(part, name of its page)]``.
+    The relationships are those ``filetext`` reads (``_rels``); no more than ``MAX_SHEETS`` sheets or ``MAX_SLIDES``
+    slides are looked at, each part once, and no more is read than the budget allows."""
+    rels = budget.rels(root_part)
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for rid, name in pages_of:
+        target = rels.get(rid or "")
+        if not target or budget.spent_out:
+            continue
+        for t, part in budget.rels(target[1]).values():
+            if t.endswith("/comments") and part not in seen:
+                seen.add(part)
+                out.append((part, name))
     return out
+
+
+def _read_parts(budget: _Inflate, parts: list[tuple[str, str]]):
+    """Each comment part as ``(root, name of its page)``, until the budget is spent: the rest are not read."""
+    for part, name in parts:
+        root = budget.xml(part)
+        if budget.spent_out:
+            return
+        if root is not None:
+            yield root, name
+
+
+def _xlsx(zf: zipfile.ZipFile) -> list[dict]:
+    """An Excel note (``xl/comments*.xml``): its author and its words. It has no date, and where it sits (its sheet and
+    cell) changes when a row is inserted, the cells are sorted or the sheet is renamed, so the author and the words are
+    its identity: a note moved is not told again, an edited one is. Two notes of one author with the same words are
+    one."""
+    S = "{%s}" % _SS
+    budget = _Inflate(zf)
+    wb = budget.xml("xl/workbook.xml")
+    pages = [(sh.get("{%s}id" % _R), sh.get("name") or "")
+             for sh in (wb.iter(S + "sheet") if wb is not None else ())][:filetext.MAX_SHEETS]
+    out = []
+    for root, _name in _read_parts(budget, _comment_parts(budget, "xl/workbook.xml", pages)):
+        authors = [(a.text or "") for a in root.iter(S + "author")]
+        for c in root.iter(S + "comment"):
+            if len(out) >= MAX_COMMENTS:
+                return _keyed(out, [None] * len(out))
+            who = c.get("authorId") or ""
+            words = "".join(t.text or "" for t in c.iter(S + "t")).strip()[:MAX_WORDS]
+            out.append({"author": authors[int(who)] if who.isdigit() and int(who) < len(authors) else "",
+                        "date": _hash(words), "resolved": False, "text": words, "links": []})
+    return _keyed(out, [None] * len(out))
+
+
+def _pptx(zf: zipfile.ZipFile) -> list[dict]:
+    """A slide's comments as Collabora writes them in ``ppt/comments/comment*.xml``: the author (by name, from
+    ``commentAuthors.xml``), the time and the words. (It writes a second copy as ``modernComment_*.xml``, with ids that
+    change on every save; that one is not read.)"""
+    P = "{%s}" % _P
+    root = filetext._xml(zf, "ppt/commentAuthors.xml")
+    names = {a.get("id"): a.get("name") or "" for a in root.iter(P + "cmAuthor")} if root is not None else {}
+    budget = _Inflate(zf)
+    pres = budget.xml("ppt/presentation.xml")
+    pages = [(i.get("{%s}id" % _R), "") for i in (pres.iter(P + "sldId") if pres is not None else ())][:filetext.MAX_SLIDES]
+    out = []
+    for cm, _name in _read_parts(budget, _comment_parts(budget, "ppt/presentation.xml", pages)):
+        for c in cm.iter(P + "cm"):
+            if len(out) >= MAX_COMMENTS:
+                return _keyed(out, [None] * len(out))
+            t = c.find(P + "text")
+            out.append({"author": names.get(c.get("authorId") or "", ""), "date": c.get("dt") or "", "resolved": False,
+                        "text": ("".join(t.itertext()) if t is not None else "").strip()[:MAX_WORDS], "links": []})
+    return _keyed(out, [None] * len(out))
+
+
+def _fold(text: str) -> str:
+    """Words as a name is compared: composed (NFC), typographic apostrophes straight, spaces single, case folded."""
+    text = (text or "").replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'")
+    return unicodedata.normalize("NFC", " ".join(text.split()).casefold())
+
+
+def named(text: str, people: list[dict]) -> tuple[list[str], list[str]]:
+    """The members the plain words ``@<name>`` in a comment name, given ``people`` (``[{"id", "name"}]``, the members
+    offered for the record): ``(ids, unmatched)``. A name is read at an ``@`` that does not follow a letter or digit, up
+    to a character that is not a letter or digit, ignoring case, the longest name first. Names and words are compared
+    composed (NFC) and with the typographic apostrophe read as the straight one.
+
+    The name ends at the first character that is not a letter or digit, so ``-`` and ``'`` end it: ``@Sarah Martin-Smith``
+    names Sarah Martin when no one is called Sarah Martin-Smith, as ``@Sarah Martinez`` names Sarah (a prefix of the words
+    that is a whole name is taken). ``unmatched`` is the reason for each ``@`` that named nobody ("none") or more than
+    one ("several"); the words typed are not kept. No more than :data:`MAX_LINKS` ``@`` are read in one comment."""
+    by_name: dict[str, list[str]] = {}
+    for p in people:
+        n = _fold(str(p.get("name") or ""))
+        if n and p["id"] not in by_name.setdefault(n, []):
+            by_name[n].append(p["id"])
+    longest = sorted(by_name, key=lambda n: (-len(n), n))
+    flat = _fold(text)
+    ids: list[str] = []
+    unmatched: list[str] = []
+    i = 0
+    for _ in range(MAX_LINKS):
+        i = flat.find("@", i)
+        if i < 0:
+            break
+        i += 1
+        if (i >= 2 and flat[i - 2].isalnum()) or i >= len(flat) or not flat[i].isalnum():
+            continue  # an address (tom@host), or an @ that begins no name
+        for n in longest:
+            if flat.startswith(n, i) and not (len(flat) > i + len(n) and flat[i + len(n)].isalnum()):
+                if len(by_name[n]) == 1:
+                    ids.extend(m for m in by_name[n] if m not in ids)
+                else:
+                    unmatched.append("several")
+                i += len(n)
+                break
+        else:
+            unmatched.append("none")
+    return ids, unmatched
 
 
 def member_of(link: str) -> str:
@@ -109,6 +386,11 @@ def member_of(link: str) -> str:
     path = urllib.parse.unquote(urllib.parse.urlsplit(link or "").path)
     got = _MEMBER_PAGE.search(path)
     return got.group(1) if got and _ID.fullmatch(got.group(1)) else ""
+
+
+def linked(comment: dict) -> list[str]:
+    """The member ids one comment links to, in order, once each."""
+    return list(dict.fromkeys(m for m in (member_of(x) for x in comment["links"]) if m))
 
 
 def mentioned(comments: list[dict]) -> dict[str, str]:

@@ -1,4 +1,4 @@
-"""A controlled document has no body (dms 56): the words are its file. Text an older document held stays in its stored
+"""A controlled document has no body (dms 57): the words are its file. Text an older document held stays in its stored
 record and is shown once as a comment by Nova (the upgrade writes no new version); the record still saves."""
 import pytest
 

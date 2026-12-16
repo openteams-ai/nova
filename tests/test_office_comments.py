@@ -123,7 +123,7 @@ def test_a_kept_save_mentions_each_member_the_comments_newly_link_to_once(word):
     after = _kept(w, hub, ref, blob, "rana", _docx((words, ["amara"])))
     got = _notices(hub, "amara")
     assert len(got) == 1 and got[0]["by"] == "rana" and got[0]["ref"] == ref
-    assert got[0]["anchor"] == "field:file" and got[0]["field"] == "file"
+    assert got[0]["anchor"] == f"file:file:{got[0]['thread']}" and got[0]["field"] == "file" and got[0]["file"] == "Notes.docx"
     assert got[0]["quote"].startswith("@amara Please check the badges.") and len(got[0]["quote"]) == 500
     assert hub.db.events.find_one({"action": "mention.created", "subject": ref, "data.who": "amara"})
     # the next save, with the same comment and another word, tells nobody again
@@ -148,13 +148,13 @@ def test_a_member_who_may_not_read_the_record_is_not_mentioned(word):
     assert hub.db.events.find_one({"action": "mention.refused", "subject": ref})
 
 
-def test_a_comment_nobody_saved_or_that_names_the_saver_sends_nothing(word):
+def test_a_comment_that_names_the_saver_sends_nothing(word):
     hub, ref, blob = word
     w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
     fid, token = _open(w, hub, ref, blob, "rana")
     stamp = json.loads(_call(w, "GET", fid, token)[2])["LastModifiedTime"]
     _call(w, "POST", fid, token, _docx(("draft", ["amara"])), x_cool_wopi_isautosave="true", x_cool_wopi_timestamp=stamp)
-    assert _notices(hub, "amara") == []  # an autosave is a working copy, not a version
+    assert len(_notices(hub, "amara")) == 1  # an autosave sends too (each comment once: tests/test_file_comment_store.py)
     _kept(w, hub, ref, blob, "rana", _docx(("note to self", ["rana"])))
     assert _notices(hub, "rana") == []
 
@@ -164,7 +164,7 @@ def test_a_text_document_saved_with_a_comment_mentions_too(docs):
     w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
     after = _kept(w, hub, ref, blob, "rana", _odt(("Look at this", ["amara"])))
     got = _notices(hub, "amara")
-    assert len(got) == 1 and "Look at this" in got[0]["quote"] and got[0]["anchor"] == "field:file"
+    assert len(got) == 1 and "Look at this" in got[0]["quote"] and got[0]["anchor"].startswith("file:file:")
     _kept(w, hub, ref, after, "rana", _odt(("Look at this", ["amara"]), ("more", [])))
     assert len(_notices(hub, "amara")) == 1
     assert not hub.may_read(M(hub, "billing-agent"), "Document")

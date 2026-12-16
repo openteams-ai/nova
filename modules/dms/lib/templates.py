@@ -430,7 +430,7 @@ def _given(params: dict, tags: list[str], partial: bool) -> tuple[dict | None, l
 def act_fill(engine, run, step, params, actor):
     """``dms.fill-template``: fill the released template with ``values`` (a JSON object keyed by tag), or ``answer`` (a
     task's answer that asked each field on its own), through Collabora and file the result as a new draft Document,
-    ``title``, kept by ``keeper``, that names the template (and ``record``, what it is for). Returns the new document's
+    ``title``, kept by ``keeper``, made from the template (``made_from``). Returns the new document's
     reference."""
     hub = engine.hub
     cool = _cool()
@@ -446,16 +446,12 @@ def act_fill(engine, run, step, params, actor):
         raise ValueError(" ".join(problems))
     made = _fill_controls(flipped, controls, values)
     att = hub.add_file(actor, doc["resourceType"], made, f"{title}.docx", DOCX)   # what is made is the template's own kind of document
-    about = _ref(params.get("record"))
-    target = hub.records.read(*about.split("/", 1)) if "/" in about else None
-    says = f"First issue, filled from the template {hub.short_title(doc)} on {engine.now().date().isoformat()}"
-    if target is not None:
-        says += f", for {hub.short_title(target)}"
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
     new = hub.create_record(actor, doc["resourceType"], {
         **where, "title": title, "keeper": params.get("keeper"), "file": att,
-        "change_summary": says + ".",
-        "made_from": {"reference": f"{doc['resourceType']}/{doc['id']}"},
+        "made_from": {"reference": f"{doc['resourceType']}/{doc['id']}"},   # the exact release it was filled from (it is in force, so its last version is it)
+        "made_from_version": hub.record_version(f"{doc['resourceType']}/{doc['id']}"),
+        **({"made_from_revision": doc["revision"]} if doc.get("revision") is not None else {}),
     }, run_id=run["id"])
     ref = f"{doc['resourceType']}/{new['id']}"
     return {"reference": ref, "id": new["id"], "blob": att["blob"],

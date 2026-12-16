@@ -11,7 +11,7 @@
     "superseded. Its status is where that work is. Superseding it is a document controller's signed decision too. A",
     "superseded document is not walked. The periodic review (dms-periodic-review) is a companion started by the clock: it never moves",
     "the status, it only asks for a revision (revise_asked), and the document's own workflow opens it.",
-    "base: a document has no body of its own: its words are its file (documents held one before dms 56; it is kept in the record and shown as a comment)",
+    "base: a document has no body of its own: its words are its file (documents held one before dms 57; it is kept in the record and shown as a comment)",
     "layout: a controlled document is its file, its review and its signatures: a record page, not a text page",
     "owner: every document is in a document space (at its top) or in a document folder, and never loose; its owner and its",
     "parent are one record, as a folder's are, and it is never under another kind of page: its parent is a document folder.",
@@ -282,11 +282,18 @@
     },
     {
       "name": "made_from_version",
-      "label": "Revision it was made from",
+      "label": "Version it was made from",
       "type": "number",
       "by": "workflow",
       "show": false,
-      "help": "the revision of the document it was made from, as it stood then"
+      "help": "the version of the record it was made from, as it stood then"
+    },
+    {
+      "name": "made_from_revision",
+      "label": "Revision of the template",
+      "type": "number",
+      "by": "workflow",
+      "help": "the revision of the template that was filled to make it, as it was in force then"
     },
     {
       "remark": [

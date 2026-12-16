@@ -1,0 +1,444 @@
+"""The hub side of an @-mentioned agent's two tools (``Mentions.read_tool``, ``POST /api/mentions/<id>/sources``):
+``mention_search`` and ``mention_read`` over the record the mention is on (its text and every file it holds), answered as
+the agent AND the person who made the mention, counted on the mention, and on the track without the passage.
+The record holds a generated text file; the mention is on the record (it needs no ``file`` of its own). No Collabora runs."""
+
+import json
+
+import pytest
+
+from conftest import M, quiet
+from nova import sources, web_access
+from nova.agents.runner import AgentRunner, HttpClient, LocalClient, fit_reads
+from nova.models import ModelError, ModelGateway
+from nova.hub import Denied
+from nova.mentions import mentions_of
+from nova.web.server import App
+from test_office_mentions import AGENT, TEXT, _odt, _page, doc  # noqa: F401 - doc is the fixture
+from test_web import token as api_token
+from test_web_comments import ANALYST, ask as ask_web, events, head, page as web_page, team  # noqa: F401 - team is the fixture
+
+LATE = "The wardens' gate code is kept in the red binder."   # in the file, past its first lines
+
+
+def asked(hub, ref, text=f"@{AGENT} where is the gate code kept?"):
+    c = hub._live.comment(M(hub, "jo"), ref, text)
+    return hub.db.mentions.find_one({"anchor": c["id"], "member": AGENT})
+
+
+@pytest.fixture
+def ask(doc):
+    hub, ref, att = doc
+    hub.authz.write([("scheme:documents", "viewer", f"member:{AGENT}")])
+    hub.update_record(M(hub, "rana"), ref, {"file": hub.add_file(
+        M(hub, "rana"), "Document", _odt(TEXT, LATE), "Visitors.odt", "application/vnd.oasis.opendocument.text")})
+    return hub, ref, asked(hub, ref)
+
+
+def call(hub, row, name, args, who=AGENT):
+    return mentions_of(hub).read_tool(M(hub, who), row["id"], name, args)
+
+
+def tool_events(hub):
+    return hub.db.events.find({"action": "agent.sources"}, sort="seq")
+
+
+def test_search_finds_a_passage_in_the_file_the_comment_is_on_and_read_returns_it_beside_its_neighbours(ask):
+    hub, ref, row = ask
+    assert "file" not in row or not row["file"]   # the mention names no file: the record's are all there is
+    got = call(hub, row, "mention_search", {"query": "gate code red binder"})
+    assert got == {"body": got["body"], "error": False}
+    assert "red binder" in got["body"] and "DOCUMENT TEXT" in got["body"] and "Visitors" in got["body"]
+    assert "for mention_read: ref" in got["body"] and "sources_read" not in got["body"]
+    ref_doc = next(l for l in got["body"].splitlines() if "for mention_read: ref" in l)
+    key = ref_doc.split("ref ")[1].split(",")[0]
+    part = int(ref_doc.split("passage ")[1].split(" of")[0])
+    read = call(hub, row, "mention_read", {"ref": key, "part": part})
+    assert not read["error"] and "red binder" in read["body"]
+    assert hub.db.mentions.get(row["id"])["read_docs"] == [key]
+
+
+def test_a_passage_of_a_file_the_mentioner_may_not_read_is_not_found_though_the_agent_may(ask, monkeypatch):
+    hub, ref, row = ask
+    real = hub.may_read_file
+    monkeypatch.setattr(hub, "may_read_file", lambda m, *a, **k: m["id"] != "jo" and real(m, *a, **k))
+    got = call(hub, row, "mention_search", {"query": "gate code red binder"})
+    assert "red binder" not in got["body"] and "do not cover it" in got["body"]
+    monkeypatch.undo()
+    assert "red binder" in call(hub, row, "mention_search", {"query": "gate code red binder"})["body"]
+
+
+def test_a_passage_the_agent_may_not_read_is_not_found_though_the_mentioner_may(ask, monkeypatch):
+    hub, ref, row = ask
+    real = hub.may_read_file
+    monkeypatch.setattr(hub, "may_read_file", lambda m, *a, **k: m["id"] != AGENT and real(m, *a, **k))
+    got = call(hub, row, "mention_search", {"query": "gate code red binder"})
+    assert "red binder" not in got["body"]
+    key = "x#file"
+    assert call(hub, row, "mention_read", {"ref": key, "part": 0})["error"]
+
+
+def test_a_mentioner_who_is_no_longer_an_active_person_has_nothing_read_for_them(ask):
+    hub, ref, row = ask
+    hub.db.members.set("jo", {"status": "inactive"})
+    got = call(hub, row, "mention_search", {"query": "gate code"})
+    assert got["refused"] and got["error"] and "no longer here" in got["body"]
+    assert not hub.db.mentions.get(row["id"]).get("tool_calls")
+
+
+def test_the_21st_call_is_refused_with_spent_and_the_budget_is_counted_on_the_mention(ask):
+    hub, ref, row = ask
+    for _ in range(sources.MENTION_CALLS):
+        assert not call(hub, row, "mention_search", {"query": "gate code"})["error"]
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == sources.MENTION_CALLS == 20
+    last = call(hub, row, "mention_search", {"query": "gate code"})
+    assert last["refused"] and last["spent"] and last["error"]
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == 20
+
+
+def test_a_call_on_an_answered_mention_another_agents_mention_or_one_out_of_reach_is_refused(ask):
+    hub, ref, row = ask
+    hub._create_member(M(hub, "rana"), {"id": "other-agent", "kind": "agent", "name": "Other", "sponsor": "rana", "roles": [],
+                                "profile": {"max_risk": "low", "skills": []}})
+    with pytest.raises(Denied, match="someone else"):
+        call(hub, row, "mention_search", {"query": "gate"}, who="other-agent")
+    with pytest.raises(Denied, match="someone else"):  # a person is not the agent a mention is for
+        call(hub, row, "mention_search", {"query": "gate"}, who="jo")
+    # a directive made since keeps the record from the agent
+    real = hub.kept_from
+    hub.kept_from = lambda m, r, reaching=False, reach=None: m["id"] == AGENT or real(m, r, reaching, reach)
+    try:
+        with pytest.raises(Denied, match="withheld"):
+            call(hub, row, "mention_search", {"query": "gate"})
+    finally:
+        del hub.kept_from
+    mentions_of(hub).reply(M(hub, AGENT), row["id"], "Done.")
+    with pytest.raises(Denied, match="closed"):
+        call(hub, row, "mention_search", {"query": "gate"})
+    assert not hub.db.mentions.get(row["id"]).get("tool_calls")
+
+
+def test_bad_arguments_and_an_unknown_tool_are_refused_and_cost_nothing_or_are_tracked(ask):
+    hub, ref, row = ask
+    bad = call(hub, row, "mention_search", {})
+    assert bad["error"] and "query" in bad["body"] and not bad.get("refused")
+    assert call(hub, row, "mention_search", {"query": "x", "extra": 1})["error"]
+    unknown = call(hub, row, "sources_search", {"query": "gate"})
+    assert unknown["refused"] and "mention_search" in unknown["body"]
+    assert not hub.db.mentions.get(row["id"]).get("tool_calls")
+
+
+def test_each_call_is_one_event_on_the_record_without_the_passage(ask):
+    hub, ref, row = ask
+    mark = head(hub)
+    got = call(hub, row, "mention_search", {"query": "gate code"})
+    evs = [e for e in tool_events(hub) if e["seq"] > mark]
+    assert len(evs) == 1 and evs[0]["subject"] == ref and evs[0]["actor"] == AGENT
+    d = evs[0]["data"]
+    assert d["mention"] == row["id"] and d["tool"] == "mention_search" and d["query"] == "gate code"
+    assert d["status"] == "ok" and d["found"] >= 1 and d["refs"] == [ref] and d["person"] == "jo"
+    assert "red binder" not in json.dumps(evs[0]) and "Badges" not in json.dumps(evs[0]) and got["body"]
+
+
+def test_over_http_the_route_gives_the_same_answers(ask, monkeypatch):
+    hub, ref, row = ask
+    monkeypatch.delenv("NOVA_COLLABORA_URL", raising=False)
+    app = App(hub, dev=True)
+    code, _, body = _page(app, f"/api/mentions/{row['id']}/sources", AGENT, "POST",
+                          json.dumps({"name": "mention_search", "args": {"query": "gate code red binder"}}).encode(),
+                          "application/json")
+    assert code == 200 and "red binder" in json.loads(body)["body"]
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == 1
+    code, _, _ = _page(app, f"/api/mentions/{row['id']}/sources", "jo", "POST",
+                       json.dumps({"name": "mention_search", "args": {"query": "gate"}}).encode(), "application/json")
+    assert code == 403
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == 1
+
+
+def _real_hit(hub, row):
+    """A real key and passage of the record's file, from an unpatched search."""
+    hit = sources.search_specs(hub, hub.member("jo"), [{"kind": "record", "ref": row["ref"]}], "gate code red binder",
+                               6, also=hub.member(AGENT))["hits"][0]
+    return {"ref": hit["doc"], "part": hit["n"]}
+
+
+def test_mention_read_is_refused_when_the_mentioner_may_not_read_the_document_though_the_agent_may(ask, monkeypatch):
+    hub, ref, row = ask
+    args = _real_hit(hub, row)
+    assert not call(hub, row, "mention_read", args)["error"]
+    real = hub.may_read_file
+    monkeypatch.setattr(hub, "may_read_file", lambda m, *a, **k: m["id"] != "jo" and real(m, *a, **k))
+    got = call(hub, row, "mention_read", args)
+    assert got["error"] and "red binder" not in got["body"]
+
+
+def test_mention_read_is_refused_when_the_agent_may_not_read_the_document_though_the_mentioner_may(ask, monkeypatch):
+    hub, ref, row = ask
+    args = _real_hit(hub, row)
+    assert not call(hub, row, "mention_read", args)["error"]
+    real = hub.may_read_file
+    monkeypatch.setattr(hub, "may_read_file", lambda m, *a, **k: m["id"] != AGENT and real(m, *a, **k))
+    got = call(hub, row, "mention_read", args)
+    assert got["error"] and "red binder" not in got["body"]
+
+
+def test_the_words_of_documents_read_for_the_mention_are_known_words_until_the_agent_may_no_longer_read_them(ask):
+    hub, ref, row = ask
+    ms = mentions_of(hub)
+    assert "red binder" not in ms._known_words(M(hub, AGENT), hub.db.mentions.get(row["id"]))
+    call(hub, row, "mention_search", {"query": "gate code red binder"})
+    assert "red binder" in ms._known_words(M(hub, AGENT), hub.db.mentions.get(row["id"]))
+    hub.db.mentions.set(row["id"], {"read_docs": ["no-such-document"]})  # a document gone since adds nothing
+    assert "red binder" not in ms._known_words(M(hub, AGENT), hub.db.mentions.get(row["id"]))
+
+
+# ------------------------------------------------------------------------------------------------ a web agent
+def test_a_web_agent_may_call_only_while_answering_a_persons_open_mention_of_it(team):
+    h, ref = team, web_page(team)
+    c, row = ask_web(h, ref, f"@{ANALYST} what does the call say?")
+    mark = head(h)
+    got = mentions_of(h).read_tool(M(h, ANALYST), row["id"], "mention_search", {"query": "notes on the call"})
+    assert not got["error"] and "Notes on the call" in got["body"]
+    evs = [e for e in events(h, "agent.sources", mark)]
+    assert len(evs) == 1 and evs[0]["actor"] == ANALYST and evs[0]["subject"] == ref
+    # the bottom of the isolation lets the event through only inside that answering, not anywhere else
+    with pytest.raises(Denied):
+        h.track.append(M(h, ANALYST), "agent.sources", ref)
+    # a web agent the pack does not let comment, or a mention made by an agent, is refused
+    h.db.mentions.set(row["id"], {"by": "plain-agent"})
+    with pytest.raises(Denied, match="anyone but a person"):
+        mentions_of(h).read_tool(M(h, ANALYST), row["id"], "mention_search", {"query": "call"})
+    h.db.mentions.set(row["id"], {"by": "sophie"})
+    old = h.pack.internet["comments"]
+    h.pack.internet = {**h.pack.internet, "comments": []}
+    try:
+        with pytest.raises(Denied, match="read for a mention"):
+            mentions_of(h).read_tool(M(h, ANALYST), row["id"], "mention_search", {"query": "call"})
+    finally:
+        h.pack.internet = {**h.pack.internet, "comments": old}
+    mentions_of(h).reply(M(h, ANALYST), row["id"], "It is open.")   # answered: closed
+    with pytest.raises(Denied, match="closed"):
+        mentions_of(h).read_tool(M(h, ANALYST), row["id"], "mention_search", {"query": "call"})
+
+
+# ------------------------------------------------------------------------------------------------ the runner reads, then answers
+class Spy:
+    """A backend that tells ``seen`` of each prompt it is called with, and is the backend otherwise."""
+    def __init__(self, backend, seen):
+        self.backend, self.seen = backend, seen
+
+    def __call__(self, m, system, prompt, *a, **k):
+        self.seen(m, system, prompt)
+        return self.backend(m, system, prompt, *a, **k)
+
+    def __getattr__(self, name):
+        return getattr(self.backend, name)
+
+
+def thread_of(hub, row):
+    """What the agent wrote in the thread the mention was made in."""
+    return [r["body"] for r in hub.db.live_comments.get(row["anchor"])["replies"] if r["by"] == row["member"]]
+
+
+def reader(queries, seen):
+    """A scripted ``chat``: one search per round for each query, then (when it was asked to) a read of the first
+    passage it was shown, then no more calls. ``seen`` collects what the model was given."""
+    def chat(ctx):
+        seen.append(ctx)
+        assert len(seen) <= sources.MENTION_CALLS + 3, "the loop does not stop at the budget"   # fails fast, never hangs
+        done = ctx["results"]
+        if len(done) < len(queries):
+            return {"calls": [{"id": f"c{len(done)}", "name": "mention_search", "args": {"query": queries[len(done)]}}]}
+        return {"text": "enough"}
+    return chat
+
+
+def run(hub, chat, mention, who=AGENT):
+    gateway = ModelGateway(hub, standins={"chat": chat, "mention": mention}, scripted=True)
+    return AgentRunner(LocalClient(hub, who), gateway, quiet).work_once()
+
+
+def test_an_agent_mentioned_in_a_file_comment_searches_the_file_and_answers_from_what_it_read(ask):
+    hub, ref, row = ask
+    seen, asked_with = [], []
+
+    def mention(ctx):
+        asked_with.append(ctx)
+        said = " ".join(r["text"] for r in ctx.get("read") or [])
+        return {"body": "It is kept in the red binder." if "red binder" in said else "I do not know."}
+    assert run(hub, reader(["gate code red binder"], seen), mention) >= 1
+    assert thread_of(hub, row) == ["It is kept in the red binder."]
+    assert hub.db.mentions.get(row["id"])["answered"]
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == 1
+    # the model was given the two tools, and the answer the framed result, as read
+    assert seen[0]["tools"] == ["mention_search", "mention_read"] and seen[-1]["results"][0]["tool"] == "mention_search"
+    assert [r["tool"] for r in asked_with[0]["read"]] == ["mention_search"]   # what it read is in the answer's context
+    [r] = asked_with[0]["read"]
+    assert r["tool"] == "mention_search" and r["args"] == {"query": "gate code red binder"} and "DOCUMENT TEXT" in r["text"]
+    evs = [e for e in tool_events(hub)]
+    assert len(evs) == 1 and "wardens" not in json.dumps(evs[0])
+
+
+def test_a_read_ref_with_text_copied_after_it_still_reads_that_document_and_nothing_outside_the_record(ask):
+    hub, ref, row = ask
+    found = call(hub, row, "mention_search", {"query": "gate code"})["body"]
+    key = next(l for l in found.splitlines() if l.startswith("ref: "))[5:]
+    part = int(found.split("passage ")[1].split(" of")[0])
+    for tail in (", passage 0 of 1", " passage 0", ",x"):
+        got = call(hub, row, "mention_read", {"ref": key + tail, "part": part})
+        assert not got["error"] and "red binder" in got["body"]
+    other = call(hub, row, "mention_read", {"ref": "Document/not-this-record#file:abc, passage 0 of 1", "part": 0})
+    assert other["error"] and "red binder" not in other["body"]
+
+
+def test_the_agent_reads_more_of_a_document_a_search_named(ask):
+    hub, ref, row = ask
+    seen = []
+
+    def chat(ctx):
+        done = ctx["results"]
+        if not done:
+            return {"calls": [{"id": "a", "name": "mention_search", "args": {"query": "gate code"}}]}
+        if len(done) == 1:
+            line = next(l for l in done[0]["text"].splitlines() if "ref " in l and "passage " in l)
+            return {"calls": [{"id": "b", "name": "mention_read", "args": {
+                "ref": line.split("ref ")[1].split(",")[0], "part": int(line.split("passage ")[1].split(" of")[0])}}]}
+        return {"text": "done"}
+    run(hub, chat, lambda ctx: {"body": "Read: " + str([r["tool"] for r in ctx["read"]])})
+    assert thread_of(hub, row) == ["Read: ['mention_search', 'mention_read']"]
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == 2
+
+
+def test_when_the_file_does_not_hold_the_answer_the_thread_says_it_cannot_answer_and_why(ask):
+    hub, ref, row = ask
+
+    def mention(ctx):
+        none = all("do not cover it" in r["text"] for r in ctx["read"])
+        return {"answer": {}, "escalate": none, "reason": "the record's documents do not say where the launch keys are"}
+    run(hub, reader(["launch keys"], []), mention)
+    [said] = thread_of(hub, row)
+    assert said.startswith("I can't answer this: the record's documents do not say where the launch keys are")
+    assert hub.db.mentions.get(row["id"])["answered"]
+
+
+def test_the_loop_stops_at_the_budget_and_the_answer_is_made_from_what_was_read(ask):
+    hub, ref, row = ask
+    seen = []
+    run(hub, reader(["gate code"] * (sources.MENTION_CALLS + 5), seen), lambda ctx: {"body": f"read {len(ctx['read'])}"})
+    assert len(seen) == sources.MENTION_CALLS   # no round past the 20th call
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == sources.MENTION_CALLS
+    assert thread_of(hub, row) == [f"read {sources.MENTION_CALLS}"]
+
+
+def test_the_loop_stops_after_two_refusals_in_a_row_and_a_refused_call_costs_nothing(ask):
+    hub, ref, row = ask
+    seen = []
+
+    def chat(ctx):
+        seen.append(1)
+        return {"calls": [{"id": f"x{len(seen)}", "name": "sources_search", "args": {"query": "gate"}}]}
+    run(hub, chat, lambda ctx: {"body": "I looked: " + ctx["read"][0]["text"][:20]})
+    assert len(seen) == 2 and not hub.db.mentions.get(row["id"]).get("tool_calls")
+    assert thread_of(hub, row) == ["I looked: sources_search is no"]
+
+
+def test_a_model_that_fails_while_reading_leaves_the_thread_told_it_could_not_answer(ask):
+    hub, ref, row = ask
+
+    def chat(ctx):
+        raise ModelError("boom")
+    asked_reply = []
+    run(hub, chat, lambda ctx: asked_reply.append(1) or {"body": "x"})
+    assert not asked_reply and thread_of(hub, row) == ["I can't answer this: my model did not answer. A person should look."]
+
+
+def test_a_read_the_hub_refuses_ends_the_reading_and_the_hub_decides_whether_the_answer_stands(ask, monkeypatch):
+    hub, ref, row = ask
+    from nova.agents.runner import Refused
+    monkeypatch.setattr(LocalClient, "mention_sources", lambda self, *a: (_ for _ in ()).throw(Refused("withheld")))
+    run(hub, reader(["gate"], []), lambda ctx: {"body": f"read {len(ctx.get('read') or [])}"})
+    assert thread_of(hub, row) == ["read 0"]
+
+
+def test_the_answer_is_told_it_may_have_read_the_documents_and_what_it_read_goes_in_the_context(ask):
+    hub, ref, row = ask
+    prompts = []
+    gateway = ModelGateway(hub, standins={"chat": reader(["gate code"], []), "mention": lambda ctx: {"body": "ok"}},
+                           scripted=True)
+    real = gateway.backend
+
+    def spy(spec, agent=None):
+        be, model = real(spec, agent)
+        return Spy(be, lambda m, system, prompt, *a, **k: prompts.append((system, prompt))), model
+    gateway.backend = spy
+    AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+    system, prompt = next(p for p in prompts if "<context>" in p[1] and '"read"' in p[1])
+    assert "answer only from what you read" in system and "mention_search" not in system
+    assert "DOCUMENT TEXT" in prompt
+
+
+def test_a_large_file_is_not_put_in_the_prompt_whole_nor_twice_when_the_agent_has_the_tools(ask):
+    hub, ref, row = ask
+    big = "Filler words about the lobby. " * 20000 + LATE   # about 600000 characters, the gate sentence at its very end
+    hub.db.mentions.set(row["id"], {"file": "Visitors.odt"})
+    mention = mentions_of(hub)
+    real = mention.file_text
+    mention.file_text = lambda *a, **k: {"field": "file", "name": "Visitors.odt", "available": True, "text": big[:200000], "more": True}
+    prompts = []
+    gateway = ModelGateway(hub, standins={"chat": reader(["gate code"], []), "mention": lambda ctx: {"body": "ok"}},
+                           scripted=True)
+    real_backend = gateway.backend
+    gateway.backend = lambda spec, agent=None: (lambda be, model: (Spy(be, lambda m, s, p: prompts.append(p)), model))(
+        *real_backend(spec, agent))
+    try:
+        AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+    finally:
+        del mention.file_text
+    assert prompts and max(map(len, prompts)) < 20000
+    answer = next(p for p in prompts if '"read"' in p)
+    assert answer.count("Filler words about the lobby.") <= 1 and "Visitors.odt" in answer
+
+
+def test_an_agent_that_reads_nothing_keeps_the_files_text_cut_to_fit(ask):
+    hub, ref, row = ask
+    big = "Filler words about the lobby. " * 20000
+    hub.db.mentions.set(row["id"], {"file": "Visitors.odt"})
+    mention = mentions_of(hub)
+    mention.file_text = lambda *a, **k: {"field": "file", "name": "Visitors.odt", "available": True, "text": big[:200000], "more": True}
+    seen = []
+    # no ``chat`` stand-in: the agent makes no tool call, so nothing is read
+    gateway = ModelGateway(hub, standins={"mention": lambda ctx: seen.append(ctx["document"]) or {"body": "ok"}},
+                           scripted=True)
+    try:
+        AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+    finally:
+        del mention.file_text
+    assert len(seen) == 1 and seen[0]["text"].startswith("Filler words") and 0 < len(seen[0]["text"]) <= 16000
+    assert "note" not in seen[0]
+
+
+def test_what_it_read_is_cut_to_fit_newest_first():
+    reads = [{"tool": "mention_search", "args": {}, "text": t} for t in ("a" * 10, "b" * 10, "c" * 10)]
+    got = fit_reads(reads, 25)
+    assert [r["text"] for r in got] == ["a" * 5, "b" * 10, "c" * 10]   # the oldest is cut, in order
+    assert fit_reads(reads, 0) == []
+    assert all(set(r) <= {"tool", "args", "text", "error"} for r in got)
+
+
+def test_over_http_the_client_posts_to_the_mention_route():
+    sent = []
+    client = HttpClient.__new__(HttpClient)
+    client._req = lambda method, path, data=None: sent.append((method, path, data)) or {"body": "x"}
+    assert client.mention_sources("mn-1", "mention_search", {"query": "q"}) == {"body": "x"}
+    assert sent == [("POST", "/api/mentions/mn-1/sources", {"name": "mention_search", "args": {"query": "q"}})]
+
+
+def test_over_http_a_web_agent_that_only_answers_may_read_for_its_own_open_mention(team):
+    h, ref = team, web_page(team)
+    c, row = ask_web(h, ref, f"@{ANALYST} what does the call say?")
+    app = App(h)
+    headers = {"authorization": f"Bearer {api_token(h, ANALYST)}", "content-type": "application/json"}
+    st, _, out = app.handle("POST", f"/api/mentions/{row['id']}/sources", headers,
+                            json.dumps({"name": "mention_search", "args": {"query": "notes on the call"}}).encode())
+    assert st == 200 and "Notes on the call" in json.loads(out)["body"]
+    assert h.db.mentions.get(row["id"])["tool_calls"] == 1

@@ -79,6 +79,7 @@ def test_with_files_true_the_listed_agent_on_the_listed_model_reads_the_file(des
     item = step(h, bot)
     got = h.engine.sources(bot, item, "sources_search", {"query": "paid vacation twenty days"})
     assert "twenty days" in got["body"] and "not shown to you" not in got["body"]
+    assert "for sources_read: ref" in got["body"]   # a step's own tool keeps its name
     hit = next(x for x in sources.search_specs(h, h.member("lena"), [sources.parse_source(DOC)], "paid vacation twenty days",
                                                 also=bot)["hits"])
     said = h.engine.sources(bot, item, "sources_read", {"ref": hit["doc"], "part": hit["n"]})

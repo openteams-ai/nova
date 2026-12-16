@@ -46,7 +46,7 @@ def test_the_upgrade_carries_old_statuses_and_owners_across(dms):
 
 
 def test_a_controlled_document_has_no_live_text_of_its_own_its_words_are_its_file(dms):
-    """What a page's live editor did to a document's body is gone (dms 56): the editor offers nothing for it, and a save of a body is refused."""
+    """What a page's live editor did to a document's body is gone (dms 57): the editor offers nothing for it, and a save of a body is refused."""
     from nova.hub import Invalid
     from nova.live import live_of
     hub = dms

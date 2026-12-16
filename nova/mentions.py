@@ -7,8 +7,8 @@ here knows what kind of record it is on: a page, a document, anything with text.
 An anchor is one of two kinds. *Text*: a passage of a field of the record (``field``, with the ``quote``), or the record
 as a whole. *File*: a file the record holds in an attachment field (``field`` and the file's name, ``file``), with an
 optional quote of its words; the mentioned member is given the file's text (:func:`nova.filetext.text_of`), read as they
-may read it. Nothing writes a file anchor now (a comment is always on the record); the ones stored before are kept and
-read as before.
+may read it. A comment written inside an office file (``Wopi._tell_mentioned``) is a file anchor too: ``file:<field>:<key of the
+thread's first comment>``, with the file's name, the comment's ``key`` and the thread's.
 
 Mentioning someone gives them a notice in their inbox, on a run of its own (the built-in ``mention`` workflow), so a
 person sees it where they see the rest of their work and an agent finds it through ``/api/inbox``. What the notice
@@ -34,17 +34,19 @@ an agent wrote after reading outside words, and framed as content to read when a
 suggests nothing, starts no thread without a mention, and what it writes is held to ``web_access.comment_problems``;
 ``Hub.web_barred`` lets its comment, reply and ``mention.answered`` through only while :meth:`Mentions.reply` is answering
 an open mention of it.
-Every step is on the track: ``mention.created``, ``mention.refused``, ``mention.answered``,
+Every step is on the track: ``mention.created``, ``mention.refused``, ``mention.unmatched`` (an ``@name`` in a spreadsheet's
+or presentation's comment that is no one offered, or more than one: no words, no name), ``mention.answered``,
 ``suggestion.proposed``, ``suggestion.accepted``, ``suggestion.rejected``.
 """
 
 from __future__ import annotations
 
 from . import filetext, markup, visibility
+from . import sources as srcs
 from . import ids as newid
 
 import re
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from . import web_access
 from .hub import Denied, Invalid, NotFound, member_ref
@@ -189,11 +191,14 @@ class Mentions:
 
     # ------------------------------------------------------------------ mentioning
     def mention(self, author: dict, ref: str, text: str, *, anchor: str = "", quote: str = "", field: str = "",
-                file: str = "", cause: int | None = None, skip_refused: bool = False, source: str = "") -> list[dict]:
+                file: str = "", cause: int | None = None, skip_refused: bool = False, source: str = "",
+                comment: str = "", thread: str = "", writer: str = "") -> list[dict]:
         """Record and send each mention in ``text`` (written by ``author`` on ``ref``). ``anchor`` is where it was
         written (a comment thread's id, or a field of the record); ``source`` the comment or reply it is in (so deleting that
         comment can be told to the one who is later given it); ``quote`` the passage it is about; ``file`` the name of
-the file in ``field`` it is about, when it is about a file rather than the field's text. With
+the file in ``field`` it is about, when it is about a file rather than the field's text; ``comment`` and ``thread`` the
+        key of the comment inside that file it was made in, and of the first comment of its thread; ``writer`` the id of the
+        member who wrote the words when that is not ``author`` (who saved them), and is the one never told. With
         ``skip_refused`` (text saved by several people at once), a member who may not read ``ref`` is left out and
         the refusal is tracked, instead of stopping the save."""
         if skip_refused:
@@ -205,13 +210,56 @@ the file in ``field`` it is about, when it is about a file rather than the field
             members = self.check(author, ref, text)
         out = []
         for m in members:
-            if m["id"] == author["id"]:
+            if m["id"] == (writer or author["id"]):
                 continue
             out.append(self._send(author, ref, m, text=text, anchor=anchor, quote=quote, field=field, file=file,
-                                  cause=cause, source=source))
+                                  cause=cause, source=source, comment=comment, thread=thread))
         return out
 
-    def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="") -> dict:
+    def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None) -> list[dict]:
+        """A person's ``reply`` in the thread ``c`` reaches the agents already in it (one mentioned there, or one that
+        wrote there), though it names none of them. Only a person's words do: an agent's reply tells no one. An ``@``
+        in the reply names who it is for, so then nobody else is told. An agent with a notice still open in this thread
+        gets no second one (it reads the whole thread when it answers); one that may no longer read the record, or that
+        only answers and is not let comment, is not told (the first on the track)."""
+        if author.get("kind") != "person" or reply.get("mentions"):
+            return []
+        cid = c["id"]
+        ids = list(dict.fromkeys(
+            [*(c.get("mentions") or []), *([c["by"]] if c.get("agent") else [])]
+            + [i for r in c.get("replies") or [] for i in [*(r.get("mentions") or []), *([r["by"]] if r.get("agent") else [])]]))
+        told, refused = [], []
+        for mid in ids:
+            try:
+                m = self.hub.member(mid)
+            except NotFound:
+                continue
+            if m["kind"] != "agent" or m.get("status") != "active" or not self.hub.hears_mentions(m):
+                continue
+            if self._has_open_notice(mid, ref, cid):
+                continue
+            if not self.may_see(m, ref):
+                refused.append(mid)
+                continue
+            told.append(m)
+        if refused:
+            self.hub.track.append(author, "mention.refused", ref, cause=cause,
+                                  data={"who": refused, "follow_up": True, "anchor": cid})
+        return [self._send(author, ref, m, text=reply["body"], anchor=cid, quote=c.get("quote") or "",
+                           field=c.get("field") or "", file=c.get("file") or "", cause=cause, source=reply["id"],
+                           follow_up=True) for m in told]
+
+    def _has_open_notice(self, mid: str, ref: str, anchor: str) -> bool:
+        """Whether a notice to ``mid`` from this thread is still open or claimed. The notice decides, not the mention
+        row: one acknowledged or put aside (``declined``) is closed whatever its row says."""
+        for row in self.db.mentions.find({"ref": ref, "anchor": anchor, "member": mid}):
+            item = self.db.items.get(row.get("item") or "")
+            if item and item.get("status") in ("open", "claimed"):
+                return True
+        return False
+
+    def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="", comment="",
+              thread="", follow_up: bool = False) -> dict:
         hub = self.hub
         from .engine import _item_doc, _new_id, home_run
         mid = newid.new("mn-")
@@ -222,7 +270,8 @@ the file in ``field`` it is about, when it is about a file rather than the field
         with self.db:
             seq = hub.track.append(author, "mention.created", ref, cause=cause,
                                    data={"mention": mid, "who": m["id"], "kind": m["kind"], "anchor": anchor,
-                                         "field": field, **({"file": file} if file else {})})
+                                         "field": field, **({"file": file} if file else {}),
+                                         **({"follow_up": True} if follow_up else {})})
             run_id = home_run(hub, MENTION_WORKFLOW, title=f"You were mentioned: {title}", started_by=author["id"],
                               cause=seq, record=ref, ctx={"mention": mid})
             item_id = _new_id("item")
@@ -230,13 +279,15 @@ the file in ``field`` it is about, when it is about a file rather than the field
             self.db.items.insert(_item_doc(
                 hub, id=item_id, run_id=run_id, step_id="look", kind="notice", role=None, assignee=m["id"],
                 persons_only=0, status="open", cause=seq,
-                title=f"{author['name']} {what} on “{title}”",
+                title=(f"{author['name']} replied in a thread you are in on “{title}”" if follow_up
+                       else f"{author['name']} {what} on “{title}”"),
                 output={"about": ref, "mention": mid}))
             doc = {"_id": mid, "id": mid, "ref": ref, "who": member_ref(m["id"]), "member": m["id"],
                    "kind": m["kind"], "by": author["id"], "anchor": anchor, "field": field, "file": file or "",
-                   "quote": quote[:500], **({"source": source} if source else {}),
-                   "around": _around(text, m["id"]), "at": utcnow(), "item": item_id, "run": run_id,
-                   "answered": False}
+                   "comment": comment or "", "thread": thread or "", "quote": quote[:500], **({"source": source} if source else {}),
+                   "around": text.strip()[:160] if follow_up else _around(text, m["id"]),
+                   **({"follow_up": True} if follow_up else {}),
+                   "at": utcnow(), "item": item_id, "run": run_id, "answered": False}
             self.db.mentions.insert(doc)
         if m["kind"] == "agent":
             hub.wake_agents()
@@ -306,13 +357,9 @@ the file in ``field`` it is about, when it is about a file rather than the field
             return out
         return {**out, "available": True, "text": text, "why": ""}
 
-    def context(self, member: dict, mid: str) -> dict:
-        """What the mentioned member is given: the record (only if they may still read it), the passage, the words
-        around the mention, and the thread it is in."""
-        row = self.get(mid)
-        if row["member"] != member["id"]:
-            raise Denied("this mention is for someone else")
-        ref = row["ref"]
+    def _reach_checks(self, member: dict, ref: str) -> None:
+        """Whether ``member`` may still read where they were mentioned: out of the scope or kept by a directive since, they
+        may not (:class:`Denied`, and the refusal is tracked)."""
         if visibility.kept_by_reach(self.hub, member, ref):  # removed from the scope since: no longer theirs to read
             self.hub.track.append(member, "access.denied", ref, data={
                 "relation": "reader", "what": "read where they were mentioned, out of their reach"})
@@ -325,6 +372,15 @@ the file in ``field`` it is about, when it is about a file rather than the field
                                               f"{self.hub.subject_word()}'s request"})
             raise Denied(f"what this mention is about is withheld from {member.get('name') or member['id']} at the "
                          f"{self.hub.subject_word()}'s request")
+
+    def context(self, member: dict, mid: str) -> dict:
+        """What the mentioned member is given: the record (only if they may still read it), the passage, the words
+        around the mention, and the thread it is in."""
+        row = self.get(mid)
+        if row["member"] != member["id"]:
+            raise Denied("this mention is for someone else")
+        ref = row["ref"]
+        self._reach_checks(member, ref)
         rec = self.hub.read_record(member, ref)  # asks again: a grant taken away since is respected (and redacted)
         thread = self.thread(ref, row["anchor"])
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
@@ -399,6 +455,100 @@ the file in ``field`` it is about, when it is about a file rather than the field
         finally:
             now.row = was
 
+    # ------------------------------------------------------------------ the tools of a mentioned agent
+    def read_tool(self, member: dict, mid: str, name: str, args) -> dict:
+        """One call of ``mention_search`` or ``mention_read`` by the agent a mention is for: ``{"body", "error"}`` (``refused`` and
+        ``spent`` as :meth:`Engine.sources` says them). Only the mentioned agent, only while the mention is open, and only where
+        it may still read (the checks of :meth:`context`, asked again). What is found is the record the mention is on (its
+        text and every file it holds) that the agent may read AND the person who made the mention may (an active person:
+        else nothing is read), framed as content. At most ``sources.MENTION_CALLS`` calls, counted on the mention. Each is
+        ``agent.sources`` on the track, the record its subject: the query or document, how many passages, which documents,
+        never a passage. A web agent may call it only while answering a person's open mention of it."""
+        from . import mcp
+        hub = self.hub
+        row = self.get(mid)
+        if row["member"] != member["id"] or member.get("kind") != "agent":
+            raise Denied("this mention is for someone else")
+        if row.get("answered") or row.get("declined"):
+            raise Denied("this mention is closed: it was " + ("answered" if row.get("answered") else "put aside"))
+        web = hub.is_web_agent(member)
+        asker = hub.db.members.get(row["by"]) or {}
+        if web:
+            why = hub.answer_only_why(member)
+            if not hub.web_comments(member):
+                raise Denied(web_access.barred_words(member, "read for a mention", why))
+            if asker.get("kind") != "person":
+                raise Denied(web_access.barred_words(member, "read for anyone but a person who mentioned it", why))
+        ref = row["ref"]
+        self._reach_checks(member, ref)
+        name, args = str(name), args if isinstance(args, dict) else {}
+        base = {"agent": member["id"], "mention": mid, "tool": name[:60]}
+
+        def tracked(data: dict) -> None:
+            with (self.answering(member, row) if web else nullcontext()):
+                hub.track.append(member, srcs.TALK, ref, run_id=row.get("run"), data={**base, **data})
+
+        def refuse(text: str, spent: bool = False) -> dict:
+            tracked({"status": "refused", "reason": text[:300]})
+            return {"body": text, "error": True, "refused": True, **({"spent": True} if spent else {})}
+        tool = next((t for t in srcs.MENTION_TOOLS if t["name"] == name), None)
+        if tool is None:
+            return refuse(f"{name[:60]} is not a tool you are given here: use mention_search or mention_read")
+        problems = mcp.check_args(tool["schema"], args)
+        if problems:
+            return {"body": "the arguments have problems: " + "; ".join(problems), "error": True}
+        person = hub.member(asker["id"]) if asker.get("kind") == "person" and asker.get("status") == "active" else None
+        if person is None:
+            return refuse("the person who asked you is no longer here, so no document is read for them: say what you "
+                          "could not look up")
+        if self.db.mentions.find_one_and_update(
+                {"_id": mid, "answered": False, "declined": {"$ne": True},
+                 "$or": [{"tool_calls": {"$exists": False}}, {"tool_calls": {"$lt": srcs.MENTION_CALLS}}]},
+                {"$inc": {"tool_calls": 1}}) is None:
+            return refuse(f"you have made {srcs.MENTION_CALLS} calls to this record's documents for this mention, which is "
+                          f"all it has", spent=True)
+        base["person"] = person["id"]
+        specs = [{"kind": "record", "ref": ref}]
+        if name == "mention_read":
+            # a model may copy more than the key (", passage 0 of 1"): the key is what leads, up to a space or comma. It is
+            # still looked up among this record's documents only (``specs``), so nothing else is ever read.
+            args = {**args, "ref": (str(args["ref"]).split() or [""])[0].split(",")[0]}
+            got = srcs.step_read(hub, person, member, specs, str(args["ref"]), int(args["part"]))
+            read = got["got"] if got else None
+            tracked({"status": "ok" if read else ("withheld" if got else "empty"), "ref": str(args["ref"])[:200],
+                     "found": bool(read), "refs": [read["ref"]] if read else []})
+            if got is None:
+                return {"body": "there is no such document on this record that you may read for this person", "error": True}
+            if read is not None:
+                self._keep_read(mid, [read["doc"]])
+            return {"body": got["body"], "error": False}
+        got = srcs.step_search(hub, person, member, specs, str(args["query"]), args.get("limit"), warmed=False,
+                              read_tool="mention_read")
+        tracked({"status": "ok" if got["hits"] else "empty", "query": str(args["query"])[:300],
+                 "found": len(got["hits"]), "documents": got["documents"],
+                 **({"files_withheld": got["files_withheld"]} if got.get("files_withheld") else {}),
+                 "refs": sorted({h["ref"] for h in got["hits"]}), "passages": sorted({h["doc"] for h in got["hits"]})})
+        self._keep_read(mid, sorted({h["doc"] for h in got["hits"]}))
+        return {"body": got["body"], "error": False}
+
+    def _keep_read(self, mid: str, keys: list[str]) -> None:
+        """The documents a passage of which this mention's agent was shown, by key only (never a passage)."""
+        if keys:
+            self.db.mentions.update({"_id": mid}, {"$addToSet": {"read_docs": {"$each": keys}}})
+
+    def _read_words(self, member: dict, row: dict) -> list[str]:
+        """The words of the documents read for this mention, re-read as the agent may read them now."""
+        keys = set(row.get("read_docs") or [])
+        if not keys:
+            return []
+        memo: dict = {}
+        out = []
+        for d in srcs.resolve(self.hub, [{"kind": "record", "ref": row["ref"]}], memo):
+            if d["key"] in keys and srcs.readable(self.hub, member, d, memo, self.hub.reach(member)):
+                srcs.index_doc(self.hub, d)
+                out += [p["text"] for p in self.hub.db.source_passages.find({"doc": d["key"]}, sort=[("n", 1)])]
+        return out
+
     def _known_words(self, member: dict, row: dict) -> str:
         """The words a web agent's answer may name addresses from: the record as it reads it, the passage and the thread
         it was given (what the people reading the answer already hold)."""
@@ -415,6 +565,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
                 for x in v:
                     walk(x)
         walk(self.hub.read_record(member, ref))
+        out += self._read_words(member, row)
         c = self.db.live_comments.get(row["anchor"]) if row.get("anchor") else None
         c = _live().shown(c) if c else None
         if c and c["ref"] == ref:
@@ -429,7 +580,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
             if not anchor.startswith("c-"):  # mentioned in the text itself: the answer starts a thread on that passage
                 line = next((ln for ln in row["quote"].splitlines() if f"@{member['id']}" in ln), row["quote"])[:500]
                 c = live.comment(member, ref, body or "Suggested a change.", quote=line, field=row["field"])
-                self.answered(member, ref, anchor)
+                self.answered(member, ref, anchor, only=row["id"])
                 if suggest is None:
                     return c
                 anchor = c["id"]
@@ -438,9 +589,11 @@ the file in ``field`` it is about, when it is about a file rather than the field
                                     str(suggest.get("find") or ""), str(suggest.get("text") or ""), body)
             return live.reply(member, ref, anchor, body)
 
-    def answered(self, member: dict, ref: str, anchor: str, cause: int | None = None) -> None:
-        """``member`` answered in the thread at ``anchor``: its open mentions there are done."""
-        for row in self.db.mentions.find({"ref": ref, "anchor": anchor, "member": member["id"], "answered": False}):
+    def answered(self, member: dict, ref: str, anchor: str, cause: int | None = None, only: str = "") -> None:
+        """``member`` answered in the thread at ``anchor``: its open mentions there are done, or only mention ``only``
+        (the others there were not what it answered)."""
+        flt = {"ref": ref, "anchor": anchor, "member": member["id"], "answered": False, **({"_id": only} if only else {})}
+        for row in self.db.mentions.find(flt):
             self.db.mentions.set(row["_id"], {"answered": True, "answered_at": utcnow()})
             item = self.db.items.get(row["item"])
             if item and item["status"] in ("open", "claimed"):

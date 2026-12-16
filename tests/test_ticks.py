@@ -264,3 +264,45 @@ def test_a_ticker_that_lost_the_claim_does_not_run_the_work(pollers, monkeypatch
     monkeypatch.setattr(hub.engine, "_claim_tick", other_ticker_first)
     assert "pollers.poll" not in hub.engine.tick(T0 + timedelta(seconds=60)).get("ticks", [])
     assert len(_calls(hub, "poll")) == before
+
+
+# ------------------------------------------------------------------------------------------ dms.watch-pages (#162)
+def test_document_control_brings_the_page_watch_clock_work(hub):
+    from conftest import snapshot_onto
+    from dmstree import build_dms
+    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    spec = hub.pack.ticks["dms.watch-pages"]
+    assert spec["every"] == 900 and spec["name"] == "Page watch" and callable(spec["run"])
+    calls = []
+
+    def seen(h, now):
+        calls.append((h.db.in_transaction(), now.tzinfo is not None))
+        return {"read": []}
+
+    hub.pack.ticks["dms.watch-pages"] = {**spec, "run": seen}
+    assert "dms.watch-pages" in hub.engine.tick(T0)["ticks"]
+    assert calls == [(False, True)]   # outside any transaction, given the tick's aware time
+    assert "ticks" not in hub.engine.tick(T0 + timedelta(seconds=899)) and len(calls) == 1
+    assert "dms.watch-pages" in hub.engine.tick(T0 + timedelta(seconds=900))["ticks"] and len(calls) == 2
+
+
+def test_a_page_watch_that_cannot_write_is_raised_after_the_others_were_read(hub, monkeypatch):
+    from conftest import M, snapshot_onto
+    from dmstree import build_dms
+    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    for i in range(2):
+        hub.create_record(M(hub, "sam"), "WatchedPage", {"title": f"P{i}", "address": f"https://example.org/{i}", "watcher": "sam"})
+    read = []
+
+    def fake(url, *, actor=None):
+        read.append(url)
+        if url.endswith("/0"):
+            raise RuntimeError("boom")   # not an outside error: Nova's own trouble
+        return {"url": url, "status": 200, "content_type": "text/html", "title": "", "text": "hello", "truncated": False,
+                "fingerprint": "f"}
+
+    monkeypatch.setattr(hub, "read_page", fake)
+    got = hub.engine.tick(T0)
+    assert got["ticks"] == ["dms.watch-pages"] and len(read) == 2   # the second was read though the first broke
+    [one] = list(hub.db.events.find({"action": "tick.failed", "subject": "tick:dms.watch-pages"}))
+    assert "boom" in one["data"]["error"]

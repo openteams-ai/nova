@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.59"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.60"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -105,6 +105,7 @@ CORE_CONTRACT = "1.59"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.57: the organization setting ``blank_kinds`` (the kinds of blank file an organization offers to start a document from: a list of extensions Nova can make; when unset it follows ``office_format``, which now names only what exports are made as)
 # 1.58: a workflow step may name an own action in force (``own.<id>``): it runs in the sandbox at the version its run started with, returns ``set``, ``create``, ``comment`` and ``output`` (a closed set of keys, each checked against what the action declared), and Nova applies them as the automation inside the step's savepoint; Python blocks and own actions run with their limits where the host gives no OS boundary (Tapas), and the self-check reports which
 # 1.59: a module's pack.py may bring four more tables (``nova/hooks.py``): ``ROUTES`` (an address it answers: a prefix with an access of its own, a pass-through prefix that may take a websocket, or a segment under a record; any may also be served on the extra ``--route-host`` addresses), ``VIEWERS`` (how a kind of file, by extension, is shown, embedded, committed before a move in a record's page), ``SELFCHECKS`` (checks ``nova selfcheck`` runs) and ``ENV`` (``NOVA_`` variables listed in ``nova --help``); a prefix is none of the core's own nor a subject's path, a segment none of the reserved ones nor a part type's slug, and no two parts claim the same prefix, segment or extension; a segment under a record is asked only for a person who may read the record; no id starts with ``core.``; ``nova serve --route-host`` (``--wopi-host`` is kept as the same flag)
+# 1.60: ``Hub.read_page(url, *, actor)``: one outside web page read as readable text through the web agents' checked fetch (https only, public addresses, redirects checked), with a fingerprint of its text, each read on the track as ``outside.called`` for the service ``page``; and ``nova.pagewatch`` (``readable_fingerprint``, ``diff``).
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
