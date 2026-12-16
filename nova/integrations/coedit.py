@@ -75,6 +75,17 @@ def _step_of(row: dict) -> dict:
     return {"step": row["step"]["id"]} if row.get("step") else {}
 
 
+
+def _added_comment(message: str, text: str) -> bool:
+    """Whether ``message`` from Collabora says a comment holding ``text`` was added."""
+    if not message.startswith("comment:"):
+        return False
+    try:
+        c = json.loads(message[len("comment:"):]).get("comment") or {}
+    except ValueError:
+        return False
+    return c.get("action") == "Add" and text in re.sub(r"<[^>]+>", "", str(c.get("html") or "")).replace("&amp;", "&")
+
 class EditRefused(Denied):
     """The edit may not start: the mention is not the agent's to act on, or its writer may not edit this document."""
 
@@ -532,17 +543,10 @@ class Coedit:
         else:
             expect = before
             at = sock.send_uno(".uno:InsertAnnotation", {"Text": _s(new)})
+        if op == "comment":   # wait for the editor's word that the comment was added: under load it comes after the words do
+            ok = sock.wait(lambda m: _added_comment(m, new), STEP_SECONDS, "the comment was added", since=at, required=False)
         after = self._words(sock)
         if op == "comment":
-            made = [m for m in sock.log[at:] if m.startswith("comment:")]
-            ok = False
-            for m in made:
-                try:
-                    c = json.loads(m[len("comment:"):]).get("comment") or {}
-                except ValueError:
-                    continue
-                if c.get("action") == "Add" and new in re.sub(r"<[^>]+>", "", str(c.get("html") or "")).replace("&amp;", "&"):
-                    ok = True
             if not ok or after != before:
                 self._undo(sock, 1)
                 raise StepNotApplied("the editor did not take the comment")
