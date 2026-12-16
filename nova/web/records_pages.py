@@ -4793,9 +4793,10 @@ class RecordPages:
         from .server import Rendered, _json
         hub = self.hub
         head = {"Content-Type": "application/json"}
-        before, rt0 = hub.records.read(*ref.split("/", 1)), hub.record_type(ref.split("/", 1)[0])
-        was = schema.ref_of(schema.first(before, rt0.owner["path"])) if before and rt0 and rt0.owner else None
+        rt0 = hub.record_type(ref.split("/", 1)[0])
         try:
+            before = hub.read_record(me, ref, raw=True)   # (one the member may not read is refused as opening it is)
+            was = schema.ref_of(schema.first(before, rt0.owner["path"])) if rt0 and rt0.owner else None
             rec = hub.place(me, ref, to)
         except (Denied, Invalid, NotFound) as exc:
             code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
