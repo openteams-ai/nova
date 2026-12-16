@@ -184,16 +184,14 @@ def decision(values, ctx, hub) -> list[str]:
     wt = dms.word_tables
     spec, _ = wt.table_of(hub, batch, read.params.get("field"))
     data = wt.current_file(hub, ref, batch, read.params.get("file") or "file")
-    if (said := wt.check_choices(hub, batch, data, spec, read.params)[2]):
+    rows, _, said = wt.check_choices(hub, batch, data, spec, read.params)
+    if said:
         return [said]
-    make = next((s for s in wf.steps if s.action == "openteams.sbir-accept-batch"), None)
-    named = ((make.params if make is not None else {}).get("template") or "").strip() or _lb().assign.TEMPLATE
-    tpl, why = dms.folders.find_template(hub, named)
-    if tpl is not None:
-        info, why = dms.folders.released_revision(hub, None, tpl)   # who reads it is the submission's keeper's to answer, at the accept
-        why = "" if info is not None else why
-    return [f"{_lb().assign.NOT_ACCEPTED} No submission can be made without the released template “{named}”: {why.rstrip('.')}. "
-            f"Ask document control to release it, then accept the batch."] if why else []
+    find = next((s for s in wf.steps if s.action == "openteams.sbir-find-template"), None)
+    named = ((find.params if find is not None else {}).get("template") or "").strip() or _lb().assign.TEMPLATE
+    picked = [r for r in rows if r.get("assignee")]
+    _, problems = _lb().assign.templates_for(hub, picked, named)   # the very check the accept's find-template step makes
+    return [f"{_lb().assign.NOT_ACCEPTED} {' '.join(problems)} Nothing was made. Ask document control to release a template, then accept the batch."] if problems else []
 
 
 def guard_review(values, ctx, hub=None):

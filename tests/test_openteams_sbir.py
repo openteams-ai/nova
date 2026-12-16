@@ -403,11 +403,11 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert own <= set(m.workflow_sources) and {"openteams-sbir-review", "openteams-sbir-fill"} <= set(m.skills)
     assert not {"openteams-sbir-proposal", "openteams-sbir-withdraw-late"} & set(m.workflow_sources) and "openteams-sbir-application" not in m.skills
     assert "sbir" not in [x.id for x in m.modules] and [x.id for x in m.modules] == ["dms"]
-    assert {"SbirBatch", "SbirPackage"} <= set(m.type_sources) and "SbirProposal" not in m.type_sources
+    assert {"SbirBatch", "SbirPackage", "SbirTemplate"} <= set(m.type_sources) and "SbirProposal" not in m.type_sources
     assert {"openteams-sbir-batches", "openteams-sbir-submissions"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
-                    "openteams.sbir-accept-batch", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
+                    "openteams.sbir-accept-batch", "openteams.sbir-find-template", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
                     "openteams.sbir-fill-document"}
     assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document"}   # the review and the filled chunk, written unread into the record's own files
     assert {"openteams-sbir-review", "openteams-sbir-fill", "openteams.sbir-start"} <= set(m.guards) and "openteams.sbir-withdraw-start" not in m.guards
