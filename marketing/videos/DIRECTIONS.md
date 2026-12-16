@@ -55,8 +55,20 @@ steps = [
   `after`, `on`, `into`, `nav`, `dialog`, `cps`, `end`, `newline`, `to`, `place`, `track_name`, `lower_at`, `level`).
 - A scene with no `[scene.N]` signs in as its member, opens the path on its `page:` line, and boxes its callouts in
   turn, each on the first quoted phrase of its `on` description. That's a draft, not a shot list.
-- Every person's passphrase is set for the recording (`member set-passphrase --every-person`) and kept in the build's
-  memory. It's never printed, and you never write one in a file.
+- The directions start with an `[org]` table: `overlay = "openteams"` and `owner = { id = "ana", name = "Ana Ng" }`.
+  The build runs `nova init --force --overlay <overlay> --owner <name>`, with no demo. `init` makes the owner's id
+  from the name (`Ana Ng` is `ana-ng`); the build stops if that isn't the `id` written here. Directions without
+  `[org]` are refused. `directions/dms.toml` and `dms-upkeep.toml` predate `[org]` and are refused until they
+  get one.
+- `[[people]]` (`id`, `name`, `groups`, optional `theme`) are added by the owner after init, in order
+  (`hubctl people`). A group that reaches further than the owner (every group of the openteams overlay today) is
+  asked for, and the owner approves it alone only when `approve_roles` takes `alone="<reason>"` (#121 Phase 2): the
+  step passes `alone=` once the parameter exists. Until then it stops with an error naming #121. The top-level
+  `theme = "light"` or `"dark"` is every person's Appearance (a person's own `theme` overrides it); the people step
+  sets it, so a build needs no separate theme call.
+- Every build makes a passphrase for each person who signs (`sign`, the scenes' members and every `[[people]]` id, so
+  a split screen has both panes') for the recording, and keeps it in the build's memory. It's never
+  printed, and you never write one in a file.
 - Who is signed in comes from the scene's `sign in as:` line. Change person mid-scene with `switch`.
 - The recording's browser doesn't enforce a page's content security policy (`bypass_csp`). Without that, the
   portal's policy blocked the overlay's styles, and its boxes and cursor came out as white squares. Only what that
@@ -335,8 +347,8 @@ what changes is the ground and the inks, and the actor tints are one step darker
 
 With `light`:
 
-- Every active person's Appearance setting is set to Light for the recording (`hubctl.py theme light`, the hub's own
-  `set_preferences`, as the settings page saves it), and the browser reports `prefers-color-scheme: light`, so Nova's
+- Every listed person's Appearance setting, and the owner's, is set to Light for the recording (the people step, the
+  hub's own `set_preferences`, as the settings page saves it; a `[[people]]` `theme` overrides it), and the browser reports `prefers-color-scheme: light`, so Nova's
   pages and Collabora are light whatever the machine prefers.
 - The story cards, the map, the recorder's own cards, the lower thirds, the stage strip and the insets are drawn on a
   light ground. The closing is a pale dawn: the star's flash and its shell of light are drawn as a deeper blue glow
