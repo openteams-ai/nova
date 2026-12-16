@@ -7,7 +7,8 @@ echo '```'
 for f in "$logs"/shard-*.log; do
   [ -f "$f" ] || continue
   printf '%s: ' "$(basename "$f" .log)"
-  grep -E "^=*.*(passed|failed|error|skipped|no tests ran)" "$f" | tail -n 1
+  # a shard stopped by a failure elsewhere has no summary line: the line still ends, and the block closes
+  grep -E "^=*.*(passed|failed|error|skipped|no tests ran)" "$f" | tail -n 1 | grep . || echo "stopped before the end"
 done
 echo '```'
 if grep -qhE "^(FAILED|ERROR) " "$logs"/shard-*.log 2>/dev/null; then

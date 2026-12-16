@@ -15,8 +15,11 @@
     dev = false                   # serve the hub as it is used: people sign in with their passphrase (default: true)
     portal = {member = "client-portal", issuer = "anne"}   # the portal beside the hub, for a portal scene
     track = ["Received", "Triage", "Investigation", "Closed"]  # the stage strip's chips (a stage step brings it up)
+                                  # or levels (a nested strip): [{name = "Batch", stages = [...]}, ...], outermost first;
+                                  # a step then says `stage = "Accepted", level = "Batch"` (DIRECTIONS.md)
     track_name = "Complaint"      # shown at the strip's left (optional; a step's own track takes its own track_name)
     lower_at = "top"              # where a lower third goes: "bottom" (the default), "top" or its foot's px up
+    theme = "light"               # the video's look: "dark" (the series', the default) or "light" (pipeline/themes.py)
     pace = 1.5                    # this video's pace (pipeline/pace.py; default 1.5; build.py --pace overrides it)
 
     [scene.4]
@@ -50,7 +53,8 @@ by an inset= target), switch (a member: a cut to them, signed in, on the page `t
 cut (a list of actions done off camera, quickly: the video cuts from before them to after them), stage (a chip of the
 stage strip lit, the ones before it ticked; it stays across pages), track (a new strip, named by track_name; true:
 the top-level one; []: taken down; one step may give track and stage together), tick (true: the hub's schedules run
-once, as cron runs them, `nova tick`; in a prep or a cut), attach (a file from the video's files folder,
+once, as cron runs them, `nova tick`; in a prep or a cut), page (the stand-in outside page moves to a stage: "rfi",
+"draft-rfp", "draft-rfp-reflowed" or "final-rfp"; in a prep or a cut; the hub must be served with reach), attach (a file from the video's files folder,
 out/v3/<slug>/files/, put on a form's file box: into, else the page's or the open dialog's).
 
 A scene with no directions signs in as its member, opens its page's /path, and boxes its callouts in turn as its
@@ -63,11 +67,11 @@ import re
 import tomllib
 from pathlib import Path
 
-from playwright.sync_api import TimeoutError as PageTimeout
-
 from . import inset as INS
 from .org import org, people, theme  # noqa: F401  (the [org] table; its own module so it needs no browser)
-from .recorder import Failed
+from . import split as SP
+from .themes import theme_of
+from .errors import Failed
 
 
 def fill_in(text: str) -> str:
@@ -106,7 +110,7 @@ def load(path: Path) -> dict:
 
 TOP = {"org", "people", "theme", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "scene"}  # a directions file's keys
 PACES = (0.75, 2.5)  # the paces a directions file may set
-SCENE = {"min", "prep", "steps", "card", "lower_at"}  # a [scene.N] table's
+SCENE = {"min", "prep", "steps", "card", "lower_at", "split"}  # a [scene.N] table's
 LOWER_PX = (250, 900)  # a lower_at in px: its foot's height, from just over the captions (overlay.js) to near the top
 
 
@@ -136,6 +140,7 @@ def check_file(directions: dict, scenes):
     name = directions.get("track_name")
     if name is not None and (not isinstance(name, str) or not name.strip() or not directions.get("track")):
         raise SystemExit(f"track_name = {name!r}: the top-level strip's name, a word or two, with its track = [...]")
+    theme_of(directions)
     if "lower_at" in directions:
         lower_place(directions["lower_at"], "the directions")
     if "pace" in directions:
@@ -153,6 +158,8 @@ def check_file(directions: dict, scenes):
             raise SystemExit(f"[scene.{n}]: no key {', '.join(bad)} (a scene's keys: {', '.join(sorted(SCENE))})")
         if "lower_at" in d:
             lower_place(d["lower_at"], f"[scene.{n}]")
+        if "split" in d:
+            SP.check_split(n, d["split"], SP.signed_in(directions, scenes), next((s for s in scenes if s.n == int(n)), None))
 
 
 def scene_steps(directions: dict, scene, n_sentences: int) -> tuple[list[dict], dict, float]:
@@ -167,8 +174,8 @@ def scene_steps(directions: dict, scene, n_sentences: int) -> tuple[list[dict], 
             steps.setdefault(at, ([], []))[0].append({"unbox": "all"})
             steps[at][0].append({"box": i + 1})
         return prep, steps, 0.0
-    check(scene.n, "prep", d.get("prep", []))
-    check(scene.n, "steps", d.get("steps", []))
+    check(scene.n, "prep", d.get("prep", []), d.get("split"))
+    check(scene.n, "steps", d.get("steps", []), d.get("split"))
     for st in d.get("steps", []):
         at = st.get("at", 1)
         if at == "end":
@@ -194,13 +201,22 @@ def holds(directions: dict, scene, n_sentences: int) -> dict:
     return out
 
 
+def _watched_page():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("watched_page", Path(__file__).parents[1] / "tools" / "watched_page.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 # A step's keys that qualify its action, never the action itself.
-MODIFIERS = ("at", "after", "on", "into", "nav", "dialog", "cps", "end", "newline", "exact", "to", "place",
-             "track_name", "lower_at")
+MODIFIERS = ("at", "after", "pane", "on", "into", "nav", "dialog", "cps", "end", "newline", "exact", "to", "place",
+             "track_name", "lower_at", "level")
 # The actions (Actor.run): each step names one.
 VERBS = {"goto", "reload", "click", "point", "type", "fill", "passphrase", "select", "check", "scroll", "top", "box",
          "unbox", "card", "uncard", "lower", "switch", "cut", "press", "wait", "hold", "agents", "ack", "expect",
-         "stage", "track", "tick", "attach", "inset"}
+         "stage", "track", "tick", "page", "attach", "inset"}
+PAGE_STAGES = tuple(_watched_page().STAGES)  # the stand-in page's stages (tools/watched_page.py)
 HOLD_MOST = 6.0  # seconds: the longest hold (a longer silence loses the viewer: say it, or show something)
 PAIRS = [{"track", "stage"}]  # the only actions one step may carry together: a new strip, and its stage lit
 PLACES = ("above", "below", "left", "right")  # a box's `place`: the side of the box its label goes
@@ -217,9 +233,21 @@ LINK_OF = """e => { for (const n of (Array.isArray(e) ? e : [e])) {
   return null; }"""
 
 
-def check(n: int, where: str, acts: list):
-    """Every action names one known verb (a cut's too), so a typo stops the build before it records anything."""
+def uses_page(directions: dict) -> bool:
+    """Whether any prep, step or cut moves the stand-in page, so the build serves the hub with reach."""
+    def walk(acts):
+        return any(isinstance(a, dict) and ("page" in a or walk(a.get("cut"))) for a in acts or [] if a)
+    return any(isinstance(d, dict) and (walk(d.get("prep")) or walk(d.get("steps")))
+               for d in (directions.get("scene") or {}).values())
+
+
+def check(n: int, where: str, acts: list, split=None):
+    """Every action names one known verb (a cut's too), so a typo stops the build before it records anything. split:
+    the scene's two people, when it is split (a step's `pane` is for those scenes only)."""
     for act in acts:
+        if isinstance(act, dict):
+            SP.check_pane(n, where, act, split)
+            SP.check_no_switch(n, where, act, split)
         verbs = [k for k in act if k not in MODIFIERS] if isinstance(act, dict) else []
         if (len(verbs) != 1 and set(verbs) not in PAIRS) or not set(verbs) <= VERBS:
             unknown = [k for k in verbs if k not in VERBS]
@@ -230,8 +258,13 @@ def check(n: int, where: str, acts: list):
             raise SystemExit(f"scene {n}, {where}: {act!r}: place goes with box, and is {', '.join(PLACES[:-1])} or "
                              f"{PLACES[-1]}")
         if "track_name" in act and (not isinstance(act.get("track"), list) or not act["track"]
-                                    or not isinstance(act["track_name"], str) or not act["track_name"].strip()):
-            raise SystemExit(f"scene {n}, {where}: {act!r}: track_name names a new strip: it goes with track = [...]")
+                                    or not isinstance(act["track_name"], str) or not act["track_name"].strip()
+                                    or isinstance(act["track"][0], dict)):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: track_name names a new one-level strip: it goes with "
+                             "track = [...] of stage names (a nested strip's levels carry their own names)")
+        if "level" in act and ("stage" not in verbs or not isinstance(act["level"], str) or not act["level"].strip()):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: level names the nested strip's level a stage is in: it "
+                             "goes with stage in the same step")
         if "lower_at" in act:
             if verbs[0] != "lower":
                 raise SystemExit(f"scene {n}, {where}: {act!r}: lower_at goes with lower (or in [scene.{n}], or at "
@@ -251,13 +284,17 @@ def check(n: int, where: str, acts: list):
         if verbs[0] == "tick" and (act["tick"] is not True or not (where == "prep" or where.endswith("in a cut"))):
             raise SystemExit(f"scene {n}, {where}: {act!r}: tick = true, in a prep or inside a cut (it runs off camera;"
                              " in a cut, reload after it so the page shows what it started)")
+        if verbs[0] == "page" and (act["page"] not in PAGE_STAGES
+                                   or not (where == "prep" or where.endswith("in a cut"))):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: page = {', '.join(PAGE_STAGES)}, in a prep or inside a cut "
+                             "(the stand-in page changes off camera; reload or tick after it)")
         if verbs[0] == "attach":
             p = act["attach"]
             if not isinstance(p, str) or not p.strip() or p.startswith(("/", "~")) or ".." in Path(p).parts:
                 raise SystemExit(f"scene {n}, {where}: {act!r}: attach names a file in the video's files folder "
                                  "(out/v3/<slug>/files/), by its path inside it")
         if verbs[0] == "cut":
-            check(n, f"{where}, in a cut", act["cut"])
+            check(n, f"{where}, in a cut", act["cut"], split)
 
 
 def attachments(directions: dict) -> list[str]:
@@ -330,34 +367,103 @@ def ahead(order: list[dict], act: dict, callouts: list, most: int = 6) -> list[s
 
 
 # ---- the stage strip (Recorder.strip): {track: [the chips], stage: the lit one or None, on: shown, name: its name}
+# A nested strip adds levels: [{name, track, stage}, ...] (outermost first); track and stage then mirror the deepest
+# level shown (the last one with a stage lit, else the first), whose chips the overlay draws.
+def levels_of(t, where: str) -> list[dict] | None:
+    """A track given as levels, [{name = "Batch", stages = [...]}, ...] -> [{name, track, stage: None}]; None for a
+    plain list of stage names. Names and stages are unique and non-empty."""
+    if not isinstance(t, list) or not t or not all(isinstance(x, dict) for x in t):
+        return None
+    names = []
+    for lv in t:
+        if set(lv) != {"name", "stages"} or not isinstance(lv["name"], str) or not lv["name"].strip() \
+                or not isinstance(lv["stages"], list) or not lv["stages"] \
+                or not all(isinstance(x, str) and x.strip() for x in lv["stages"]) \
+                or len(set(lv["stages"])) != len(lv["stages"]):
+            raise SystemExit(f"{where}: track = {t!r}: a level is {{name = \"...\", stages = [\"A\", \"B\"]}} (stages "
+                             "each once)")
+        names.append(lv["name"])
+    if len(set(names)) != len(names):
+        raise SystemExit(f"{where}: track = {t!r}: the levels' names are each once")
+    return [{"name": lv["name"], "track": list(lv["stages"]), "stage": None} for lv in t]
+
+
+def mirror(s: dict) -> dict:
+    """Sets a nested strip's track and stage to the deepest level shown."""
+    lv = s["levels"]
+    deep = max([i for i, x in enumerate(lv) if x["stage"]] or [0])
+    s.update(track=list(lv[deep]["track"]), stage=lv[deep]["stage"])
+    return s
+
+
+def new_track(s: dict, t, name, where: str) -> dict:
+    """Puts the track t (stage names, or levels) on s, nothing lit."""
+    lv = levels_of(t, where)
+    if lv:
+        s.update(levels=lv, name=None, on=True)
+        return mirror(s)
+    if not (isinstance(t, list) and all(isinstance(x, str) and x.strip() for x in t) and len(set(t)) == len(t)):
+        raise SystemExit(f"{where}: track = {t!r}: a list of the stages' names (each once), a list of levels, "
+                         "true, or []")
+    s.pop("levels", None)
+    s.update(track=list(t), stage=None, on=True, name=name)
+    return s
+
+
 def strip_after(state: dict, act: dict, default: list, where: str, default_name: str | None = None) -> dict:
     """The strip after one step. track = [...]: a new strip, nothing lit, named by the step's track_name (or not
-    named). track = true: the directions' own `track` back, with their track_name. track = [] (or false): taken down
-    (a later stage brings the same chips back). stage = "<name>": that chip lit and the ones before it ticked; it
-    brings the strip up. A step with both sets the track, then the stage."""
+    named); or levels (a nested strip). track = true: the directions' own `track` back, with their track_name.
+    track = [] (or false): taken down (a later stage brings the same chips back). stage = "<name>": that chip lit
+    and the ones before it ticked; it brings the strip up; on a nested strip, `level` says which level's chip (the
+    levels inside it start again). A step with both sets the track, then the stage."""
     s = dict(state)
     if "track" in act:
         t = act["track"]
         if t is True:
             if not default:
                 raise SystemExit(f"{where}: track = true, but the directions have no top-level track = [...]")
-            s.update(track=list(default), stage=None, on=True, name=default_name)
+            new_track(s, default, default_name, where)
         elif t is False or t == []:
             s.update(stage=None, on=False)
-        elif isinstance(t, list) and all(isinstance(x, str) and x.strip() for x in t) and len(set(t)) == len(t):
-            s.update(track=list(t), stage=None, on=True, name=act.get("track_name"))
+            if s.get("levels"):
+                s["levels"] = [{**x, "stage": None} for x in s["levels"]]
         else:
-            raise SystemExit(f"{where}: track = {t!r}: a list of the stages' names (each once), true, or []")
+            new_track(s, t, act.get("track_name"), where)
     if "stage" in act:
-        stage = act["stage"]
+        stage, level = act["stage"], act.get("level")
         if not s.get("track"):
-            s.update(track=list(default), name=default_name)
-        if not s["track"]:
+            new_track(s, default, default_name, where) if default else None
+        if not s.get("track"):
             raise SystemExit(f"{where}: stage = {stage!r}, but there is no strip: give track = [...] at the top of "
                              "the directions (or in this step)")
-        if stage not in s["track"]:
-            raise SystemExit(f"{where}: stage = {stage!r} is not on the strip ({', '.join(map(repr, s['track']))})")
-        s.update(stage=stage, on=True)
+        if s.get("levels"):
+            s["levels"] = [dict(x) for x in s["levels"]]
+            names = [x["name"] for x in s["levels"]]
+            if level is None and len(names) == 1:
+                level = names[0]
+            if level not in names:
+                raise SystemExit(f"{where}: stage = {stage!r}: this strip has levels ({', '.join(map(repr, names))}); "
+                                 f"say level = one of them (not {level!r})")
+            i = names.index(level)
+            if stage not in s["levels"][i]["track"]:
+                raise SystemExit(f"{where}: stage = {stage!r} is not on level {level!r} "
+                                 f"({', '.join(map(repr, s['levels'][i]['track']))})")
+            unlit = [x["name"] for x in s["levels"][:i] if not x["stage"]]
+            if unlit:
+                raise SystemExit(f"{where}: stage = {stage!r} on level {level!r}, but the level outside it is not lit "
+                                 f"yet: light {unlit[0]!r} first")
+            s["levels"][i]["stage"] = stage
+            for x in s["levels"][i + 1:]:
+                x["stage"] = None
+            mirror(s)
+            s["on"] = True
+        else:
+            if level is not None:
+                raise SystemExit(f"{where}: level = {level!r}, but the strip has one level: levels are given as "
+                                 "track = [{name = ..., stages = [...]}, ...]")
+            if stage not in s["track"]:
+                raise SystemExit(f"{where}: stage = {stage!r} is not on the strip ({', '.join(map(repr, s['track']))})")
+            s.update(stage=stage, on=True)
     return s
 
 
@@ -368,7 +474,12 @@ def strip_plan(directions: dict, scenes) -> dict[int, dict]:
     default, name = directions.get("track") or [], directions.get("track_name")
     if default:
         strip_after({}, {"track": default}, default, "the top-level track")  # its shape checked
-    state = {"track": list(default), "stage": None, "on": False, "name": name}
+        if isinstance(default[0], dict) and name is not None:
+            raise SystemExit("track_name goes with a one-level track: a nested track's levels carry their own names")
+    state = {"track": [], "stage": None, "on": False, "name": name}
+    if default:
+        state = new_track(state, default, name, "the top-level track")
+        state["on"] = False
     plan = {}
 
     def walk(acts: list, where: str):
@@ -403,6 +514,7 @@ class Actor:
         self.track_name = track_name  # and its name, at the strip's left
         self.files = files  # the video's files folder (out/v3/<slug>/files/): what attach puts on a form
         self.order = order or []  # the scene's actions as they run (in_order), for what a label keeps clear of
+        self.pane = "left"  # a split scene: the pane a step with no `pane` of its own runs in (a cut's is its own)
         self.quiet = False  # inside a cut: no cursor, no pauses, nothing typed key by key
         self.misses: list[dict] = []  # every target not found: {sentence, action, target, what}
         self.labels: list[dict] = []  # each callout label that covers something: {sentence, callout, side, covers}
@@ -422,6 +534,7 @@ class Actor:
     def el(self, target: str, clickable: bool = True, timeout: float = 15000, act: dict | None = None):
         """The target on the page: an element, or (a field's row=, not to be clicked) its label and value. Not there
         within `timeout`: the miss is noted and the take fails (Failed)."""
+        from playwright.sync_api import TimeoutError as PageTimeout  # here: the directions check needs no browser
         try:
             if target.startswith("css="):
                 loc = self.page.locator(target[4:]).locator("visible=true").first
@@ -478,6 +591,8 @@ class Actor:
     def run(self, act: dict):
         verb = next((k for k in act if k not in MODIFIERS), None)
         v = act.get(verb)
+        if self.rec.split_names:
+            self.rec.use(act.get("pane", self.pane))
         page = self.page
         if verb == "goto":
             self.rec.ready("page")  # what is up to read goes with the page: read first
@@ -574,7 +689,13 @@ class Actor:
                          f"{', '.join(got['covers'])}")
         elif verb == "unbox":
             self.rec.ready(self.rec.up("box:") if str(v) == "all" else [f"box:{int(v)}"])
-            page.evaluate("id => __phv.unbox(id)", v)
+            if str(v) == "all" and self.rec.split_names:  # ready() marked every box down: take them down in both panes
+                for which in SP.PANES:
+                    self.rec.use(which)
+                    self.page.evaluate("id => __phv.unbox(id)", v)
+                self.rec.use(act.get("pane", self.pane))
+            else:
+                page.evaluate("id => __phv.unbox(id)", v)
         elif verb == "card":
             if v is True:
                 self.rec.cover(*title_card(self.scene))
@@ -638,6 +759,8 @@ class Actor:
                 raise Failed(f"scene {self.scene.n}: tick started no scheduled run ({got['line']}). The organization's "
                              f"clock is {c['now']} ({c['zone']}); its schedules: {rows}. A daily schedule fires once "
                              "a day, at or after its time (DIRECTIONS.md, tick)")
+        elif verb == "page":
+            self.hub.page(v)
         elif verb == "switch":
             self.rec.ready("page")
 
@@ -652,12 +775,13 @@ class Actor:
                 self.rec.ready("page")
 
             def quietly():
-                was, self.quiet = self.quiet, True
+                was, self.quiet, in_pane = self.quiet, True, self.pane
+                self.pane = act.get("pane", self.pane)  # what is in the cut runs in the cut's pane
                 try:
                     for each in v:
                         self.run(each)
                 finally:
-                    self.quiet = was
+                    self.quiet, self.pane = was, in_pane
                 self.settle()
             self.rec.cut(quietly)
         elif verb == "press":

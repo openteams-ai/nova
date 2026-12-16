@@ -22,7 +22,19 @@ def test_the_bundle_is_the_file_the_readme_names():
     text = (VENDOR / "README.md").read_text()
     said = re.search(r"^sha256: ([0-9a-f]{64})$", text, re.M)
     assert said and said.group(1) == hashlib.sha256((VENDOR / "codemirror.js").read_bytes()).hexdigest()
-    assert (VENDOR / "LICENSE").read_text().count("MIT") >= 1
+
+
+def test_every_package_in_the_bundle_has_its_license_text():
+    """Every package the lockfile installs for the bundle (not the build tool) has its own section, with its MIT text."""
+    import json
+    lock = json.loads((LOCK / "package-lock.json").read_text())["packages"]
+    text = (VENDOR / "LICENSE").read_text()
+    sections = dict(re.findall(r"^=== (\S+ \S+) MIT\n(.*?)(?=^=== |\Z)", text, re.M | re.S))
+    wanted = {f"{path.rpartition('node_modules/')[2]} {p['version']}"
+              for path, p in lock.items() if path and not p.get("dev")}
+    assert wanted and wanted == set(sections)
+    for name, body in sections.items():
+        assert "Permission is hereby granted" in body, name
 
 
 def test_the_readme_lists_the_versions_the_lockfile_pins():
@@ -53,8 +65,7 @@ def test_the_route_serves_the_script_and_nothing_else_from_the_folder(hub):
     assert status == 200 and body == (VENDOR / "codemirror.js").read_bytes()
     assert headers["Content-Type"].startswith("text/javascript") and "max-age=31536000" in headers["Cache-Control"]
     assert get(app, hub, "/static/vendor/LICENSE")[0] == 404
-    assert get(app, hub, "/static/vendor/../app.js")[0] in (404, 200) and b"NovaCodeMirror" not in get(
-        app, hub, "/static/vendor/..%2fcodemirror.js")[2]
+    assert b"NovaCodeMirror" not in get(app, hub, "/static/vendor/..%2fcodemirror.js")[2]
 
 
 def test_a_page_loads_a_vendored_script_only_when_it_asks(hub):

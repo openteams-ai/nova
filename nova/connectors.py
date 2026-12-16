@@ -184,6 +184,8 @@ def add_connector(pack: packmod.Pack, c: packmod.Pack) -> None:
         clash = sorted(k for k in set(mine) & set(theirs) if mine[k] is not theirs[k])
         if clash:
             raise ValueError(f"connector {c.id}: {what} {', '.join(clash)} already exist in this organization")
+    from . import hooks
+    hooks.check_clash(pack, c, f"connector {c.id}")
     ids = {r["id"] for p in pack.all_parts() if p is not c for r in p.roles}
     clash = sorted(ids & {r["id"] for r in c.roles})
     if clash:

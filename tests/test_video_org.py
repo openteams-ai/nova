@@ -1,6 +1,7 @@
 """The video pipeline sets its organization up from the directions' [org] overlay, with no demo and no passphrase
 command (#173)."""
 import os
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -81,3 +82,15 @@ def _members(hub):
             "print(json.dumps([{'id':m['id'],'kind':m['kind'],'sponsor':m.get('sponsor')} for m in h.members()]))")
     return subprocess.run([hub.python, "-c", code, str(hub.state)], env=hub.env, cwd=H.ROOT, text=True,
                           stdout=subprocess.PIPE, check=True).stdout.strip().splitlines()[-1]
+
+
+def test_org_checks_a_theme_with_the_shared_list_in_a_venv_without_nova():
+    """The build's video venv has no `nova`: pipeline.org checks a theme with pipeline/themes.py alone."""
+    code = ("import sys;sys.modules['nova']=None;sys.path.insert(0,sys.argv[1])\n"
+            "from pipeline.org import theme\nfrom pipeline import themes\n"
+            "assert theme('light')=='light' and theme(None) is None\n"
+            "try:\n theme('blue')\nexcept SystemExit as e:\n assert 'blue' in str(e) and 'light' in str(e)\n"
+            "else:\n raise AssertionError('blue was accepted')\nprint(','.join(themes.THEMES))")
+    p = subprocess.run([sys.executable, "-I", "-c", code, str(VIDEOS)], text=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE)
+    assert p.returncode == 0 and "light" in p.stdout, p.stderr[-1500:]

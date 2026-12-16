@@ -1,0 +1,267 @@
+"""The own-action pages (#28, Phase C2): the list, the create form and its skeleton, the editor with its words and its
+Check, and the review page. The code editor itself is CodeMirror (nova/web/vendor); its browser test is
+tests/test_action_editor_in_browser.py."""
+import json
+import urllib.parse
+
+import pytest
+from conftest import M
+
+from nova import actions
+from nova.web.server import App
+
+FORM = {"content-type": "application/x-www-form-urlencoded"}
+
+
+def _as(hub, who):
+    return {"cookie": f"nova_as={M(hub, who)['id']}", "sec-fetch-site": "same-origin"}
+
+
+def get(app, hub, who, path):
+    code, headers, body = app.handle("GET", path, _as(hub, who), b"")
+    return code, body.decode() if isinstance(body, bytes) else body
+
+
+def post(app, hub, who, path, pairs):
+    return app.handle("POST", path, {**_as(hub, who), **FORM}, urllib.parse.urlencode(pairs).encode())
+
+
+def call_json(app, hub, who, path, body=None):
+    headers = {**_as(hub, who), "content-type": "application/json"}
+    code, _, out = app.handle("POST" if body is not None else "GET", path, headers,
+                              json.dumps(body).encode() if body is not None else b"")
+    return code, json.loads(out)
+
+
+FIELDS = {"id": "tidy-note", "title": "Tidy a note", "record": "Task", "summary": "", "params": "[]", "reads": "what",
+          "set": "priority", "create": "", "note": "first"}
+
+
+@pytest.fixture
+def app(hub):
+    return App(hub, dev=True)
+
+
+def test_the_create_form_opens_a_skeleton_that_names_the_types_fields_and_passes_check_unchanged(hub, app):
+    code, page = get(app, hub, "amara", "/actions/new")
+    assert code == 200 and 'name="record"' in page and 'name="id"' in page
+    code, page = get(app, hub, "amara", "/actions/new?id=tidy-note&title=Tidy+a+note&record=Task")
+    assert code == 200 and "def run(input):" in page and "Fields of" in page and "note_text" in page
+    code_text = page.split('id="ac-code"', 1)[1].split(">", 1)[1].split("</textarea>")[0]
+    import html
+    skeleton = html.unescape(code_text)
+    assert '{"set": {}, "comment": None}' in skeleton
+    source = json.dumps({"id": "tidy-note", "title": "Tidy", "record": "Task", "code": skeleton})
+    assert call_json(app, hub, "amara", "/api/actions/check", {"source": source})[1] == {"ok": True, "problems": [], "marks": []}
+
+
+def test_the_create_form_refuses_a_bad_id_a_taken_one_and_an_unknown_type(hub, app):
+    assert "lower-case" in get(app, hub, "amara", "/actions/new?id=Bad+Id&title=x&record=Task")[1]
+    assert "no record type" in get(app, hub, "amara", "/actions/new?id=ok&title=x&record=Nothing")[1]
+    post(app, hub, "amara", "/actions/propose", {**FIELDS, "code": "def run(input):\n    return {'set': {}}\n"})
+    assert "already an action" in get(app, hub, "amara", "/actions/new?id=tidy-note&title=x&record=Task")[1]
+
+
+def test_check_marks_the_lines_it_refuses_and_runs_nothing(hub, app):
+    bad = {**FIELDS, "code": "def run(input):\n    x = eval('1')\n    return {}\n"}
+    code, out = call_json(app, hub, "amara", "/api/actions/check", bad)
+    assert code == 200 and out["ok"] is False
+    assert [m["line"] for m in out["marks"]] == [2] and "eval" in out["marks"][0]["message"]
+    code, out = call_json(app, hub, "amara", "/api/actions/check", {**FIELDS, "code": "def run(input:\n"})
+    assert out["ok"] is False and out["marks"] and out["marks"][0]["line"] >= 1
+    code, out = call_json(app, hub, "amara", "/api/actions/check", {**FIELDS, "writes": "x", "set": "nope",
+                                                                  "code": "def run(input):\n    return {}\n"})
+    assert out["ok"] is False and any("nope" in p for p in out["problems"]) and out["marks"] == []
+
+
+def test_the_words_are_the_inputs_the_types_fields_and_the_write_keys(hub, app):
+    code, out = call_json(app, hub, "amara", "/api/actions/words?type=Task&params=by,limit")
+    assert code == 200
+    labels = {w["label"] for w in out["words"]}
+    assert {"params", "record", "today", "now", "ref", "state", "fields"} <= labels
+    assert {"input", "by", "limit", "set", "create", "comment", "output", "what", "note_text"} <= labels
+    assert call_json(app, hub, "amara", "/api/actions/words?type=Nothing")[1]["fields"] == []
+
+
+def test_the_words_leave_out_a_field_kept_in_a_scheme_the_person_may_not_view(hub, app):
+    visit = hub.record_type("Visit")
+    kept = next(f for f in visit.fields if f["name"] == "reason_text")
+    people = [m for m in hub.members("person") if hub.may_read(m, "Visit")]
+    sees = [m for m in people if hub.allowed(m, "view", ("scheme", visit.field_class(kept)))]
+    blind = [m for m in people if m not in sees]
+    assert sees and blind
+
+    def labels(m):
+        return {w["label"] for w in app.api_action_words({"me": m, "query": {"type": "Visit"}})["words"]}
+    assert "reason_text" in labels(sees[0]) and "reason_text" not in labels(blind[0])
+
+
+def test_a_person_proposes_from_the_editor_and_a_second_owner_approves_on_the_review_page(hub, app):
+    code, headers, _ = post(app, hub, "amara", "/actions/propose", {**FIELDS, "code": "def run(input):\n    return {'set': {}}\n"})
+    assert code in (302, 303) and headers["Location"] == "/actions/tidy-note#v1"
+    code, page = get(app, hub, "amara", "/actions")
+    assert "tidy-note" in page and "1 proposed" in page
+    code, page = get(app, hub, "rana", "/actions/tidy-note")
+    assert code == 200 and "def run(input)" in page and "sets priority" in page.lower() and "Approve and sign" in page
+    assert "Approve and sign" not in get(app, hub, "amara", "/actions/tidy-note")[1]   # the author does not approve
+    code, headers, _ = post(app, hub, "rana", "/actions/tidy-note/1/approve", [])
+    assert code in (302, 303) and hub.action("tidy-note")[1]["approved_by"] == M(hub, "rana")["id"]
+    assert "tidy-note" in get(app, hub, "amara", "/actions/tidy-note/edit")[1]
+
+
+def test_a_refused_proposal_shows_the_problems_in_the_editor_with_the_code_kept(hub, app):
+    code, headers, body = post(app, hub, "amara", "/actions/propose",
+                               {**FIELDS, "set": "nope", "code": "def run(input):\n    return {'x': 1}\n"})
+    page = body.decode()
+    assert code == 200 and "nope" in page and "return {&#x27;x&#x27;: 1}" in page and "ac-code" in page
+
+
+def test_only_the_action_pages_load_the_editor_script(hub, app):
+    assert "/static/vendor/codemirror.js" in get(app, hub, "amara", "/actions/new?id=a-b&title=x&record=Task")[1]
+    post(app, hub, "amara", "/actions/propose", {**FIELDS, "code": "def run(input):\n    return {'set': {}}\n"})
+    assert "/static/vendor/codemirror.js" in get(app, hub, "amara", "/actions/tidy-note/edit")[1]
+    for path in ("/actions", "/actions/new", "/actions/tidy-note", "/board", "/blocks", "/blocks/new", "/team", "/workflows"):
+        code, page = get(app, hub, "jo", path)
+        assert code == 200 and "/static/vendor/" not in page, path
+
+
+def test_saving_from_the_editor_keeps_the_declared_outputs_and_parameters(hub, app):
+    """What the editor shows for an action, sent back unchanged, is the same action."""
+    import html
+    import re
+    sent = {**FIELDS, "params": '[{"name": "limit", "type": "number"}]', "output": '[{"name": "flagged", "type": "boolean"}]',
+            "code": "def run(input):\n    return {'output': {'flagged': True}}\n"}
+    assert post(app, hub, "amara", "/actions/propose", sent)[0] in (302, 303)
+    page = get(app, hub, "amara", "/actions/tidy-note/edit")[1]
+    shown = {name: html.unescape(re.search(rf'<textarea name="{name}"[^>]*>(.*?)</textarea>', page, re.S).group(1))
+             for name in ("params", "output", "code")}
+    assert post(app, hub, "amara", "/actions/propose", {**FIELDS, **shown, "note": "again"})[0] in (302, 303)
+    second, first = (actions.parse(v["source"]) for v in hub.action_versions("tidy-note")[:2])
+    assert (second.params, second.output, second.code) == (first.params, first.output, first.code)
+    assert first.output and first.params
+
+
+# ------------------------------------------------------------------------------------------ the review page and guards
+PLAIN = "def run(input):\n    return {'set': {}}\n"
+
+
+def propose(app, hub, who="amara", **over):
+    assert post(app, hub, who, "/actions/propose", {**FIELDS, "code": PLAIN, **over})[0] in (302, 303)
+    return hub.action_versions(over.get("id", FIELDS["id"]))[0]
+
+
+def card(page, version):
+    """The "Before you approve" card of one version on the review page."""
+    return page.split(f'<tr id="v{version}">', 1)[1].split("Changes to the text", 1)[0]
+
+
+def sha(row):
+    return actions.parse(row["source"]).code_sha256
+
+
+def test_a_proposal_over_a_version_in_force_shows_its_own_code_hash_writes_and_flows(hub, app):
+    first = propose(app, hub)
+    hub.approve_action(M(hub, "rana"), "tidy-note", 1)
+    second = propose(app, hub, create="Task", code="def run(input):\n    marker = 2\n    return {'set': {}}\n")
+    page = get(app, hub, "rana", "/actions/tidy-note")[1]
+    top, shown = page.split("<h2>Versions</h2>")[0], card(page, 2)
+    assert "In force (v1)" in top and f"SHA-256 {sha(first)}" in top and sha(second) not in top
+    assert f"SHA-256 {sha(second)}" in shown and sha(first) not in shown
+    assert "creates Task" in shown and "marker = 2" in shown and "access scheme" in shown
+    post(app, hub, "rana", "/actions/tidy-note/2/approve", [])
+    event = [e for e in hub.track.list(limit=5000) if e["action"] == "action.approved"
+             and e["data"].get("code_sha256") == sha(second)]
+    assert event
+
+
+def test_a_proposed_version_lists_a_new_flow_between_schemes(hub, app):
+    post(app, hub, "amara", "/actions/propose", {**FIELDS, "id": "keep", "record": "Visit", "reads": "priority",
+                                                 "set": "priority", "code": PLAIN})
+    hub.approve_action(M(hub, "rana"), "keep", 1)
+    post(app, hub, "amara", "/actions/propose", {**FIELDS, "id": "keep", "record": "Visit", "reads": "priority",
+                                                 "set": "urgency_reason", "code": PLAIN})
+    page = get(app, hub, "rana", "/actions/keep")[1]
+    assert "reads priority" in card(page, 2) and "set urgency_reason" in card(page, 2)
+    assert "reads priority" not in page.split("<h2>Versions</h2>")[0]
+
+
+def test_only_a_policy_owner_is_offered_approve(hub, app):
+    propose(app, hub)
+    assert "Approve and sign" in get(app, hub, "rana", "/actions/tidy-note")[1]
+    code, page = get(app, hub, "jo", "/actions/tidy-note")
+    assert code == 200 and "Approve and sign" not in page
+
+
+def test_a_stale_proposal_says_so_and_is_not_offered_for_approval(hub, app):
+    propose(app, hub)
+    propose(app, hub, title="Another")
+    hub.approve_action(M(hub, "rana"), "tidy-note", 2)
+    page = get(app, hub, "rana", "/actions/tidy-note")[1]
+    old = page.split('<tr id="v1">', 1)[1]
+    assert app._stale_note(2) in old and "Approve and sign" not in old
+
+
+def test_a_type_the_person_may_not_read_gives_no_fields_and_no_editor(hub, app):
+    assert not hub.may_read(M(hub, "jo"), "Task")
+    out = call_json(app, hub, "jo", "/api/actions/words?type=Task")[1]
+    assert out["fields"] == [] and "note_text" not in {w["label"] for w in out["words"]}
+    page = get(app, hub, "jo", "/actions/new?id=ok&title=x&record=Task")[1]
+    assert "def run(input)" not in page and "note_text" not in page and "no record type" in page
+
+
+def test_what_a_person_wrote_is_escaped_on_every_page(hub, app):
+    bad = "<script>x()</script>"
+    propose(app, hub, title=f"T {bad}", summary=f"S {bad}", note=f"N {bad}", code=f"# C {bad}\n{PLAIN}")
+    pages = [("amara", "/actions"), ("rana", "/actions/tidy-note"), ("amara", "/actions/tidy-note/edit")]
+    for who, path in pages:
+        page = get(app, hub, who, path)[1]
+        assert bad not in page and "&lt;script&gt;x()" in page, path
+    assert "# C &lt;script&gt;" in get(app, hub, "rana", "/actions/tidy-note")[1]
+    hub.approve_action(M(hub, "rana"), "tidy-note", 1)
+    for who, path in pages:
+        assert bad not in get(app, hub, who, path)[1], path
+
+
+# ------------------------------------------------------------------------------------------ what cannot be read
+@pytest.mark.parametrize("over", [{"params": "5"}, {"params": '"ab"'}, {"params": "[1]"}, {"output": '{"a": 1}'},
+                                  {"params": '[{"name": ["x"], "type": []}]'}, {"params": "[" * 100000},
+                                  {"code": "def run(input):\n    return " + "-" * 60000 + "1\n"}])
+def test_a_text_that_cannot_be_read_is_a_problem_not_an_error(hub, app, over):
+    sent = {**FIELDS, "code": PLAIN, **over}
+    code, out = call_json(app, hub, "amara", "/api/actions/check", sent)
+    assert code == 200 and out["ok"] is False and out["problems"]
+    status, _, body = post(app, hub, "amara", "/actions/propose", sent)
+    assert status == 200 and b"class='error'" in body and not hub.action_versions("tidy-note")
+
+
+def test_a_text_that_is_too_long_is_refused_before_it_is_read(hub, app, monkeypatch):
+    long_code = PLAIN + "# " + "x" * actions.MAX_CODE + "\n"
+    monkeypatch.setattr(actions, "check_code", lambda *a: pytest.fail("the code was read"))
+    out = call_json(app, hub, "amara", "/api/actions/check", {**FIELDS, "code": long_code})[1]
+    assert out["ok"] is False and any("at most 64 KiB" in p for p in out["problems"])
+    huge = {**FIELDS, "code": PLAIN, "summary": "x" * actions.MAX_SOURCE}
+    out = call_json(app, hub, "amara", "/api/actions/check", huge)[1]
+    assert any("too long" in p for p in out["problems"])
+
+
+def test_saving_from_the_editor_keeps_the_keys_the_form_does_not_carry(hub, app):
+    import html
+    import re
+    source = json.dumps({"id": "tidy-note", "title": "T", "record": "Task", "remark": "keep me", "reads": ["what"],
+                         "params": [{"name": "limit", "type": "number", "remark": "why"}],
+                         "writes": {"set": ["priority"], "remark": "narrow"}, "code": PLAIN})
+    hub.propose_action(M(hub, "amara"), source)
+    page = get(app, hub, "amara", "/actions/tidy-note/edit")[1]
+    hidden = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', page))
+    params = html.unescape(re.search(r'<textarea name="params"[^>]*>(.*?)</textarea>', page, re.S).group(1))
+    propose(app, hub, base=hidden["base"], params=params)
+    doc = json.loads(hub.action_versions("tidy-note")[0]["source"])
+    assert doc["remark"] == "keep me" and doc["writes"]["remark"] == "narrow" and doc["params"][0]["remark"] == "why"
+
+
+def test_the_skeletons_words_are_what_the_code_is_really_given(hub):
+    """The keys the editor offers are the keys ``actions.sandbox_input`` hands the code."""
+    from nova.web import action_pages
+    given = actions.sandbox_input(hub, actions.parse(json.dumps({"id": "a", "title": "A", "record": "Task", "code": PLAIN})),
+                                  "Task/x", {}, {}, "2026-01-01", "2026-01-01T00:00:00Z")
+    assert set(given) == set(action_pages.INPUT_KEYS) and set(given["record"]) == set(action_pages.RECORD_KEYS)

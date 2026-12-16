@@ -34,6 +34,9 @@ PREFIX = "own."
 WRITE_KEYS = ("set", "create", "comment")  # what ``writes`` may say
 MAX_CREATES = 20
 MAX_COMMENT = 4000
+# how long an action's text and its code may be: checking costs grow with them, and any member may ask for a check
+MAX_SOURCE = 256 * 1024
+MAX_CODE = 64 * 1024
 
 
 @dataclass
@@ -84,9 +87,16 @@ def _names(value, where: str, problems: list[str]) -> list[str]:
     return list(dict.fromkeys(value))
 
 
+def too_long(source: str) -> None:
+    """Refuse an action's text that is too long to be read at all. Raises DefinitionError."""
+    if len(source) > MAX_SOURCE:
+        raise DefinitionError([f"The action is too long: its text is at most {MAX_SOURCE // 1024} KiB"])
+
+
 def parse(source: str) -> Action:
     """Read an action's text and check it by itself (``check_definition`` also checks it against the organization).
     Raises DefinitionError with every problem."""
+    too_long(source)
     try:
         doc = remarks.loads(source)
     except remarks.TextError as exc:
@@ -103,10 +113,17 @@ def parse(source: str) -> Action:
     io: dict[str, list] = {}
     for key in ("params", "output"):
         io[key] = []
-        for spec in doc.get(key, []) or []:
-            problems += [f"{key}: {p}" for p in check_spec(spec)]
-            if isinstance(spec, dict) and spec.get("name"):
-                io[key].append(normalize(spec))
+        specs = doc.get(key) or []
+        if not isinstance(specs, list) or not all(isinstance(s, dict) for s in specs):
+            problems.append(f'{key}: a list of tables, each {{"name": ..., "type": ...}}')
+            continue
+        for spec in specs:
+            try:
+                problems += [f"{key}: {p}" for p in check_spec(spec)]
+                if isinstance(spec.get("name"), str) and spec["name"]:
+                    io[key].append(normalize(spec))
+            except (TypeError, AttributeError, ValueError, KeyError):
+                problems.append(f"{key}: a parameter is not written as one")
     writes = doc.get("writes") or {}
     if not isinstance(writes, dict):
         problems.append('writes: a table of what it may write: {"set": [fields], "create": [types], "comment": true}')
@@ -125,7 +142,10 @@ def parse(source: str) -> Action:
                reads=_names(doc.get("reads"), "reads", problems), set=_names(writes.get("set"), "writes.set", problems),
                create=_names(writes.get("create"), "writes.create", problems), comment=writes.get("comment") is True,
                code=code, source=source)
-    problems += check_code(a.code, "action")
+    if len(a.code) > MAX_CODE:
+        problems.append(f"code: the code is at most {MAX_CODE // 1024} KiB")
+    else:
+        problems += check_code(a.code, "action")
     if problems:
         raise DefinitionError(problems)
     return a
