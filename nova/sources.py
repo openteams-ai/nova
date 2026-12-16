@@ -664,6 +664,25 @@ MENTION_READ_TOOL = {**STEP_READ_TOOL, "name": "mention_read",
                      "description": "Read more of one document of the record you were asked about: the passage you name "
                                     "and the ones beside it. ref and part are as mention_search gave them."}
 MENTION_TOOLS = (MENTION_SEARCH_TOOL, MENTION_READ_TOOL)
+# Offered besides them only where the mention may be acted on (``Coedit.offer``): the agent writes an edit plan, Nova's code
+# checks it and makes the change (tracked, in Collabora); the model never sends a command.
+EDIT_SCHEMA = {"type": "object", "properties": {
+    "steps": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "object", "properties": {
+        "op": {"type": "string", "enum": ["replace", "insert", "comment"]},
+        "find": {"type": "string", "description": "replace: the words to change, quoted exactly, one line, found once"},
+        "with": {"type": "string", "description": "replace: the words to put instead"},
+        "after": {"type": "string", "description": "insert: the words to insert after, quoted exactly, one line, found once"},
+        "text": {"type": "string", "description": "insert: the words to insert; comment: what the comment says"},
+        "on": {"type": "string", "description": "comment: the words the comment is on, quoted exactly, one line, found once"}},
+        "required": ["op"], "additionalProperties": False}}},
+    "required": ["steps"], "additionalProperties": False}
+MENTION_EDIT_TOOL = {"name": "edit_file",
+                     "description": "Change the Word document you were asked about, as tracked changes people accept or "
+                                    "reject. Give a plan of steps: replace {find, with}, insert {after, text} or comment {on, "
+                                    "text}. Each find, after and on quotes words of the document exactly, from one line, "
+                                    "found once there. Use it only when the comment asks for a change; make the whole change "
+                                    "in one plan. You can use it once: Nova answers in the thread with what was changed.",
+                     "schema": EDIT_SCHEMA}
 MENTION_CALLS = 20        # calls to them for one mention (the hub counts them, atomically, on the mention)
 
 

@@ -387,6 +387,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
         thread = self.thread(ref, row["anchor"])
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
         mention["file"] = row.get("file") or ""
+        mention["edit"] = self.may_edit_for(member, row)
         if row.get("deleted"):  # the comment it was made in was deleted since: not what it said
             mention["around"] = _live().DELETED_WORDS + "."
         rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
@@ -408,6 +409,15 @@ the file in ``field`` it is about, when it is about a file rather than the field
             out["suggest_how"] = ("A suggestion on a file is words to replace (find, quoted from its text) and what "
                                   "to put instead (text). Nova never changes the file: a person makes the change.")
         return out
+
+    def may_edit_for(self, member: dict, row: dict) -> bool:
+        """Whether ``member`` is offered ``edit_file`` for this mention: Collabora is set up here, the mention is open and
+        for an agent that is not a web agent, and the comment's writer may edit this draft (``Coedit.offer``)."""
+        wopi = getattr(self.hub, "wopi", None)
+        if wopi is None or member.get("kind") != "agent" or row.get("answered") or row.get("declined") or row.get("edited"):
+            return False
+        from .integrations.coedit import Coedit
+        return not Coedit(wopi).offer(row["id"])
 
     def reply(self, member: dict, mid: str, body: str = "", *, suggest: dict | None = None) -> dict:
         """The mentioned member answers where they were mentioned: in its thread, or (mentioned in the record's text
@@ -493,6 +503,8 @@ the file in ``field`` it is about, when it is about a file rather than the field
         def refuse(text: str, spent: bool = False) -> dict:
             tracked({"status": "refused", "reason": text[:300]})
             return {"body": text, "error": True, "refused": True, **({"spent": True} if spent else {})}
+        if name == "edit_file":
+            return self._edit_file(member, row, args, tracked, refuse)
         tool = next((t for t in srcs.MENTION_TOOLS if t["name"] == name), None)
         if tool is None:
             return refuse(f"{name[:60]} is not a tool you are given here: use mention_search or mention_read")
@@ -532,6 +544,35 @@ the file in ``field`` it is about, when it is about a file rather than the field
                  "refs": sorted({h["ref"] for h in got["hits"]}), "passages": sorted({h["doc"] for h in got["hits"]})})
         self._keep_read(mid, sorted({h["doc"] for h in got["hits"]}))
         return {"body": got["body"], "error": False}
+
+    def _edit_file(self, member: dict, row: dict, args: dict, tracked, refuse) -> dict:
+        """``edit_file``: the agent's plan, checked by ``coedit.check_plan`` (a plan that does not fit comes back in words,
+        ``plan_problems``, for the model to correct) and made by ``Coedit.edit`` as the comment's assignment. What comes
+        back, as the other tools' answer plus ``edit``: ``{report, done}``, the words the agent answers the thread with
+        (every step, applied or not and why; or why the edit was refused). An edit is made once for a mention."""
+        from .integrations import coedit as ce
+        hub, mid = self.hub, row["id"]
+        wopi = getattr(hub, "wopi", None)
+        if wopi is None:
+            return refuse("documents are not edited here: Collabora is not set up")
+        try:
+            steps = ce.check_plan(args)
+        except Invalid as exc:
+            tracked({"status": "plan refused", "reason": str(exc)[:300]})
+            return {"body": "the plan has problems: " + str(exc) + ". Send the whole plan again, corrected, as in " + ce.PLAN_EXAMPLE + ".", "error": True,
+                    "plan_problems": str(exc)}
+        if self.db.mentions.find_one_and_update({"_id": mid, "answered": False, "declined": {"$ne": True},
+                                                 "edited": {"$ne": True}}, {"$set": {"edited": True}}) is None:
+            return refuse("this mention was edited for already, or is closed: one edit is made for a mention", spent=True)
+        try:
+            result = ce.Coedit(wopi).edit(mid, {"steps": steps})
+        except ce.EditRefused as exc:
+            text = f"I did not change the document: {exc}"
+            tracked({"status": "refused", "reason": str(exc)[:300]})
+            return {"body": text, "error": True, "refused": True, "spent": True, "edit": {"done": False, "report": text}}
+        report = ce.report_words(steps, result)
+        tracked({"status": "ok" if result["saved"] else "not saved", "applied": result["applied"], "steps": len(steps)})
+        return {"body": report, "error": False, "spent": True, "edit": {"done": bool(result["saved"]), "report": report}}
 
     def _keep_read(self, mid: str, keys: list[str]) -> None:
         """The documents a passage of which this mention's agent was shown, by key only (never a passage)."""
