@@ -72,8 +72,11 @@ def sheets(docs):
 
 
 def _record(hub, ext: str, data: bytes) -> tuple[str, str]:
+    """A draft whose file is ``data`` before its comments were written: their words differ (no "@"), so the first save,
+    which takes the comments already in the version before it as sent (``Wopi._baseline``), tells what ``data`` adds."""
     rana = M(hub, "rana")
-    att = hub.add_file(rana, "Document", data, f"Plan.{ext}", cool.mime_of(ext))
+    before = _rewrite(data, ext, lambda xml: xml.replace("@", "at "))
+    att = hub.add_file(rana, "Document", before, f"Plan.{ext}", cool.mime_of(ext))
     rec = make_doc(hub, rana, {"title": f"Plan {ext}", "number": f"SOP-9{KINDS.index(ext)}", "status": "draft", "file": att})
     return f"Document/{rec['id']}", att["blob"]
 
@@ -210,11 +213,11 @@ def test_the_person_who_saved_is_not_told_their_own_mention(sheets):
     assert _notices(hub, "rana") == [] and len(_notices(hub, "jo")) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="the base still skips whoever saved, not the comment's author; #187 (the #181 review) "
-                                       "fixes it, and this then passes and the marker goes")
 def test_another_author_who_mentions_the_person_who_saved_tells_them(sheets):
     hub, w = sheets
     data = _say(_fixture("pptx"), "pptx", "@Avery Tremblay and", "@Rana Haddad and")  # Tom's comment, Rana saves
+    # the comment's author must be a member told apart from Rana; an author nobody is named (Tom) counts as the saver
+    data = _rewrite_part(data, "ppt/commentAuthors.xml", 'name="Tom Wilson"', 'name="Sarah Martin"')
     ref, blob = _record(hub, "pptx", data)
     _kept(w, hub, ref, blob, "rana", data)
     assert len(_notices(hub, "rana")) == 1
