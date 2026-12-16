@@ -230,7 +230,18 @@ def test_a_note_that_moves_is_not_told_again(sheets):
     assert (len(_notices(hub, "jo")), len(_notices(hub, "liam"))) == (2, 1)
 
 
-def _deck(parts: int, per_part: int, pad: int = 0) -> bytes:
+def test_two_notes_of_one_author_with_the_same_words_are_one_and_tell_once(sheets):
+    hub, w = sheets  # a known trade-off: "told once" is per author and words, not per note
+    data = _say(_fixture("xlsx"), "xlsx", 'authorId="1"', 'authorId="0"')
+    data = _say(data, "xlsx", "@Avery Tremblay and @Sarah Martin, ok for Friday?", "@Sarah Martin please check the quantity")
+    comments = filecomments.comments_in(data, "xlsx")
+    assert len(comments) == 2 and comments[0]["sent_key"] == comments[1]["sent_key"]
+    ref, blob = _record(hub, "xlsx", data)
+    _kept(w, hub, ref, blob, "rana", data)
+    assert len(_notices(hub, "jo")) == 1
+
+
+def _deck(parts: int, per_part: int, pad: int = 0, rels_pad: int = 0) -> bytes:
     """A deck of ``parts`` slides, each with a comments part of ``per_part`` comments padded with ``pad`` blanks."""
     p = "http://schemas.openxmlformats.org/presentationml/2006/main"
     r = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -245,33 +256,49 @@ def _deck(parts: int, per_part: int, pad: int = 0) -> bytes:
         for n in range(parts):
             z.writestr(f"ppt/slides/slide{n}.xml", f'<p:sld xmlns:p="{p}"/>')
             z.writestr(f"ppt/slides/_rels/slide{n}.xml.rels", f'<Relationships xmlns="{r}"><Relationship Id="c" Type="{o}/comments" '
-                       f'Target="../comments/comment{n}.xml"/></Relationships>')
+                       f'Target="../comments/comment{n}.xml"/></Relationships>' + " " * rels_pad)
             z.writestr(f"ppt/comments/comment{n}.xml", f'<p:cmLst xmlns:p="{p}">' + "".join(
                 f'<p:cm authorId="0" dt="2026-01-01T00:{n % 60:02d}:{k:02d}"><p:text>hello</p:text></p:cm>' for k in range(per_part))
                        + " " * pad + "</p:cmLst>")
     return out.getvalue()
 
 
-def _comment_parts_read(monkeypatch) -> list[str]:
+def _parts_read(monkeypatch) -> list[str]:
+    """The names of the archive's parts opened for reading."""
     seen: list[str] = []
-    real = filecomments.filetext._xml
-    monkeypatch.setattr(filecomments.filetext, "_xml", lambda zf, member: (seen.append(member), real(zf, member))[1])
+    real = zipfile.ZipFile.open
+
+    def spy(self, name, *a, **k):
+        seen.append(getattr(name, "filename", name))
+        return real(self, name, *a, **k)
+    monkeypatch.setattr(zipfile.ZipFile, "open", spy)
     return seen
 
 
 def test_a_deck_with_many_comment_parts_stops_reading_at_the_comments_cap(monkeypatch):
     monkeypatch.setattr(filecomments, "MAX_COMMENTS", 3)
-    seen = _comment_parts_read(monkeypatch)
-    assert len(filecomments.comments_in(_deck(40, 2), "pptx")) == 3
+    data = _deck(40, 2)
+    seen = _parts_read(monkeypatch)  # after the deck is written: writing opens parts too
+    assert len(filecomments.comments_in(data, "pptx")) == 3
     assert [m for m in seen if "comments/" in m] == ["ppt/comments/comment0.xml", "ppt/comments/comment1.xml"]
 
 
 def test_a_deck_of_oversized_comment_parts_is_read_only_as_far_as_the_xml_budget(monkeypatch):
     monkeypatch.setattr(filecomments.filetext, "MAX_XML", 1_000_000)
-    seen = _comment_parts_read(monkeypatch)
-    data = _deck(60, 1, pad=300_000)  # 60 parts of 300 KB inflated, each a few hundred bytes zipped
+    data = _deck(60, 1, pad=300_000)
+    seen = _parts_read(monkeypatch)
+      # 60 parts of 300 KB inflated, each a few hundred bytes zipped
     assert len(filecomments.comments_in(data, "pptx")) == 3
     assert len([m for m in seen if "comments/" in m]) == 3
+
+
+def test_a_deck_of_oversized_relationship_files_is_read_only_as_far_as_the_xml_budget(monkeypatch):
+    monkeypatch.setattr(filecomments.filetext, "MAX_XML", 1_000_000)
+    data = _deck(60, 1, rels_pad=300_000)
+    seen = _parts_read(monkeypatch)
+      # 60 slides, each with a 300 KB relationships file
+    assert len(filecomments.comments_in(data, "pptx")) <= 3
+    assert len([m for m in seen if m.endswith(".rels")]) <= 4
 
 
 def _threaded(data: bytes, ext: str, who: str) -> bytes:

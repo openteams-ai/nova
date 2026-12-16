@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import posixpath
 import re
 import unicodedata
 import urllib.parse
@@ -63,7 +64,7 @@ def comments_in(data: bytes, ext: str) -> list[dict]:
     the links in them, and where the comment sits in its thread. ``parent`` is the ``key`` of the comment it replies to
     ('' for the first of a thread). ``[]`` for any other kind of file, and for a file that is not read. A spreadsheet's
     and a presentation's comments have no ``links`` and no parent (Collabora writes neither); an Excel note's identity
-    is its author and words (not its cell, which moves). A Word file's comments come in the order of their references in
+    is its author and words (not its cell, which moves; two notes of one author with the same words are one). A Word file's comments come in the order of their references in
     the document (then by date), an OpenDocument text's in document order.
 
     Collabora renumbers a Word comment's ``w:id`` and ``w14:paraId`` on every save, and writes an OpenDocument
@@ -229,34 +230,63 @@ def _odt(zf: zipfile.ZipFile) -> list[dict]:
     return _keyed(out, [at.get(w) if w else None for w in wanted])
 
 
-def _comment_parts(zf: zipfile.ZipFile, root_part: str, pages_of) -> list[tuple[str, str]]:
+class _Inflate:
+    """The XML one file's readers may inflate in all (:data:`filetext.MAX_XML` bytes): each part's declared size is spent
+    before it is read (the relationship files and the workbook or deck too, not only the comments), and once it is
+    spent nothing more is read."""
+
+    def __init__(self, zf: zipfile.ZipFile) -> None:
+        self.zf = zf
+        self.spent = 0
+
+    def xml(self, member: str):
+        """The parsed part, or None when it is absent, unreadable or would pass the budget."""
+        try:
+            self.spent += self.zf.getinfo(member).file_size
+        except KeyError:
+            return None
+        return None if self.spent > filetext.MAX_XML else filetext._xml(self.zf, member)
+
+    def rels(self, part: str) -> dict[str, tuple[str, str]]:
+        """``filetext._rels`` of ``part``, its relationships file spent from the budget first."""
+        folder, name = posixpath.split(part)
+        member = posixpath.join(folder, "_rels", name + ".rels")
+        try:
+            size = self.zf.getinfo(member).file_size
+        except KeyError:
+            return {}
+        self.spent += size
+        return {} if self.spent_out else filetext._rels(self.zf, part)
+
+    @property
+    def spent_out(self) -> bool:
+        return self.spent > filetext.MAX_XML
+
+
+def _comment_parts(budget: _Inflate, root_part: str, pages_of) -> list[tuple[str, str]]:
     """The comment parts of a workbook or a deck, in the order of its sheets or slides: ``[(part, name of its page)]``.
     The relationships are those ``filetext`` reads (``_rels``); no more than ``MAX_SHEETS`` sheets or ``MAX_SLIDES``
-    slides are looked at, each part once."""
-    rels = filetext._rels(zf, root_part)
+    slides are looked at, each part once, and no more is read than the budget allows."""
+    rels = budget.rels(root_part)
     out: list[tuple[str, str]] = []
+    seen: set[str] = set()
     for rid, name in pages_of:
         target = rels.get(rid or "")
-        if not target:
+        if not target or budget.spent_out:
             continue
-        for t, part in filetext._rels(zf, target[1]).values():
-            if t.endswith("/comments") and all(part != p for p, _ in out):
+        for t, part in budget.rels(target[1]).values():
+            if t.endswith("/comments") and part not in seen:
+                seen.add(part)
                 out.append((part, name))
     return out
 
 
-def _read_parts(zf: zipfile.ZipFile, parts: list[tuple[str, str]]):
-    """Each comment part as ``(root, name of its page)``, until the parts read would inflate more than
-    :data:`filetext.MAX_XML` bytes in all: the rest are not read."""
-    spent = 0
+def _read_parts(budget: _Inflate, parts: list[tuple[str, str]]):
+    """Each comment part as ``(root, name of its page)``, until the budget is spent: the rest are not read."""
     for part, name in parts:
-        try:
-            spent += zf.getinfo(part).file_size
-        except KeyError:
-            continue
-        if spent > filetext.MAX_XML:
+        root = budget.xml(part)
+        if budget.spent_out:
             return
-        root = filetext._xml(zf, part)
         if root is not None:
             yield root, name
 
@@ -267,11 +297,12 @@ def _xlsx(zf: zipfile.ZipFile) -> list[dict]:
     its identity: a note moved is not told again, an edited one is. Two notes of one author with the same words are
     one."""
     S = "{%s}" % _SS
-    wb = filetext._xml(zf, "xl/workbook.xml")
+    budget = _Inflate(zf)
+    wb = budget.xml("xl/workbook.xml")
     pages = [(sh.get("{%s}id" % _R), sh.get("name") or "")
              for sh in (wb.iter(S + "sheet") if wb is not None else ())][:filetext.MAX_SHEETS]
     out = []
-    for root, _name in _read_parts(zf, _comment_parts(zf, "xl/workbook.xml", pages)):
+    for root, _name in _read_parts(budget, _comment_parts(budget, "xl/workbook.xml", pages)):
         authors = [(a.text or "") for a in root.iter(S + "author")]
         for c in root.iter(S + "comment"):
             if len(out) >= MAX_COMMENTS:
@@ -290,10 +321,11 @@ def _pptx(zf: zipfile.ZipFile) -> list[dict]:
     P = "{%s}" % _P
     root = filetext._xml(zf, "ppt/commentAuthors.xml")
     names = {a.get("id"): a.get("name") or "" for a in root.iter(P + "cmAuthor")} if root is not None else {}
-    pres = filetext._xml(zf, "ppt/presentation.xml")
+    budget = _Inflate(zf)
+    pres = budget.xml("ppt/presentation.xml")
     pages = [(i.get("{%s}id" % _R), "") for i in (pres.iter(P + "sldId") if pres is not None else ())][:filetext.MAX_SLIDES]
     out = []
-    for cm, _name in _read_parts(zf, _comment_parts(zf, "ppt/presentation.xml", pages)):
+    for cm, _name in _read_parts(budget, _comment_parts(budget, "ppt/presentation.xml", pages)):
         for c in cm.iter(P + "cm"):
             if len(out) >= MAX_COMMENTS:
                 return _keyed(out, [None] * len(out))
@@ -305,7 +337,7 @@ def _pptx(zf: zipfile.ZipFile) -> list[dict]:
 
 def _fold(text: str) -> str:
     """Words as a name is compared: composed (NFC), typographic apostrophes straight, spaces single, case folded."""
-    text = unicodedata.normalize("NFC", text or "").replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'")
+    text = (text or "").replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'")
     return unicodedata.normalize("NFC", " ".join(text.split()).casefold())
 
 
