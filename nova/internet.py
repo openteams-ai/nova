@@ -530,8 +530,9 @@ def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 2
     kind = _kind(ctype)
     if not body and kind != "other":
         kind = "html"  # an empty page
-    if kind == "html" and not ctype.strip() and b"\x00" in body[:1024]:
-        kind = "other"  # no type given and binary: not text
+    if (kind == "html" and not ctype.strip() and b"\x00" in body[:1024]
+            and body[:2] not in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        kind = "other"  # no type given and binary: not text (a UTF-16 page with a byte-order mark is text)
     if kind == "pdf" or body[:5] == b"%PDF-":
         from nova import filetext  # the hub's own reader of a PDF's text layer (pypdf)
         text = filetext.text_of(body, "page.pdf", "application/pdf") if not truncated else None
