@@ -1065,6 +1065,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for coll in ("mentions", "live_comments", "office_drafts"):
             for row in db[coll].find({"ref": ref}):
                 db[coll].set(row["_id"], {"ref": new_ref})
+        for row in db.file_comments.find({"ref": ref}):  # the ref is in its id: the comments sent stay sent
+            db.file_comments.delete({"_id": row["_id"]})
+            db.file_comments.insert({**row, "_id": swap(row["_id"]), "ref": new_ref})
         for row in db.live_sessions.find({"ref": ref}):
             db.live_sessions.delete({"_id": row["_id"]})
             db.live_sessions.replace({**row, "_id": swap(row["_id"]), "ref": new_ref})
@@ -4697,7 +4700,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if target["status"] == "active" and target["kind"] == "person":
                 def lose(rel):
                     return self.can(target, rel, "organization:main") and not self._held_through(mid, rel, after)
-                self._keep_a_policy_owner(owners, now=owners - (1 if lose("policy_owner") else 0))
+                self._keep_a_policy_owner(owners, now=owners - (1 if lose("policy_owner") else 0), without=mid)
                 self._keep_a_member_admin(admins, now=admins - (1 if lose("member_admin") else 0))
             if after - before and target["kind"] != "person":
                 self._sponsor_reaches(target, after - before)
@@ -4748,22 +4751,70 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._clear_passphrase(actor, mid, "set with a setup code from someone who does not reach the groups now "
                                                "given: a policy owner who does issues a new one")
 
-    MIN_POLICY_OWNERS = 2  # every change is approved by a second person, so it takes two to approve anything
+    MIN_POLICY_OWNERS = 2  # two approve each change; the organization's owner alone is enough (``_keep_a_policy_owner``)
+
+    ALONE_REASON_MAX = 300
 
     def policy_owner_count(self) -> int:
         """Active people who are policy owners."""
         return sum(1 for m in self.members("person") if m["status"] == "active" and self.is_policy_owner(m))
 
-    def _keep_a_policy_owner(self, before: int | None = None, *, now: int | None = None) -> None:
-        """Changes are approved by a second policy owner, so an organization needs two. Refuse whatever takes it below two
-        (or leaves it with none). With fewer than two, the server holder adds one: ``nova owners recover``.
-        ``now``: the count a change would leave, checked before it is written."""
+    def is_organization_owner(self, member: dict) -> bool:
+        """Whether this member holds the organization's ``owner`` relation directly (``("organization:main", "owner",
+        member:<id>)``): not through a group, and whatever their status or kind (``_owner_alone`` asks for those)."""
+        return member_ref(member["id"]) in {t[2] for t in self.authz.read(obj="organization:main", relation="owner")}
+
+    def organization_owners(self) -> list[dict]:
+        """Active people who hold the ``owner`` relation."""
+        return [m for m in self.members("person") if m["status"] == "active" and self.is_organization_owner(m)]
+
+    def _owner_alone(self, actor: dict, reason: str) -> dict:
+        """The check for approving a change alone, as the organization's owner, and the data the approval's event carries:
+        ``{"alone": "owner", "alone_reason": reason}``. Refused (``Denied``) for anyone who is not an active person holding
+        the ``owner`` relation directly (an agent, a service, a policy owner by group, an owner who is switched off) and for
+        a reason that is empty or longer than ``ALONE_REASON_MAX`` characters."""
+        row = self.db.members.get(actor.get("id") or "") or {}
+        if (actor.get("kind") != "person" or row.get("kind") != "person" or row.get("status") != "active"
+                or not self.is_organization_owner(actor)):
+            raise Denied("only the organization's owner, an active person, may approve alone")
+        reason = " ".join(str(reason or "").split())
+        if not reason:
+            raise Denied("approving alone needs a reason")
+        if len(reason) > self.ALONE_REASON_MAX:
+            raise Denied(f"the reason for approving alone is at most {self.ALONE_REASON_MAX} characters")
+        return {"alone": "owner", "alone_reason": reason}
+
+    def may_approve_alone(self, actor: dict, refusal: str | None) -> bool:
+        """Whether a page should offer "approve alone" to ``actor`` for a change whose plain approval is refused with
+        ``refusal`` (None where it is not refused): they are the organization's owner, an active person, and the two-person
+        rule is what stops them."""
+        if not refusal:
+            return False
+        try:
+            self._owner_alone(actor, "x")
+        except HubError:
+            return False
+        return True
+
+    def _keep_a_policy_owner(self, before: int | None = None, *, now: int | None = None, without: str | None = None) -> None:
+        """Changes are approved by a second policy owner, so an organization needs two; one is enough when that one is the
+        organization's owner, who may approve alone. Refuse whatever takes it below two (or leaves none). With fewer than
+        two, the server holder adds one: ``nova owners recover``.
+        ``now``: the count a change would leave, checked before it is written; ``without``: for the check before the write only: the member
+        that change takes out of the count, so it knows who the one left is (after the write, they are already out)."""
         now = self.policy_owner_count() if now is None else now
         if now == 0:
             raise Invalid("that would leave the organization with no active policy owner to approve changes")
         if before is not None and now < before and now < self.MIN_POLICY_OWNERS:
+            left = [m for m in self.members("person")
+                    if m["status"] == "active" and m["id"] != without and self.is_policy_owner(m)]
+            owners = self.organization_owners()
+            if len(left) == 1 and self.is_organization_owner(left[0]):
+                return  # the owner approves everything alone
+            named = f" ({' and '.join(m['name'] for m in owners)} is the owner but would not be left)" if owners else ""
             raise Invalid(f"that would leave the organization with {now} active policy owner; changes need a second one "
-                          f"to approve them. Give another person a policy owner's group first")
+                          f"to approve them, or the organization's owner{named}. Give another person a policy owner's "
+                          f"group first")
 
     def recover_policy_owner(self, mid: str, reason: str = "") -> dict:
         """The recovery path when fewer than two active policy owners are left (one left, was ill, or locked the

@@ -49,11 +49,11 @@ the odt name, since many comments have none. So each comment gets two hashes:
 - The values, exactly as written in the file (CODE keeps these strings byte for byte):
   - author: docx `w:comment/@w:author`; odt `dc:creator` text.
   - date: docx `w:comment/@w:date`; odt `dc:date` text (not `coext:date-utc`, which an older file may lack).
-  - text: what `filecomments.comments_in` reads, per paragraph (`w:p` / `text:p`), with each run of whitespace
-    squashed to one space and the ends trimmed; paragraphs joined with `"\n"`; Unicode NFC; the first 200 characters.
-    XML escapes are decoded first (`&amp;` is `&`).
-- The hash: SHA-256 over the fields joined with `"\x1f"`, as UTF-8; identity = H(author, date, parent identity),
-  sent = H(identity, text).
+  - text: what `filecomments.comments_in` reads, per paragraph (`w:p` / `text:p`), paragraphs joined with `"\n"`, the
+    ends trimmed, and kept up to `MAX_WORDS` (5000) characters: the whole kept text, so an edit anywhere in the comment
+    gives a new sent key. XML escapes are decoded first (`&amp;` is `&`). Only the sent key holds the text.
+- The hash: SHA-256 over the fields joined with `"\x1f"`, as UTF-8, written as the first 16 hex digits (both keys are
+  16 hex characters); identity = H(author, date, parent identity), sent = H(identity, text).
 - Resolve the parent within the one file: `paraIdParent` → the comment whose last `w14:paraId` it names (docx), and
   `loext:parent-name` → the annotation whose `office:name` it names (odt). Compute keys from the root down.
 - What changes which key:
@@ -61,8 +61,9 @@ the odt name, since many comments have none. So each comment gets two hashes:
   - Editing a comment's own text: its sent key only, so the mention or follow-up may go once more. Its identity
     stays, so its replies keep their parent and the record page keeps its anchor.
   - Editing a parent's text: nothing below it changes, since a reply hashes only its parent's identity.
-- `add_reply(file, parent identity, author, text)` returns the new reply's identity key, so the caller can record it
-  as sent and later find it again.
+- `add_reply(file, parent identity, author, text)` returns the new reply's identity key. Recording the reply as sent
+  uses its sent key, which the caller works out from that identity and the reply's text; it is the same as the
+  reader's `sent_key`, so no second return value is needed.
 - If no comment in the file has the given parent identity (the parent was deleted, or its author or date changed),
   `add_reply` writes nothing to the file. The reply goes to the record page instead, with the reason, on the same path
   D1 uses for a locked file.
@@ -140,7 +141,7 @@ Results:
   - a top-level range comment that has replies (docx, odt);
   - a top-level comment with no reply yet, in a file with no `commentsExtended.xml` (docx), and the same in odt;
   - a reply to a reply, the last in its thread (docx, odt; in odt that parent had no name and was given one);
-  - a point comment (docx, odt; in odt it was given a name).
+  - a point comment (odt only: there is no docx fixture for this case; it was given a name).
 - A reply of two paragraphs, with `&`, `<`, `>` and `"` in it, came back as two paragraphs with those characters.
 - **No fallback is needed.** The "Re: <first words>" top-level comment is not used.
 

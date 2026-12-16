@@ -309,6 +309,7 @@ def test_the_first_visit_by_the_named_owner_makes_them_the_owner(fresh, monkeypa
     assert code == 200 and me["name"] == "Alice Example"
     owner = hub.member_by_tapas(ALICE)
     assert hub.is_policy_owner(owner) and hub.can(owner, "member_admin", "organization:main")
+    assert hub.is_organization_owner(owner) and hub.organization_owners() == [owner]   # the owner relation, not only groups
     ev = hub.db.events.find_one({"action": "member.owner_first"})
     assert ev["actor_kind"] == "installer" and ev["data"]["tapas_id"] == ALICE
     assert Viewer(app).get("/team")[0] == 200

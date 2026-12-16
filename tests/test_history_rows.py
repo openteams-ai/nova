@@ -245,7 +245,10 @@ def test_the_order_is_the_order_things_happened_and_the_same_every_time(yard):
 
 def _queries(hub, monkeypatch, ref, who="eli"):
     """How many reads of the database one build of the history makes."""
-    from nova import store
+    from nova import restrictions, store
+    # the restrictions in force are read again every couple of seconds of real time (``restrictions._TTL``): on a busy
+    # machine that reload fell between two counts and added its reads to one; kept for the count, both count alike
+    monkeypatch.setattr(restrictions, "_TTL", float("inf"))
     asked = []
     for name in ("find", "find_one", "get", "count", "max"):
         real = getattr(store.Collection, name)
