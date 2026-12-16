@@ -205,6 +205,10 @@ class HistoryMixin:
         out = []
         kept = b.withheld  # what a subject's directive withholds from this viewer: the whole record, or fields it names
         for c in b.changes:
+            if c["kind"] == "relocated":   # a move to another place: no version of its own, so no field's value changed
+                out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
+                                 kind="field", change="Moved", before=c["from_label"], after=c["to_label"]))
+                continue
             v = b.versions.get(c.get("version"))
             if v is None:
                 continue

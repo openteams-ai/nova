@@ -617,3 +617,30 @@ def test_answer_mention_hands_back_only_that_it_is_answered_not_the_thread(ask):
     out = _mcp_call(hub, AGENT, "answer_mention", {"mention": row["id"], "body": "Red binder."})
     assert out["structuredContent"] == {"mention": row["id"], "answered": True}
     assert "thread" not in json.dumps(out)
+
+
+# ------------------------------------------------------------------ moving to a place (#194)
+def test_update_does_not_take_a_place_and_move_to_place_moves_with_no_new_version(hub):
+    install_dms(hub)
+    hub.set_roles(M(hub, "rana"), "jo", M(hub, "jo")["roles"] + ["document-author"])
+    hub.approve_roles(M(hub, "amara"), "jo")
+    jo = {t["name"]: t for t in mcp.tools(hub, "dms", M(hub, "jo"))}
+    assert "owned_by" not in jo["update_document"]["inputSchema"]["properties"]            # not edited
+    assert "parent" not in jo["update_document"]["inputSchema"]["properties"]
+    assert "owned_by" in jo["create_document"]["inputSchema"]["properties"]                # but chosen when it is made
+    assert set(jo["move_to_place"]["inputSchema"]["required"]) == {"ref", "to"}
+    one = a_document_space(hub)
+    two = hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "DocumentSpace",
+                            {"name": "Second"})
+    made = call(hub, "dms", "jo", "create_document", {"title": "Hand hygiene", "owned_by": one})["structuredContent"]
+    version = made["version"]
+    asked = call(hub, "dms", "jo", "update_document", {"id": made["ref"].split("/")[1], "version": version, "owned_by": f"DocumentSpace/{two['id']}"})
+    assert asked["isError"]                                                                 # the schema refuses an argument it does not have
+    out = call(hub, "dms", "jo", "move_to_place", {"ref": made["ref"], "to": f"DocumentSpace/{two['id']}"})
+    assert not out["isError"], out
+    assert out["structuredContent"]["version"] == version                                   # no new version
+    now = hub.records.read(*made["ref"].split("/"))
+    assert (now["owned_by"].get("reference") if isinstance(now["owned_by"], dict) else now["owned_by"]) == f"DocumentSpace/{two['id']}"
+    assert hub.db.events.count({"action": "record.moved", "subject": made["ref"]}) == 1
+    bad = call(hub, "dms", "jo", "move_to_place", {"ref": made["ref"], "to": made["ref"]})
+    assert bad["isError"]                                                                   # not into itself, or a place that is none

@@ -1333,6 +1333,12 @@ class RecordPages:
             return None
         return self.hub.direct_owner(rec, rt)
 
+    def _is_moved_field(self, rt, f: dict) -> bool:
+        """Whether ``f`` says where a record of ``rt`` is kept (its owner or its parent) in a tree of folders: a form of a
+        record already made leaves it out, and a save does not take it (``Hub.place`` moves it, with no new version)."""
+        return bool(rt is not None and self._folder_tree(rt) and rt.owner
+                    and f["path"] in (rt.owner["path"], (rt.field(rt.parent) or {}).get("path"), rt.parent))
+
     def _folder_tree(self, rt) -> bool:
         """Whether ``rt`` sits in a tree of folders (the core ``Folder`` base) that is one with its owners: owned, its parent
         field naming only kinds of folder, and the owner following the parent (``Hub.owner_follows_parent``: a
@@ -1668,6 +1674,8 @@ class RecordPages:
         (``Hub.owner_follows_parent``)."""
         if rt.parent and f["path"] == rt.parent and self._folder_tree(rt):
             return ""
+        if (rec or {}).get("id") and self._is_moved_field(rt, f):
+            return ""   # a record already made is moved, not edited: dragging it, "Move to…" or ``Hub.place`` (no new version)
         if rt.owner and f["path"] == rt.owner["path"] and self._folder_tree(rt) and not (rec or {}).get("resourceType"):
             f = {**f, "makes": rt.id}   # a form that has no record yet: the type its place is for
         return self._input(f, rec, me)
@@ -1743,6 +1751,8 @@ class RecordPages:
                 only += [f["name"] for f in self._advanced_off_screen(rt, op)]
         if only is not None:
             fields = [f for f in fields if f["name"] in only]
+        if before is not None and before.get("id"):   # where a record is kept is changed by a move, not by a save
+            fields = [f for f in fields if not self._is_moved_field(rt, f)]
         # whole values first, then the plain values inside them, so a field for name.0.family edits the name
         fields = [f for f in fields if not NESTED.fullmatch(f["path"])] + [f for f in fields if NESTED.fullmatch(f["path"])]
         for f in fields:
@@ -4758,6 +4768,8 @@ class RecordPages:
         if not hub.record_type(rtype):
             raise Invalid(f"there is no record type {rtype}")
         f = self.form(req)
+        if "to" in f:   # not a place in an order: a move to another place (``Hub.place``)
+            return self._post_move_to_place(me, ref, str(f.get("to") or ""))
         back = self.safe_back(f.get("_back"))
         try:
             hub.place_record(me, ref, after=f.get("after") or None, before=f.get("before") or None,
@@ -4774,6 +4786,27 @@ class RecordPages:
                 raise Rendered(code, self.layout(req, "Not placed", body)) from None
             raise Rendered(code, self.page_record({**req, "query": {}, "_work": {"error": exc}}, rtype, rid)) from None
         raise self._redirect(back or self.record_href(ref))
+
+    def _post_move_to_place(self, me, ref: str, to: str):
+        """A record moved to another place (``Hub.place``): no new version, and nothing of what it says changes. Answers in JSON:
+        the place it is in now (its path, as the member reads it), or why it was refused, in words."""
+        from .server import Rendered, _json
+        hub = self.hub
+        head = {"Content-Type": "application/json"}
+        before, rt0 = hub.records.read(*ref.split("/", 1)), hub.record_type(ref.split("/", 1)[0])
+        was = schema.ref_of(schema.first(before, rt0.owner["path"])) if before and rt0 and rt0.owner else None
+        try:
+            rec = hub.place(me, ref, to)
+        except (Denied, Invalid, NotFound) as exc:
+            code = 409 if isinstance(exc, Conflict) else 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
+            raise Rendered(code, _json({"ok": False, "error": str(exc), "problems": list(getattr(exc, "problems", None) or [])}).decode(),
+                           headers=head) from None
+        rt = hub.record_type(rec["resourceType"])
+        now = schema.ref_of(schema.first(rec, rt.owner["path"]))
+        idx = hub.places(me)
+        raise Rendered(200, _json({"ok": True, "ref": ref, "from": was, "to": now,
+                                   "path": idx.label(now) if now and idx.get(now) is not None else now,
+                                   "title": hub.title(rec)}).decode(), headers=head)
 
     def post_attach(self, req, rtype, rid):
         """A file from the record page: kept in the hub, then put in the record's attachment field (a list field

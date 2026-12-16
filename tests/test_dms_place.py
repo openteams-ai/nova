@@ -30,13 +30,13 @@ def released_template(h):
     return t
 
 
-def test_a_documents_form_asks_one_location_and_not_in_folder_and_kept_in(dms, server):
+def test_a_new_documents_form_asks_one_location_and_not_in_folder_and_kept_in(dms, server):
+    """(A document already made is moved, not edited: its edit form has no Location, tests/test_move_place.py.)"""
     h = dms
     rana = token(h, "rana")
     where = space(h, "Manual")
     inner = folder(h, "rana", "Procedures", where)
-    d = doc(h, "rana", "Hand washing", inner)
-    code, html = call(server, "GET", f"/records/Document/{d['id']}?edit=1", rana)
+    code, html = call(server, "GET", "/records/Document/new", rana)
     assert code == 200
     assert html.count("Location") >= 1 and "In folder" not in html and "Kept in" not in html
     assert '<select name="owned_by"' in html and '<select name="parent"' not in html
@@ -45,42 +45,12 @@ def test_a_documents_form_asks_one_location_and_not_in_folder_and_kept_in(dms, s
     assert got[ref(inner)].startswith("Procedures (DFOLD-") and got[ref(inner)].endswith(", in Manual")   # a folder: itself first, then its path
 
 
-def test_moving_a_document_by_its_location_moves_its_parent_with_it(dms, server):
-    h = dms
-    rana = token(h, "rana")
-    where = space(h, "Manual")
-    one, two = folder(h, "rana", "One", where), folder(h, "rana", "Two", where)
-    d = doc(h, "rana", "Hand washing", one)
-    version = h.records.read("Document", d["id"])["meta"]["versionId"]
-    code, _ = call(server, "POST", f"/records/Document/{d['id']}/edit", rana,
-                   form={"_version": str(version), "owned_by": ref(two)})
-    assert code == 303
-    now = read(h, ref(d))
-    assert target(now["owned_by"]) == ref(two) and target(now["parent"]) == ref(two)
-    version = now["meta"]["versionId"]
-    call(server, "POST", f"/records/Document/{d['id']}/edit", rana, form={"_version": str(version), "owned_by": ref(where)})
-    top = read(h, ref(d))
-    assert target(top["owned_by"]) == ref(where) and not top.get("parent")   # at the top of the space: no folder
-
-
-def test_the_location_leaves_out_the_record_itself_what_is_inside_it_and_a_released_templates_folders(dms, server):
+def test_the_new_location_leaves_out_a_released_templates_folders(dms, server):
     h = dms
     rana = token(h, "rana")
     t = released_template(h)
     where = space(h, "Work")
-    top = folder(h, "rana", "Top", where)
-    inside = folder(h, "rana", "Inside", top)
     side = folder(h, "rana", "Side", where)
-    code, html = call(server, "GET", f"/records/DocumentFolder/{top['id']}?edit=1", rana)
-    assert code == 200
-    got = options(html, "owned_by")
-    assert ref(top) not in got and ref(inside) not in got      # not itself, nor inside itself
-    assert ref(side) in got and ref(where) in got
-    # a document in the work space: a released template's folders are not places it may go (they are locked)
-    d = doc(h, "rana", "A document", side)
-    code, html = call(server, "GET", f"/records/Document/{d['id']}?edit=1", rana)
-    got = options(html, "owned_by")
-    assert t["vol1"] not in got and t["deep"] not in got and t["template"] not in got
     # a new document, from nowhere in particular: every place that takes it, still none of the locked ones
     code, html = call(server, "GET", "/records/Document/new", rana)
     got = options(html, "owned_by")
@@ -226,7 +196,7 @@ def test_a_record_stays_in_its_space_by_a_tool_and_by_an_update_and_may_move_wit
                and "update_document" in {t["name"] for t in mcp.tools(h, s["id"], rana)})
     version = read(h, ref(d))["meta"]["versionId"]
     got = mcp.call_tool(h, sid, rana, "update_document", {"id": d["id"], "version": version, "owned_by": ref(away)})
-    assert got.get("isError") and "moves only within it" in str(got)
+    assert got.get("isError") and "owned_by: is not an argument of this tool" in str(got)   # a place is moved, not updated
     assert target(read(h, ref(d))["owned_by"]) == ref(here)
     h.update_record(rana, ref(d), {"owned_by": {"reference": ref(inner)}})                    # within its space: fine
     assert target(read(h, ref(d))["parent"]) == ref(inner)
@@ -333,8 +303,7 @@ def test_a_location_choice_begins_with_what_tells_it_apart_and_keeps_its_path_as
     where = space(h, "Manual")
     mid = folder(h, "rana", "December 2026", where)
     inner = folder(h, "rana", "Submissions", mid)
-    d = doc(h, "rana", "Hand washing", inner)
-    code, html = call(server, "GET", f"/records/Document/{d['id']}?edit=1", rana)
+    code, html = call(server, "GET", "/records/Document/new", rana)
     assert code == 200
     sel = html.split('<select name="owned_by"', 1)[1].split("</select>", 1)[0]
     row = re.search(rf'<option value="{re.escape(ref(inner))}"[^>]*>', sel).group(0)

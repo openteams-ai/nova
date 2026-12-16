@@ -44,6 +44,7 @@ from . import acting, keep, schema, sources, visibility, web_access
 from . import views as viewmod
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
+from .places import is_folder_tree
 from .store import Transient
 from . import decimals
 
@@ -512,6 +513,15 @@ WRITE = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": Fals
 CHANGE = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False}
 
 
+REF_PATTERN = "^[A-Za-z][A-Za-z0-9]*/[A-Za-z0-9_.-]+$"
+
+
+def _is_place_field(hub, rt, f: dict) -> bool:
+    """Whether ``f`` says where a record of ``rt`` is kept (its owner or its parent) in a tree of folders: a move
+    (``move_to_place``) changes it, an update does not take it."""
+    return bool(is_folder_tree(hub, rt) and f["path"] in (rt.owner["path"], rt.parent, (rt.field(rt.parent) or {}).get("path")))
+
+
 # ================================================================================================ tools
 def tools(hub, sid: str, member: dict) -> list[dict]:
     """The tools this member sees on this server, generated from the definitions in force. Each carries ``_call``
@@ -565,13 +575,22 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
                  "description": f"Make {schema.a_an(lab.lower())}.{start}", "inputSchema": _obj(props, req),
                  "annotations": {**WRITE, "title": f"New {lab.lower()}"}, "_call": ("create", rt.id)})
         if fs:
-            uprops, _ = _fields_props(hub, fs, all_optional=True)
+            uprops, _ = _fields_props(hub, [f for f in fs if not _is_place_field(hub, rt, f)], all_optional=True)
             uprops = {"id": ID_PROP, "version": VERSION_PROP, **uprops,
                       "comment": {"type": "string", "description": "why (kept with the version)"}}
             add({"name": f"update_{n}", "title": f"Change {schema.a_an(lab.lower())}",
                  "description": f"Change fields of {schema.a_an(lab.lower())}; fields left out stay as they are, null clears one.",
                  "inputSchema": _obj(uprops, ["id", "version"]),
                  "annotations": {**CHANGE, "title": f"Change {schema.a_an(lab.lower())}"}, "_call": ("update", rt.id)})
+        if is_folder_tree(hub, rt):   # where a record is kept: moved, never edited (``Hub.place``: no new version)
+            add({"name": "move_to_place", "title": "Move to another place",
+                 "description": "Move a record to another place (a space, or a folder) it may be kept in. Where a record "
+                                "is kept is not part of what it says: a move makes no new version and changes nothing of its "
+                                "content, signatures, approvals or state. A place that does not take it refuses, in words.",
+                 "inputSchema": _obj({"ref": {"type": "string", "pattern": REF_PATTERN, "description": "the record to move (Type/id)"},
+                                      "to": {"type": "string", "pattern": REF_PATTERN,
+                                             "description": "the space or folder to keep it in (Type/id)"}}, ["ref", "to"]),
+                 "annotations": {**CHANGE, "title": "Move to another place"}, "_call": ("move_to_place", None)})
         sibs = sorted(o.id for o in _types(hub, sid) if o.id != rt.id and not o.abstract
                       and hub.root_of(o) == hub.root_of(rt) and hub.may_create(member, o.id))
         if sibs:
@@ -1000,6 +1019,13 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
         rt = hub.record_type(target)
         rec = hub.create_record(member, target, _values(rt, a), cause=seq)
         return {**_summary(hub, rt, rec), "_text": f"made {target}/{rec['id']}"}
+    if what == "move_to_place":
+        ref = hub.resolve_ref(a["ref"]) or a["ref"]
+        if acting.is_model(member) and not acting.may_see_ref(hub, member, ref):
+            raise NotFound(f"there is no {a['ref']}")
+        rec = hub.place(member, ref, a["to"])
+        rt = hub.record_type(rec.get("resourceType") or ref.split("/", 1)[0])
+        return {**_summary(hub, rt, rec), "_text": f"{ref} is kept in {a['to']}"}
     if what == "change_kind":
         rt = hub.record_type(target)
         ref = f"{target}/{a['id']}"

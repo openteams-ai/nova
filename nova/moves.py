@@ -716,7 +716,25 @@ class MovesMixin:
         for e in signed:  # a signature that moved nothing
             out.append({"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "signature",
                         "meaning": (e["data"].get("signed") or {}).get("meaning")})
+        out += self._relocations(viewer, ref, cut)
         return out
+
+    def _relocations(self, viewer: dict, ref: str, cut) -> list[dict]:
+        """Each move of the record to another place (``Hub.place``, ``record.moved``) as ``{"seq", "at", "actor", "kind":
+        "relocated", "from", "to", "from_label", "to_label"}``: the places named by where they are, as the viewer may read
+        them. A move makes no version, so it has none."""
+        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": "record.moved"}, sort=[("seq", ASC)])
+        if cut and cut[1] is not None:
+            events = [e for e in events if e["seq"] < cut[1]]
+        if not events:
+            return []
+        idx = self.places(viewer)
+        word = lambda r: idx.label(r) if r and idx.get(r) is not None and idx.reaches(r) else "a place you may not read"  # noqa: E731
+        return [{"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "relocated", "version": None,
+                 "from": (e.get("data") or {}).get("from"), "to": (e.get("data") or {}).get("to"),
+                 "from_label": word((e.get("data") or {}).get("from")), "to_label": word((e.get("data") or {}).get("to")),
+                 "unread": False, "hide": None, "comment": None}
+                for e in events]
 
     def record_timeline(self, viewer: dict, ref: str, *, activity: list[dict] | None = None) -> list[dict]:
         """The record's history as one list in words, oldest first: its edits (which fields changed), its moves (who,
@@ -748,6 +766,8 @@ class MovesMixin:
                     text += " (and fields you may not read)"
                 if c["signed"]:
                     text += f"; signed {c['signed']['meaning']!r} by {who(c['signed']['actor'])}"
+            elif kind == "relocated":
+                text = f"Moved from {c['from_label']} to {c['to_label']}"
             elif kind == "edit" and c.get("placed"):
                 text = "Placed" + (", changing " + ", ".join(c["changed"]) if c["changed"] else "")
                 if c["unread"]:
