@@ -70,8 +70,32 @@ PLAN_EXAMPLE = ('{"steps": [{"op": "replace", "find": "words as written", "with"
 OPS = {"replace": ("find", "with"), "insert": ("after", "text"), "comment": ("on", "text")}
 
 
+def _step_of(row: dict) -> dict:
+    """What a track entry says of the workflow step that gave the edit (``{}`` for a comment's mention)."""
+    return {"step": row["step"]["id"]} if row.get("step") else {}
+
+
 class EditRefused(Denied):
     """The edit may not start: the mention is not the agent's to act on, or its writer may not edit this document."""
+
+
+def file_of(hub, row: dict, rec: dict, rtype: str) -> tuple[str, dict]:
+    """The attachment field and the file the mention is about: the one its comment is in (``field`` and ``file``), else
+    the record's only office file."""
+    rt = hub.record_type(rtype)
+    fields = [f for f in rt.fields if f["type"] == "attachment" and f.get("office")]
+    if row.get("field"):
+        fields = [f for f in fields if f["name"] == row["field"]]
+    found = []
+    for f in fields:
+        now = rec.get(f["path"].removesuffix(".*"))
+        for a in (now if isinstance(now, list) else [now]):
+            if isinstance(a, dict) and a.get("blob") and (not row.get("file") or a.get("name") == row["file"]):
+                found.append((f["name"], a))
+    if len(found) != 1:
+        raise EditRefused("it is not clear which file to edit (the record holds "
+                          f"{'none' if not found else 'several'} that it could be)")
+    return found[0]
 
 
 class Stopped(Exception):
@@ -308,7 +332,7 @@ class Coedit:
         def refuse(why: str):
             if not quiet:
                 hub.db.surviving(lambda: hub.track.append(agent, "coedit.refused", row["ref"], run_id=row.get("run"),
-                                                          data={"mention": mention_id, "why": why[:300]}))
+                                                          data={"mention": mention_id, "why": why[:300], **_step_of(row)}))
             raise EditRefused(why)
         if row.get("answered") or row.get("declined") or row.get("deleted"):
             refuse("this mention is closed (answered, put aside or deleted), so it asks nothing more of the agent")
@@ -319,9 +343,12 @@ class Coedit:
         except HubError:
             writer = None
         if not writer or writer.get("kind") != "person" or writer.get("status") != "active":
-            refuse("only a person's comment gives an agent work, and the person who wrote this one is not here")
+            refuse(("only a person's move gives an agent work, and the person who made this one is not here"
+                    if row.get("step") else
+                    "only a person's comment gives an agent work, and the person who wrote this one is not here"))
         ref = row["ref"]
         rtype = ref.split("/", 1)[0]
+        asks = "their move" if row.get("step") else "their comment"
         # the comment can assign only what its writer could do: the document must be one they may edit, and a draft
         try:
             rec = hub.read_record(writer, ref)
@@ -339,9 +366,9 @@ class Coedit:
                 refuse("this document is in review: only comments are kept in it, and an agent edits a draft")
             why = w.edit_by_refusal(writer, rec)
             if why:
-                refuse(f"{writer['name']} may not edit this document, so their comment cannot ask an agent to: {why}")
+                refuse(f"{writer['name']} may not edit this document, so {asks} cannot ask an agent to: {why}")
             if not w.may_edit(writer, rec, fld, name=att.get("name") or "", ctype=att.get("contentType") or ""):
-                refuse(f"{writer['name']} may not edit this document, so their comment cannot ask an agent to")
+                refuse(f"{writer['name']} may not edit this document, so {asks} cannot ask an agent to")
             # the agent itself: it reads the record, may change it where the scheme lets it, and is let in the draft
             hub.require_allowed(agent, "view", ("type", rtype), "read this record")
             hub.read_record(agent, ref)
@@ -363,22 +390,7 @@ class Coedit:
                     deadline=time.monotonic() + self.edit_seconds)
 
     def _file_of(self, row: dict, rec: dict, rtype: str) -> tuple[str, dict]:
-        """The attachment field and the file the mention is about: the one its comment is in (``field`` and ``file``), else
-        the record's only office file."""
-        rt = self.hub.record_type(rtype)
-        fields = [f for f in rt.fields if f["type"] == "attachment" and f.get("office")]
-        if row.get("field"):
-            fields = [f for f in fields if f["name"] == row["field"]]
-        found = []
-        for f in fields:
-            now = rec.get(f["path"].removesuffix(".*"))
-            for a in (now if isinstance(now, list) else [now]):
-                if isinstance(a, dict) and a.get("blob") and (not row.get("file") or a.get("name") == row["file"]):
-                    found.append((f["name"], a))
-        if len(found) != 1:
-            raise EditRefused("the comment does not say which file to edit (the record holds "
-                              f"{'none' if not found else 'several'} that it could be)")
-        return found[0]
+        return file_of(self.hub, row, rec, rtype)
 
     # -------------------------------------------------------------------------------------------- the edit
     def edit(self, mention_id: str, plan) -> dict:
@@ -391,7 +403,7 @@ class Coedit:
         ed.steps = steps
         hub, w = self.hub, self.wopi
         who, run = ed.agent, ed.mention.get("run")
-        base = {"mention": mention_id, "edit": ed.id}
+        base = {"mention": mention_id, "edit": ed.id, **_step_of(ed.mention)}
         # the token is for this mention's file and this edit only; the session names the edit it is for
         w.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}": {"mention": mention_id, "by": who["id"]}}})
         ed.token, ed.ttl = w.issue(who, ed.sess["_id"], write=True, origin=w.cool.origin,

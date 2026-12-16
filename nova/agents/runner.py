@@ -76,6 +76,13 @@ MENTION_EDITING = (
     "change: replace, insert or comment steps, each quoting words of the document exactly as they are written, from one "
     "line and found once. Nova checks the plan and makes the changes as tracked changes, then tells the thread what was "
     "changed, so you write no answer of your own after it. If the comment only asks a question, do not use edit_file.")
+# The same, for a mention a workflow step gave (``mention.step``): the words around its name are the step's instructions.
+STEP_EDITING = (
+    "\n\nA workflow step gave you this Word document to change, with the instructions in the words around your name. "
+    "Give your tool edit_file one plan with every change the instructions ask: replace, insert or comment steps, each "
+    "quoting words of the document exactly as they are written, from one line and found once. Nova checks the plan and "
+    "makes the changes as tracked changes, then tells the record what was changed, so you write no answer of your own "
+    "after it. If the instructions need no change, send no plan.")
 BAD_PLANS = 2           # edit plans a model may send before the agent tells the thread it could not (one correction)
 READ_CHARS = 16000     # characters of what it read that go into the answer's prompt (the newest first, cut to fit)
 READS_DOCS = "the organization's documents"
@@ -372,6 +379,8 @@ class AgentRunner:
                     self.set_aside.add(iid)
             return "unreadable"
         mid, feedback, why = ctx["mention"]["id"], [], "I am not sure"
+        if ctx["mention"].get("step"):
+            return self._answer_step(me, iid, mid, ctx)
         read = []
         try:
             got = self._read_for_mention(me, iid, mid, without_text(ctx))
@@ -436,6 +445,24 @@ class AgentRunner:
         self.log(f"[{me['id']}] could not answer mention {mid}: {why}")
         return "declined"
 
+    def _answer_step(self, me: dict, iid: str, mid: str, ctx: dict) -> str:
+        """A mention a workflow step gave: the agent edits the document or the record is told why not, in Nova's words
+        (the plan's report, or the refusal's), never the model's: it writes a plan, nothing else is posted for it."""
+        if not ctx["mention"].get("edit"):  # not allowed now (the hub says why, and tracks it)
+            got = self.client.mention_sources(mid, "edit_file", {})
+            say = (got.get("edit") or {}).get("report") or "I did not change the document."
+        else:
+            try:
+                got = self._read_for_mention(me, iid, mid, without_text(ctx))
+                edit = next((r["edit"] for r in got if r.get("edit")), None)
+                say = edit["report"] if edit else "I did not change the document: I made no edit plan."
+            except ModelError as exc:
+                self.log(f"[{me['id']}] model failed on the edit for mention {mid}: {exc}")
+                say = "I did not change the document: my model did not answer."
+        self.client.reply_mention(mid, say)
+        self.log(f"[{me['id']}] answered the step's mention {mid}: {say.splitlines()[0][:80]}")
+        return "answered"
+
     def _read_for_mention(self, me: dict, iid: str, mid: str, ctx: dict) -> list[dict]:
         """What the agent reads of the record's documents before it answers a mention: ``[{tool, args, text}]`` in
         order, each text the hub's framed one (and a file kept from a model off the premises is the hub's note, as for a
@@ -446,7 +473,8 @@ class AgentRunner:
         offered = srcs.MENTION_TOOLS + ((srcs.MENTION_EDIT_TOOL,) if (ctx.get("mention") or {}).get("edit") else ())
         tools = [{k: t[k] for k in ("name", "description", "schema")} for t in offered]
         system, prompt = self.gateway.reply_system(me, ctx, me.get("organization", "the organization"))
-        system += MENTION_READING.format(calls=srcs.MENTION_CALLS) + (MENTION_EDITING if len(offered) > 2 else "")
+        system += MENTION_READING.format(calls=srcs.MENTION_CALLS) + (
+            (STEP_EDITING if (ctx.get("mention") or {}).get("step") else MENTION_EDITING) if len(offered) > 2 else "")
         messages = [{"role": "person", "body": prompt}]
         sent = _Sent(self, me, iid)
         seen = {"step": {"id": "mention", "kind": "mention", "skill": "mention", "title": "Read for a mention"},

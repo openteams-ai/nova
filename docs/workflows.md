@@ -1225,6 +1225,40 @@ workflow's notice may disclose a field to whoever it tells, as `message.send` do
 `text` is the notice's title (200 characters at most). `link` is the record the notice opens, and `about` a record
 whose being done closes the notice. It writes none of the record's fields.
 
+#### agent_edit: an agent edits the record's file
+
+`agent_edit` gives an agent the edit of the run's record's Word document when the edge is taken, as tracked changes in
+Collabora that people accept or reject:
+
+```json
+{
+  "edge": [
+    {
+      "id": "ask-edit",
+      "do": [
+        {
+          "id": "edit",
+          "action": "agent_edit",
+          "params": {
+            "agent": "scribe-agent",
+            "instructions": "Shorten the summary to two sentences."
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`agent` is a member id and `instructions` is what it is asked; `field` names the attachment field when the record holds
+more than one office file. The edit is made for the person whose move entered the state (the one who did the work the edge
+follows, else who started the run), so every rule of an @mention that asks an agent to edit holds for them: they must be an
+active person who may edit this draft, the document must be a draft and not the revision in force, and the agent must be
+active and no web agent. The move is never held up or undone: the action only gives the agent the work, which it does
+after the move, as for a mention (it reads the file, writes an edit plan, Nova checks it and makes it, and the record gets
+the agent's comment in Nova's own words saying what changed or why not). What cannot be asked at all is written on the
+record as the workflow's own note and on the track (`coedit.refused`). One is asked for a step of a run.
+
 #### record.comment: a note on the record's comment thread
 
 `record.comment` appends a comment to the run's own record, written by the person a step names, so a note a person gave at

@@ -380,6 +380,75 @@ def act_record_comment(engine, run, step, params, actor):
     return {"commented": True, "comment": made["id"]}
 
 
+def _edit_mover(engine, run, step) -> dict | None:
+    """The person whose move entered the state this edge leads to: whoever did the work the edge follows (as
+    ``_move_record`` names them), else the one who started the run. None when no active person did."""
+    hub = engine.hub
+    names = [(run["steps"].get(s) or {}).get("by") for s in reversed(step.needs or [])]
+    names.append(run.get("started_by"))
+    for by in names:
+        m = hub.db.members.get(by) if isinstance(by, str) else None
+        if m and m.get("kind") == "person" and m.get("status") == "active":
+            return m
+    return None
+
+
+def act_agent_edit(engine, run, step, params, actor):
+    """agent_edit: the agent edits the run's record's file when the edge is taken, as tracked changes in Collabora
+    (``nova/integrations/coedit.py``), for the person whose move entered the state. Params: ``agent`` (a member id),
+    ``instructions`` (what it is asked to change), ``field`` (the attachment field, when the record holds more than one
+    office file).
+
+    The move is never held up or undone by it: this only gives the agent the work (the same notice and row an @mention
+    gives, ``Mentions.assign_step``) and returns; the agent reads the file, writes an edit plan, and Nova checks and makes
+    it after the move, where every rule of ``Coedit.allow`` is asked of the mover then (an active person who may edit this
+    draft; the document is a draft, not the revision in force; the agent is active and no web agent). What cannot be asked
+    at all (no such agent, a web agent, no person's move, no unique file) never raises: it is written on the record as
+    the workflow's own note and put on the track as ``coedit.refused``, and the output says ``queued`` false and why.
+    Returns ``{"queued": bool, "why": str, "mention": id}``."""
+    from .hub import HubError
+    from .integrations import coedit as ce
+    from .mentions import mentions_of
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    aid = str(params.get("agent") or "").removeprefix("member:")
+    what = str(params.get("instructions") or "").strip()
+    agent = hub.db.members.get(aid) if aid else None
+    name = (agent or {}).get("name") or aid or "the agent"
+    try:
+        if "/" not in ref:
+            raise ce.EditRefused("the run has no record whose file could be edited")
+        if agent is None:
+            raise ce.EditRefused(f"there is no member {aid!r}")
+        if not what:
+            raise ce.EditRefused("there are no instructions to follow")
+        mover = _edit_mover(engine, run, step)
+        if mover is None:
+            raise ce.EditRefused("no active person's move entered this state, so there is no one the edit is for")
+        rec = hub.records.read(*ref.split("/", 1))
+        if rec is None:
+            raise ce.EditRefused(f"there is no {ref}")
+        field = str(params.get("field") or "")
+        row = {"field": field, "file": ""}
+        fld, att = ce.file_of(hub, row, rec, ref.split("/", 1)[0])
+        cause = (engine._via or (None, None))[1]
+        made = mentions_of(hub).assign_step(mover, ref, agent, what, step={"run": run["id"], "id": step.id,
+                                                                       "workflow": run["workflow_id"]},
+                                        field=fld, file=att.get("name") or "", cause=cause)
+        return {"queued": True, "why": "", "mention": made["id"],
+                "summary": f"asked {name} to edit the file for {mover['name']}"}
+    except (HubError, ValueError) as exc:  # told, and the move goes on: an edit the agent cannot be asked for is no failure
+        why = str(exc) or "it could not be asked"
+    hub.track.append(actor, "coedit.refused", ref, run_id=run["id"],
+                     data={"step": step.id, "agent": aid, "why": why[:300]})
+    try:
+        from .live import live_of
+        live_of(hub).comment(actor, ref, f"{name} was not asked to change the document: {why}", run=run["id"])
+    except (HubError, ValueError):
+        pass  # the track has it
+    return {"queued": False, "why": why, "mention": "", "summary": f"did not ask {name} to edit the file: {why}"}
+
+
 def act_notice_send(engine, run, step, params, actor):
     """notice.send: a notice on the board of the members or the role it names, at once, from the workflow and not from a
     person (it hangs on the run, so the inbox shows the workflow it came from). ``to`` is ``member:<id>``, ``role:<id>``, a
@@ -673,6 +742,7 @@ CORE_ACTIONS = {
     "record.comment": act_record_comment,
     "record.update": act_record_update,
     "notice.send": act_notice_send,
+    "agent_edit": act_agent_edit,
     "workflow.start": act_workflow_start,
     "context.set": act_context_set,
 }
@@ -732,6 +802,11 @@ CORE_ACTION_PARAMS = {
         _p("about", "About", "ref", help="the record whose completion closes the notice"),
         _p("priority", "Priority", "choice", choices=["normal", "urgent"]),
     ],
+    "agent_edit": [
+        _p("agent", "Agent", "member", True, "the agent that edits the file"),
+        _p("instructions", "Instructions", "text", True, "what it is asked to change in the file"),
+        _p("field", "File field", help="the record's attachment field, when it holds more than one office file"),
+    ],
     "workflow.start": [
         _p("workflow", "Workflow", required=True, help="the workflow's id"),
         _p("record", "Record", "ref", help="the record it is about; this run's when not given"),
@@ -762,6 +837,7 @@ CORE_ACTION_WORDS = {
     "record.comment": "Comment on the record",
     "record.update": "Update a record",
     "notice.send": "Send a notice",
+    "agent_edit": "Have an agent edit the record's file",
     "workflow.start": "Start a workflow",
     "context.set": "Keep a value for later steps",
     "booking.book": "Book a slot",

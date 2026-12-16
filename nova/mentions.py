@@ -260,7 +260,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
         return False
 
     def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="", comment="",
-              thread="", follow_up: bool = False, writer: str = "") -> dict:
+              thread="", follow_up: bool = False, writer: str = "", step: dict | None = None) -> dict:
         hub = self.hub
         from .engine import _item_doc, _new_id, home_run
         mid = newid.new("mn-")
@@ -287,13 +287,39 @@ the file in ``field`` it is about, when it is about a file rather than the field
                    "kind": m["kind"], "by": author["id"], "anchor": anchor, "field": field, "file": file or "",
                    "comment": comment or "", "thread": thread or "", "quote": quote[:500], **({"source": source} if source else {}),
                    **({"writer": writer} if writer else {}),
-                   "around": text.strip()[:160] if follow_up else _around(text, m["id"]),
-                   **({"follow_up": True} if follow_up else {}),
+                   "around": text.strip()[:2000 if step else 160] if (follow_up or step) else _around(text, m["id"]),
+                   **({"follow_up": True} if follow_up else {}), **({"step": step} if step else {}),
                    "at": utcnow(), "item": item_id, "run": run_id, "answered": False}
             self.db.mentions.insert(doc)
         if m["kind"] == "agent":
             hub.wake_agents()
         return doc
+
+    def assign_step(self, mover: dict, ref: str, agent: dict, instructions: str, *, step: dict, field: str = "",
+                    file: str = "", cause: int | None = None) -> dict:
+        """A workflow step gives ``agent`` the edit of ``ref``'s file, for ``mover`` (the person whose move entered the state):
+        the same kind of work a comment that mentions the agent assigns, with the same notice and row (``step`` says which
+        step of which run it came from, and ``instructions`` are what the agent is asked, held as the words around its name),
+        so the agent reads, plans and answers as for a mention, and every rule of ``Coedit.allow`` is asked of ``mover`` when
+        it starts. Nothing here edits. One is made for a step of a run: asking again is :class:`~nova.hub.Invalid`. Refused
+        in words (:class:`~nova.hub.Denied` or ``Invalid``) when ``agent`` is no active agent that answers, cannot read the
+        record, or ``mover`` is no active person."""
+        hub = self.hub
+        if agent.get("kind") != "agent" or agent.get("status") != "active":
+            raise Invalid(f"{agent.get('name') or agent.get('id')} is not an active agent, so it edits nothing")
+        if hub.is_web_agent(agent):
+            raise Denied(f"{agent['name']} reads outside words, so it writes no document: it only answers")
+        if not hub.hears_mentions(agent):
+            raise Denied(f"{agent['name']} is not given work here")
+        if mover.get("kind") != "person" or mover.get("status") != "active":
+            raise Invalid("only a person's move gives an agent work, and no active person made this one")
+        if not self.may_see(agent, ref):
+            raise Denied(f"{agent['name']} may not read this record, so it cannot edit its file")
+        anchor = f"step:{step['run']}:{step['id']}"
+        if self.db.mentions.find_one({"anchor": anchor, "member": agent["id"]}):
+            raise Invalid(f"{agent['name']} was asked to edit for this step already: it is asked once")
+        return self._send(mover, ref, agent, text=instructions, anchor=anchor, quote="", field=field, file=file,
+                          cause=cause, step=step)
 
     def get(self, mid: str) -> dict:
         row = self.db.mentions.get(mid)
@@ -388,6 +414,10 @@ the file in ``field`` it is about, when it is about a file rather than the field
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
         mention["file"] = row.get("file") or ""
         mention["edit"] = self.may_edit_for(member, row)
+        if row.get("step"):  # given by a workflow step: what it asks is its instructions, and why not is said, not guessed
+            mention["step"] = True
+            if not mention["edit"]:
+                mention["edit_why"] = self.edit_refusal(member, row)
         if row.get("deleted"):  # the comment it was made in was deleted since: not what it said
             mention["around"] = _live().DELETED_WORDS + "."
         rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
@@ -413,11 +443,18 @@ the file in ``field`` it is about, when it is about a file rather than the field
     def may_edit_for(self, member: dict, row: dict) -> bool:
         """Whether ``member`` is offered ``edit_file`` for this mention: Collabora is set up here, the mention is open and
         for an agent that is not a web agent, and the comment's writer may edit this draft (``Coedit.offer``)."""
+        return not self.edit_refusal(member, row)
+
+    def edit_refusal(self, member: dict, row: dict) -> str:
+        """``""`` when ``member`` may be offered ``edit_file`` for this mention, else why not in words (quietly: nothing is
+        joined, opened or put on the track)."""
         wopi = getattr(self.hub, "wopi", None)
-        if wopi is None or member.get("kind") != "agent" or row.get("answered") or row.get("declined") or row.get("edited"):
-            return False
+        if wopi is None:
+            return "documents are not edited here: Collabora is not set up"
+        if member.get("kind") != "agent" or row.get("answered") or row.get("declined") or row.get("edited"):
+            return "this was answered, put aside or edited for already, or is not for an agent"
         from .integrations.coedit import Coedit
-        return not Coedit(wopi).offer(row["id"])
+        return Coedit(wopi).offer(row["id"])
 
     def reply(self, member: dict, mid: str, body: str = "", *, suggest: dict | None = None) -> dict:
         """The mentioned member answers where they were mentioned: in its thread, or (mentioned in the record's text
@@ -553,6 +590,13 @@ the file in ``field`` it is about, when it is about a file rather than the field
         from .integrations import coedit as ce
         hub, mid = self.hub, row["id"]
         wopi = getattr(hub, "wopi", None)
+        if row.get("step") and args.get("steps") is None:  # a step's agent that may not edit asks only why: the refusal is told
+            why = self.edit_refusal(member, row) or "no edit plan was made"
+            hub.track.append(member, "coedit.refused", row["ref"], run_id=row.get("run"),
+                             data={"mention": mid, "step": row["step"]["id"], "why": why[:300]})
+            self.db.mentions.set(mid, {"edited": True})
+            text = f"I did not change the document: {why}"
+            return {"body": text, "error": True, "refused": True, "spent": True, "edit": {"done": False, "report": text}}
         if wopi is None:
             return refuse("documents are not edited here: Collabora is not set up")
         try:
