@@ -52,7 +52,7 @@ def test_the_notice_that_gave_work_is_done_when_a_move_of_the_record_does_the_wo
     from test_work_handoff import _file, post
     hub = dms
     rana = M(hub, "rana")
-    d = make_doc(hub, rana, {"title": "Mooring procedure", "body": "Tie up fore and aft.", "keeper": "rana", "file": _file(hub)})
+    d = make_doc(hub, rana, {"title": "Mooring procedure", "words": "Tie up fore and aft.", "keeper": "rana", "file": _file(hub)})
     run = open_run(hub, "dms-document", f"Document/{d['id']}")
     step = hub.workflow("dms-document")[0].step("revise")
     hub.engine.told_of_work(run, step, "rana", "Revise is yours to do.")

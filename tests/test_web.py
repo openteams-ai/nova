@@ -462,16 +462,16 @@ def test_any_record_has_a_page_with_its_fields_links_history_and_signatures(hub,
     assert code == 303
     sigs = call(server, "GET", f"/records/Document/{doc['id']}?tab=signatures", amara)[1]
     assert "Amara Okafor" in sigs and "current" in sigs
-    assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 422
+    assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"title": "New title"})[0] == 422
     assert call(server, "POST", f"/records/Document/{doc['id']}/move", rana, form={"to": "draft", "revision_reason": "Revised", "assign:dms-document/revise": "rana"})[0] == 303
-    assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"body": "New text"})[0] == 303
+    assert call(server, "POST", f"/records/Document/{doc['id']}/edit", rana, form={"title": "New title"})[0] == 303
     sigs = json.loads(call(server, "GET", f"/api/records/Document/{doc['id']}/signatures", amara)[1])
     assert sigs["signatures"][0]["current"] is False and len(sigs["seen"]) == 64
     # over the API the request's own token is the credential, and seen is still required
     api = f"/api/records/Document/{doc['id']}/signatures"
     assert call(server, "POST", api, amara, body={"meaning": "Noted"})[0] == 422
     hist = call(server, "GET", f"/records/Document/{doc['id']}?tab=history", rana)[1]
-    assert "history-table" in hist and "Body" in hist   # a row for the field the signed move wrote
+    assert "history-table" in hist and "Title" in hist   # a row for the field the signed move wrote
 
 
 def test_a_person_cannot_skip_a_move_reserved_to_workflows_from_the_page(hub, server):
@@ -1305,7 +1305,7 @@ def test_the_link_box_offers_records_to_link_by_their_number_or_words(notes):
     assert got[0]["target"] == "SOP-014" and got[0]["words"] == hub.short_title(sop)
     words = sop["title"].split()[0]
     got = json.loads(call(server, "GET", f"/api/links/suggest?type=Note&q={urllib.parse.quote(words)}", sam)[1])
-    assert {"target": hub.short_title(sop), "words": hub.short_title(sop)} in [  # a page is linked by its title
+    assert {"target": sop["meta"]["key"], "words": hub.short_title(sop)} in [  # a document has no text of its own: a page links it by its key
         {k: r[k] for k in ("target", "words")} for r in got["records"]]
     assert all(not r["target"].startswith("NTE") for r in got["records"])  # its own pages: by title, from the page
     assert json.loads(call(server, "GET", "/api/links/suggest?type=Note&q=sop-014",
@@ -1333,10 +1333,9 @@ def test_formatted_text_starts_its_editor_from_the_servers_own_safe_rendering(no
     assert 'aria-describedby="md-body-help"' in page and 'id="md-body-help"' in page
     assert '<datalist id="md-body-titles">' in page and '<option value="On-call guide">' in page
 
-    # a controlled document's text is formatted text too
-    assert any(f["path"] == "body" and f["type"] == "markdown" for f in hub.record_type("Document").fields)
-    form = call(server, "GET", "/records/Document/new", amara)[1]
-    assert 'class="markdown"' in form and 'class="md-start"' in form
+    # a controlled document has no formatted text of its own: its words are its file
+    assert hub.record_type("Document").field("body") is None
+    assert 'name="body"' not in call(server, "GET", "/records/Document/new", amara)[1]
 
 
 def test_the_member_menu_and_settings(hub, server):
@@ -1452,9 +1451,9 @@ def test_a_refused_create_or_edit_keeps_everything_typed(hub, server):
     assert '<span class="req" aria-hidden="true"> *</span>' in page and "required</p>" in page
     assert 'href="/start" data-modal>← Back</a>' in page
     rana = _modules(hub, server)
-    doc = make_doc(hub, hub.member("rana"), {"title": "Sharps", "body": "B."})
+    doc = make_doc(hub, hub.member("rana"), {"title": "Sharps", "words": "B."})
     url = f"/records/Document/{doc['id']}"
-    form = {"_version": str(doc["meta"]["versionId"]), "title": "", "body": "A new account of it"}
+    form = {"_version": str(doc["meta"]["versionId"]), "title": "", "change_summary": "A new account of it"}
     code, page = call(server, "POST", f"{url}/edit", rana, form=form)
     assert code == 422 and 'role="alert"' in page and "A new account of it" in page
 

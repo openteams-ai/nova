@@ -56,7 +56,7 @@ def _procedure(hub, installer: dict, folder: str, keeper: str) -> None:
         data = office_write.docx(title, [("h1", title), *(("p", line) for line in says)])
         file = hub.add_file(installer, "Document", data, f"SOP-014 revision {number}.docx", DOCX)
         released = {"revision": number, "status": "released", "effective": on, "change_summary": changed,
-                    "file": file, "body": "\n\n".join(says)}
+                    "file": file}
         if not ref:
             made = hub.create_record(installer, "Document", {
                 "title": title, "number": "SOP-014", "owned_by": {"reference": f"DocumentFolder/{folder}"},

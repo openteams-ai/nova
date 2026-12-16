@@ -1,0 +1,334 @@
+"""An agent edits a document live in Collabora, as tracked changes (``nova/integrations/coedit.py``, issue #193 phase P1).
+
+These run against the test Collabora (``scripts/test-collabora.sh``, CODE on 127.0.0.1:19981) and real Mongo: the hub's own
+WOPI endpoint is served over HTTP on a port the container can reach (``coedit_host.py``), the agent joins over Collabora's
+websocket as a person's session may be open, and what is saved is read back from the record's file. Where Collabora is
+expected (CI) one that does not answer fails the test; elsewhere they skip. Nothing here waits on a clock: each step waits
+for the reply it is about, and an autosave is never waited for."""
+
+import io
+import json
+import re
+import time
+import zipfile
+
+import pytest
+
+from conftest import M, make_doc, snapshot_onto
+from builders import dms as dms_data
+from nova import office_write
+from nova.hub import Denied, Invalid, member_ref
+from nova.integrations import collabora as cool
+from nova.integrations import coedit as ce
+from nova.integrations.wopi import Wopi
+from nova.live import Live
+from nova.mentions import mentions_of
+
+import coedit_host as H
+
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+OLD, NEW = "approve each request within two days", "approve each request the same day"
+TEXT = f"Visitors sign in at the front desk. The duty manager will {OLD}. Badges are returned on leaving."
+AGENT, PERSON = "scribe-agent", "rana"
+
+
+@pytest.fixture
+def stage(hub):
+    """A draft Word document kept by rana, her comment mentions the agent, and Nova's WOPI endpoint is served to the test
+    Collabora. Yields ``(hub, wopi, host, ref, mention)``."""
+    H.require_collabora()
+
+    def build(hub):
+        hub.approve_module_code(M(hub, "amara"), "dms")
+        hub.install_module(M(hub, "rana"), "dms")
+        dms_data.build(hub)
+        rana = M(hub, PERSON)
+        att = hub.add_file(rana, "Document", office_write.docx("Visitors", [("h1", "Visitors"), ("p", TEXT)]), "Visitors.docx", DOCX)
+        rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft", "file": att})
+        return f"Document/{rec['id']}"
+    ref = snapshot_onto(hub, "coedit:docs", build, modules=["dms"])
+    # the agent has the access any member of the author group has (the scheme's lists); it has no direct writes, and it is not
+    # on the draft's edit list: what lets it edit is a person's comment that mentions it
+    hub.authz.write([("group:document-author", "member", member_ref(AGENT))])
+    assert not hub.writes_directly(M(hub, AGENT))
+    hub._live = Live(hub)
+    w = Wopi(hub, cool.Collabora(H.CODE_URL, f"http://{H.BRIDGE}:{H.free_port()}"))
+    host = H.WopiHost(w, ref)
+    try:
+        yield hub, w, host, ref, asked(hub, ref)
+    finally:
+        host.stop()
+
+
+def asked(hub, ref, by=PERSON, text=f"@{AGENT} please change the two days to the same day"):
+    c = hub._live.comment(M(hub, by), ref, text)
+    return hub.db.mentions.find_one({"anchor": c["id"], "member": AGENT})
+
+
+def docx_parts(hub, ref) -> dict[str, str]:
+    rec = hub.read_record(M(hub, PERSON), ref)
+    data, _ = hub.read_file(M(hub, PERSON), ref, rec["file"]["blob"])
+    z = zipfile.ZipFile(io.BytesIO(data))
+    return {n: z.read(n).decode("utf-8", "replace") for n in z.namelist() if n.endswith(".xml")}
+
+
+def versions(hub, ref):
+    rtype, rid = ref.split("/", 1)
+    return list(hub.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", 1)]))
+
+
+def events(hub, action):
+    return [e for e in hub.db.events.find({"action": action}, sort="seq")]
+
+
+def replace(find=OLD, with_=NEW):
+    return {"op": "replace", "find": find, "with": with_}
+
+
+# ------------------------------------------------------------------------------------------------ the plan (no Collabora)
+def test_a_plan_is_checked_against_its_schema_and_a_model_cannot_slip_in_a_command():
+    ok = ce.check_plan({"steps": [replace(), {"op": "insert", "after": "a", "text": "b"}, {"op": "comment", "on": "a", "text": "why"}]})
+    assert [s["op"] for s in ok] == ["replace", "insert", "comment"]
+    assert ce.check_plan([replace()]) == [replace()]                                  # the list itself is a plan too
+    for bad in ({}, {"steps": []}, {"steps": "x"}, {"steps": [{"op": "delete", "find": "a"}]},
+                {"steps": [{"op": "replace", "find": "a"}]},                           # a text missing
+                {"steps": [{"op": "replace", "find": "a", "with": "b", "uno": ".uno:Quit"}]},   # nothing else rides along
+                {"steps": [{"op": "replace", "find": "two\nlines", "with": "b"}]},
+                {"steps": [{"op": "replace", "find": "   ", "with": "b"}]},
+                {"steps": [{"op": "replace", "find": "a" * (ce.MAX_QUOTE + 1), "with": "b"}]},
+                {"steps": [{"op": "comment", "on": "a", "text": "x" * (ce.MAX_TEXT + 1)}]},
+                {"steps": [replace()] * (ce.MAX_STEPS + 1)},
+                {"steps": [replace()], "uno": "x"}):
+        with pytest.raises(Invalid):
+            ce.check_plan(bad)
+
+
+# ------------------------------------------------------------------------------------------------ the rules
+def refused(hub, w, row, text):
+    with pytest.raises(ce.EditRefused) as exc:
+        ce.Coedit(w).edit(row["id"], {"steps": [replace()]})
+    assert text in str(exc.value), str(exc.value)
+    assert [e["data"]["mention"] for e in events(hub, "coedit.refused")] == [row["id"]]
+    return exc.value
+
+
+def test_a_document_in_force_is_not_edited_and_nothing_is_joined(stage):
+    hub, w, host, ref, _ = stage
+    installer = {"id": "module:dms", "kind": "automation", "name": "Document control", "status": "active"}
+    att = hub.add_file(M(hub, PERSON), "Document", office_write.docx("Visitors", [("p", TEXT)]), "Released.docx", DOCX)
+    rel = f"Document/{make_doc(hub, installer, {'title': 'Released', 'status': 'released', 'file': att})['id']}"
+    row = asked(hub, rel)
+    refused(hub, w, row, "not a draft")
+    assert not list(w.db.find({"ref": rel})) and len(versions(hub, rel)) == 1
+
+
+def test_a_comment_by_someone_who_may_not_edit_the_draft_cannot_ask_an_agent_to(stage):
+    hub, w, host, ref, _ = stage
+    assert hub.edit_by_refusal(M(hub, "jo"), hub.record_type("Document"), ref, hub.records.read(*ref.split("/", 1)))  # jo may only comment
+    row = asked(hub, ref, by="jo")
+    refused(hub, w, row, "Jo")
+    assert len(versions(hub, ref)) == 1
+
+
+def test_an_agents_comment_gives_it_no_work_and_a_closed_mention_asks_nothing(stage):
+    hub, w, host, ref, row = stage
+    hub.db.mentions.update({"_id": row["id"]}, {"$set": {"answered": True}})
+    refused(hub, w, row, "closed")
+
+
+def test_an_agent_has_no_standing_write_access_without_a_comment(stage):
+    hub, w, host, ref, row = stage
+    agent, rec = M(hub, AGENT), hub.read_record(M(hub, PERSON), ref)
+    assert not hub.writes_directly(agent) and w.edit_by_refusal(agent, rec)             # not a direct writer, not on edit_by
+    assert not w.may_edit(agent, rec, "file", name="Visitors.docx", ctype=DOCX)         # so its own token never writes
+    with pytest.raises(Denied):
+        hub.update_record(agent, ref, {"title": "mine"})
+
+
+# ------------------------------------------------------------------------------------------------ the edit
+def test_an_agent_replaces_words_as_a_tracked_change_and_the_version_is_its_own(stage):
+    hub, w, host, ref, row = stage
+    res = ce.Coedit(w).edit(row["id"], {"steps": [replace(), {"op": "insert", "after": "front desk", "text": " (main)"},
+                                                   {"op": "comment", "on": "Badges", "text": "The brief says same-day."}]})
+    assert res["stopped"] == "" and res["applied"] == 3 and res["saved"], res
+    doc = docx_parts(hub, ref)
+    body, name = doc["word/document.xml"], hub.member(AGENT)["name"]
+    assert len(re.findall(r"<w:ins\b", body)) >= 2 and len(re.findall(r"<w:del\b", body)) == 1       # tracked, not rewritten
+    assert "within two days" in re.search(r"<w:del\b.*?</w:del>", body, re.S).group(0)
+    assert set(re.findall(r'w:author="([^"]*)"', body + doc["word/comments.xml"])) == {name}
+    assert "The brief says same-day." in doc["word/comments.xml"]
+    text = "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", re.sub(r"<w:del\b.*?</w:del>", "", body, flags=re.S)))
+    assert "front desk (main)." in text and "approve each request the same day" in text
+    # the version is the agent's, made in the mention's run, and the track names the mention on each step and on the save
+    last = versions(hub, ref)[-1]
+    assert (last["actor"], last["run_id"], last["version"]) == (AGENT, row["run"], res["version"])
+    assert [(e["data"]["mention"], e["data"]["applied"], e["actor"]) for e in events(hub, "coedit.step")] == [(row["id"], True, AGENT)] * 3
+    saved = events(hub, "coedit.saved")
+    assert [(e["data"]["mention"], e["data"]["version"], e["data"]["edit"]) for e in saved] == [(row["id"], 2, res["edit"])]
+    assert name in (last.get("comment") or "") or AGENT in (last.get("authors") or [])
+
+
+def test_the_agents_token_is_for_one_edit_and_ends_with_it(stage, monkeypatch):
+    hub, w, host, ref, row = stage
+    issued = []
+    real = w.issue
+    monkeypatch.setattr(w, "issue", lambda *a, **k: issued.append((a, k)) or real(*a, **k))
+    ce.Coedit(w).edit(row["id"], {"steps": [replace()]})
+    (args, kw), = issued
+    token, _ = real(*args, **kw)
+    sess = w.db.get(args[1])
+    claims = w.verify(token, args[1])
+    assert claims and claims["a"] == row["id"] and "coedit" not in sess or not sess.get("coedit")   # the edit is over
+    with pytest.raises(Denied):
+        w._acting(M(hub, AGENT), claims, sess)           # the token holds no more
+    assert w.verify(token, "another-file") is None        # and it was never for another file
+
+
+def test_a_step_that_does_not_match_is_reported_and_not_guessed(stage):
+    hub, w, host, ref, row = stage
+    steps = [replace("approve every request within a week", "x"), replace(), {"op": "insert", "after": "Visitors", "text": "!"},
+             {"op": "comment", "on": "not there either", "text": "c"}]
+    res = ce.Coedit(w).edit(row["id"], {"steps": steps})
+    got = [(s["applied"], s["why"]) for s in res["steps"]]
+    assert [a for a, _ in got] == [False, True, False, False] and res["applied"] == 1 and res["saved"]
+    assert "not in the document" in got[0][1] and "2 times" in got[2][1]          # "Visitors" is in the heading and the body
+    body = docx_parts(hub, ref)["word/document.xml"]
+    assert len(re.findall(r"<w:del\b", body)) == 1 and "!" not in body            # only the one that matched was made
+    assert [e["data"]["applied"] for e in events(hub, "coedit.step")] == [False, True, False, False]
+
+
+def test_a_plan_that_applies_nothing_saves_nothing_and_makes_no_version(stage):
+    hub, w, host, ref, row = stage
+    res = ce.Coedit(w).edit(row["id"], {"steps": [replace("nothing like this", "x")]})
+    assert res["applied"] == 0 and not res["saved"] and res["stopped"] == "" and len(versions(hub, ref)) == 1
+    assert not events(hub, "coedit.saved")
+
+
+def test_a_passage_is_found_only_as_written(stage):
+    hub, w, host, ref, row = stage
+    res = ce.Coedit(w).edit(row["id"], {"steps": [replace("Duty Manager", "x"), replace("duty manager", "Duty Manager")]})
+    assert [s["applied"] for s in res["steps"]] == [False, True]
+    assert "Duty Manager will" in "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", re.sub(
+        r"<w:del\b.*?</w:del>", "", docx_parts(hub, ref)["word/document.xml"], flags=re.S)))
+
+
+class Switch(ce.Coedit):
+    """The agent is switched off by its sponsor as its first step has been made."""
+    def _apply(self, sock, who, st):
+        got = super()._apply(sock, who, st)
+        agent = self.hub.member(AGENT)
+        self.hub.set_status(self.hub.member(agent["sponsor"]), AGENT, "disabled", "test")
+        return got
+
+
+def words_now(w, hub, ref):
+    """The words of the document as a person who joins now reads them (a fresh view of the session), and track changes."""
+    rec = hub.read_record(M(hub, PERSON), ref)
+    sess = w.open(M(hub, PERSON), ref, "file", rec["file"]["blob"])
+    token, ttl = w.issue(M(hub, PERSON), sess["_id"], write=True, origin=w.cool.origin)
+    sock = ce.CoolSocket(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=time.monotonic() + 60)
+    try:
+        sock.join(f"{w.cool.wopi_base}/wopi/files/{sess['_id']}?access_token={token}&access_token_ttl={ttl}")
+        return ce.Coedit(w)._words(sock), ce.Coedit._read_state(sock)["track"]
+    finally:
+        sock.leave()
+
+
+def test_a_switched_off_agent_stops_at_the_next_check_and_what_it_made_is_taken_back(stage):
+    hub, w, host, ref, row = stage
+    person = ce.CoolSocket(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=time.monotonic() + 120)
+    sess = w.open(M(hub, PERSON), ref, "file", hub.read_record(M(hub, PERSON), ref)["file"]["blob"])
+    tok, ttl = w.issue(M(hub, PERSON), sess["_id"], write=True, origin=w.cool.origin)
+    person.join(f"{w.cool.wopi_base}/wopi/files/{sess['_id']}?access_token={tok}&access_token_ttl={ttl}")  # a person's session is open
+    try:
+        res = Switch(w).edit(row["id"], {"steps": [replace(), {"op": "insert", "after": "Badges", "text": "!"}]})
+        assert "switched off" in res["stopped"] and not res["saved"] and [s["applied"] for s in res["steps"]] == [True]
+        assert len(versions(hub, ref)) == 1                                  # no version, the agent's or another's
+        assert [e["data"]["kind"] for e in events(hub, "coedit.stopped")] == ["switched off"]
+        assert not events(hub, "coedit.saved")
+        text, track = words_now(w, hub, ref)
+        assert OLD in text and NEW not in text and track is False            # the person's session holds the words as they were
+    finally:
+        person.leave()
+
+
+def test_an_edit_that_runs_out_of_time_stops_the_same_way(stage):
+    hub, w, host, ref, row = stage
+    class Slow(ce.Coedit):
+        def _apply(self, sock, who, st):
+            got = super()._apply(sock, who, st)
+            sock.deadline = time.monotonic()      # the time allowed has run out as the first step is made
+            return got
+    res = Slow(w).edit(row["id"], {"steps": [replace(), {"op": "comment", "on": "Badges", "text": "c"}]})
+    assert "time" in res["stopped"] and not res["saved"] and len(versions(hub, ref)) == 1
+    assert [e["data"]["kind"] for e in events(hub, "coedit.stopped")] == ["time"]
+
+
+def open_person(hub, w, ref, turn_track_on=False):
+    """A person's view of the session, kept open (its socket), with track changes turned on by them if asked."""
+    sock = ce.CoolSocket(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=time.monotonic() + 120)
+    sess = w.open(M(hub, PERSON), ref, "file", hub.read_record(M(hub, PERSON), ref)["file"]["blob"])
+    tok, ttl = w.issue(M(hub, PERSON), sess["_id"], write=True, origin=w.cool.origin)
+    sock.join(f"{w.cool.wopi_base}/wopi/files/{sess['_id']}?access_token={tok}&access_token_ttl={ttl}")
+    if turn_track_on:
+        ce.Coedit(w)._set_track(sock, True)
+    return sock
+
+
+@pytest.mark.parametrize("was", [False, True])
+def test_track_changes_are_put_back_as_they_were(stage, was):
+    hub, w, host, ref, row = stage
+    person = open_person(hub, w, ref, turn_track_on=was)
+    try:
+        assert ce.Coedit._read_state(person)["track"] is False or was                 # the person's own setting
+        res = ce.Coedit(w).edit(row["id"], {"steps": [replace()]})
+        assert res["saved"]
+        assert words_now(w, hub, ref)[1] is was
+    finally:
+        person.leave()
+
+
+def test_a_person_with_the_file_open_sees_the_agents_change_arrive_and_the_saved_file_names_the_agent(stage):
+    """The spike's scene: a person's browser has the draft open, the agent joins, and the person's view is told of the tracked
+    change and the comment; the saved file holds both, by the agent."""
+    import tempfile
+    from chrome_helper import _DevTools, find_chrome
+    hub, w, host, ref, row = stage
+    exe = find_chrome()
+    if not exe:
+        pytest.skip("no headless Chrome here")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        chrome = _DevTools(exe, tmp, time.monotonic() + 240)
+        try:
+            tab = chrome.call("Target.attachToTarget", {"targetId": chrome.call("Target.createTarget", {"url": "about:blank"})["targetId"],
+                                                        "flatten": True})["sessionId"]
+            chrome.call("Page.enable", session=tab)
+            chrome.call("Runtime.enable", session=tab)
+            chrome.call("Page.navigate", {"url": f"http://127.0.0.1:{host.port}/host?who={PERSON}"}, tab)
+
+            def run(script, ctx=None):
+                got = chrome.call("Runtime.evaluate", {"expression": script, "awaitPromise": True, "returnByValue": True,
+                                                       **({"contextId": ctx} if ctx else {})}, tab)
+                assert "exceptionDetails" not in got, got["exceptionDetails"]
+                return got["result"].get("value")
+            until = lambda cond: ("new Promise((go, no) => { const t0 = Date.now(); const look = () => { if (" + cond + ") go(true); "
+                                  "else if (Date.now() - t0 > 90000) no(new Error('timed out')); else setTimeout(look, 25); }; look(); })")
+            run(until("window.loaded"))                                           # the person's document is open
+            frame = chrome.event("Runtime.executionContextCreated", lambda p: "19981" in p["context"]["origin"] and p["context"].get("auxData", {}).get("isDefault", True))["context"]["id"]
+            run("window.__told = []; app.socket.socket.addEventListener('message', e => { if (typeof e.data === 'string') "
+                "window.__told.push(e.data.slice(0, 300)); }); true", frame)
+            res = ce.Coedit(w).edit(row["id"], {"steps": [replace(), {"op": "comment", "on": "Badges", "text": "The brief says same-day."}]})
+            assert res["saved"] and res["applied"] == 2
+            # what the person's view was told: tracked changes now exist, and a comment by the agent
+            run(until("window.__told.some(m => m.startsWith('statechanged: .uno:AcceptAllTrackedChanges=enabled'))"), frame)
+            run(until("window.__told.some(m => m.startsWith('comment:') && m.includes('Add'))"), frame)
+            name = hub.member(AGENT)["name"]
+            assert name in run("window.__told.find(m => m.startsWith('comment:'))", frame)
+            run(until("[...document.querySelectorAll('.cool-annotation-author')].some(e => e.innerText === " + json.dumps(name) + ")"), frame)
+        finally:
+            chrome.close()
+    doc = docx_parts(hub, ref)
+    body = doc["word/document.xml"]
+    assert re.search(r"<w:ins\b", body) and re.search(r"<w:del\b", body) and "The brief says same-day." in doc["word/comments.xml"]
+    assert set(re.findall(r'w:author="([^"]*)"', body + doc["word/comments.xml"])) == {name}
+    assert versions(hub, ref)[-1]["actor"] == AGENT

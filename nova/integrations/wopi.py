@@ -136,10 +136,14 @@ class Wopi:
         return hmac.new(self.key, f"file|{ref}|{field}{kind}|{blob}".encode(),
                         hashlib.sha256).hexdigest()[:40]
 
-    def issue(self, member: dict, file_id: str, *, write: bool, origin: str, ttl: int = TOKEN_TTL) -> tuple[str, int]:
-        """An access token and its ``access_token_ttl``: its expiry, in milliseconds since the epoch."""
+    def issue(self, member: dict, file_id: str, *, write: bool, origin: str, ttl: int = TOKEN_TTL,
+              mention: str = "", edit: str = "") -> tuple[str, int]:
+        """An access token and its ``access_token_ttl``: its expiry, in milliseconds since the epoch. ``mention`` and
+        ``edit``: the token of an agent asked, in a comment that mentions it, to edit this file (``coedit.py``): the
+        mention it is given by and the one edit (``sess["coedit"]``) it is for. See :meth:`_acting`."""
         exp = int((time.time() + ttl) * 1000)
-        body = _b64(json.dumps({"m": member["id"], "f": file_id, "w": int(bool(write)), "o": origin, "exp": exp},
+        body = _b64(json.dumps({"m": member["id"], "f": file_id, "w": int(bool(write)), "o": origin, "exp": exp,
+                                **({"a": mention, "e": edit} if mention else {})},
                                separators=(",", ":"), sort_keys=True, default=decimals.jsonable).encode())
         mac = _b64(hmac.new(self.key, f"token|{body}".encode(), hashlib.sha256).digest())
         return f"{body}.{mac}", exp
@@ -156,7 +160,40 @@ class Wopi:
             return None
         if not isinstance(claims, dict) or claims.get("f") != file_id or claims.get("exp", 0) <= time.time() * 1000:
             return None
+        if claims.get("a"):  # an agent's edit token: a kill switch ends it at once, not at the next call that reads the member
+            who = self.hub.db.members.get(str(claims.get("m")))
+            if not who or who.get("status") != "active":
+                return None
         return claims
+
+    def _acting(self, member: dict, claims: dict, sess: dict) -> tuple[dict, str | None]:
+        """Whom the access checks of one call are made for, and the run the write belongs to: ``(member, None)``, unless the
+        token is an agent's edit token (``a``: a mention). A comment that mentions an agent is the work it is given
+        (``coedit.py``), so the agent edits as that comment's writer may: the draft rules, ``may_edit`` and what it may see
+        are the writer's, the writes are the agent's, and the mention's run is the run they are made in
+        (``Hub.require_writer``), so the agent has no standing right to write. The edit holds only while it is the one the
+        session was opened for (``sess["coedit"][edit]``), the mention is open and for this agent and this file, the
+        writer is still an active person, and the agent may still read the record."""
+        mid = claims.get("a")
+        if not mid:
+            return member, None
+        row = self.hub.db.mentions.get(str(mid))
+        edit = (sess.get("coedit") or {}).get(str(claims.get("e")))
+        field = row.get("field") if row else ""
+        if (not row or member.get("kind") != "agent" or row["member"] != member["id"] or row["ref"] != sess["ref"]
+                or row.get("answered") or row.get("declined") or row.get("deleted") or not edit
+                or edit.get("mention") != mid or (field and field != sess["field"])):
+            raise Denied("this edit is no longer asked of the agent")
+        try:
+            writer = self.hub.member(row.get("writer") or row["by"])
+        except HubError:
+            writer = None
+        if not writer or writer.get("kind") != "person" or writer.get("status") != "active":
+            raise Denied("the person whose comment asked for this edit is no longer here to ask it")
+        self.hub.require_allowed(member, "view", ("type", sess["ref"].split("/", 1)[0]), "read this record")
+        from ..mentions import mentions_of
+        mentions_of(self.hub)._reach_checks(member, sess["ref"])
+        return writer, row.get("run")
 
     # ------------------------------------------------------------------------------------------ the record's file
     def _field(self, rtype: str, field: str) -> dict:
@@ -325,8 +362,9 @@ class Wopi:
         return sess.get("working") or sess["base"]
 
     # ------------------------------------------------------------------------------------------ versions
-    def commit(self, member: dict, sess: dict, *, reason: str = "save") -> dict | None:
-        """Make the session's working copy a version of the record: the attachment now names its blob."""
+    def commit(self, member: dict, sess: dict, *, reason: str = "save", run_id: str | None = None) -> dict | None:
+        """Make the session's working copy a version of the record: the attachment now names its blob. ``run_id``: the run
+        the member does this work in (an agent's edit, given by a comment that mentions it: ``_acting``)."""
         work = sess.get("working")
         if not work:
             return None
@@ -363,7 +401,7 @@ class Wopi:
                        if a == member["id"] or self._may_still_write(a, rtype)]
             names = [self._name(m) for m in authors]
             rec = hub.update_record(member, ref, {path: value}, comment=EDITED_BY + ", ".join(names), authors=authors,
-                                    _files=(work,), expected_version=expected)
+                                    _files=(work,), expected_version=expected, run_id=run_id)
         self.db.update({"_id": sess["_id"]}, {"$set": {"base": work, "working": None, "editors": [], "refused": None,
                                                         "updated_at": _iso(_now())},
                                               "$addToSet": {"was": sess["base"]}})  # an address naming it still finds the file
@@ -487,6 +525,16 @@ class Wopi:
         except HubError:
             return []
 
+    def _last_editor(self, sess: dict, fallback: dict) -> dict:
+        """The member a working copy is made a version by when the session ends without an explicit save: the last who
+        saved it, but never an agent asked in a comment to edit (its explicit save makes its own version, with its run;
+        a save of its that Collabora made on its own, as an autosave, is kept as the working copy, and a person ends it)."""
+        for mid in reversed(sess.get("editors") or []):
+            m = self.hub.member(mid)  # (a member that is gone raises, as it did: the caller says the copy was not kept)
+            if not (m.get("kind") == "agent" and not self.hub.writes_directly(m)):
+                return m
+        return fallback
+
     def _may_still_write(self, mid: str, rtype: str) -> bool:
         try:
             m = self.hub.member(mid)
@@ -517,7 +565,7 @@ class Wopi:
             if sess["working"] == sess["base"]:
                 continue
             try:
-                m = self.hub.member((sess.get("editors") or [member["id"]])[-1])
+                m = self._last_editor({**sess, "editors": sess.get("editors") or [member["id"]]}, member)
                 self.commit(m, sess, reason="before a move")
             except HubError as exc:
                 # It cannot be a version (the file was replaced since, the editor may no longer write, the record would
@@ -567,7 +615,7 @@ class Wopi:
             editors = sess.get("editors") or []
             m = None
             try:
-                m = self.hub.member(editors[-1]) if editors else None
+                m = self._last_editor(sess, None) if editors else None
                 if m and m["status"] == "active":
                     self.commit(m, sess, reason="idle")
                     self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})  # that sitting is over
@@ -601,12 +649,13 @@ class Wopi:
         if member.get("status") != "active":
             return self._json(401, {"error": "the member is not active"})
         try:
+            acting, run_id = self._acting(member, claims, sess)
             if method == "GET" and not contents:
-                return self._json(200, self.check_file_info(member, claims, sess))
+                return self._json(200, self.check_file_info(member, claims, sess, acting))
             if method == "GET" and contents:
-                return self.get_file(member, sess)
+                return self.get_file(member, sess, acting)
             if method == "POST" and contents:
-                return self.put_file(member, claims, sess, headers, body)
+                return self.put_file(member, claims, sess, headers, body, acting, run_id)
             if method == "POST":
                 return self.override(member, claims, sess, headers)
         except Denied as exc:
@@ -621,13 +670,15 @@ class Wopi:
     def _json(code: int, obj, extra: dict | None = None):
         return code, {"Content-Type": "application/json", **(extra or {})}, json.dumps(obj, default=decimals.jsonable).encode()
 
-    def check_file_info(self, member: dict, claims: dict, sess: dict) -> dict:
-        rec = self.hub.read_record(member, sess["ref"])
-        self.refuse_draft(member, sess)
+    def check_file_info(self, member: dict, claims: dict, sess: dict, acting: dict | None = None) -> dict:
+        acting = acting or member  # whom the access checks are for (an agent asked in a comment: its writer)
+        rec = self.hub.read_record(acting, sess["ref"])
+        self.refuse_draft(acting, sess)
         blob = self.current_blob(sess)
         meta = self.hub.db.file_meta(blob) or {}
-        write = bool(claims.get("w")) and self.may_edit(member, rec, sess["field"], name=sess["name"],
-                                                         ctype=sess.get("contentType") or "") and not sess.get("in_force")
+        write = bool(claims.get("w")) and self.may_edit(acting, rec, sess["field"], name=sess["name"],
+                                                         ctype=sess.get("contentType") or "") and not sess.get("in_force") \
+            and not (acting is not member and self.comment_state(rec))  # an agent asked in a comment writes no review's
         rtype, rid = sess["ref"].split("/", 1)
         first = self.hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", 1)])
         self.hub.note_view(member, sess["ref"], how="office")
@@ -650,29 +701,31 @@ class Wopi:
             "UserExtraInfo": {},
         }
 
-    def get_file(self, member: dict, sess: dict):
-        self.refuse_draft(member, sess)
+    def get_file(self, member: dict, sess: dict, acting: dict | None = None):
+        acting = acting or member
+        self.refuse_draft(acting, sess)
         if sess.get("working"):  # the session's working copy: no record names it yet, so read the record instead
-            self.hub.read_record(member, sess["ref"])
+            self.hub.read_record(acting, sess["ref"])
             got = self.hub.db.get_file(sess["working"])
             if not got:
                 raise NotFound("the working copy is missing")
             data = got[0]
             self.hub.note_view(member, sess["ref"], how="file")
         else:
-            data, _ = self.hub.read_file(member, sess["ref"], sess["base"])
+            data, _ = self.hub.read_file(acting, sess["ref"], sess["base"])
         return 200, {"Content-Type": "application/octet-stream", "X-WOPI-ItemVersion": self.current_blob(sess)}, data
 
     def _lock_of(self, sess: dict) -> str:
         lock = sess.get("lock") or {}
         return lock.get("id", "") if lock.get("exp", "") > _iso(_now()) else ""
 
-    def put_file(self, member: dict, claims: dict, sess: dict, headers: dict, body: bytes):
+    def put_file(self, member: dict, claims: dict, sess: dict, headers: dict, body: bytes, acting: dict | None = None,
+                 run_id: str | None = None):
         """A save. Every explicit one (not an autosave) is counted when it has been answered, however it went (kept, refused,
         conflicted), so the record's page can tell that the hub holds the save it asked Collabora for (``saves``)."""
         autosave = headers.get("x-cool-wopi-isautosave", headers.get("x-lool-wopi-isautosave", "")).lower() == "true"
         try:
-            out = self._put_file(member, claims, sess, headers, body)
+            out = self._put_file(member, claims, sess, headers, body, acting or member, run_id)
         except HubError as exc:
             if not autosave:
                 self._answered(sess["_id"], False, str(exc))
@@ -723,24 +776,26 @@ class Wopi:
                 self._lost(member, sess, why)
         return self._json(409, {"COOLStatusCode": 1010, "LOOLStatusCode": 1010, "error": why})
 
-    def _put_file(self, member: dict, claims: dict, sess: dict, headers: dict, body: bytes):
+    def _put_file(self, member: dict, claims: dict, sess: dict, headers: dict, body: bytes, acting: dict, run_id: str | None):
         hdr = lambda name: headers.get(f"x-cool-wopi-{name}", headers.get(f"x-lool-wopi-{name}", ""))
         held = self._lock_of(sess)
         if held and headers.get("x-wopi-lock", "") != held:
             return self._json(409, {"error": "the file is locked"}, {"X-WOPI-Lock": held})
-        rec = self.hub.read_record(member, sess["ref"])
-        if not claims.get("w") or sess.get("in_force") or not self.may_edit(member, rec, sess["field"], name=sess["name"],
-                                                                            ctype=sess.get("contentType") or ""):
-            if sess.get("past") is None and self.locked(rec) and self.hub.may_write(member, rec["resourceType"]) \
-                    and not self.edit_by_refusal(member, rec) \
+        rec = self.hub.read_record(acting, sess["ref"])
+        asked = acting is not member  # an agent asked in a comment (``_acting``): it edits a draft, and comments in no review
+        if not claims.get("w") or sess.get("in_force") or not self.may_edit(acting, rec, sess["field"], name=sess["name"],
+                                                                            ctype=sess.get("contentType") or "") \
+                or (asked and self.comment_state(rec)):
+            if sess.get("past") is None and self.locked(rec) and self.hub.may_write(acting, rec["resourceType"]) \
+                    and not self.edit_by_refusal(acting, rec) \
                     and len(body) <= self.hub.MAX_FILE:
                 try:  # the record locked while they were typing: the text they sent is kept, and the track says so
                     kept = self.hub.add_file(member, rec["resourceType"], body, sess["name"],
-                                             sess.get("contentType") or cool.mime_of(cool.extension(sess["name"])))
+                                             sess.get("contentType") or cool.mime_of(cool.extension(sess["name"])), run_id=run_id)
                     self._lost(member, sess, "the record was locked when this was saved", kept["blob"])
                 except HubError:
                     self._lost(member, sess, "the record was locked when this was saved")
-            raise Denied(self.edit_by_refusal(member, rec) or "you may read this document but not change it"
+            raise Denied(self.edit_by_refusal(acting, rec) or "you may read this document but not change it"
                          + (": revise the record first" if self.locked(rec) else ""))
         autosave = hdr("isautosave").lower() == "true"
         exitsave = hdr("isexitsave").lower() == "true"
@@ -772,7 +827,7 @@ class Wopi:
                 self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": False, "why": str(exc)}}})
                 raise
         att = self.hub.add_file(member, rtype, body, sess["name"], sess.get("contentType") or cool.mime_of(
-            cool.extension(sess["name"])), _commenting=comments)
+            cool.extension(sess["name"])), _commenting=comments, run_id=run_id)
         if att["blob"] != sess["base"] and not comments:  # their save changed the file: only then are they an author of what it becomes
             self._join(sess, member["id"])
         modified = _iso(_now())
@@ -787,7 +842,7 @@ class Wopi:
                 self.db.update({"_id": sess["_id"]}, {"$set": {"working": None, "editors": []}})
             else:
                 try:
-                    self.commit(member, sess, reason="exit" if exitsave else "save")
+                    self.commit(member, sess, reason="exit" if exitsave else "save", run_id=run_id)
                 except HubError as exc:  # it locked, moved on or replaced the file meanwhile: said, never left as a copy
                     self._set_aside(member, sess, str(exc))
                     raise
@@ -818,9 +873,8 @@ class Wopi:
             self.db.update({"_id": sess["_id"]}, {"$set": {"lock": None}})
             sess = self.db.get(sess["_id"])
             if sess.get("working"):  # the session ended with edits not yet a version
-                editors = sess.get("editors") or [member["id"]]
                 try:
-                    by = self.hub.member(editors[-1])
+                    by = self._last_editor({**sess, "editors": sess.get("editors") or [member["id"]]}, member)
                 except HubError:
                     by = member
                 rec = self.hub.read_record(by, sess["ref"])

@@ -1,0 +1,560 @@
+"""An agent edits a document live, in Collabora, as tracked changes (issue #193, phase P1).
+
+A person's comment that mentions an agent is the work given to it: ``Coedit.edit(mention, plan)`` takes that mention (a row
+of ``mentions``) as the agent's whole authority. Nothing is granted to the agent: it has no ``direct_writes``, and it is not
+named on a draft's ``edit_by``. The comment can assign only what its writer could do, so the rules are asked of the
+writer: the document must be a draft (not locked, not in review, not the revision in force), and ``Wopi.may_edit`` and
+``Wopi.edit_by_refusal`` must let the writer edit it. The agent's token holds for that one mention's file and that one
+edit (``Wopi.issue`` with ``mention`` and ``edit``, ``Wopi._acting``), ends with it, and fails at once when the agent is
+switched off (``Wopi.verify``).
+
+**The edit plan.** The model never sends an editor command. It returns a plan, ``{"steps": [...]}``, checked here
+(:func:`check_plan`) against a schema with a cap on steps:
+
+* ``replace {find, with}``: the words ``find`` become ``with``.
+* ``insert {after, text}``: ``text`` is put straight after the words ``after``.
+* ``comment {on, text}``: a comment on the words ``on``.
+
+Each ``find``, ``after`` and ``on`` quotes words that must be in the document exactly once. A step that does not match,
+or whose effect cannot be read back, is reported as not applied, with the reason, never guessed at: the document is put
+back as it was before that step. Nova's own code turns a step into the editor's commands.
+
+**Joining.** The agent joins over Collabora's own websocket (``/cool/<WOPISrc>/ws``: ``coolclient``, ``load``, ``uno``,
+``save``), as one more view of the session a person may have open, with no browser. That protocol is internal to
+Collabora, so it sits behind four methods (:class:`CoolSocket`: ``join``, ``send_uno``, ``save`` and ``leave``) that
+another transport (the editor page in a headless browser, driven by Collabora's PostMessage API) can replace; the CODE
+the image ships is pinned, and ``tests/test_coedit.py`` runs the whole scene against the test Collabora, so a CODE that
+changes this protocol fails there. Every step is read back from the socket's replies (``statechanged``, ``searchresultselection``,
+``comment``, ``textselectioncontent``, ``unocommandresult``), never assumed.
+
+**Track changes** are a setting of the whole document. Their state is read when the agent joins (``statechanged:
+.uno:TrackChanges``); they are turned on if they were off, and put back as they were before the agent saves.
+
+**Saving.** The agent always saves explicitly, and waits for the save to reach ``Wopi.commit`` (``Wopi.saves``) before it
+leaves, whatever Collabora's autosave does (an autosave may carry another view's token). The version is made as the agent,
+in the mention's run, and its comment names it. Each step is on the track as ``coedit.step`` and the save as
+``coedit.saved``, each with the mention's id; ``coedit.stopped`` says why an edit ended unsaved (the agent switched off,
+the time limit, the socket closed, a save Nova refused).
+
+**Stopping.** Each check between steps asks ``Wopi.verify`` again: a switched-off agent's token fails, the steps made so far
+are undone in the session, and the socket closes. An edit has a time limit (``EDIT_SECONDS``); past it the same happens.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.parse
+from dataclasses import dataclass, field
+
+from .. import ids as newid
+from ..hub import Denied, HubError, Invalid, NotFound
+from . import collabora as cool
+from . import coolws
+
+MAX_STEPS = 20           # steps in one plan
+MAX_QUOTE = 300          # characters of a quoted passage
+MAX_TEXT = 2000          # characters of new text or of a comment
+EDIT_SECONDS = 120.0     # an edit, from the first join to the leave
+JOIN_SECONDS = 30.0      # the document loads (a cold one is read by Collabora first)
+STEP_SECONDS = 15.0      # one command's reply
+SAVE_SECONDS = 30.0      # the save, answered by Collabora and by Nova
+UNDO_SECONDS = 10.0      # taking the steps back after a stop
+TEXT_KINDS = {"docx", "doc", "odt", "rtf"}  # what Writer opens: a spreadsheet's set step is a later phase
+MAX_TEXT_READ = 4 * 1024 * 1024  # the words of a document read back for a check
+
+OPS = {"replace": ("find", "with"), "insert": ("after", "text"), "comment": ("on", "text")}
+
+
+class EditRefused(Denied):
+    """The edit may not start: the mention is not the agent's to act on, or its writer may not edit this document."""
+
+
+class Stopped(Exception):
+    """The edit must end now: ``why`` says it in words (the agent was switched off, the time limit, the socket closed)."""
+
+    def __init__(self, kind: str, why: str):
+        super().__init__(why)
+        self.kind, self.why = kind, why
+
+
+# ------------------------------------------------------------------------------------------------ the plan
+def check_plan(plan) -> list[dict]:
+    """The plan's steps, each ``{op, <its two texts>}``, when the plan fits the schema; else :class:`Invalid` with every
+    problem in words. ``plan`` is ``{"steps": [...]}`` or the list itself. At most ``MAX_STEPS`` steps; a quoted passage is
+    one line of at most ``MAX_QUOTE`` characters, new text and a comment at most ``MAX_TEXT``; nothing else is allowed in a
+    step, so a model cannot slip in a command."""
+    steps = plan.get("steps") if isinstance(plan, dict) and set(plan) <= {"steps", "reason"} else plan
+    if not isinstance(steps, list):
+        raise Invalid('an edit plan is {"steps": [...]}: a list of replace, insert and comment steps')
+    if not steps:
+        raise Invalid("the edit plan has no steps")
+    if len(steps) > MAX_STEPS:
+        raise Invalid(f"an edit plan has at most {MAX_STEPS} steps, not {len(steps)}")
+    problems, out = [], []
+    for n, st in enumerate(steps, 1):
+        op = st.get("op") if isinstance(st, dict) else None
+        if op not in OPS:
+            problems.append(f"step {n}: op is one of {', '.join(OPS)}")
+            continue
+        quote, words = OPS[op]
+        extra = set(st) - {"op", quote, words}
+        if extra:
+            problems.append(f"step {n}: {', '.join(sorted(map(str, extra)))} is not part of a {op} step")
+            continue
+        for key in (quote, words):
+            v = st.get(key)
+            if not isinstance(v, str):
+                problems.append(f"step {n}: {key} is required text")
+            elif key == quote and (not v.strip() or "\n" in v or "\r" in v):
+                problems.append(f"step {n}: {key} quotes words of one line of the document")
+            elif len(v) > (MAX_QUOTE if key == quote else MAX_TEXT):
+                problems.append(f"step {n}: {key} is longer than {MAX_QUOTE if key == quote else MAX_TEXT} characters")
+            elif key == words and op != "replace" and not v.strip():
+                problems.append(f"step {n}: {key} is required text")
+            elif key == words and any(ord(c) < 32 and c not in "\t" for c in v):
+                problems.append(f"step {n}: {key} is plain text of one line" if op != "comment"
+                                else f"step {n}: {key} has a control character")
+        if not problems:
+            out.append({"op": op, quote: st[quote], words: st[words]})
+    if problems:
+        raise Invalid("; ".join(problems[:6]))
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ the transport (b)
+class CoolSocket:
+    """One view of a document on Collabora's own websocket: ``join``, ``send_uno``, ``save`` and ``leave``. What Collabora
+    says is kept in ``log`` (text frames only; the tiles it draws are dropped) and looked for with :meth:`wait`. A
+    transport that replaces this one keeps these four methods and ``wait``/``mark``."""
+
+    def __init__(self, base: str, origin: str, *, deadline: float):
+        self.base, self.origin, self.deadline = base.rstrip("/"), origin, deadline
+        self.sock: coolws.Socket | None = None
+        self.log: list[str] = []
+
+    def _left(self, cap: float) -> float:
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise Stopped("time", "the time allowed for this edit ran out")
+        return min(left, cap)
+
+    def join(self, docurl: str) -> None:
+        """Load the document as this view and wait until it has: its first ``status`` (and the state it starts in)."""
+        src = urllib.parse.quote(docurl.split("?", 1)[0], safe="")
+        scheme = "wss" if self.base.startswith("https") else "ws"
+        host = self.base.split("://", 1)[1]
+        try:
+            self.sock = coolws.Socket(f"{scheme}://{host}/cool/{urllib.parse.quote(docurl, safe='')}/ws?WOPISrc={src}&compat=/ws",
+                                      headers={"Origin": self.origin}, timeout=self._left(JOIN_SECONDS))
+            self.sock.send("coolclient 0.1")
+            self.sock.send(f"load url={docurl} accessibilitystate=false lang=en timezone=UTC deviceFormFactor=desktop")
+        except (OSError, coolws.Closed) as exc:
+            raise Stopped("socket", f"Collabora could not be joined: {exc}") from exc
+        self.wait(lambda m: m.startswith("status:"), JOIN_SECONDS, "the document to load")
+        # the state the document is in (whether track changes are on) is told after the first status, among the rest
+        self.wait(lambda m: m.startswith("statechanged: .uno:TrackChanges="), STEP_SECONDS, "the state of track changes",
+                  required=False)
+
+    def mark(self) -> int:
+        return len(self.log)
+
+    def pump(self, seconds: float) -> str | None:
+        """Read one message (kept in ``log``) within ``seconds``; None when none came."""
+        try:
+            msg = self.sock.recv(seconds)
+        except coolws.Closed as exc:
+            raise Stopped("socket", f"Collabora closed the session: {exc}") from exc
+        if isinstance(msg, str):
+            self.log.append(msg)
+            return msg
+        return None
+
+    def wait(self, want, seconds: float, what: str, *, since: int = 0, required: bool = True) -> str | None:
+        """The first message from ``since`` on that ``want`` (a function of its text) accepts, looking for at most ``seconds``
+        and never past the edit's deadline; else a :class:`Stopped` (or None when it is not ``required``)."""
+        end = min(time.monotonic() + seconds, self.deadline)
+        seen = since
+        while True:
+            for m in self.log[seen:]:
+                if want(m):
+                    return m
+            seen = len(self.log)
+            left = end - time.monotonic()
+            if left <= 0:
+                if required:
+                    if time.monotonic() >= self.deadline:
+                        raise Stopped("time", "the time allowed for this edit ran out")
+                    raise Stopped("lost", f"Collabora did not answer: no reply to say {what}")
+                return None
+            self.pump(min(left, 0.25))
+
+    def send_uno(self, command: str, args: dict | None = None) -> int:
+        """Send a command; the position in ``log`` to read its replies from."""
+        at = self.mark()
+        try:
+            self.sock.send(f"uno {command}" + (" " + json.dumps(args) if args else ""))
+        except (OSError, coolws.Closed) as exc:
+            raise Stopped("socket", f"Collabora closed the session: {exc}") from exc
+        return at
+
+    def send(self, line: str) -> int:
+        at = self.mark()
+        try:
+            self.sock.send(line)
+        except (OSError, coolws.Closed) as exc:
+            raise Stopped("socket", f"Collabora closed the session: {exc}") from exc
+        return at
+
+    def save(self) -> int:
+        """Ask for an explicit save (the view's own token carries it); the position to read its answer from."""
+        return self.send("save dontTerminateEdit=1 dontSaveIfUnmodified=0")
+
+    def leave(self) -> None:
+        if self.sock:
+            self.sock.close()
+            self.sock = None
+
+
+def _s(v: str) -> dict:
+    return {"type": "string", "value": v}
+
+
+def _l(v: int) -> dict:
+    return {"type": "long", "value": v}
+
+
+FIND, REPLACE = 0, 2   # SvxSearchCmd: the search item's commands that are used (find one, replace the selected one)
+
+
+# ------------------------------------------------------------------------------------------------ one edit
+@dataclass
+class Edit:
+    """What one edit is, once it is allowed: the mention, the agent, the one whose comment it is, the file."""
+    id: str
+    mention: dict
+    agent: dict
+    writer: dict
+    ref: str
+    field: str
+    sess: dict
+    deadline: float
+    token: str = ""
+    ttl: int = 0
+    steps: list[dict] = field(default_factory=list)
+
+
+class Coedit:
+    def __init__(self, wopi, *, transport=CoolSocket, edit_seconds: float | None = None):
+        self.wopi, self.hub = wopi, wopi.hub
+        self.transport = transport
+        self.edit_seconds = EDIT_SECONDS if edit_seconds is None else edit_seconds
+
+    # -------------------------------------------------------------------------------------------- may it start
+    def allow(self, mention_id: str) -> Edit:
+        """Whether the agent may edit now, as the mention's comment assigned it, and what edit that is. :class:`EditRefused`
+        in words when not (and ``coedit.refused`` on the track): the mention is not open or not for an agent that acts, the
+        comment's writer is not an active person who may edit this draft, the document is not a draft."""
+        hub, w = self.hub, self.wopi
+        row = hub.db.mentions.get(mention_id)
+        if not row:
+            raise NotFound(f"there is no mention {mention_id}")
+        try:
+            agent = hub.member(row["member"])
+        except HubError:
+            agent = None
+        if not agent or agent.get("kind") != "agent" or agent.get("status") != "active":
+            raise EditRefused("the agent this comment mentions is not active, so it edits nothing")
+
+        def refuse(why: str):
+            hub.db.surviving(lambda: hub.track.append(agent, "coedit.refused", row["ref"], run_id=row.get("run"),
+                                                      data={"mention": mention_id, "why": why[:300]}))
+            raise EditRefused(why)
+        if row.get("answered") or row.get("declined") or row.get("deleted"):
+            refuse("this mention is closed (answered, put aside or deleted), so it asks nothing more of the agent")
+        if hub.is_web_agent(agent):
+            refuse(f"{agent['name']} reads outside words, so it writes no document: it only answers")
+        try:
+            writer = hub.member(row.get("writer") or row["by"])
+        except HubError:
+            writer = None
+        if not writer or writer.get("kind") != "person" or writer.get("status") != "active":
+            refuse("only a person's comment gives an agent work, and the person who wrote this one is not here")
+        ref = row["ref"]
+        rtype = ref.split("/", 1)[0]
+        # the comment can assign only what its writer could do: the document must be one they may edit, and a draft
+        try:
+            rec = hub.read_record(writer, ref)
+            fld, att = self._file_of(row, rec, rtype)
+            ext = cool.extension(att.get("name") or "", att.get("contentType") or "")
+            if ext not in TEXT_KINDS:
+                refuse(f"{att.get('name') or 'this file'} is not a text document: the agent edits Word and text documents")
+            if w.only_in_force(writer, ref):
+                refuse("the revision in force is not edited: this document is being revised, and its draft is not "
+                       f"{writer['name']}'s to edit")
+            if w.locked(rec):
+                refuse("this document is not a draft (it is released, in review or otherwise locked): an agent edits a "
+                       "draft only. A person starts a revision first")
+            if w.comment_state(rec):
+                refuse("this document is in review: only comments are kept in it, and an agent edits a draft")
+            why = w.edit_by_refusal(writer, rec)
+            if why:
+                refuse(f"{writer['name']} may not edit this document, so their comment cannot ask an agent to: {why}")
+            if not w.may_edit(writer, rec, fld, name=att.get("name") or "", ctype=att.get("contentType") or ""):
+                refuse(f"{writer['name']} may not edit this document, so their comment cannot ask an agent to")
+            # the agent itself: it reads the record, may change it where the scheme lets it, and is let in the draft
+            hub.require_allowed(agent, "view", ("type", rtype), "read this record")
+            hub.read_record(agent, ref)
+            if not hub.allowed(agent, "edit", ("type", rtype)):
+                refuse(f"{agent['name']} may not change {hub.records_words(rtype)}, so it cannot edit this document")
+            from ..mentions import mentions_of
+            mentions_of(hub)._reach_checks(agent, ref)
+        except EditRefused:
+            raise
+        except HubError as exc:
+            refuse(str(exc))
+        sess = w.open(writer, ref, fld, att["blob"])
+        if sess.get("in_force") or sess.get("past") is not None:
+            refuse("the revision in force is not edited")
+        eid = newid.new("ce-")
+        return Edit(id=eid, mention=row, agent=agent, writer=writer, ref=ref, field=fld, sess=sess,
+                    deadline=time.monotonic() + self.edit_seconds)
+
+    def _file_of(self, row: dict, rec: dict, rtype: str) -> tuple[str, dict]:
+        """The attachment field and the file the mention is about: the one its comment is in (``field`` and ``file``), else
+        the record's only office file."""
+        rt = self.hub.record_type(rtype)
+        fields = [f for f in rt.fields if f["type"] == "attachment" and f.get("office")]
+        if row.get("field"):
+            fields = [f for f in fields if f["name"] == row["field"]]
+        found = []
+        for f in fields:
+            now = rec.get(f["path"].removesuffix(".*"))
+            for a in (now if isinstance(now, list) else [now]):
+                if isinstance(a, dict) and a.get("blob") and (not row.get("file") or a.get("name") == row["file"]):
+                    found.append((f["name"], a))
+        if len(found) != 1:
+            raise EditRefused("the comment does not say which file to edit (the record holds "
+                              f"{'none' if not found else 'several'} that it could be)")
+        return found[0]
+
+    # -------------------------------------------------------------------------------------------- the edit
+    def edit(self, mention_id: str, plan) -> dict:
+        """Apply ``plan`` to the document the mention is about, as tracked changes by the mentioned agent, then save and
+        leave. Returns ``{edit, steps: [{n, op, applied, why}], applied, saved, version, stopped}``; ``stopped`` is the words
+        of why the edit ended without a save ("" when it did not). Raises :class:`EditRefused` or :class:`Invalid` before
+        anything is joined."""
+        steps = check_plan(plan)
+        ed = self.allow(mention_id)
+        ed.steps = steps
+        hub, w = self.hub, self.wopi
+        who, run = ed.agent, ed.mention.get("run")
+        base = {"mention": mention_id, "edit": ed.id}
+        # the token is for this mention's file and this edit only; the session names the edit it is for
+        w.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}": {"mention": mention_id, "by": who["id"]}}})
+        ed.token, ed.ttl = w.issue(who, ed.sess["_id"], write=True, origin=w.cool.origin,
+                                   ttl=int(self.edit_seconds) + 120, mention=mention_id, edit=ed.id)
+        docurl = (f"{w.cool.wopi_base}/wopi/files/{ed.sess['_id']}?access_token={urllib.parse.quote(ed.token)}"
+                  f"&access_token_ttl={ed.ttl}")
+        result = {"edit": ed.id, "steps": [], "applied": 0, "saved": False, "version": None, "stopped": ""}
+        sock = self.transport(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=ed.deadline)
+        done: list[int] = []     # the undo steps each applied step added (so a stop can take them back)
+        track_was: bool | None = None
+        try:
+            sock.join(docurl)
+            state = self._read_state(sock)
+            if not state["text"]:
+                raise Stopped("kind", "Collabora did not open this as a text document, which is all the agent edits")
+            track_was = state["track"]
+            if track_was is None:
+                raise Stopped("lost", "Collabora did not say whether track changes are on, so nothing is changed")
+            if not track_was:
+                self._set_track(sock, True)
+            for n, st in enumerate(steps, 1):
+                self._alive(ed, sock)
+                out = {"n": n, "op": st["op"]}
+                try:
+                    undo = self._apply(sock, who, st)
+                    out.update(applied=True, why="")
+                    done.append(undo)
+                except StepNotApplied as exc:
+                    out.update(applied=False, why=str(exc))
+                result["steps"].append(out)
+                hub.track.append(who, "coedit.step", ed.ref, run_id=run,
+                                 data={**base, "n": n, "op": st["op"], "applied": out["applied"], "why": out["why"][:300]})
+            result["applied"] = sum(1 for s in result["steps"] if s["applied"])
+            self._alive(ed, sock)
+            if not track_was:
+                self._set_track(sock, False)
+                track_was = None  # put back
+            if result["applied"]:
+                self._save(ed, sock, result)
+        except Stopped as exc:
+            result["stopped"] = exc.why
+            if result["applied"] or done:  # what was made in the session and not saved is taken back
+                self._take_back(sock, done, track_was)
+            hub.db.surviving(lambda: hub.track.append(who, "coedit.stopped", ed.ref, run_id=run,
+                                                      data={**base, "kind": exc.kind, "why": exc.why[:300],
+                                                            "applied": result["applied"]}))
+        finally:
+            sock.leave()
+            w.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})
+        return result
+
+    def _alive(self, ed: Edit, sock) -> None:
+        """Between steps: the time, and the token (a switched-off agent's fails here, as it would at Collabora's next call)."""
+        if time.monotonic() >= ed.deadline:
+            raise Stopped("time", "the time allowed for this edit ran out")
+        if not self.wopi.verify(ed.token, ed.sess["_id"]):
+            raise Stopped("switched off", f"{ed.agent['name']} was switched off, so the edit stopped")
+        row = self.hub.db.mentions.get(ed.mention["id"])
+        if not row or row.get("answered") or row.get("declined") or row.get("deleted"):
+            raise Stopped("closed", "the comment that asked for this edit is closed, so the edit stopped")
+
+    # -------------------------------------------------------------------------------------------- reading the session
+    @staticmethod
+    def _read_state(sock) -> dict:
+        """What Collabora said as the agent joined: whether it is a text document, and whether track changes are on."""
+        text, track = False, None
+        for m in sock.log:
+            if m.startswith("status:"):
+                try:
+                    text = json.loads(m[len("status:"):]).get("type") == "text"
+                except ValueError:
+                    pass
+            elif m.startswith("statechanged: .uno:TrackChanges="):
+                track = m.rsplit("=", 1)[1].strip() == "true"
+        return {"text": text, "track": track}
+
+    def _set_track(self, sock, on: bool) -> None:
+        """Turn track changes on or off (the command toggles) and read the state back."""
+        at = sock.send_uno(".uno:TrackChanges")
+        want = f"statechanged: .uno:TrackChanges={'true' if on else 'false'}"
+        got = sock.wait(lambda m: m.startswith(want), STEP_SECONDS, f"track changes are {'on' if on else 'off'}", since=at,
+                        required=False)
+        if got is None:
+            raise Stopped("lost", f"track changes could not be turned {'on' if on else 'off'}: Collabora did not say they were")
+
+    def _words(self, sock) -> str:
+        """The words of the document as this view reads them (``gettextselection`` of a select all): what a quoted passage is
+        looked for in, and what a step's effect is read back from. Tracked deletions are not in it."""
+        sock.send_uno(".uno:SelectAll")
+        at = sock.send("gettextselection mimetype=text/plain;charset=utf-8")
+        got = sock.wait(lambda m: m.startswith("textselectioncontent:"), STEP_SECONDS, "the words of the document", since=at)
+        text = got[len("textselectioncontent: "):]
+        if len(text) > MAX_TEXT_READ:
+            raise Stopped("size", "the document is too long to be checked step by step")
+        return text
+
+    # -------------------------------------------------------------------------------------------- one step
+    def _apply(self, sock, who: dict, st: dict) -> int:
+        """Make one step in the session and read its effect back; the number of undo steps it added. :class:`StepNotApplied`
+        (the document as it was) when the passage is not there exactly once, or the effect is not the one asked."""
+        op = st["op"]
+        quote, words = OPS[op]
+        passage, new = st[quote], st[words]
+        before = self._words(sock)
+        n = before.count(passage)
+        if n != 1:
+            raise StepNotApplied("the passage is not in the document" if n == 0
+                                 else f"the passage is in the document {n} times: it must be quoted exactly once")
+        select = sock.send_uno(".uno:ExecuteSearch", {"SearchItem.SearchString": _s(passage), "SearchItem.Command": _l(FIND),
+                                                        "SearchItem.Backward": {"type": "boolean", "value": False}})
+        got = sock.wait(lambda m: m.startswith(("searchresultselection:", "searchnotfound:")), STEP_SECONDS,
+                        "the passage to be found", since=select)
+        if got.startswith("searchnotfound:"):
+            raise StepNotApplied("the editor did not find the passage")
+        if op == "replace":
+            expect = before.replace(passage, new, 1)
+            at = sock.send_uno(".uno:ExecuteSearch", {"SearchItem.SearchString": _s(passage), "SearchItem.ReplaceString": _s(new),
+                                                       "SearchItem.Command": _l(REPLACE)})
+        elif op == "insert":
+            expect = before.replace(passage, passage + new, 1)
+            sock.send("key type=input char=0 key=1027")   # right: the selection ends, the cursor is past it
+            sock.send("key type=up char=0 key=1027")
+            sock.send("key type=input char=0 key=1026")   # left: back to the end of the passage
+            sock.send("key type=up char=0 key=1026")
+            at = sock.send_uno(".uno:InsertText", {"Text": _s(new)})
+        else:
+            expect = before
+            at = sock.send_uno(".uno:InsertAnnotation", {"Text": _s(new)})
+        after = self._words(sock)
+        if op == "comment":
+            made = [m for m in sock.log[at:] if m.startswith("comment:")]
+            ok = False
+            for m in made:
+                try:
+                    c = json.loads(m[len("comment:"):]).get("comment") or {}
+                except ValueError:
+                    continue
+                if c.get("action") == "Add" and new in re.sub(r"<[^>]+>", "", str(c.get("html") or "")).replace("&amp;", "&"):
+                    ok = True
+            if not ok or after != before:
+                self._undo(sock, 1)
+                raise StepNotApplied("the editor did not take the comment")
+        elif after != expect:
+            self._undo(sock, 1)
+            raise StepNotApplied("the editor did not make the change that was asked, so it was taken back")
+        return 1
+
+    @staticmethod
+    def _undo(sock, n: int) -> None:
+        for _ in range(n):
+            sock.send_uno(".uno:Undo")
+
+    def _take_back(self, sock, done: list[int], track_was: bool | None) -> None:
+        """A stop: what the agent made in the session and did not save is undone, and track changes put back, best effort
+        (the socket may be what failed)."""
+        try:
+            end = time.monotonic() + UNDO_SECONDS
+            sock.deadline = end
+            self._undo(sock, sum(done))
+            if track_was is False:
+                self._set_track(sock, False)
+            sock.wait(lambda m: False, 0.5, "", required=False)
+        except (Stopped, OSError, coolws.Closed):
+            pass
+
+    # -------------------------------------------------------------------------------------------- saving
+    def _save(self, ed: Edit, sock, result: dict) -> None:
+        """Save explicitly and wait for it to be a version of the record: Collabora's own answer, then Nova's (the count of
+        saves it has answered, ``Wopi.saves``, and how the last went)."""
+        w, hub = self.wopi, self.hub
+        sess = w.db.get(ed.sess["_id"])
+        counted = int(sess.get("saves") or 0)
+        was = self._version(ed)
+        at = sock.save()
+        got = sock.wait(lambda m: m.startswith("unocommandresult:") and '".uno:Save"' in m, SAVE_SECONDS, "the save to be done",
+                        since=at)
+        try:
+            ok = json.loads(got[len("unocommandresult:"):]).get("success")
+        except ValueError:
+            ok = False
+        if not ok:
+            raise Stopped("save", "Collabora could not save the document")
+        while True:  # Collabora answers before its PutFile reaches Nova: wait until Nova has answered it
+            now = w.db.get(ed.sess["_id"]) or {}
+            if int(now.get("saves") or 0) > counted:
+                break
+            if time.monotonic() >= ed.deadline:
+                raise Stopped("time", "the time allowed for this edit ran out before Nova had the save")
+            sock.pump(0.05)
+        saved = now.get("save_result") or {}
+        if not saved.get("ok", True):
+            raise Stopped("save", f"Nova did not keep the save: {saved.get('why') or 'refused'}")
+        version = self._version(ed)
+        if version is None or version == was:
+            raise Stopped("save", "the save made no new version of the document")
+        result.update(saved=True, version=version)
+        hub.track.append(ed.agent, "coedit.saved", ed.ref, run_id=ed.mention.get("run"),
+                         data={"mention": ed.mention["id"], "edit": ed.id, "version": version, "applied": result["applied"]})
+
+    def _version(self, ed: Edit) -> int | None:
+        rtype, rid = ed.ref.split("/", 1)
+        last = self.hub.db.record_versions.find_one({"type": rtype, "id": rid}, sort=[("version", -1)])
+        return last["version"] if last else None
+
+
+class StepNotApplied(Exception):
+    """A step that did not match, or whose effect was not the one asked: said in words, the document as it was."""

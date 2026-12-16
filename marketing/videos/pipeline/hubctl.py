@@ -5,6 +5,7 @@ product's runtime (pymongo); the video tooling never imports the product into it
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR ack omar kayla
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR record CMP-3
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR clock
+    .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR load '{"documents": {...}, "template": {...}}'
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR people < people.json   # {"people": [...], "theme": ...}: each one's Appearance
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR passphrases ana priya   # {"words": {id: words}}
     .venv/bin/python marketing/videos/pipeline/hubctl.py --state DIR drop
@@ -17,7 +18,9 @@ import argparse
 import inspect
 import json
 import os
+import re
 import secrets
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,6 +31,33 @@ sys.path.insert(0, str(ROOT))
 def hub(state: str):
     from nova.hub import Hub
     return Hub(Path(state))
+
+
+def load_commands(plan: dict) -> list[tuple[str, list[str]]]:
+    """The loaders' command lines for a plan (loading.plan): documents first, then the template."""
+    out = []
+    if d := plan.get("documents"):
+        out.append(("documents", ["scripts/laptop-dms-load.py", d["path"], "--keeper", d["keeper"], "--approver",
+                                  d["approver"], "--no-warm", *(["--space", d["space"]] if d.get("space") else [])]))
+    if t := plan.get("template"):
+        out.append(("template", ["scripts/dms-template-load.py", t["path"], "--starter", t["starter"], "--release-by",
+                                 t["release_by"], *(["--space", t["space"]] if t.get("space") else []),
+                                 *(["--title", t["title"]] if t.get("title") else [])]))
+    return out
+
+
+SAFE = re.compile(r"^(stopped: .*|\d+ file\(s\) in the folder: [^:]*)$")  # a loader's words that name no file
+
+
+def run_loader(kind: str, argv: list[str], env: dict) -> tuple[bool, str]:
+    """Run one loader. (ok, what may be shown): on a failure only its kind, its exit status and the loader's own lines
+    that name no file (its `stopped:` line, its counts), never its raw output, which can carry real file names."""
+    p = subprocess.run([sys.executable, *argv], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       text=True)
+    if not p.returncode:
+        return True, ""
+    safe = [line.strip() for line in p.stdout.splitlines() if SAFE.match(line.strip())]
+    return False, f"loading the {kind} failed (exit status {p.returncode})" + "".join(f"\n  {line}" for line in safe[-3:])
 
 
 def _owner_id(h) -> str:
@@ -62,7 +92,7 @@ def acknowledge(h, member: dict, item_id: str) -> None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
-    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "people", "passphrases", "clock", "drop"])
+    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "people", "passphrases", "clock", "load", "drop"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
     name = os.environ.get("NOVA_DATABASE_NAME", "")
@@ -97,6 +127,18 @@ def main():
                     acknowledge(h, m, item["id"])
                     done += 1
         print(json.dumps({"acknowledged": done}))
+    elif a.cmd == "load":
+        # The local documents and the template the directions' [load] names (pipeline/loading.py plan(): paths already
+        # resolved): the two generic loaders in scripts/, run against this hub; each is idempotent.
+        plan = json.loads(a.args[0]) if a.args else {}
+        env = {**os.environ, "NOVA_STATE": a.state}
+        ran = []
+        for kind, argv in load_commands(plan):
+            ok, said = run_loader(kind, argv, env)
+            if not ok:
+                raise SystemExit(said)
+            ran.append(kind)
+        print(json.dumps({"loaded": ran}))
     elif a.cmd == "people":
         # The owner adds each person (Hub.add_member) with their groups, approves a held-back group (the owner's own
         # approval), and each person's Appearance is set as the settings page saves it (Hub.set_preferences, their own).

@@ -142,7 +142,7 @@ use_default_settings: true
 general:
   debug: false
   instance_name: "Nova search"
-  contact_url: "https://github.com/spectre-ns/nova"
+  contact_url: "https://github.com/openteams-ai/nova"
 search:
   formats: [html, json]
 server:

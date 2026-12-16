@@ -9,4 +9,4 @@ if docker inspect nova-test-collabora >/dev/null 2>&1; then exec docker start no
 exec docker run -d --name nova-test-collabora --cap-add MKNOD -p 127.0.0.1:19981:9980 \
     -e dictionaries=en \
     -e "extra_params=--o:ssl.enable=false --o:ssl.termination=false --o:home_mode.enable=true" \
-    collabora/code:26.04.5.2.1
+    "${NOVA_TEST_COLLABORA_IMAGE:-collabora/code:26.04.5.2.1}"

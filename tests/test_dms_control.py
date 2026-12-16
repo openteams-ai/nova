@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from conftest import M, snapshot_onto
+from conftest import words_file, M, snapshot_onto
 from dmstree import (NOVA, build_dms, decide, doc, folder, from_folder, link, office, read, ref, release, space, status)
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run
@@ -93,7 +93,7 @@ def test_a_long_lived_run_does_not_make_its_starter_an_author_of_a_revision_anot
     decide(h, d, "approve", "amara", workflow="dms-document")
     assert status(h, d) == "released"
     h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The soap changed"})
-    h.update_record(M(h, "rana"), d, {"body": "Use the new soap."})
+    h.update_record(M(h, "rana"), d, {"file": words_file(h, M(h, "rana"), "Use the new soap.")})
     h.move_record(M(h, "rana"), d, "review", {"change_summary": "New soap"})
     assert h.revision_authors(d) == {"rana"}   # not liam, who started the run that numbered the revision
     bump = next(v for v in h.db.record_versions.find({"type": "Document", "id": d.split("/", 1)[1]}, sort=[("version", 1)])
@@ -696,7 +696,7 @@ def test_a_return_does_not_make_the_run_s_starter_an_author_so_the_resent_revisi
     h.update_record(M(h, "liam"), d, {"status": "review"})
     decide(h, d, "approve", "amara", workflow="dms-document")
     h.move_record(M(h, "rana"), d, "draft", {"revision_reason": "The soap changed"})
-    h.update_record(M(h, "rana"), d, {"body": "Use the new soap."})
+    h.update_record(M(h, "rana"), d, {"file": words_file(h, M(h, "rana"), "Use the new soap.")})
     h.move_record(M(h, "rana"), d, "review", {"change_summary": "New soap"})
     item = approval(h, d)
     h.engine.claim(M(h, "liam"), item["id"])

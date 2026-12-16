@@ -116,7 +116,7 @@ def test_home_names_a_kind_of_document_by_its_own_label_not_its_bases(firm, web)
     p = firm.propose("type", firm.member("daniel"), json.dumps(
         {"id": "Policy", "extends": "Document", "key": "POL", "label": "Policy", "plural": "Policies"}), "a kind")
     firm.approve(firm.member("sophie"), "type", "Policy", p["version"])
-    firm.create_record(M(firm, "priya"), "Policy", {"title": "Travel policy", "keeper": "priya", "body": "How we travel.",
+    firm.create_record(M(firm, "priya"), "Policy", {"title": "Travel policy", "keeper": "priya",
                                                     "owned_by": {"reference": f"DocumentSpace/{_space(firm)['id']}"}})
     page = call(web, "GET", "/", token(firm, "priya"))[1]
     row = re.search(r"<tr><td>(?:(?!</tr>).)*Travel policy(?:(?!</tr>).)*</tr>", page, re.S)

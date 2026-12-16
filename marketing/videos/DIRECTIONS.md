@@ -696,3 +696,16 @@ Run these from `marketing/videos/` with `$VV`, the video venv's python, except `
   It saves your scratch hub (database and state folder together, so the track still verifies) and puts it back, to
   try a step again from just before it. Stop the hub first; it refuses while one runs on that state folder. Only
   scratch_v3_*, scratch_rehearse_* and scratch_pipe_* databases.
+
+## Local data: `[load]`
+
+```toml
+[load]
+documents = { env = "NOVA_VIDEO_DOCS", space = "Documents", keeper = "<id>", approver = "<id>" }
+template  = { env = "NOVA_VIDEO_TEMPLATE", starter = "<id>", release_by = "<id>" }
+```
+
+The organization starts with these loaded, once its people are there (`hubctl load`, which runs `scripts/laptop-dms-load.py`
+and `scripts/dms-template-load.py`; both are idempotent and hold no content). Each path comes from the environment variable
+the table names, never from the repository: a final build without the variable refuses, and `--rehearse` loads the small
+invented fixtures under `marketing/videos/fixtures/` instead. `template` takes an optional `space` and `title`.

@@ -28,7 +28,7 @@ def _package(hub, keeper, title, n_docs, doc_keeper=None):
     for n in range(n_docs):
         hub.create_record(M(hub, keeper), "Document", {"title": f"{title} part {n + 1}", "keeper": doc_keeper or keeper,
                                                        "owned_by": {"reference": f"DocumentPackage/{pkg['id']}"},
-                                                       "body": "Read it."}, start_workflow=False)
+                                                       }, start_workflow=False)
     return pkg
 
 
@@ -45,7 +45,7 @@ def test_the_documents_of_a_package_the_member_leads_are_folded_into_the_package
 def test_a_document_the_member_leads_outside_any_package_still_shows_on_its_own(dms):
     hub = dms
     _package(hub, "rana", "Quarterly pack", 2)
-    hub.create_record(M(hub, "rana"), "Document", {"title": "Loose procedure", "keeper": "rana", "body": "Read it.",
+    hub.create_record(M(hub, "rana"), "Document", {"title": "Loose procedure", "keeper": "rana",
                                                    "owned_by": {"reference": a_document_space(hub)}}, start_workflow=False)
     lines = _lines(_home(App(hub, dev=True), "rana"))
     assert sorted((("Quarterly pack" in l[0]), l[2]) for l in lines) == [

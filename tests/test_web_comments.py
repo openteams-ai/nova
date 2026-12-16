@@ -39,9 +39,9 @@ def team(monkeypatch):
 
 
 def page(h, title="Call notes"):
-    """A document kept in a document space, with an address of its own in its text (what an answer may name again)."""
+    """A document kept in a document space, with an address of its own in a field it holds (what an answer may name again)."""
     rec = make_doc(h, {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"},
-                   {"title": title, "body": f"Notes on the call.\n\nSee {KNOWN} for the call."})
+                   {"title": title, "words": "Notes on the call.", "change_summary": f"See {KNOWN} for the call."})
     return f"Document/{rec['id']}"
 
 
@@ -133,7 +133,7 @@ def test_an_agent_that_is_not_let_comment_is_excluded_everywhere(team):
     assert ms.resolve(ref, f"@{OTHER_WEB}", M(h, "sophie")) == ([], [])
     # a mention row that should not exist is still answered by nobody: the agent's own reply is refused
     h.db.mentions.insert({"_id": "mn-0000000000a1", "id": "mn-0000000000a1", "ref": ref, "who": member_ref(OTHER_WEB),
-                          "member": OTHER_WEB, "kind": "agent", "by": "sophie", "anchor": "", "field": "body",
+                          "member": OTHER_WEB, "kind": "agent", "by": "sophie", "anchor": "", "field": "change_summary",
                           "file": "", "quote": "", "around": "", "at": "x", "item": "none", "run": "none",
                           "answered": False})
     with pytest.raises(Denied, match="may not answer a mention"):
@@ -174,9 +174,8 @@ def test_it_answers_in_the_thread_marked_outside_and_other_agents_read_it_as_con
 def test_mentioned_in_the_page_text_it_answers_in_a_thread_on_that_line(team):
     h, ref = team, page(team)
     rec = h.records.read(*ref.split("/", 1))
-    h.records.update("Document", rec["id"], {"body": f"{rec['body']}\n\nIs this right, @{ANALYST}?"})
-    row = mentions_of(h).mention(M(h, "sophie"), ref, f"Is this right, @{ANALYST}?", anchor="body", quote="Is this right",
-                                 field="body")[0]
+    row = mentions_of(h).mention(M(h, "sophie"), ref, f"Is this right, @{ANALYST}?", anchor="change_summary", quote="Is this right",
+                                 field="change_summary")[0]
     got = answer(h, row["id"], "It reads right to me.")
     assert got["by"] == ANALYST and got["outside"] is True and got["agent"] is True
     assert h.db.mentions.get(row["id"])["answered"]
@@ -207,9 +206,9 @@ def test_it_may_not_suggest_start_a_thread_comment_unasked_or_resolve(team):
     c, row = ask(h, ref)
     agent, ms, live = M(h, ANALYST), mentions_of(h), live_of(h)
     with pytest.raises(Denied, match="may only comment|may not suggest"):
-        ms.reply(agent, row["id"], "Tidier?", suggest={"field": "body", "find": "See", "text": "Look at"})
+        ms.reply(agent, row["id"], "Tidier?", suggest={"field": "change_summary", "find": "See", "text": "Look at"})
     with pytest.raises((Denied, Invalid)):  # the bottom: a suggestion is refused with no Mentions.reply to hold it up (a document's text is not edited live, so it is refused there too)
-        live.suggest(agent, ref, c["id"], "body", "See", "Look at", "x")
+        live.suggest(agent, ref, c["id"], "change_summary", "See", "Look at", "x")
     n = len(h.db.live_comments.find({}))
     for call in (lambda: live.comment(agent, ref, "Unasked."),
                  lambda: live.reply(agent, ref, c["id"], "Not through a mention."),
@@ -298,9 +297,8 @@ def test_two_answers_at_once_make_one_the_second_waits_and_sees_the_first(team, 
 def test_on_a_text_anchor_a_failure_after_the_comment_takes_the_comment_back(team, monkeypatch):
     h, ref = team, page(team)
     rec = h.records.read(*ref.split("/", 1))
-    h.records.update("Document", rec["id"], {"body": f"{rec['body']}\n\nIs this right, @{ANALYST}?"})
-    row = mentions_of(h).mention(M(h, "sophie"), ref, f"Is this right, @{ANALYST}?", anchor="body", quote="Is this right",
-                                 field="body")[0]
+    row = mentions_of(h).mention(M(h, "sophie"), ref, f"Is this right, @{ANALYST}?", anchor="change_summary", quote="Is this right",
+                                 field="change_summary")[0]
     n, seq = len(h.db.live_comments.find({})), head(h)
 
     def fail(*a, **kw):
@@ -347,7 +345,7 @@ def test_its_model_use_is_said_only_on_the_notice_of_an_open_mention_a_person_ma
 
 def test_what_it_writes_holds_no_picture_html_or_new_address(team):
     h, ref = team, page(team)
-    c, row = ask(h, ref, f"@{ANALYST} see https://example.org/asked-about", field="body")
+    c, row = ask(h, ref, f"@{ANALYST} see https://example.org/asked-about", field="change_summary")
     for body, words in (("![x](https://evil.example/p.png)", "picture"),
                         ("Look <b>here</b>", "raw HTML"),
                         ("Read https://evil.example/leak?d=secret", "not an address on this page"),
@@ -525,7 +523,7 @@ def test_over_http_it_answers_a_mention_and_every_other_write_is_still_refused(t
     n = len(h.db.live_comments.find({}))
     other_notice = other_notice_for(h, ref)  # a notice of its own that is not a mention: still not its to put aside
     for method, path, body, hdrs in (
-            ("POST", f"/api/mentions/{row['id']}/suggest", {"field": "body", "find": "See", "text": "Look"}, headers),
+            ("POST", f"/api/mentions/{row['id']}/suggest", {"field": "change_summary", "find": "See", "text": "Look"}, headers),
             ("POST", f"/api/records/{rtype}", {"title": "No"}, headers),
             ("PATCH", f"/api/records/{ref}", {"title": "No"}, headers),
             ("POST", f"/records/{rtype}/{rid}/comments", None, form),
@@ -970,16 +968,15 @@ def test_a_bad_find_in_a_suggestion_leaves_no_thread_and_no_answered_mark(team):
     h = team
     ref = page(h)
     rec = h.records.read(*ref.split("/"))
-    h.records.update("Document", rec["id"], {"body": f"{rec['body']}\n\n@daniel what do you think of this line?"})
     ref = f"Document/{rec['id']}"
     live_of(h).comment(M(h, "sophie"), ref, "x")  # a thread so that the record has comments to count
-    row = mentions_of(h).mention(M(h, "sophie"), ref, "@daniel please look", anchor="body", quote="@daniel what do you think",
-                                 field="body")[0]
-    row = h.db.mentions.find_one({"member": "daniel", "answered": False, "anchor": "body"}) or row
+    row = mentions_of(h).mention(M(h, "sophie"), ref, "@daniel please look", anchor="change_summary", quote="@daniel what do you think",
+                                 field="change_summary")[0]
+    row = h.db.mentions.find_one({"member": "daniel", "answered": False, "anchor": "change_summary"}) or row
     before = _written(h)
     with pytest.raises(Invalid):
         mentions_of(h).reply(M(h, "daniel"), row["id"], "Tidier?",
-                             suggest={"field": "body", "find": "this text is nowhere", "text": "x"})
+                             suggest={"field": "change_summary", "find": "this text is nowhere", "text": "x"})
     assert not h.db.mentions.get(row["id"])["answered"]
     _nothing_written(h, before)
 

@@ -32,7 +32,7 @@ def _in_force(hub, title, trainees, **more):
     """A document owned by rana, written by her and approved by amara: its first revision is in force."""
     rana = M(hub, "rana")
     word = hub.add_file(rana, "Document", office("docx", title), f"{title}.docx", MIME["docx"])   # a document is its file before review
-    d = make_doc(hub, rana, {"title": title, "body": "Read it all.", "keeper": "rana", "file": word,
+    d = make_doc(hub, rana, {"title": title, "words": "Read it all.", "keeper": "rana", "file": word,
                                              **({"trainees": trainees} if trainees is not None else {}), **more})
     ref = f"Document/{d['id']}"
     _approve(hub, ref)
@@ -183,7 +183,7 @@ def test_a_first_issue_is_revision_1_on_the_document_as_on_its_training_records(
     # brought under control at its own revision: only a workflow writes one (no person types it), here an import
     importer = {"id": "import:dms", "kind": "automation", "name": "Import", "status": "active"}
     word = hub.add_file(rana, "Document", office("docx", "Spill kit"), "Spill kit.docx", MIME["docx"])
-    d = make_doc(hub, importer, {"title": "Spill kit", "body": "Read it all.", "keeper": "rana", "file": word,
+    d = make_doc(hub, importer, {"title": "Spill kit", "words": "Read it all.", "keeper": "rana", "file": word,
                                                  "trainees": ["noor"], "revision": 3})
     given = f"Document/{d['id']}"
     _approve(hub, given)

@@ -28,7 +28,7 @@ from test_web_work import Client, _ctx, _runner, call
 DOC = "type:Document@in_use"
 
 PAST = ("# Past proposal: sensor fusion\n\nWe built a sensor fusion toolkit for a federal laboratory under a Phase I award. "
-        "The toolkit merges lidar and radar tracks and is open source.\n\n## Results\n\nThe Phase I toolkit ran at the "
+        "Past performance on this capability: the toolkit merges lidar and radar tracks and is open source.\n\n## Results\n\nThe Phase I toolkit ran at the "
         "laboratory for two years. Lessons learned: budget a test range early.")
 GUIDE = ("# Proposal guidance\n\nEvery application states its technical objectives first. Cite past performance by document "
          "number. A budget narrative follows the work plan.")
@@ -314,7 +314,11 @@ def test_a_person_who_may_not_read_a_document_is_shown_none_of_it_and_nor_is_an_
     claimed(h, item)
     # a class the lead reads and a member who holds nothing of it, and the analyst, do not: the month's batch page
     ref = f"SbirBatch/{h.records.search('SbirBatch', limit=1)[0]['id']}"
-    h.update_record(h.member("priya"), ref, {"body": "The quokka migration review is kept here, with the cosmos notes."})
+    from nova import office_write
+    words = h.add_file(h.member("priya"), "SbirBatch", office_write.docx("Review", [("p", "The quokka migration review is kept here, with the cosmos notes.")]), "review.docx",
+                       "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    h.update_record(h.member("priya"), ref, {"file": words})
+    key = f"{ref}#file:{words['blob'][:16]}"   # the batch's words are its Word file
     spec = sources.parse_source("type:SbirBatch")
     priya, jacob, analyst = h.member("priya"), h.member("jacob"), h.member(AGENT)
     h._create_member(priya, {"id": "other-agent", "kind": "agent", "name": "Other agent", "sponsor": "priya", "roles": ["document-author"],
@@ -326,9 +330,9 @@ def test_a_person_who_may_not_read_a_document_is_shown_none_of_it_and_nor_is_an_
     assert sources.search_specs(h, jacob, [spec], "quokka migration cosmos") == {"hits": [], "documents": 0, "late": 0}   # no SBIR role: no reach
     # an agent that has no reach into the space is shown nothing either, whoever it works for
     assert sources.search_specs(h, priya, [spec], "quokka migration cosmos", also=other)["hits"] == []
-    assert sources.read_specs(h, priya, [spec], f"{ref}#body", 0) is not None
-    assert sources.read_specs(h, jacob, [spec], f"{ref}#body", 0) is None
-    assert sources.read_specs(h, priya, [spec], f"{ref}#body", 0, also=other) is None
+    assert sources.read_specs(h, priya, [spec], key, 0) is not None
+    assert sources.read_specs(h, jacob, [spec], key, 0) is None
+    assert sources.read_specs(h, priya, [spec], key, 0, also=other) is None
     # the analyst reaches the space (owner's decision 2026-12-10): it is shown what the person it works for may read there
     assert sources.search_specs(h, priya, [spec], "quokka migration cosmos", also=analyst)["hits"]
     # in a step: the person it is for is the one the step names (else who started the run), and with none nothing is read
@@ -571,7 +575,7 @@ FORM = "# Blank proposal form\n\nThe zanzibar form has a place for each fact. Fi
 
 
 def titles_of(h, specs):
-    return {d["title"] for d in sources.resolve(h, specs)}
+    return {d["label"] if d["kind"] == "file" else d["title"] for d in sources.resolve(h, specs)}   # a document's words are its file: it is named by its record
 
 
 def test_a_type_source_leaves_out_a_document_marked_as_a_template_and_what_a_template_package_holds(firm):
