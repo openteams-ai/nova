@@ -185,6 +185,14 @@ class ScratchHub:
         Recorder types them at sign-in."""
         return self.ctl("passphrases", *members)["words"]
 
+    def load(self, plan: dict) -> dict:
+        """The documents and template the directions' [load] names (loading.plan), loaded by the two generic scripts."""
+        if not plan:
+            return {"loaded": []}
+        got = self.ctl("load", json.dumps(plan))
+        self.log(f"[hub] loaded local data: {', '.join(got['loaded'])}")
+        return got
+
     def _start(self, args: list[str], ready_line: str, what: str, port_of) -> subprocess.Popen:
         for attempt in range(5):
             port = port_of()

@@ -138,13 +138,13 @@ SHAPES = {
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it
-    "mentions": ("id", "id ref who member kind by anchor field file comment thread quote around at item run answered answered_at declined declined_at source deleted follow_up tool_calls read_docs"),
+    "mentions": ("id", "id ref who member kind by anchor field file comment thread quote around at item run answered answered_at declined declined_at source deleted follow_up tool_calls read_docs writer"),
     # a person's own choice about a record (nova/following.py): asked (they chose to follow), commented (following
     # came with their comment) or off (they stopped, which also stops a type's ``followers`` naming them); a person a
     # type's ``followers`` names and who never chose has no row
     "follows": ('"member|Type/id"', "member ref how at"),
     "office_drafts": ("the file's id (signed, opaque)", "ref field origin base working name contentType modified "
-                                                        "editors lock joined was refused updated_at in_force past saves save_result conflict words"),
+                                                        "editors lock joined was refused updated_at in_force past saves save_result conflict words coedit"),
     # a comment written inside an office file that Nova has sent on (nova/integrations/wopi.py ``_tell_mentioned``): one
     # row per comment text, so a saved file sends each new comment or reply once; ``key``, ``sent_key`` and ``thread``
     # (the first comment's ``key``) are those of nova/filecomments.py, ``sent_to`` the members it was sent to

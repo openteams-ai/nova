@@ -6188,15 +6188,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     _CTYPE = re.compile(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
 
     def add_file(self, member: dict, rtype: str, data: bytes, name: str = "", content_type: str = "", *,
-                 _commenting: bool = False) -> dict:
+                 _commenting: bool = False, run_id: str | None = None) -> dict:
         """Keep a file for a record of ``rtype`` and return the attachment that names it, for the record's
         attachment field: ``{blob: <sha256>, name, contentType, size}``. Whoever may write that type's records
         may add one, and so may a workflow step (an automation), as it may make the record. Files are
         content-addressed: the same bytes added twice are one file. ``_commenting``: the file is a save of a document
-        its reader may comment in (``may_comment``, checked by the office host), kept only as comments are."""
+        its reader may comment in (``may_comment``, checked by the office host), kept only as comments are. ``run_id``: the run
+        the member does this in (as for :meth:`update_record`): an agent asked in a comment to edit a file keeps its save."""
         rt = self._type(rtype)
         if member.get("kind") != "automation" and not _commenting:
-            self.require_writer(member, rt, f"attach files to {self.records_words(rtype)}")
+            self.require_writer(member, rt, f"attach files to {self.records_words(rtype)}", run_id=run_id)
         if not data:
             raise Invalid("the file is empty")
         if len(data) > self.MAX_FILE:
@@ -9150,6 +9151,57 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return schema.put(data, rf["path"], ranks.between(last if ranks.valid(last) else "", None))
         except ValueError:
             return data  # a rank that cannot be split further: left unplaced, to be dragged
+
+    def place(self, member: dict, ref: str, to: str) -> dict:
+        """Move a record to another place (a space, or a folder) it may be kept in: ``to``, a reference ("Type/id"). Where a record is
+        kept is not part of what it says, so a move changes only the record's place links (its owner and, in a tree of folders,
+        its parent): it makes no version, and the version, the content, the signatures, the approvals and the state are as they
+        were, for a draft and for a record in force alike. It is one change on the track, ``record.moved`` (where it was, where it
+        is, by whom). The place's own rule (``Places.problem``) and every check of a write of the record are kept, and the
+        member must be able to edit the record and read the place (a place in another space is one: where it is read is then
+        the page's to ask about first). Moving it where it already is
+        changes nothing. Refused, in words, and nothing is written. Returns the record as the member may read it."""
+        ref = self.resolve_ref(ref) or ref
+        rtype, rid = ref.split("/", 1)
+        rt = self._type(rtype)
+        from .places import is_folder_tree
+        if not is_folder_tree(self, rt):
+            raise Invalid(f"{schema.a_an(schema.mid_sentence(rt.label))} is not kept in a tree of folders, so it is not moved to a place")
+        self.require_writer(member, rt, f"move {self.records_words(rtype)} to another place")
+        target = self.resolve_ref(to) or to
+        with self.db:
+            before = self.records.read(rtype, rid)
+            if not before:
+                raise NotFound(f"there is no {ref}")
+            rt = self.type_for(rt, before)
+            self._check_reach_before(member, rt, ref, before)
+            was = schema.ref_of(schema.first(before, rt.owner["path"]))
+            if not isinstance(target, str) or "/" not in target or self.records.read(*target.split("/", 1)) is None:
+                raise Invalid(f"There is no place {to!r} to move it to.")
+            if target == was:
+                return self.redact(member, before)
+            after = schema.put(before, rt.owner["path"], target)
+            after = {k: v for k, v in self.owner_follows_parent(rt, before, after).items() if v is not None}
+            places = self.places()
+            why = places.problem(rt, target, rec=before)
+            if why:
+                raise Invalid(why)
+            self._check_refs_readable(member, rt, after, before)   # (another space is allowed: the page asks first)
+            self._check_reach_after(member, rt, ref, before, after)
+            self._check_edit_by(member, rt, ref, before, after, None)
+            self._check_owner_kept(rt, ref, before, after)
+            self._check_package_lock(rt, before, after, member, None)
+            self._check_record(rt, after, before, member)
+            handed = self._handing_over(rt, before, after)
+            if (handed and handed[0] != handed[1]) or self._rekeyed(rt, before, after):
+                raise Invalid(f"Moving it there would change its number or the workflow it follows: it is not moved "
+                              f"by dragging it. Make a new one there instead.")
+            rec = self.records.place(rtype, rid, after)
+            self._relink(rt, rec)
+            self._parts_follow_scope(rt, ref, before, rec)
+            self.track.append(member, "record.moved", ref, data={
+                "from": was, "to": target, "field": rt.owner["field"]})
+        return self.redact(member, rec)
 
     def place_record(self, member: dict, ref: str, *, after: str | None = None, before: str | None = None,
                      rank: str | None = None, sections: str | None = None, section: str | None = None,

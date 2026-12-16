@@ -2516,7 +2516,7 @@ def test_a_released_batch_and_a_released_submission_offer_no_move_their_kind_nev
     released_for_the_agency(firm, prop)
     for ref, who in ((batch, "priya"), (prop, "ethan"), (prop, "priya")):
         assert read(firm, ref)["status"] == "released"
-        page = call(web, "GET", f"/records/{ref}", token(firm, who))[1]
+        page = re.sub(r' data-refuses="[^"]*"', "", call(web, "GET", f"/records/{ref}", token(firm, who))[1])   # (the navigator's drag data)
         assert "Revise" not in page and "Propose superseding" not in page and "superseding" not in page, (ref, who)
         assert "is not edited. It is kept as it is." in page, (ref, who)
         rt = firm.record_type(ref.split("/")[0])

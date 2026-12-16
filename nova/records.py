@@ -334,6 +334,19 @@ class LocalRecordStore:
                                              "updated_at": stamped(), **self._indexed(rec)})
             return rec
 
+    def place(self, rtype, rid, data):
+        """Replace where a record is kept, and nothing of what it says: ``data`` is the record as it is now, with its place links
+        changed. It keeps its version, its ``meta`` and the time it was last changed, and makes no version: where a record is
+        kept is not part of its content. What is read from the record (its subject, scope and search words) is read again."""
+        with self.db:
+            row = self.db.records.get(f"{rtype}/{rid}")
+            if not row:
+                raise KeyError(f"{rtype}/{rid}")
+            rec = {**data, "resourceType": rtype, "id": rid, "meta": (row.get("data") or {}).get("meta") or {}}
+            self.db.records.set(row["_id"], {"data": rec, "subject": self.subject_fn(rec), **self.scope_fn(rec),
+                                             **self._indexed(rec)})
+            return rec
+
     def search(self, rtype=None, *, subject=None, limit=200, text=None, field=None, since=None, until=None,
                offset=0, visible=None, plain=None, match=None, order=None, reach=None):
         """``reach``: a database condition (``Reach.filter``) every record must meet, ANDed into the query itself, so

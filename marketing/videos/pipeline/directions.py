@@ -68,6 +68,7 @@ import tomllib
 from pathlib import Path
 
 from . import inset as INS
+from . import loading as LOAD
 from .org import org, people, theme  # noqa: F401  (the [org] table; its own module so it needs no browser)
 from . import split as SP
 from .themes import theme_of
@@ -108,7 +109,7 @@ def load(path: Path) -> dict:
                          " [scene.N.card], a key a line (DIRECTIONS.md, Story cards).") from None
 
 
-TOP = {"org", "people", "theme", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "scene"}  # a directions file's keys
+TOP = {"org", "people", "theme", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "load", "scene"}  # a directions file's keys
 PACES = (0.75, 2.5)  # the paces a directions file may set
 SCENE = {"min", "prep", "steps", "card", "lower_at", "split"}  # a [scene.N] table's
 LOWER_PX = (250, 900)  # a lower_at in px: its foot's height, from just over the captions (overlay.js) to near the top
@@ -133,6 +134,7 @@ def check_file(directions: dict, scenes):
     build before the hub starts, instead of being passed over."""
     if bad := sorted(set(directions) - TOP):
         raise SystemExit(f"the directions: no key {', '.join(bad)} at the top (its keys: {', '.join(sorted(TOP))})")
+    LOAD.check(directions.get("load") or {})
     if "org" in directions:
         org(directions)
     people(directions)
