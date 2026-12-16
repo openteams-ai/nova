@@ -89,6 +89,15 @@ jobs:
           "$exe" --version
           echo "NOVA_TEST_CHROME=$exe" >> "$GITHUB_ENV"
 
+      # The co-editing tests (tests/test_coedit.py) run against the test Collabora (CODE), the one scripts/test-collabora.sh
+      # makes. It reaches the runner on docker's bridge, where the test's WOPI endpoint is served. With NOVA_TEST_COLLABORA
+      # set, a Collabora that does not answer fails those tests instead of skipping them.
+      - name: Collabora
+        run: |
+          scripts/test-collabora.sh
+          echo "NOVA_TEST_COLLABORA=http://127.0.0.1:19981" >> "$GITHUB_ENV"
+          echo "NOVA_TEST_BRIDGE=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')" >> "$GITHUB_ENV"
+
       - name: Run every test
         if: inputs.all || inputs.coverage
         run: echo "NOVA_TEST_ALL=1" >> "$GITHUB_ENV"

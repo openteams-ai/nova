@@ -213,7 +213,8 @@ the file in ``field`` it is about, when it is about a file rather than the field
             if m["id"] == (writer or author["id"]):
                 continue
             out.append(self._send(author, ref, m, text=text, anchor=anchor, quote=quote, field=field, file=file,
-                                  cause=cause, source=source, comment=comment, thread=thread))
+                                  cause=cause, source=source, comment=comment, thread=thread,
+                                  writer=writer if writer and writer != author["id"] else ""))
         return out
 
     def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None) -> list[dict]:
@@ -259,7 +260,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
         return False
 
     def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="", comment="",
-              thread="", follow_up: bool = False) -> dict:
+              thread="", follow_up: bool = False, writer: str = "") -> dict:
         hub = self.hub
         from .engine import _item_doc, _new_id, home_run
         mid = newid.new("mn-")
@@ -285,6 +286,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
             doc = {"_id": mid, "id": mid, "ref": ref, "who": member_ref(m["id"]), "member": m["id"],
                    "kind": m["kind"], "by": author["id"], "anchor": anchor, "field": field, "file": file or "",
                    "comment": comment or "", "thread": thread or "", "quote": quote[:500], **({"source": source} if source else {}),
+                   **({"writer": writer} if writer else {}),
                    "around": text.strip()[:160] if follow_up else _around(text, m["id"]),
                    **({"follow_up": True} if follow_up else {}),
                    "at": utcnow(), "item": item_id, "run": run_id, "answered": False}

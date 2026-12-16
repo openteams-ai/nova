@@ -6188,15 +6188,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     _CTYPE = re.compile(r"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
 
     def add_file(self, member: dict, rtype: str, data: bytes, name: str = "", content_type: str = "", *,
-                 _commenting: bool = False) -> dict:
+                 _commenting: bool = False, run_id: str | None = None) -> dict:
         """Keep a file for a record of ``rtype`` and return the attachment that names it, for the record's
         attachment field: ``{blob: <sha256>, name, contentType, size}``. Whoever may write that type's records
         may add one, and so may a workflow step (an automation), as it may make the record. Files are
         content-addressed: the same bytes added twice are one file. ``_commenting``: the file is a save of a document
-        its reader may comment in (``may_comment``, checked by the office host), kept only as comments are."""
+        its reader may comment in (``may_comment``, checked by the office host), kept only as comments are. ``run_id``: the run
+        the member does this in (as for :meth:`update_record`): an agent asked in a comment to edit a file keeps its save."""
         rt = self._type(rtype)
         if member.get("kind") != "automation" and not _commenting:
-            self.require_writer(member, rt, f"attach files to {self.records_words(rtype)}")
+            self.require_writer(member, rt, f"attach files to {self.records_words(rtype)}", run_id=run_id)
         if not data:
             raise Invalid("the file is empty")
         if len(data) > self.MAX_FILE:
