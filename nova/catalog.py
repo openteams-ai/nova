@@ -1957,10 +1957,12 @@ class CatalogMixin:
             raise Invalid(f"the {DEFINITIONS[kind][2]} would change what a module added", problems)
         return out
 
-    def propose(self, kind: str, actor: dict, source: str, note: str = "", based_on: int | None = None) -> dict:
+    def propose(self, kind: str, actor: dict, source: str, note: str = "", based_on: int | None = None, *,
+                shortcut: bool = True, extra: dict | None = None) -> dict:
         """Propose a version of a record type, view or skill. Agents may propose them (they are data, never code);
         only a person who is a policy owner, and not the author, approves. ``based_on``: the version still waiting for
-        approval whose text this one carries on (its author is no second person for this one either)."""
+        approval whose text this one carries on (its author is no second person for this one either).
+        ``shortcut=False``: never put into force alone (a change from the chat); ``extra``: more for the event."""
         from .hub import Denied, Invalid
         if kind not in DEFINITIONS:
             raise Invalid(f"there is no kind of definition {kind!r}")
@@ -1974,7 +1976,7 @@ class CatalogMixin:
         except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:  # a shape the parser missed
             raise Invalid(f"the {DEFINITIONS[kind][2]} has problems",
                           [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
-        return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on)
+        return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on, shortcut=shortcut, extra=extra)
 
     def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "") -> dict:
         from .hub import Invalid

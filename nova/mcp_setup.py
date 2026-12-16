@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import difflib
 
-from . import config_ops, mcp, remarks
+from . import acting, config_ops, mcp, remarks
 from .catalog import DefinitionError
 from .hub import Denied, HubError, Invalid, NotFound
 
@@ -71,6 +71,21 @@ def tools(hub, member: dict) -> list[dict]:
                         "it would break).",
          "inputSchema": CHANGE_SCHEMA, "annotations": {**mcp.READ, "title": "Check a change"},
          "_call": ("setup_check", None)},
+        {"name": "propose_change", "title": "Propose a change",
+         "description": "Propose a change to a record type, workflow or view, made as check_change checks it. Call "
+                        "check_change first, so the person sees the diff before this runs. Nothing changes in Nova "
+                        "until a second policy owner, not the person who proposed it, approves it on its page; the "
+                        "answer gives the link to that page. Give ops or text, and optionally based_on and a short "
+                        "note.",
+         "inputSchema": mcp._obj({**CHANGE_PROPS, "note": {"type": "string", "maxLength": 300,
+                                                            "description": "why, in a sentence (shown to the approvers)"}},
+                                 ["kind", "id"]),
+         "annotations": {**mcp.WRITE, "title": "Propose a change"}, "_call": ("setup_propose", None)},
+        {"name": "list_my_proposals", "title": "My proposals",
+         "description": "The changes you proposed (record types, workflows, views): each one's status, waiting for "
+                        "approval, approved or declined, and the link to its page.",
+         "inputSchema": mcp._obj({"kind": {"type": "string", "description": "only this kind (type, workflow or view)"}}),
+         "annotations": {**mcp.READ, "title": "My proposals"}, "_call": ("setup_mine", None)},
     ]
 
 
@@ -202,10 +217,68 @@ def _check(hub, member: dict, a: dict) -> dict:
     return out
 
 
-CALLS = {"setup_list": _list, "setup_read": _read, "setup_check": _check}
+PAGE = {"type": "/define/types/{}#v{}", "view": "/define/views/{}#v{}", "workflow": "/workflows/{}#v{}"}
+
+
+def link(kind: str, did: str, version: int) -> str:
+    """The page in Nova where a version is read and approved."""
+    return PAGE[kind].format(did, version)
+
+
+def _client(hub, member: dict, seq: int | None) -> str:
+    """The chat client that made the call: the model client acting for the person, else the client the credential names."""
+    got = acting.client_for(member.get("id"))
+    if got:
+        return got
+    ev = hub.track.get(seq) if seq else None
+    return str(((ev or {}).get("data") or {}).get("client", {}).get("name") or "chat")
+
+
+def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
+    got = _prepare(hub, member, a)
+    if got["problems"]:
+        raise Invalid("the change has problems: nothing was proposed", got["problems"])
+    if got["refused_at_approval"]:
+        raise Invalid("approving this change would break workflows the organization runs: nothing was proposed",
+                      got["refused_at_approval"])
+    note = " ".join(str(a.get("note") or "").split())[:300]
+    extra = {"via": "model", "client": _client(hub, member, seq), **({"ops": got["ops"]} if got["ops"] else {})}
+    kind, did = got["kind"], got["id"]
+    # never the same-meaning shortcut, even for a policy owner: whatever a chat proposes waits for a second one
+    if kind == "workflow":
+        out = hub.propose_workflow(member, got["text"], note, shortcut=False, extra=extra, based_on=got["based_on"])
+    else:
+        out = hub.propose(kind, member, got["text"], note, based_on=got["based_on"], shortcut=False, extra=extra)
+    version = out["version"]
+    return {"kind": kind, "id": did, "version": version, "status": "proposed", "link": link(kind, did, version),
+            "waits_for": "a second policy owner, not the person who proposed it, who approves it on its page",
+            "diff": got["diff"], "impact": got["impact"],
+            "_text": f"proposed version {version} of {KIND_WORDS[kind]} {did}: it waits for a second policy owner "
+                     f"({link(kind, did, version)})"}
+
+
+def _mine(hub, member: dict, a: dict) -> dict:
+    kinds = (_kind(a),) if a.get("kind") else KINDS
+    words = {"proposed": "waiting for approval", "active": "approved, in force", "retired": "approved, replaced since",
+             "withdrawn": "declined or withdrawn"}
+    out = []
+    for kind in kinds:
+        table, col = hub.KINDS[kind]
+        for r in hub.db[table].find({"author": member["id"]}, sort=[("created_at", -1)]):
+            out.append({"kind": kind, "id": r[col], "version": r["version"], "status": words.get(r["status"], r["status"]),
+                        "note": r.get("note") or "", "link": link(kind, r[col], r["version"]),
+                        "created_at": str(r.get("created_at") or "")})
+    out.sort(key=lambda x: x["created_at"], reverse=True)
+    out = out[:50]
+    return {"proposals": out, "_text": f"{len(out)} proposal(s)"}
+
+
+CALLS = {"setup_list": _list, "setup_read": _read, "setup_check": _check, "setup_mine": _mine}
 
 
 def run(hub, member: dict, what: str, a: dict, seq: int | None = None) -> dict:
+    if what == "setup_propose":
+        return _propose(hub, member, a, seq)
     if what not in CALLS:
         raise Invalid(f"there is no setup tool {what!r}")
     return CALLS[what](hub, member, a)
