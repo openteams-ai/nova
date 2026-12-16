@@ -1,0 +1,32 @@
+{
+  "remark": [
+    "Started by hand on a watched page: asks the clock to read it at its next pass (dms.watch-pages) instead of waiting for the",
+    "day. Its start has an automation and no state to enter, so the run ends once it has run. A paused watch is not read, so it",
+    "is not offered one."
+  ],
+  "id": "dms-check-page-now",
+  "title": "Check the page now",
+  "summary": "Read the watched page at the clock's next pass, not tomorrow: a change then gives its watcher a task as usual.",
+  "record": "WatchedPage",
+  "trigger": {
+    "where": "record.paused != true",
+    "where_says": "A paused watch is not read: take the pause off first",
+    "one_open_per": "record"
+  },
+  "start": {
+    "label": "Check now",
+    "do": [
+      {
+        "id": "asked",
+        "title": "Ask for the page to be read at the next pass",
+        "action": "record.update",
+        "params": {
+          "ref": "{{run.record}}",
+          "set": {
+            "check_asked": true
+          }
+        }
+      }
+    ]
+  }
+}

@@ -9,7 +9,7 @@ before someone read it withdraws their record; they are asked to read the new re
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from nova import office_write, schema
 from nova.store import utcnow
@@ -488,7 +488,157 @@ def panel_fields_to_fill(hub, member, ref: str, rec: dict) -> dict | None:
             "note": "Fill them in with Fill in its fields, where it is offered, or write in the document itself (Edit)."}
 
 
-PANELS = {"dms.fields-to-fill": {"of": "Document", "show": panel_fields_to_fill}}
+# ------------------------------------------------------------------------------------------------- watched pages
+WATCH_ACTOR = {"id": "tick:dms.watch-pages", "kind": "automation", "name": "Page watch", "status": "active"}
+WATCH_EVERY = 24 * 3600                    # how long a page that was read well is left before it is read again
+WATCH_BACKOFF = (3600, 6 * 3600, 24 * 3600)   # after the 1st, the 2nd and any later failed read in a row
+WATCH_MOST = 5                             # pages read in one pass of the clock (the oldest first)
+WATCH_SHOWN = 60                           # lines of the difference the record's panel draws
+
+
+def _stamp(value) -> datetime | None:
+    try:
+        got = datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
+    return got if got is None or got.tzinfo else got.replace(tzinfo=timezone.utc)
+
+
+def _watch_due(w: dict, now: datetime) -> bool:
+    """Whether a watch is read at this pass: not paused, and Check now was asked for, or it was never read, or its wait
+    (a day after a good read, the backoff after failed ones) has passed."""
+    if w.get("paused"):
+        return False
+    last = _stamp(w.get("checked_at"))
+    if w.get("check_asked") or last is None:
+        return True
+    n = int(w.get("failures") or 0)
+    wait = WATCH_BACKOFF[min(n, len(WATCH_BACKOFF)) - 1] if n else WATCH_EVERY
+    return (now - last).total_seconds() >= wait
+
+
+def _kept_text(hub, w: dict) -> str | None:
+    att = w.get("snapshot") if isinstance(w.get("snapshot"), dict) else None
+    got = hub.db.get_file(att["blob"]) if att and att.get("blob") else None
+    return got[0].decode("utf-8", "replace") if got else None
+
+
+def _watch_read(hub, w: dict, now: datetime) -> None:
+    """Read one watched page (outside any transaction: ``Hub.read_page``) and write what was seen on the record, as the
+    clock. The first read, and the first after the address was changed, only set the baseline; a read whose readable text
+    differs counts one more change and keeps the difference and the text; one that is the same writes only when it was read;
+    one that failed is counted, with its words. The record is read again just before it is written, so a person's edit
+    made while the page was being read is kept."""
+    from nova import internet, pagewatch
+    rtype = w["resourceType"]
+    ref = f"{rtype}/{w['id']}"
+    fetched = w.get("address") or ""
+    stamp = now.isoformat()
+    text, error = "", ""
+    try:
+        got = hub.read_page(fetched, actor=WATCH_ACTOR)
+        if not 200 <= int(got["status"]) < 300:
+            raise internet.Failed(f"the page answered with status {got['status']}")
+        text = got["text"]
+        if not text.strip():
+            raise internet.Failed("the page has no readable text")
+    except (internet.Blocked, internet.Failed) as exc:
+        error = str(exc) or type(exc).__name__
+    cur = hub.records.read(rtype, w["id"])
+    if cur is None:  # deleted while its page was being read
+        return
+    if error:
+        change = {"checked_at": stamp, "check_error": error[:400], "failures": int(cur.get("failures") or 0) + 1,
+                  "check_asked": False}
+    else:
+        fp = pagewatch.readable_fingerprint(text)
+        change = {"checked_at": stamp, "check_error": "", "failures": 0, "check_asked": False}
+        baseline = not cur.get("fingerprint") or cur.get("read_address") != fetched
+        kept = None if baseline else _kept_text(hub, cur)
+        if baseline or fp != cur.get("fingerprint"):
+            name = "".join(c if c.isalnum() else "-" for c in str(cur.get("title") or "page").lower()).strip("-")[:60] or "page"
+            change.update(fingerprint=fp, read_address=fetched, snapshot=hub.add_file(
+                WATCH_ACTOR, rtype, text.encode("utf-8"), name=f"{name}.txt", content_type="text/plain"))
+            if baseline:
+                change.update(diff="", changes=int(cur.get("changes") or 0))
+            else:
+                shown = pagewatch.diff(kept, text) if kept is not None else ""
+                change.update(changes=int(cur.get("changes") or 0) + 1, changed_at=stamp,
+                              diff=shown or "The page's text changed. The earlier text was not kept, so no line is shown.")
+    hub.update_record(WATCH_ACTOR, ref, {**cur, **change})
+
+
+def tick_watch_pages(hub, now) -> dict:
+    """``TICKS["dms.watch-pages"]``: read each watched page that is due, the longest unread first, at most ``WATCH_MOST`` in one
+    pass. A page that cannot be read is counted on its record and does not stop the others; a failure of Nova's own
+    (a write refused) is raised after the rest were read, so the clock tells the escalation role."""
+    due = [w for w in hub.records.search(hub.family("WatchedPage"), limit=None) if _watch_due(w, now)]
+    due.sort(key=lambda w: (str(w.get("checked_at") or ""), str(w["id"])))
+    read, broken = [], None
+    for w in due[:WATCH_MOST]:
+        try:
+            _watch_read(hub, w, now)
+            read.append(f"{w['resourceType']}/{w['id']}")
+        except Exception as exc:  # noqa: BLE001 - one watch's trouble never stops the others
+            broken = broken or exc
+    if broken is not None:
+        raise broken
+    return {"read": read}
+
+
+def check_page_address(record: dict, hub, before=None) -> list[str]:
+    """dms.page-address: a watched page's address is a plain https web address with a host (no user name, no spaces). An
+    http address is allowed only for a test's own local server (``internet._TEST_REACHABLE``), as ``Hub.read_page`` allows it."""
+    from urllib.parse import urlsplit
+    from nova import internet
+    addr = str(record.get("address") or "").strip()
+    if not addr:
+        return []
+    try:
+        parts = urlsplit(addr)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return ["The page address is not a web address: write it as https://..."]
+    plain = bool(host) and not (parts.username or parts.password) and not any(c.isspace() for c in addr)
+    local = parts.scheme == "http" and (host, port) in internet._TEST_REACHABLE
+    if not plain or not (parts.scheme == "https" or local):
+        return ["The page address must be an https web address (https://...): Nova reads only public pages, and only over https."]
+    return []
+
+
+def _day(value) -> str:
+    got = _stamp(value)
+    return got.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if got else ""
+
+
+def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
+    """The card of a watched page's record: its address, when Nova last read it and when it last changed, why the last read
+    failed, and the last difference as lines (and one button to copy it). Written from the record: the page is never read on view."""
+    lines = []
+    if rec.get("checked_at"):
+        lines.append(f"Last read: {_day(rec['checked_at'])}")
+    else:
+        lines.append("Not read yet: Nova reads it at its next pass, or now with Check now.")
+    if rec.get("changed_at"):
+        lines.append(f"Last changed: {_day(rec['changed_at'])} ({int(rec.get('changes') or 0)} change(s) seen)")
+    if rec.get("paused"):
+        lines.append("Paused: Nova does not read this page.")
+    if rec.get("check_error"):
+        lines.append(f"Could not be read ({int(rec.get('failures') or 0)} in a row): {rec['check_error']}")
+    tags = [{"text": "A change is waiting", "tone": "attention"}] if rec.get("awaiting") else []
+    shown = str(rec.get("diff") or "").splitlines()
+    out = {"title": "Watched page", "tags": tags, "lines": lines,
+           "link": {"href": rec.get("address") or "", "text": rec.get("address") or ""}}
+    if shown:
+        out["lines"] = lines + ["What changed:"] + shown[:WATCH_SHOWN] + (
+            [f"... and {len(shown) - WATCH_SHOWN} more line(s)"] if len(shown) > WATCH_SHOWN else [])
+        out["copy"] = [{"label": "Copy the change", "text": "\n".join(shown)}]
+    return out
+
+
+PANELS = {"dms.fields-to-fill": {"of": "Document", "show": panel_fields_to_fill},
+          "dms.page-watch": {"of": "WatchedPage", "show": panel_page_watch}}
+TICKS = {"dms.watch-pages": {"every": 900, "run": tick_watch_pages, "name": "Page watch"}}
 
 
 def act_training_overdue(engine, run, step, params, actor):
@@ -644,7 +794,7 @@ def check_template_ready(record: dict, hub, before=None) -> list[str]:
 
 
 CHECKS = {"dms.folder-tree": check_folder_tree, "dms.template-ready": check_template_ready,
-          "dms.never-released": check_never_released,
+          "dms.never-released": check_never_released, "dms.page-address": check_page_address,
           "dms.template-file": lib.template_check.check_template_file,   # noqa: F821 - lib/template_check.py: a .dotx or .xltx upload
           "dms.package-filled": lib.package_fields.check_package_filled}   # noqa: F821 - lib/package_fields.py: every field filled
 

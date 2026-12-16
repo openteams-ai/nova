@@ -1,0 +1,101 @@
+{
+  "remark": [
+    "Started when a watched page has failed to be read three times in a row (failures reaches 3): the watcher, a named member",
+    "picked on the record, is asked to look at the address. The clock goes on trying with a longer wait, so a watch never silently",
+    "stops being checked; a read that works clears the failures. Fixed asks for a new reading at once and counts the failures",
+    "again from 2, so a page that still cannot be read gives a new task at its next failure. Stop watching pauses the watch,",
+    "and says why (not signed). Fixed is signed: the person says the address was checked. Written as states and edges (nova/states.py).",
+    "trigger.when: only the write that takes the count to 3 starts it, and a paused watch starts none."
+  ],
+  "id": "dms-page-unreadable",
+  "title": "A watched page cannot be read",
+  "summary": "Nova could not read a watched page three times in a row: its watcher checks the address, or stops watching it.",
+  "record": "WatchedPage",
+  "trigger": {
+    "event": "record.updated:WatchedPage",
+    "when": "record.failures != null and record.failures >= 3 and (before.failures == null or before.failures < 3)",
+    "where": "record.paused != true"
+  },
+  "start": {
+    "to": "unreadable",
+    "label": "The page cannot be read"
+  },
+  "state": [
+    {
+      "id": "unreadable",
+      "label": "The page cannot be read",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "mend",
+          "title": "The page could not be read: check the address",
+          "kind": "gate",
+          "assign_to": "{{record.watcher}}",
+          "signer": "person",
+          "meaning": "I have checked the page's address",
+          "say_why": ["stop"],
+          "unsigned": ["stop"],
+          "context": ["record:documents"],
+          "due": "7d",
+          "escalate_to": "document-controller",
+          "instructions": [
+            "Nova could not read this page three times in a row. The record says why. Check the address and the page: if the address was",
+            "wrong, correct it on the record and choose Fixed, and Nova reads it again at once. If the page is gone, choose Stop watching",
+            "and say why: the watch is paused."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mended",
+      "label": "Fixed",
+      "tone": "done"
+    },
+    {
+      "id": "given-up",
+      "label": "Stopped watching",
+      "tone": "ended"
+    }
+  ],
+  "edge": [
+    {
+      "id": "fixed",
+      "label": "Fixed",
+      "from": "unreadable",
+      "to": "mended",
+      "do": [
+        {
+          "id": "again",
+          "title": "Ask for the page to be read again",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "failures": 2,
+              "check_asked": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stop",
+      "label": "Stop watching",
+      "from": "unreadable",
+      "to": "given-up",
+      "do": [
+        {
+          "id": "pause",
+          "title": "Pause the watch",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "paused": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
