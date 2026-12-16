@@ -12,10 +12,13 @@
 # may share the directory (each file is behind a lock).
 # NOVA_SNAPSHOTS_FRESH=1: build every hub anew in a directory of this run's own, deleted when it ends (as CI does).
 # The run stops at the first failure: each shard runs pytest with -x, and as soon as any shard fails (an exit code other
-# than 0 or 5) the other shards of this run, and their child processes, are stopped, the failing shard's FAILED/ERROR
+# than 0 or 5) the other shards of this run, and their child processes, are stopped (pytest gets TERM and tears its fixtures down, up to
+# 15 s, then what is left is killed), the failing shard's FAILED/ERROR
 # lines and failure text are printed, and the exit code is 1. The shared MongoDB is left running.
-# NOVA_TEST_ALL=1: run every test to the end, without -x, for the full list of failures.
+# NOVA_TEST_ALL=1 (or true): run every test to the end, without -x, for the full list of failures.
 set -u
+# only NOVA_TEST_ALL=1 (or true) runs every test to the end; 0, empty or anything else keeps the stop at the first failure
+all=""; case "${NOVA_TEST_ALL:-}" in 1|true) all=1 ;; esac
 # Several runs at a time share the machine (NOVA_TEST_SLOTS, default half the cores): more queue here instead of
 # starving each other, and each run takes at most its share of cores and of free memory. A run holds its slot's lock on fd 9, which pytest and docker inherit until the run ends.
 lock="${XDG_RUNTIME_DIR:-/tmp}/nova-tests.lock"
@@ -62,12 +65,38 @@ mkdir -p "$snaps"
 name=nova-test-mongo-shared
 # every process below a pid, then the pid itself (this run's own shards only)
 tree() { for c in $(pgrep -P "$1" 2>/dev/null); do tree "$c"; done; echo "$1"; }
+# Stop the shards of this run that have not ended (no .rc file yet: a shard's subshell writes it before it exits, so a
+# shard with one may be gone and its pid taken by another process, which is left alone). Each such shard's pytest (a
+# direct child of the shard's subshell) gets TERM, which conftest.py turns into KeyboardInterrupt, so its fixtures tear
+# down (docker containers, databases); up to 15 s are given for that, then what is left of the shard's tree, and of the
+# processes pytest had started, is killed.
+stopped=""
 stop_shards() {
-  all=""; for p in $pids; do all="$all $(tree "$p")"; done
-  [ -n "$all" ] && { kill -TERM $all 2>/dev/null; sleep 1; kill -KILL $all 2>/dev/null; }
-  pids=""; return 0
+  [ -n "$stopped" ] && return 0
+  stopped=1; live=""; desc=""
+  for f in "$out"/*.pid; do
+    [ -f "$f" ] || continue
+    s=${f##*/}; s=${s%.pid}
+    [ -f "$out/$s.rc" ] && continue
+    kill -0 "$(cat "$f")" 2>/dev/null || continue
+    live="$live $s"
+  done
+  [ -z "$live" ] && return 0
+  for s in $live; do
+    for c in $(pgrep -P "$(cat "$out/$s.pid")" 2>/dev/null); do desc="$desc $(tree "$c")"; kill -TERM "$c" 2>/dev/null; done
+  done
+  n=0
+  while [ "$n" -lt 15 ]; do
+    more=0; for s in $live; do [ -f "$out/$s.rc" ] || more=1; done
+    [ "$more" -eq 0 ] && break
+    sleep 1; n=$((n + 1))
+  done
+  for s in $live; do
+    [ -f "$out/$s.rc" ] || kill -KILL $(tree "$(cat "$out/$s.pid")") 2>/dev/null
+  done
+  for p in $desc; do kill -0 "$p" 2>/dev/null && kill -KILL "$p" 2>/dev/null; done
+  return 0
 }
-pids=""
 cleanup() { stop_shards; [ -n "${NOVA_SNAPSHOTS_FRESH:-}" ] && rm -rf "$out/snapshots"; return 0; }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -94,8 +123,7 @@ for name in c.list_database_names():
     if m and not os.path.exists(f"/proc/{m.group(1)}"):
         c.drop_database(name)
 PYEOF
-xflag=-x; [ -n "${NOVA_TEST_ALL:-}" ] && xflag=""
-pids=""
+xflag=-x; [ -n "$all" ] && xflag=""
 for i in $(seq 0 $((N - 1))); do
   # a subshell per shard, which records the shard's exit code in a file: polling the files needs no wait and sees
   # a finished shard at once (a pid that has ended but is not yet waited for still answers kill -0)
@@ -104,13 +132,18 @@ for i in $(seq 0 $((N - 1))); do
       .venv/bin/python -m pytest -q -p no:cacheprovider $xflag "$@" >"$out/$i.log" 2>&1
     echo $? >"$out/$i.rc.tmp"; mv "$out/$i.rc.tmp" "$out/$i.rc"
   ) &
-  pids="$pids $!"
+  echo $! >"$out/$i.pid"
 done
 status=0  # the run fails when any shard does (a failed test, or a shard that could not run); 5 is a shard given no tests
 failed=""
 while :; do
   left=0
   for i in $(seq 0 $((N - 1))); do
+    # a shard whose subshell is gone without an .rc file (killed from outside) has failed; the second test is for an .rc
+    # written just after the first
+    if [ ! -f "$out/$i.rc" ] && ! kill -0 "$(cat "$out/$i.pid")" 2>/dev/null && [ ! -f "$out/$i.rc" ]; then
+      echo "shard $i ended without an exit code" >>"$out/$i.log"; echo 1 >"$out/$i.rc"
+    fi
     if [ -f "$out/$i.rc" ]; then
       rc=$(cat "$out/$i.rc")
       if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ] && ! echo " $failed " | grep -q " $i "; then
@@ -120,21 +153,21 @@ while :; do
       left=1
     fi
   done
-  [ "$left" -eq 0 ] && { pids=""; break; }
-  if [ -n "$failed" ] && [ -z "${NOVA_TEST_ALL:-}" ]; then
+  [ "$left" -eq 0 ] && break
+  if [ -n "$failed" ] && [ -z "$all" ]; then
     echo "shard$failed failed: stopping the other shards" >&2
     stop_shards
     break
   fi
   sleep 1
 done
-if [ -n "$failed" ] && [ -z "${NOVA_TEST_ALL:-}" ]; then
+if [ -n "$failed" ] && [ -z "$all" ]; then
   for i in $failed; do
     echo "--- shard $i ---"; grep -v -E "^[.sFExX]+ *(\[ *[0-9]+%\])?$" "$out/$i.log"
   done
 else
   grep -h -E "^(FAILED|ERROR)" "$out"/*.log
 fi
-[ -n "$failed" ] && [ -z "${NOVA_TEST_ALL:-}" ] || grep -h -E "passed|failed|error" "$out"/[0-9]*.log | grep -E "^[0-9=]" | tail -n "$N"
+[ -n "$failed" ] && [ -z "$all" ] || grep -h -E "passed|failed|error" "$out"/[0-9]*.log | grep -E "^[0-9=]" | tail -n "$N"
 echo "$(( $(date +%s) - start ))s in all, logs in $out" >&2
 exit $status

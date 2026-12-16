@@ -1,11 +1,11 @@
 ---
 name: nova-workflow
-description: How work moves through this repository, from an issue to a merged pull request. Covers planning an issue, the "Planned" and "Reviewed" labels, carrying out a reviewed plan, branches and worktrees, signed commits, small PRs, CI on GitHub as the test gate, fixing CI failures, reviewing and fast-forward merging, and signing what is posted to GitHub. Use it whenever asked to plan an issue, post a plan, execute or pick up an issue, fix a batch of issues, open or merge a PR, get CI green, or ship a change to spectre-ns/nova, even when the request doesn't say "workflow". Not for what the code itself must do (AGENTS.md), a new module (add-module) or a new overlay (add-overlay).
+description: How work moves through this repository, from an issue to a merged pull request. Covers planning an issue, the "Planned" and "Reviewed" labels, carrying out a reviewed plan, branches and worktrees, signed commits, small PRs, CI on GitHub as the test gate, fixing CI failures, reviewing and fast-forward merging, and signing what is posted to GitHub. Use it whenever asked to plan an issue, post a plan, execute or pick up an issue, fix a batch of issues, open or merge a PR, get CI green, or ship a change to openteams-ai/nova, even when the request doesn't say "workflow". Not for what the code itself must do (AGENTS.md), a new module (add-module) or a new overlay (add-overlay).
 ---
 
 # How work moves through Nova
 
-Nova is the public repository `spectre-ns/nova`. Its local git remote is named `github`. This skill covers the path a
+Nova is the public repository `openteams-ai/nova`. Its local git remote is named `github`. This skill covers the path a
 change takes, from an issue to `main`. What the code must do is in `AGENTS.md`, which you should read first and follow.
 This skill does not repeat it.
 
@@ -20,7 +20,7 @@ An issue moves through two labels:
 
 **Planning an issue** (when asked to "plan" or "post a plan to" an issue):
 
-1. Read the issue and its comments: `gh issue view N -R spectre-ns/nova --json title,body,labels,comments`.
+1. Read the issue and its comments: `gh issue view N -R openteams-ai/nova --json title,body,labels,comments`.
 2. Read the code it names on current `main`, in a detached worktree, not the main checkout (see §2). Name real files,
    functions, tests and scripts in the plan. Don't guess them.
 3. Write the plan as one issue comment, for an agent that will carry it out later without this conversation:
@@ -31,8 +31,8 @@ An issue moves through two labels:
    - **Phases:** each one small enough for its own PR. Say what each changes and which tests it adds.
    - **Done when:** what a person can check at the end. Include a walk on a running Nova when the change shows on
      a page.
-4. Post it with `gh issue comment N -R spectre-ns/nova --body-file <file>`, signed (§6), and add the label:
-   `gh issue edit N -R spectre-ns/nova --add-label Planned`.
+4. Post it with `gh issue comment N -R openteams-ai/nova --body-file <file>`, signed (§6), and add the label:
+   `gh issue edit N -R openteams-ai/nova --add-label Planned`.
 5. Stop there. **Don't start the work until the issue carries `Reviewed`.** If you're asked to carry out an issue
    that is `Planned` but not `Reviewed`, say so and ask. The owner may have edited the plan or replied to it, so read
    the latest comments before starting.
@@ -64,11 +64,11 @@ something else. Refer to the issue in each PR (`Part of #N`, or `Closes #N` on t
   changelogs). A guard test enforces this.
 - Push over HTTPS with the GitHub CLI's credentials (SSH push prompts for a passphrase):
   `git -c credential.helper= -c credential.helper='!gh auth git-credential' push github <branch>`.
-- Open the PR with `gh pr create --repo spectre-ns/nova --base main --head <branch> --body-file <file>`. The body
+- Open the PR with `gh pr create --repo openteams-ai/nova --base main --head <branch> --body-file <file>`. The body
   says what changed and why, and how it was tested, and is signed (§6).
 - `gh pr edit` and `gh issue edit --body` fail on this repo (a classic-Projects deprecation). To change a PR body or
   a comment, use the REST API:
-  `gh api -X PATCH repos/spectre-ns/nova/pulls/N -f body=...` (or `.../issues/comments/ID`).
+  `gh api -X PATCH repos/openteams-ai/nova/pulls/N -f body=...` (or `.../issues/comments/ID`).
 - A change that needs an unmerged PR goes on a branch stacked on it, as its own PR. Base it on the earlier branch,
   then retarget it to `main` once the earlier one merges.
 
@@ -81,14 +81,14 @@ something else. Refer to the issue in each PR (`Part of #N`, or `Closes #N` on t
   -f all=true` on CI (`-f coverage=true` also runs everything).
 - Locally, run only targeted tests: the file or `-k` your change touches, against `scripts/test-mongo.sh`. Don't run
   the full suite locally. Leave other sessions' containers alone.
-- **Wait for CI without polling.** Get the run id with `gh run list --repo spectre-ns/nova --branch <branch> -L 1`.
-  Then run `gh run watch <id> --repo spectre-ns/nova --interval 120 --exit-status` as a background command and wait to
+- **Wait for CI without polling.** Get the run id with `gh run list --repo openteams-ai/nova --branch <branch> -L 1`.
+  Then run `gh run watch <id> --repo openteams-ai/nova --interval 120 --exit-status` as a background command and wait to
   be told it ended.
   - Never check more often than every 2 minutes, and never in a shell wait loop. Fast polling has used up the
     account's GitHub API allowance before, which locked out every session.
   - `gh api rate_limit` shows what's left.
 - **Reading failures:**
-  1. Download the run's logs: `gh run download <id> --repo spectre-ns/nova -D <dir>`.
+  1. Download the run's logs: `gh run download <id> --repo openteams-ai/nova -D <dir>`.
   2. Find the failing tests: `grep -rhE '^(FAILED|ERROR) ' <dir>`.
   3. Compare them with `main`'s latest run, so failures that were already there aren't blamed on the branch.
 - **No flaky tests.** A test that fails and then passes on a rerun has a bug. Find the source of variation and fix it
@@ -101,7 +101,7 @@ something else. Refer to the issue in each PR (`Part of #N`, or `Closes #N` on t
   - threads that were never joined
 - **Every new test is proven.** Break the line it guards, watch the test fail, then restore the line. A change that
   removes tests must not leave live core code untested. Check with the coverage mode:
-  `gh workflow run tests.yml --repo spectre-ns/nova --ref <branch> -f coverage=true`.
+  `gh workflow run tests.yml --repo openteams-ai/nova --ref <branch> -f coverage=true`.
 
 ## 5. Working in parallel with sub-agents
 
@@ -131,7 +131,7 @@ For a multi-phase plan or a batch of issues:
 ## 6. Review, merge and sign
 
 - **Review:** read the whole diff and the CI result. `spectre-ns` can't approve its own PR, so post the review as a
-  signed PR comment: `gh pr comment N --repo spectre-ns/nova --body-file <file>`.
+  signed PR comment: `gh pr comment N --repo openteams-ai/nova --body-file <file>`.
 - **Merge by fast-forward**, once CI is green. First stop any agent still working on the branch, and check that the
   branch head is the commit you reviewed. Then run:
   `git fetch . <branch>:main && git -c credential.helper= -c credential.helper='!gh auth git-credential' push github main`.
