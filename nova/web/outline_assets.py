@@ -112,6 +112,26 @@ background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--border),0 6
 dialog.ot-confirm{border:0;border-radius:var(--radius-md);padding:16px 18px;max-width:420px;background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--border),0 10px 30px rgba(0,0,0,.25)}
 dialog.ot-confirm::backdrop{background:rgba(0,0,0,.35)}
 dialog.ot-confirm p{margin:0 0 12px}.ot-confirm .ot-actions{display:flex;gap:8px;justify-content:flex-end}
+/* "Move to…" and the box that selects a row to move with others (beside the row, as the "+" is); the bar says what is selected */
+.otree .ot-tools{position:absolute;top:0;right:34px;height:30px;display:flex;align-items:center;gap:6px;opacity:0}
+.ot-node:has(>details>summary.ot-row:hover)>.ot-tools,.ot-node:has(>details>summary.ot-row:focus-within)>.ot-tools,
+.ot-leaf:hover>.ot-tools,.ot-leaf:focus-within>.ot-tools,.ot-tools:hover,.ot-tools:focus-within,.otree.ot-selecting .ot-tools{opacity:1}
+.ot-node:has(>.ot-tools):has(>details>summary.ot-row:hover,>details>summary.ot-row:focus-within,>.ot-tools:hover,>.ot-tools:focus-within)>details>summary .ot-n{visibility:hidden}
+.ot-pick{width:16px;height:16px;margin:0;cursor:pointer}
+.ot-moveto{display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--radius-sm);cursor:pointer;
+color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--border)}
+.ot-moveto svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ot-moveto:hover{background:var(--neutral);color:var(--fg)}.ot-moveto:focus-visible,.ot-pick:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.ot-row.ot-picked{background:var(--selected-bg)}
+.ot-selbar{display:none;align-items:center;gap:4px 12px;padding:6px 12px;border-bottom:1px solid var(--border);background:var(--selected-bg);font-size:13px}
+.otree.ot-selecting>.ot-selbar{display:flex}
+.ot-selbar button{color:var(--link,var(--brand));background:none;border:0;padding:0;font:inherit;cursor:pointer;text-decoration:underline}
+dialog.ot-picker{border:0;border-radius:var(--radius-md);padding:16px 18px;width:min(460px,calc(100vw - 32px));background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--border),0 10px 30px rgba(0,0,0,.25)}
+dialog.ot-picker::backdrop{background:rgba(0,0,0,.35)}
+.ot-picker h2{margin:0 0 8px;font-size:16px;line-height:22px}.ot-picker input[type=search]{width:100%;box-sizing:border-box;margin:0 0 8px}
+.ot-picker select{width:100%;box-sizing:border-box}.ot-picker .ot-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.ot-note span.ot-line{display:block}
+@media (hover:none){.otree .ot-tools{opacity:1}.otree .ot-row{padding-right:90px}}
 .ot-still .ot-chev::before{transition:none}
 @media (prefers-reduced-motion:reduce){.ot-chev::before{transition:none}}
 """
@@ -150,17 +170,20 @@ OUTLINE_JS = r"""
     const parentLink = (a) => { const d = a.closest("ul").closest("details[data-id]"); return d ? d.querySelector("a.ot-name") : null; };
     let stop = tree.querySelector("a.ot-name[aria-current]") || tree.querySelector("a.ot-name");
     const plus = (a) => { const li = a && a.closest("li"); return li ? li.querySelector(":scope > .ot-add > summary") : null; };
-    const mark = (a) => {   // the tab stop: the row's link, and after it that row's "+"
+    const tools = (a) => { const li = a && a.closest("li"); return li ? Array.from(li.querySelectorAll(":scope > .ot-tools > *")) : []; };
+    const mark = (a) => {   // the tab stop: the row's link, and after it that row's box and "Move to…", then its "+"
       const p = plus(stop); if (p) p.tabIndex = -1;
+      tools(stop).forEach((t) => { t.tabIndex = -1; });
       if (stop) stop.tabIndex = -1; stop = a;
       if (a) a.tabIndex = 0;
       const q = plus(a); if (q) q.tabIndex = 0;
+      tools(a).forEach((t) => { t.tabIndex = 0; });
     };
     function fit() {   // the tab stop is on a link that can be seen
       links().forEach((a) => { a.tabIndex = -1; });
-      tree.querySelectorAll("summary").forEach((s) => { s.tabIndex = -1; });
+      tree.querySelectorAll("summary, .ot-tools > *").forEach((s) => { s.tabIndex = -1; });
       if (stop && !shown(stop)) { let up = parentLink(stop); while (up && !shown(up)) up = parentLink(up); stop = up || links()[0]; }
-      if (stop) { stop.tabIndex = 0; const q = plus(stop); if (q) q.tabIndex = 0; }
+      if (stop) { stop.tabIndex = 0; const q = plus(stop); if (q) q.tabIndex = 0; tools(stop).forEach((t) => { t.tabIndex = 0; }); }
     }
     fit();
     const here = tree.querySelector("a.ot-name[aria-current]"), box = here && tree.closest(".subnav");
@@ -171,10 +194,11 @@ OUTLINE_JS = r"""
     requestAnimationFrame(() => requestAnimationFrame(() => tree.classList.remove("ot-still")));   // what was restored does not animate
     tree.addEventListener("toggle", fit, true);   // open or shut is the <details>' own state: no tree roles to keep in step
     tree.addEventListener("focusin", (ev) => { if (ev.target.matches && ev.target.matches("a.ot-name")) mark(ev.target); });
-    dragging(tree);
+    const mover = dragging(tree);
     tree.addEventListener("keydown", (ev) => {
       const a = ev.target;
       if (!a.matches || !a.matches("a.ot-name") || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      if ((ev.key === "m" || ev.key === "M") && a.dataset.move) { ev.preventDefault(); mover.ask(a.dataset.move); return; }   // "Move to…", by keyboard
       const vis = links().filter(shown), i = vis.indexOf(a), d = detail(a);
       let to = null;
       if (ev.key === "ArrowDown") to = vis[i + 1];
@@ -209,7 +233,9 @@ OUTLINE_JS = r"""
     note.className = "ot-note" + (error ? " error" : "");
     note.setAttribute("role", error ? "alert" : "status");
     if (hint) note.dataset.hint = "1";   // said while dragging: gone when the drag ends
-    const span = document.createElement("span"); span.textContent = text; note.appendChild(span);
+    (Array.isArray(text) ? text : [text]).forEach((line) => {   // one line each (what moved, then what was refused)
+      const span = document.createElement("span"); span.className = "ot-line"; span.textContent = line; note.appendChild(span);
+    });
     if (undo) {
       const b = document.createElement("button"); b.type = "button"; b.className = "ot-undo"; b.textContent = "Undo";
       b.addEventListener("click", undo); note.appendChild(b);
@@ -260,16 +286,65 @@ OUTLINE_JS = r"""
     return null;
   }
   function dragging(tree) {
-    let from = null, hover = 0, told = "";
+    let from = null, hover = 0, told = "", last = null;
+    const picked = new Set();   // the rows selected to move together (their references)
     const rows = () => Array.from(tree.querySelectorAll("[data-place]"));
+    const movers = () => Array.from(tree.querySelectorAll("a.ot-name[data-move]"));
+    const linkOf = (ref) => movers().find((a) => a.dataset.move === ref) || null;
     const spaceOf = (el) => el.closest(".ot-top > li");   // the space a row is in: the top of its branch
     const title = (el) => { const t = el.querySelector(".ot-title"); return t ? t.textContent.trim() : ""; };
-    function why(place) {   // why this place will not take the row dragged, or ""
-      const src = from.closest("li.ot-node");
-      if (src && src.contains(place)) return "It cannot be put in itself or inside itself.";
+    const placeOf = (src) => {   // the place a row is in now: the row of the place above it
+      const up = src.closest("li.ot-node").parentElement.closest("li.ot-node");
+      const r = up && up.querySelector("[data-place]");
+      return r ? r.dataset.place : "";
+    };
+    const pathOf = (r) => {   // a place as its path reads: Space › Folder › Folder
+      const out = [];
+      for (let li = r.closest("li.ot-node"); li; li = li.parentElement.closest("li.ot-node")) out.unshift(title(li.querySelector(".ot-row")));
+      return out.join(" › ");
+    };
+    function why(src, place) {   // why this place will not take the row ``src``, or ""
+      const li = src.closest("li.ot-node");
+      if (li && li.contains(place)) return "It cannot be put in itself or inside itself.";
       const refuses = place.dataset.refuses ? JSON.parse(place.dataset.refuses) : {};
-      return refuses[from.dataset.type] || "";
+      return refuses[src.dataset.type] || "";
     }
+    function mark() {
+      tree.classList.toggle("ot-selecting", picked.size > 0);
+      movers().forEach((a) => {
+        const on = picked.has(a.dataset.move), row = a.closest(".ot-row");
+        if (row) row.classList.toggle("ot-picked", on);
+        const box = a.closest("li").querySelector(":scope > .ot-tools > .ot-pick");
+        if (box) box.checked = on;
+      });
+      const n = picked.size, bar = tree.querySelector(".ot-selbar .ot-count");
+      if (bar) bar.textContent = n + (n === 1 ? " selected" : " selected");
+    }
+    function toggle(ref, on) { if (on === undefined ? !picked.has(ref) : on) picked.add(ref); else picked.delete(ref); mark(); }
+    // a bar that says what is selected, with "Move to…" for all of it
+    let selbar = tree.querySelector(".ot-selbar");
+    if (!selbar && movers().length) {
+      selbar = document.createElement("div"); selbar.className = "ot-selbar";
+      selbar.innerHTML = '<span class="ot-count" role="status"></span><button type="button" class="ot-selmove">Move to…</button><button type="button" class="ot-selclear">Clear</button>';
+      tree.insertBefore(selbar, tree.firstChild);
+      selbar.querySelector(".ot-selmove").addEventListener("click", () => ask(Array.from(picked)));
+      selbar.querySelector(".ot-selclear").addEventListener("click", () => { picked.clear(); mark(); });
+    }
+    tree.addEventListener("change", (ev) => { const b = ev.target.closest && ev.target.closest(".ot-pick"); if (b) { last = b.dataset.pick; toggle(b.dataset.pick, b.checked); } });
+    tree.addEventListener("click", (ev) => {
+      const m = ev.target.closest && ev.target.closest(".ot-moveto");
+      if (m) { ev.preventDefault(); ask(picked.has(m.dataset.moveto) ? Array.from(picked) : [m.dataset.moveto]); return; }
+      const a = ev.target.closest && ev.target.closest("a.ot-name[data-move]");
+      if (!a || !(ev.shiftKey || ev.ctrlKey || ev.metaKey)) return;
+      ev.preventDefault();   // a click with Shift (a stretch) or Ctrl selects the row instead of opening it
+      const ref = a.dataset.move;
+      if (ev.shiftKey && last && last !== ref) {
+        const all = movers().filter((x) => x.offsetParent !== null), i = all.findIndex((x) => x.dataset.move === last), j = all.findIndex((x) => x === a);
+        if (i >= 0 && j >= 0) all.slice(Math.min(i, j), Math.max(i, j) + 1).forEach((x) => picked.add(x.dataset.move));
+        mark();
+      } else toggle(ref);
+      last = ref;
+    });
     function clear() {
       rows().forEach((r) => {
         r.classList.remove("ot-over", "ot-nodrop");
@@ -279,6 +354,82 @@ OUTLINE_JS = r"""
       });
       clearTimeout(hover);
     }
+    async function move(refs, to) {   // each row moved and checked on its own (by the page, then by the server); what was refused is said
+      const place = rows().find((r) => r.dataset.place === to);
+      if (!place) return;
+      const todo = [], refused = [];
+      for (const ref of refs) {
+        const src = linkOf(ref);
+        if (!src) continue;
+        if (placeOf(src) === to) continue;   // already there
+        const no = why(src, place);
+        if (no) refused.push("“" + title(src) + "” was not moved: " + no); else todo.push(src);
+      }
+      const names = todo.map(title);
+      const there = pathOf(place);
+      if (todo.some((src) => spaceOf(src) !== spaceOf(place))) {
+        const sp = title(spaceOf(place).querySelector(".ot-row"));
+        const what = todo.length === 1 ? "“" + names[0] + "”" : todo.length + " items";
+        if (!(await confirmMove("Move " + what + " to the space “" + sp + "”? Who may read it there may be different."))) return;
+      }
+      const done = [];
+      for (const src of todo) {
+        const got = await send(src.dataset.move, to);
+        if (got.ok) done.push({ ref: src.dataset.move, name: title(src), got }); else refused.push("“" + title(src) + "” was not moved: " + got.error);
+      }
+      picked.clear();
+      if (!done.length) { if (refused.length) say(refused, true); return; }
+      const fresh = await redraw(tree);
+      const lines = [done.length === 1 ? "Moved “" + (done[0].got.title || done[0].name) + "” to " + done[0].got.path + "."
+                                       : "Moved " + done.length + " items to " + done[0].got.path + ".", ...refused];
+      say(lines, refused.length > 0, async () => {
+        const back = [], stuck = [];
+        for (const d of done) { const r = await send(d.ref, d.got.from); if (r.ok) back.push(r); else stuck.push("“" + d.name + "” was not moved back: " + r.error); }
+        await redraw(fresh || tree);
+        say([back.length === 1 ? "Moved “" + (back[0].title || done[0].name) + "” back to " + back[0].path + "."
+                               : "Moved " + back.length + " items back.", ...stuck], stuck.length > 0);
+      });
+    }
+    function ask(refs) {   // "Move to…": the place picked from a list, by keyboard or touch; the rows moved are those named
+      refs = (Array.isArray(refs) ? refs : [refs]).filter((r) => linkOf(r));
+      if (!refs.length) return Promise.resolve();
+      const src = linkOf(refs[0]);
+      const d = document.createElement("dialog"); d.className = "ot-picker";
+      const names = refs.length === 1 ? "“" + title(src) + "”" : refs.length + " items";
+      d.setAttribute("aria-label", "Move " + names + " to…");
+      d.innerHTML = '<h2></h2><input type="search" class="ot-find" aria-label="Find a place" placeholder="Find a place"><select class="ot-where" size="8" aria-label="Place"></select>' +
+        '<div class="ot-actions"><button type="button" class="btn secondary ot-cancel">Cancel</button><button type="button" class="btn ot-ok">Move</button></div>';
+      d.querySelector("h2").textContent = "Move " + names + " to…";
+      const sel = d.querySelector("select"), find = d.querySelector("input");
+      const draw = () => {
+        const q = find.value.trim().toLowerCase();
+        sel.textContent = "";
+        rows().forEach((r) => {
+          const o = document.createElement("option"), path = pathOf(r), no = why(src, r);
+          if (q && !path.toLowerCase().includes(q)) return;
+          o.value = r.dataset.place;
+          o.textContent = path + (placeOf(src) === r.dataset.place ? " (where it is)" : no ? " — " + no : "");
+          if (no || placeOf(src) === r.dataset.place) { o.disabled = true; if (no) o.title = no; }
+          sel.appendChild(o);
+        });
+        const first = Array.from(sel.options).find((o) => !o.disabled);
+        if (first) sel.value = first.value;
+      };
+      draw();
+      find.addEventListener("input", draw);
+      return new Promise((resolve) => {
+        let done = false;
+        const end = (to) => { if (done) return; done = true; try { d.close(); } catch (_) { /* gone */ } d.remove(); resolve(to); };
+        d.querySelector(".ot-cancel").addEventListener("click", () => end(null));
+        d.querySelector(".ot-ok").addEventListener("click", () => end(sel.value || null));
+        sel.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && sel.value) { ev.preventDefault(); end(sel.value); } });
+        find.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); const first = Array.from(sel.options).find((o) => !o.disabled); if (first) end(first.value); } if (ev.key === "ArrowDown") { ev.preventDefault(); sel.focus(); } });
+        d.addEventListener("cancel", () => end(null));
+        document.body.appendChild(d);
+        if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+        find.focus();
+      }).then((to) => { if (to) return move(refs, to); });
+    }
     tree.addEventListener("dragstart", (ev) => {
       const a = ev.target.closest && ev.target.closest("a.ot-name[data-move]");
       if (!a) { if (ev.target.closest && ev.target.closest("a.ot-name")) ev.preventDefault(); return; }
@@ -287,7 +438,7 @@ OUTLINE_JS = r"""
       ev.dataTransfer.setData("text/plain", a.dataset.move);
       const row = a.closest(".ot-row"); if (row) row.classList.add("ot-drag-from");
       rows().forEach((r) => {   // a place that will not take it says so, and why
-        const reason = why(r);
+        const reason = why(a, r);
         if (!reason) return;
         r.classList.add("ot-nodrop");
         const n = r.querySelector("a.ot-name");
@@ -301,7 +452,7 @@ OUTLINE_JS = r"""
       rows().forEach((x) => { if (x !== r) x.classList.remove("ot-over"); });
       if (!r) return;
       r.classList.add("ot-over");
-      const reason = why(r);
+      const reason = why(from, r);
       if (reason) { ev.dataTransfer.dropEffect = "none"; if (told !== reason) { told = reason; say(reason, true, null, true); } return; }
       told = "";
       if (note && note.dataset.hint) { note.remove(); note = null; }
@@ -316,30 +467,18 @@ OUTLINE_JS = r"""
       if (note && note.dataset.hint) { note.remove(); note = null; }
       told = ""; clear(); from = null;
     });
-    tree.addEventListener("drop", async (ev) => {
+    tree.addEventListener("drop", (ev) => {
       const r = ev.target.closest && ev.target.closest("[data-place]");
       if (!from || !r) return;
       ev.preventDefault();
-      const no = why(r);
-      if (no) { say(no, true); clear(); from = null; return; }   // a place that refuses it takes no drop, whatever the browser sent
-      const ref = from.dataset.move, to = r.dataset.place, name = title(from), there = title(r.closest(".ot-top > li") || r);
-      const here = from.closest("li.ot-node").parentElement.closest("li.ot-node");
-      const already = here && here.querySelector("[data-place]") && here.querySelector("[data-place]").dataset.place === to;
-      const across = spaceOf(from) !== spaceOf(r);
+      const src = from, no = why(src, r);
       if (note && note.dataset.hint) { note.remove(); note = null; }
       told = ""; clear(); from = null;
-      if (already) return;
-      if (across && !(await confirmMove("Move “" + name + "” to the space “" + there + "”? Who may read it there may be different."))) return;
-      const got = await send(ref, to);
-      if (!got.ok) { say(got.error, true); return; }
-      const fresh = await redraw(tree);
-      say("Moved “" + (got.title || name) + "” to " + got.path + ".", false, async () => {
-        const back = await send(ref, got.from);
-        if (!back.ok) { say(back.error, true); return; }
-        await redraw(fresh || tree);
-        say("Moved “" + (back.title || name) + "” back to " + back.path + ".", false);
-      });
+      if (no) { say(no, true); return; }   // a place that refuses it takes no drop, whatever the browser sent
+      // a row selected with others takes them all with it; one that is not is moved alone
+      move(picked.has(src.dataset.move) ? Array.from(picked) : [src.dataset.move], r.dataset.place);
     });
+    return { ask };
   }
   function start() { document.querySelectorAll(".otree").forEach(init); menus(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();

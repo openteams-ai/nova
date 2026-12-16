@@ -254,17 +254,29 @@ class Tree:
                 + "".join(f'<li><a href="{e(href)}" data-modal>{e(words)}</a></li>' for words, href in entries)
                 + '</ul></details>')
 
+    def tools(self, node: dict, gov) -> str:
+        """For a row that may be moved (``movable``): a box to select it with others and a "Move to…" button, beside the row as
+        the "+" is, shown on hover and focus (always where there is no hover). Dragging is never the only way to move a row."""
+        if not self.movable(node, gov):
+            return ""
+        name = e(self.hub.title(node["rec"]))
+        return (f'<span class="ot-tools"><input type="checkbox" class="ot-pick" data-pick="{e(node["ref"])}" '
+                f'aria-label="Select {name}"><button type="button" class="ot-moveto" data-moveto="{e(node["ref"])}" '
+                f'title="Move to…" aria-label="Move {name} to…"><svg viewBox="0 0 24 24" aria-hidden="true">'
+                f'<path d="M4 12h13M13 6l6 6-6 6"/></svg></button></span>')
+
     def draw(self, node: dict, above=None) -> str:
         kind = self.kind(node["rec"])
         gov = self.governs(node, above) if self.held else None
         if not node["kids"] and kind not in ("space", "folder"):   # nothing under it: no toggle
             return (f'<li class="ot-node ot-leaf">{self.row(node, "div", gov)}'
-                    f'{self.plus(node)}</li>')
+                    f'{self.tools(node, gov)}{self.plus(node)}</li>')
         inner = "".join(self.draw(k, gov or above) for k in node["kids"]) or \
             '<li class="ot-empty">Nothing here yet</li>'
         opened = " open" if node["ref"] in self.keep else ""
         return (f'<li class="ot-node ot-{kind}"><details data-id="{e(node["ref"])}"{opened}>'
-                f'{self.row(node, "summary", gov)}<ul class="ot-list">{inner}</ul></details>{self.plus(node)}</li>')
+                f'{self.row(node, "summary", gov)}<ul class="ot-list">{inner}</ul></details>'
+                f'{self.tools(node, gov)}{self.plus(node)}</li>')
 
 
 def adder(pages, me, kinds: list[str], *, by_owner: bool = True):

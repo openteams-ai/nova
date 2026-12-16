@@ -244,3 +244,137 @@ def test_a_drop_the_server_refuses_shows_its_words_and_undo_moves_it_back(dms, s
     assert target(read(h, d)["owned_by"]) == ref(one)
     assert h.db.events.count({"action": "record.moved", "subject": d}) == 2
     assert h.db.record_versions.count({"type": "Document", "id": d.split("/")[1]}) == n
+
+
+# ------------------------------------------------------------------------------------------------ "Move to…" and several at once
+HELPERS = """
+const key = (el, k) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+const tick = (el) => { el.checked = true; el.dispatchEvent(new Event("change", { bubbles: true })); };
+const box = (r) => document.querySelector('.ot-pick[data-pick="' + r + '"]');
+const moveto = (r) => document.querySelector('.ot-moveto[data-moveto="' + r + '"]');
+const picker = () => document.querySelector("dialog.ot-picker");
+const choices = () => Array.from(picker().querySelectorAll("option")).map((o) => ({ value: o.value, text: o.textContent, off: o.disabled }));
+"""
+
+
+def test_a_row_that_may_be_moved_has_a_box_and_move_to_and_one_that_may_not_has_neither(dms, server):
+    h = dms
+    t = proposal_template(h)
+    release(h, t["template"])
+    where = space(h, "Work")
+    loose = doc(h, "rana", "Loose", where)
+    page = tree_html(server, "rana", h)
+    assert f'data-moveto="{ref(loose)}"' in page and f'data-pick="{ref(loose)}"' in page
+    assert t["cover"] not in re.findall(r'data-moveto="([^"]+)"', page)                         # locked by its released template
+    assert ref(where) not in re.findall(r'data-moveto="([^"]+)"', page)                        # a space is not moved
+    assert "ot-tools" not in tree_html(server, "liam", h)                                        # a reader has none
+
+
+def test_move_to_by_keyboard_only_names_each_place_by_its_path_and_disables_those_that_refuse(dms, server):
+    h = dms
+    where = space(h, "Manual")
+    top = folder(h, "rana", "Top", where)
+    inside = folder(h, "rana", "Inside", top)
+    other = folder(h, "rana", "Other", where)
+    tree = opened(tree_html(server, "rana", h))
+    got = in_chrome(tree, HELPERS + f"""
+    answers.push({{ ok: true, ref: "{ref(top)}", from: "{ref(where)}", to: "{ref(other)}", path: "Manual › Other", title: "Top" }});
+    const a = link("{ref(top)}");
+    a.focus();                                            // the row's one tab stop, with its box and "Move to…" after it
+    out.tabs = {{ mine: moveto("{ref(top)}").tabIndex, box: box("{ref(top)}").tabIndex, others: moveto("{ref(other)}").tabIndex }};
+    key(a, "m");                                          // no pointer: the key opens the picker
+    out.opened = !!picker();
+    out.focused = document.activeElement === picker().querySelector("input");
+    out.options = choices();
+    const sel = picker().querySelector("select");
+    sel.value = "{ref(other)}";
+    key(sel, "Enter");
+    until(() => document.querySelector(".ot-note .ot-undo"), "the notice").then(say).catch((e) => {{ out.error = e.message; say(); }});
+    """)
+    assert got["tabs"] == {"mine": 0, "box": 0, "others": -1}                                     # one stop, not a tab for every row
+    assert got["opened"] and got["focused"]
+    by = {o["value"]: o for o in got["options"]}
+    assert by[ref(other)]["text"] == "Manual › Other" and not by[ref(other)]["off"]
+    assert by[ref(inside)]["off"] and "itself" in by[ref(inside)]["text"] and by[ref(top)]["off"]   # not in itself, or inside it
+    assert by[ref(where)]["off"] and "(where it is)" in by[ref(where)]["text"]
+    (post,) = got["posted"]
+    assert post["url"].endswith(f"/records/{ref(top)}/place") and dict(urllib.parse.parse_qsl(post["body"])) == {"to": ref(other)}
+    assert "Moved" in got["note"] and "Manual › Other" in got["note"]
+
+
+def test_the_move_to_button_and_a_find_box_work_too(dms, server):
+    h = dms
+    where = space(h, "Manual")
+    one, two = folder(h, "rana", "Alpha", where), folder(h, "rana", "Beta", where)
+    d = ref(doc(h, "rana", "Plan", one))
+    tree = opened(tree_html(server, "rana", h))
+    got = in_chrome(tree, HELPERS + f"""
+    answers.push({{ ok: true, ref: "{d}", from: "{ref(one)}", to: "{ref(two)}", path: "Manual › Beta", title: "Plan" }});
+    moveto("{d}").click();
+    const find = picker().querySelector("input");
+    find.value = "bet"; find.dispatchEvent(new Event("input", {{ bubbles: true }}));
+    out.found = choices().map((o) => o.value);
+    key(find, "Enter");                                   // the first place that takes it
+    until(() => document.querySelector(".ot-note .ot-undo"), "the notice").then(say).catch((e) => {{ out.error = e.message; say(); }});
+    """)
+    assert got["found"] == [ref(two)]
+    assert dict(urllib.parse.parse_qsl(got["posted"][0]["body"])) == {"to": ref(two)} and got["posted"][0]["url"].endswith(f"/records/{d}/place")
+
+
+def test_several_rows_selected_move_together_each_checked_on_its_own_and_the_refusals_are_listed(dms, server):
+    h = dms
+    where = space(h, "Manual")
+    top = folder(h, "rana", "Top", where)
+    inside = folder(h, "rana", "Inside", top)
+    one, two, three = (ref(doc(h, "rana", n, where)) for n in ("One", "Two", "Three"))
+    tree = opened(tree_html(server, "rana", h))
+    got = in_chrome(tree, HELPERS + f"""
+    answers.push({{ ok: true, ref: "{one}", from: "{ref(where)}", to: "{ref(inside)}", path: "Manual › Top › Inside", title: "One" }},
+                 {{ ok: false, error: "Two cannot be moved: someone is revising it." }},
+                 {{ ok: true, ref: "{three}", from: "{ref(where)}", to: "{ref(inside)}", path: "Manual › Top › Inside", title: "Three" }});
+    [{ref(top)!r}, "{one}", "{two}", "{three}"].forEach((r) => tick(box(r)));
+    out.bar = document.querySelector(".ot-selbar").textContent;
+    out.on = document.querySelectorAll(".ot-row.ot-picked").length;
+    document.querySelector(".ot-selbar .ot-selmove").click();
+    const sel = picker().querySelector("select");
+    sel.value = "{ref(inside)}";
+    key(sel, "Enter");
+    until(() => document.querySelector(".ot-note .ot-undo"), "the notice").then(say).catch((e) => {{ out.error = e.message; say(); }});
+    """)
+    assert "4 selected" in got["bar"] and got["on"] == 4
+    assert [dict(urllib.parse.parse_qsl(p["body"]))["to"] for p in got["posted"]] == [ref(inside)] * 3 and \
+        [p["url"].rsplit("/place", 1)[0].split("/records/")[1] for p in got["posted"]] == [one, two, three]   # the folder itself was never asked
+    note = got["note"]
+    assert "Moved 2 items to Manual › Top › Inside." in note
+    assert "“Top” was not moved: It cannot be put in itself or inside itself." in note        # refused by the page, never asked
+    assert "“Two” was not moved: Two cannot be moved: someone is revising it." in note         # refused by the server, in its words
+    assert "error" in got["noted"] and "Undo" in got["note"]
+    # the real server takes the two it was asked for, each as a move of its own
+    for r in (one, three):
+        code, _ = call(server, "POST", f"/records/{r}/place", token(h, "rana"), form={"to": ref(inside)})
+        assert code == 200
+    assert h.db.events.count({"action": "record.moved", "subject": {"$in": [one, two, three]}}) == 2
+
+
+def test_shift_click_selects_a_stretch_and_a_selected_row_dragged_takes_the_others_with_it(dms, server):
+    h = dms
+    where = space(h, "Manual")
+    target_folder = folder(h, "rana", "Target", where)
+    for n in ("One", "Two", "Three", "Four"):
+        doc(h, "rana", n, where)
+    tree = opened(tree_html(server, "rana", h))
+    got = in_chrome(tree, HELPERS + f"""
+    const shift = (r) => link(r).dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: true, shiftKey: true }}));
+    const mine = document.querySelector('[data-place="{ref(where)}"]').closest("li");
+    const order = Array.from(mine.querySelectorAll('a.ot-name[data-move^="Document/"]')).map((a) => a.dataset.move);   // as drawn
+    out.order = order;
+    answers.push(...order.slice(0, 3).map((r) => ({{ ok: true, ref: r, from: "{ref(where)}", to: "{ref(target_folder)}", path: "Manual › Target", title: r }})));
+    shift(order[0]); shift(order[2]);                     // a click each with Shift: the stretch between them
+    out.picked = Array.from(document.querySelectorAll(".ot-pick:checked")).map((b) => b.dataset.pick);
+    drag(link(order[1]), row("{ref(target_folder)}"));   // dragged by one of them: all three go
+    until(() => document.querySelector(".ot-note .ot-undo"), "the notice").then(say).catch((e) => {{ out.error = e.message; say(); }});
+    """)
+    order = got["order"]
+    assert len(order) == 4 and sorted(got["picked"]) == sorted(order[:3])                       # the stretch, not the fourth
+    assert sorted(p["url"].split("/records/")[1].rsplit("/place", 1)[0] for p in got["posted"]) == sorted(order[:3])
+    assert "Moved 3 items" in got["note"]
