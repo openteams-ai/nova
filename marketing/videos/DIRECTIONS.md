@@ -52,7 +52,7 @@ steps = [
 
 - `at` is a sentence number, counted as the build counts them (`tools/sentences.py`), or `"end"`.
 - A step has one action key (`click`, `box`, ...; only `track` and `stage` may go together) and any modifiers (`at`,
-  `after`, `on`, `into`, `nav`, `dialog`, `cps`, `end`, `newline`, `to`, `place`, `track_name`, `lower_at`).
+  `after`, `on`, `into`, `nav`, `dialog`, `cps`, `end`, `newline`, `to`, `place`, `track_name`, `lower_at`, `level`).
 - A scene with no `[scene.N]` signs in as its member, opens the path on its `page:` line, and boxes its callouts in
   turn, each on the first quoted phrase of its `on` description. That's a draft, not a shot list.
 - Every person's passphrase is set for the recording (`member set-passphrase --every-person`) and kept in the build's
@@ -245,6 +245,30 @@ clock: it animates while the next step runs.
   the top of the file it names the top-level strip (`track_name = "Order"`), and `track = true` brings the name back
   with the chips. A step's `track = [...]` takes a `track_name` of its own, or has none; the name cross-fades with the
   chips. `{at = 5, track = ["Drafting", "In review", "Filed"], track_name = "Report", stage = "Drafting"}`
+
+**A nested strip.** A workflow that starts others (a monthly check, its batch, a submission) shows each level's
+place at once: `track` may be a list of levels, outermost first, each `{name = "...", stages = [...]}` (names, and
+each level's stages, once each). At the top of the file, or in a step (`track = [...]`) as before:
+
+```toml
+track = [
+  {name = "Monthly check", stages = ["Waiting", "Reviewing", "Done"]},
+  {name = "Batch",         stages = ["Draft", "Accepted", "Closed"]},
+  {name = "Submission",    stages = ["Drafting", "In review", "Filed"]},
+]
+```
+
+- `stage` on a nested strip says which level with `level` (its name; it may be left out only with one level):
+  `{at = 2, stage = "Reviewing", level = "Monthly check"}`, `{at = 4, stage = "Accepted", level = "Batch"}`. A stage
+  or level that isn't there stops the build before it starts. `level` goes with `stage` in the same step (the step may set the track too: `{track = [...], stage = "...", level = "Batch"}`, `{track = true, stage = ..., level = ...}`). A level can be lit only once every level outside it is lit (light the outer one first); the build stops otherwise.
+- The strip shows the levels down to the deepest one with a stage lit (the first, before any is): each outer level
+  as its name and its current stage, then the deepest as its name and all its stages (done ticked, the current one
+  ringed with a slow pulse, the ones to come greyed). Lighting a level starts the ones inside it again (a new batch
+  has no submission yet).
+- A nested strip names itself through its levels: `track_name` doesn't go with it. `track = []` takes it down and
+  clears every level; `track = true` brings the top-level one back.
+- The ring's pulse never stops, so the screencast keeps sending frames while a strip is up (more disk and CPU than a still page).
+- One-level strips are unchanged (their later chips are now greyed too, as the nested ones are).
 
 A scene starts with the strip as the scenes before it left it, worked out from the directions, so `--scenes 6` starts
 right. A `stage` that isn't on the strip at that point stops the build before the hub starts, and names it. To see a

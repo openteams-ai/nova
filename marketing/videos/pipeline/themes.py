@@ -104,7 +104,8 @@ OVERLAY = {
         "strip-bg": "#0f1b2d", "strip-shadow": "0 2px 10px rgba(0,0,0,.22)", "strip-name": "#cbd5e1",
         "strip-rule": "rgba(148,163,184,.45)", "chip-edge": "rgba(148,163,184,.6)", "chip-ink": "#a5b4c8",
         "chip-done-ink": "#e2e8f0", "chip-done-bg": "rgba(148,163,184,.18)", "chip-now-ink": "#0f1b2d",
-        "chip-now-bg": "#f8fafc", "chip-now-glow": "rgba(248,250,252,.22)", "sep-bg": "rgba(148,163,184,.4)",
+        "chip-now-bg": "#f8fafc", "chip-now-glow": "rgba(248,250,252,.22)",
+        "chip-now-glow-far": "rgba(248,250,252,.06)", "level-ink": "#e2e8f0", "level-name": "#94a3b8", "level-sep": "#64748b", "sep-bg": "rgba(148,163,184,.4)",
         "tick": "#5eead4",
         "in-bg": "#0f1b2d", "in-shadow": "0 24px 60px rgba(15,23,42,.45),0 0 0 1px rgba(148,163,184,.25)",
         "in-bar": "#1e293b", "in-bar-ink": "#cbd5e1", "in-dot": "#475569", "in-meta": "#94a3b8",
@@ -118,6 +119,7 @@ OVERLAY = {
         "strip-name": "#334155", "strip-rule": "rgba(71,85,105,.4)", "chip-edge": "rgba(71,85,105,.55)",
         "chip-ink": "#475569", "chip-done-ink": "#1e293b", "chip-done-bg": "rgba(71,85,105,.12)",
         "chip-now-ink": "#ffffff", "chip-now-bg": "#0f1b2d", "chip-now-glow": "rgba(15,27,45,.16)",
+        "chip-now-glow-far": "rgba(15,27,45,.06)", "level-ink": "#1e293b", "level-name": "#475569", "level-sep": "#64748b",
         "sep-bg": "rgba(71,85,105,.35)", "tick": "#0f766e",
         "in-bg": "#f8fafc", "in-shadow": "0 24px 60px rgba(15,23,42,.28),0 0 0 1px rgba(100,116,139,.35)",
         "in-bar": "#e2e8f0", "in-bar-ink": "#334155", "in-dot": "#94a3b8", "in-meta": "#475569",
@@ -200,6 +202,8 @@ def overlay_colours(theme: str) -> list[tuple[str, str, str, float, float]]:
     now = o["chip-now-bg"]
     pairs = [("lower third", o["lower-ink"], solid(o["lower-bg"], page), 4.5), ("strip: the name", o["strip-name"], o["strip-bg"], 4.5),
              ("strip: a chip", o["chip-ink"], o["strip-bg"], 4.5),
+             ("strip: a level's mark", o["level-ink"], o["strip-bg"], 4.5), ("strip: a level's name", o["level-name"], o["strip-bg"], 4.5),
+             ("strip: the level separator", o["level-sep"], o["strip-bg"], 3.0),   # a "›" mark, not text
              ("strip: a done chip", o["chip-done-ink"], over(o["chip-done-ink"], o["strip-bg"], .12), 4.5),
              ("strip: the current chip", o["chip-now-ink"], now, 4.5),
              ("strip: the tick", o["tick"], o["strip-bg"], 3.0),

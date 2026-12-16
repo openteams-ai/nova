@@ -6,6 +6,8 @@
     dev = false                   # serve the hub as it is used: people sign in with their passphrase (default: true)
     portal = {member = "client-portal", issuer = "anne"}   # the portal beside the hub, for a portal scene
     track = ["Received", "Triage", "Investigation", "Closed"]  # the stage strip's chips (a stage step brings it up)
+                                  # or levels (a nested strip): [{name = "Batch", stages = [...]}, ...], outermost first;
+                                  # a step then says `stage = "Accepted", level = "Batch"` (DIRECTIONS.md)
     track_name = "Complaint"      # shown at the strip's left (optional; a step's own track takes its own track_name)
     lower_at = "top"              # where a lower third goes: "bottom" (the default), "top" or its foot's px up
     theme = "light"               # the video's look: "dark" (the series', the default) or "light" (pipeline/themes.py)
@@ -195,7 +197,7 @@ def _watched_page():
 
 # A step's keys that qualify its action, never the action itself.
 MODIFIERS = ("at", "after", "pane", "on", "into", "nav", "dialog", "cps", "end", "newline", "exact", "to", "place",
-             "track_name", "lower_at")
+             "track_name", "lower_at", "level")
 # The actions (Actor.run): each step names one.
 VERBS = {"goto", "reload", "click", "point", "type", "fill", "passphrase", "select", "check", "scroll", "top", "box",
          "unbox", "card", "uncard", "lower", "switch", "cut", "press", "wait", "hold", "agents", "ack", "expect",
@@ -242,8 +244,13 @@ def check(n: int, where: str, acts: list, split=None):
             raise SystemExit(f"scene {n}, {where}: {act!r}: place goes with box, and is {', '.join(PLACES[:-1])} or "
                              f"{PLACES[-1]}")
         if "track_name" in act and (not isinstance(act.get("track"), list) or not act["track"]
-                                    or not isinstance(act["track_name"], str) or not act["track_name"].strip()):
-            raise SystemExit(f"scene {n}, {where}: {act!r}: track_name names a new strip: it goes with track = [...]")
+                                    or not isinstance(act["track_name"], str) or not act["track_name"].strip()
+                                    or isinstance(act["track"][0], dict)):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: track_name names a new one-level strip: it goes with "
+                             "track = [...] of stage names (a nested strip's levels carry their own names)")
+        if "level" in act and ("stage" not in verbs or not isinstance(act["level"], str) or not act["level"].strip()):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: level names the nested strip's level a stage is in: it "
+                             "goes with stage in the same step")
         if "lower_at" in act:
             if verbs[0] != "lower":
                 raise SystemExit(f"scene {n}, {where}: {act!r}: lower_at goes with lower (or in [scene.{n}], or at "
@@ -346,34 +353,103 @@ def ahead(order: list[dict], act: dict, callouts: list, most: int = 6) -> list[s
 
 
 # ---- the stage strip (Recorder.strip): {track: [the chips], stage: the lit one or None, on: shown, name: its name}
+# A nested strip adds levels: [{name, track, stage}, ...] (outermost first); track and stage then mirror the deepest
+# level shown (the last one with a stage lit, else the first), whose chips the overlay draws.
+def levels_of(t, where: str) -> list[dict] | None:
+    """A track given as levels, [{name = "Batch", stages = [...]}, ...] -> [{name, track, stage: None}]; None for a
+    plain list of stage names. Names and stages are unique and non-empty."""
+    if not isinstance(t, list) or not t or not all(isinstance(x, dict) for x in t):
+        return None
+    names = []
+    for lv in t:
+        if set(lv) != {"name", "stages"} or not isinstance(lv["name"], str) or not lv["name"].strip() \
+                or not isinstance(lv["stages"], list) or not lv["stages"] \
+                or not all(isinstance(x, str) and x.strip() for x in lv["stages"]) \
+                or len(set(lv["stages"])) != len(lv["stages"]):
+            raise SystemExit(f"{where}: track = {t!r}: a level is {{name = \"...\", stages = [\"A\", \"B\"]}} (stages "
+                             "each once)")
+        names.append(lv["name"])
+    if len(set(names)) != len(names):
+        raise SystemExit(f"{where}: track = {t!r}: the levels' names are each once")
+    return [{"name": lv["name"], "track": list(lv["stages"]), "stage": None} for lv in t]
+
+
+def mirror(s: dict) -> dict:
+    """Sets a nested strip's track and stage to the deepest level shown."""
+    lv = s["levels"]
+    deep = max([i for i, x in enumerate(lv) if x["stage"]] or [0])
+    s.update(track=list(lv[deep]["track"]), stage=lv[deep]["stage"])
+    return s
+
+
+def new_track(s: dict, t, name, where: str) -> dict:
+    """Puts the track t (stage names, or levels) on s, nothing lit."""
+    lv = levels_of(t, where)
+    if lv:
+        s.update(levels=lv, name=None, on=True)
+        return mirror(s)
+    if not (isinstance(t, list) and all(isinstance(x, str) and x.strip() for x in t) and len(set(t)) == len(t)):
+        raise SystemExit(f"{where}: track = {t!r}: a list of the stages' names (each once), a list of levels, "
+                         "true, or []")
+    s.pop("levels", None)
+    s.update(track=list(t), stage=None, on=True, name=name)
+    return s
+
+
 def strip_after(state: dict, act: dict, default: list, where: str, default_name: str | None = None) -> dict:
     """The strip after one step. track = [...]: a new strip, nothing lit, named by the step's track_name (or not
-    named). track = true: the directions' own `track` back, with their track_name. track = [] (or false): taken down
-    (a later stage brings the same chips back). stage = "<name>": that chip lit and the ones before it ticked; it
-    brings the strip up. A step with both sets the track, then the stage."""
+    named); or levels (a nested strip). track = true: the directions' own `track` back, with their track_name.
+    track = [] (or false): taken down (a later stage brings the same chips back). stage = "<name>": that chip lit
+    and the ones before it ticked; it brings the strip up; on a nested strip, `level` says which level's chip (the
+    levels inside it start again). A step with both sets the track, then the stage."""
     s = dict(state)
     if "track" in act:
         t = act["track"]
         if t is True:
             if not default:
                 raise SystemExit(f"{where}: track = true, but the directions have no top-level track = [...]")
-            s.update(track=list(default), stage=None, on=True, name=default_name)
+            new_track(s, default, default_name, where)
         elif t is False or t == []:
             s.update(stage=None, on=False)
-        elif isinstance(t, list) and all(isinstance(x, str) and x.strip() for x in t) and len(set(t)) == len(t):
-            s.update(track=list(t), stage=None, on=True, name=act.get("track_name"))
+            if s.get("levels"):
+                s["levels"] = [{**x, "stage": None} for x in s["levels"]]
         else:
-            raise SystemExit(f"{where}: track = {t!r}: a list of the stages' names (each once), true, or []")
+            new_track(s, t, act.get("track_name"), where)
     if "stage" in act:
-        stage = act["stage"]
+        stage, level = act["stage"], act.get("level")
         if not s.get("track"):
-            s.update(track=list(default), name=default_name)
-        if not s["track"]:
+            new_track(s, default, default_name, where) if default else None
+        if not s.get("track"):
             raise SystemExit(f"{where}: stage = {stage!r}, but there is no strip: give track = [...] at the top of "
                              "the directions (or in this step)")
-        if stage not in s["track"]:
-            raise SystemExit(f"{where}: stage = {stage!r} is not on the strip ({', '.join(map(repr, s['track']))})")
-        s.update(stage=stage, on=True)
+        if s.get("levels"):
+            s["levels"] = [dict(x) for x in s["levels"]]
+            names = [x["name"] for x in s["levels"]]
+            if level is None and len(names) == 1:
+                level = names[0]
+            if level not in names:
+                raise SystemExit(f"{where}: stage = {stage!r}: this strip has levels ({', '.join(map(repr, names))}); "
+                                 f"say level = one of them (not {level!r})")
+            i = names.index(level)
+            if stage not in s["levels"][i]["track"]:
+                raise SystemExit(f"{where}: stage = {stage!r} is not on level {level!r} "
+                                 f"({', '.join(map(repr, s['levels'][i]['track']))})")
+            unlit = [x["name"] for x in s["levels"][:i] if not x["stage"]]
+            if unlit:
+                raise SystemExit(f"{where}: stage = {stage!r} on level {level!r}, but the level outside it is not lit "
+                                 f"yet: light {unlit[0]!r} first")
+            s["levels"][i]["stage"] = stage
+            for x in s["levels"][i + 1:]:
+                x["stage"] = None
+            mirror(s)
+            s["on"] = True
+        else:
+            if level is not None:
+                raise SystemExit(f"{where}: level = {level!r}, but the strip has one level: levels are given as "
+                                 "track = [{name = ..., stages = [...]}, ...]")
+            if stage not in s["track"]:
+                raise SystemExit(f"{where}: stage = {stage!r} is not on the strip ({', '.join(map(repr, s['track']))})")
+            s.update(stage=stage, on=True)
     return s
 
 
@@ -384,7 +460,12 @@ def strip_plan(directions: dict, scenes) -> dict[int, dict]:
     default, name = directions.get("track") or [], directions.get("track_name")
     if default:
         strip_after({}, {"track": default}, default, "the top-level track")  # its shape checked
-    state = {"track": list(default), "stage": None, "on": False, "name": name}
+        if isinstance(default[0], dict) and name is not None:
+            raise SystemExit("track_name goes with a one-level track: a nested track's levels carry their own names")
+    state = {"track": [], "stage": None, "on": False, "name": name}
+    if default:
+        state = new_track(state, default, name, "the top-level track")
+        state["on"] = False
     plan = {}
 
     def walk(acts: list, where: str):
