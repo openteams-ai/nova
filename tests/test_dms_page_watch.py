@@ -3,6 +3,7 @@ in the page's readable text gives its named watcher one task with the difference
 gives them another after three failures (dms-page-unreadable), and Check now (dms-check-page-now) reads at the next pass. The
 page is a local server on 127.0.0.1 whose text a test switches, reached only through ``mcp_client._allow_for_tests``; the clock
 is the test's own (``engine.tick(now)``); no real network is used."""
+import json
 import threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,7 +12,7 @@ import pytest
 
 from conftest import M, give_workflow_to, item_for, snapshot_onto
 from dmstree import build_dms, doc, ref, space
-from nova import mcp_client
+from nova import internet, mcp_client
 from nova.hub import Invalid
 from test_module_workflows import open_run, runs
 
@@ -49,8 +50,13 @@ class Site:
 
 
 @pytest.fixture
-def site():
+def site(monkeypatch):
     s = Site()
+    # a read is bounded by wall-clock deadlines (20 s whole, 10 s idle); on a machine under heavy load a local answer can
+    # miss them and turn a change into a failed read, so these tests give the reader a generous bound
+    real = internet.fetch
+    monkeypatch.setattr(internet, "IDLE", 600.0)
+    monkeypatch.setattr(internet, "fetch", lambda url, cfg, **kw: real(url, cfg, **{**kw, "timeout": 600}))
     with mcp_client._allow_for_tests(s.netloc):
         yield s
     s.srv.shutdown()
@@ -171,7 +177,7 @@ def test_no_change_needed_asks_for_a_comment_is_unsigned_and_clears_awaiting(dms
     gate = list(dms.db.events.find({"action": "gate.decided", "subject": f"item:{item['id']}"}))
     assert gate and not gate[0].get("signature")   # declining is not signed
     done = runs(dms, "dms-page-changed", w)
-    assert [r["status"] for r in done] == ["completed"] or all(r["status"] != "running" for r in done)
+    assert [r["status"] for r in done] == ["completed"]
     site.date = "2026-02-02"   # the next change starts a new task
     tick(dms, T0 + timedelta(days=2))
     assert len(runs(dms, "dms-page-changed", w)) == 2 and read(dms, w)["awaiting"] is True
@@ -223,6 +229,46 @@ def test_a_new_address_sets_a_new_baseline_and_raises_no_task(dms, site):
     got = read(dms, w)
     assert got["changes"] == 0 and got["read_address"] == site.url + "?topic=2" and "Final RFP" in dms.db.get_file(got["snapshot"]["blob"])[0].decode()
     assert runs(dms, "dms-page-changed", w) == []
+
+
+def test_an_address_edited_while_the_first_page_is_read_gives_the_new_address_its_own_baseline(dms, site, monkeypatch):
+    w = watch(dms, site)
+    new = site.url + "?topic=2"
+    real = dms.read_page
+
+    def edit_midway(address, **kw):
+        got = real(address, **kw)
+        dms.read_page = real   # only this one read is edited midway
+        dms.update_record(M(dms, "sam"), w, {**read(dms, w), "address": new})
+        return got
+    monkeypatch.setattr(dms, "read_page", edit_midway)
+    tick(dms, T0)
+    got = read(dms, w)
+    assert got["address"] == new and got["read_address"] == site.url   # the text kept belongs to the address that was read
+    site.stage = "Final RFP"   # the new address's own page: a baseline, not a change from the old address's text
+    tick(dms, T0 + timedelta(days=1))
+    got = read(dms, w)
+    assert got["changes"] == 0 and got["read_address"] == new and runs(dms, "dms-page-changed", w) == []
+    assert "Final RFP" in dms.db.get_file(got["snapshot"]["blob"])[0].decode()
+
+
+PAGE_KIND = json.dumps({"id": "PageKind", "extends": "WatchedPage", "label": "Page kind", "plural": "Page kinds"})
+
+
+def test_a_kind_that_extends_a_watched_page_is_read_by_the_tick(dms, site):
+    h = dms
+    h.approve(M(h, "amara"), "type", "PageKind", h.propose("type", M(h, "rana"), PAGE_KIND, "a kind of watched page")["version"])
+    d = ref(doc(h, "sam", "Template of the follower", space(h)))
+    w = ref(h.create_record(M(h, "sam"), "PageKind", {"title": "Kind page", "address": site.url, "watcher": "sam",
+                                                       "about": {"reference": d}}))
+    assert w.startswith("PageKind/")
+    tick(h, T0)
+    got = read(h, w)
+    assert site.hits == ["/solicitation"] and got["checked_at"].startswith("2026-12-08T17:00") and got["fingerprint"]
+    assert got["resourceType"] == "PageKind" and got["snapshot"]["blob"]
+    site.stage = "Draft RFP"
+    tick(h, T0 + timedelta(days=1))
+    assert read(h, w)["changes"] == 1 and len(runs(h, "dms-page-changed", w)) == 1
 
 
 def test_the_address_check_refuses_http_and_what_is_not_a_web_address(dms, site):
@@ -330,7 +376,7 @@ def test_at_most_five_pages_are_read_in_one_pass_the_oldest_first(dms, site):
 
 
 def test_every_read_is_on_the_track_without_its_query_or_text(dms, site):
-    w = watch(dms, site, address=None) if False else watch(dms, site)
+    w = watch(dms, site)
     dms.update_record(M(dms, "sam"), w, {**read(dms, w), "address": site.url + "?token=abc"})
     tick(dms, T0)
     site.status = 500

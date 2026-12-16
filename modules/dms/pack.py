@@ -530,11 +530,13 @@ def _watch_read(hub, w: dict, now: datetime) -> None:
     one that failed is counted, with its words. The record is read again just before it is written, so a person's edit
     made while the page was being read is kept."""
     from nova import internet, pagewatch
-    ref = f"WatchedPage/{w['id']}"
+    rtype = w["resourceType"]
+    ref = f"{rtype}/{w['id']}"
+    fetched = w.get("address") or ""
     stamp = now.isoformat()
     text, error = "", ""
     try:
-        got = hub.read_page(w.get("address") or "", actor=WATCH_ACTOR)
+        got = hub.read_page(fetched, actor=WATCH_ACTOR)
         if not 200 <= int(got["status"]) < 300:
             raise internet.Failed(f"the page answered with status {got['status']}")
         text = got["text"]
@@ -542,19 +544,21 @@ def _watch_read(hub, w: dict, now: datetime) -> None:
             raise internet.Failed("the page has no readable text")
     except (internet.Blocked, internet.Failed) as exc:
         error = str(exc) or type(exc).__name__
-    cur = hub.records.read("WatchedPage", w["id"])
+    cur = hub.records.read(rtype, w["id"])
+    if cur is None:  # deleted while its page was being read
+        return
     if error:
         change = {"checked_at": stamp, "check_error": error[:400], "failures": int(cur.get("failures") or 0) + 1,
                   "check_asked": False}
     else:
         fp = pagewatch.readable_fingerprint(text)
         change = {"checked_at": stamp, "check_error": "", "failures": 0, "check_asked": False}
-        baseline = not cur.get("fingerprint") or cur.get("read_address") != cur.get("address")
+        baseline = not cur.get("fingerprint") or cur.get("read_address") != fetched
         kept = None if baseline else _kept_text(hub, cur)
         if baseline or fp != cur.get("fingerprint"):
             name = "".join(c if c.isalnum() else "-" for c in str(cur.get("title") or "page").lower()).strip("-")[:60] or "page"
-            change.update(fingerprint=fp, read_address=cur.get("address"), snapshot=hub.add_file(
-                WATCH_ACTOR, "WatchedPage", text.encode("utf-8"), name=f"{name}.txt", content_type="text/plain"))
+            change.update(fingerprint=fp, read_address=fetched, snapshot=hub.add_file(
+                WATCH_ACTOR, rtype, text.encode("utf-8"), name=f"{name}.txt", content_type="text/plain"))
             if baseline:
                 change.update(diff="", changes=int(cur.get("changes") or 0))
             else:
@@ -568,13 +572,13 @@ def tick_watch_pages(hub, now) -> dict:
     """``TICKS["dms.watch-pages"]``: read each watched page that is due, the longest unread first, at most ``WATCH_MOST`` in one
     pass. A page that cannot be read is counted on its record and does not stop the others; a failure of Nova's own
     (a write refused) is raised after the rest were read, so the clock tells the escalation role."""
-    due = [w for w in hub.records.search("WatchedPage", limit=None) if _watch_due(w, now)]
+    due = [w for w in hub.records.search(hub.family("WatchedPage"), limit=None) if _watch_due(w, now)]
     due.sort(key=lambda w: (str(w.get("checked_at") or ""), str(w["id"])))
     read, broken = [], None
     for w in due[:WATCH_MOST]:
         try:
             _watch_read(hub, w, now)
-            read.append(f"WatchedPage/{w['id']}")
+            read.append(f"{w['resourceType']}/{w['id']}")
         except Exception as exc:  # noqa: BLE001 - one watch's trouble never stops the others
             broken = broken or exc
     if broken is not None:
