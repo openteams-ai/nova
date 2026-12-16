@@ -12,11 +12,13 @@ Folder base, a page that holds a file, a page) and its words from the record.
 from __future__ import annotations
 
 import html
+import json
 import re
 import urllib.parse
 from html import escape as e
 
 from .. import schema
+from ..places import is_folder_tree
 
 # Expand all and Collapse all, over any tree (the script wires them: ``outline_assets.OUTLINE_JS``)
 CONTROLS = ('<span class="ot-ctl"><button type="button" class="btn subtle" data-ot="expand">Expand all</button>'
@@ -150,6 +152,10 @@ class Tree:
         self.current, self.adds = current, adds
         self.keep: set[str] = set(opened)   # the nodes above the current one, and the current one
         self.held = self.hub._package_content_types() if self.hub.package_types() else frozenset()   # what a package governs
+        self.me = me
+        self.drag = self._draggable_types(nodes) if me is not None else frozenset()   # the types the member may move (a row drags)
+        self.places = self.hub.places() if self.drag else None   # why a place refuses a type, asked of each place once
+        self.refused: dict[str, dict[str, str]] = {}
 
         def above(node: dict, path: tuple) -> bool:
             if node["ref"] == current:
@@ -161,6 +167,42 @@ class Tree:
 
     def kind(self, rec: dict) -> str:
         return _kind(self.pages, self.spaces, rec["resourceType"], self.kinds)
+
+    def _draggable_types(self, nodes: list[dict]) -> frozenset:
+        """The types of the rows the member may move to another place: a record kept in a tree of folders (``is_folder_tree``) of
+        a type they may edit. Whether a row is one also depends on its package (``movable``)."""
+        hub, found = self.hub, set()
+
+        def walk(ns):
+            for n in ns:
+                t = n["rec"]["resourceType"]
+                if t not in found:
+                    rt = hub.record_type(t)
+                    if rt is not None and is_folder_tree(hub, rt) and hub.may_write(self.me, t):
+                        found.add(t)
+                walk(n["kids"])
+        walk(nodes)
+        return frozenset(found)
+
+    def movable(self, node: dict, gov) -> bool:
+        """Whether the row has a grip: the member may edit its type, and no package holds it where it is (what a package
+        locks stays put, as ``Hub.place`` says)."""
+        if node["rec"]["resourceType"] not in self.drag:
+            return False
+        return not (gov and gov[1] in ("locked", "frozen") and not gov[2])
+
+    def refusals(self, node: dict) -> dict[str, str]:
+        """For a row that is a place, the types it refuses and why, in words (``Places.problem``, the one question the server
+        asks again on a drop), so the page can show a place that will not take what is dragged without a call to the server.
+        What depends on the record dragged (itself, or what is inside it) is the page's own: it knows the tree."""
+        if node["ref"] not in self.refused:
+            out = {}
+            for t in sorted(self.drag):
+                why = self.places.problem(self.hub.record_type(t), node["ref"])
+                if why:
+                    out[t] = why
+            self.refused[node["ref"]] = out
+        return self.refused[node["ref"]]
 
     def governs(self, node: dict, above):
         """The package that holds the node, for its mark and for what is below it: ``(title, hold, is the node itself, where
@@ -185,8 +227,16 @@ class Tree:
         here = node["ref"] == self.current
         said = _counted_noun(hub, node, self.below) if node["n"] else ""
         count = f'<span class="ot-n" title="{e(said)}" aria-label="{e(said)}">{node["n"]}</span>' if said else ""
-        return (f'<{tag} class="ot-row{" on" if here else ""}"><span class="ot-chev" aria-hidden="true"></span>'
-                f'<a class="ot-name ot-{kind}" href="{e(pages.record_href(node["ref"]))}"{tip}'
+        move = self.movable(node, gov)
+        place = ""
+        if self.drag and kind in ("space", "folder"):   # a place: a record dragged may be dropped on it, unless it refuses the type
+            refuses = self.refusals(node)
+            place = f' data-place="{e(node["ref"])}"' + (f' data-refuses="{e(json.dumps(refuses))}"' if refuses else "")
+        grip = ('<span class="ot-grip" aria-hidden="true"></span>' if move else "")
+        drag = (f' draggable="true" data-move="{e(node["ref"])}" data-type="{e(rec["resourceType"])}"' if move
+                else ' draggable="false"' if self.drag else "")
+        return (f'<{tag} class="ot-row{" on" if here else ""}"{place}>{grip}<span class="ot-chev" aria-hidden="true"></span>'
+                f'<a class="ot-name ot-{kind}" href="{e(pages.record_href(node["ref"]))}"{drag}{tip}'
                 f'{" aria-current=page" if here else ""}><svg class="ot-ico" viewBox="0 0 24 24" aria-hidden="true">'
                 f'{ICON[kind]}</svg>{key}<span class="ot-title">{e(title)}</span></a>'
                 f'{_dot(pages, rec, rt, self.stops.get(node['ref']), always=bool(rt is not None and rt.package))}{_hold_mark(gov)}{count}</{tag}>')

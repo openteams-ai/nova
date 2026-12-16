@@ -138,7 +138,7 @@ def test_the_new_space_buttons_are_for_whoever_may_make_one_and_a_space_offers_w
 def _rows(html):
     """Each row of a tree (``ot-row``) by the record's address it links to, as drawn."""
     return {m.group(2): m.group(0) for m in re.finditer(
-        r'<(div|summary) class="ot-row(?: on)?">.*?<a class="ot-name [^"]*" href="([^"]+)".*?</\1>', html, re.S)}
+        r'<(div|summary) class="ot-row(?: on)?"[^>]*>.*?<a class="ot-name [^"]*" href="([^"]+)".*?</\1>', html, re.S)}
 
 
 def _same(row):

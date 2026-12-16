@@ -93,6 +93,25 @@ color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--b
 /* a column too narrow for a title and its key gives the room to the title (the tooltip keeps the key) */
 .otree.ot-nav{container-type:inline-size}
 @container (max-width:280px){.ot-nav .ot-name .key{display:none}}
+/* ---- a row dragged to another place (OUTLINE_JS): the grip shows on a row that may be moved; a place that takes it lights up,
+   one that refuses it is dimmed (its reason is its tooltip and is said in the notice); the notice says what moved, with Undo */
+.ot-grip{flex:none;width:8px;height:14px;margin-left:-8px;opacity:0;cursor:grab;pointer-events:none;
+background:radial-gradient(circle,var(--subtlest) 1.2px,transparent 1.5px) 0 0/4px 5px}
+.ot-row:hover>.ot-grip,.ot-row:focus-within>.ot-grip{opacity:.8}
+@media (hover:none){.ot-grip{opacity:.5}}
+a.ot-name[data-move]{cursor:grab}
+.ot-row.ot-drag-from{opacity:.5}
+.ot-row.ot-over{background:var(--selected-bg);box-shadow:inset 0 0 0 2px var(--selected-fg)}
+.ot-row.ot-nodrop{opacity:.45;cursor:not-allowed}
+.ot-row.ot-nodrop.ot-over{background:var(--neutral);box-shadow:inset 0 0 0 2px var(--removed-fg,var(--border))}
+.ot-note{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;max-width:min(640px,calc(100vw - 24px));
+display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 14px;border-radius:var(--radius-md);
+background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--border),0 6px 20px rgba(0,0,0,.18);font-size:14px;line-height:20px}
+.ot-note.error{box-shadow:0 0 0 2px var(--loz-removed-fg,#c9372c),0 6px 20px rgba(0,0,0,.18)}
+.ot-note a,.ot-note button{color:var(--link,var(--brand));background:none;border:0;padding:0;font:inherit;cursor:pointer;text-decoration:underline}
+dialog.ot-confirm{border:0;border-radius:var(--radius-md);padding:16px 18px;max-width:420px;background:var(--surface);color:var(--fg);box-shadow:0 0 0 1px var(--border),0 10px 30px rgba(0,0,0,.25)}
+dialog.ot-confirm::backdrop{background:rgba(0,0,0,.35)}
+dialog.ot-confirm p{margin:0 0 12px}.ot-confirm .ot-actions{display:flex;gap:8px;justify-content:flex-end}
 .ot-still .ot-chev::before{transition:none}
 @media (prefers-reduced-motion:reduce){.ot-chev::before{transition:none}}
 """
@@ -152,6 +171,7 @@ OUTLINE_JS = r"""
     requestAnimationFrame(() => requestAnimationFrame(() => tree.classList.remove("ot-still")));   // what was restored does not animate
     tree.addEventListener("toggle", fit, true);   // open or shut is the <details>' own state: no tree roles to keep in step
     tree.addEventListener("focusin", (ev) => { if (ev.target.matches && ev.target.matches("a.ot-name")) mark(ev.target); });
+    dragging(tree);
     tree.addEventListener("keydown", (ev) => {
       const a = ev.target;
       if (!a.matches || !a.matches("a.ot-name") || ev.altKey || ev.ctrlKey || ev.metaKey) return;
@@ -174,6 +194,151 @@ OUTLINE_JS = r"""
     document.addEventListener("keydown", (ev) => {
       if (ev.key !== "Escape") return;
       open().forEach((d) => { d.open = false; const s = d.querySelector("summary"); if (s) s.focus(); });
+    });
+  }
+  // ---- a row dragged to another place: a record is moved by dropping its row on a space or a folder (Hub.place: no new version).
+  // The server draws which rows may be moved (data-move, data-type) and which rows are places (data-place) with the types each
+  // refuses and why (data-refuses, from Places.problem); the page adds what the tree itself says (a place is never the row
+  // dragged or inside it). The drop is asked of the server, which checks again and answers in JSON: the path it is in now, or
+  // why not. Another space asks first. After a move the tree is drawn again, and a notice says what moved, with Undo (a second move).
+  let note = null, noteTimer = 0;
+  function say(text, error, undo, hint) {
+    if (note) note.remove();
+    clearTimeout(noteTimer);
+    note = document.createElement("div");
+    note.className = "ot-note" + (error ? " error" : "");
+    note.setAttribute("role", error ? "alert" : "status");
+    if (hint) note.dataset.hint = "1";   // said while dragging: gone when the drag ends
+    const span = document.createElement("span"); span.textContent = text; note.appendChild(span);
+    if (undo) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "ot-undo"; b.textContent = "Undo";
+      b.addEventListener("click", undo); note.appendChild(b);
+    }
+    if (!hint) {
+      const x = document.createElement("button"); x.type = "button"; x.className = "ot-dismiss"; x.textContent = "Dismiss";
+      x.addEventListener("click", () => { note.remove(); note = null; }); note.appendChild(x);
+    }
+    document.body.appendChild(note);
+    noteTimer = setTimeout(() => { if (note && !note.querySelector(".ot-undo")) { note.remove(); note = null; } }, error ? 12000 : 20000);
+  }
+  function confirmMove(text) {   // a dialog of the page's own: Move or Cancel
+    return new Promise((resolve) => {
+      const d = document.createElement("dialog"); d.className = "ot-confirm";
+      const p = document.createElement("p"); p.textContent = text; d.appendChild(p);
+      const row = document.createElement("div"); row.className = "ot-actions";
+      const no = document.createElement("button"); no.type = "button"; no.className = "btn secondary ot-cancel"; no.textContent = "Cancel";
+      const ok = document.createElement("button"); ok.type = "button"; ok.className = "btn ot-ok"; ok.textContent = "Move";
+      let done = false;
+      const end = (v) => { if (done) return; done = true; try { d.close(); } catch (_) { /* gone */ } d.remove(); resolve(v); };
+      no.addEventListener("click", () => end(false)); ok.addEventListener("click", () => end(true));
+      d.addEventListener("cancel", () => end(false));
+      row.appendChild(no); row.appendChild(ok); d.appendChild(row);
+      document.body.appendChild(d);
+      if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+      ok.focus();
+    });
+  }
+  async function send(ref, to) {
+    let res = null, body = null;
+    try {
+      res = await fetch("/records/" + ref + "/place", { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ to }).toString() });
+      body = await res.json();
+    } catch (_) { /* no answer, or not JSON */ }
+    if (res && res.ok && body && body.ok) return body;
+    return { ok: false, error: (body && body.error) || "It was not moved: Nova did not answer. Reload the page and try again." };
+  }
+  async function redraw(tree) {   // the tree drawn again by the server (the counts and the order are its)
+    const trees = Array.from(document.querySelectorAll(".otree")), at = trees.indexOf(tree);
+    try {
+      const res = await fetch(location.href, { credentials: "same-origin" });
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      const fresh = doc.querySelectorAll(".otree")[at];
+      if (res.ok && fresh && at >= 0) { tree.replaceWith(fresh); init(fresh); return fresh; }
+    } catch (_) { /* the page is as it was */ }
+    location.reload();
+    return null;
+  }
+  function dragging(tree) {
+    let from = null, hover = 0, told = "";
+    const rows = () => Array.from(tree.querySelectorAll("[data-place]"));
+    const spaceOf = (el) => el.closest(".ot-top > li");   // the space a row is in: the top of its branch
+    const title = (el) => { const t = el.querySelector(".ot-title"); return t ? t.textContent.trim() : ""; };
+    function why(place) {   // why this place will not take the row dragged, or ""
+      const src = from.closest("li.ot-node");
+      if (src && src.contains(place)) return "It cannot be put in itself or inside itself.";
+      const refuses = place.dataset.refuses ? JSON.parse(place.dataset.refuses) : {};
+      return refuses[from.dataset.type] || "";
+    }
+    function clear() {
+      rows().forEach((r) => {
+        r.classList.remove("ot-over", "ot-nodrop");
+        const a = r.querySelector("a.ot-name");
+        if (r.dataset.was !== undefined) { r.title = r.dataset.was; delete r.dataset.was; if (!r.title) r.removeAttribute("title"); }
+        if (a && a.dataset.was !== undefined) { a.title = a.dataset.was; delete a.dataset.was; if (!a.title) a.removeAttribute("title"); }
+      });
+      clearTimeout(hover);
+    }
+    tree.addEventListener("dragstart", (ev) => {
+      const a = ev.target.closest && ev.target.closest("a.ot-name[data-move]");
+      if (!a) { if (ev.target.closest && ev.target.closest("a.ot-name")) ev.preventDefault(); return; }
+      from = a;
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", a.dataset.move);
+      const row = a.closest(".ot-row"); if (row) row.classList.add("ot-drag-from");
+      rows().forEach((r) => {   // a place that will not take it says so, and why
+        const reason = why(r);
+        if (!reason) return;
+        r.classList.add("ot-nodrop");
+        const n = r.querySelector("a.ot-name");
+        r.dataset.was = r.title || ""; r.title = reason;
+        if (n) { n.dataset.was = n.title || ""; n.title = reason; }
+      });
+    });
+    tree.addEventListener("dragover", (ev) => {
+      if (!from) return;
+      const r = ev.target.closest && ev.target.closest("[data-place]");
+      rows().forEach((x) => { if (x !== r) x.classList.remove("ot-over"); });
+      if (!r) return;
+      r.classList.add("ot-over");
+      const reason = why(r);
+      if (reason) { ev.dataTransfer.dropEffect = "none"; if (told !== reason) { told = reason; say(reason, true, null, true); } return; }
+      told = "";
+      if (note && note.dataset.hint) { note.remove(); note = null; }
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = "move";
+      const d = r.closest("details");
+      if (d && !d.open && !hover) hover = setTimeout(() => { d.open = true; hover = 0; }, 700);   // a closed folder opens under the pointer
+    });
+    tree.addEventListener("dragleave", (ev) => { const r = ev.target.closest && ev.target.closest("[data-place]"); if (r && !r.contains(ev.relatedTarget)) r.classList.remove("ot-over"); });
+    tree.addEventListener("dragend", () => {
+      const row = from && from.closest(".ot-row"); if (row) row.classList.remove("ot-drag-from");
+      if (note && note.dataset.hint) { note.remove(); note = null; }
+      told = ""; clear(); from = null;
+    });
+    tree.addEventListener("drop", async (ev) => {
+      const r = ev.target.closest && ev.target.closest("[data-place]");
+      if (!from || !r) return;
+      ev.preventDefault();
+      const no = why(r);
+      if (no) { say(no, true); clear(); from = null; return; }   // a place that refuses it takes no drop, whatever the browser sent
+      const ref = from.dataset.move, to = r.dataset.place, name = title(from), there = title(r.closest(".ot-top > li") || r);
+      const here = from.closest("li.ot-node").parentElement.closest("li.ot-node");
+      const already = here && here.querySelector("[data-place]") && here.querySelector("[data-place]").dataset.place === to;
+      const across = spaceOf(from) !== spaceOf(r);
+      if (note && note.dataset.hint) { note.remove(); note = null; }
+      told = ""; clear(); from = null;
+      if (already) return;
+      if (across && !(await confirmMove("Move “" + name + "” to the space “" + there + "”? Who may read it there may be different."))) return;
+      const got = await send(ref, to);
+      if (!got.ok) { say(got.error, true); return; }
+      const fresh = await redraw(tree);
+      say("Moved “" + (got.title || name) + "” to " + got.path + ".", false, async () => {
+        const back = await send(ref, got.from);
+        if (!back.ok) { say(back.error, true); return; }
+        await redraw(fresh || tree);
+        say("Moved “" + (back.title || name) + "” back to " + back.path + ".", false);
+      });
     });
   }
   function start() { document.querySelectorAll(".otree").forEach(init); menus(); }
