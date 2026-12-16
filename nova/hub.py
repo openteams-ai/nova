@@ -11388,6 +11388,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             old, _ = self.workflow(wid)
         except NotFound:
             old = None
+        return self.agent_impact_of(old, new)
+
+    def agent_impact_of(self, old: wfmod.Workflow | None, new: wfmod.Workflow) -> list[str]:
+        """What ``new`` (a parsed workflow, stored or not) changes about what agents may do from ``old`` (the one in
+        force, or None): ``agent_impact`` is this over stored versions."""
         notes = []
         old_steps = {s.id: s for s in old.steps} if old else {}
         for s in new.steps:

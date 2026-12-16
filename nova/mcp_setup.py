@@ -10,8 +10,11 @@ open its data servers to everyone and this one to a few.
 """
 from __future__ import annotations
 
-from . import mcp
-from .hub import Denied, Invalid, NotFound
+import difflib
+
+from . import config_ops, mcp, remarks
+from .catalog import DefinitionError
+from .hub import Denied, HubError, Invalid, NotFound
 
 KINDS = ("type", "workflow", "view")
 KIND_WORDS = {"type": "record type", "workflow": "workflow", "view": "view"}
@@ -32,6 +35,17 @@ KIND_PROP = {"type": "string", "description": "one of type, workflow or view"}
 ID_PROP = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "the definition's id"}
 
 
+CHANGE_PROPS = {"kind": KIND_PROP, "id": ID_PROP,
+                "ops": {"type": "array", "items": {"type": "object"},
+                        "description": "structural operations, each {op, ...} (see config_ops: add_field, "
+                                       "remove_field, set_field, add_choice, remove_choice, add_state, set_state, "
+                                       "add_work, add_edge, set_edge, remove_edge, add_move, set_key)"},
+                "text": {"type": "string", "description": "the whole definition as JSON, instead of ops"},
+                "based_on": {"type": "integer", "minimum": 1,
+                             "description": "a version still waiting for approval, to build on instead of the one in force"}}
+CHANGE_SCHEMA = mcp._obj(CHANGE_PROPS, ["kind", "id"])
+
+
 def tools(hub, member: dict) -> list[dict]:
     """The tools this member sees on ``setup``."""
     return [
@@ -48,6 +62,15 @@ def tools(hub, member: dict) -> list[dict]:
                                               "description": "a version (left out: the one in force)"}},
                                  ["kind", "id"]),
          "annotations": {**mcp.READ, "title": "Read a definition"}, "_call": ("setup_read", None)},
+        {"name": "check_change", "title": "Check a change",
+         "description": "Check a change to a record type, workflow or view before proposing it, and see what it "
+                        "would do. Give ops (a list of structural operations: add_field, add_choice, add_state, "
+                        "add_edge, set_key...) or text (the whole JSON definition, for a new one), and optionally "
+                        "based_on (a waiting version to build on). Nothing is stored. Gives problems, diff (against "
+                        "what is in force), impact (what approving it changes) and refused_at_approval (workflows "
+                        "it would break).",
+         "inputSchema": CHANGE_SCHEMA, "annotations": {**mcp.READ, "title": "Check a change"},
+         "_call": ("setup_check", None)},
     ]
 
 
@@ -95,7 +118,91 @@ def _read(hub, member: dict, a: dict) -> dict:
             "waiting": _waiting(hub, kind, did), "_text": f"{KIND_WORDS[kind]} {did}, version {row['version']}"}
 
 
-CALLS = {"setup_list": _list, "setup_read": _read}
+def _normal(source: str) -> str:
+    try:
+        return remarks.dumps(remarks.raw(source))
+    except remarks.TextError:
+        return source
+
+
+def _prepare(hub, member: dict, a: dict) -> dict:
+    """A change as asked, worked out and checked, with nothing stored: the text it comes to, and what is wrong with
+    it, what it would do, and what approving it would break."""
+    kind = _kind(a)
+    did = str(a.get("id") or "")
+    ops, text, based_on = a.get("ops"), a.get("text"), a.get("based_on")
+    if (ops is None) == (text is None):
+        raise Invalid("give ops (structural operations on what is in force) or text (the whole definition), one of them")
+    table, col = hub.KINDS[kind]
+    active = hub._active_row(kind, did)
+    if based_on is not None:
+        under = hub.db[table].find_one({col: did, "version": int(based_on)})
+        if not under or under["status"] != "proposed":
+            raise Invalid(f"version {based_on} is not waiting for approval, so a change cannot be built on it: leave "
+                          f"based_on out to change what is in force")
+    base = under if based_on is not None else active
+    notes: list[str] = []
+    problems: list[str] = []
+    written = None
+    if ops is not None:
+        if base is None:
+            raise NotFound(f"there is no {KIND_WORDS[kind]} {did!r} in force to change: give its whole text instead")
+        try:
+            written = config_ops.apply_ops(kind, base["source"], ops, notes)
+        except config_ops.OpError as exc:
+            problems.append(str(exc))
+    else:
+        try:
+            said = remarks.raw(str(text)).get("id")
+            written = _normal(str(text))
+            if said != did:
+                problems.append(f"the text's id is {said!r}, not {did!r}")
+        except (remarks.TextError, AttributeError) as exc:
+            problems.append(f"the text is not a JSON definition: {exc}")
+    diff, impact, refused, parsed = [], [], [], None
+    if written is not None and not problems:
+        try:
+            if kind == "workflow":
+                parsed = hub.check_workflow(written)
+                # a block counts only when it is approved (the check at approval), never one that is only proposed
+                problems += [p for p in hub._block_problems(parsed, approving=True) if p not in problems]
+            else:
+                written = hub.with_module_additions(kind, written)
+                parsed = hub.check_definition(kind, written)
+        except DefinitionError as exc:
+            problems += list(exc.problems)
+        except Invalid as exc:
+            problems += [str(exc), *(p for p in exc.problems if p != str(exc))]
+        except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:
+            problems.append(f"it is not shaped as expected ({type(exc).__name__}: {exc})")
+        written = hub._written(written)
+    if written is not None:
+        old = _normal(active["source"]) if active else ""
+        diff = list(difflib.unified_diff(old.splitlines(), written.splitlines(), "in force", "proposed",
+                                         lineterm="", n=2))
+    if parsed is not None and not problems:
+        if kind == "workflow":
+            try:
+                before = hub.workflow(did)[0]
+            except (NotFound, HubError):
+                before = None
+            impact = hub.agent_impact_of(before, parsed)
+        else:
+            impact = hub.impact_of(kind, did, hub._def_get(kind, did), hub._def_parse(kind, written))
+        refused = hub.broken_by_text(kind, did, written)
+    return {"kind": kind, "id": did, "text": written, "problems": problems, "diff": "\n".join(diff), "impact": impact,
+            "refused_at_approval": refused, "notes": notes, "based_on": based_on, "ops": ops}
+
+
+def _check(hub, member: dict, a: dict) -> dict:
+    got = _prepare(hub, member, a)
+    out = {k: got[k] for k in ("kind", "id", "problems", "diff", "impact", "refused_at_approval", "notes")}
+    out["ok"] = not out["problems"] and not out["refused_at_approval"]
+    out["_text"] = ("no problems" if out["ok"] else f"{len(out['problems']) + len(out['refused_at_approval'])} problem(s)")
+    return out
+
+
+CALLS = {"setup_list": _list, "setup_read": _read, "setup_check": _check}
 
 
 def run(hub, member: dict, what: str, a: dict, seq: int | None = None) -> dict:

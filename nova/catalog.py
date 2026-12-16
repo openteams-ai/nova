@@ -2024,8 +2024,11 @@ class CatalogMixin:
         row = self._def_row(kind, did, version)
         if not row:
             return []
-        new = self._def_parse(kind, row["source"])
-        old = self._def_get(kind, did)
+        return self.impact_of(kind, did, self._def_get(kind, did), self._def_parse(kind, row["source"]))
+
+    def impact_of(self, kind: str, did: str, old, new) -> list[str]:
+        """What a definition ``new`` (parsed; not necessarily stored) would change from ``old`` (the one in force, or None
+        for a new one), for the approver to read. ``impact`` is this over a stored version."""
         notes = []
         if kind == "type":
             if old is None:
@@ -2115,6 +2118,39 @@ class CatalogMixin:
             except DefinitionError as exc:
                 problems += [f"{wf.title}: {p}" for p in exc.problems]
         return problems
+
+    def broken_by_text(self, kind: str, did: str, source: str) -> list[str]:
+        """Active workflows that approving ``source`` as the next version of this definition would break, said as
+        ``approve`` would refuse it, without storing anything: the version is put in force inside a transaction that is
+        undone, and what was already wrong with them is not counted. Only a record type's change can break one."""
+        from .db import utcnow
+        if kind != "type":
+            return []
+        table, col = self.KINDS[kind]
+        held = self._workflows_broken_by(kind, did)
+        version = (self.db[table].max("version", {col: did}) or 0) + 1
+        digest = hashlib.sha256(source.encode()).hexdigest()
+        key = (kind, did, version, "active", digest)  # nothing sealed it: it is read as if the track had
+        broken: list[str] = []
+
+        class Undone(Exception):
+            pass
+        try:
+            with self.db:
+                self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
+                self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "active",
+                                       "source": source, "author": "", "note": "", "created_at": utcnow(),
+                                       "approved_by": None, "approved_at": None, "module": ""})
+                self._sealed_ok.add(key)
+                self._defs_reset()
+                broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
+                raise Undone
+        except Undone:
+            pass
+        finally:
+            self._sealed_ok.discard(key)
+            self._defs_reset()
+        return broken
 
     # ------------------------------------------------------------------ retire and roll back, for every kind
     def workflow_module(self, did: str, row: dict | None = None) -> str | None:
