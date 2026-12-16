@@ -19,8 +19,11 @@
 set -u
 # only NOVA_TEST_ALL=1 (or true) runs every test to the end; 0, empty or anything else keeps the stop at the first failure
 all=""; case "${NOVA_TEST_ALL:-}" in 1|true) all=1 ;; esac
-# Several runs at a time share the machine (NOVA_TEST_SLOTS, default half the cores): more queue here instead of
+# Several runs at a time share the machine (at most half the cores' worth of slots): more queue here instead of
 # starving each other, and each run takes at most its share of cores and of free memory. A run holds its slot's lock on fd 9, which pytest and docker inherit until the run ends.
+# A run's share of the cores is the cores over the runs holding a slot right now (itself included), so a run alone gets
+# the whole machine and one beside another gets half. Runs that start later get a smaller share; runs already going keep theirs.
+# NOVA_TEST_SLOTS set: a fixed share instead, the cores over that number.
 lock="${XDG_RUNTIME_DIR:-/tmp}/nova-tests.lock"
 slots=${NOVA_TEST_SLOTS:-$(( $(nproc) / 2 ))}; [ "$slots" -lt 1 ] && slots=1
 if [ -z "${NOVA_TEST_LOCKED:-}" ]; then
@@ -46,8 +49,22 @@ if [ "$N" = auto ]; then
   mem=$(awk '/MemAvailable/ {print int($2 / 1024 / 700)}' /proc/meminfo); cpu=$(nproc)
   N=$(( cpu < mem ? cpu : mem )); [ "$N" -gt 24 ] && N=24
 fi
-# This run's share: the cores over the slots, and what free memory allows now (about 700 MB a shard).
-share=$(( $(nproc) / slots )); mem=$(awk '/MemAvailable/ {print int($2 / 1024 / 700)}' /proc/meminfo)
+# This run's share: the cores over the runs holding a slot now (this run included; or over NOVA_TEST_SLOTS when set),
+# and what free memory allows now (about 700 MB a shard). A held slot is one whose lock cannot be taken through fd 8
+# (this run's own, held on fd 9, counts as held); a lock taken is released at once.
+if [ -n "${NOVA_TEST_SLOTS:-}" ]; then
+  share=$(( $(nproc) / slots ))
+else
+  held=0
+  for k in $(seq 1 "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))"); do
+    f=$lock; [ "$k" -gt 1 ] && f=$lock.$k
+    exec 8>"$f"
+    flock -n 8 || held=$((held + 1))
+    exec 8>&-
+  done
+  [ "$held" -lt 1 ] && held=1
+  share=$(( $(nproc) / held ))
+fi; mem=$(awk '/MemAvailable/ {print int($2 / 1024 / 700)}' /proc/meminfo)
 [ "$mem" -lt "$share" ] && share=$mem
 [ "$N" -gt "$share" ] && N=$share; [ "$N" -lt 1 ] && N=1
 echo "$N shards" >&2; out=$(mktemp -d); tag=$$; start=$(date +%s)

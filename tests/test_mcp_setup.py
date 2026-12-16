@@ -1,0 +1,502 @@
+"""The ``setup`` MCP server (issue #82): read, check and propose changes to record types, workflows and views from a chat.
+Its own access list, its read tools, and what it refuses by name."""
+import json
+
+import pytest
+
+from conftest import M
+from nova import acting, mcp
+from nova.hub import Denied
+from test_mcp import call, enable, names, rpc, server, token  # noqa: F401 - server: a fixture
+
+SETUP = "setup"
+
+
+def on(hub, **who):
+    enable(hub, SETUP, **who)
+
+
+def text_of(out):
+    return out["structuredContent"]
+
+
+# ------------------------------------------------------------------ switched on like every server
+def test_setup_is_off_until_two_policy_owners_switch_it_on(hub):
+    assert not mcp.server(hub, SETUP)
+    assert SETUP in mcp.RESERVED and SETUP in {s["id"] for s in mcp.servers(hub)}
+    mcp.ask_access(hub, M(hub, "rana"), SETUP, roles=["workshop-front-desk"], reason="setup", acknowledged=True,
+                   clients=[{"name": "test client", "runs_in": mcp.residency(hub)}])
+    assert not mcp.server(hub, SETUP)  # asked, not approved
+    mcp.approve_access(hub, M(hub, "amara"), SETUP)
+    assert mcp.server(hub, SETUP)
+
+
+def test_a_member_outside_its_access_list_is_refused(hub):
+    on(hub, roles=["workshop-technician"], members=["rana"])
+    with pytest.raises(Exception):
+        token(hub, "jo", [SETUP], on=False)  # jo is no technician, nor named
+    tok = token(hub, "rana", [SETUP], on=False)
+    assert tok
+
+
+def test_the_read_tools_are_listed_as_read_only(hub):
+    on(hub)
+    ts = {t["name"]: t for t in mcp.tools(hub, SETUP, M(hub, "jo"))}
+    assert {"list_definitions", "read_definition", "check_change"} <= set(ts)
+    assert all(t["annotations"]["readOnlyHint"] is True for n, t in ts.items() if n != "propose_change")
+    assert "_call" not in mcp.listed(list(ts.values()))[0]
+
+
+# ------------------------------------------------------------------ the read tools
+def test_list_definitions_gives_what_is_in_force(hub):
+    on(hub)
+    out = text_of(call(hub, SETUP, "jo", "list_definitions", {"kind": "type"}))
+    visit = next(d for d in out["definitions"] if d["id"] == "Visit")
+    assert visit["version"] == hub._active_row("type", "Visit")["version"] and visit["label"] and visit["waiting"] == []
+    wfs = text_of(call(hub, SETUP, "jo", "list_definitions", {"kind": "workflow"}))["definitions"]
+    assert "workshop-referral" in {d["id"] for d in wfs}
+
+
+def test_list_definitions_names_a_waiting_proposal(hub):
+    on(hub)
+    src = hub._active_row("type", "Visit")["source"]
+    hub.propose("type", M(hub, "rana"), src.replace('"label": "Visit"', '"label": "Visit!"', 1), "a label")
+    got = next(d for d in text_of(call(hub, SETUP, "jo", "list_definitions", {"kind": "type"}))["definitions"]
+               if d["id"] == "Visit")
+    (w,) = got["waiting"]
+    assert w["by"] and w["note"] == "a label" and w["version"] > got["version"]
+
+
+def test_read_definition_gives_the_json_text_in_force_or_a_version(hub):
+    on(hub)
+    row = hub._active_row("type", "Visit")
+    out = text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "type", "id": "Visit"}))
+    assert out["text"] == row["source"] and out["version"] == row["version"] and out["status"] == "active"
+    assert json.loads(out["text"])["id"] == "Visit"
+    again = text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "type", "id": "Visit", "version": row["version"]}))
+    assert again["text"] == row["source"]
+    wf = text_of(call(hub, SETUP, "jo", "read_definition", {"kind": "workflow", "id": "workshop-referral"}))
+    assert wf["text"] == hub.workflow("workshop-referral")[1]["source"]
+
+
+def test_an_unknown_definition_is_not_found(hub):
+    on(hub)
+    out = call(hub, SETUP, "jo", "read_definition", {"kind": "type", "id": "Nothing"})
+    assert out["isError"] and text_of(out)["error"] == "not_found"
+    out = call(hub, SETUP, "jo", "read_definition", {"kind": "type", "id": "Visit", "version": 99})
+    assert out["isError"]
+
+
+@pytest.mark.parametrize("kind", ["block", "skill", "action", "agent", "settings", "script"])
+def test_anything_but_the_three_kinds_is_refused_in_words(hub, kind):
+    on(hub)
+    for tool, args in (("list_definitions", {"kind": kind}), ("read_definition", {"kind": kind, "id": "x"})):
+        out = call(hub, SETUP, "jo", tool, args)
+        assert out["isError"] and text_of(out)["error"] == "denied"
+        assert "record types, workflows and views" in text_of(out)["reason"]
+        assert "changed in Nova" in text_of(out)["reason"]
+
+
+def test_every_call_is_on_the_track(hub):
+    on(hub)
+    call(hub, SETUP, "jo", "list_definitions", {"kind": "type"})
+    call(hub, SETUP, "jo", "read_definition", {"kind": "block", "id": "x"})
+    evs = [e for e in hub.track.list(limit=5000) if e["subject"] == f"mcp:{SETUP}"]
+    assert sorted(e["data"]["tool"] for e in evs if e["action"] == "mcp.called") == ["list_definitions", "read_definition"]
+    assert any(e["action"] == "mcp.refused" and "record types" in e["data"]["reason"] for e in evs)
+
+
+def test_setup_tools_show_on_all_with_the_server_name(hub):
+    on(hub)
+    ts = mcp.all_tools(hub, M(hub, "jo"), [SETUP])
+    assert {t["name"] for t in ts} == {
+        "setup__list_definitions", "setup__read_definition", "setup__check_change", "setup__propose_change",
+        "setup__list_my_proposals"}
+
+
+# ================================================================== check_change (phase 2)
+def check(hub, who="jo", **a):
+    return call(hub, SETUP, who, "check_change", a)
+
+
+def stored(hub):
+    """What the version tables and the track hold now."""
+    return ({t: hub.db[t].count({}) for t in ("type_versions", "workflow_versions", "view_versions", "block_versions")},
+            hub.track.list(limit=1)[0]["seq"])
+
+
+def visit_with(hub, *added, drop=()):
+    """The text of a type Visit with fields added or dropped, as a page would propose it."""
+    data = json.loads(hub._active_row("type", "Visit")["source"])
+    return json.dumps(data | {"field": [*(f for f in data["field"] if f["name"] not in drop), *added]})
+
+
+def test_check_change_is_a_read_only_tool(hub):
+    on(hub)
+    ts = {t["name"]: t for t in mcp.tools(hub, SETUP, M(hub, "jo"))}
+    assert ts["check_change"]["annotations"]["readOnlyHint"] is True
+
+
+def test_ops_that_add_a_field_give_a_diff_and_the_impact(hub):
+    on(hub)
+    before = stored(hub)
+    out = text_of(check(hub, kind="type", id="Visit",
+                        ops=[{"op": "add_field", "name": "bay", "label": "Bay", "type": "string"}]))
+    assert out["problems"] == [] and out["ok"] is True
+    assert '+      "name": "bay",' in out["diff"] and out["diff"].startswith("--- in force")
+    assert "New field Bay." in out["impact"]
+    assert out["refused_at_approval"] == []
+    after = stored(hub)
+    assert after[0] == before[0]  # nothing stored
+    assert after[1] - before[1] == 1  # the track holds this call and nothing else
+    assert hub.track.list(limit=1)[0]["action"] == "mcp.called"
+
+
+def test_a_bad_op_says_why_with_its_number(hub):
+    on(hub)
+    out = text_of(check(hub, kind="type", id="Visit", ops=[{"op": "add_field", "name": "ok", "type": "string"},
+                                                           {"op": "remove_field", "name": "nothing_here"}]))
+    assert out["ok"] is False and out["problems"][0].startswith("op 2 (remove_field)")
+    assert out["diff"] == "" and out["impact"] == []
+
+
+def test_ops_and_text_are_given_one_or_the_other(hub):
+    on(hub)
+    both = check(hub, kind="type", id="Visit", ops=[{"op": "set_key", "set": {}}], text="{}")
+    neither = check(hub, kind="type", id="Visit")
+    assert both["isError"] and neither["isError"]
+    assert "ops" in text_of(neither)["reason"] and "text" in text_of(neither)["reason"]
+
+
+def test_a_text_for_a_new_view_is_checked_and_shown_as_new(hub):
+    on(hub)
+    view = json.dumps({"id": "open-visits", "title": "Open visits",
+                       "widget": [{"kind": "table", "title": "Visits", "type": "Visit", "columns": ["title"], "limit": 20}]})
+    out = text_of(check(hub, kind="view", id="open-visits", text=view))
+    assert out["problems"] == [] and out["impact"][0].startswith("A new screen, Open visits")
+    assert '+  "id": "open-visits"' in out["diff"]
+    wrong = text_of(check(hub, kind="view", id="other-id", text=view))
+    assert wrong["ok"] is False and "not 'other-id'" in wrong["problems"][0]
+    broken = text_of(check(hub, kind="view", id="open-visits", text="{not json"))
+    assert broken["ok"] is False and broken["problems"]
+
+
+def test_ops_on_a_definition_that_is_not_there_ask_for_its_text(hub):
+    on(hub)
+    out = check(hub, kind="view", id="no-such-view", ops=[{"op": "set_key", "set": {"title": "x"}}])
+    assert out["isError"] and text_of(out)["error"] == "not_found"
+
+
+def test_a_workflow_change_gives_a_diff_and_what_agents_may_do(hub, monkeypatch):
+    on(hub)
+    seen = []
+    real = hub.agent_impact_of
+    monkeypatch.setattr(hub, "agent_impact_of", lambda old, new: seen.append((old.id, new.id)) or ["Agents may now: x."] + real(old, new))
+    out = text_of(check(hub, kind="workflow", id="workshop-referral",
+                        ops=[{"op": "add_state", "id": "on-hold", "label": "On hold", "tone": "waiting"}]))
+    assert out["problems"] == [] and '"id": "on-hold"' in out["diff"]
+    assert out["impact"][0] == "Agents may now: x." and seen == [("workshop-referral", "workshop-referral")]
+
+
+def test_an_unknown_action_or_skill_in_a_workflow_is_refused_in_the_checks_words(hub):
+    on(hub)
+    src = hub._active_row("workflow", "workshop-referral")["source"]
+    bad = src.replace('"skill": "workshop-referral-letter"', '"skill": "no-such-skill"')
+    assert bad != src
+    out = text_of(check(hub, kind="workflow", id="workshop-referral", text=bad))
+    assert out["ok"] is False and any("no-such-skill" in p for p in out["problems"])
+    with pytest.raises(Exception) as exc:  # what the page's own proposal says
+        hub.propose_workflow(M(hub, "jo"), bad, "x")
+    assert all(p in str(exc.value.problems) for p in out["problems"])
+
+
+def test_a_workflow_naming_a_block_that_is_only_proposed_is_refused(hub):
+    from test_rules import FEE_WF
+    on(hub)
+    block = hub.block("workshop-missed-appointment-fee")[1]["source"]
+    mine = json.dumps({**json.loads(block), "id": "fee-pending"})
+    hub.propose_block(M(hub, "jo"), mine, "waiting")
+    text = FEE_WF.replace('block = "workshop-missed-appointment-fee"', 'block = "fee-pending"')
+    assert text != FEE_WF
+    assert hub.propose_workflow(M(hub, "jo"), text, "the page accepts a proposed block")["version"]  # (as the page does)
+    out = text_of(check(hub, kind="workflow", id="fee-check", text=text))
+    assert out["ok"] is False and any("there is no approved block 'fee-pending'" in p for p in out["problems"])
+    ok = text_of(check(hub, kind="workflow", id="fee-check", text=FEE_WF))
+    assert ok["problems"] == []
+
+
+def test_a_type_change_that_breaks_an_active_workflow_is_named(hub):
+    on(hub)
+    before = stored(hub)
+    out = text_of(check(hub, kind="type", id="Visit", ops=[{"op": "remove_field", "name": "cancelled_late"}]))
+    assert out["problems"] == [] and out["ok"] is False
+    assert any(p.startswith("Appointment request:") and "cancelled_late" in p for p in out["refused_at_approval"])
+    assert stored(hub)[0] == before[0]
+    # what approving really does is the same refusal
+    version = hub.propose("type", M(hub, "rana"), visit_with(hub, drop=("cancelled_late",)))["version"]
+    with pytest.raises(Exception) as exc:
+        hub.approve(M(hub, "amara"), "type", "Visit", version)
+    assert out["refused_at_approval"] == exc.value.problems
+
+
+def test_the_simulation_leaves_the_type_in_force_as_it_was(hub):
+    on(hub)
+    row = hub._active_row("type", "Visit")
+    check(hub, kind="type", id="Visit", ops=[{"op": "remove_field", "name": "cancelled_late"}])
+    again = hub._active_row("type", "Visit")
+    assert again["version"] == row["version"] and again["source"] == row["source"]
+    assert hub.record_type("Visit").field("cancelled_late")
+
+
+def test_building_on_a_waiting_version_changes_that_text(hub):
+    on(hub)
+    first = hub.propose("type", M(hub, "rana"), visit_with(
+        hub, {"name": "bay", "label": "Bay", "type": "string"}))["version"]
+    out = text_of(check(hub, kind="type", id="Visit", based_on=first,
+                        ops=[{"op": "add_field", "name": "dock", "label": "Dock", "type": "string"}]))
+    assert out["problems"] == []
+    assert '"name": "dock"' in out["diff"] and '"name": "bay"' in out["diff"]  # the new field, on the waiting one's
+    gone = check(hub, kind="type", id="Visit", based_on=99, ops=[{"op": "set_key", "set": {}}])
+    assert gone["isError"] and "not waiting" in text_of(gone)["reason"]
+
+
+def test_impact_of_gives_the_notes_impact_and_agent_impact_give(hub):
+    v = hub.propose("type", M(hub, "rana"), visit_with(
+        hub, {"name": "bay", "label": "Bay", "type": "string"}))["version"]
+    notes = hub.impact("type", "Visit", v)
+    assert notes and notes == hub.impact_of("type", "Visit", hub._def_get("type", "Visit"),
+                                            hub._def_parse("type", hub._def_row("type", "Visit", v)["source"]))
+    w = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
+    w["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting"})
+    wv = hub.propose_workflow(M(hub, "jo"), json.dumps(w), "x")["version"]
+    new = hub.workflow("workshop-referral", wv)[0]
+    assert hub.agent_impact("workshop-referral", wv) == hub.agent_impact_of(hub.workflow("workshop-referral")[0], new)
+
+
+# ================================================================== propose_change (phase 3)
+def propose(hub, who="jo", **a):
+    return call(hub, SETUP, who, "propose_change", a)
+
+
+def counts(hub):
+    return {t: hub.db[t].count({}) for t in ("type_versions", "workflow_versions", "view_versions", "block_versions",
+                                              "skill_versions")}
+
+
+BAY = [{"op": "add_field", "name": "bay", "label": "Bay", "type": "string"}]
+
+
+def proposed_events(hub, kind):
+    return [e for e in hub.track.list(limit=5000) if e["action"] == f"{kind}.proposed"]
+
+
+def test_the_tools_are_marked_as_tapas_reads_them(hub):
+    on(hub)
+    ts = {t["name"]: t["annotations"] for t in mcp.tools(hub, SETUP, M(hub, "jo"))}
+    assert set(ts) == {"list_definitions", "read_definition", "check_change", "propose_change", "list_my_proposals"}
+    for name in ("list_definitions", "read_definition", "check_change", "list_my_proposals"):
+        assert ts[name]["readOnlyHint"] is True
+    # a write that is not destructive: Tapas asks for the extra "cannot be undone" confirmation unless it says so
+    assert ts["propose_change"]["readOnlyHint"] is False and ts["propose_change"]["destructiveHint"] is False
+    desc = next(t["description"] for t in mcp.tools(hub, SETUP, M(hub, "jo")) if t["name"] == "propose_change")
+    assert "check_change first" in desc
+
+
+def test_a_proposal_from_the_chat_waits_and_the_approvers_are_told(hub):
+    on(hub)
+    out = text_of(propose(hub, "jo", kind="type", id="Visit", ops=BAY, note="where it is serviced"))
+    v = out["version"]
+    assert out["status"] == "proposed" and out["link"] == f"/define/types/Visit#v{v}"
+    assert '"name": "bay"' in out["diff"] and "New field Bay." in out["impact"]
+    row = hub.db.type_versions.find_one({"type_id": "Visit", "version": v})
+    assert row["status"] == "proposed" and row["author"] == "jo" and row["note"] == "where it is serviced"
+    assert not hub.record_type("Visit").field("bay")  # nothing in force
+    told = [i for i in hub.db.items.find({"kind": "notice", "output.waits": f"type:Visit@{v}"})]
+    assert {i["assignee"] for i in told} >= {"amara", "rana"} and "jo" not in {i["assignee"] for i in told}
+
+
+def test_the_proposed_event_says_a_model_wrote_it_and_for_whom(hub):
+    on(hub)
+    out = text_of(propose(hub, "jo", kind="type", id="Visit", ops=BAY))
+    (ev,) = [e for e in proposed_events(hub, "type") if e["data"]["version"] == out["version"]]
+    assert ev["actor"] == "jo" and ev["data"]["via"] == "model" and ev["data"]["ops"] == BAY
+    assert ev["data"]["client"] == "chat"  # no client named: the credential's, which a bare call has not
+    # a model acting for the person is named by its client
+    with acting.acting_for(hub, M(hub, "jo"), "desk-model") as me:
+        second = mcp.call_tool(hub, SETUP, me, "propose_change", {"kind": "type", "id": "Customer",
+                                                                  "ops": [{"op": "add_field", "name": "nick", "label": "Nick", "type": "string"}]})
+    assert not second["isError"]
+    (ev2,) = [e for e in proposed_events(hub, "type") if e["subject"] == "type:Customer"]
+    assert ev2["data"]["via"] == "model" and ev2["data"]["client"] == "desk-model"
+
+
+def test_a_remarks_only_change_from_the_chat_is_still_a_proposal_and_the_page_goes_into_force(hub):
+    on(hub)
+    out = text_of(propose(hub, "rana", kind="type", id="Visit", ops=[{"op": "set_key", "set": {"remark": "words only"}}]))
+    row = hub.db.type_versions.find_one({"type_id": "Visit", "version": out["version"]})
+    assert row["status"] == "proposed" and "remarked" not in out
+    assert not [e for e in hub.track.list(limit=5000) if e["action"] == "type.remarked"]
+    # the same change by the same policy owner on a page goes into force at once
+    data = json.loads(hub._active_row("type", "Customer")["source"])
+    page = hub.propose("type", M(hub, "rana"), json.dumps({**data, "remark": "words only"}), "words")
+    assert page["remarked"] and hub._active_row("type", "Customer")["version"] == page["version"]
+    # and a workflow's
+    wf = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
+    got = text_of(propose(hub, "rana", kind="workflow", id="workshop-referral", text=json.dumps({**wf, "remark": "why"})))
+    assert hub.db.workflow_versions.find_one({"workflow_id": "workshop-referral", "version": got["version"]})["status"] == "proposed"
+    assert not [e for e in hub.track.list(limit=5000) if e["action"] == "workflow.remarked"]
+
+
+def test_the_proposer_never_approves_and_a_second_policy_owner_does(hub):
+    on(hub)
+    out = text_of(propose(hub, "rana", kind="type", id="Visit", ops=BAY))
+    with pytest.raises(Denied):
+        hub.approve(M(hub, "rana"), "type", "Visit", out["version"])
+    assert "proposed a change does not approve" in hub.approval_refusal(M(hub, "rana"),
+                                                                        hub.db.type_versions.get(f"Visit@{out['version']}"))
+    hub.approve(M(hub, "amara"), "type", "Visit", out["version"])
+    assert hub.record_type("Visit").field("bay")
+
+
+def test_a_proposal_from_the_chat_cannot_be_put_in_force_by_its_proposer_whoever_they_are(hub):
+    """Nothing that lets the organization's owner approve alone (issue 188) is for a change a model wrote."""
+    on(hub)
+    out = text_of(propose(hub, "rana", kind="type", id="Visit", ops=BAY))
+    row = hub.db.type_versions.get(f"Visit@{out['version']}")
+    assert hub.approval_refusal(M(hub, "rana"), row)  # the author is barred, owner or not
+    assert not hub.approval_refusal(M(hub, "amara"), row)
+    ev = next(e for e in proposed_events(hub, "type") if e["data"]["version"] == out["version"])
+    assert ev["data"]["via"] == "model"  # what any later owner-alone path reads to refuse it
+
+
+def test_a_person_who_may_not_connect_to_setup_proposes_nothing(hub):
+    on(hub, roles=["workshop-technician"], members=["rana"])
+    before = counts(hub)
+    with pytest.raises(Exception):
+        token(hub, "jo", [SETUP], on=False)
+    assert counts(hub) == before
+
+
+def test_a_block_a_skill_or_an_agent_profile_is_refused_and_nothing_is_stored(hub):
+    on(hub)
+    before = counts(hub)
+    for kind, did in (("block", "workshop-missed-appointment-fee"), ("skill", "workshop-referral-letter"),
+                      ("agent", "scribe-agent"), ("action", "context.set")):
+        out = propose(hub, "jo", kind=kind, id=did, text="{}")
+        assert out["isError"] and "changed in Nova" in text_of(out)["reason"]
+    assert counts(hub) == before
+    assert not [e for e in hub.track.list(limit=5000) if e["action"].endswith(".proposed")]
+
+
+def test_a_change_with_problems_or_that_breaks_a_workflow_is_refused_and_nothing_is_stored(hub):
+    on(hub)
+    before = counts(hub)
+    bad = propose(hub, "jo", kind="type", id="Visit", ops=[{"op": "remove_field", "name": "nothing_here"}])
+    assert bad["isError"] and text_of(bad)["problems"][0].startswith("op 1")
+    breaks = propose(hub, "jo", kind="type", id="Visit", ops=[{"op": "remove_field", "name": "cancelled_late"}])
+    assert breaks["isError"] and any("cancelled_late" in p for p in text_of(breaks)["problems"])
+    assert counts(hub) == before
+
+
+def test_a_workflow_with_an_unapproved_block_is_not_proposed_from_the_chat(hub):
+    from test_rules import FEE_WF
+    on(hub)
+    block = json.loads(hub.block("workshop-missed-appointment-fee")[1]["source"])
+    hub.propose_block(M(hub, "jo"), json.dumps({**block, "id": "fee-pending"}), "waiting")
+    before = counts(hub)
+    text = FEE_WF.replace('block = "workshop-missed-appointment-fee"', 'block = "fee-pending"')
+    out = propose(hub, "jo", kind="workflow", id="fee-check", text=text)
+    assert out["isError"] and any("no approved block" in p for p in text_of(out)["problems"])
+    assert counts(hub) == before
+    ok = propose(hub, "jo", kind="workflow", id="fee-check", text=FEE_WF)
+    assert not ok["isError"] and text_of(ok)["link"] == "/workflows/fee-check#v1"
+
+
+def test_a_new_view_is_proposed_from_the_chat(hub):
+    on(hub)
+    view = json.dumps({"id": "open-visits", "title": "Open visits",
+                       "widget": [{"kind": "table", "title": "Visits", "type": "Visit", "columns": ["title"], "limit": 20}]})
+    out = text_of(propose(hub, "jo", kind="view", id="open-visits", text=view))
+    assert out["link"] == "/define/views/open-visits#v1" and out["status"] == "proposed"
+    hub.approve(M(hub, "rana"), "view", "open-visits", out["version"])
+    assert hub.view("open-visits") is not None
+
+
+def test_a_change_built_on_a_waiting_one_is_not_approved_by_its_author(hub):
+    on(hub)
+    first = text_of(propose(hub, "rana", kind="type", id="Visit", ops=BAY))
+    second = text_of(propose(hub, "jo", kind="type", id="Visit", based_on=first["version"],
+                             ops=[{"op": "add_field", "name": "dock", "label": "Dock", "type": "string"}]))
+    row = hub.db.type_versions.get(f"Visit@{second['version']}")
+    assert row["based_on"] == first["version"]
+    assert "builds on" in hub.approval_refusal(M(hub, "rana"), row)  # the writer of what it carries is no second person
+
+
+def test_list_my_proposals_gives_each_status_and_link(hub):
+    on(hub)
+    a = text_of(propose(hub, "jo", kind="type", id="Visit", ops=BAY))
+    b = text_of(propose(hub, "jo", kind="type", id="Customer",
+                        ops=[{"op": "add_field", "name": "nick", "label": "Nick", "type": "string"}]))
+    hub.approve(M(hub, "rana"), "type", "Visit", a["version"])
+    hub.withdraw(M(hub, "jo"), "type", "Customer", b["version"], "no")
+    mine = text_of(call(hub, SETUP, "jo", "list_my_proposals", {}))["proposals"]
+    by = {p["id"]: p for p in mine}
+    assert by["Visit"]["status"].startswith("approved") and by["Visit"]["link"] == a["link"]
+    assert by["Customer"]["status"] == "declined or withdrawn"
+    assert text_of(call(hub, SETUP, "rana", "list_my_proposals", {}))["proposals"] == []
+    only = text_of(call(hub, SETUP, "jo", "list_my_proposals", {"kind": "view"}))["proposals"]
+    assert only == []
+
+
+def test_a_proposal_through_the_http_endpoint_carries_the_credentials_client(hub, server):
+    on(hub)
+    tok = token(hub, "jo", [SETUP], on=False)
+    _, _, body = rpc(server, SETUP, tok, "tools/call", {"name": "propose_change",
+                                                         "arguments": {"kind": "type", "id": "Visit", "ops": BAY}})
+    res = json.loads(body)["result"]
+    assert not res["isError"] and res["structuredContent"]["status"] == "proposed"
+    (ev,) = proposed_events(hub, "type")
+    assert ev["data"]["client"] == "test client" and ev["data"]["via"] == "model"
+
+
+# ================================================================== the version page (phase 4)
+NOTE = "Proposed from the Tapas chat: a model wrote this for"
+
+
+def page(hub, path, who="amara"):
+    from nova.web.server import App
+    code, _, body = App(hub, dev=True).handle("GET", path, {"cookie": f"nova_as={who}", "sec-fetch-site": "same-origin"}, b"")
+    assert code == 200, path
+    return body.decode()
+
+
+def test_the_version_page_says_a_type_came_from_the_chat_and_not_when_it_came_from_a_page(hub):
+    on(hub)
+    chat = text_of(propose(hub, "jo", kind="type", id="Visit", ops=BAY))
+    assert NOTE in page(hub, chat["link"].split("#")[0])
+    assert "Read it as you would anything a model wrote." in page(hub, "/define/types/Visit")
+    by_page = hub.propose("type", M(hub, "jo"), visit_with(hub, {"name": "dock", "label": "Dock", "type": "string"}),
+                          "by hand", based_on=chat["version"])
+    html = page(hub, "/define/types/Visit")
+    assert html.count(NOTE) == 1  # the one version, not the page's
+    assert by_page["version"] > chat["version"]
+
+
+def test_the_workflow_and_view_pages_say_so_too(hub):
+    on(hub)
+    wf = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
+    wf["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting"})
+    got = text_of(propose(hub, "jo", kind="workflow", id="workshop-referral", text=json.dumps(wf)))
+    assert got["status"] == "proposed" and NOTE in page(hub, "/workflows/workshop-referral")
+    view = json.dumps({"id": "open-visits", "title": "Open visits",
+                       "widget": [{"kind": "table", "title": "Visits", "type": "Visit", "columns": ["title"], "limit": 20}]})
+    text_of(propose(hub, "jo", kind="view", id="open-visits", text=view))
+    assert NOTE in page(hub, "/define/views/open-visits")
+
+
+def test_a_workflow_proposed_on_a_page_has_no_chat_line(hub):
+    wf = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
+    wf["state"].append({"id": "on-hold", "label": "On hold", "tone": "waiting"})
+    hub.propose_workflow(M(hub, "jo"), json.dumps(wf), "by hand")
+    html = page(hub, "/workflows/workshop-referral")
+    assert "Before you approve" not in html and "What changes for agents" in html and NOTE not in html

@@ -823,7 +823,8 @@ access terms, since groups and access schemes replaced data classes)
 **C. Chat features that become tools** (done, issue #103)
 - **Keeping a draft.** No new tool: the create and edit tools on the module servers (dms's documents) make a draft in
   the type's start state, marked as an agent's words; the person moves it on in Nova.
-- **Setup changes.** Propose tools on the organization's server are issue #82.
+- **Setup changes** (done, issue #82). The propose tools are on a server of their own, `setup`, not on the organization's
+  server: see "Changing configuration from the chat" in `docs/tapas.md`.
 - **Reading sources.** `sources_search` and `sources_read` are core tools over the documents the person may read (B's
   rule), through the existing index.
 

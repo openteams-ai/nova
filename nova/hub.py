@@ -10673,12 +10673,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                              f"declines it, on its page.", href, waits=f"{kind}:{did}@{version}")
 
     def _propose_edit(self, kind: str, actor: dict, did: str, source: str, note: str, module: str | None = None,
-                      extra: dict | None = None, based_on: int | None = None) -> dict:
+                      extra: dict | None = None, based_on: int | None = None, shortcut: bool = True) -> dict:
         """What an edit through the editors, the builder, the canvas or the canvas comes to: a proposal for a
         second policy owner, as ever, unless the text it brings says what the one in force says (only its remarks, its layout
         or its format differ) and a policy owner makes it: that changes nothing that runs, so it is put in force at once as
         a version of its own (``<kind>.remarked``, on the track), as an upgrade's remarks are. A proposal already waiting for
-        approval is not passed over this way: it would be left behind."""
+        approval is not passed over this way: it would be left behind. ``shortcut=False`` never takes that way: a change
+        a model wrote (from the chat) always waits for a second policy owner, whoever made it."""
         if kind in ("skill", "block") and actor.get("kind") == "agent":
             mine = (self.db.members.get(actor["id"]) or actor).get("profile", {}).get("skills", [])
             try:  # a prompt block is also what its profile lists when it extends a skill the agent has
@@ -10691,7 +10692,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         row = self._active_row(kind, did)
         written = self._written(source)
         table, col = self.KINDS[kind]
-        if (row is not None and written != row["source"] and actor.get("kind") == "person"
+        if (shortcut and row is not None and written != row["source"] and actor.get("kind") == "person"
                 and actor.get("status") == "active" and self.is_policy_owner(actor)
                 and remarks.same_meaning(row["source"], written)
                 and not self.db[table].exists({col: did, "status": "proposed"})):
@@ -11169,9 +11170,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                             f"step's context, so the rules about who may read it apply")
         return problems
 
-    def propose_workflow(self, actor: dict, source: str, note: str = "") -> dict:
+    def propose_workflow(self, actor: dict, source: str, note: str = "", *, shortcut: bool = True,
+                         extra: dict | None = None, based_on: int | None = None) -> dict:
         """Anyone in the organization, a person or an agent, may propose a workflow change. It takes effect only when a
-        policy owner who did not write it approves it."""
+        policy owner who did not write it approves it. ``shortcut=False``: not even a remarks-only change by a policy
+        owner goes into force alone (a change from the chat); ``extra``: more for the ``workflow.proposed`` event;
+        ``based_on``: the waiting version it carries on."""
         if actor.get("status") != "active":
             raise Denied("an inactive member cannot propose changes")
         try:
@@ -11179,7 +11183,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except wfmod.DefinitionError as exc:
             raise Invalid("the workflow has problems", exc.problems) from None
         unread = web_access.unread_in(wf, self.pack)  # sends an agent's words unread: told to those who approve it
-        return self._propose_edit("workflow", actor, wf.id, source, note, extra={"unread": unread} if unread else None)
+        return self._propose_edit("workflow", actor, wf.id, source, note, based_on=based_on, shortcut=shortcut,
+                                  extra={**(extra or {}), **({"unread": unread} if unread else {})} or None)
 
     def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "") -> dict:
         row = self._approvable("workflow", actor, wid, version)
@@ -11389,6 +11394,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             old, _ = self.workflow(wid)
         except NotFound:
             old = None
+        return self.agent_impact_of(old, new)
+
+    def agent_impact_of(self, old: wfmod.Workflow | None, new: wfmod.Workflow) -> list[str]:
+        """What ``new`` (a parsed workflow, stored or not) changes about what agents may do from ``old`` (the one in
+        force, or None): ``agent_impact`` is this over stored versions."""
         notes = []
         old_steps = {s.id: s for s in old.steps} if old else {}
         for s in new.steps:

@@ -104,6 +104,42 @@ Nova serves `/.well-known/oauth-protected-resource` (RFC 9728) naming `NOVA_MCP_
 - A server admits a model on the groups it holds: one turned on only for a `people_only` group does not let it in.
 - Each call and each change it causes is on the track with `via: "model"` and the client.
 
+### Changing configuration from the chat (the `setup` server)
+
+A person can ask the chat to change how Nova is set up: its record types, workflows and views, which are data
+(JSON definitions). Code is out of scope: a block, skill, action, agent profile, overlay script or setting is refused by
+name and is changed in Nova.
+
+**Switching it on.** `setup` is a server like the others, and off until a policy owner asks for it and a second policy
+owner approves, in Settings, Connections: it has its own roles and members, so an organization can open its data
+servers to everyone and `setup` to a few. A person on `setup` may propose what they may propose on the pages. Through
+`/mcp/all` its tools are `setup__<tool>`, and Tapas shows them as `nova__setup__<tool>`.
+
+**The tools.**
+- `list_definitions` and `read_definition` list and read record types, workflows and views (the JSON text, with its
+  remarks).
+- `check_change` takes `kind`, `id`, and either `ops` (structural operations, such as add a field or a state) or `text`
+  (a whole definition), and optionally `based_on` (a version still waiting). It stores nothing and answers with the
+  problems, a diff against what is in force, what approving it changes (new required fields, removed fields, what agents
+  may now do) and the workflows approval would refuse.
+- `propose_change` takes the same and a short `note`, and proposes it. It answers with the version, the diff and the link
+  to the version's page in Nova. `list_my_proposals` gives the person's own, with their status.
+
+**Who approves.** A change from the chat changes nothing until a second policy owner approves it on its page. It never
+takes the shortcut that puts a remarks-only edit into force at once, even for a policy owner; the proposer never
+approves it; and the page says "Proposed from the Tapas chat: a model wrote this for <person>" above its changes. The
+track shows `<kind>.proposed` with `via: "model"` and the client. The chat cannot approve, withdraw, retire, roll back or
+sign.
+
+**Tapas tool marks.** Tapas reads `readOnlyHint` only as a first guess: each tool's mode (read, write or off) is the
+admin's, and a tool with no mode counts as a write. Mark `list_definitions`, `read_definition`, `check_change` and
+`list_my_proposals` as `read` and `propose_change` as `write`; a tool added later is a write until marked. On the laptop
+twin, `scripts/tapas_local.py connect` sets the modes from Nova's hints again each time it runs. Tapas treats a write as
+destructive (an extra "cannot be undone" confirmation) unless the tool says `destructiveHint: false`, which
+`propose_change` does. The person approves a write in Tapas on its arguments alone (each top-level argument is a row on
+the plan card); the answer, with the diff, comes back afterwards. So the model is told to call `check_change` first: the
+person sees the diff in the chat before they approve `propose_change`.
+
 ### Setting it up
 
 1. **The Keycloak client** (a Keycloak admin, in the realm Tapas signs people in with):

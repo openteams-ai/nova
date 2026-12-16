@@ -4419,7 +4419,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                                                  f"flow-{wid}-def", f"flow-{wid}-v{v['version']}")))
                 except (NotFound, Invalid):  # a proposal today's rules no longer pass: its text below, no drawing
                     pflow = ""
-                extra = (f'<div class="card"><h3>What changes for agents</h3>{impact_html}{pflow}<details><summary>'
+                extra = (f'<div class="card"><h3>What changes for agents</h3>'
+                         f'{self.from_chat_note("workflow", wid, v["version"], v["author"])}{impact_html}{pflow}<details><summary>'
                          f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
                          f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'

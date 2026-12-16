@@ -51,9 +51,9 @@ from . import decimals
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")  # newest first; what initialize may agree on
 LATEST = VERSIONS[0]
 SERVER_INFO = {"name": "nova", "title": "Nova", "version": "1.0"}
-CORE, ORGANIZATION = "core", "organization"
+CORE, ORGANIZATION, SETUP = "core", "organization", "setup"
 ALL = "all"  # one address for every server a credential may open (``POST /mcp/all``)
-RESERVED = (CORE, ORGANIZATION, ALL)
+RESERVED = (CORE, ORGANIZATION, SETUP, ALL)
 SEPARATOR = "__"  # in a tool's name on ``all``: <server>__<tool> (no server id or tool name holds it)
 ALL_NAME_MAX = 58  # a client may put its own few characters before a name, and model providers stop at 64
 
@@ -115,6 +115,8 @@ def servers(hub) -> list[dict]:
     if hub.pack:
         out.append({"id": ORGANIZATION, "name": hub.organization.get("name") or "Organization",
                     "summary": "the organization's own record types, workflows and views"})
+    out.append({"id": SETUP, "name": "Setup",
+                "summary": "read and propose changes to record types, workflows and views"})
     loaded = {m.id: m for m in (hub.pack.modules if hub.pack else [])}
     for mid in hub.installed_modules():
         if mid in RESERVED:
@@ -537,6 +539,9 @@ def tools(hub, sid: str, member: dict) -> list[dict]:
 def _tools(hub, sid: str, member: dict) -> list[dict]:
     if sid == CORE:
         return _core_tools(member)
+    if sid == SETUP:
+        from . import mcp_setup
+        return mcp_setup.tools(hub, member)
     out, names = [], set()
 
     def add(t):
@@ -917,6 +922,9 @@ def _summary(hub, rt, rec: dict) -> dict:
 def _run(hub, sid, member, what, target, a, seq, how) -> dict:
     if what not in web_access.READ_CALLS and hub.is_answer_only(member):  # whatever listed the tool: it reads only
         raise Denied(web_access.barred_words(member, "use this tool", hub.answer_only_why(member)))
+    if sid == SETUP:
+        from . import mcp_setup
+        return mcp_setup.run(hub, member, what, a, seq)
     eng = hub.engine
     if what == "inbox":
         items = [{"key": hub.item_key(i["id"]),

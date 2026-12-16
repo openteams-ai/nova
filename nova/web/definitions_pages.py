@@ -119,6 +119,16 @@ class DefinitionPages:
         return self.layout(req, title, body, actions=structure + f'<a class="btn primary" href="/define/{kinds}/new">'
                                                                  f'New {e(noun)}</a>')
 
+    def from_chat_note(self, kind: str, did: str, version: int, author: str) -> str:
+        """One line above a proposed version's changes when a model wrote it from the chat (its ``<kind>.proposed`` event
+        says ``via: "model"``, ``nova/mcp_setup.py``): the approver reads it as they would anything a model wrote."""
+        ev = self.hub.db.events.find_one({"action": f"{kind}.proposed", "subject": f"{kind}:{did}",
+                                          "data.version": version})
+        if not ev or (ev.get("data") or {}).get("via") != "model":
+            return ""
+        return (f'<div class="flash warning from-chat" role="note"><p>Proposed from the Tapas chat: a model wrote this '
+                f'for {self.who(author)}. Read it as you would anything a model wrote.</p></div>')
+
     # ------------------------------------------------------------------------------------------ one definition
     def page_definition(self, req, kinds, did):
         from ..hub import NotFound
@@ -161,7 +171,8 @@ class DefinitionPages:
                                 f'class="inline"><label class="visually-hidden" for="r{v["version"]}">Reason</label>'
                                 f'<input id="r{v["version"]}" name="reason" placeholder="Reason"><button class="secondary">'
                                 f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
-                extra = (f'<div class="card"><h3>Before you approve</h3>{warn}<details open><summary>Changes to the '
+                chat = self.from_chat_note(kind, did, v["version"], v["author"])
+                extra = (f'<div class="card"><h3>Before you approve</h3>{chat}{warn}<details open><summary>Changes to the '
                          f'text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
                          f'<div class="filters">{buttons}</div></div>')
             back = ""
