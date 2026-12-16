@@ -7,8 +7,10 @@ import json
 
 import pytest
 
-from conftest import M
+from conftest import M, quiet
 from nova import sources, web_access
+from nova.agents.runner import AgentRunner, HttpClient, LocalClient, fit_reads
+from nova.models import ModelError, ModelGateway
 from nova.hub import Denied
 from nova.mentions import mentions_of
 from nova.web.server import App
@@ -217,6 +219,218 @@ def test_a_web_agent_may_call_only_while_answering_a_persons_open_mention_of_it(
     mentions_of(h).reply(M(h, ANALYST), row["id"], "It is open.")   # answered: closed
     with pytest.raises(Denied, match="closed"):
         mentions_of(h).read_tool(M(h, ANALYST), row["id"], "mention_search", {"query": "call"})
+
+
+# ------------------------------------------------------------------------------------------------ the runner reads, then answers
+class Spy:
+    """A backend that tells ``seen`` of each prompt it is called with, and is the backend otherwise."""
+    def __init__(self, backend, seen):
+        self.backend, self.seen = backend, seen
+
+    def __call__(self, m, system, prompt, *a, **k):
+        self.seen(m, system, prompt)
+        return self.backend(m, system, prompt, *a, **k)
+
+    def __getattr__(self, name):
+        return getattr(self.backend, name)
+
+
+def thread_of(hub, row):
+    """What the agent wrote in the thread the mention was made in."""
+    return [r["body"] for r in hub.db.live_comments.get(row["anchor"])["replies"] if r["by"] == row["member"]]
+
+
+def reader(queries, seen):
+    """A scripted ``chat``: one search per round for each query, then (when it was asked to) a read of the first
+    passage it was shown, then no more calls. ``seen`` collects what the model was given."""
+    def chat(ctx):
+        seen.append(ctx)
+        assert len(seen) <= sources.MENTION_CALLS + 3, "the loop does not stop at the budget"   # fails fast, never hangs
+        done = ctx["results"]
+        if len(done) < len(queries):
+            return {"calls": [{"id": f"c{len(done)}", "name": "mention_search", "args": {"query": queries[len(done)]}}]}
+        return {"text": "enough"}
+    return chat
+
+
+def run(hub, chat, mention, who=AGENT):
+    gateway = ModelGateway(hub, standins={"chat": chat, "mention": mention}, scripted=True)
+    return AgentRunner(LocalClient(hub, who), gateway, quiet).work_once()
+
+
+def test_an_agent_mentioned_in_a_file_comment_searches_the_file_and_answers_from_what_it_read(ask):
+    hub, ref, row = ask
+    seen, asked_with = [], []
+
+    def mention(ctx):
+        asked_with.append(ctx)
+        said = " ".join(r["text"] for r in ctx.get("read") or [])
+        return {"body": "It is kept in the red binder." if "red binder" in said else "I do not know."}
+    assert run(hub, reader(["gate code red binder"], seen), mention) >= 1
+    assert thread_of(hub, row) == ["It is kept in the red binder."]
+    assert hub.db.mentions.get(row["id"])["answered"]
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == 1
+    # the model was given the two tools, and the answer the framed result, as read
+    assert seen[0]["tools"] == ["mention_search", "mention_read"] and seen[-1]["results"][0]["tool"] == "mention_search"
+    assert [r["tool"] for r in asked_with[0]["read"]] == ["mention_search"]   # what it read is in the answer's context
+    [r] = asked_with[0]["read"]
+    assert r["tool"] == "mention_search" and r["args"] == {"query": "gate code red binder"} and "DOCUMENT TEXT" in r["text"]
+    evs = [e for e in tool_events(hub)]
+    assert len(evs) == 1 and "wardens" not in json.dumps(evs[0])
+
+
+def test_a_read_ref_with_text_copied_after_it_still_reads_that_document_and_nothing_outside_the_record(ask):
+    hub, ref, row = ask
+    found = call(hub, row, "mention_search", {"query": "gate code"})["body"]
+    key = next(l for l in found.splitlines() if l.startswith("ref: "))[5:]
+    part = int(found.split("passage ")[1].split(" of")[0])
+    for tail in (", passage 0 of 1", " passage 0", ",x"):
+        got = call(hub, row, "mention_read", {"ref": key + tail, "part": part})
+        assert not got["error"] and "red binder" in got["body"]
+    other = call(hub, row, "mention_read", {"ref": "Document/not-this-record#file:abc, passage 0 of 1", "part": 0})
+    assert other["error"] and "red binder" not in other["body"]
+
+
+def test_the_agent_reads_more_of_a_document_a_search_named(ask):
+    hub, ref, row = ask
+    seen = []
+
+    def chat(ctx):
+        done = ctx["results"]
+        if not done:
+            return {"calls": [{"id": "a", "name": "mention_search", "args": {"query": "gate code"}}]}
+        if len(done) == 1:
+            line = next(l for l in done[0]["text"].splitlines() if "ref " in l and "passage " in l)
+            return {"calls": [{"id": "b", "name": "mention_read", "args": {
+                "ref": line.split("ref ")[1].split(",")[0], "part": int(line.split("passage ")[1].split(" of")[0])}}]}
+        return {"text": "done"}
+    run(hub, chat, lambda ctx: {"body": "Read: " + str([r["tool"] for r in ctx["read"]])})
+    assert thread_of(hub, row) == ["Read: ['mention_search', 'mention_read']"]
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == 2
+
+
+def test_when_the_file_does_not_hold_the_answer_the_thread_says_it_cannot_answer_and_why(ask):
+    hub, ref, row = ask
+
+    def mention(ctx):
+        none = all("do not cover it" in r["text"] for r in ctx["read"])
+        return {"answer": {}, "escalate": none, "reason": "the record's documents do not say where the launch keys are"}
+    run(hub, reader(["launch keys"], []), mention)
+    [said] = thread_of(hub, row)
+    assert said.startswith("I can't answer this: the record's documents do not say where the launch keys are")
+    assert hub.db.mentions.get(row["id"])["answered"]
+
+
+def test_the_loop_stops_at_the_budget_and_the_answer_is_made_from_what_was_read(ask):
+    hub, ref, row = ask
+    seen = []
+    run(hub, reader(["gate code"] * (sources.MENTION_CALLS + 5), seen), lambda ctx: {"body": f"read {len(ctx['read'])}"})
+    assert len(seen) == sources.MENTION_CALLS   # no round past the 20th call
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == sources.MENTION_CALLS
+    assert thread_of(hub, row) == [f"read {sources.MENTION_CALLS}"]
+
+
+def test_the_loop_stops_after_two_refusals_in_a_row_and_a_refused_call_costs_nothing(ask):
+    hub, ref, row = ask
+    seen = []
+
+    def chat(ctx):
+        seen.append(1)
+        return {"calls": [{"id": f"x{len(seen)}", "name": "sources_search", "args": {"query": "gate"}}]}
+    run(hub, chat, lambda ctx: {"body": "I looked: " + ctx["read"][0]["text"][:20]})
+    assert len(seen) == 2 and not hub.db.mentions.get(row["id"]).get("tool_calls")
+    assert thread_of(hub, row) == ["I looked: sources_search is no"]
+
+
+def test_a_model_that_fails_while_reading_leaves_the_thread_told_it_could_not_answer(ask):
+    hub, ref, row = ask
+
+    def chat(ctx):
+        raise ModelError("boom")
+    asked_reply = []
+    run(hub, chat, lambda ctx: asked_reply.append(1) or {"body": "x"})
+    assert not asked_reply and thread_of(hub, row) == ["I can't answer this: my model did not answer. A person should look."]
+
+
+def test_a_read_the_hub_refuses_ends_the_reading_and_the_hub_decides_whether_the_answer_stands(ask, monkeypatch):
+    hub, ref, row = ask
+    from nova.agents.runner import Refused
+    monkeypatch.setattr(LocalClient, "mention_sources", lambda self, *a: (_ for _ in ()).throw(Refused("withheld")))
+    run(hub, reader(["gate"], []), lambda ctx: {"body": f"read {len(ctx.get('read') or [])}"})
+    assert thread_of(hub, row) == ["read 0"]
+
+
+def test_the_answer_is_told_it_may_have_read_the_documents_and_what_it_read_goes_in_the_context(ask):
+    hub, ref, row = ask
+    prompts = []
+    gateway = ModelGateway(hub, standins={"chat": reader(["gate code"], []), "mention": lambda ctx: {"body": "ok"}},
+                           scripted=True)
+    real = gateway.backend
+
+    def spy(spec, agent=None):
+        be, model = real(spec, agent)
+        return Spy(be, lambda m, system, prompt, *a, **k: prompts.append((system, prompt))), model
+    gateway.backend = spy
+    AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+    system, prompt = next(p for p in prompts if "<context>" in p[1] and '"read"' in p[1])
+    assert "answer only from what you read" in system and "mention_search" not in system
+    assert "DOCUMENT TEXT" in prompt
+
+
+def test_a_large_file_is_not_put_in_the_prompt_whole_nor_twice_when_the_agent_has_the_tools(ask):
+    hub, ref, row = ask
+    big = "Filler words about the lobby. " * 20000 + LATE   # about 600000 characters, the gate sentence at its very end
+    hub.db.mentions.set(row["id"], {"file": "Visitors.odt"})
+    mention = mentions_of(hub)
+    real = mention.file_text
+    mention.file_text = lambda *a, **k: {"field": "file", "name": "Visitors.odt", "available": True, "text": big[:200000], "more": True}
+    prompts = []
+    gateway = ModelGateway(hub, standins={"chat": reader(["gate code"], []), "mention": lambda ctx: {"body": "ok"}},
+                           scripted=True)
+    real_backend = gateway.backend
+    gateway.backend = lambda spec, agent=None: (lambda be, model: (Spy(be, lambda m, s, p: prompts.append(p)), model))(
+        *real_backend(spec, agent))
+    try:
+        AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+    finally:
+        del mention.file_text
+    assert prompts and max(map(len, prompts)) < 20000
+    answer = next(p for p in prompts if '"read"' in p)
+    assert answer.count("Filler words about the lobby.") <= 1 and "Visitors.odt" in answer
+
+
+def test_an_agent_that_reads_nothing_keeps_the_files_text_cut_to_fit(ask):
+    hub, ref, row = ask
+    big = "Filler words about the lobby. " * 20000
+    hub.db.mentions.set(row["id"], {"file": "Visitors.odt"})
+    mention = mentions_of(hub)
+    mention.file_text = lambda *a, **k: {"field": "file", "name": "Visitors.odt", "available": True, "text": big[:200000], "more": True}
+    seen = []
+    # no ``chat`` stand-in: the agent makes no tool call, so nothing is read
+    gateway = ModelGateway(hub, standins={"mention": lambda ctx: seen.append(ctx["document"]) or {"body": "ok"}},
+                           scripted=True)
+    try:
+        AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+    finally:
+        del mention.file_text
+    assert len(seen) == 1 and seen[0]["text"].startswith("Filler words") and 0 < len(seen[0]["text"]) <= 16000
+    assert "note" not in seen[0]
+
+
+def test_what_it_read_is_cut_to_fit_newest_first():
+    reads = [{"tool": "mention_search", "args": {}, "text": t} for t in ("a" * 10, "b" * 10, "c" * 10)]
+    got = fit_reads(reads, 25)
+    assert [r["text"] for r in got] == ["a" * 5, "b" * 10, "c" * 10]   # the oldest is cut, in order
+    assert fit_reads(reads, 0) == []
+    assert all(set(r) <= {"tool", "args", "text", "error"} for r in got)
+
+
+def test_over_http_the_client_posts_to_the_mention_route():
+    sent = []
+    client = HttpClient.__new__(HttpClient)
+    client._req = lambda method, path, data=None: sent.append((method, path, data)) or {"body": "x"}
+    assert client.mention_sources("mn-1", "mention_search", {"query": "q"}) == {"body": "x"}
+    assert sent == [("POST", "/api/mentions/mn-1/sources", {"name": "mention_search", "args": {"query": "q"}})]
 
 
 def test_over_http_a_web_agent_that_only_answers_may_read_for_its_own_open_mention(team):
