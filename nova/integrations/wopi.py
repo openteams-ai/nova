@@ -432,9 +432,10 @@ class Wopi:
                     ids = [m for m in dict.fromkeys([*named, *(present if c["parent"] else ())]) if m != member["id"]]
                     if not ids and not unmatched:
                         continue
-                    for why in unmatched:  # said once: the comment is kept below, so later saves do not say it again
-                        self.hub.track.append(member, "mention.unmatched", ref, data={"field": field, "file": sess["name"],
-                                                                                       "comment": c["key"], "why": why})
+                    if unmatched:  # one row for the comment, said once: the comment is kept below, so later saves do not say it again
+                        self.hub.track.append(member, "mention.unmatched", ref, data={
+                            "field": field, "file": sess["name"], "comment": c["key"],
+                            "none": unmatched.count("none"), "several": unmatched.count("several")})
                     words = c["text"][:500]
                     sent = mentions.mention(member, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
                                             anchor=f"file:{field}:{t['key']}", quote=words, field=field, file=sess["name"],

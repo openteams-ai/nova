@@ -43,6 +43,19 @@ def _rewrite(data: bytes, ext: str, change) -> bytes:
     return out.getvalue()
 
 
+def _rewrite_part(data: bytes, part: str, old: str, new: str) -> bytes:
+    """``data`` with ``old`` replaced by ``new`` in the text of one named part."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w") as dst:
+        for i in src.infolist():
+            body = src.read(i)
+            if i.filename == part:
+                assert old in body.decode(), "nothing to change"
+                body = body.decode().replace(old, new).encode()
+            dst.writestr(i, body)
+    return out.getvalue()
+
+
 def _say(data: bytes, ext: str, old: str, new: str) -> bytes:
     got = _rewrite(data, ext, lambda s: s.replace(old, new))
     assert got != data, "nothing to change"
@@ -98,6 +111,22 @@ def test_a_name_is_read_against_the_offered_members_longest_first_and_unmatched_
     assert named("@Tom Wilson", people) == ([], ["several"])  # two people of the one name
     assert named("@Zed Nobody and a@Sarah and @ alone and @", people) == ([], ["none"])  # an address is no mention
     assert named("no one", people) == ([], [])
+    assert named("@Sarah Martin-Smith", people) == (["sm"], [])  # "-" ends a name: Sarah Martin, when no Martin-Smith exists
+
+
+def test_a_name_is_compared_composed_and_with_the_curly_apostrophe_read_as_straight():
+    people = [{"id": "j", "name": "Jos\u00e9 Roy"}, {"id": "l", "name": "Liam O'Brien"}]
+    assert filecomments.named("@Jose\u0301 Roy", people) == (["j"], [])  # e + combining acute reads as the one letter
+    assert filecomments.named("@Liam O\u2019Brien", people) == (["l"], [])
+
+
+def test_an_at_flood_in_one_comment_is_read_only_as_far_as_the_links_cap():
+    ids, unmatched = filecomments.named("@x " * 2000, [{"id": "a", "name": "A"}])
+    assert ids == [] and unmatched == ["none"] * filecomments.MAX_LINKS
+
+
+def test_the_kind_is_read_whatever_its_case():
+    assert len(filecomments.comments_in(_fixture("xlsx"), "XLSX")) == 2
 
 
 # ------------------------------------------------------------------------------------------ a save Nova keeps
@@ -135,12 +164,22 @@ def test_a_name_that_matches_no_member_and_one_that_matches_two_send_nothing_and
     after = _kept(w, hub, ref, blob, "rana", data)
     assert hub.db.mentions.find() == []
     rows = _unmatched(hub, ref)
-    assert sorted(r["data"]["why"] for r in rows) == ["none", "none", "several", "several"]  # Zed, Avery; and Sarah twice
-    assert all(set(r["data"]) == {"field", "file", "comment", "why"} for r in rows)
+    assert len(rows) == 2  # one row for each comment, with how many names of each kind
+    assert all(set(r["data"]) == {"field", "file", "comment", "none", "several"} for r in rows)
+    assert sorted((r["data"]["none"], r["data"]["several"]) for r in rows) == [(1, 1), (1, 1)]  # Zed, Sarah; Avery, Sarah
     flat = json.dumps(rows, default=str)
     assert not any(w_ in flat for w_ in ("Zed", "Nobody", "Sarah", "Avery", "quantity", "Friday"))  # no words, no name typed
     _kept(w, hub, ref, after, "rana", data)  # the same file again: said once
-    assert len(_unmatched(hub, ref)) == 4
+    assert len(_unmatched(hub, ref)) == 2
+
+
+def test_a_comment_of_many_unmatched_names_writes_one_row_with_a_count_capped_at_the_links_cap(sheets):
+    hub, w = sheets
+    data = _say(_fixture("xlsx"), "xlsx", "please check the quantity", "@x " * 2000)
+    ref, blob = _record(hub, "xlsx", data)
+    _kept(w, hub, ref, blob, "rana", data)
+    rows = _unmatched(hub, ref)
+    assert len(rows) == 1 and rows[0]["data"]["none"] == filecomments.MAX_LINKS - 1  # Sarah, then the rest
 
 
 def test_a_comment_with_a_name_matched_and_one_not_tells_the_one_and_says_the_other(sheets):
@@ -165,9 +204,74 @@ def test_a_member_who_may_not_read_the_record_is_not_told(sheets, ext):
 def test_the_person_who_saved_is_not_told_their_own_mention(sheets):
     hub, w = sheets
     data = _say(_fixture("pptx"), "pptx", "@Avery Tremblay and", "@Rana Haddad and")
+    data = _rewrite_part(data, "ppt/commentAuthors.xml", 'name="Tom Wilson"', 'name="Rana Haddad"')  # her own comment
     ref, blob = _record(hub, "pptx", data)
     _kept(w, hub, ref, blob, "rana", data)
     assert _notices(hub, "rana") == [] and len(_notices(hub, "jo")) == 2
+
+
+@pytest.mark.xfail(strict=True, reason="the base still skips whoever saved, not the comment's author; #187 (the #181 review) "
+                                       "fixes it, and this then passes and the marker goes")
+def test_another_author_who_mentions_the_person_who_saved_tells_them(sheets):
+    hub, w = sheets
+    data = _say(_fixture("pptx"), "pptx", "@Avery Tremblay and", "@Rana Haddad and")  # Tom's comment, Rana saves
+    ref, blob = _record(hub, "pptx", data)
+    _kept(w, hub, ref, blob, "rana", data)
+    assert len(_notices(hub, "rana")) == 1
+
+
+def test_a_note_that_moves_is_not_told_again(sheets):
+    hub, w = sheets
+    ref, blob = _record(hub, "xlsx", _fixture("xlsx"))
+    after = _kept(w, hub, ref, blob, "rana", _fixture("xlsx"))
+    assert (len(_notices(hub, "jo")), len(_notices(hub, "liam"))) == (2, 1)
+    moved = _say(_say(_fixture("xlsx"), "xlsx", 'ref="A1"', 'ref="A7"'), "xlsx", 'ref="B2"', 'ref="C9"')  # a row inserted above
+    _kept(w, hub, ref, after, "rana", moved)
+    assert (len(_notices(hub, "jo")), len(_notices(hub, "liam"))) == (2, 1)
+
+
+def _deck(parts: int, per_part: int, pad: int = 0) -> bytes:
+    """A deck of ``parts`` slides, each with a comments part of ``per_part`` comments padded with ``pad`` blanks."""
+    p = "http://schemas.openxmlformats.org/presentationml/2006/main"
+    r = "http://schemas.openxmlformats.org/package/2006/relationships"
+    o = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("ppt/commentAuthors.xml", f'<p:cmAuthorLst xmlns:p="{p}"><p:cmAuthor id="0" name="Tom Wilson"/></p:cmAuthorLst>')
+        z.writestr("ppt/presentation.xml", f'<p:presentation xmlns:p="{p}" xmlns:r="{o}"><p:sldIdLst>' + "".join(
+            f'<p:sldId id="{256 + n}" r:id="rId{n}"/>' for n in range(parts)) + "</p:sldIdLst></p:presentation>")
+        z.writestr("ppt/_rels/presentation.xml.rels", f'<Relationships xmlns="{r}">' + "".join(
+            f'<Relationship Id="rId{n}" Type="{o}/slide" Target="slides/slide{n}.xml"/>' for n in range(parts)) + "</Relationships>")
+        for n in range(parts):
+            z.writestr(f"ppt/slides/slide{n}.xml", f'<p:sld xmlns:p="{p}"/>')
+            z.writestr(f"ppt/slides/_rels/slide{n}.xml.rels", f'<Relationships xmlns="{r}"><Relationship Id="c" Type="{o}/comments" '
+                       f'Target="../comments/comment{n}.xml"/></Relationships>')
+            z.writestr(f"ppt/comments/comment{n}.xml", f'<p:cmLst xmlns:p="{p}">' + "".join(
+                f'<p:cm authorId="0" dt="2026-01-01T00:{n % 60:02d}:{k:02d}"><p:text>hello</p:text></p:cm>' for k in range(per_part))
+                       + " " * pad + "</p:cmLst>")
+    return out.getvalue()
+
+
+def _comment_parts_read(monkeypatch) -> list[str]:
+    seen: list[str] = []
+    real = filecomments.filetext._xml
+    monkeypatch.setattr(filecomments.filetext, "_xml", lambda zf, member: (seen.append(member), real(zf, member))[1])
+    return seen
+
+
+def test_a_deck_with_many_comment_parts_stops_reading_at_the_comments_cap(monkeypatch):
+    monkeypatch.setattr(filecomments, "MAX_COMMENTS", 3)
+    seen = _comment_parts_read(monkeypatch)
+    assert len(filecomments.comments_in(_deck(40, 2), "pptx")) == 3
+    assert [m for m in seen if "comments/" in m] == ["ppt/comments/comment0.xml", "ppt/comments/comment1.xml"]
+
+
+def test_a_deck_of_oversized_comment_parts_is_read_only_as_far_as_the_xml_budget(monkeypatch):
+    monkeypatch.setattr(filecomments.filetext, "MAX_XML", 1_000_000)
+    seen = _comment_parts_read(monkeypatch)
+    data = _deck(60, 1, pad=300_000)  # 60 parts of 300 KB inflated, each a few hundred bytes zipped
+    assert len(filecomments.comments_in(data, "pptx")) == 3
+    assert len([m for m in seen if "comments/" in m]) == 3
 
 
 def _threaded(data: bytes, ext: str, who: str) -> bytes:
