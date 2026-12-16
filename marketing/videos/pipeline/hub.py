@@ -169,8 +169,8 @@ class ScratchHub:
         return done["added"]
 
     def passphrases(self, members: list[str]) -> dict[str, str]:
-        """Each member's passphrase for this recording: made inside hubctl from a setup code (issued by the owner,
-        redeemed at once) and handed back on its stdout pipe, so the words exist only in this process's memory: never
+        """Each member's passphrase for this recording: made inside hubctl from a setup code (issued by an installer actor,
+        as the server holder does, and redeemed at once) and handed back on its stdout pipe, so the words exist only in this process's memory: never
         in argv, the environment, a file, the log or the state folder. The Recorder types them at sign-in."""
         return self.ctl("passphrases", *members)["words"]
 

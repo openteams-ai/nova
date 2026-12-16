@@ -12,6 +12,7 @@ import pytest
 VIDEOS = Path(__file__).resolve().parent.parent / "marketing" / "videos"
 sys.path.insert(0, str(VIDEOS))
 
+from conftest import TEST_URI  # noqa: E402
 from pipeline import hub as H  # noqa: E402
 from pipeline.org import people  # noqa: E402
 
@@ -41,10 +42,10 @@ def _run(hub, code, stdin=""):
 SHOW = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Path(sys.argv[1]));"
         "print(json.dumps({m['id']:[m['roles'],h.preferences(m['id'])['theme'],h.role_request(m['id'])] "
         "for m in h.members('person')}))")
-SIGN_IN = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Path(sys.argv[1]));"
+SIGN_IN = ("import json,sys;from pathlib import Path;from nova.hub import Hub, Denied;h=Hub(Path(sys.argv[1]));"
            "who,words=json.load(sys.stdin)\n"
            "try:\n h.sign_in(who,words);print(json.dumps(True))\n"
-           "except Exception:\n print(json.dumps(False))")
+           "except Denied:\n print(json.dumps(False))")
 
 
 def _database_text(hub) -> str:
@@ -70,8 +71,10 @@ def built(tmp_path_factory):
     hub = H.ScratchHub("pipe", "openteams", tmp / "out", db=name, state=tmp / "state",
                        model="standin", owner="Ana Ng", owner_id="ana-ng", log=log.append)
     with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("NOVA_DATABASE", TEST_URI)  # the run's test Mongo (a module fixture is set up before conftest's)
         mp.setattr(H.subprocess, "run", spy)
         try:
+            assert hub.env["NOVA_DATABASE"] == TEST_URI and ":27118" not in hub.env["NOVA_DATABASE"]
             hub.init()
             hub.people(people(DIRECTIONS), DIRECTIONS["theme"])
             words = hub.passphrases(["priya", "sam"])
@@ -115,7 +118,7 @@ def test_no_passphrase_reaches_the_state_folder_the_database_the_log_stderr_or_a
         assert not any(w in line for line in log) and not any(w in line for line in hub.lines)
         assert not any(w in " ".join(map(str, argv)) for argv, _ in calls)
         assert not any(w in str(v) for _, env in calls for v in env.values())
-    assert not stored_after.count("passphrase") == 0  # the scan reads the real collections (hashes live there)
+    assert "passphrase" in stored_after  # the scan reads the real collections (hashes live there)
 
 
 GROUP_AFTER = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Path(sys.argv[1]));"
@@ -136,18 +139,40 @@ def test_a_person_in_a_group_the_owner_does_not_reach_gets_a_passphrase_and_no_s
     assert not [t for t in _run(hub, INBOX) if "setup code" in t.lower()]
 
 
-@pytest.mark.xfail(strict=True, raises=RuntimeError, reason="the owner approves alone only once #121 Phase 2 gives "
+class AloneNotYet(Exception):
+    """The people step's stop that names #121: the one failure this test expects."""
+
+
+@pytest.mark.xfail(strict=True, raises=AloneNotYet, reason="the owner approves alone only once #121 Phase 2 gives "
                    "approve_roles alone=\"<reason>\" (hubctl passes it as soon as the parameter exists): today every "
                    "group of the openteams overlay is held back and needs a second policy owner")
 def test_a_held_back_group_ends_approved_by_the_owner(built):
     hub, *_ = built
     try:
         hub.people([{"id": "kit", "name": "Kit Roy", "groups": ["director"], "theme": None}])
-    except RuntimeError as e:  # the stop that names #121 is the expected failure; any other is a real one
+    except RuntimeError as e:  # a failure of the fixture or of anything else is a RuntimeError too: it must fail
         if "#121" not in str(e):
-            pytest.fail(f"people step failed for another reason: {e}")
-        raise
+            raise
+        raise AloneNotYet(str(e)) from e
     assert "director" in _run(hub, SHOW)["kit"][0]
+
+
+RETRY = ("import sys,json\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[2])\nimport hubctl\n"
+         "from nova.hub import Hub\nfrom nova import store\n"
+         "h=Hub(Path(sys.argv[1]));real=store.Store._commit;n=[0]\n"
+         "def once(self,s):\n n[0]+=1\n if n[0]==1: raise store.Transient('injected: the transaction was lost')\n return real(self,s)\n"
+         "store.Store._commit=once\n"
+         "hubctl.set_passphrase(h,'sam','three-fresh-words-here')\n"
+         "print(json.dumps({'commits':n[0],'in':bool(h.sign_in('sam','three-fresh-words-here'))}))")
+
+
+def test_hubctl_runs_a_passphrase_again_when_the_database_loses_the_transaction_once(built):
+    hub, *_ = built
+    got = subprocess.run([hub.python, "-c", RETRY, str(hub.state), str(Path(H.__file__).parent)], env=hub.env,
+                         cwd=H.ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert got.returncode == 0, got.stderr[-1500:]
+    out = json.loads(got.stdout.strip().splitlines()[-1])
+    assert out["commits"] >= 2 and out["in"] is True
 
 
 def test_a_held_back_group_waits_for_the_owners_approval_and_the_build_says_so(built):

@@ -45,6 +45,15 @@ def _words(mid: str) -> str:
             return words
 
 
+def set_passphrase(h, mid: str, words: str) -> None:
+    """A setup code for `mid`, issued as the server holder (an installer actor: it works for a person in a group the
+    owner doesn't reach and sends no "issued by ..." notice), redeemed with `words`. One unit of work in `atomic`, which
+    runs it again when the database loses the transaction for a reason that goes away (the words are made by the caller,
+    outside it, so a rerun is safe). The web server's callers retry; hubctl has none."""
+    holder = {"id": f"cli:{mid}", "kind": "installer", "name": f"{mid} (command line)"}
+    h.db.atomic(lambda: h.redeem_setup_code(mid, h.issue_setup_code(holder, mid)["code"], words))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
@@ -119,8 +128,7 @@ def main():
         words = {}
         for mid in a.args:
             w = _words(mid)
-            holder = {"id": f"cli:{mid}", "kind": "installer", "name": f"{mid} (command line)"}
-            h.redeem_setup_code(mid, h.issue_setup_code(holder, mid)["code"], w)
+            set_passphrase(h, mid, w)
             words[mid] = w
         print(json.dumps({"words": words}))
     elif a.cmd == "models":
