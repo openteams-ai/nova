@@ -13333,6 +13333,9 @@ def test_an_agent_that_cannot_answer_says_so_in_the_thread(hub):
 
                 def __call__(self, *a, **k):
                     raise ModelError("cannot reach the model")
+
+                def chat(self, *a, **k):
+                    raise ModelError("cannot reach the model")
             gw.backends["ollama"] = Down()
             hub.db.members.set(agent["id"], {"profile": {**agent["profile"], "model": "ollama/qwen3.5:4b"}})
         threads.append(lv.comment(amara, oref, f"@service-admin-agent {ask}")["id"])

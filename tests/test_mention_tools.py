@@ -399,6 +399,24 @@ def test_a_large_file_is_not_put_in_the_prompt_whole_nor_twice_when_the_agent_ha
     assert answer.count("Filler words about the lobby.") <= 1 and "Visitors.odt" in answer
 
 
+def test_an_agent_that_reads_nothing_keeps_the_files_text_cut_to_fit(ask):
+    hub, ref, row = ask
+    big = "Filler words about the lobby. " * 20000
+    hub.db.mentions.set(row["id"], {"file": "Visitors.odt"})
+    mention = mentions_of(hub)
+    mention.file_text = lambda *a, **k: {"field": "file", "name": "Visitors.odt", "available": True, "text": big[:200000], "more": True}
+    seen = []
+    # no ``chat`` stand-in: the agent makes no tool call, so nothing is read
+    gateway = ModelGateway(hub, standins={"mention": lambda ctx: seen.append(ctx["document"]) or {"body": "ok"}},
+                           scripted=True)
+    try:
+        AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+    finally:
+        del mention.file_text
+    assert len(seen) == 1 and seen[0]["text"].startswith("Filler words") and 0 < len(seen[0]["text"]) <= 16000
+    assert "note" not in seen[0]
+
+
 def test_what_it_read_is_cut_to_fit_newest_first():
     reads = [{"tool": "mention_search", "args": {}, "text": t} for t in ("a" * 10, "b" * 10, "c" * 10)]
     got = fit_reads(reads, 25)

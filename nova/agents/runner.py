@@ -84,6 +84,15 @@ def without_text(ctx: dict) -> dict:
                                 "note": "read it with mention_search and mention_read"}}
 
 
+def trimmed_text(ctx: dict, room: int = READ_CHARS) -> dict:
+    """``ctx`` with the mention's file text kept, cut to ``room`` characters: for an agent that read nothing, so the
+    file's text is its only source and must still fit a small model's window."""
+    doc = ctx.get("document")
+    if not isinstance(doc, dict) or len(str(doc.get("text") or "")) <= room:
+        return ctx
+    return {**ctx, "document": {**doc, "text": doc["text"][:room], "more": True}}
+
+
 def fit_reads(read: list[dict], room: int = READ_CHARS) -> list[dict]:
     """What a mentioned agent read, in order, as much as fits ``room`` characters: the newest first, each cut to what is
     left (the model's window is its own, so a long read is cut, never dropped whole). Only the tool, what it was asked and
@@ -356,13 +365,14 @@ class AgentRunner:
                     self.set_aside.add(iid)
             return "unreadable"
         mid, feedback, why = ctx["mention"]["id"], [], "I am not sure"
-        ctx = without_text(ctx)
         read = []
         try:
-            read = fit_reads(self._read_for_mention(me, iid, mid, ctx))
+            read = fit_reads(self._read_for_mention(me, iid, mid, without_text(ctx)))
         except ModelError as exc:
             self.log(f"[{me['id']}] model failed while reading for mention {mid}: {exc}")
             why = "my model did not answer"
+        # the file's text is left out only when the agent read something (it has its reads); else it keeps it, cut to fit
+        ctx = without_text(ctx) if any(not r.get("error") for r in read) else trimmed_text(ctx)
         for attempt in (1, 2) if why == "I am not sure" else ():
             try:
                 out = self.gateway.reply(me, {**ctx, **({"read": read} if read else {})},
