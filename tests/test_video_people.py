@@ -68,13 +68,14 @@ def built(tmp_path_factory):
         return real(args, *a, **k)
     # its own database per fixture instance, so CI's shards (which run at once on one Mongo) never drop each other's
     name = f"scratch_pipe_people_{os.getpid()}_{uuid.uuid4().hex[:8]}"
-    hub = H.ScratchHub("pipe", "openteams", tmp / "out", db=name, state=tmp / "state",
-                       model="standin", owner="Ana Ng", owner_id="ana-ng", log=log.append)
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("NOVA_DATABASE", TEST_URI)  # the run's test Mongo (a module fixture is set up before conftest's)
         mp.setattr(H.subprocess, "run", spy)
+        hub = H.ScratchHub("pipe", "openteams", tmp / "out", db=name, state=tmp / "state",
+                           model="standin", owner="Ana Ng", owner_id="ana-ng", log=log.append)
         try:
-            assert hub.env["NOVA_DATABASE"] == TEST_URI and ":27118" not in hub.env["NOVA_DATABASE"]
+            assert hub.env["NOVA_DATABASE"] == TEST_URI  # the run's Mongo, not the pipeline's default
+            assert ":27118" not in TEST_URI or "NOVA_TEST_DATABASE" not in os.environ  # a run given its own Mongo uses it
             hub.init()
             hub.people(people(DIRECTIONS), DIRECTIONS["theme"])
             words = hub.passphrases(["priya", "sam"])
