@@ -358,8 +358,12 @@ def _read(resp, limit: int, guard: _Guard) -> tuple[bytes, bool]:
     return bytes(out[:limit]), truncated
 
 
-def _get(url: str, cfg: dict, *, trusted: bool, max_bytes: int, timeout: float, accept: str, read_body=None):
+def _get(url: str, cfg: dict, *, trusted: bool, max_bytes: int, timeout: float, accept: str, read_body=None,
+         https_only: bool = False):
     """GET `url`, following checked redirects. Returns (final url, status, headers, body, truncated).
+
+    `https_only` refuses any hop (the first or a redirect's) that is not https, before it is sent; an address the test
+    hook ``_TEST_REACHABLE`` names is exempt.
 
     `read_body(headers)` may say no (returns False) to skip the body of a type that is not read."""
     guard = _Guard(timeout)
@@ -367,6 +371,8 @@ def _get(url: str, cfg: dict, *, trusted: bool, max_bytes: int, timeout: float, 
     try:
         for hop in range(MAX_REDIRECTS + 1):
             scheme, host, port, path, addresses = _check(url, cfg, trusted=trusted, timeout=max(0.5, guard.left()))
+            if https_only and scheme != "https" and (host, port) not in _TEST_REACHABLE:
+                raise Blocked(f"{scheme}://{host} is refused: only https addresses are read")
             cls = _Secure if scheme == "https" else _Plain
             conn = cls(host, port, addresses, guard, idle)
             try:
@@ -510,20 +516,23 @@ def _kind(content_type: str) -> str:
     return "other"
 
 
-def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 20) -> dict:
+def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 20, https_only: bool = False) -> dict:
     """GET a page and give it as readable text.
 
     Returns ``{"url": final url, "status", "content_type", "title", "text", "truncated"}``. Raises :class:`Blocked` for
-    a URL or host that is refused (at any redirect) and :class:`Failed` for a request that did not work."""
+    a URL or host that is refused (at any redirect; with ``https_only``, any hop that is not https) and :class:`Failed` for a request that did not work."""
     cfg = cfg or {}
     final, status, headers, body, truncated = _get(
         url, cfg, trusted=False, max_bytes=max_bytes, timeout=timeout,
         accept="text/html,application/xhtml+xml,text/plain,application/json,application/pdf;q=0.8,*/*;q=0.1",
-        read_body=_reads)
+        read_body=_reads, https_only=https_only)
     ctype = headers.get("content-type", "")
     kind = _kind(ctype)
     if not body and kind != "other":
         kind = "html"  # an empty page
+    if (kind == "html" and not ctype.strip() and b"\x00" in body[:1024]
+            and body[:2] not in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        kind = "other"  # no type given and binary: not text (a UTF-16 page with a byte-order mark is text)
     if kind == "pdf" or body[:5] == b"%PDF-":
         from nova import filetext  # the hub's own reader of a PDF's text layer (pypdf)
         text = filetext.text_of(body, "page.pdf", "application/pdf") if not truncated else None
