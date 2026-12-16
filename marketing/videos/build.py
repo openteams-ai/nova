@@ -82,6 +82,7 @@ from pipeline import conform as CF  # noqa: E402
 from pipeline import directions as D  # noqa: E402
 from pipeline import gpu as G  # noqa: E402
 from pipeline import inset as INS  # noqa: E402
+from pipeline import loading as LOAD  # noqa: E402
 from pipeline import narration as N  # noqa: E402
 from pipeline import pace as P  # noqa: E402
 from pipeline import script as S  # noqa: E402
@@ -247,6 +248,7 @@ def main():
     directions = D.load(Path(a.directions) if a.directions else VIDEOS / "directions" / f"{slug}.toml")
     D.check_file(directions, sc.scenes)
     org = D.org(directions)
+    load = LOAD.plan(directions, a.rehearse)  # a final build without its folders refuses before the hub starts
     live = a.live
     pace = C.pace_of(directions, a.pace, live)
     files = Path(a.files) if a.files else VIDEOS / "out" / "v3" / slug / "files"  # what attach puts on a form
@@ -364,13 +366,16 @@ def main():
         rec = None
         shots, results, fitted = {}, {}, {}
         try:
-            if not hub.init(fresh=a.fresh) and unseen:
+            fresh = hub.init(fresh=a.fresh)
+            if not fresh and unseen:
                 log(f"[hub] scenes {', '.join(str(s.n) for s in unseen)} are not played again: the shared install "
                     "stands as the earlier recordings left it")
                 unseen = []
             listed = D.people(directions)
             if listed or directions.get("theme"):
                 hub.people(listed, directions.get("theme"))
+            if fresh:
+                hub.load(load)  # [load]: local documents and the template, once the people are there (never on a shared install that stands)
             models = hub.ctl("models")
             stand = sorted(m for m, model in models.items() if not model or str(model).startswith("standin"))
             if a.rehearse:

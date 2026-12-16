@@ -35,7 +35,7 @@ How it is built:
 You need Python 3.12 or later, and a MongoDB replica set to keep the data in. One node will do, and Docker runs one:
 
 ```sh
-git clone https://github.com/spectre-ns/nova.git && cd nova
+git clone https://github.com/openteams-ai/nova.git && cd nova
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e .                                # Nova is the standard library, pymongo and pypdf
 
