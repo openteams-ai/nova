@@ -11,15 +11,15 @@ import urllib.parse
 import pytest
 
 from chrome_helper import NO_FRAMES_JS, after_load, app_css, chrome_json
-from conftest import UNTIL_JS, M, snapshot_onto
-from dmstree import build_dms, decide, doc, folder, pdf, proposal_template, read, ref, release, space, target
+from conftest import UNTIL_JS, M, tree_org
+from dmstree import decide, doc, folder, pdf, proposal_template, read, ref, release, space, target
 from nova.web import assets
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

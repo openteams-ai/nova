@@ -9,14 +9,14 @@ import pytest
 
 from nova.hub import Denied, Invalid
 
-from conftest import M, snapshot_onto
-from dmstree import build_dms, decide, doc, folder, pdf, proposal_template, read, ref, release, space, target
+from conftest import M, tree_org
+from dmstree import decide, doc, folder, pdf, proposal_template, read, ref, release, space, target
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

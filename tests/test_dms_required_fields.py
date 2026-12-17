@@ -7,8 +7,8 @@ import re
 
 import pytest
 
-from conftest import M, item_for, snapshot_onto
-from dmstree import build_dms, decide, doc, read, ref, release, space, status, template
+from conftest import M, item_for, tree_org
+from dmstree import decide, doc, read, ref, release, space, status, template
 from nova.hub import Invalid
 from test_dms_templates import document_xml, docx, dotx, para, sdt
 from test_dms_xlsx_fill import S1, book, cell, part
@@ -21,7 +21,7 @@ NAMES = [("fill_client", "Inputs!$B$2"), ("fill_rate", "Inputs!$B$3"), ("fill_st
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

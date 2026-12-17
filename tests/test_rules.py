@@ -11,7 +11,7 @@ from bson import json_util
 
 import defs
 
-from conftest import M, set_access, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, snapshot_onto, visit_run, a_document_space, remove_module
+from conftest import M, set_access, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, dms_org, visit_run, a_document_space, remove_module
 from conftest import make_doc as _make_doc
 
 from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
@@ -1123,7 +1123,7 @@ def docs(hub):
     def build(hub):
         install(hub, "dms")
         dms_data.build(hub)
-    snapshot_onto(hub, "rules:docs", build, modules=["dms"])
+    dms_org(hub)
     return hub
 
 
@@ -14759,7 +14759,8 @@ def keep_notes(hub):
     but made again here): a ``Note`` that declares ``[keep]``, and the agent a comment mentions let read them."""
     from nova.live import Live
     import notes
-    snapshot_onto(hub, "mentions:notes", notes.build, modules=["dms"])
+    dms_org(hub)
+    notes.everyone_writes(hub)
     hub._live = Live(hub)
     hub.authz.write([("group:document-author", "member", member_ref("scribe-agent"))])
     return hub

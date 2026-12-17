@@ -9,7 +9,7 @@ a ``document-controller`` publishes one whose keeper has left, and everyone read
 from builders import dms as dms_data
 import pytest
 
-from conftest import M, snapshot_onto
+from conftest import M, dms_org
 
 NOTEBOOK = '''id = "Notebook"
 key = "NBK"
@@ -100,13 +100,10 @@ label = "Restore"
 def build(hub) -> None:
     """Document control installed (the scheme and the groups notes use), the two types in force, every person a writer, and the
     demo notes: two notebooks, Workshop and IT. For ``snapshot_onto(hub, key, build, modules=["dms"])``."""
-    from nova.hub import member_ref
     hub.approve_module_code(M(hub, "amara"), "dms")
     hub.install_module(M(hub, "rana"), "dms")
     for tid, src in (("Notebook", NOTEBOOK), ("Note", NOTE)):
         hub.approve(M(hub, "amara"), "type", tid, hub.propose("type", M(hub, "rana"), src)["version"])
-    hub.authz.write([("group:document-author", "member", member_ref(m["id"]))
-                     for m in hub.members("person") if m["status"] == "active"])
     dms_data.build(hub)
     me = {"id": "module:notes", "kind": "automation", "name": "Notes demo", "status": "active"}
     owner = "rana"
@@ -224,6 +221,13 @@ fluids, **after** touching a customer, and **after** touching their surroundings
 """, how, status="draft", labels=["how-to", "infection control"])
 
 
+def everyone_writes(hub) -> None:
+    """Every active person is a document author, as the notes tests have it (the shared dataset leaves it to the few)."""
+    from nova.hub import member_ref
+    hub.authz.write([("group:document-author", "member", member_ref(m["id"]))
+                     for m in hub.members("person") if m["status"] == "active"])
+
+
 def named(hub, title, rtype="Note"):
     """The record of ``rtype`` with this title."""
     return next(p for p in hub.records.search(rtype, limit=None) if p.get("title") == title)
@@ -232,5 +236,6 @@ def named(hub, title, rtype="Note"):
 @pytest.fixture
 def notes(hub, server):
     """``(hub, server)`` with the notes built (a test module that uses it imports ``server`` from test_web too)."""
-    snapshot_onto(hub, "notes:demo", build, modules=["dms"])
+    dms_org(hub)
+    everyone_writes(hub)
     return hub, server

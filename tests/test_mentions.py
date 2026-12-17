@@ -2,18 +2,19 @@
 
 import pytest
 
-from conftest import M, item_for, snapshot_onto, make_doc
+from conftest import M, item_for, dms_org, make_doc
 from nova.hub import Denied, Invalid, member_ref
 from nova.live import Live
 from nova.mentions import mentioned_ids, mentions_of
-from notes import build as notes_build, named
+from notes import everyone_writes, named
 
 AGENT = "scribe-agent"
 
 
 @pytest.fixture
 def notes(hub):
-    snapshot_onto(hub, "mentions:notes", notes_build, modules=["dms"])
+    dms_org(hub)
+    everyone_writes(hub)
     hub._live = Live(hub)
     return hub
 

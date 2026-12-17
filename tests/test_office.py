@@ -1,7 +1,6 @@
 """Office documents in Collabora Online: the hub as a WOPI host, against a stand-in Collabora (a discovery document
 served from a thread), so no Collabora runs in the tests."""
 
-from builders import dms as dms_data
 import base64
 import io
 import re
@@ -16,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from conftest import M, snapshot_onto, make_doc, a_document_space
+from conftest import M, dms_org, make_doc, a_document_space
 from nova.hub import Denied, Invalid
 from nova.integrations import collabora as cool, rsa
 from nova.integrations.wopi import EDITED_BY, Wopi
@@ -66,16 +65,11 @@ def mock_cool():
 @pytest.fixture
 def docs(hub):
     """Document control installed, and a draft document holding a blank text document."""
-    def build(hub):
-        hub.approve_module_code(M(hub, "amara"), "dms")
-        hub.install_module(M(hub, "rana"), "dms")
-        dms_data.build(hub)
-        rana = M(hub, "rana")
-        att = hub.add_file(rana, "Document", cool.blank_document("odt"), "Visitors.odt", cool.mime_of("odt"))
-        rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft",
-                                                   "file": att})
-        return f"Document/{rec['id']}", att["blob"]
-    ref, blob = snapshot_onto(hub, "office:docs", build, modules=["dms"])
+    dms_org(hub)
+    rana = M(hub, "rana")
+    att = hub.add_file(rana, "Document", cool.blank_document("odt"), "Visitors.odt", cool.mime_of("odt"))
+    rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft", "file": att})
+    ref, blob = f"Document/{rec['id']}", att["blob"]
     return hub, ref, blob
 
 

@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from conftest import M, item_for, snapshot_onto, make_doc
+from conftest import M, item_for, dms_org, make_doc
 from dmstree import MIME, office
 from nova.hub import Denied, Invalid
 from test_module_workflows import install, items_of, open_run, runs, step_state
@@ -24,7 +24,7 @@ def dms(hub):
     def build(h):
         install(h, "dms")
         dms_data.build(h)
-    snapshot_onto(hub, "dms-training", build, modules=["dms"])
+    dms_org(hub)
     return hub
 
 

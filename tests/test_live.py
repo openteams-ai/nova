@@ -4,11 +4,11 @@ import threading
 
 import pytest
 
-from conftest import M, snapshot_onto
+from conftest import M, dms_org
 from nova import ot
 from nova.hub import Denied, Invalid, member_ref
 from nova.live import Live, word_diff
-from notes import build as notes_build, named
+from notes import everyone_writes, named
 
 
 def _type(hub, src, tid):
@@ -25,7 +25,8 @@ class Clock:
 
 @pytest.fixture
 def notes(hub):
-    snapshot_onto(hub, "live:notes", notes_build, modules=["dms"])
+    dms_org(hub)
+    everyone_writes(hub)
     return hub
 
 

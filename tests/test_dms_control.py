@@ -8,8 +8,8 @@ import re
 
 import pytest
 
-from conftest import words_file, M, snapshot_onto
-from dmstree import (NOVA, build_dms, decide, doc, folder, from_folder, link, office, read, ref, release, space, status)
+from conftest import words_file, M, tree_org
+from dmstree import (NOVA, decide, doc, folder, from_folder, link, office, read, ref, release, space, status)
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run
 from conftest import item_for
@@ -17,7 +17,7 @@ from conftest import item_for
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     h = hub
     # a second controller and an author who is no controller: sam writes, rana and liam control, noor only writes
     h.set_roles(M(h, "rana"), "liam", [*M(h, "liam")["roles"], "document-author", "document-controller"])

@@ -512,6 +512,7 @@ def _cooled(h) -> None:
 
 
 _WORKSHOP: dict = {}
+_TARGET: dict = {}   # snapshot_onto key -> dbHash of each collection once the copy is in (this process)
 
 
 def workshop_overlay(dest: Path | None = None, requires=()) -> str:
@@ -641,20 +642,41 @@ def snapshot_onto(h, key: str, build, modules=()):
     got, made = _shared(key, make)
     if made:  # ``h`` is the hub that built it, with warm caches and its modules already in: as a copy's hub is, but cooled
         _cooled(h)
+        _TARGET[key] = _hashes(h.db.name)
         return copy.deepcopy(got[1])
     snap, _ = _BASELINE[h.db.name]
     db = h.db.db
+    have = _hashes(h.db.name)
+    target = _TARGET.get(key)
     for coll in db.list_collection_names():
         if not coll.startswith("system.") and coll not in got[0]:
             db[coll].delete_many({})
     for coll, (docs, idx) in got[0].items():
+        # a collection already holding what the copy holds (one dbHash says so) is left alone
+        if target is not None and coll in have and coll in target and have[coll] == target[coll]:
+            continue
         db[coll].delete_many({})
         if idx and not (snap and coll in snap and snap[coll][1] == idx):
             db[coll].create_indexes([pymongo.IndexModel(k, **o) for k, o in idx])
         if docs:
             db[coll].insert_many(docs, ordered=False)
+    if target is None:  # the first time in this process: what the database holds now is what every later time wants
+        _TARGET[key] = _hashes(h.db.name)
     _as_built(h, modules)
     return copy.deepcopy(got[1])
+
+
+def dms_org(h):
+    """``h`` (the test organization) with document control installed and the one shared dataset of the document tests:
+    tests/builders/org.py (``build_dms``). Every test of documents, notes and mentions starts from this."""
+    from builders import org
+    return snapshot_onto(h, "dms-org", org.build_dms, modules=["dms"])
+
+
+def tree_org(h):
+    """``dms_org`` with sam, an author who is no controller (the document tree tests: sam builds, the controllers release)."""
+    dms_org(h)
+    h.set_roles(M(h, "rana"), "sam", ["document-author"])
 
 
 def openteams_org(monkeypatch):

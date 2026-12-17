@@ -6,14 +6,14 @@ import json
 
 import pytest
 
-from conftest import M, snapshot_onto
-from dmstree import build_dms, doc, folder, from_folder, link, read, ref, release, space, template, tree_of, use
+from conftest import M, tree_org
+from dmstree import doc, folder, from_folder, link, read, ref, release, space, template, tree_of, use
 from nova.hub import Invalid
 
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

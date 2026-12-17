@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, snapshot_onto
-from dmstree import (NOVA, build_dms, content_type_of, decide, doc, folder, from_folder, lib, link, office, output_of, pdf,
+from conftest import M, tree_org
+from dmstree import (NOVA, content_type_of, decide, doc, folder, from_folder, lib, link, office, output_of, pdf,
                      proposal_template, read, ref, release, space, status, target, template, tree_of, use)
 from nova import pack as packmod
 from nova.hub import Invalid
@@ -17,7 +17,7 @@ from nova.hub import Invalid
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

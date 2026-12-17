@@ -110,9 +110,8 @@ type = "member"
 
 def test_a_superseded_withdrawn_or_discarded_controlled_document_is_no_source_and_in_use_may_be_a_list(hub):
     """dms says it in its workflows' state tones (a state's tone is the type's) and ``gone``: the core has no word list."""
-    from conftest import snapshot_onto
-    from dmstree import build_dms
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    from conftest import tree_org
+    tree_org(hub)
     for kind, ended in (("Document", "superseded"), ("Document", "discarded"), ("Template", "withdrawn"),
                         ("DocumentPackage", "withdrawn")):
         assert sources._retired(hub.record_type(kind), {"status": ended}) is True, (kind, ended)

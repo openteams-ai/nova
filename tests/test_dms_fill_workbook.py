@@ -8,8 +8,8 @@ import zipfile
 
 import pytest
 
-from conftest import M, item_for, snapshot_onto
-from dmstree import build_dms, doc, ref, space
+from conftest import M, item_for, tree_org
+from dmstree import doc, ref, space
 from nova.hub import Invalid
 from nova.web.server import App
 from test_dms_xlsx_fill import S1, book, cell
@@ -22,7 +22,7 @@ MARK = "{REQUIRES INPUT}"
 def dms(hub, monkeypatch):
     for k in ("NOVA_COLLABORA_URL", "NOVA_COLLABORA_DISCOVERY_URL", "NOVA_COLLABORA_CONVERT_URL"):
         monkeypatch.delenv(k, raising=False)
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

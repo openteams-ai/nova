@@ -2,7 +2,6 @@
 asked in a thread, its reply and its suggested change (words a person makes in the document themselves). Threads
 stored on a file before that stay readable as comments on the record. No Collabora runs."""
 
-from builders import dms as dms_data
 import io
 import json
 import urllib.parse
@@ -10,7 +9,7 @@ import zipfile
 
 import pytest
 
-from conftest import M, snapshot_onto, make_doc
+from conftest import M, dms_org, make_doc
 from nova import filetext
 from nova.hub import Denied, Invalid, member_ref
 from nova.integrations import collabora as cool
@@ -37,16 +36,11 @@ def _odt(*paras: str) -> bytes:
 @pytest.fixture
 def doc(hub):
     """Document control installed, and a draft document holding a text document with words in it."""
-    def build(hub):
-        hub.approve_module_code(M(hub, "amara"), "dms")
-        hub.install_module(M(hub, "rana"), "dms")
-        dms_data.build(hub)
-        rana = M(hub, "rana")
-        att = hub.add_file(rana, "Document", _odt(TEXT, "Ask the duty assistant."), "Visitors.odt", cool.mime_of("odt"))
-        rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft",
-                                                   "file": att})
-        return f"Document/{rec['id']}", att
-    ref, att = snapshot_onto(hub, "office_mentions:doc", build, modules=["dms"])
+    dms_org(hub)
+    rana = M(hub, "rana")
+    att = hub.add_file(rana, "Document", _odt(TEXT, "Ask the duty assistant."), "Visitors.odt", cool.mime_of("odt"))
+    rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft", "file": att})
+    ref = f"Document/{rec['id']}"
     hub._live = Live(hub)
     return hub, ref, att
 

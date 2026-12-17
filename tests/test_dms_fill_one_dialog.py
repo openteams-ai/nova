@@ -6,8 +6,8 @@ import urllib.parse
 
 import pytest
 
-from conftest import M, snapshot_onto
-from dmstree import build_dms, doc, ref, space
+from conftest import M, tree_org
+from dmstree import doc, ref, space
 from nova.web.server import App
 from test_dms_templates import docx, fake, para, sdt  # noqa: F401 - fake: a Collabora that reads and fills
 from test_work_handoff import as_
@@ -17,7 +17,7 @@ OFFER = 'name="_workflow" value="dms-document-fill"'
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

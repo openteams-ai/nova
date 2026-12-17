@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, item_for, snapshot_onto, make_doc
+from conftest import M, item_for, dms_org, tree_org, make_doc
 from nova import filetext
 from nova import pack as packmod
 from nova.hub import Denied, Invalid
@@ -525,7 +525,7 @@ def dms(hub):
     def build(h):
         install(h, "dms")
         dms_data.build(h)
-    snapshot_onto(hub, "dms-templates", build, modules=["dms"])
+    dms_org(hub)
     return hub
 
 
@@ -831,8 +831,7 @@ def test_a_rich_text_field_that_collabora_handed_back_as_plain_text_alone_in_its
 @pytest.fixture
 def tree(hub):
     """The document tree helpers' hub (dmstree): sam writes, rana and amara control."""
-    from dmstree import build_dms
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

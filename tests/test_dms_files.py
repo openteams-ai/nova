@@ -9,8 +9,8 @@ import zipfile
 
 import pytest
 
-from conftest import M, snapshot_onto
-from dmstree import build_dms, doc, office, read, ref, space
+from conftest import M, tree_org
+from dmstree import doc, office, read, ref, space
 from nova import export, schema
 from nova.hub import Invalid
 from nova.web.server import App
@@ -21,7 +21,7 @@ BODY = json.dumps({"id": "Thing", "scheme": "x", "field": [
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

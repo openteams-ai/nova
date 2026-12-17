@@ -3,13 +3,13 @@ the place, the holder and the title as params. Each param is filled from the run
 a failure is a note, never a failed workflow; a retry makes nothing twice. Every file is a few invented bytes."""
 import pytest
 
-from conftest import M, snapshot_onto
-from dmstree import build_dms, decide, doc, folder, lib, proposal_template, read, ref, release, space, status, target
+from conftest import M, tree_org
+from dmstree import decide, doc, folder, lib, proposal_template, read, ref, release, space, status, target
 
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 
