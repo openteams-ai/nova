@@ -140,4 +140,4 @@ def test_the_definitions_are_web_editable_json():
     root = Path(__file__).parent.parent / "overlays" / "openteams"
     for f in (root / "types" / "SolicitationPage.json", root / "workflows" / "dms-page-changed.json", root / "pack.json"):
         json.loads(f.read_text())
-    assert json.loads((root / "pack.json").read_text())["version"] == "24"
+    assert int(json.loads((root / "pack.json").read_text())["version"]) >= 24   # solicitation pages came in 24
