@@ -83,6 +83,7 @@ from ..hub import Conflict, Denied, HubError, Invalid, NotFound
 from . import collabora as cool
 from .. import decimals
 from .. import filecomments
+from .. import ids as newid
 from .. import filetext
 
 TOKEN_TTL = 10 * 3600  # seconds
@@ -91,6 +92,8 @@ IDLE_COMMIT = 3600  # a working copy idle this long becomes a version (the sessi
 DRAFTS = "office_drafts"
 EDITED_BY = "Edited in Collabora Online while open to edit by "
 COMMENTED_BY = "Comments added in Collabora Online by "
+REPLIED_BY = "Replied in a comment in the file, in Collabora Online, by "
+REPLIES = "office_replies"
 COMMENTS_ONLY = ("In review, only comments are kept. Undo the change to the text, or return the document to its author "
                  "to change it.")
 COMMENTS_UNREAD = ("In review, only comments are kept, and the words of this file could not be read to check that none "
@@ -575,6 +578,121 @@ class Wopi:
                 self._set_aside(member, sess, str(exc))
                 continue
             self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})
+        self.flush_replies(ref, moving=True)
+
+    # ------------------------------------------------------------------------------------------ an agent's reply in the file
+    def _open_now(self, sess: dict | None) -> bool:
+        """Whether people have this session's file open: a live lock, or edits kept as a working copy no version holds."""
+        if not sess:
+            return False
+        lock = sess.get("lock")
+        return bool(sess.get("working")) or bool(lock and lock.get("exp", "") > _iso(_now()))
+
+    def reply_in_file(self, agent: dict, row: dict, body: str) -> dict:
+        """An agent's answer to the comment that mentioned it (``row``, a mention of a comment inside an office file) goes into
+        that comment's own thread in the file, as a reply by the agent. ``{"where": "file"}`` when it was written now
+        (nobody had the file open: a comments-only version, ``Hub.update_record(..., _reply=True)``), ``{"where": "held"}``
+        when people have it open (the reply waits in ``office_replies``, and is written when the sitting ends: the unlock,
+        ``settle`` or ``commit_pending``; Collabora does not reload a file changed on the server while it is open), and
+        ``{"where": "record", "why": ...}`` when it cannot be written into the file (locked, held, not a Word or text
+        document, the comment gone, the agent not let write it): the caller says the answer on the record's page."""
+        ref, field, name = row["ref"], row["field"], row.get("file") or ""
+        parent = row.get("comment") or row.get("thread") or ""
+        reply = {"_id": newid.new("or-"), "ref": ref, "field": field, "name": name, "parent": parent,
+                 "author": agent["id"], "mention": row["id"], "text": str(body or "").strip()[:5000],
+                 "at": _iso(_now()), "applied": False}
+        try:
+            rec = self.hub.read_record(agent, ref)
+            a = self._named(rec, field, name)
+            if not a or not parent:
+                return {"where": "record", "why": "the record does not hold that file now"}
+            sess = self.db.find_one({"ref": ref, "field": field, "base": a["blob"], "in_force": {"$ne": True}})
+            if self._open_now(sess):
+                self.hub.db[REPLIES].insert(reply)
+                return {"where": "held", "id": reply["_id"]}
+            why = self._write_reply(reply)
+        except HubError as exc:
+            why = str(exc)
+        return {"where": "record", "why": why} if why else {"where": "file", "id": reply["_id"]}
+
+    def _named(self, rec: dict, field: str, name: str) -> dict | None:
+        path = self._field(rec["resourceType"], field)["path"]
+        from ..mentions import Mentions
+        return Mentions.attachment_named(rec, path, name)
+
+    def _write_reply(self, reply: dict) -> str:
+        """Write a reply into the file now, as a comments-only version made by the agent. '' when it is written, else why
+        not (in words). It is also noted in ``file_comments`` as sent, so no save of the file sends it on to anyone."""
+        hub = self.hub
+        try:
+            agent = hub.member(reply["author"])
+            ref, field = reply["ref"], reply["field"]
+            if agent.get("status") != "active" or agent.get("kind") != "agent":
+                return "the agent is no longer able to write here"
+            rtype = ref.split("/", 1)[0]
+            rec = hub.read_record(agent, ref)
+            f = self._field(rtype, field)
+            a = self._named(rec, field, reply["name"])
+            if not a:
+                return "the record does not hold that file now"
+            ext = cool.extension(a.get("name") or reply["name"], a.get("contentType") or "")
+            if ext not in filecomments.LINK_KINDS:
+                return "replies are written into Word and text documents only"
+            if self.locked(rec) or not (hub.allowed(agent, "edit", ("type", rtype)) and bool(f.get("office"))):
+                return "the document is locked, or the agent may not change it"
+            data, meta = hub.read_file(agent, ref, a["blob"])
+            ctype = a.get("contentType") or meta.get("contentType") or cool.mime_of(ext)
+            when = _now().strftime("%Y-%m-%dT%H:%M:%S")
+            initials = "".join(w[0] for w in agent["name"].split()[:2]).upper()
+            try:
+                new, key = filecomments.add_reply(data, ext, reply["parent"], agent["name"], initials, when, reply["text"])
+            except ValueError as exc:
+                return str(exc)
+            before, after = (filetext.document_words(x, reply["name"], ctype) for x in (data, new))
+            if before is None or before != after:
+                return "the words of the file could not be checked unchanged"
+            att = hub.add_file(agent, rtype, new, a.get("name") or reply["name"], ctype, _commenting=True)
+            path = f["path"].removesuffix(".*")
+            value = {**a, "blob": att["blob"], "size": att.get("size"), "contentType": ctype}
+            now = rec.get(path)
+            if isinstance(now, list):
+                value = [value if isinstance(x, dict) and x.get("blob") == a["blob"] else x for x in now]
+            expected = str((rec.get("meta") or {}).get("versionId", "")) or None
+            with hub.db:
+                hub.update_record(agent, ref, {path: value}, comment=REPLIED_BY + agent["name"], _files=(att["blob"],),
+                                  expected_version=expected, _commented=path, _reply=True)
+                hub.track.append(agent, "file.commented", ref, data={"field": field, "blob": att["blob"], "was": a["blob"],
+                                                                      "reply": True})
+                sent = next((c for c in filecomments.comments_in(new, ext) if c["key"] == key), None)
+                if sent:  # its own words are not sent on to anyone when the file is next saved
+                    hub.db.file_comments.insert({
+                        "_id": f"{ref}|{field}|{sent['sent_key']}", "ref": ref, "field": field, "key": key,
+                        "sent_key": sent["sent_key"], "thread": "", "by": agent["id"], "sent_to": [agent["id"]],
+                        "at": _iso(_now())})
+                for sess in self.db.find({"ref": ref, "field": field, "base": a["blob"], "in_force": {"$ne": True}}):
+                    self.db.update({"_id": sess["_id"]}, {"$set": {"base": att["blob"], "updated_at": _iso(_now())},
+                                                           "$addToSet": {"was": a["blob"]}})
+            return ""
+        except HubError as exc:
+            return str(exc)
+
+    def flush_replies(self, ref: str, *, moving: bool = False) -> None:
+        """The agents' replies held for ``ref`` are written into the file, for each file nobody has open now (the people's
+        own save is a version by then). One that cannot be written is kept with the reason (``why``), for the record's
+        page to say. ``moving``: the record is about to move on (and may lock), so they are written though the file is still
+        open: Collabora's next save is then refused as a conflict, and its person is asked to reload."""
+        replies = self.hub.db[REPLIES]
+        for r in replies.find({"ref": ref, "applied": False, "why": {"$in": [None, ""]}}, sort=[("at", 1)]):
+            try:
+                rec = self.hub.read_record(self.hub.member(r["author"]), ref)
+                a = self._named(rec, r["field"], r["name"])
+                sess = a and self.db.find_one({"ref": ref, "field": r["field"], "base": a["blob"], "in_force": {"$ne": True}})
+                if self._open_now(sess) and not moving:
+                    continue
+                why = self._write_reply(r)
+            except HubError as exc:
+                why = str(exc)
+            replies.update({"_id": r["_id"]}, {"$set": {"applied": not why, "applied_at": _iso(_now()), "why": why}})
 
     def refusal(self, member: dict, rec: dict, field: str, blob: str) -> str | None:
         """Why the record refused this member's last save of this file (it locked, or moved on, while they typed), as
@@ -622,6 +740,7 @@ class Wopi:
                     self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})  # that sitting is over
             except HubError as exc:
                 self._lost(m or {"id": "hub", "kind": "automation", "name": "Nova"}, sess, str(exc))
+        self.flush_replies(ref)
 
     # ------------------------------------------------------------------------------------------ WOPI
     def handle(self, method: str, path: str, query: dict, headers: dict, body: bytes, raw_path: str):
@@ -886,6 +1005,7 @@ class Wopi:
                 except HubError as exc:  # the editor's text is said not kept, never left as a copy (closing still succeeds)
                     self._set_aside(by, sess, str(exc))
             self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})  # the last person left: the sitting is over
+            self.flush_replies(sess["ref"])  # an agent's answers held while it was open go in now
             return 200, {}, b""
         if op == "PUT_USER_INFO":
             return 200, {}, b""

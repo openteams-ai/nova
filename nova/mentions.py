@@ -672,6 +672,18 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
     def _reply(self, member: dict, row: dict, body: str, suggest: dict | None) -> dict:
         from .live import live_of
         live, ref, anchor, body = live_of(self.hub), row["ref"], row["anchor"], str(body or "")
+        wopi = getattr(self.hub, "wopi", None)
+        if (anchor.startswith("file:") and row.get("comment") and suggest is None and body.strip() and wopi is not None
+                and not self.hub.is_web_agent(member)):
+            # asked in a comment inside the file: the answer is a reply in that comment's own thread, in the file (at once
+            # when nobody has it open, else held until the sitting ends: ``Wopi.reply_in_file``)
+            got = wopi.reply_in_file(member, row, body)
+            if got["where"] != "record":
+                with self.db:
+                    self.answered(member, ref, anchor, only=row["id"])
+                return {"id": got["id"], "body": body, "in_file": got["where"] == "file", "held": got["where"] == "held"}
+            body += (f"\n\n(This answers a comment in {row.get('file') or 'the file'}. It could not be written into the "
+                     f"file: {got['why']}.)")
         with self.db:  # the thread and the mark that it is answered stand or fall together
             if not anchor.startswith("c-"):  # mentioned in the text itself: the answer starts a thread on that passage
                 line = next((ln for ln in row["quote"].splitlines() if f"@{member['id']}" in ln), row["quote"])[:500]

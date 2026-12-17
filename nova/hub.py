@@ -8844,7 +8844,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       authors: list[str] | None = None, overbook: str | None = None,
                       _files: tuple = (), _repin: dict | None = None, _mover: dict | None = None,
                       _stamp_at: datetime | None = None, imported: dict | None = None,
-                      placed: bool = False, _moved: bool = False, _commented: str | None = None) -> dict:
+                      placed: bool = False, _moved: bool = False, _commented: str | None = None,
+                      _reply: bool = False) -> dict:
         """``comment``: why, kept on the version (and on the move, if the record moves). ``authors``: who wrote the
         change, when several people did (each must be a member who may write the record). ``_files``: files the hub
         itself vouches for in this change (``_check_files_named``).
@@ -8866,12 +8867,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``_commented``: the top-level key of an attachment: the one change is that file, a save that only added comments
         (the office host checked that the words are as they were, and that its saver was a member the record's
         ``comment_by`` names, ``may_comment``) while the record is in one of its states. It is made in a locked state, by someone who need not write the record, and the version it
-        makes is marked so (``_write_version``: ``commented``): it makes its member no author of the revision."""
+        makes is marked so (``_write_version``: ``commented``): it makes its member no author of the revision.
+
+        ``_reply`` (with ``_commented``): the save is an agent's reply written into a comment thread of the file
+        (``Wopi.reply_in_file``, which checked that the words are as they were). It is allowed outside review, for an agent
+        only, and then only if its grant lets it edit this type, and a locked record refuses it."""
         rtype, rid = ref.split("/", 1)
         rt = self._type(rtype)
         if rt.abstract:  # records from before it was: kept as they are, each moved to a type under it (convert)
             raise Invalid(f"{rt.label} is abstract: its records are kept as they are, and change only by moving each "
                           f"to a type under it")
+        if _reply and (_commented is None or member.get("kind") != "agent"):
+            raise Denied("only an agent's reply in a comment thread of a file is written this way")
+        if _reply:  # an agent is let change what its grant says; it writes no record directly, and this is a comment
+            self.require_allowed(member, "edit", ("type", rtype), f"reply in a comment of {self.records_words(rtype)}")
         if member.get("kind") != "automation" and _signature is None and _commented is None:
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id,
                                 action="move" if _moved else "edit")   # a move of the record is the Move list's
@@ -8892,7 +8901,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if _commented is not None:
                 # (that its saver held the review's work was checked when they saved: it may be done by now, a decision
                 # that moves the record first makes their save a version)
-                if set(data) != {_commented} or not self.comment_state(rt, before):
+                if set(data) != {_commented} or not (_reply or self.comment_state(rt, before)):
                     raise Denied("only the file changes in a save that adds comments, and only while the record is in review")
             now = str((before.get("meta") or {}).get("versionId", ""))
             if expected_version is not None and str(expected_version) != now and rt.lifecycle \
@@ -8932,7 +8941,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if self._sealed_write(rt, old, new, before, after):
                         return self.redact(member, before)
                 if old in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id) and _signature is None \
-                        and _commented is None:
+                        and (_commented is None or (_reply and not self.comment_state(rt, before))):
                     # a locked record is not edited, but a person still moves it on: the move writes what its dialog
                     # asks for (why it is made obsolete, the date the client authorised it) and nothing else
                     locked = True
@@ -9012,7 +9021,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_refs_readable(member, rt, after, before)
             self._check_people_named(member, rt, after, before, run_id)
             self._check_change_by(member, rt, after, before, run_id)
-            self._check_edit_by(member, rt, ref, before, after, run_id)
+            if not _reply:  # a reply in a comment is a comment, which the draft's keepers need not be asked for
+                self._check_edit_by(member, rt, ref, before, after, run_id)
             self._check_record(rt, after, before, member)
             named = self._check_files_named(member, after, before, _files)
             self._check_reversal(rt, before, after)
