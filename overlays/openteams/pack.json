@@ -1,7 +1,7 @@
 {
-  "version": "20",
+  "version": "21",
   "base": "base",
-  "requires": ["dms>=54"],
+  "requires": ["dms>=59"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -39,6 +39,7 @@
     "escalation_role": "director",
     "requires_core": "1.46",
     "changes": [
+      "21: SBIR templates by agency and phase: a new kind of template, SbirTemplate, names its agency and phase (both required); an Agency can be part of another (the Navy of the Department of Defense), and only an agency that is part of none is asked for topics; a topic's branch is matched to an agency before its agency is; accepting a batch has a new step, openteams.sbir-find-template, that finds each topic's released template (its agency's and phase's, else its parent agency's, else the general SBIR submission template) before anything is made, and refuses in words when a topic has none or two are released for one agency and phase.",
       "20: an SBIR solicitation profile (SbirSolicitation): what one solicitation asks of a proposal (sections of each phase, page limits, portal parts, options, format). The analyst agent drafts it from the solicitation's file, the SBIR lead approves it (signed) or sends it back, and an approved one supersedes an older one with the same number. Needs no core change.",
       "19: documents have no body (dms 57): an SBIR batch's words are its Word file. A batch kept before with words only in its body is still read from there for a submission's review; the text is shown as a comment by the document upgrade. Needs core 1.46.",
       "18: the SBIR monthly workflow has no limit of one batch a month: the clock still opens a month's batch once (and does nothing when the month has one), and a lead who starts it by hand opens a new run of the month, labelled December 2026-1, December 2026-2 and so on (the first run keeps the plain month). Each batch holds its run number (Run in the month).",

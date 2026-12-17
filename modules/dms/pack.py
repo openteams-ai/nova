@@ -796,7 +796,7 @@ def check_never_released(record: dict, hub, before=None) -> list[str]:
 
 def check_template_ready(record: dict, hub, before=None) -> list[str]:
     """dms.template-ready, on the move that sends a template for review: it holds something."""
-    ref = f"Template/{record['id']}" if record.get("id") else ""
+    ref = f"{record.get('resourceType') or 'Template'}/{record['id']}" if record.get("id") else ""   # its own type: a kind of template is checked too
     if ref and not hub.package_contents(ref):
         return ["It holds nothing yet: add the folders and documents it is made of, then send it for review."]
     return []

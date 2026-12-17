@@ -283,6 +283,8 @@ def put_file(h, ref, data, by="priya"):
 DRAFTED = "Drafted by SBIR analyst agent on 2026-12-01 from the agencies' own words"
 
 
+ACCEPT_FINDS = ("Find the released template each assigned topic's submission is made from: its agency's and phase's, else its parent agency's, else the general one; "
+                "nothing is made if any topic has none")
 ACCEPT_MAKES = ("Make a submission for each topic assigned in the table of the batch's Word document: a package of the released submission template's documents, "
                 "given to its assignee")
 
@@ -403,11 +405,11 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert own <= set(m.workflow_sources) and {"openteams-sbir-review", "openteams-sbir-fill"} <= set(m.skills)
     assert not {"openteams-sbir-proposal", "openteams-sbir-withdraw-late"} & set(m.workflow_sources) and "openteams-sbir-application" not in m.skills
     assert "sbir" not in [x.id for x in m.modules] and [x.id for x in m.modules] == ["dms"]
-    assert {"SbirBatch", "SbirPackage"} <= set(m.type_sources) and "SbirProposal" not in m.type_sources
+    assert {"SbirBatch", "SbirPackage", "SbirTemplate"} <= set(m.type_sources) and "SbirProposal" not in m.type_sources
     assert {"openteams-sbir-batches", "openteams-sbir-submissions"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
-                    "openteams.sbir-accept-batch", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
+                    "openteams.sbir-accept-batch", "openteams.sbir-find-template", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
                     "openteams.sbir-fill-document"}
     assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document"}   # the review and the filled chunk, written unread into the record's own files
     assert {"openteams-sbir-review", "openteams-sbir-fill", "openteams.sbir-start"} <= set(m.guards) and "openteams.sbir-withdraw-start" not in m.guards
@@ -446,7 +448,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=54"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=59"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
@@ -2928,7 +2930,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert dos["drafted"] == ["Write the draft review into the batch's Word document"]
     assert dos["redrafted"] == ["Write the second draft review into the batch's Word document, in place of the first"]
     assert works["assign"]["title"] == "Assign the topics in the batch's Word document, then accept the batch"
-    assert dos["accept"] == ["Read who each topic is assigned to from the table in the batch's Word document", ACCEPT_MAKES,
+    assert dos["accept"] == ["Read who each topic is assigned to from the table in the batch's Word document", ACCEPT_FINDS, ACCEPT_MAKES,
                              "Write each submission's key into the table", "Say what the batch came to", "Put the month's summary into the batch's Word document: "
                              "what the analyst recommended, what the lead kept, and who was given which topic"]
     assert works["look"]["title"] == "Read the review, then keep it, ask for another draft, or drop it"

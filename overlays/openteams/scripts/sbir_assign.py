@@ -10,7 +10,10 @@ documents, that person its SME), the submission is written into its row, and the
 submission's key into the table's Submission column. The submission's own workflow starts at once, so the analyst agent begins to
 fill its documents straight away."""
 
+import re
 import types
+
+from nova import schema
 
 
 NOT_ACCEPTED = "Not accepted, the batch is still open."
@@ -30,16 +33,110 @@ def _one(text) -> str:
     return " ".join(str(text or "").split())
 
 
-def find_agency(hub, said) -> str | None:
-    """``Agency/<id>`` of the agency a topic names (by its name or its code, case aside), or None: a topic whose agency is not one the
-    organization keeps is left blank, never made up."""
+def _agency_named(hub, said) -> str | None:
     want = _one(said).casefold()
-    if not want or hub.record_type("Agency") is None:
+    if not want:
         return None
     for rec in hub.records.search("Agency", limit=None):
         if want in {_one(rec.get(k)).casefold() for k in ("name", "identifier")}:
             return f"Agency/{rec['id']}"
     return None
+
+
+def find_agency(hub, said, branch=None) -> str | None:
+    """``Agency/<id>`` of the agency a topic names, or None: the topic's branch first (SBIR.gov lists the Navy as a branch of the
+    Department of Defense), then its agency, each by its name or its code, case aside. A topic whose agency is not one the
+    organization keeps is left blank, never made up."""
+    if hub.record_type("Agency") is None:
+        return None
+    return _agency_named(hub, branch) or _agency_named(hub, said)
+
+
+# ------------------------------------------------------------------------------------------------ the template of a topic
+def phase_of(said) -> str:
+    """``I``, ``II`` or ``III`` from how a topic row names its phase ("Phase I", "I", "1", "PHASE II"); a row with none is Phase I."""
+    m = re.search(r"(?:^|[^a-z0-9])(iii|ii|i|3|2|1)(?![a-z0-9])", _one(said).casefold())
+    return {"iii": "III", "3": "III", "ii": "II", "2": "II"}.get(m.group(1) if m else "", "I")
+
+
+def _chain(hub, ref) -> list[str]:
+    """The agency and the agencies it is part of, nearest first (a loop is cut)."""
+    out = []
+    while ref and ref not in out:
+        out.append(ref)
+        rec = hub.records.read(*ref.split("/", 1)) or {}
+        ref = schema.ref_of(rec.get("part_of")) if rec.get("part_of") else None
+    return out
+
+
+def _usable(hub, ref) -> bool:
+    """Whether a template can be made from: it has a released revision (a revision being drafted leaves the last released one in use)."""
+    dms = next(m.module for m in hub.pack.modules if m.id == "dms").lib
+    return dms.folders.released_revision(hub, None, ref)[0] is not None
+
+
+def _name(hub, ref) -> str:
+    return _one((hub.records.read(*ref.split("/", 1)) or {}).get("name")) or ref
+
+
+def template_for(hub, row: dict, general: str) -> tuple[str | None, str]:
+    """``(template ref, "")`` the submission for a topic row is made from, else ``(None, why)`` in words: the released SbirTemplate for
+    the topic's agency and phase, else the one of the agency it is part of (and so on up), else the general template ``general``
+    (a title; it has no agency or phase). Two released for one agency and phase are refused, naming both."""
+    phase = phase_of(row.get("phase"))
+    agency = find_agency(hub, row.get("agency"), row.get("branch"))
+    who = _name(hub, agency) if agency else (_one(row.get("agency")) or "its agency")
+    if agency and hub.record_type("SbirTemplate") is not None:
+        every = hub.records.search("SbirTemplate", limit=None)
+        for up in _chain(hub, agency):
+            found = [t for t in every if schema.ref_of(t.get("agency")) == up and t.get("phase") == phase and _usable(hub, f"SbirTemplate/{t['id']}")]
+            if len(found) > 1:
+                names = " and ".join(f"{hub.key_of('SbirTemplate/' + str(t['id'])) or t['id']} ({_one(t.get('title'))})" for t in found)
+                raise ValueError(f"{NOT_ACCEPTED} Two released templates are for Phase {phase} of {_name(hub, up)}: {names}. Withdraw one, then accept the batch.")
+            if found:
+                return f"SbirTemplate/{found[0]['id']}", ""
+    dms = next(m.module for m in hub.pack.modules if m.id == "dms").lib
+    ref, why = dms.folders.find_template(hub, general)
+    if ref is not None:
+        info, why = dms.folders.released_revision(hub, None, ref)
+        ref = ref if info is not None else None
+    if ref is None:
+        return None, (f"No released Phase {phase} template for {who}, and no general {TEMPLATE} ({why.rstrip('.')}).")
+    return ref, ""
+
+
+def templates_for(hub, rows: list[dict], general: str) -> tuple[list[str | None], list[str]]:
+    """The template of each row (``template_for``), and every problem in words, for all the rows at once (nothing is made before they are known)."""
+    got, problems = [], []
+    for row in rows:
+        try:
+            ref, why = template_for(hub, row, general)
+        except ValueError as exc:
+            ref, why = None, str(exc).removeprefix(NOT_ACCEPTED).strip()
+        got.append(ref)
+        if why and why not in problems:
+            problems.append(why)
+    return got, problems
+
+
+def act_find_template(engine, run, step, params, actor):
+    """``openteams.sbir-find-template``: the accept edge's step before ``make``. For each topic assigned in the batch's table, the
+    template its submission is made from (``template_for``: its agency and phase, then the parent agency, then the general template, the
+    ``template`` param). Every topic is checked before anything is made: one with no template, or with two, refuses the accept in words and
+    the batch stays open. Its output ``templates`` maps each assigned topic's name in the batch (as ``act_accept_batch`` reads it)
+    to its template."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
+    if not batch:
+        raise ValueError("openteams.sbir-find-template: the run is about a batch")
+    ids = _lb().source.row_ids(batch.get("topics") or [])
+    picked = [(ids[k], r) for k, r in enumerate(batch.get("topics") or []) if r.get("assignee")]
+    got, problems = templates_for(hub, [r for _, r in picked], _one(params.get("template")) or TEMPLATE)
+    if problems:
+        raise ValueError(f"{NOT_ACCEPTED} {' '.join(problems)} Nothing was made.")
+    return {"templates": {i: t for (i, _), t in zip(picked, got)},
+            "summary": f"Found the template of {len(picked)} topic(s)."}
 
 
 def known_values(hub, row: dict, sme: str) -> dict:
@@ -95,7 +192,8 @@ def act_accept_batch(engine, run, step, params, actor):
         raise ValueError(f"{NOT_ACCEPTED} The batch is not kept in a document space, so there is no Submissions folder to keep its submissions in.")
     period = str(batch.get("period") or "") or lb.config.month_of(hub)
     into = lb.pages.month_folders(hub, actor, space, period, run.get("id"))["submissions"]
-    template = _one(params.get("template")) or TEMPLATE
+    general = _one(params.get("template")) or TEMPLATE
+    found = params.get("templates") if isinstance(params.get("templates"), dict) else {}   # the template of each topic, found by the step before (``act_find_template``)
     make = hub.pack.actions.get("dms.make-package")
     rows = [dict(r) for r in batch.get("topics") or []]
     mover = _one(params.get("by")).removeprefix("member:") or (str(actor.get("id") or "") if actor.get("kind") == "person" else "")
@@ -105,11 +203,11 @@ def act_accept_batch(engine, run, step, params, actor):
         row = rows[k]
         fields = {f: row[f] for f in SUBMISSION_FIELDS if row.get(f) not in (None, "")}
         fields.update({"batch": {"reference": ref}, "sme": sme, **({"lead": lead} if lead else {})})
-        agency = find_agency(hub, row.get("agency"))
+        agency = find_agency(hub, row.get("agency"), row.get("branch"))
         if agency:
             fields["agency_record"] = {"reference": agency}
         title = _one(f"{row.get('topic_number') or ident} {row.get('title') or ''}")[:200]
-        got = make(engine, run, step, {"template": template, "into": into, "kind": "SbirPackage", "keeper": sme, "title": title,
+        got = make(engine, run, step, {"template": _one(found.get(ident)) or general, "into": into, "kind": "SbirPackage", "keeper": sme, "title": title,
                                        "every_field_required": True, "no_task": True,
                                        "values": known_values(hub, row, sme), "values_from": hub.key_of(ref) or "",
                                        "fields": fields}, actor)
