@@ -11,14 +11,21 @@
 # hub built from other code or on another day is not used: it is built again beside the old one. Runs at the same time
 # may share the directory (each file is behind a lock).
 # NOVA_SNAPSHOTS_FRESH=1: build every hub anew in a directory of this run's own, deleted when it ends (as CI does).
-# The run stops at the first failure: each shard runs pytest with -x, and as soon as any shard fails (an exit code other
-# than 0 or 5) the other shards of this run, and their child processes, are stopped (pytest gets TERM and tears its fixtures down, up to
-# 15 s, then what is left is killed), the failing shard's FAILED/ERROR
-# lines and failure text are printed, and the exit code is 1. The shared MongoDB is left running.
-# NOVA_TEST_ALL=1 (or true): run every test to the end, without -x, for the full list of failures.
+# A full run (no pytest arguments, so the whole suite) goes to the end: no -x, every shard finishes, every FAILED/ERROR
+# line is listed, and the exit code is 1 if any shard failed.
+# A targeted run (pytest arguments, e.g. a test file or -k) stops at the first failure: each shard runs pytest with -x, and as
+# soon as any shard fails (an exit code other than 0 or 5) the other shards of this run, and their child processes, are
+# stopped (pytest gets TERM and tears its fixtures down, up to 15 s, then what is left is killed), the failing shard's
+# FAILED/ERROR lines and failure text are printed, and the exit code is 1. The shared MongoDB is left running.
+# NOVA_TEST_ALL=1 (or true): a targeted run also goes to the end, without -x.
+# NOVA_TEST_FAST=1 (or true): a full run stops at the first failure, as a targeted run does.
 set -u
-# only NOVA_TEST_ALL=1 (or true) runs every test to the end; 0, empty or anything else keeps the stop at the first failure
-all=""; case "${NOVA_TEST_ALL:-}" in 1|true) all=1 ;; esac
+# run to the end: a full run (no pytest arguments; a shard count alone still counts as full) unless NOVA_TEST_FAST=1 (or
+# true); a targeted run only with NOVA_TEST_ALL=1 (or true). 0, empty or anything else changes nothing.
+full=1; case "${1:-}" in auto|[0-9]|[0-9][0-9]) [ "$#" -gt 1 ] && full="" ;; *) [ "$#" -gt 0 ] && full="" ;; esac
+all=""; [ -n "$full" ] && all=1
+case "${NOVA_TEST_FAST:-}" in 1|true) [ -n "$full" ] && all="" ;; esac
+case "${NOVA_TEST_ALL:-}" in 1|true) all=1 ;; esac
 # Several runs at a time share the machine (at most half the cores' worth of slots): more queue here instead of
 # starving each other, and each run takes at most its share of cores and of free memory. A run holds its slot's lock on fd 9, which pytest and docker inherit until the run ends.
 # A run's share of the cores is the cores over the runs holding a slot right now (itself included), so a run alone gets

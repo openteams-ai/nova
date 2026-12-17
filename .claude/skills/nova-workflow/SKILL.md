@@ -76,11 +76,14 @@ something else. Refer to the issue in each PR (`Part of #N`, or `Closes #N` on t
 
 - The whole suite runs on GitHub Actions (`.github/workflows/tests.yml`) for every PR. A green PR run is what lets a
   change merge.
-- **Tests stop at the first failure** (pytest `-x`; the first failing shard stops the others; one failing CI job cancels
-  the rest). For the full list of failures: `NOVA_TEST_ALL=1` locally, or `gh workflow run tests.yml --ref <branch>
-  -f all=true` on CI (`-f coverage=true` also runs everything).
-- Locally, run only targeted tests: the file or `-k` your change touches, against `scripts/test-mongo.sh`. Don't run
-  the full suite locally. Leave other sessions' containers alone.
+- **Targeted tests while building, a full run last.** While building or fixing, run targeted tests: the files or `-k`
+  the change touches, plus the tests that list the overlay's or a module's parts exactly (expected actions and skills,
+  sidebar views, the access table, the definitions layout). Targeted runs stop at the first failure (pytest `-x`).
+  A full run (the local suite with no files named, or CI) is the final cycle: it runs to the end and lists every
+  failure, so all of them get fixed in one pass. `NOVA_TEST_ALL=1` makes a targeted run go to the end;
+  `NOVA_TEST_FAST=1` locally, or `gh workflow run tests.yml --ref <branch> -f fast=true` on CI, makes a full run stop
+  at the first failure (`-f coverage=true` always runs everything).
+- Locally, run against `scripts/test-mongo.sh`; leave other sessions' containers alone.
 - **Wait for CI without polling.** Get the run id with `gh run list --repo openteams-ai/nova --branch <branch> -L 1`.
   Then run `gh run watch <id> --repo openteams-ai/nova --interval 120 --exit-status` as a background command and wait to
   be told it ended.
