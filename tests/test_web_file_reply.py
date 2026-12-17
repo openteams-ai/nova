@@ -102,7 +102,7 @@ def test_nothing_else_is_written_to_a_file_in_its_name(web):
 
     def swap():
         hub.update_record(agent, ref, {"file": other}, _commented="file", _reply=True, _files=(other["blob"],))
-    with pytest.raises(Denied):  # the record's narrow write, called by itself
+    with pytest.raises(Denied, match="may not change a file"):  # the record's narrow write, called by itself
         swap()
     with pytest.raises(Denied):  # a file of its own
         hub.add_file(agent, "Document", b"PK mine", "Visitors.odt", cool.mime_of("odt"), _commenting=True)
@@ -159,3 +159,31 @@ def test_a_persons_reply_in_the_thread_still_reaches_the_agent(web):
     _kept(w, hub, ref, blob, "rana", _thread(_first(AGENT), _reply("What about the badges?")))
     assert len(hub.db.mentions.find({"member": AGENT})) == 2
     assert filecomments.comments_in(_agent_comments(hub, ref)[1], "odt")[1]["text"] == "What about the badges?"
+
+
+def test_words_in_its_name_in_a_file_tell_nobody(web):
+    """A person's save of the file whose comment by the agent links a person: the person linked is not told."""
+    hub, ref, blob, w = web
+    name = hub.member(AGENT)["name"]
+    for author, told in ((name, 0), (hub.member("jo")["name"], 1)):  # the same words by a person do tell them
+        blob = _kept(w, hub, ref, blob, "rana", _thread(("a", "", author, "2026-12-15T09:00:00", "Look here", ["rana"])))
+        assert len(hub.db.mentions.find({"member": "rana"})) == told
+
+
+def test_agents_run_from_the_command_line_answer_in_the_file_too(web, monkeypatch):
+    """``nova agents run`` has the office host the server has: without it the answer goes to the record's page."""
+    from types import SimpleNamespace
+
+    from nova import cli
+    from nova.agents import runner
+    hub, ref, blob, w = web
+    row, _ = _mention(hub, ref, w, blob)
+    hub.wopi = None
+    got = {}
+    monkeypatch.setenv("NOVA_COLLABORA_URL", w.cool.url)
+    monkeypatch.setattr(cli, "build_hub", lambda args: hub)
+    monkeypatch.setattr(runner, "run_all_local", lambda h, **kw: got.update(
+        mentions_of(h).reply(M(h, AGENT), row["id"], REPLY)) or 1)
+    cli.cmd_agents_run(SimpleNamespace(url=None, agent=None, once=True))
+    assert got.get("in_file") is True, got.get("body")
+    assert len(_in_file(hub, ref)[1]) == 1
