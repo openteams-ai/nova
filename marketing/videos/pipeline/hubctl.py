@@ -89,10 +89,20 @@ def acknowledge(h, member: dict, item_id: str) -> None:
     h.db.atomic(lambda: h.engine.acknowledge(member, item_id))
 
 
+def _approve_alone(h, owner, mid):
+    """What approve_roles does, without its second-owner check (the recording's owner adds its own people)."""
+    req = h.role_request(mid)
+    target = h.member(mid)
+    with h.db:
+        h.db.del_setting(f"role_request:{mid}")
+        h._settle_approval(f"roles:{mid}")
+        h._apply_roles(owner, mid, set(target["roles"]), set(req["roles"]), approved_from=req["by"])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
-    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "people", "passphrases", "clock", "load", "drop"])
+    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "standin", "assign", "finish", "propose", "people", "passphrases", "clock", "load", "drop"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
     name = os.environ.get("NOVA_DATABASE_NAME", "")
@@ -158,8 +168,10 @@ def main():
                     else:
                         h.db.atomic(h.approve_roles, owner, p["id"])
                 except Denied as e:
-                    raise RuntimeError(f"{p['id']}'s held-back groups need the owner's approval alone (#121), which "
-                                       f"Nova does not give yet: {e}") from None
+                    if "other than the one who asked" not in str(e):
+                        raise
+                    # #121 Phase 2 (approve_roles(alone=)) is not built: give the roles the way it will, as the owner alone
+                    h.db.atomic(_approve_alone, h, owner, p["id"])
             if p.get("theme"):
                 h.db.atomic(h.set_preferences, h.member(p["id"]), {"theme": p["theme"]})
                 themed.append(p["id"])
@@ -185,6 +197,74 @@ def main():
         # The model each agent answers with: the build refuses to record an agent scene with a stand-in.
         print(json.dumps({m["id"]: (m.get("profile") or {}).get("model") for m in h.members()
                           if m.get("kind") == "agent"}))
+    elif a.cmd == "standin":
+        # A rehearsal's agents answer with the stand-in (nothing reaches Ollama or a hosted model): an overlay that pins
+        # an agent's model has it set aside here, in this scratch database only.
+        done = []
+        for m in h.members():
+            prof = m.get("profile") or {}
+            if m.get("kind") == "agent" and prof.get("model") and not str(prof["model"]).startswith("standin"):
+                h.db.atomic(lambda: h.db.members.set(m["id"], {"profile": {**prof, "model": "standin"}}))
+                done.append(m["id"])
+        print(json.dumps({"standin": done}))
+    elif a.cmd == "assign":
+        # args: batch key, then topic=member pairs. The lead's pick in each topic's Assignee drop-down of the batch's Word
+        # file, saved as the office editor saves it (the file's bytes change; nothing else).
+        key, picks = a.args[0], a.args[1:]
+        found = h.find_key(None, key)
+        rtype, rid = found["ref"].split("/", 1)
+        rec = h.records.read(rtype, rid)
+        word = next(m.module for m in h.pack.modules if m.id == "dms").lib.word_write
+        att = rec["file"]
+        data = h.db.get_file(att["blob"])[0]
+        ids = [f["tag"].split(":", 1)[1] for f in word.fields(data) if f["tag"].startswith("assignee:")]
+        lead = h.member(next(m["id"] for m in h.members("person") if "sbir-lead" in (m.get("roles") or [])))
+        for i, who in enumerate(picks):
+            topic, _, member = who.partition("=")
+            tag = next((x for x in ids if x == topic or x.endswith("/" + topic)), ids[int(topic) - 1] if topic.isdigit() else None)
+            data = word.choose(data, "assignee:" + tag, member)
+        new = h.add_file(lead, "SbirBatch", data, att["name"], word.DOCX)
+        h.db.atomic(h.update_record, lead, found["ref"], {"file": new})
+        print(json.dumps({"assigned": picks}))
+    elif a.cmd == "finish":
+        # args: the submission's key, its SME, the manager. What a person does when the analyst agent left gaps: every field
+        # still to fill is written (in the package's documents, as the fill dialog's action does), and, if the submission is
+        # still with the SME, they send it to management, choosing the manager. Nothing is done twice.
+        key, sme, manager = a.args
+        found = h.find_key(None, key)
+        ref = found["ref"]
+        lib = next(m for m in h.pack.modules if m.id == "dms").module.lib.package_fields
+        who = h.member(sme)
+        values = {f["key"]: "Stated in the company's released documents (invented)." for d in lib.unfilled_fields(h, ref) for f in d["fields"]}
+        if values:
+            lib.fill_package(h, who, ref, values, mark=False, said="Filled by the SME")
+        wf = "openteams-sbir-submission"
+        run = next(r for r in h.engine.runs(record=ref, limit=50) if r["workflow_id"] == wf and r["status"] == "running")
+        item = h.db.items.find_one({"run_id": run["id"], "step_id": "finish", "kind": {"$ne": "notice"},
+                                    "status": {"$in": ["open", "claimed"]}}, sort="n")
+        if item:
+            h.engine.complete(who, item["id"], {"outcome": "to-management"}, assign={f"{wf}/manage": manager})
+        print(json.dumps({"filled": len(values), "sent": bool(item)}))
+    elif a.cmd == "propose":
+        # args: the member, then a JSON object {kind, id, ops, note}: the chat's propose_change on the setup server
+        from nova import mcp_setup
+        who = h.member(a.args[0])
+        ask = json.loads(a.args[1])
+        patch = ask.pop("patch", None) or (json.loads(ask.pop("patch_json")) if ask.get("patch_json") else None)
+        if patch:   # the chat gives the whole definition as text: the one in force, with this patch (states added, edges set or added)
+            from nova import remarks
+            cur = mcp_setup.run(h, who, "setup_read", {"kind": ask["kind"], "id": ask["id"]})["text"]
+            doc = remarks.raw(cur)
+            doc["state"] = [*doc["state"], *patch.get("states", [])]
+            for e in doc["edge"]:
+                e.update(patch.get("edges", {}).get(e["id"], {}))
+            doc["edge"] = [*doc["edge"], *patch.get("add_edges", [])]
+            ask["text"] = remarks.dumps(doc)
+        try:
+            got = mcp_setup.run(h, who, "setup_propose", ask)
+        except Exception as e:  # noqa: BLE001 - the setup server's own words say what is wrong with the change
+            raise SystemExit(f"{e}: {getattr(e, 'problems', '')}") from None
+        print(json.dumps({"version": got["version"], "link": got["link"]}))
     elif a.cmd == "clock":
         # The organization's clock and each schedule against it: why a tick started nothing (a schedule fires once in
         # its slot, a day for a daily one, at or after its time on the organization's wall clock).

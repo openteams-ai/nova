@@ -376,6 +376,8 @@ def main():
                 hub.people(listed, directions.get("theme"))
             if fresh:
                 hub.load(load)  # [load]: local documents and the template, once the people are there (never on a shared install that stands)
+            if a.rehearse:
+                hub.ctl("standin")  # an overlay's pinned model is set aside in this scratch database
             models = hub.ctl("models")
             stand = sorted(m for m, model in models.items() if not model or str(model).startswith("standin"))
             if a.rehearse:
@@ -455,6 +457,9 @@ def main():
                         if a.keep_footage:  # the scenes recorded before it are kept, to take the rest again
                             keep_footage(work, slug, pace, scenes, shots, results, timing)
                         raise
+                    if os.environ.get("NOVA_VIDEO_TRACE") and not isinstance(e, Failed):
+                        import traceback
+                        traceback.print_exc()
                     shots[s.n] = rec.abort()
                     first_line = (str(e).strip().splitlines() or [""])[0]
                     what = first_line if isinstance(e, Failed) else f"{type(e).__name__}: {first_line}"

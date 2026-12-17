@@ -15,7 +15,7 @@ from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 KINDS = {"documents": ({"env", "space", "keeper", "approver"}, {"env", "keeper", "approver"}),
-         "template": ({"env", "starter", "release_by", "space", "title"}, {"env", "starter", "release_by"})}
+         "template": ({"env", "starter", "release_by", "space", "title", "fixture"}, {"env", "starter", "release_by"})}
 INVENTED = {"documents": FIXTURES / "documents", "template": FIXTURES / "invented-template"}
 
 
@@ -43,7 +43,7 @@ def plan(directions: dict, rehearse: bool, environ=None) -> dict:
     out = {}
     for kind, row in table.items():
         if rehearse:
-            path = INVENTED[kind]
+            path = FIXTURES / row["fixture"] if row.get("fixture") else INVENTED[kind]   # `fixture`: a rehearsal's own invented folder
         else:
             name = row["env"]
             value = (environ.get(name) or "").strip()
@@ -53,5 +53,5 @@ def plan(directions: dict, rehearse: bool, environ=None) -> dict:
             path = Path(value).expanduser()
             if not path.is_dir():
                 raise SystemExit(f"[load] {kind}: {name} does not name a folder")
-        out[kind] = {**{k: v for k, v in row.items() if k != "env"}, "path": str(path)}
+        out[kind] = {**{k: v for k, v in row.items() if k not in ("env", "fixture")}, "path": str(path)}
     return out

@@ -314,6 +314,17 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
   whitespace and a changing script nonce: no change a reader would see) or `"final-rfp"`. In prep or in a cut. The hub must be served
   with `reach` (`hub.serve(reach=True)`), which starts the stand-in and runs `nova` through `pipeline/serve_reachable.py`
   so that one loopback port, and no other, can be read as an outside page. `{at = 2, cut = [{page = "draft-rfp"}, {tick = true}, {reload = true}]}`
+- `clock`: the hub's timers and collections run once (`nova tick`), whether or not a schedule is due (`tick` fails a take
+  when no scheduled run starts; this does not). A month's batch collects its topics there. In prep, or in a cut.
+  `prep = [{clock = true}, {agents = true}]`
+- `assign`: the lead's pick in the Assignee drop-downs of a batch's Word file, as the office editor saves it (a pick inside
+  Collabora has no page element to click). `{assign = {batch = "SBIRB-1", topics = {"1" = "ethan"}}}`; a topic is its
+  number or the end of its id. In prep or a cut.
+- `finish`: what an SME does with the gaps the analyst agent left: every field still to fill is written, and, if the
+  submission is still with the SME, it is sent to management. `{finish = {submission = "SBIR-1", sme = "ethan", manager = "sophie"}}`
+- `propose`: a change proposed as a member through the setup server's `propose_change` (the chat's tool), off camera:
+  `{propose = {member = "sarah", kind = "workflow", id = "...", note = "...", ops = [...]}}`, or `patch_json` (a JSON
+  object: `states` added, `edges` changed by id, `add_edges`) to give the whole text of the workflow in force with that patch.
 - `ack`: clear these members' notices. `{ack = ["omar"]}`
 - `wait`: let the page sit, on camera, for seconds (divided by the pace). It is recording time, not a silence: where
   the page is still, the conform shortens it to fit the sentence. `{at = 1, wait = 2.8}`
@@ -708,4 +719,13 @@ template  = { env = "NOVA_VIDEO_TEMPLATE", starter = "<id>", release_by = "<id>"
 The organization starts with these loaded, once its people are there (`hubctl load`, which runs `scripts/laptop-dms-load.py`
 and `scripts/dms-template-load.py`; both are idempotent and hold no content). Each path comes from the environment variable
 the table names, never from the repository: a final build without the variable refuses, and `--rehearse` loads the small
-invented fixtures under `marketing/videos/fixtures/` instead. `template` takes an optional `space` and `title`.
+invented fixtures under `marketing/videos/fixtures/` instead. `template` takes an optional `space` and `title`, and `fixture` (a folder under `fixtures/`, for a rehearsal in place of
+`invented-template`). `{page}` in a `type` or `fill` is the stand-in agency page's address (`http://127.0.0.1:<port>/`).
+
+## Office documents in a rehearsal
+
+A rehearsal records Word files inside Collabora when one runs on this machine: set `NOVA_COLLABORA_URL` (the test one,
+`scripts/test-collabora.sh`, is on `http://127.0.0.1:19981`) before the build. The hub is then served with `--wopi-host`
+(`NOVA_VIDEO_WOPI_HOST`, 172.17.0.1 by default: the docker bridge) and `NOVA_WOPI_BASE` for its port. The recorder marks
+Collabora's first-run tour seen in the browser, so its dialog does not sit over the file. A document is `inert` until its
+"Work in the document" is clicked; typing into it is `type` with `into = "css=iframe.doc-office"`.

@@ -217,7 +217,7 @@ MODIFIERS = ("at", "after", "pane", "on", "into", "nav", "dialog", "cps", "end",
 # The actions (Actor.run): each step names one.
 VERBS = {"goto", "reload", "click", "point", "type", "fill", "passphrase", "select", "check", "scroll", "top", "box",
          "unbox", "card", "uncard", "lower", "switch", "cut", "press", "wait", "hold", "agents", "ack", "expect",
-         "stage", "track", "tick", "page", "attach", "inset"}
+         "stage", "track", "tick", "page", "attach", "inset", "assign", "finish", "propose", "clock"}
 PAGE_STAGES = tuple(_watched_page().STAGES)  # the stand-in page's stages (tools/watched_page.py)
 HOLD_MOST = 6.0  # seconds: the longest hold (a longer silence loses the viewer: say it, or show something)
 PAIRS = [{"track", "stage"}]  # the only actions one step may carry together: a new strip, and its stage lit
@@ -286,6 +286,8 @@ def check(n: int, where: str, acts: list, split=None):
         if verbs[0] == "tick" and (act["tick"] is not True or not (where == "prep" or where.endswith("in a cut"))):
             raise SystemExit(f"scene {n}, {where}: {act!r}: tick = true, in a prep or inside a cut (it runs off camera;"
                              " in a cut, reload after it so the page shows what it started)")
+        if verbs[0] == "clock" and (act["clock"] is not True or not (where == "prep" or where.endswith("in a cut"))):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: clock = true, in a prep or inside a cut (it runs off camera)")
         if verbs[0] == "page" and (act["page"] not in PAGE_STAGES
                                    or not (where == "prep" or where.endswith("in a cut"))):
             raise SystemExit(f"scene {n}, {where}: {act!r}: page = {', '.join(PAGE_STAGES)}, in a prep or inside a cut "
@@ -623,7 +625,7 @@ class Actor:
                                        "return d && !d.innerText.includes('Loading…'); }")
                 self.settle()
         elif verb in ("type", "fill", "passphrase"):
-            text = self.pw.get(v) if verb == "passphrase" else fill_in(v)
+            text = self.pw.get(v) if verb == "passphrase" else fill_in(v).replace("{page}", f"http://{self.hub.reach}/")
             into = act.get("into") or ("css=dialog[open] input[name=passphrase]" if verb == "passphrase" else None)
             if verb == "passphrase" and not text:
                 raise Failed(f"{v} has no passphrase for this recording")
@@ -632,6 +634,8 @@ class Actor:
                 xy = self.show(h)
                 self.ripple(xy)
                 if verb == "fill" or self.quiet:
+                    if h.evaluate("e => e.tagName === 'IFRAME'"):  # a document in an editor frame: filled in a quiet replay is not typed
+                        return
                     h.fill(text)
                     return
                 h.click()
@@ -761,8 +765,20 @@ class Actor:
                 raise Failed(f"scene {self.scene.n}: tick started no scheduled run ({got['line']}). The organization's "
                              f"clock is {c['now']} ({c['zone']}); its schedules: {rows}. A daily schedule fires once "
                              "a day, at or after its time (DIRECTIONS.md, tick)")
+        elif verb == "clock":  # off camera: the hub's timers and collections run once (`nova tick`), whether or not a schedule is due
+            got = self.hub.tick()
+            self.log(f"[clock] scene {self.scene.n}: {got['line']}")
         elif verb == "page":
             self.hub.page(v)
+        elif verb == "assign":  # off camera: the lead's picks in the batch's Assignee drop-downs ({batch = "SBIRB-1", topics = {"1" = "ethan"}})
+            self.hub.assign(v["batch"], [f"{t}={m}" for t, m in v["topics"].items()])
+            self.log(f"[assign] scene {self.scene.n}: {v['batch']}: {v['topics']}")
+        elif verb == "finish":  # off camera: the SME writes every field left, and sends the submission to management ({submission, sme, manager})
+            self.hub.finish(v["submission"], v["sme"], v["manager"])
+            self.log(f"[finish] scene {self.scene.n}: {v['submission']} finished by {v['sme']}, for {v['manager']}")
+        elif verb == "propose":  # off camera: a change proposed from the chat, as the setup server's propose_change ({member, kind, id, ops, note})
+            got = self.hub.propose(v["member"], {k: x for k, x in v.items() if k != "member"})
+            self.log(f"[propose] scene {self.scene.n}: {v['id']} version {got['version']}: {got['link']}")
         elif verb == "switch":
             self.rec.ready("page")
 

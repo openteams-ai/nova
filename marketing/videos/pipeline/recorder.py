@@ -159,6 +159,16 @@ ONE_PANE = ("strip",)  # kept things drawn once across a split frame: on the lef
 NO_STRIP = {"track": [], "stage": None, "on": False, "name": None}
 
 
+def collabora_quiet() -> str:
+    """Collabora's first-run tour is marked seen in the browser's own storage, for its origin only (a recording of an office
+    document would otherwise open on the tour's dialog, and its overlay stops clicks on the document)."""
+    port = (re.search(r":(\d+)", os.environ.get("NOVA_COLLABORA_URL", "")) or [None, ""])[1]
+    if not port:
+        return "/* no Collabora */"
+    return ("if (location.port === '%s') { for (const t of ['text', 'spreadsheet', 'presentation', 'drawing']) "
+            "localStorage.setItem(t + '.onboardingTourSeen', 'true'); }" % port)
+
+
 class Recorder:
     def __init__(self, base: str, work: Path, log=print, passphrases: dict | None = None, slow: float = 1.0,
                  dev: bool = True, theme: str = T.DEFAULT):
@@ -224,6 +234,7 @@ class Recorder:
         # the overlay's colours for this theme, before the overlay itself (overlay.js reads window.__phvPalette)
         ctx.add_init_script(script=overlay_palette(self.theme))
         ctx.add_init_script(path=str(HERE / "overlay.js"))
+        ctx.add_init_script(script=collabora_quiet())
         for name, (script, handles) in self._kept.items():  # what the scenes before kept on every page
             if first or name not in ONE_PANE:
                 handles.append(ctx.add_init_script(script=script))  # tracked: the next keep() takes it back too

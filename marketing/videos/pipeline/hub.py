@@ -247,9 +247,19 @@ class ScratchHub:
         self.dev = dev
         if reach and not self.page_proc:
             self.serve_page()
+        def args(port):
+            # Office documents: with NOVA_COLLABORA_URL set (a Collabora the machine already runs, e.g. scripts/test-collabora.sh on
+            # 19981), Collabora reaches this hub through the docker bridge's address (NOVA_VIDEO_WOPI_HOST, 172.17.0.1)
+            wopi = []
+            if self.env.get("NOVA_COLLABORA_URL"):
+                host = os.environ.get("NOVA_VIDEO_WOPI_HOST", "172.17.0.1")
+                self.env["NOVA_WOPI_BASE"] = f"http://{host}:{port}"
+                self.env.setdefault("NOVA_COLLABORA_CONVERT_URL", self.env["NOVA_COLLABORA_URL"])
+                wopi = ["--wopi-host", host]
+            return ["--state", str(self.state), "serve", *(["--dev"] if dev else []), "--port", str(port),
+                    "--tick-interval", "0", *wopi]
         self.proc, self.port = self._start(
-            lambda port: ["--state", str(self.state), "serve", *(["--dev"] if dev else []), "--port", str(port),
-                          "--tick-interval", "0"],
+            args,
             "Nova on http://", "hub", lambda: self.want_port or free_port())
         self.log(f"[hub] serving on {self.base}" + ("" if dev else " (no dev sign-in: passphrases)"))
 
@@ -281,6 +291,15 @@ class ScratchHub:
         m = re.search(r"started (\d+) scheduled run\(s\); flagged (\d+) overdue", line)
         self.log(f"[hub] tick: {line}")
         return {"started": int(m[1]) if m else None, "flagged": int(m[2]) if m else None, "line": line}
+
+    def assign(self, key: str, picks: list[str]) -> None:
+        self.ctl("assign", key, *picks)
+
+    def finish(self, key: str, sme: str, manager: str) -> None:
+        self.ctl("finish", key, sme, manager)
+
+    def propose(self, member: str, change: dict) -> dict:
+        return self.ctl("propose", member, json.dumps(change))
 
     def record(self, key: str) -> dict | None:
         return self.ctl("record", key)
