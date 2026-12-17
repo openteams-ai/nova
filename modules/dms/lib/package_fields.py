@@ -342,13 +342,8 @@ def pdf_pages(data: bytes, ext: str) -> int | None:
     pdf = collabora.convert(data, ext, "pdf")
     if not pdf:
         return None
-    try:
-        import io
-
-        from pypdf import PdfReader
-        return len(PdfReader(io.BytesIO(pdf)).pages)
-    except Exception:  # noqa: BLE001 - pypdf raises many kinds for a file it cannot read: no count
-        return None
+    from nova import filetext
+    return filetext.pdf_page_count(pdf)
 
 
 def _page_problems(hub, pkg_docs: list, pages: dict) -> tuple[list[str], list[str]]:
