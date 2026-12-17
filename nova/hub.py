@@ -297,7 +297,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise SetupError(self.db.unfinished_load())  # half a seed, or one still being loaded
         # every write reads them: once in a transaction, and kept between transactions and requests (the store's notes)
         self.db.cache(*{t for t, _ in self.KINDS.values()}, "settings", "roles", "data_classes")
-        self.db.memoized_gets |= {"records"}  # a write's checks read the same few records (what owns it, what it sits under) again and again
+        self.db.memoized_gets |= {"records", "members"}  # a write's checks read the same few records (what owns it, what it sits under) again and again
         self.db.on_write.append(self._definition_written)  # a request that writes one reads them afresh from then on
         self.track = Track(self.db, hub_secret(self.state_dir), anchors_for(self.state_dir))
         self.track.barred = self.web_barred  # the bottom of the isolation of agents with internet access
@@ -3463,11 +3463,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         row = self.db.members.get(mid)
         if not row:
             raise NotFound(f"there is no member {mid!r}")
+        return self._member_made(row, mid)
+
+    def _member_made(self, row: dict, mid: str) -> dict:
         row["profile"] = dict(row.get("profile") or {})
         row["roles"] = self.roles_of(mid)
         if acting.client_for(mid):
             row["via_model"] = acting.client_for(mid)
         return row
+
+    def members_by_id(self, mids) -> list[dict | None]:
+        """``member`` of each id, the members read in one query: a list in the order asked, ``None`` where there is no such member."""
+        mids = list(mids)
+        return [self._member_made(row, mid) if row else None for mid, row in zip(mids, self.db.members.get_many(mids))]
 
     # a member's own settings: how the hub looks and behaves for them. Each has a fixed set of values, the first
     # the default; nothing else is kept.
@@ -3715,10 +3723,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         persons_only = persons_only or self.role_people_only(rid)
         agents_only = self.role_agents_only(rid)
         out = []
-        for (_, _, s) in self.authz.read(obj=f"group:{rid}", relation="member"):
-            try:
-                m = self.member(s.split(":", 1)[1])
-            except NotFound:
+        subjects = [s.split(":", 1)[1] for (_, _, s) in self.authz.read(obj=f"group:{rid}", relation="member")]
+        for m in self.members_by_id(subjects):
+            if m is None:
                 continue
             if m["status"] == "active" and (m["kind"] == "person" or not persons_only) and (m["kind"] != "person" or not agents_only):
                 out.append(m)
