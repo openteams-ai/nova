@@ -705,7 +705,7 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_submissi
     assert "sent_back_note" not in [f["name"] for f in firm.record_type("SbirPackage").fields]       # no field of its own: a comment
     (c,) = people_comments(firm, ref)
     assert c["by"] == "daniel" and c["body"] == f"Sent back to the SME: {NOTE}" and c["agent"] is False
-    assert len(firm.db.events.find({"action": "comment.added", "subject": ref})) == 1                  # once for the send-back
+    assert len(firm.db.events.find({"action": "comment.added", "subject": ref, "actor": "daniel"})) == 1   # once for the send-back (Nova's note on accepting is the lead's)
     assert signed_meanings(firm, ref) == []                                                           # an unsigned move: it is the manager's note, not a signature
     moved = firm.db.events.find({"action": "record.transitioned", "subject": ref}, sort="seq")[-1]
     assert (moved["data"]["from"], moved["data"]["to"]) == ("review", "drafting")                    # out of review, by the send-back
