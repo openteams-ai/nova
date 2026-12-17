@@ -144,21 +144,9 @@ def test_a_person_in_a_group_the_owner_does_not_reach_gets_a_passphrase_and_no_s
     assert not [t for t in _run(hub, INBOX) if "setup code" in t.lower()]
 
 
-class AloneNotYet(Exception):
-    """The people step's stop that names #121: the one failure this test expects."""
-
-
-@pytest.mark.xfail(strict=True, raises=AloneNotYet, reason="the owner approves alone only once #121 Phase 2 gives "
-                   "approve_roles alone=\"<reason>\" (hubctl passes it as soon as the parameter exists): today every "
-                   "group of the openteams overlay is held back and needs a second policy owner")
-def test_a_held_back_group_ends_approved_by_the_owner(built):
+def test_a_held_back_group_ends_approved_by_the_owner_alone(built):
     hub, *_ = built
-    try:
-        hub.people([{"id": "kit", "name": "Kit Roy", "groups": ["director"], "theme": None}])
-    except RuntimeError as e:  # a failure of the fixture or of anything else is a RuntimeError too: it must fail
-        if "#121" not in str(e):
-            raise
-        raise AloneNotYet(str(e)) from e
+    hub.people([{"id": "kit", "name": "Kit Roy", "groups": ["director"], "theme": None}])   # the owner asked: approved alone (#121)
     assert "director" in _run(hub, SHOW)["kit"][0]
 
 
@@ -178,16 +166,6 @@ def test_hubctl_runs_a_passphrase_again_when_the_database_loses_the_transaction_
     assert got.returncode == 0, got.stderr[-1500:]
     out = json.loads(got.stdout.strip().splitlines()[-1])
     assert out["commits"] >= 2 and out["in"] is True
-
-
-def test_a_held_back_group_waits_for_the_owners_approval_and_the_build_says_so(built):
-    hub, *_ = built
-    # a group that approves changes is only requested when an owner adds a person: approving it needs the owner's own
-    # approval (#121), which Nova does not give yet, so the step stops and says why instead of recording without it
-    with pytest.raises(RuntimeError) as e:
-        hub.people([{"id": "dee", "name": "Dee Fox", "groups": ["director"], "theme": None}])
-    assert "#121" in str(e.value)
-    assert _run(hub, SHOW)["dee"][2]["roles"] == ["director"]
 
 
 ACK = ("import sys,json\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[2])\nimport hubctl\n"
