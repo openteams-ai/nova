@@ -119,6 +119,33 @@ def templates_for(hub, rows: list[dict], general: str) -> tuple[list[str | None]
     return got, problems
 
 
+# ------------------------------------------------------------------------------------------ the solicitation's rules
+def _profile(hub, row: dict):
+    """The in-force SbirSolicitation of a topic row's solicitation number, or None (also when the type is not installed)."""
+    if hub.record_type("SbirSolicitation") is None or not _one(row.get("solicitation_number")):
+        return None
+    return _lb().solicitation.profile_for(hub, row.get("solicitation_number"))
+
+
+def cap_problems(hub, rows: list[dict]) -> list[str]:
+    """In words, each solicitation whose proposal cap (``max_proposals`` of its in-force profile) the accept would pass: the
+    submissions already made for it that are not withdrawn (withdrawn, or withdrawn after it was submitted), plus the topics of ``rows``
+    for it. A solicitation with no profile in force, or with no cap, is not limited. Checked before anything is made."""
+    by: dict = {}
+    for row in rows:
+        if (profile := _profile(hub, row)) and profile.get("max_proposals"):
+            by.setdefault(_one(row.get("solicitation_number")).casefold(), [profile, row, 0])[2] += 1
+    out = []
+    for key, (profile, row, new) in by.items():
+        kept = [p for p in hub.records.search("SbirPackage", limit=None)
+                if _one(p.get("solicitation_number")).casefold() == key and p.get("status") != "withdrawn" and p.get("result") != "withdrawn"]
+        cap = int(profile["max_proposals"])
+        if len(kept) + new > cap:
+            out.append(f"Solicitation {_one(row.get('solicitation_number'))} allows {cap} proposal(s) per company: {len(kept)} submission(s) "
+                       f"already made and not withdrawn, and {new} topic(s) assigned in this batch would make {len(kept) + new}. Assign fewer topics, or withdraw a submission.")
+    return out
+
+
 def act_find_template(engine, run, step, params, actor):
     """``openteams.sbir-find-template``: the accept edge's step before ``make``. For each topic assigned in the batch's table, the
     template its submission is made from (``template_for``: its agency and phase, then the parent agency, then the general template, the
@@ -132,6 +159,8 @@ def act_find_template(engine, run, step, params, actor):
         raise ValueError("openteams.sbir-find-template: the run is about a batch")
     ids = _lb().source.row_ids(batch.get("topics") or [])
     picked = [(ids[k], r) for k, r in enumerate(batch.get("topics") or []) if r.get("assignee")]
+    if capped := cap_problems(hub, [r for _, r in picked]):
+        raise ValueError(f"{NOT_ACCEPTED} {' '.join(capped)} Nothing was made.")
     got, problems = templates_for(hub, [r for _, r in picked], _one(params.get("template")) or TEMPLATE)
     if problems:
         raise ValueError(f"{NOT_ACCEPTED} {' '.join(problems)} Nothing was made.")
@@ -163,6 +192,32 @@ def fill_own_key(hub, actor, run, package: str) -> int:
     fields = next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
     return fields.fill_package(hub, actor, package, {"proposal_key": key}, run_id=run.get("id"),
                                said=f"Filled from the submission's own key ({key})", source="the submission's own key")["filled"]
+
+
+def template_headings(hub, pkg: str) -> list[str]:
+    """The headings of the Word documents of a submission (copies of its template's), in document order."""
+    pf = next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
+    out = []
+    for _, doc in pf.package_documents(hub, pkg):
+        att = doc.get("file") if isinstance(doc.get("file"), dict) else None
+        got = hub.db.get_file(att["blob"]) if att and att.get("blob") and str(att.get("name") or "").lower().endswith(".docx") else None
+        out += [h for h, _ in pf.section_words(got[0]).values()] if got else []
+    return out
+
+
+def say_profile(hub, who, run, pkg: str, profile, phase: str) -> None:
+    """A comment on the submission about the solicitation's rules: none in force (no limits or checklist apply), or the sections the
+    solicitation asks for that the template lacks or has out of order. The accept goes on either way. ``who``: the member who writes
+    it, the lead who accepted (a workflow's own actor reaches its own record only, and the submission is another record)."""
+    from nova.live import live_of
+    if profile is None:
+        words = "No solicitation record was in force for this topic's solicitation, so no limits or portal checklist apply."
+    else:
+        problems = _lb().solicitation.heading_problems(profile, phase, template_headings(hub, pkg))
+        if not problems:
+            return
+        words = "The template does not match the solicitation's sections. " + " ".join(problems)
+    live_of(hub).comment(who, pkg, f"Nova: {words}", run=str(run.get("id") or ""))
 
 
 def act_accept_batch(engine, run, step, params, actor):
@@ -207,16 +262,24 @@ def act_accept_batch(engine, run, step, params, actor):
         if agency:
             fields["agency_record"] = {"reference": agency}
         title = _one(f"{row.get('topic_number') or ident} {row.get('title') or ''}")[:200]
+        profile = _profile(hub, row)
+        phase = phase_of(row.get("phase"))
+        sol = lb.solicitation
+        portal = sol.portal_for(profile, phase) if profile else []
+        if portal:
+            fields["portal_checklist"] = [{"name": x["heading"], "guidance": x["guidance"], "done": False} for x in portal]
+        extra = {"limits": sol.limits_for(profile, phase)} if profile else {}
         got = make(engine, run, step, {"template": _one(found.get(ident)) or general, "into": into, "kind": "SbirPackage", "keeper": sme, "title": title,
                                        "every_field_required": True, "no_task": True,
                                        "values": known_values(hub, row, sme), "values_from": hub.key_of(ref) or "",
-                                       "fields": fields}, actor)
+                                       "fields": fields, **extra}, actor)
         pref = str((got or {}).get("package") or "")
         if not pref:
             why = _one((got or {}).get("summary")) or "nothing said why"
             raise ValueError(f"{NOT_ACCEPTED} The submission for {ident} could not be made. {why} Nothing was made.")
         made.append(pref)
         fill_own_key(hub, actor, run, pref)
+        say_profile(hub, hub.member(lead) or actor, run, pref, profile, phase)
         keys.append(hub.key_of(pref) or pref.split("/", 1)[1])
         row.update({"assignee": sme, "submission": {"reference": pref}})
     shown = ", ".join(keys)

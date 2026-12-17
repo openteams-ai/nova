@@ -190,6 +190,8 @@ def decision(values, ctx, hub) -> list[str]:
     find = next((s for s in wf.steps if s.action == "openteams.sbir-find-template"), None)
     named = ((find.params if find is not None else {}).get("template") or "").strip() or _lb().assign.TEMPLATE
     picked = [r for r in rows if r.get("assignee")]
+    if capped := _lb().assign.cap_problems(hub, picked):   # the proposal cap comes first, as the find step checks it
+        return [f"{_lb().assign.NOT_ACCEPTED} {' '.join(capped)} Nothing was made."]
     _, problems = _lb().assign.templates_for(hub, picked, named)   # the very check the accept's find-template step makes
     return [f"{_lb().assign.NOT_ACCEPTED} {' '.join(problems)} Nothing was made. Ask document control to release a template, then accept the batch."] if problems else []
 
