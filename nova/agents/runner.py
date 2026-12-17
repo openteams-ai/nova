@@ -29,6 +29,7 @@ notices and stops.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 import urllib.error
@@ -345,22 +346,30 @@ class AgentRunner:
         handled = 0
         for item in self.client.inbox():
             try:
-                if item["kind"] == "notice":
-                    if not (item.get("output") or {}).get("mention"):
-                        continue  # other notices are for people
-                    if item["id"] in self.set_aside:
-                        continue
-                    try:
-                        self.answer_mention(me, item)
-                    except Refused as exc:  # a reply this record denies it; agent-wide failures show in ``me()`` next round
-                        self.log(f"[{me['id']}] skipped {item['id']}: {exc}")
-                        continue
-                else:
-                    self.handle(me, item)
+                with self._step_scope():
+                    if item["kind"] == "notice":
+                        if not (item.get("output") or {}).get("mention"):
+                            continue  # other notices are for people
+                        if item["id"] in self.set_aside:
+                            continue
+                        try:
+                            self.answer_mention(me, item)
+                        except Refused as exc:  # a reply this record denies it; agent-wide failures show in ``me()`` next round
+                            self.log(f"[{me['id']}] skipped {item['id']}: {exc}")
+                            continue
+                    else:
+                        self.handle(me, item)
                 handled += 1
             except Rejected as exc:  # e.g. another member took it first
                 self.log(f"[{me['id']}] skipped {item['id']}: {exc}")
         return handled
+
+    def _step_scope(self):
+        """One step of work: the definitions and who may do what are read from the database at most once in it, however many
+        calls it makes (the store's ``reads_once``, for the cached collections only). Nothing, where the hub is not in this
+        process."""
+        hub = getattr(self.client, "hub", None)
+        return hub.db.reads_once(cached_only=True) if hub is not None else contextlib.nullcontext()
 
     def answer_mention(self, me: dict, item: dict) -> str:
         """Answer in the thread it was mentioned in, from what it was given there. A reply the hub does not take is

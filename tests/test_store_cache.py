@@ -249,3 +249,47 @@ def test_a_fixed_action_reads_no_cached_collection_from_the_database_once_the_pr
         hub._defs_reset()
         action()
     assert [n for n in asked if n in hub.db.cached] == []
+
+
+def test_a_share_or_an_unshare_one_store_made_takes_effect_at_the_next_transaction_of_another(store):
+    from nova.authz import LocalAuthorizer
+    a = LocalAuthorizer(store)
+    other = Store(database=store.name)
+    b = LocalAuthorizer(other)
+    a.write([("group:x", "member", "member:p")])
+    with other:
+        assert b.read(obj="group:x") == [("group:x", "member", "member:p")]
+    a.delete([("group:x", "member", "member:p")])
+    with other:
+        assert b.read(obj="group:x") == []
+    a.write([("group:x", "member", "member:q")])
+    with other.reads_once():
+        assert b.read(obj="group:x") == [("group:x", "member", "member:q")]
+
+
+def test_an_agent_step_reads_the_definitions_once_and_the_rest_as_it_is(hub, monkeypatch):
+    from nova.agents.runner import AgentRunner, LocalClient
+    me = next(m["id"] for m in hub.members("agent"))
+    runner = AgentRunner(LocalClient(hub, me), hub.models, lambda *_: None)
+    asked = []
+    real = st.Collection._read
+
+    def counted(self_, key, load, gets=False):
+        def counting():
+            asked.append(self_.name)
+            return load()
+        return real(self_, key, counting, gets)
+    monkeypatch.setattr(st.Collection, "_read", counted)
+    with hub.db:   # makes the counters
+        hub.db.roles.find()
+    with runner._step_scope():
+        asked.clear()
+        for _ in range(4):
+            hub.db.roles.find({"x": 1})      # a cached collection: read once in the step
+            hub.db.items.find({"x": 1})      # one that changes as the step works: read each time
+        assert asked.count("roles") == 1
+        assert asked.count("items") == 4
+    asked.clear()
+    hub.db.roles.find({"x": 1})
+    hub.db.roles.find({"x": 1})
+    assert asked.count("roles") == 2   # outside the step, as before

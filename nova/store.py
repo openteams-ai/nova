@@ -30,7 +30,7 @@ except in a request that only reads (``reads_once``: a page): its reads of those
 id too (``read_once_gets``: a run, a member, a record), are made once and kept for the request, and forgotten by this
 thread's first write to the collection. A page that names three hundred records asked for the same few rows thousands of times.
 
-A collection named in ``store.cached`` (``cache()``: the definitions, the settings, who may do what) is also kept for the whole
+A collection named in ``store.cached`` (``cache()``: the definitions, the settings, roles, data classes and who may do what) is also kept for the whole
 process, between transactions and requests, and never served stale. The database holds a counter for each of them, in
 ``cache_gens`` (``{_id: <collection>, gen: n, tok: <random>}``). Every write to a cached collection raises its counter in the
 same transaction (a write outside one raises it right after), so a rolled-back write raises nothing and a committed one can
@@ -40,7 +40,7 @@ counter and the read: the rows a snapshot sees are those its counters name, and 
 committed rows are kept: a transaction that wrote a collection neither takes the process's copy of it nor adds to it, and a
 request that only reads adds a read only when the counter is still the one it began with. Each read is given its own copy.
 The last two counters of a collection are kept (``_Shared``), within a bound on the whole. Outside any transaction or request
-every read goes to the database. A collection with no counter (never written through the store) is never kept, and what
+every read goes to the database (an agent's step is a request for these only: ``reads_once(cached_only=True)``). A collection with no counter (never written through the store) is never kept, and what
 writes around the store (``cli`` loads, ``seed``'s drops, a test restoring a snapshot) calls ``forget_cache``.
 """
 
@@ -653,19 +653,23 @@ class Store:
         once = getattr(self._request, "reads", None)
         if once is None or not (coll in self.memoized or coll in self.read_once or (gets and coll in self.read_once_gets)):
             return None
+        if getattr(self._request, "cached_only", False) and coll not in self.cached:
+            return None
         return once.setdefault(coll, {})
 
     @contextlib.contextmanager
-    def reads_once(self):
+    def reads_once(self, cached_only: bool = False):
         """For the length of one request that only reads, in this thread: the rows it reads of the definitions, of the
         settings and of who may do what, and each run, member, role and record it reads by its id, are read from the
         database once and kept (a write to the collection, by this thread, forgets what was kept of it). Each request
         starts from the database as it is then. Not for a request that writes: it reads what it checks in its own
-        transaction."""
+        transaction. ``cached_only``: only the collections in ``cached`` are read once so (the counters once): for a stretch
+        of work that goes on for a while and writes (an agent's step), whose runs, items and records must be read as they are."""
         if getattr(self._request, "reads", None) is not None:
             yield
             return
         self._request.reads = {}
+        self._request.cached_only = cached_only
         self._request.gens, self._request.dirty = None, set()
         try:
             yield
