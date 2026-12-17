@@ -410,8 +410,8 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
                     "openteams.sbir-accept-batch", "openteams.sbir-find-template", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
-                    "openteams.sbir-fill-document"}
-    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document"}   # the review and the filled chunk, written unread into the record's own files
+                    "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-supersede-profile"}
+    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile"}   # the review and the filled chunk, written unread into the record's own files
     assert {"openteams-sbir-review", "openteams-sbir-fill", "openteams.sbir-start"} <= set(m.guards) and "openteams.sbir-withdraw-start" not in m.guards
     assert {"openteams-sbir-review", "openteams-sbir-fill"} <= set(m.standins)
     assert "openteams.sbir-collect" in m.ticks and m.ticks["openteams.sbir-collect"]["every"] >= 30
@@ -453,7 +453,7 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
     assert agent["profile"]["max_risk"] == "low" and agent["profile"]["thinking"] == "high"
-    assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-fill"]
+    assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-fill", "openteams-sbir-solicitation"]
     assert "sbir-analyst" in overlay["internet"]["agents"] and overlay["internet"]["only"]["sbir-analyst"] == ["fetch"]
     assert overlay["internet"]["comments"]["agents"] == ["sbir-analyst"]
     assert any("sbir-analyst" in h["agents"] for h in overlay["models"]["hosted"])
