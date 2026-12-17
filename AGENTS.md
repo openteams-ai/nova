@@ -15,7 +15,7 @@ Notes for anyone, human or agent, changing this code.
   transactions; files in GridFS); there is no SQLite, not even for tests. pytest is for tests only.
   h5py is an optional extra (`nova[hdf5]`, in the image), imported only in `nova/seed_h5.py` and only when a seed is
   written or read as one HDF5 file.
-  mongod, SearXNG, rclone and Collabora (CODE, `--build-arg NOVA_COLLABORA=0` leaves it out) ship in the image beside Nova
+  mongod, SearXNG, rclone, Graphviz and Collabora (CODE, `--build-arg NOVA_COLLABORA=0` leaves it out) ship in the image beside Nova
   (`pixi.toml`, `Dockerfile`, `scripts/tapas-start.sh`) and are not part of its runtime.
 - **The core knows nothing about any one organization.** Anything of one trade belongs in that trade's own module. There are no packs: the layers are core, modules, connectors, the base
   organization and an overlay (`docs/overlays.md`). `tests/test_core_is_neutral.py` fails if the core's code, or any page
