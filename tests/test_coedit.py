@@ -31,15 +31,14 @@ TEXT = f"Visitors sign in at the front desk. The duty manager will {OLD}. Badges
 AGENT, PERSON = "scribe-agent", "rana"
 
 
-@pytest.fixture
-def stage(hub):
-    """A draft Word document kept by rana, her comment mentions the agent, and Nova's WOPI endpoint is served to the test
-    Collabora. Yields ``(hub, wopi, host, ref, mention)``."""
+def staged(hub, blocks):
+    """A draft Word document of ``blocks`` kept by rana, her comment mentions the agent, and Nova's WOPI endpoint is served to
+    the test Collabora. Yields ``(hub, wopi, host, ref, mention)``."""
     H.require_collabora()
 
     dms_org(hub)
     rana = M(hub, PERSON)
-    att = hub.add_file(rana, "Document", office_write.docx("Visitors", [("h1", "Visitors"), ("p", TEXT)]), "Visitors.docx", DOCX)
+    att = hub.add_file(rana, "Document", office_write.docx("Visitors", blocks), "Visitors.docx", DOCX)
     rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft", "file": att})
     ref = f"Document/{rec['id']}"
     # the agent has the access any member of the author group has (the scheme's lists); it has no direct writes, and it is not
@@ -53,6 +52,20 @@ def stage(hub):
         yield hub, w, host, ref, asked(hub, ref)
     finally:
         host.stop()
+
+
+@pytest.fixture
+def stage(hub):
+    yield from staged(hub, [("h1", "Visitors"), ("p", TEXT)])
+
+
+TASKS = [["Build alpha", "Ann", "May"], ["Test beta", "Bo", "June"]]
+
+
+@pytest.fixture
+def stage_grid(hub):
+    """The same, with a table of tasks (a header and two rows) between two paragraphs."""
+    yield from staged(hub, [("h1", "Plan"), ("p", "Tasks follow."), ("table", ["Task", "Owner", "Due"], TASKS), ("p", "Closing words.")])
 
 
 def asked(hub, ref, by=PERSON, text=f"@{AGENT} please change the two days to the same day"):
@@ -96,6 +109,30 @@ def test_a_plan_is_checked_against_its_schema_and_a_model_cannot_slip_in_a_comma
                 {"steps": [replace()], "uno": "x"}):
         with pytest.raises(Invalid):
             ce.check_plan(bad)
+
+
+def test_an_add_row_step_is_checked_and_a_model_cannot_slip_in_anything_else():
+    row = {"op": "add_row", "after": "Build alpha", "cells": ["Docs", "Cy", "July"]}
+    assert ce.check_plan({"steps": [row]}) == [row]
+    assert ce.check_plan([{**row, "cells": ["", "Cy"]}])[0]["cells"] == ["", "Cy"]      # a cell may be left empty
+    assert ce.check_plan([{**row, "cells": ["x"] * ce.MAX_CELLS}])
+    for bad in ({**row, "cells": []},                                                     # no cells
+                {**row, "cells": ["", "  "]},                                             # none with words
+                {**row, "cells": ["x"] * (ce.MAX_CELLS + 1)},                              # too many
+                {**row, "cells": ["two\nlines"]}, {**row, "cells": ["a\tb"]},              # one line, plain
+                {**row, "cells": ["ok", 7]}, {**row, "cells": "Docs"}, {**row, "cells": None},   # text in a list
+                {**row, "cells": ["x" * (ce.MAX_TEXT + 1)]},
+                {**row, "after": "two\nlines"}, {**row, "after": "  "}, {**row, "after": 3},
+                {"op": "add_row", "after": "a"},                                           # cells missing
+                {**row, "text": "extra"}, {**row, "uno": ".uno:Quit"}):                    # nothing else rides along
+        with pytest.raises(Invalid):
+            ce.check_plan({"steps": [bad]})
+
+
+def test_a_report_says_what_a_row_step_asked():
+    plan = ce.check_plan([{"op": "add_row", "after": "Build alpha", "cells": ["Docs", "Cy"]}])
+    said = ce.report_words(plan, {"steps": [{"n": 1, "applied": False, "why": "no table"}], "applied": 0, "saved": False, "stopped": ""})
+    assert "add a row after \u201cBuild alpha\u201d with the cells \u201cDocs\u201d, \u201cCy\u201d: not applied: no table" in said
 
 
 # ------------------------------------------------------------------------------------------------ the rules
@@ -327,3 +364,83 @@ def test_a_person_with_the_file_open_sees_the_agents_change_arrive_and_the_saved
     assert re.search(r"<w:ins\b", body) and re.search(r"<w:del\b", body) and "The brief says same-day." in doc["word/comments.xml"]
     assert set(re.findall(r'w:author="([^"]*)"', body + doc["word/comments.xml"])) == {name}
     assert versions(hub, ref)[-1]["actor"] == AGENT
+
+
+# ------------------------------------------------------------------------------------------------ rows added to a table
+def add_row(after, *cells):
+    return {"op": "add_row", "after": after, "cells": list(cells)}
+
+
+def table_rows(hub, ref):
+    """The saved file's table as ``[(cells, row is a tracked insertion)]``."""
+    body = docx_parts(hub, ref)["word/document.xml"]
+    out = []
+    for tr in re.findall(r"<w:tr\b.*?</w:tr>", body, re.S):
+        cells = ["".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", c)).replace("\u200d", "") for c in re.findall(r"<w:tc>.*?</w:tc>", tr, re.S)]
+        out.append((cells, bool(re.search(r"<w:trPr>.*?<w:ins\b.*?</w:trPr>", tr, re.S))))
+    return out
+
+
+def test_an_agent_adds_rows_to_a_table_as_tracked_changes(stage_grid):
+    hub, w, host, ref, row = stage_grid
+    res = ce.Coedit(w).edit(row["id"], {"steps": [add_row("Build alpha", "Docs", "Cy", "July"),
+                                                   add_row("Docs", "Release", "Di"),            # after the row just added
+                                                   add_row("Test beta", "Review", "Ed", "Aug")]})
+    assert res["stopped"] == "" and res["applied"] == 3 and res["saved"], res
+    rows = table_rows(hub, ref)
+    assert [c for c, _ in rows] == [["Task", "Owner", "Due"], ["Build alpha", "Ann", "May"], ["Docs", "Cy", "July"],
+                                    ["Release", "Di", ""], ["Test beta", "Bo", "June"], ["Review", "Ed", "Aug"]]
+    assert [new for _, new in rows] == [False, False, True, True, False, True]            # the three new rows are tracked
+    assert [(e["data"]["op"], e["data"]["applied"]) for e in events(hub, "coedit.step")] == [("add_row", True)] * 3
+
+
+def test_a_row_after_words_outside_a_table_is_not_applied_and_the_document_is_as_it_was(stage_grid):
+    hub, w, host, ref, row = stage_grid
+    res = ce.Coedit(w).edit(row["id"], {"steps": [add_row("Tasks follow.", "x"),                 # a paragraph, not a table
+                                                   add_row("Ann", "x"),                           # a table, but not its first cell
+                                                   add_row("Build alpha", "a", "b", "c", "d"),    # more cells than the row has
+                                                   add_row("no such words", "x")]})
+    assert [s["applied"] for s in res["steps"]] == [False] * 4 and not res["saved"] and len(versions(hub, ref)) == 1
+    assert [s["why"] for s in res["steps"]][1:3] == ["the passage is not in the first cell of a row", "the row has 3 cells, and 4 were given"]
+    assert "not in a table" in res["steps"][0]["why"]
+    assert not any(new for _, new in table_rows(hub, ref)) and len(table_rows(hub, ref)) == 3
+
+
+def test_a_switched_off_agent_has_its_rows_taken_back(stage_grid):
+    hub, w, host, ref, row = stage_grid
+    res = Switch(w).edit(row["id"], {"steps": [add_row("Build alpha", "Docs", "Cy", "July"), add_row("Test beta", "Review", "Ed")]})
+    assert "switched off" in res["stopped"] and not res["saved"] and [s["applied"] for s in res["steps"]] == [True]
+    assert len(versions(hub, ref)) == 1
+    text, _ = words_now(w, hub, ref)
+    assert "Docs" not in text and "Cy" not in text and text.count("\t") == 6      # the person's session: the table as it was
+
+
+def test_a_dropped_row_command_is_sent_again_and_the_row_is_still_added(stage_grid, monkeypatch):
+    """The editor drops a table command that follows a selection too soon (as on a loaded machine); the step sends it again
+    after a longer wait. Here the first one is dropped for certain, and the waits before the first try are none."""
+    hub, w, host, ref, row = stage_grid
+    monkeypatch.setattr(ce, "SETTLE_SECONDS", 0.0)
+    monkeypatch.setattr(ce, "CELL_SECONDS", 0.0)
+    sent, dropped = [], []
+    real = ce.CoolSocket.send_uno
+
+    def send_uno(self, command, args=None):
+        sent.append(command)
+        if command == ".uno:InsertRowsAfter" and not dropped:
+            dropped.append(command)
+            return self.mark()
+        return real(self, command, args)
+    monkeypatch.setattr(ce.CoolSocket, "send_uno", send_uno)
+    res = ce.Coedit(w).edit(row["id"], {"steps": [add_row("Build alpha", "Docs", "Cy", "July")]})
+    assert sent.count(".uno:InsertRowsAfter") == 2 and res["applied"] == 1 and res["saved"], res
+    assert [c for c, _ in table_rows(hub, ref)][2] == ["Docs", "Cy", "July"]
+
+
+def test_a_row_the_editor_never_adds_is_reported_as_dropped_and_a_paragraph_as_not_a_table(stage_grid, monkeypatch):
+    hub, w, host, ref, row = stage_grid
+    monkeypatch.setattr(ce, "ROW_SETTLES", (0.0, 0.0, 0.0))
+    real = ce.CoolSocket.send_uno
+    monkeypatch.setattr(ce.CoolSocket, "send_uno", lambda self, c, a=None: self.mark() if c == ".uno:InsertRowsAfter" else real(self, c, a))
+    res = ce.Coedit(w).edit(row["id"], {"steps": [add_row("Build alpha", "x"), add_row("Tasks follow.", "x")]})
+    assert [s["applied"] for s in res["steps"]] == [False, False] and not res["saved"]
+    assert "dropped the command" in res["steps"][0]["why"] and "not in a table row" in res["steps"][1]["why"]

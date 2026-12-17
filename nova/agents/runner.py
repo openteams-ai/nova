@@ -74,14 +74,17 @@ MENTION_READING = (
 # Added to it when the mention may be acted on (``mention.edit`` in what the agent is given): the plan is checked and made by Nova.
 MENTION_EDITING = (
     "\n\nThe comment may ask you to change the Word document. If it does, give your tool edit_file one plan with every "
-    "change: replace, insert or comment steps, each quoting words of the document exactly as they are written, from one "
-    "line and found once. Nova checks the plan and makes the changes as tracked changes, then tells the thread what was "
+    "change: replace, insert, comment or add_row steps, each quoting words of the document exactly as they are written, from one "
+    "line and found once. To grow a table, add_row puts a new row after the row whose first cell you quote, with the "
+    "texts of its cells from the left; one add_row for each item, one after another. Nova checks the plan and makes the changes as tracked changes, then tells the thread what was "
     "changed, so you write no answer of your own after it. If the comment only asks a question, do not use edit_file.")
 # The same, for a mention a workflow step gave (``mention.step``): the words around its name are the step's instructions.
 STEP_EDITING = (
     "\n\nA workflow step gave you this Word document to change, with the instructions in the words around your name. "
-    "Give your tool edit_file one plan with every change the instructions ask: replace, insert or comment steps, each "
-    "quoting words of the document exactly as they are written, from one line and found once. Nova checks the plan and "
+    "Give your tool edit_file one plan with every change the instructions ask: replace, insert, comment or add_row steps, each "
+    "quoting words of the document exactly as they are written, from one line and found once. To grow a table, add_row "
+    "puts a new row after the row whose first cell you quote, with the texts of its cells from the left; one add_row for "
+    "each item, one after another. Nova checks the plan and "
     "makes the changes as tracked changes, then tells the record what was changed, so you write no answer of your own "
     "after it. If the instructions need no change, send no plan.")
 BAD_PLANS = 2           # edit plans a model may send before the agent tells the thread it could not (one correction)

@@ -14,6 +14,8 @@ switched off (``Wopi.verify``).
 * ``replace {find, with}``: the words ``find`` become ``with``.
 * ``insert {after, text}``: ``text`` is put straight after the words ``after``.
 * ``comment {on, text}``: a comment on the words ``on``.
+* ``add_row {after, cells}``: one new row in a table, straight after the row whose first cell holds the words ``after``;
+  ``cells`` are the new row's texts from the left (at most as many as the row has).
 
 Each ``find``, ``after`` and ``on`` quotes words that must be in the document exactly once. A step that does not match,
 or whose effect cannot be read back, is reported as not applied, with the reason, never guessed at: the document is put
@@ -56,8 +58,12 @@ from . import coolws
 MAX_STEPS = 20           # steps in one plan
 MAX_QUOTE = 300          # characters of a quoted passage
 MAX_TEXT = 2000          # characters of new text or of a comment
+MAX_CELLS = 20           # cells in one added row
 EDIT_SECONDS = 120.0     # an edit, from the first join to the leave
 JOIN_SECONDS = 30.0      # the document loads (a cold one is read by Collabora first)
+SETTLE_SECONDS = 0.3     # the editor takes in a selection (a table command sent at once is dropped)
+ROW_SETTLES = (0.0, 1.0, 2.0)   # before each try at adding a row (a dropped command is sent again after a longer wait)
+CELL_SECONDS = 2.0       # the editor says which cell the search selected (it says nothing when it is the one it was in)
 STEP_SECONDS = 15.0      # one command's reply
 SAVE_SECONDS = 30.0      # the save, answered by Collabora and by Nova
 UNDO_SECONDS = 10.0      # taking the steps back after a stop
@@ -66,8 +72,10 @@ MAX_TEXT_READ = 4 * 1024 * 1024  # the words of a document read back for a check
 
 PLAN_EXAMPLE = ('{"steps": [{"op": "replace", "find": "words as written", "with": "new words"}, '
                 '{"op": "insert", "after": "words as written", "text": "added words"}, '
-                '{"op": "comment", "on": "words as written", "text": "why"}]}')
-OPS = {"replace": ("find", "with"), "insert": ("after", "text"), "comment": ("on", "text")}
+                '{"op": "comment", "on": "words as written", "text": "why"}, '
+                '{"op": "add_row", "after": "first cell of a row", "cells": ["first cell", "second cell"]}]}')
+OPS = {"replace": ("find", "with"), "insert": ("after", "text"), "comment": ("on", "text"), "add_row": ("after", "cells")}
+ZWJ = "\u200d"           # what Collabora shows in the empty first cell of a row it has just added as a tracked change
 
 
 def _step_of(row: dict) -> dict:
@@ -118,14 +126,56 @@ class Stopped(Exception):
 
 
 # ------------------------------------------------------------------------------------------------ the plan
+def _check_quote(n: int, key: str, v) -> list[str]:
+    """The problems of a quoted passage: one line of text, at most ``MAX_QUOTE`` characters."""
+    if not isinstance(v, str):
+        return [f"step {n}: {key} is required text"]
+    if not v.strip() or "\n" in v or "\r" in v:
+        return [f"step {n}: {key} quotes words of one line of the document"]
+    if len(v) > MAX_QUOTE:
+        return [f"step {n}: {key} is longer than {MAX_QUOTE} characters"]
+    return []
+
+
+def _check_text(n: int, op: str, key: str, v) -> list[str]:
+    """The problems of new text or a comment: at most ``MAX_TEXT`` characters, plain, and not blank (but a replacement may be)."""
+    if not isinstance(v, str):
+        return [f"step {n}: {key} is required text"]
+    if len(v) > MAX_TEXT:
+        return [f"step {n}: {key} is longer than {MAX_TEXT} characters"]
+    if op != "replace" and not v.strip():
+        return [f"step {n}: {key} is required text"]
+    if any(ord(c) < 32 and c not in "\t" for c in v):
+        return [f"step {n}: {key} is plain text of one line" if op != "comment" else f"step {n}: {key} has a control character"]
+    return []
+
+
+def _check_cells(n: int, v) -> list[str]:
+    """The problems of a new row's cells: a list of one to ``MAX_CELLS`` one-line texts of at most ``MAX_TEXT`` characters,
+    at least one with words in it (a cell is plain: no tab, as a row is read back as tab-separated cells)."""
+    if not isinstance(v, list) or not v:
+        return [f"step {n}: cells is a list of the new row's texts, from the left"]
+    if len(v) > MAX_CELLS:
+        return [f"step {n}: cells has at most {MAX_CELLS} cells, not {len(v)}"]
+    if not all(isinstance(c, str) for c in v):
+        return [f"step {n}: each cell is text"]
+    if any(len(c) > MAX_TEXT for c in v):
+        return [f"step {n}: a cell is longer than {MAX_TEXT} characters"]
+    if any(any(ord(ch) < 32 for ch in c) for c in v):
+        return [f"step {n}: each cell is plain text of one line"]
+    if not any(c.strip() for c in v):
+        return [f"step {n}: cells holds no words"]
+    return []
+
+
 def check_plan(plan) -> list[dict]:
-    """The plan's steps, each ``{op, <its two texts>}``, when the plan fits the schema; else :class:`Invalid` with every
+    """The plan's steps, each ``{op, <its quote>, <its words>}`` (``add_row``'s words are its list of cells), when the plan fits the schema; else :class:`Invalid` with every
     problem in words. ``plan`` is ``{"steps": [...]}`` or the list itself. At most ``MAX_STEPS`` steps; a quoted passage is
     one line of at most ``MAX_QUOTE`` characters, new text and a comment at most ``MAX_TEXT``; nothing else is allowed in a
     step, so a model cannot slip in a command."""
     steps = plan.get("steps") if isinstance(plan, dict) and set(plan) <= {"steps", "reason"} else plan
     if not isinstance(steps, list):
-        raise Invalid('an edit plan is {"steps": [...]}: a list of replace, insert and comment steps')
+        raise Invalid('an edit plan is {"steps": [...]}: a list of replace, insert, comment and add_row steps')
     if not steps:
         raise Invalid("the edit plan has no steps")
     if len(steps) > MAX_STEPS:
@@ -141,21 +191,11 @@ def check_plan(plan) -> list[dict]:
         if extra:
             problems.append(f"step {n}: {', '.join(sorted(map(str, extra)))} is not part of a {op} step")
             continue
-        for key in (quote, words):
-            v = st.get(key)
-            if not isinstance(v, str):
-                problems.append(f"step {n}: {key} is required text")
-            elif key == quote and (not v.strip() or "\n" in v or "\r" in v):
-                problems.append(f"step {n}: {key} quotes words of one line of the document")
-            elif len(v) > (MAX_QUOTE if key == quote else MAX_TEXT):
-                problems.append(f"step {n}: {key} is longer than {MAX_QUOTE if key == quote else MAX_TEXT} characters")
-            elif key == words and op != "replace" and not v.strip():
-                problems.append(f"step {n}: {key} is required text")
-            elif key == words and any(ord(c) < 32 and c not in "\t" for c in v):
-                problems.append(f"step {n}: {key} is plain text of one line" if op != "comment"
-                                else f"step {n}: {key} has a control character")
-        if not problems:
-            out.append({"op": op, quote: st[quote], words: st[words]})
+        found = _check_quote(n, quote, st.get(quote)) + (_check_cells(n, st.get(words)) if op == "add_row"
+                                                          else _check_text(n, op, words, st.get(words)))
+        problems.extend(found)
+        if not found:
+            out.append({"op": op, quote: st[quote], words: st[words] if op != "add_row" else list(st[words])})
     if problems:
         raise Invalid("; ".join(problems[:6]))
     return out
@@ -172,6 +212,7 @@ def report_words(steps: list[dict], result: dict) -> str:
         op = st["op"]
         what = (f"replace {q(st['find'])} with {q(st['with'])}" if op == "replace" else
                 f"insert {q(st['text'])} after {q(st['after'])}" if op == "insert" else
+                f"add a row after {q(st['after'])} with the cells {', '.join(q(c) for c in st['cells'])}" if op == "add_row" else
                 f"comment {q(st['text'])} on {q(st['on'])}")
         lines.append(f"Step {got['n']}, {what}: " + ("applied." if got["applied"] else f"not applied: {got['why']}"))
     n, total = result["applied"], len(steps)
@@ -251,6 +292,12 @@ class CoolSocket:
                     raise Stopped("lost", f"Collabora did not answer: no reply to say {what}")
                 return None
             self.pump(min(left, 0.25))
+
+    def settle(self, seconds: float) -> None:
+        """Take in what Collabora says for ``seconds`` (a table command needs the editor to have taken the selection in)."""
+        end = time.monotonic() + seconds
+        while (left := min(end, self.deadline) - time.monotonic()) > 0:
+            self.pump(min(left, 0.1))
 
     def send_uno(self, command: str, args: dict | None = None) -> int:
         """Send a command; the position in ``log`` to read its replies from."""
@@ -503,7 +550,9 @@ class Coedit:
     def _words(self, sock) -> str:
         """The words of the document as this view reads them (``gettextselection`` of a select all): what a quoted passage is
         looked for in, and what a step's effect is read back from. Tracked deletions are not in it."""
-        sock.send_uno(".uno:SelectAll")
+        sock.send_uno(".uno:GoToStartOfDoc")
+        for _ in range(3):   # in a table the first select all takes the cell, the second the table, the third the document
+            sock.send_uno(".uno:SelectAll")
         at = sock.send("gettextselection mimetype=text/plain;charset=utf-8")
         got = sock.wait(lambda m: m.startswith("textselectioncontent:"), STEP_SECONDS, "the words of the document", since=at)
         text = got[len("textselectioncontent: "):]
@@ -523,6 +572,8 @@ class Coedit:
         if n != 1:
             raise StepNotApplied("the passage is not in the document" if n == 0
                                  else f"the passage is in the document {n} times: it must be quoted exactly once")
+        if op == "add_row":
+            return self._add_row(sock, before, passage, new)
         select = sock.send_uno(".uno:ExecuteSearch", {"SearchItem.SearchString": _s(passage), "SearchItem.Command": _l(FIND),
                                                         "SearchItem.Backward": {"type": "boolean", "value": False}})
         got = sock.wait(lambda m: m.startswith(("searchresultselection:", "searchnotfound:")), STEP_SECONDS,
@@ -554,6 +605,71 @@ class Coedit:
             self._undo(sock, 1)
             raise StepNotApplied("the editor did not make the change that was asked, so it was taken back")
         return 1
+
+    @staticmethod
+    def _find(sock, passage: str, *, settle: bool = False) -> None:
+        """Select the passage (it is in the document once). With ``settle``, wait until the editor has taken the selection in
+        (a command for a table sent in the same breath is dropped): it says which cell it is in, then a moment more."""
+        at = sock.send_uno(".uno:ExecuteSearch", {"SearchItem.SearchString": _s(passage), "SearchItem.Command": _l(FIND),
+                                                    "SearchItem.Backward": {"type": "boolean", "value": False}})
+        got = sock.wait(lambda m: m.startswith(("searchresultselection:", "searchnotfound:")), STEP_SECONDS,
+                        "the passage to be found", since=at)
+        if got.startswith("searchnotfound:"):
+            raise StepNotApplied("the editor did not find the passage")
+        if settle:
+            sock.wait(lambda m: m.startswith("statechanged: .uno:StateTableCell="), CELL_SECONDS, "the cell to be selected",
+                      since=at, required=False)
+            sock.settle(SETTLE_SECONDS)
+
+    def _add_row(self, sock, before: str, passage: str, cells: list[str]) -> int:
+        """Add one row after the row whose first cell holds ``passage`` and write ``cells`` into it from the left, then read
+        the table back (a row is a line of tab-separated cells in the document's words). The number of undo steps it added;
+        :class:`StepNotApplied`, with the document as it was, when the passage is not in the first cell of a table row, the
+        row has fewer cells than asked, or the words read back are not the row asked for."""
+        lines = before.replace(ZWJ, "").split("\n")      # (a row added earlier in the edit shows it in its first cell)
+        at = next(i for i, line in enumerate(lines) if passage in line)       # the passage is in the document once
+        row = lines[at].split("\t")
+        if passage not in row[0]:
+            raise StepNotApplied("the passage is not in the first cell of a row")
+        if len(cells) > len(row):
+            raise StepNotApplied(f"the row has {len(row)} cell{'s' if len(row) != 1 else ''}, and {len(cells)} were given")
+        expect = "\n".join([*lines[:at + 1], "\t".join(cells + [""] * (len(row) - len(cells))), *lines[at + 1:]])
+        # a line with a tab is a row of a table (so a dropped command is retried, each time after a longer settle); a line
+        # without one may be a paragraph, which the editor leaves as it is
+        for settle in (ROW_SETTLES if len(row) > 1 else ROW_SETTLES[:1]):
+            self._find(sock, passage, settle=True)
+            sock.settle(settle)
+            sock.send_uno(".uno:InsertRowsAfter")
+            sock.settle(SETTLE_SECONDS)
+            if self._words(sock).replace(ZWJ, "") != before.replace(ZWJ, ""):
+                break
+        else:
+            raise StepNotApplied("the editor did not add the row (it dropped the command), so no row was added" if len(row) > 1
+                                 else "the passage is not in a table row, so no row was added")
+        self._find(sock, passage, settle=True)       # the selection is now the row's cells: select the passage again,
+        sock.send("key type=input char=0 key=1024")  # and go down into the new row's first cell
+        sock.send("key type=up char=0 key=1024")
+        made = 1
+        for i, text in enumerate(cells):
+            if i:                                    # Tab goes to the next cell
+                sock.send("key type=input char=0 key=1282")
+                sock.send("key type=up char=0 key=1282")
+            if text:
+                sock.send_uno(".uno:InsertText", {"Text": _s(text)})
+                made += 1
+        if self._words(sock).replace(ZWJ, "") != expect:
+            self._back_to(sock, before, made + 1)
+            raise StepNotApplied("the editor did not make the row that was asked, so it was taken back")
+        return made
+
+    def _back_to(self, sock, before: str, most: int) -> None:
+        """Undo, one step at a time and at most ``most`` times, until the document reads as ``before``."""
+        for _ in range(most):
+            if self._words(sock) == before:
+                return
+            self._undo(sock, 1)
+        if self._words(sock) != before:
+            raise Stopped("lost", "a step could not be taken back, so the edit stopped")
 
     @staticmethod
     def _undo(sock, n: int) -> None:
