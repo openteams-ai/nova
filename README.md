@@ -128,8 +128,8 @@ An agent that reads the web, or text a stranger wrote, writes no record: in a wo
 decides on. To talk with an agent, use Tapas's chat, which reaches Nova through its MCP servers (see "MCP" below and
 [docs/tapas.md](docs/tapas.md)).
 
-Whichever way you choose, a change is a proposal that a second policy owner approves, and the rules below are not
-configurable: a module or overlay decides what is high risk and who signs, never whether those rules apply.
+Whichever way you choose, a change is a proposal that a second policy owner approves (or the organization's owner,
+alone, with a reason that is signed and marked on the track), and the rules below are not configurable: a module or overlay decides what is high risk and who signs, never whether those rules apply.
 
 **[docs/customizing.md](docs/customizing.md)** is the guide: each level with a worked example, how to set up agents
 (groups, skills, risk limit, model, sponsor), connecting other systems, and upgrading what is installed.
@@ -150,8 +150,13 @@ These rules are enforced in code and each one has a test (`tests/test_rules.py`)
   must check its work are all checked on the work it is given, and the workflow writes what it answers. Its groups'
   Edit and Create lists alone do not let it create, change, move or attach to records by the API or an MCP tool: that takes
   `direct_writes` in its profile, off unless a second policy owner approved it (taking it away applies at once).
-- **Two policy owners.** Changes are approved by a second policy owner, so Nova refuses whatever leaves fewer than
-  two active ones: switching one off, or taking them out of the policy owner group. If the organization is already down to one (someone
+- **Two policy owners, or the owner alone.** Changes are approved by a second policy owner, so Nova refuses whatever
+  leaves fewer than two active ones: switching one off, or taking them out of the policy owner group. The one exception
+  is the organization's owner (the member who holds the `owner` relation, the first Tapas owner of a new organization):
+  where the two-person rule would stop them, they may **approve alone**, giving a reason, and that is signed and shown on
+  the track as "approved alone by the owner". So a sole owner adds a second director themselves: they ask for the
+  director group, then use "Approve alone" on the request. Only a person at a page, never a token, an agent or MCP, and
+  never for a change to their own groups. One policy owner is enough while that one is the owner. If the organization is already down to one (someone
   left in a hurry), whoever holds the server and its secret adds one: `nova owners recover --grant <member>`.
   The track records that the server holder did it.
 - **Risk tiers.** A step's risk must be within the agent's `max_risk`.

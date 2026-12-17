@@ -369,11 +369,12 @@ class LeaveOutMixin:
                 self._install_extensions(actor, dataclasses.replace(m, extensions=mine), root)
         self._defs_reset()
 
-    def leave_out_waiting(self, actor: dict) -> list[dict]:
-        """What waits for ``actor`` to approve (a policy owner other than who proposed it), for the list of approvals."""
+    def leave_out_waiting(self, actor: dict, alone: bool = False) -> list[dict]:
+        """What waits for ``actor`` to approve (a policy owner other than who proposed it), for the list of approvals;
+        ``alone``: what they proposed themselves instead (the organization's owner may approve it alone)."""
         out = []
         for r in self.leave_out_requests():
-            if r["by"] == actor["id"]:
+            if (r["by"] != actor["id"]) == alone:
                 continue
             names = ", ".join([r["id"], *[d for _, d in r.get("with") or []]])
             out.append({"what": (f"Not using {names} here" if r["mode"] == "leave" else f"Using {names} here again")

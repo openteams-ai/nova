@@ -104,3 +104,35 @@ def test_a_token_call_with_alone_on_a_workflow_approval_is_refused(hub, server):
     code, body = call(server, "POST", f"/api/workflows/{doc['id']}/{p['version']}/approve", token(hub, "rana"),
                       {"alone": "from a token"})
     assert code == 403 and "never with a token" in body
+
+
+# ------------------------------------------------------------------------------- phase 5: lists and the Team page
+def test_the_inbox_lists_what_only_the_owner_may_approve_alone_and_other_directors_see_what_was_approved_alone(hub, server):
+    ask_director(hub, "rana")
+    assert hub.waiting_approvals(M(hub, "rana")) == []                       # nothing a second person could approve
+    (mine,) = hub.waiting_approvals(M(hub, "rana"), alone=True)
+    assert mine["alone"] is True and "Liam" in mine["what"] and mine["href"] == "/team/liam"
+    assert hub.waiting_approvals(M(hub, "amara"), alone=True) == []          # only the owner has the list
+    owner, words = sign_in(hub, server, "rana")
+    page = owner("GET", "/")[1]
+    assert "You may approve these alone, as the organization" in page and "/team/liam" in page
+    hub.approve_roles(M(hub, "rana"), "liam", "no other director")
+    assert hub.waiting_approvals(M(hub, "rana"), alone=True) == []
+    other, _ = sign_in(hub, server, "amara")
+    seen = other("GET", "/")[1]
+    assert "Approved alone by the owner" in seen and "no other director" in seen and 'href="/track/' in seen
+
+
+def test_the_alone_list_holds_the_owners_own_proposals_and_the_plain_list_the_rest(hub):
+    hub.propose("type", M(hub, "rana"), 'id = "Widget"\nscheme = "workshop-service"\n[[field]]\nname = "x"\n')
+    hub.propose("type", M(hub, "amara"), 'id = "Gadget"\nscheme = "workshop-service"\n[[field]]\nname = "x"\n')
+    assert [w["what"] for w in hub.waiting_approvals(M(hub, "rana"), alone=True)] == ["A change to the Widget type"]
+    assert [w["what"] for w in hub.waiting_approvals(M(hub, "rana"))] == ["A change to the Gadget type"]
+
+
+def test_the_team_page_and_the_members_page_say_who_the_owner_is(hub, server):
+    owner, _ = sign_in(hub, server, "rana")
+    team = owner("GET", "/team")[1]
+    assert team.count("organization owner") == 1 and team.index("organization owner") > team.index("Rana Haddad")
+    assert "may approve governance changes alone" in owner("GET", "/team/rana")[1]
+    assert "may approve governance changes alone" not in owner("GET", "/team/amara")[1]

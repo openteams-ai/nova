@@ -4305,25 +4305,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.db.items.update({"kind": "notice", "status": {"$in": ["open", "claimed"]}, "output.waits": waits},
                              {"$set": {"status": "done", "updated_at": utcnow()}}, many=True)
 
-    def waiting_approvals(self, actor: dict) -> list[dict]:
+    def waiting_approvals(self, actor: dict, alone: bool = False) -> list[dict]:
         """What waits for a second policy owner that ``actor`` may approve: role changes, agents' profiles and
         reviewed modules not yet in force. ``[{"what", "by", "at", "href"}]``, oldest first. Empty for anyone who is
-        not a policy owner."""
+        not a policy owner. ``alone=True``: instead, what only the organization's owner may approve, alone, because the
+        two-person rule refuses it to them (they asked for it, wrote it, or reviewed it themselves): each entry is marked
+        ``"alone": True``. Empty for anyone but the owner."""
         if actor.get("kind") != "person" or actor.get("status") != "active" or not self.is_policy_owner(actor):
             return []
+        if alone and not self.may_approve_alone(actor, "x"):
+            return []
+        out = self._waiting_approvals(actor, alone)
+        return [{**w, "alone": True} for w in out] if alone else out
+
+    def _waiting_approvals(self, actor: dict, alone: bool) -> list[dict]:
+        def skip(refused: bool) -> bool:   # the list of plain approvals leaves out what is refused; the alone list what is not
+            return (not refused) if alone else refused
         out = []
         for row in self.db.settings.find({"_id": {"$regex": "^role_request:"}}):
             req, mid = row["value"] or {}, row["_id"].removeprefix("role_request:")
             target = self.db.members.get(mid)
-            if (not target or target["status"] != "active"
-                    or actor["id"] in {req.get("by"), mid, *req.get("asked_by", [])}):
+            if (not target or target["status"] != "active" or actor["id"] == mid
+                    or skip(actor["id"] in {req.get("by"), *req.get("asked_by", [])})):
                 continue
             roles = ", ".join(self._role_name(r) for r in req.get("roles") or []) or "no groups"
             out.append({"what": f"{target['name']} to hold {roles}", "by": req.get("by"), "at": req.get("at") or "",
                         "href": f"/team/{mid}"})
         for row in self.db.agent_profile_versions.find({"status": "proposed"}):
             target = self.db.members.get(row["agent_id"])
-            if not target or row["author"] == actor["id"]:
+            if not target or skip(row["author"] == actor["id"]):
                 continue
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
@@ -4332,7 +4342,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
             req = row["value"] or {}
             kind, _, did = row["_id"].removeprefix("retire_request:").partition(":")
-            if kind not in pages or req.get("by") == actor["id"]:
+            if kind not in pages or skip(req.get("by") == actor["id"]):
                 continue
             try:
                 name = {"workflow": lambda: self.workflow(did)[0].title, "block": lambda: self.block(did)[0].title,
@@ -4342,10 +4352,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"what": f"Retiring the {name} {'record type' if kind == 'type' else kind}"
                                 + (f": {req['reason']}" if req.get("reason") else ""),
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
-        out += self.leave_out_waiting(actor)
+        out += self.leave_out_waiting(actor, alone)
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
             for row in self.db[table].find({"status": "proposed"}):
-                if row.get("module") or self.approval_refusal(actor, row):
+                if row.get("module") or skip(bool(self.approval_refusal(actor, row))):
                     continue  # (one a module's install or upgrade proposed waits on the module's own page; and the
                     # list is the Approve button's: what its author, or whoever may not approve it, is not offered)
                 href = (f"/define/{self.PAGES[kind][0]}/{row[col]}#v{row['version']}" if kind in self.PAGES else
@@ -4354,7 +4364,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out.append({"what": f"A change to the {name} {self.PAGES.get(kind, (None, kind))[1]}",
                             "by": row["author"], "at": row["created_at"], "href": href})
         for row in self.policy_waiting():
-            if self.approval_refusal(actor, row):
+            if skip(bool(self.approval_refusal(actor, row))):
                 continue
             out.append({"what": self.policy_words(row)["title"], "by": row["author"], "at": row["created_at"],
                         "href": self.policy_href(row)})
@@ -4363,16 +4373,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             latest[ev["data"]["module"]] = ev
         for mid, ev in latest.items():
             digest = ev["data"].get("digest")
-            if self._same_digest(digest, self._module_digest(mid)) or actor["id"] in self._reviewers_of_digest(mid, digest):
+            if self._same_digest(digest, self._module_digest(mid)):
+                continue
+            who = self._reviewers_of_digest(mid, digest)
+            if skip(actor["id"] in who) or (alone and who != [actor["id"]]):   # (alone: only their own review is there)
                 continue
             out.append({"what": f"The {mid.replace('-', ' ')} module, version {ev['data'].get('version')}, to put into force",
                         "by": ev["actor"], "at": ev["at"], "href": f"/modules/{mid}"})
         for row in self.db.settings.find({"_id": {"$regex": "^module_removal:"}}):
             req, mid = row["value"] or {}, row["_id"].removeprefix("module_removal:")
-            if not self.approval_refusal(actor, {"author": req.get("by")}):
+            if not skip(bool(self.approval_refusal(actor, {"author": req.get("by")}))):
                 out.append({"what": f"Removing the {mid.replace('-', ' ')} module", "by": req.get("by"),
                             "at": req.get("at") or "", "href": f"/modules/{mid}"})
         return sorted(out, key=lambda x: x["at"])
+
+    def approved_alone(self, limit: int = 20) -> list[dict]:
+        """The latest approvals the organization's owner made alone, newest first: the sealed events that carry
+        ``data.alone`` (``{"seq", "at", "actor", "action", "subject", "reason"}``)."""
+        rows = self.track.trusted({"data.alone": "owner"}, sort=[("seq", DESC)], limit=limit)
+        return [{"seq": r["seq"], "at": r["at"], "actor": r["actor"], "action": r["action"], "subject": r["subject"],
+                 "reason": r["data"].get("alone_reason", "")} for r in rows]
 
     def privileged_roles(self) -> set[str]:
         """Roles whose holders approve changes or manage members."""

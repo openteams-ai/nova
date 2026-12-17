@@ -2,6 +2,8 @@
 check that lets only that person approve alone and the words it needs, the minimum of two policy owners that one owner
 satisfies, and how an approval made alone shows in history."""
 
+import json
+
 import pytest
 
 from conftest import M
@@ -216,3 +218,21 @@ def test_a_review_counts_for_putting_code_into_force_only_as_the_owners_own_with
     assert hub._review_alone(rana, [], "away") is None                      # nobody reviewed it: never
     with pytest.raises(Denied, match="only the organization's owner"):
         hub._review_alone(amara, ["amara"], "away")                         # a director who is not the owner
+
+
+def test_no_mcp_tool_approves_and_no_mcp_code_gives_a_reason_to_approve_alone(hub):
+    """Issue 121: the owner approves alone from a page or the command line, never through a chat's tools."""
+    import re
+    from pathlib import Path
+    from nova import mcp
+    rana, seen = M(hub, "rana"), 0
+    for s in mcp.servers(hub):
+        for t in mcp.tools(hub, s["id"], rana):
+            seen += 1
+            assert "approve" not in t["name"] and "alone" not in t["name"], (s["id"], t["name"])
+            assert not re.search(r"approve|alone", json.dumps(t["_call"], default=str)), (s["id"], t["name"])
+    assert seen
+    root = Path(mcp.__file__).parent
+    for name in ("mcp_setup.py", "mcp_bridge.py", "mcp_client.py"):
+        text = (root / name).read_text()
+        assert not re.search(r"\.approve\w*\(|_owner_alone|alone\s*=", text), name

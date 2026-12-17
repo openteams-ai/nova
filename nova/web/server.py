@@ -2006,14 +2006,35 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def _approvals_section(self, me, waiting: list | None = None) -> str:
         """Changes that wait for a second policy owner and that this member may approve: a role change, what an
         agent may do, a reviewed module. Empty for anyone who approves none."""
-        waiting = self.hub.waiting_approvals(me) if waiting is None else waiting
-        if not waiting:
-            return ""
-        rows = "".join(f'<tr><td><a href="{e(w["href"])}">{e(w["what"])}</a></td><td>{e(self.member_name(w["by"]))}</td>'
-                       f'<td class="muted" style="white-space:nowrap">{self._at(w["at"])}</td></tr>' for w in waiting)
-        return (f'<section class="waiting-approvals"><h2>Waiting for a second policy owner ({len(waiting)})</h2>'
-                f'<p class="muted">Someone asked for these; you may approve or decline each one on its page.</p>'
-                f'<table class="list"><tr><th>Change</th><th>Asked by</th><th>Asked</th></tr>{rows}</table></section>')
+        hub = self.hub
+        waiting = hub.waiting_approvals(me) if waiting is None else waiting
+        parts = []
+
+        def table(rows_):
+            return "".join(f'<tr><td><a href="{e(w["href"])}">{e(w["what"])}</a></td><td>{e(self.member_name(w["by"]))}</td>'
+                           f'<td class="muted" style="white-space:nowrap">{self._at(w["at"])}</td></tr>' for w in rows_)
+        if waiting:
+            parts.append(f'<section class="waiting-approvals"><h2>Waiting for a second policy owner ({len(waiting)})</h2>'
+                         f'<p class="muted">Someone asked for these; you may approve or decline each one on its page.</p>'
+                         f'<table class="list"><tr><th>Change</th><th>Asked by</th><th>Asked</th></tr>'
+                         f'{table(waiting)}</table></section>')
+        mine = hub.waiting_approvals(me, alone=True)
+        if mine:
+            parts.append(f'<section class="waiting-alone"><h2>You may approve these alone, as the organization\'s owner '
+                         f'({len(mine)})</h2><p class="muted">No other policy owner could approve these: you asked for, wrote '
+                         f'or reviewed them yourself. Approving alone needs a reason, is signed, and is marked on the track.</p>'
+                         f'<table class="list"><tr><th>Change</th><th>Asked by</th><th>Asked</th></tr>{table(mine)}'
+                         f'</table></section>')
+        if hub.is_policy_owner(me) and me.get("kind") == "person":
+            done = hub.approved_alone()
+            if done:
+                rows_ = "".join(f'<tr><td><a href="/track/{d["seq"]}">{e(self._action_name(d["action"]))}</a></td>'
+                                f'<td>{e(d["subject"])}</td><td>{e(d["reason"])}</td>'
+                                f'<td class="muted" style="white-space:nowrap">{self._at(d["at"])}</td></tr>' for d in done)
+                parts.append(f'<section class="approved-alone"><h2>Approved alone by the owner</h2>'
+                             f'<table class="list"><tr><th>Approval</th><th>What</th><th>Reason</th><th>When</th></tr>{rows_}'
+                             f'</table></section>')
+        return "".join(parts)
 
     # ------------------------------------------------------------------------------------------ urgent work
     def _overdue(self, it) -> bool:
@@ -5639,7 +5660,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 prof = m["profile"]
                 extra = (f'{e(prof.get("model", ""))} · max risk {e(prof.get("max_risk", "low"))} · '
                          f'{e(", ".join(prof.get("skills", [])))}') if kind == "agent" else e(m["title"])
-                rows.append(f'<tr><td>{self.who(m["id"])}</td><td>{self._group_links(m["roles"])}</td>'
+                mark = (' <span class="badge owner">organization owner</span>'
+                        if kind == "person" and hub.is_organization_owner(m) else "")
+                rows.append(f'<tr><td>{self.who(m["id"])}{mark}</td><td>{self._group_links(m["roles"])}</td>'
                             f'<td>{self.who(m["sponsor"]) if m["sponsor"] else ""}</td>'
                             f'<td class="{"" if m["status"] == "active" else "off"}">{e(m["status"])}</td>'
                             f'<td class="muted">{extra}</td></tr>')
@@ -5797,6 +5820,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         info = {"kind": m["kind"], "title": m["title"],
                 "status": "Switched on" if m["status"] == "active" else "Switched off",
                 "sponsor": self.member_name(m["sponsor"]) if m["sponsor"] else None}
+        if m["kind"] == "person" and hub.is_organization_owner(m):
+            info["organization_owner"] = "Yes: may approve governance changes alone, with a reason that is kept on the track"
         if m["kind"] == "agent":
             info.update(model=m["profile"].get("model"), max_risk=m["profile"].get("max_risk"),
                         skills=", ".join(m["profile"].get("skills", [])))
