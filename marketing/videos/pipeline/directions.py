@@ -109,7 +109,7 @@ def load(path: Path) -> dict:
                          " [scene.N.card], a key a line (DIRECTIONS.md, Story cards).") from None
 
 
-TOP = {"org", "people", "theme", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "load", "scene"}  # a directions file's keys
+TOP = {"final_org", "org", "people", "theme", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "load", "scene"}  # a directions file's keys
 PACES = (0.75, 2.5)  # the paces a directions file may set
 SCENE = {"min", "prep", "steps", "card", "lower_at", "split"}  # a [scene.N] table's
 LOWER_PX = (250, 900)  # a lower_at in px: its foot's height, from just over the captions (overlay.js) to near the top
@@ -121,6 +121,28 @@ def lower_place(v, where: str):
         return v
     raise SystemExit(f"{where}: lower_at = {v!r}: \"bottom\" (the default, its foot 290 px up), \"top\" (under the "
                      f"stage strip), or its foot's height in px, {LOWER_PX[0]} to {LOWER_PX[1]}")
+
+
+def for_mode(directions: dict, rehearse: bool) -> dict:
+    """The directions for one mode: a step with `only = "final"` is played in a final build alone, one with
+    `only = "rehearsal"` in a rehearsal alone (a cut's steps too); the key is dropped, and so is `final_org` in a rehearsal."""
+    want = "rehearsal" if rehearse else "final"
+
+    def keep(acts):
+        out = []
+        for a in acts or []:
+            if isinstance(a, dict) and a.get("only") not in (None, want):
+                continue
+            if isinstance(a, dict):
+                a = {k: v for k, v in a.items() if k != "only"}
+                if isinstance(a.get("cut"), list):
+                    a["cut"] = keep(a["cut"])
+            out.append(a)
+        return out
+    out = {k: v for k, v in directions.items() if not (rehearse and k == "final_org")}
+    out["scene"] = {n: {**d, **{k: keep(d[k]) for k in ("prep", "steps") if k in d}} if isinstance(d, dict) else d
+                    for n, d in (directions.get("scene") or {}).items()}
+    return out
 
 
 def lower_at(directions: dict, n: int):
@@ -213,11 +235,11 @@ def _watched_page():
 
 # A step's keys that qualify its action, never the action itself.
 MODIFIERS = ("at", "after", "pane", "on", "into", "nav", "dialog", "cps", "end", "newline", "exact", "to", "place",
-             "track_name", "lower_at", "level")
+             "track_name", "lower_at", "level", "only")
 # The actions (Actor.run): each step names one.
 VERBS = {"goto", "reload", "click", "point", "type", "fill", "passphrase", "select", "check", "scroll", "top", "box",
          "unbox", "card", "uncard", "lower", "switch", "cut", "press", "wait", "hold", "agents", "ack", "expect",
-         "stage", "track", "tick", "page", "attach", "inset", "assign", "finish", "propose", "clock", "uno"}
+         "stage", "track", "tick", "page", "attach", "inset", "assign", "finish", "propose", "clock", "uno", "retry", "export"}
 PAGE_STAGES = tuple(_watched_page().STAGES)  # the stand-in page's stages (tools/watched_page.py)
 HOLD_MOST = 6.0  # seconds: the longest hold (a longer silence loses the viewer: say it, or show something)
 PAIRS = [{"track", "stage"}]  # the only actions one step may carry together: a new strip, and its stage lit
@@ -256,6 +278,8 @@ def check(n: int, where: str, acts: list, split=None):
             raise SystemExit(f"scene {n}, {where}: {act!r}: " + (
                 f"no action {', '.join(unknown)} (the actions: {', '.join(sorted(VERBS))})" if unknown else
                 "no action in it" if not verbs else f"one action to a step, not {', '.join(verbs)}"))
+        if "only" in act and act["only"] not in ("final", "rehearsal"):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: only = \"final\" or \"rehearsal\"")
         if "place" in act and (verbs[0] != "box" or act["place"] not in PLACES):
             raise SystemExit(f"scene {n}, {where}: {act!r}: place goes with box, and is {', '.join(PLACES[:-1])} or "
                              f"{PLACES[-1]}")
@@ -286,6 +310,8 @@ def check(n: int, where: str, acts: list, split=None):
         if verbs[0] == "tick" and (act["tick"] is not True or not (where == "prep" or where.endswith("in a cut"))):
             raise SystemExit(f"scene {n}, {where}: {act!r}: tick = true, in a prep or inside a cut (it runs off camera;"
                              " in a cut, reload after it so the page shows what it started)")
+        if verbs[0] == "retry" and (act["retry"] is not True or not (where == "prep" or where.endswith("in a cut"))):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: retry = true, in a prep or inside a cut (it runs off camera)")
         if verbs[0] == "clock" and (act["clock"] is not True or not (where == "prep" or where.endswith("in a cut"))):
             raise SystemExit(f"scene {n}, {where}: {act!r}: clock = true, in a prep or inside a cut (it runs off camera)")
         if verbs[0] == "page" and (act["page"] not in PAGE_STAGES
@@ -782,6 +808,13 @@ class Actor:
         elif verb == "clock":  # off camera: the hub's timers and collections run once (`nova tick`), whether or not a schedule is due
             got = self.hub.tick()
             self.log(f"[clock] scene {self.scene.n}: {got['line']}")
+        elif verb == "export":  # off camera: the lead's export put on the batch's Export field ({batch = "SBIRB-1", file = "name in the files folder"})
+            path = (self.files / v["file"]) if self.files else None
+            if not path or not path.is_file():
+                raise Failed(f"scene {self.scene.n}: export {v['file']!r}: no such file in {self.files}")
+            self.log(f"[export] scene {self.scene.n}: {self.hub.ctl('export', v['batch'], str(path))}")
+        elif verb == "retry":  # off camera: the wait after a failed read of the feed is over (the clock asks again at once)
+            self.log(f"[retry] scene {self.scene.n}: {self.hub.ctl('retry')}")
         elif verb == "page":
             self.hub.page(v)
         elif verb == "assign":  # off camera: the lead's picks in the batch's Assignee drop-downs ({batch = "SBIRB-1", topics = {"1" = "ethan"}})

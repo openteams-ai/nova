@@ -35,6 +35,7 @@ track = ["Received", "Triage", "Reportability", "Investigation", "Reporting", "C
 track_name = "Complaint"         # optional: the strip's name, at its left
 lower_at = "top"                 # optional: where lower thirds go ("bottom", the default; "top"; or px up: see lower)
 pace = 1.5                       # optional: the video's pace (1.5 by default; see "Timing"); --pace overrides it
+final_org = {sbir = {stand_in = false}}   # optional: organization settings for a final build only (merged over the overlay's own)
 theme = "light"                  # optional: the video's look, "dark" (the series', the default) or "light"; see "Themes"
 
 [scene.4]
@@ -317,6 +318,12 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
 - `clock`: the hub's timers and collections run once (`nova tick`), whether or not a schedule is due (`tick` fails a take
   when no scheduled run starts; this does not). A month's batch collects its topics there. In prep, or in a cut.
   `prep = [{clock = true}, {agents = true}]`
+- `retry`: the wait the clock keeps after a failed read of the feed is over, so the next `clock` asks again at once (in a
+  month it is minutes: five, then thirty). Three failed reads in a row make the batch ask for the lead's export.
+  `prep = [{clock = true}, {retry = true}, {clock = true}, {retry = true}, {clock = true}]`
+- `export`: the lead's export (a file in the files folder: the CSV SBIR.gov's topic search downloads) put on the batch's
+  Export field, off camera (the record page has no box for that field). `{export = {batch = "SBIRB-1", file = "sbir-export.csv"}}`
+- `only`: on any step, `only = "final"` plays it in a final build alone and `only = "rehearsal"` in a rehearsal alone.
 - `assign`: the lead's pick in the Assignee drop-downs of a batch's Word file, as the office editor saves it (a pick inside
   Collabora has no page element to click). `{assign = {batch = "SBIRB-1", topics = {"1" = "ethan"}}}`; a topic is its
   number or the end of its id. In prep or a cut.

@@ -91,7 +91,7 @@ def acknowledge(h, member: dict, item_id: str) -> None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
-    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "standin", "assign", "finish", "propose", "people", "passphrases", "clock", "load", "drop"])
+    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "standin", "assign", "finish", "propose", "people", "passphrases", "settings", "retry", "export", "clock", "load", "drop"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
     name = os.environ.get("NOVA_DATABASE_NAME", "")
@@ -244,6 +244,47 @@ def main():
         except Exception as e:  # noqa: BLE001 - the setup server's own words say what is wrong with the change
             raise SystemExit(f"{e}: {getattr(e, 'problems', '')}") from None
         print(json.dumps({"version": got["version"], "link": got["link"]}))
+    elif a.cmd == "settings":
+        # One JSON argument: {"sbir": {"stand_in": false, "agencies": ["DOD"]}}. Each table is merged over the overlay's own
+        # (organization_local, as a policy owner's change is kept), and an Agency record is made for each agency code listed
+        # that the organization has none of (the demo made DOE, NSF and NASA; the export's topic is the Navy's).
+        want = json.loads(a.args[0])
+        base = h.db.get_setting("organization", {}) or {}
+        local = h.db.get_setting("organization_local", {}) or {}
+        for k, v in want.items():
+            local[k] = {**(base.get(k) or {}), **(local.get(k) or {}), **v}
+        h.db.set_setting("organization_local", local)
+        made = []
+        sb = want.get("sbir") or {}
+        if sb.get("agencies") and h.record_type("Agency"):
+            have = {str(x.get("identifier") or "").upper() for x in h.records.search("Agency", limit=None)}
+            lead = next(m for m in h.members("person") if "sbir-lead" in (m.get("roles") or []))
+            for code in sb["agencies"]:
+                if code.upper() not in have:
+                    names = {"DOD": "Department of Defense"}
+                    h.create_record(lead, "Agency", {"name": names.get(code.upper(), code), "identifier": code, "responsible": lead["id"]})
+                    made.append(code)
+        print(json.dumps({"settings": sorted(want), "agencies_made": made}))
+    elif a.cmd == "export":
+        # args: the batch's key, the file. The lead's export (the file SBIR.gov's topic search downloads) put on the batch's Export
+        # field, as the lead's attach would: the record page has no box for that field, so it is made here, off camera.
+        key, path = a.args
+        found = h.find_key(None, key)
+        rtype, rid = found["ref"].split("/", 1)
+        rec = h.records.read(rtype, rid)
+        lead = h.member(rec["keeper"])
+        name = os.path.basename(path)
+        att = h.add_file(lead, rtype, open(path, "rb").read(), name, "text/csv")
+        h.db.atomic(h.update_record, lead, found["ref"], {**rec, "export": att})
+        print(json.dumps({"exported": name}))
+    elif a.cmd == "retry":
+        # The wait the clock keeps after a read of the feed fails (minutes, in a real month) is over: the next tick asks again.
+        state = h.db.get_setting("sbir_collect", {}) or {}
+        h.db.set_setting("sbir_collect", {k: {x: y for x, y in v.items() if x != "until"} if isinstance(v, dict) else v
+                                          for k, v in state.items()})
+        last = h.db.get_setting("tick_last", {}) or {}   # and the collection's own interval (the clock asks once in so many seconds)
+        h.db.set_setting("tick_last", {k: v for k, v in last.items() if "sbir" not in k})
+        print(json.dumps({"retry": sorted(state)}))
     elif a.cmd == "clock":
         # The organization's clock and each schedule against it: why a tick started nothing (a schedule fires once in
         # its slot, a day for a daily one, at or after its time on the organization's wall clock).

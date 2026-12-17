@@ -247,6 +247,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     directions = D.load(Path(a.directions) if a.directions else VIDEOS / "directions" / f"{slug}.toml")
     D.check_file(directions, sc.scenes)
+    directions = D.for_mode(directions, a.rehearse)  # `only` steps and `final_org`: this mode's
     org = D.org(directions)
     load = LOAD.plan(directions, a.rehearse)  # a final build without its folders refuses before the hub starts
     live = a.live
@@ -376,6 +377,8 @@ def main():
                 hub.people(listed, directions.get("theme"))
             if fresh:
                 hub.load(load)  # [load]: local documents and the template, once the people are there (never on a shared install that stands)
+            if directions.get("final_org"):   # a final take's organization settings (the real feed, not the overlay's stand-in)
+                log(f"[hub] organization settings for the final take: {hub.ctl('settings', json.dumps(directions['final_org']))}")
             if a.rehearse:
                 hub.ctl("standin")  # an overlay's pinned model is set aside in this scratch database
             models = hub.ctl("models")
