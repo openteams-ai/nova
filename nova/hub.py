@@ -4073,6 +4073,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         if action in web_access.MENTION_ACTIONS and self.mentions_answered_by(actor, subject, action):
             return
+        if self.web_file_reply(actor, action, subject):
+            return  # its answer to a comment inside a file, written into that comment's thread
         if action in ("item.model_used", "notice.acknowledged") and on_item and self.engine.web_mention_ok(
                 subject[5:], actor):
             return  # what its model was sent while it answers its mention notice (said whatever it was), and
@@ -4097,6 +4099,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 return False
             return bool(row and row["member"] == actor["id"] and row["kind"] == "agent" and row["ref"] == subject
                         and row["by"] != actor["id"] and now["agent"] == actor["id"])
+        except Exception:  # noqa: BLE001 - what cannot be read is not allowed
+            return False
+
+    def web_file_reply(self, actor: dict, action: str, subject: str) -> bool:
+        """Whether this event is the write of this web agent's own reply into the thread of a comment inside a file, which the
+        office host is making right now (``Wopi._replying`` says which record and which file, for the thread it runs in, after
+        checking that a person's comment there mentions the agent). Only that write's events, on that record and that file;
+        False for anything else, and for what cannot be read: it fails closed."""
+        try:
+            now = getattr(self.mentions_now, "file_reply", None)
+            if not now or now["agent"] != actor["id"] or not self.web_comments(actor):
+                return False
+            return subject == (f"file:{now['blob']}" if action == "file.added" else now["ref"]) \
+                and action in web_access.FILE_REPLY_ACTIONS
         except Exception:  # noqa: BLE001 - what cannot be read is not allowed
             return False
 
@@ -8953,7 +8969,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
         ``_reply`` (with ``_commented``): the save is an agent's reply written into a comment thread of the file
         (``Wopi.reply_in_file``, which checked that the words are as they were). It is allowed outside review, for an agent
-        only, and then only if its grant lets it edit this type, and a locked record refuses it."""
+        only, and then only if its grant lets it edit this type, and a locked record refuses it. An agent with internet access
+        holds no such grant: its reply is let through only while the office host writes it (``web_file_reply``)."""
         rtype, rid = ref.split("/", 1)
         rt = self._type(rtype)
         if rt.abstract:  # records from before it was: kept as they are, each moved to a type under it (convert)
@@ -8961,7 +8978,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"to a type under it")
         if _reply and (_commented is None or member.get("kind") != "agent"):
             raise Denied("only an agent's reply in a comment thread of a file is written this way")
-        if _reply:  # an agent is let change what its grant says; it writes no record directly, and this is a comment
+        if _reply and self.is_web_agent(member):  # it holds no write: only the reply the office host is writing for it now
+            if not self.web_file_reply(member, "record.updated", ref):
+                raise Denied(web_access.barred_words(member, "change a file", self.answer_only_why(member)))
+        elif _reply:  # an agent is let change what its grant says; it writes no record directly, and this is a comment
             self.require_allowed(member, "edit", ("type", rtype), f"reply in a comment of {self.records_words(rtype)}")
         if member.get("kind") != "automation" and _signature is None and _commented is None:
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id,

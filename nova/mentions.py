@@ -33,7 +33,8 @@ An agent with internet access is left out of all this, but for the one agent a p
 an agent wrote after reading outside words, and framed as content to read when another agent is given the thread. It
 suggests nothing, starts no thread without a mention, and what it writes is held to ``web_access.comment_problems``;
 ``Hub.web_barred`` lets its comment, reply and ``mention.answered`` through only while :meth:`Mentions.reply` is answering
-an open mention of it.
+an open mention of it. Asked in a comment inside an office file, it answers in that comment's thread in the file, as any
+agent does: a reply that says it was written by an agent that reads the web, and changes no word of the document.
 Every step is on the track: ``mention.created``, ``mention.refused``, ``mention.unmatched`` (an ``@name`` in a spreadsheet's
 or presentation's comment that is no one offered, or more than one: no words, no name), ``mention.answered``,
 ``suggestion.proposed``, ``suggestion.accepted``, ``suggestion.rejected``.
@@ -673,10 +674,10 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         from .live import live_of
         live, ref, anchor, body = live_of(self.hub), row["ref"], row["anchor"], str(body or "")
         wopi = getattr(self.hub, "wopi", None)
-        if (anchor.startswith("file:") and row.get("comment") and suggest is None and body.strip() and wopi is not None
-                and not self.hub.is_web_agent(member)):
+        if (anchor.startswith("file:") and row.get("comment") and suggest is None and body.strip() and wopi is not None):
             # asked in a comment inside the file: the answer is a reply in that comment's own thread, in the file (at once
-            # when nobody has it open, else held until the sitting ends: ``Wopi.reply_in_file``)
+            # when nobody has it open, else held until the sitting ends: ``Wopi.reply_in_file``). A web agent the pack lets
+            # comment too: ``Wopi._replying`` is the one way its reply is let through, and only its reply
             got = wopi.reply_in_file(member, row, body)
             if got["where"] != "record":
                 with self.db:

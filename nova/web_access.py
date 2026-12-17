@@ -45,7 +45,11 @@ Where the isolation is enforced (a tool list is not enough; the core refuses, wh
   :func:`comment_problems` (no picture, no HTML, no address the page and the thread do not already name). The comment
   is marked ``outside``, the page says so, and an agent later given the thread reads it framed as content
   (``nova.mentions.framed_outside``). A document agent never comments, whatever the pack lists. Without the table, no
-  web agent comments.
+  web agent comments. When the mention is in a comment inside an office file, the answer is a reply in that comment's
+  thread in the file: the one thing written to a record in its name. The office host writes it (``Wopi._write_reply``)
+  after checking that no word of the document changed, the reply says in the file that an agent that reads the web wrote
+  it, and ``Hub.web_barred`` lets only that write's events through (``FILE_REPLY_ACTIONS``), on that record and file, while
+  ``Wopi._replying`` holds. It sends nobody a notice, and a locked record refuses it.
 * The pack: a pack that gives a web agent a write role, or a workflow that does not lead its drafts to a person, is
   refused when it is loaded.
 
@@ -94,6 +98,9 @@ WORK_ACTIONS = frozenset({"item.claimed", "item.completed", "item.released", "it
 # mention done, and the notice that tells the people following the page there is a comment (words of theirs, not the
 # agent's), and its reads of the record it was asked about (``agent.sources``, ``Mentions.read_tool``). Never a suggestion, a resolved thread or a mention of anyone: its own ``@``s name nobody.
 MENTION_ACTIONS = frozenset({"comment.added", "comment.replied", "mention.answered", "follow.told", "agent.sources"})
+# the events of the one write a web agent may make in a file: its reply in the thread of a comment that mentions it
+# (``Hub.web_file_reply``: only while ``Wopi._replying`` holds, on that record and that file)
+FILE_REPLY_ACTIONS = frozenset({"file.added", "record.updated", "file.commented", "follow.told"})
 MAX_COMMENT = 5000     # characters of one answer in a thread (the comment cap)
 # the relations that let a member change something in Nova: a web agent holds none of them
 WRITE_RELATIONS = frozenset({"writer", "editor", "creator", "deleter", "mover", "policy_owner", "member_admin", "break_glass",
