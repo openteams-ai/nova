@@ -410,7 +410,9 @@
           "id": "recheck",
           "title": "Look for the released template of its agency and phase again, and make the documents from it",
           "action": "openteams.sbir-use-template",
-          "params": {"strict": true},
+          "params": {
+            "strict": true
+          },
           "on_fail": "template-missing"
         }
       ]
@@ -425,7 +427,9 @@
           "id": "use-chosen",
           "title": "Make the documents from the template the lead chose",
           "action": "openteams.sbir-use-template",
-          "params": {"template": "{{pick.template}}"},
+          "params": {
+            "template": "{{pick.template}}"
+          },
           "on_fail": "template-missing"
         }
       ]
@@ -440,7 +444,9 @@
           "id": "make-template",
           "title": "Make a draft SBIR template for its agency and phase, kept by the lead, to revise, review and release",
           "action": "openteams.sbir-new-template",
-          "params": {"start_from": "{{pick.start_from}}"},
+          "params": {
+            "start_from": "{{pick.start_from}}"
+          },
           "on_fail": "template-missing"
         }
       ]
@@ -451,9 +457,36 @@
       "from": "template-missing",
       "to": "withdrawn",
       "do": [
-        {"id": "withdraw-missing-said", "title": "Say why it was withdrawn", "action": "record.update", "params": {"ref": "{{run.record}}", "set": {"withdrawn_reason": "{{pick.reason}}"}}},
-        {"id": "withdraw-missing-closed", "title": "Withdraw the package and close the work on its documents", "action": "dms.withdraw-package", "params": {"package": "{{run.record}}", "reason": "{{pick.reason}}"}},
-        {"id": "withdraw-missing-told", "title": "Tell the lead and managers it was withdrawn", "action": "openteams.sbir-tell", "params": {"ref": "{{run.record}}", "managers": true, "reason": "{{pick.reason}}"}}
+        {
+          "id": "withdraw-missing-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{pick.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-missing-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{pick.reason}}"
+          }
+        },
+        {
+          "id": "withdraw-missing-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "openteams.sbir-tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "reason": "{{pick.reason}}"
+          }
+        }
       ]
     },
     {
