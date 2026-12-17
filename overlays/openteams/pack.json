@@ -1,7 +1,7 @@
 {
   "version": "20",
   "base": "base",
-  "requires": ["dms>=54"],
+  "requires": ["dms>=58"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",

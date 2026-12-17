@@ -8,7 +8,7 @@ import pytest
 from nova import schema
 from nova.hub import Invalid
 from test_openteams_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
-    accept, assign_topics, firm, kept, read, refused, released_submission_template, space_page, stop, submissions,
+    accept, assign_topics, decide, firm, kept, read, refused, run_of, released_submission_template, space_page, stop, submissions,
 )
 from test_openteams_sbir_submission import SMES
 
@@ -39,7 +39,7 @@ def topics(h, ref, **rows):
     """The batch's rows given the fields in ``rows`` ({topic number: {field: words}})."""
     batch = read(h, ref)
     new = [{**r, **rows.get(r["topic_number"], {})} for r in batch["topics"]]
-    h.update_record(h.member("priya"), ref, {"topics": new})
+    h.update_record(h.member("priya"), ref, {"topics": new}, run_id=run_of(h, ref, "openteams-sbir-batch")["id"])   # as the workflow writes them
 
 
 def batch_of(h, rows):
@@ -55,7 +55,7 @@ def made(h):
 
 
 def accept_refused(h, ref):
-    said = " ".join(refused(lambda: accept(h, ref)))
+    said = " ".join(refused(lambda: decide(h, "priya", ref, "openteams-sbir-batch", "assign", "accept")))   # not ``accept``: it makes a general template when there is none
     assert not submissions(h) and read(h, ref)["status"] != "released" and stop(h, ref) == "under-review"
     return said
 
@@ -63,6 +63,9 @@ def accept_refused(h, ref):
 @pytest.fixture
 def navy(firm):
     h = firm
+    for name, code in (("Department of Energy", "DOE"), ("National Science Foundation", "NSF"),    # the stand-in's agencies: the batch is made of their topics
+                       ("National Aeronautics and Space Administration", "NASA")):
+        agency(h, name, code)
     dod = agency(h, "Department of Defense", "DOD")
     return h, dod, agency(h, "Department of the Navy", "NAVY", part_of=dod)
 
@@ -105,9 +108,9 @@ def test_a_draft_or_withdrawn_template_is_never_used(navy):
     h, dod, nav = navy
     draft = agency_template(h, nav, "I", "Navy draft", released=False)
     gone = agency_template(h, dod, "I", "DoD withdrawn")
-    h.update_record(h.member("priya"), gone, {"status": "retiring"})
+    h.update_record(h.member("priya"), gone, {"status": "retiring", "withdrawn_because": "Replaced."})
     from dmstree import decide
-    decide(h, gone, "approve", "ethan", workflow="dms-template", step="approve")
+    decide(h, gone, "withdraw", "ethan", workflow="dms-template", step="retire")
     assert read(h, gone)["status"] == "withdrawn" and read(h, draft)["status"] == "draft"
     general = released_submission_template(h)
     ref = batch_of(h, {A: {"agency": "Department of Defense", "branch": "Navy", "phase": "Phase I"}})

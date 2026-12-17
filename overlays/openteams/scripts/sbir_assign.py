@@ -203,7 +203,7 @@ def act_accept_batch(engine, run, step, params, actor):
         row = rows[k]
         fields = {f: row[f] for f in SUBMISSION_FIELDS if row.get(f) not in (None, "")}
         fields.update({"batch": {"reference": ref}, "sme": sme, **({"lead": lead} if lead else {})})
-        agency = find_agency(hub, row.get("agency"))
+        agency = find_agency(hub, row.get("agency"), row.get("branch"))
         if agency:
             fields["agency_record"] = {"reference": agency}
         title = _one(f"{row.get('topic_number') or ident} {row.get('title') or ''}")[:200]
