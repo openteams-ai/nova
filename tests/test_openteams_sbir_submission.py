@@ -279,6 +279,12 @@ def test_the_analyst_is_shown_the_topic_in_full_the_batch_s_kept_review_and_the_
     assert set(step_context) == {"provider:dms-next-to-fill", "provider:openteams-sbir-topic", "provider:openteams-sbir-kept-review"}
 
 
+def people_comments(h, ref):
+    """The comments on ``ref`` that people and the workflow's moves wrote: not Nova's own notes (``Nova: ...``), which accepting a batch
+    writes on each new submission (what limits and checklist apply to it)."""
+    return [c for c in comments_on(h, ref) if not str(c["body"]).startswith("Nova:")]
+
+
 def test_the_analyst_fills_every_chunk_until_none_is_left_and_the_run_waits_in_drafting_with_the_sme_s_task(firm, monkeypatch):
     only_chunks_of(monkeypatch, firm, 1)                         # one chunk for each of the four fields of the cover sheet and the cost workbook Nova does not know
     subs = accepted(firm, ("DEMO-C01-01",), fielded=True)
@@ -292,7 +298,8 @@ def test_the_analyst_fills_every_chunk_until_none_is_left_and_the_run_waits_in_d
     task = open_item(firm, run, "finish")
     assert task["assignee"] == "ethan" and task["persons_only"] and not open_item(firm, run, "fill")
     assert not [s for s, v in run["steps"].items() if v["state"] == "failed"]
-    assert not comments_on(firm, ref)                                  # nothing was left, so there are no gaps to say
+    assert not people_comments(firm, ref)                                  # nothing was left, so there are no gaps to say
+    assert any("No solicitation record was in force for this topic's solicitation" in c["body"] for c in comments_on(firm, ref))   # Nova's own note, written when the batch was accepted
     for ref_doc in documents_of(firm, ref):
         assert any("Filled by the analyst agent" in c for c in history_comments(firm, ref_doc, "priya"))
     assert read(firm, subs["DEMO-C01-01"])["topic_number"] == "DEMO-C01-01"
@@ -316,7 +323,7 @@ def test_the_gaps_the_analyst_says_become_a_comment_on_the_submission(firm, monk
     analyst_leaving(firm, monkeypatch, "pi_name")
     ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     fill_loop(firm, ref)
-    notes = comments_on(firm, ref)
+    notes = people_comments(firm, ref)
     assert notes and all("could not establish" in n["body"] and "principal investigator was not shown" in n["body"] for n in notes)
     assert all(n["by"].startswith("workflow:") and n["run"] and n["outside"] for n in notes)    # the workflow writes it, not the analyst agent: it is a web agent
 
@@ -332,7 +339,7 @@ def test_each_chunk_s_gaps_are_a_comment_of_their_own_and_a_later_chunk_never_re
     monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", varied)
     ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     fill_loop(firm, ref)
-    bodies = [n["body"] for n in comments_on(firm, ref)]
+    bodies = [n["body"] for n in people_comments(firm, ref)]
     assert len(said) > 1 and len(bodies) == len(said)                                      # a comment for every chunk
     assert all(g in b and "could not establish" in b for g, b in zip(said, bodies))        # each its own, in the order they were said
 
@@ -375,7 +382,7 @@ def test_the_fill_action_writes_nothing_and_says_so_when_no_chunk_is_left_and_ra
     act = firm.pack.actions["openteams.sbir-fill-document"]
     out = act(firm.engine, run, None, {"fields": ["topic_number | x"], "gaps": "Not shown."}, firm.member(AGENT))      # every field is filled: nothing to write, and the run goes on
     assert out["written"] == 0 and out["marked"] == 0 and "is left to fill" in out["summary"]
-    assert not [c for c in comments_on(firm, ref) if "Not shown." in c["body"]]                                          # and no gaps are said of a chunk that was not shown
+    assert not [c for c in people_comments(firm, ref) if "Not shown." in c["body"]]                                          # and no gaps are said of a chunk that was not shown
     to_review(firm, ref)
     with pytest.raises(ValueError, match="not drafting"):                          # a submission that moved on is left as it is
         act(firm.engine, {**run, "id": "run-late-2"}, None, {"fields": [], "gaps": ""}, firm.member(AGENT))
@@ -587,7 +594,7 @@ def test_sme_to_management_with_the_manager_picked_then_approved_released_submit
     assert p["status"] == "released" and p["result"] == "selected" and p["result_on"] == "2027-02-10" and "invented" in p["result_note"]   # the answer is recorded while it stays released
     assert stage(firm, ref) == "selected" and run_of(firm, ref, WF)["status"] == "completed"
     assert refused(lambda: firm.update_record(firm.member("priya"), ref, {**p, "result_note": "x"}), Exception)             # an answer is final
-    assert not comments_on(firm, ref)                                                                                      # nothing needed saying on its page
+    assert not people_comments(firm, ref)                                                                                      # nothing needed saying on its page
 
 
 def test_approving_it_for_the_agency_is_signed_and_writes_down_the_manager_who_signed(fielded, firm):
@@ -691,14 +698,14 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_submissi
     ref = to_review(firm, fielded["DEMO-C01-01"])
     first = running(firm, ref)
     assert refused(lambda: decide(firm, "daniel", ref, WF, "manage", "send-back"))      # say what to change
-    assert not comments_on(firm, ref)
+    assert not people_comments(firm, ref)
     decide(firm, "daniel", ref, WF, "manage", "send-back", comment=NOTE)
     p = read(firm, ref)
     assert p["status"] == "drafting" and not p.get("manager") and p["returned_because"] == NOTE     # no signature, no manager: it was not approved
     assert "sent_back_note" not in [f["name"] for f in firm.record_type("SbirPackage").fields]       # no field of its own: a comment
-    (c,) = comments_on(firm, ref)
+    (c,) = people_comments(firm, ref)
     assert c["by"] == "daniel" and c["body"] == f"Sent back to the SME: {NOTE}" and c["agent"] is False
-    assert len(firm.db.events.find({"action": "comment.added", "subject": ref})) == 1                  # once for the send-back
+    assert len(firm.db.events.find({"action": "comment.added", "subject": ref, "actor": "daniel"})) == 1   # once for the send-back (Nova's note on accepting is the lead's)
     assert signed_meanings(firm, ref) == []                                                           # an unsigned move: it is the manager's note, not a signature
     moved = firm.db.events.find({"action": "record.transitioned", "subject": ref}, sort="seq")[-1]
     assert (moved["data"]["from"], moved["data"]["to"]) == ("review", "drafting")                    # out of review, by the send-back
@@ -710,7 +717,7 @@ def test_management_sends_it_back_with_a_note_that_is_a_comment_and_the_submissi
     assert "comments on the submission" in firm.workflow(WF)[0].step("finish").instructions
     # the SME fixes it and sends it again; the note stays on the thread (nothing is cleared)
     to_review(firm, ref)
-    assert len(comments_on(firm, ref)) == 1
+    assert len(people_comments(firm, ref)) == 1
     # sent back a second time: the reason is the second note; two comments, in order
     decide(firm, "daniel", ref, WF, "manage", "send-back", comment="Cite the past project too.")
     assert read(firm, ref)["returned_because"] == "Cite the past project too."
@@ -778,7 +785,7 @@ def test_two_send_back_cycles_leave_two_comments_in_order_each_by_the_manager_wh
     settle(firm, ref)
     to_review(firm, ref, manager="sophie")
     decide(firm, "sophie", ref, WF, "manage", "send-back", comment="Second: cite the past project.")
-    got = [(c["by"], c["body"]) for c in comments_on(firm, ref)]
+    got = [(c["by"], c["body"]) for c in people_comments(firm, ref)]
     assert got == [("daniel", "Sent back to the SME: First: add a test step."), ("sophie", "Sent back to the SME: Second: cite the past project.")]
     settle(firm, ref)
     to_review(firm, ref, manager="sophie")
@@ -792,7 +799,7 @@ def test_a_submission_the_controller_returns_goes_back_to_drafting_with_the_reas
     decide(firm, "priya", ref, WF, "control", "return", comment="The cost table needs a rate.")
     p = read(firm, ref)
     assert p["status"] == "drafting" and p["returned_because"] == "The cost table needs a rate."
-    (c,) = comments_on(firm, ref)
+    (c,) = people_comments(firm, ref)
     assert (c["by"], c["body"]) == ("priya", "Returned to the SME: The cost table needs a rate.")
     assert signed_meanings(firm, ref) == [("daniel", "I approve this submission for the agency")]       # the return is unsigned
     run = settle(firm, ref)
@@ -1163,7 +1170,7 @@ def test_a_moves_note_is_in_history_under_the_move_and_on_the_work_it_hands_on(f
     ref = fielded["DEMO-C01-01"]
     words = "Ready for a look. I named the Phase I analysis; team and budget still to confirm."
     to_review(firm, ref, comment=words)
-    assert not comments_on(firm, ref)                                                        # a note, not a comment
+    assert not people_comments(firm, ref)                                                        # a note, not a comment
     (move,) = [m for st in firm.record_journey(firm.member("priya"), ref)["stages"] for m in st["moves"] if m["label"] == "Send to management"]
     assert move["note"]["text"] == words and move["note"]["by"]["id"] == "ethan"
     # History, under that move's line, says who wrote it
@@ -1182,7 +1189,7 @@ def test_a_moves_note_is_in_history_under_the_move_and_on_the_work_it_hands_on(f
     approve(firm, ref, comment="Reads well.")
     control = firm.db.items.get(item_for(firm, running(firm, ref), "control"))
     assert control["note"].startswith("Note from ") and control["note"].endswith(": Reads well.") and "Daniel" in control["note"]
-    assert not comments_on(firm, ref)                                                          # still none: a note is not a comment
+    assert not people_comments(firm, ref)                                                          # still none: a note is not a comment
 
 
 # ======================================================================================================= an agent that is not a web agent

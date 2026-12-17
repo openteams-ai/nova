@@ -13,7 +13,8 @@ import access_matrix as am
 ROOT = Path(__file__).resolve().parent.parent
 BEFORE = Path(__file__).parent / "access_before"
 # kinds of record, and the workflows watching a page adds, that came after the tables were made: not in them, and not a change
-NEWER = ("type:UserGroup:", "type:WatchedPage:", "exit:dms-page-changed/", "exit:dms-page-unreadable/")
+NEWER = ("type:UserGroup:", "type:WatchedPage:", "exit:dms-page-changed/", "exit:dms-page-unreadable/",
+         "type:SbirSolicitation:", "type:SbirTemplate:", "exit:openteams-sbir-solicitation/")   # #208: the solicitation record and templates by agency
 # exits a later, reviewed change lists for everyone where the table had nobody: a trainee's reading (dms-training's read) lists
 # everyone since an exit with no list became the Move list's for a named person too. It is still given to the trainee named
 # alone, and nobody else takes, does or is given it

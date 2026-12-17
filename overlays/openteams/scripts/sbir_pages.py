@@ -58,14 +58,14 @@ def templates_space_of(hub, cfg: dict) -> dict | None:
     return _space_named(hub, cfg.get("templates_space"))
 
 
-def fill_roles(hub, actor, space: dict) -> dict:
+def fill_roles(hub, actor, space: dict, templates: bool = False) -> dict:
     """The SBIR space, private and listing the SBIR roles when it lists none (a space made before it listed roles, or before it
     could). A list that is there is the document controllers' to change (dropping one role, say) and is left as it is: only
     an empty or missing one is filled in, and nothing here compares the list with the four roles. Returns the space as it is
     after."""
     if hub.record_type("DocumentSpace").field("reach_roles") is None:
         return space
-    want = {"private": True}
+    want = {"private": True, **({"holds_templates": True} if templates and hub.record_type("DocumentSpace").field("holds_templates") else {})}
     if not list(space.get("reach_roles") or []):
         want["reach_roles"] = list(_lb().config.SBIR_ROLES)
     if all(space.get(k) == v for k, v in want.items()):
@@ -84,12 +84,13 @@ def ensure_space(hub, actor, cfg: dict, owner: str = "", which: str = "space") -
     found = (templates_space_of if templates else space_of)(hub, cfg)
     roles = list(_lb().config.SBIR_ROLES)
     if found is not None:
-        return fill_roles(hub, actor, found)
+        return fill_roles(hub, actor, found, templates)
     name = cfg[which]
     if re.fullmatch(r"[A-Z]+-\d+", name):
         raise ValueError(f"The SBIR {'template ' if templates else ''}space named under Settings, SBIR work, is {name!r}, a key that is not there: name the space by its name, or make it")
     return hub.create_record(actor, "DocumentSpace", {"name": name[:100], "description": TEMPLATES_SPACE_LINE if templates else SPACE_LINE, "private": True,
-                                                      **({"reach_roles": roles} if hub.record_type("DocumentSpace").field("reach_roles") else {})})
+                                                      **({"reach_roles": roles} if hub.record_type("DocumentSpace").field("reach_roles") else {}),
+                                                      **({"holds_templates": True} if templates and hub.record_type("DocumentSpace").field("holds_templates") else {})})
 
 
 def under(space: dict) -> dict:

@@ -832,6 +832,8 @@ first (`"adds": ["Page", "Procedure", "Note"]`); a kind it does not name follows
 follow by label. A name that is no kind of the tree is skipped. `adds_when` is a condition over the record
 (`"adds_when": "record.status != 'done' and record.status != 'wont-do'"`): the buttons are offered only while it holds, so a closed record
 is not offered new work under it (the rule that refuses it is a check).
+`offered_in` is a condition over the record at the top of a place (the space, for a folder in one): a kind that
+says it is offered by a "+" or New only in the places whose top record it holds for (`"offered_in": "record.holds_templates"`). It offers; it does not refuse.
 
 ### Following a record
 

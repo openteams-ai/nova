@@ -37,6 +37,16 @@
       "help": "the member who answers for the relationship with the agency"
     },
     {
+      "remark": "part_of: the agency this one is a branch of (the Navy is part of the Department of Defense). Only an agency with no parent is asked for topics: SBIR.gov lists the Navy's topics under the Department of Defense, as a branch of it",
+      "name": "part_of",
+      "label": "Part of",
+      "type": "reference",
+      "target": ["Agency"],
+      "rel": "part of",
+      "back": "Its parts",
+      "help": "the agency this one is a branch of (the Navy: the Department of Defense); an agency that is part of another is not asked for topics itself"
+    },
+    {
       "name": "retired",
       "label": "Retired",
       "type": "boolean",

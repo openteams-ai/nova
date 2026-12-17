@@ -129,7 +129,7 @@ class LocalAuthorizer:
 
     def __init__(self, db: Database):
         self.db = db
-        db.memoized.add("tuples")  # every check reads them: once in a transaction (store's notes)
+        db.cache("tuples")  # every check reads them: once in a transaction, and kept for the process (store's notes)
 
     def write(self, tuples):
         with self.db:

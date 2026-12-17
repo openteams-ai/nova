@@ -174,3 +174,16 @@ def test_a_blank_word_document_and_a_blank_workbook_are_valid_packages():
         assert "[Content_Types].xml" in z.namelist() and part in z.namelist()
     words = filetext.text_of(office_write.docx("Plan", [("h1", "Plan"), ("kv", [("Owner", "Priya")])]), "plan.docx")
     assert "Plan" in words and "Priya" in words
+
+
+def test_a_pdf_s_pages_are_counted_and_a_file_that_is_no_pdf_has_no_count():
+    """The page count a package's page limits are checked against: a PDF's pages, None for a file that is not one."""
+    from pypdf import PdfWriter
+    from nova import filetext
+    w = PdfWriter()
+    for _ in range(3):
+        w.add_blank_page(100, 100)
+    out = io.BytesIO()
+    w.write(out)
+    assert filetext.pdf_page_count(out.getvalue()) == 3
+    assert filetext.pdf_page_count(b"not a pdf") is None

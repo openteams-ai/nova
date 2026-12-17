@@ -34,7 +34,8 @@ ACTIONS = {"openteams.sbir-open-batch": _act("collect", "act_open_batch"), "open
            "openteams.sbir-write-draft": _act("pages", "act_write_draft"),
            "openteams.sbir-keep-review": _act("pages", "act_keep_review"),
            "openteams.sbir-fill-document": _act("fill", "act_fill_document"),
-           "openteams.sbir-accept-batch": _act("assign", "act_accept_batch"), "openteams.sbir-tell": _act("tell", "act_tell"),
+           "openteams.sbir-accept-batch": _act("assign", "act_accept_batch"),
+           "openteams.sbir-find-template": _act("assign", "act_find_template"), "openteams.sbir-tell": _act("tell", "act_tell"),
            "openteams.sbir-write-summary": _act("summary", "act_write_summary")}
 
 

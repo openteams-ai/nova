@@ -323,6 +323,7 @@
     "navigator": {},
     "number": {},
     "object_references": {},
+    "offered_in": {},
     "one_file": {
       "type": "boolean"
     },

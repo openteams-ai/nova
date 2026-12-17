@@ -109,6 +109,18 @@
     },
     {
       "remark": [
+        "by: set when the package is made (dms.make-package, limits): {fields: {tag: most words}, sections: {heading: most words},",
+        "pages: {document title: most pages}, format: {font, size, margins_in}}, each part optional; while it is set, the package is",
+        "not sent for review, approved or released while a document in it is over one (the check dms.package-filled)"
+      ],
+      "name": "limits",
+      "label": "Limits",
+      "type": "object",
+      "by": "workflow",
+      "help": "what its documents may not go over: words in a field or under a heading, pages in a document, a font, its size and the margins"
+    },
+    {
+      "remark": [
         "by: set when the package is made (dms.make-package, no_task): the record that made it has the work of preparing it (a",
         "proposal's author writes the package as that record's task), so its keeper is given no task of its own, until it is returned to them"
       ],

@@ -136,6 +136,13 @@ def _db(name: str):
     return client_for(TEST_URI)[name]
 
 
+def _forget_cache(name: str) -> None:
+    """The process's copy of the definitions and access settings (``nova.store.SHARED``) holds nothing of database ``name``:
+    its documents are put back around the store, whose counters then go back too."""
+    from nova.store import SHARED
+    SHARED.forget(name=name)
+
+
 def _hashes(name: str) -> dict:
     return _db(name).command("dbHash")["collections"]
 
@@ -144,6 +151,7 @@ def _put_back(name: str) -> None:
     """``name`` as it was handed out: each collection that differs (one dbHash says which) refilled or emptied."""
     snap, want = _BASELINE[name]
     db = _db(name)
+    _forget_cache(name)
     for coll, md5 in _hashes(name).items():
         if coll.startswith("system.") or md5 == want.get(coll, _EMPTY_MD5):
             continue
@@ -158,6 +166,7 @@ def _put_back(name: str) -> None:
 def _fill(name: str, snap: dict | None) -> None:
     """Make ``name`` hold ``snap`` (None: nothing), the state it is put back to after each test from now on."""
     db = _db(name)
+    _forget_cache(name)
     have = set(db.list_collection_names())
     for coll in have:
         if not coll.startswith("system."):
@@ -646,6 +655,7 @@ def snapshot_onto(h, key: str, build, modules=()):
         return copy.deepcopy(got[1])
     snap, _ = _BASELINE[h.db.name]
     db = h.db.db
+    h.db.forget_cache()
     have = _hashes(h.db.name)
     target = _TARGET.get(key)
     for coll in db.list_collection_names():

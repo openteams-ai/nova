@@ -283,6 +283,8 @@ def put_file(h, ref, data, by="priya"):
 DRAFTED = "Drafted by SBIR analyst agent on 2026-12-01 from the agencies' own words"
 
 
+ACCEPT_FINDS = ("Find the released template each assigned topic's submission is made from: its agency's and phase's, else its parent agency's, else the general one; "
+                "nothing is made if any topic has none")
 ACCEPT_MAKES = ("Make a submission for each topic assigned in the table of the batch's Word document: a package of the released submission template's documents, "
                 "given to its assignee")
 
@@ -403,13 +405,13 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert own <= set(m.workflow_sources) and {"openteams-sbir-review", "openteams-sbir-fill"} <= set(m.skills)
     assert not {"openteams-sbir-proposal", "openteams-sbir-withdraw-late"} & set(m.workflow_sources) and "openteams-sbir-application" not in m.skills
     assert "sbir" not in [x.id for x in m.modules] and [x.id for x in m.modules] == ["dms"]
-    assert {"SbirBatch", "SbirPackage"} <= set(m.type_sources) and "SbirProposal" not in m.type_sources
+    assert {"SbirBatch", "SbirPackage", "SbirTemplate"} <= set(m.type_sources) and "SbirProposal" not in m.type_sources
     assert {"openteams-sbir-batches", "openteams-sbir-submissions"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
-                    "openteams.sbir-accept-batch", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
-                    "openteams.sbir-fill-document"}
-    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document"}   # the review and the filled chunk, written unread into the record's own files
+                    "openteams.sbir-accept-batch", "openteams.sbir-find-template", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
+                    "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-supersede-profile"}
+    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile"}   # the review and the filled chunk, written unread into the record's own files
     assert {"openteams-sbir-review", "openteams-sbir-fill", "openteams.sbir-start"} <= set(m.guards) and "openteams.sbir-withdraw-start" not in m.guards
     assert {"openteams-sbir-review", "openteams-sbir-fill"} <= set(m.standins)
     assert "openteams.sbir-collect" in m.ticks and m.ticks["openteams.sbir-collect"]["every"] >= 30
@@ -446,12 +448,12 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=54"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=59"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
     assert agent["profile"]["max_risk"] == "low" and agent["profile"]["thinking"] == "high"
-    assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-fill"]
+    assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-fill", "openteams-sbir-solicitation"]
     assert "sbir-analyst" in overlay["internet"]["agents"] and overlay["internet"]["only"]["sbir-analyst"] == ["fetch"]
     assert overlay["internet"]["comments"]["agents"] == ["sbir-analyst"]
     assert any("sbir-analyst" in h["agents"] for h in overlay["models"]["hosted"])
@@ -2928,7 +2930,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert dos["drafted"] == ["Write the draft review into the batch's Word document"]
     assert dos["redrafted"] == ["Write the second draft review into the batch's Word document, in place of the first"]
     assert works["assign"]["title"] == "Assign the topics in the batch's Word document, then accept the batch"
-    assert dos["accept"] == ["Read who each topic is assigned to from the table in the batch's Word document", ACCEPT_MAKES,
+    assert dos["accept"] == ["Read who each topic is assigned to from the table in the batch's Word document", ACCEPT_FINDS, ACCEPT_MAKES,
                              "Write each submission's key into the table", "Say what the batch came to", "Put the month's summary into the batch's Word document: "
                              "what the analyst recommended, what the lead kept, and who was given which topic"]
     assert works["look"]["title"] == "Read the review, then keep it, ask for another draft, or drop it"
@@ -3001,7 +3003,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
     assert {"Agency", "SbirBatch", "SbirPackage", "DocumentSpace"} <= types and "WikiPage" not in types and "SbirProposal" not in types
     assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst"]
     assert pack.internet["agents"] == ["sbir-analyst"] and pack.internet["mcp"] == [] and pack.internet["search"] == {"provider": "none"}
-    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-fill.json", "openteams-sbir-review.json"]
+    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-fill.json", "openteams-sbir-review.json", "openteams-sbir-solicitation.json"]
 
 
 def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_links_to_its_agency():
@@ -3121,7 +3123,7 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     assert "dms" in firm.installed_modules()      # the overlay brings document control
     app = App(firm, dev=False)
     lee = firm.member("priya")
-    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR submissions", "Watched pages"]
+    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR solicitation profiles", "SBIR submissions", "Watched pages"]
     listed = {v.id for v in firm.views_for(lee)}      # the views a person has, before the sidebar leaves any out
     shown = {v.id for v in app._sidebar_views(lee)}
     for left_out in ("base-sbirbatch-list", "base-sbirpackage-list", "base-page-tree", "base-document-list"):      # documents hang under their space: its page browses them

@@ -1,0 +1,250 @@
+{
+  "remark": [
+    "What one SBIR solicitation asks of a proposal: its number, agency, the sections of each phase's technical volume (heading, order, guidance, words), the page limits,",
+    "what is typed into the agency's portal, the options and the format. The analyst agent drafts it from the solicitation's file; the SBIR lead reads it and approves it",
+    "(signed) or sends it back, and may edit its tables by hand while it is checked. A newer one in force with the same solicitation number supersedes the older.",
+    "A plain record of the sbir scheme: the file is the solicitation as the agency gave it, words from outside that only the overlay's provider shows the agent."
+  ],
+  "id": "SbirSolicitation",
+  "extends": "Record",
+  "key": "SBIRS",
+  "label": "SBIR solicitation profile",
+  "plural": "SBIR solicitation profiles",
+  "scheme": "sbir",
+  "order": 55,
+  "title": "{solicitation_number}[: {title}]",
+  "summary": "What an SBIR solicitation asks of a proposal: sections, limits, portal parts, options and format.",
+  "workflow": {
+    "id": "openteams-sbir-solicitation",
+    "when": "record.status == 'drafting'"
+  },
+  "field": [
+    {
+      "name": "solicitation_number",
+      "label": "Solicitation number",
+      "type": "string",
+      "required": true,
+      "max_length": 100,
+      "match": true
+    },
+    {
+      "name": "agency",
+      "label": "Agency",
+      "type": "string",
+      "max_length": 200
+    },
+    {
+      "name": "title",
+      "label": "Title",
+      "type": "string",
+      "max_length": 300
+    },
+    {
+      "name": "file",
+      "label": "The solicitation",
+      "type": "attachment",
+      "accept": ["pdf", "docx", "txt"],
+      "required": true,
+      "help": "the solicitation as the agency published it; the analyst agent reads it to draft this profile"
+    },
+    {
+      "name": "keeper",
+      "label": "Owner",
+      "type": "member",
+      "roles": ["sbir-lead"],
+      "required": true,
+      "help": "the SBIR lead who checks the profile"
+    },
+    {
+      "name": "status",
+      "label": "Status",
+      "type": "choice",
+      "choices": ["drafting", "in-force", "superseded"]
+    },
+    {
+      "name": "max_proposals",
+      "label": "Proposals per company",
+      "type": "number",
+      "min": 1,
+      "help": "the most proposals one company may send"
+    },
+    {
+      "name": "font",
+      "label": "Font",
+      "type": "string",
+      "max_length": 60
+    },
+    {
+      "name": "font_size",
+      "label": "Font size (pt)",
+      "type": "number",
+      "min": 1
+    },
+    {
+      "name": "margins_in",
+      "label": "Margins (inches)",
+      "type": "number",
+      "min": 0
+    },
+    {
+      "name": "header",
+      "label": "Page header",
+      "type": "text",
+      "max_length": 500,
+      "help": "what each page's header must hold"
+    },
+    {
+      "name": "sections",
+      "label": "Sections of the technical volume",
+      "type": "table",
+      "max_rows": 60,
+      "column": [
+        {
+          "name": "phase",
+          "label": "Phase",
+          "type": "choice",
+          "choices": ["I", "II"]
+        },
+        {
+          "name": "order",
+          "label": "Order",
+          "type": "number",
+          "min": 1
+        },
+        {
+          "name": "heading",
+          "label": "Heading",
+          "type": "string",
+          "max_length": 200
+        },
+        {
+          "name": "guidance",
+          "label": "Guidance",
+          "type": "text",
+          "max_length": 2000
+        },
+        {
+          "name": "max_words",
+          "label": "Most words",
+          "type": "number",
+          "min": 1
+        }
+      ]
+    },
+    {
+      "name": "page_limits",
+      "label": "Page limits",
+      "type": "table",
+      "max_rows": 40,
+      "column": [
+        {
+          "name": "phase",
+          "label": "Phase",
+          "type": "choice",
+          "choices": ["I", "II"]
+        },
+        {
+          "name": "document",
+          "label": "Document",
+          "type": "string",
+          "max_length": 200
+        },
+        {
+          "name": "max_pages",
+          "label": "Most pages",
+          "type": "number",
+          "min": 1
+        }
+      ]
+    },
+    {
+      "name": "portal_parts",
+      "label": "Typed into the portal",
+      "type": "table",
+      "max_rows": 40,
+      "column": [
+        {
+          "name": "phase",
+          "label": "Phase",
+          "type": "choice",
+          "choices": ["I", "II"]
+        },
+        {
+          "name": "name",
+          "label": "Part",
+          "type": "string",
+          "max_length": 200
+        },
+        {
+          "name": "what",
+          "label": "What it holds",
+          "type": "text",
+          "max_length": 1000
+        },
+        {
+          "name": "limit",
+          "label": "Limit",
+          "type": "string",
+          "max_length": 200
+        }
+      ]
+    },
+    {
+      "name": "options",
+      "label": "Options",
+      "type": "table",
+      "max_rows": 20,
+      "column": [
+        {
+          "name": "phase",
+          "label": "Phase",
+          "type": "choice",
+          "choices": ["I", "II"]
+        },
+        {
+          "name": "months",
+          "label": "Months",
+          "type": "number",
+          "min": 1
+        },
+        {
+          "name": "what",
+          "label": "What it is",
+          "type": "text",
+          "max_length": 1000
+        }
+      ]
+    },
+    {
+      "name": "superseded_by",
+      "label": "Superseded by",
+      "type": "reference",
+      "target": ["SbirSolicitation"],
+      "by": "workflow",
+      "show": "record.superseded_by != null"
+    }
+  ],
+  "lifecycle": {
+    "field": "status",
+    "initial": "drafting",
+    "final": ["superseded"],
+    "abandoned": {
+      "drafting": "drafting",
+      "in-force": "in-force"
+    },
+    "transition": [
+      {
+        "from": ["drafting"],
+        "to": "in-force",
+        "label": "In force",
+        "by": "workflow"
+      },
+      {
+        "from": ["in-force"],
+        "to": "superseded",
+        "label": "Superseded",
+        "by": "workflow"
+      }
+    ]
+  }
+}
