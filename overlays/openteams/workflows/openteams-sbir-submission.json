@@ -1,6 +1,8 @@
 {
   "remark": [
-    "The stops (filling, next, controller, with-agency, selected, not-selected, withdrawn-after) are not values of a package's status:",
+    "finding: a submission is made with no documents. Its first state looks up the released SbirTemplate for its agency and phase (its parent agency's when the agency has none) and makes its documents from it (openteams.sbir-use-template); no general template is used by itself.",
+    "template-missing: with none released, the submission waits for its lead, who makes a new template (a draft the dms-template workflow takes to review and release), chooses Check again once one is released, chooses a released template to use, or withdraws it.",
+    "The stops (finding, template-missing, filling, next, controller, with-agency, selected, not-selected, withdrawn-after) are not values of a package's status:",
     "a submission is drafting through filling, next and drafting, in review through review and controller, and released from its release to",
     "the agency's answer. The lifecycle states are the package's (drafting, review, approved, released, withdrawn). Withdrawn before it is",
     "released it is the package's own withdrawal (dms.withdraw-package on the edge, before the move: it writes the reason and closes the work open on the package's documents); withdrawn once released, it stays",
@@ -13,6 +15,7 @@
   "id": "openteams-sbir-submission",
   "title": "Take an SBIR submission to the agency's answer",
   "summary": [
+    "A submission is made with no documents: it looks up the released SBIR template of its agency and phase, and waits in Template missing, with its lead, when there is none.",
     "A submission is the package of the released submission template's documents for one solicitation topic, from picked to the agency's answer.",
     "The analyst agent fills the package's fields a chunk of a document at a time, from the topic, the month's kept review and the company's",
     "released documents; what it cannot establish it leaves, and each is marked {REQUIRES INPUT} in red for a person. When no field is left to",
@@ -26,10 +29,74 @@
   ],
   "record": "SbirPackage",
   "start": {
-    "to": "filling",
+    "to": "finding",
     "label": "Submission made"
   },
   "state": [
+    {
+      "id": "finding",
+      "label": "Finding the template",
+      "tone": "waiting",
+      "help": "Nova looks for the released template of the submission's agency and phase (its parent agency's when the agency has none) and makes the submission's documents from it. A template that names no agency and phase is never used by itself.",
+      "work": [
+        {
+          "id": "find",
+          "title": "Make the documents from the released template of its agency and phase",
+          "kind": "automation",
+          "action": "openteams.sbir-use-template",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "template-missing",
+      "label": "Template missing",
+      "tone": "attention",
+      "help": "No released SBIR template is for this submission's agency and phase.",
+      "work": [
+        {
+          "id": "pick",
+          "title": "Release a template for this agency and phase, or choose one to use",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.lead}}",
+          "skill": "openteams-sbir-template",
+          "due": "3d",
+          "escalate_to": "sbir-manager",
+          "instructions": [
+            "No released SBIR template is for this submission's agency and phase (the comment on the submission says which). Make a new template for them (it starts as a copy",
+            "of the template you name, or of the general SBIR submission template), revise it, have it reviewed and released, then choose Check again. Or choose a released",
+            "template and Use this template. Or withdraw the submission, with a reason. A template that is not released is never used."
+          ],
+          "fields": [
+            {
+              "name": "template",
+              "label": "Template to use",
+              "type": "reference",
+              "target": ["Template"],
+              "required": true,
+              "outcomes": ["use-this"],
+              "help": "a released template: the submission's documents are made from it"
+            },
+            {
+              "name": "start_from",
+              "label": "Start from",
+              "type": "reference",
+              "target": ["Template"],
+              "outcomes": ["new-template"],
+              "help": "the template the new one starts as a copy of; empty is the general SBIR submission template, or an empty template when there is none"
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-missing"]
+            }
+          ]
+        }
+      ]
+    },
     {
       "id": "filling",
       "label": "Being filled",
@@ -319,6 +386,76 @@
     }
   ],
   "edge": [
+    {
+      "id": "found",
+      "label": "Template found",
+      "from": "finding",
+      "to": "filling",
+      "when": "find.found"
+    },
+    {
+      "id": "missing",
+      "label": "No template for its agency and phase",
+      "from": "finding",
+      "to": "template-missing",
+      "remark": "Taken when the edge above does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none."
+    },
+    {
+      "id": "check-again",
+      "label": "Check again",
+      "from": "template-missing",
+      "to": "filling",
+      "do": [
+        {
+          "id": "recheck",
+          "title": "Look for the released template of its agency and phase again, and make the documents from it",
+          "action": "openteams.sbir-use-template",
+          "params": {"strict": true},
+          "on_fail": "template-missing"
+        }
+      ]
+    },
+    {
+      "id": "use-this",
+      "label": "Use this template",
+      "from": "template-missing",
+      "to": "filling",
+      "do": [
+        {
+          "id": "use-chosen",
+          "title": "Make the documents from the template the lead chose",
+          "action": "openteams.sbir-use-template",
+          "params": {"template": "{{pick.template}}"},
+          "on_fail": "template-missing"
+        }
+      ]
+    },
+    {
+      "id": "new-template",
+      "label": "Make a new template",
+      "from": "template-missing",
+      "to": "template-missing",
+      "do": [
+        {
+          "id": "make-template",
+          "title": "Make a draft SBIR template for its agency and phase, kept by the lead, to revise, review and release",
+          "action": "openteams.sbir-new-template",
+          "params": {"start_from": "{{pick.start_from}}"},
+          "on_fail": "template-missing"
+        }
+      ]
+    },
+    {
+      "id": "withdraw-missing",
+      "label": "Withdraw the submission",
+      "from": "template-missing",
+      "to": "withdrawn",
+      "do": [
+        {"id": "withdraw-missing-said", "title": "Say why it was withdrawn", "action": "record.update", "params": {"ref": "{{run.record}}", "set": {"withdrawn_reason": "{{pick.reason}}"}}},
+        {"id": "withdraw-missing-closed", "title": "Withdraw the package and close the work on its documents", "action": "dms.withdraw-package", "params": {"package": "{{run.record}}", "reason": "{{pick.reason}}"}},
+        {"id": "withdraw-missing-told", "title": "Tell the lead and managers it was withdrawn", "action": "openteams.sbir-tell", "params": {"ref": "{{run.record}}", "managers": true, "reason": "{{pick.reason}}"}}
+      ]
+    },
     {
       "id": "filled",
       "label": "Filled",

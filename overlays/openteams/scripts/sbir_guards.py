@@ -162,8 +162,8 @@ def decision(values, ctx, hub) -> list[str]:
     """The person's answer on a batch: what must hold before it is taken, in words (the edge they chose is ``outcome``): the export
     is readable and holds new topics (``loaded``), and accepting the batch has the topics assigned in the Assignee drop-downs of its Word
     document: the very rules the accept edge's ``dms.read-table-choices`` applies (its params, in the workflow), said before the
-    lead's decision is taken. So is the template a submission is made from (the accept step's ``template`` param): it must be
-    there and released, or the dialog says so in words and nothing is decided."""
+    lead's decision is taken. So are two released templates for one agency and phase, in words and with nothing decided. A topic with no
+    template is not refused: its submission waits in Template missing."""
     step, outcome = _step(ctx), str(values.get("outcome") or "")
     if hub is None or DECISIONS.get(step) != outcome:
         return []
@@ -187,13 +187,11 @@ def decision(values, ctx, hub) -> list[str]:
     rows, _, said = wt.check_choices(hub, batch, data, spec, read.params)
     if said:
         return [said]
-    find = next((s for s in wf.steps if s.action == "openteams.sbir-find-template"), None)
-    named = ((find.params if find is not None else {}).get("template") or "").strip() or _lb().assign.TEMPLATE
     picked = [r for r in rows if r.get("assignee")]
-    if capped := _lb().assign.cap_problems(hub, picked):   # the proposal cap comes first, as the find step checks it
+    if capped := _lb().assign.cap_problems(hub, picked):   # the proposal cap comes first, as the accept step checks it
         return [f"{_lb().assign.NOT_ACCEPTED} {' '.join(capped)} Nothing was made."]
-    _, problems = _lb().assign.templates_for(hub, picked, named)   # the very check the accept's find-template step makes
-    return [f"{_lb().assign.NOT_ACCEPTED} {' '.join(problems)} Nothing was made. Ask document control to release a template, then accept the batch."] if problems else []
+    problems = _lb().assign.conflict_problems(hub, picked)   # two released templates for one agency and phase: the accept step refuses them too
+    return [f"{_lb().assign.NOT_ACCEPTED} {' '.join(problems)} Nothing was made."] if problems else []
 
 
 def guard_review(values, ctx, hub=None):

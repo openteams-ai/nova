@@ -804,23 +804,11 @@
           }
         },
         {
-          "id": "find",
-          "title": "Find the released template each assigned topic's submission is made from: its agency's and phase's, else its parent agency's, else the general one; nothing is made if any topic has none",
-          "action": "openteams.sbir-find-template",
+          "id": "make",
+          "title": "Make a submission for each topic assigned in the table of the batch's Word document, given to its assignee: its own workflow finds the template of its agency and phase",
+          "action": "openteams.sbir-accept-batch",
           "after": ["read-choices"],
           "params": {
-            "template": "SBIR submission template"
-          },
-          "on_fail": "under-review"
-        },
-        {
-          "id": "make",
-          "title": "Make a submission for each topic assigned in the table of the batch's Word document: a package of the released submission template's documents, given to its assignee",
-          "action": "openteams.sbir-accept-batch",
-          "after": ["find"],
-          "params": {
-            "template": "SBIR submission template",
-            "templates": "{{find.templates}}",
             "by": "{{assign.by}}"
           },
           "on_fail": "under-review"

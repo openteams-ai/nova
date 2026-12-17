@@ -14,7 +14,8 @@
     "made_by: only the batch's workflow makes one (openteams-sbir-batch, dms.make-package made as this kind): Start and a folder's + never offer it",
     "lifecycle: sending it for review and withdrawing it are its workflow's alone, so no person does either by hand, whoever holds it; the package's own checks (dms.package-filled) stay, so it is sent for review only once every field of every document is filled",
     "signature: the package's own (I approve these documents for release, by a document controller who wrote none of it) is inherited; the others are the manager's approval for the agency and a withdrawal made at either review",
-    "check: a released submission is the agency's record"
+    "check: a released submission is the agency's record",
+    "made with no documents: its workflow's first state (Finding the template) makes them from the released template of its agency and phase; with none it waits in Template missing for its lead (new_template: the draft the lead made for it)"
   ],
   "id": "SbirPackage",
   "extends": "DocumentPackage",
@@ -134,6 +135,16 @@
       "name": "reason",
       "label": "Why",
       "type": "text"
+    },
+    {
+      "name": "new_template",
+      "label": "New template",
+      "type": "reference",
+      "target": ["SbirTemplate"],
+      "by": "workflow",
+      "rel": "new template for",
+      "back": "Submissions it was made for",
+      "help": "the draft template the lead made because none was released for this submission's agency and phase; it is used only once it is released"
     },
     {
       "name": "sme",

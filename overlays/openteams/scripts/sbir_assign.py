@@ -5,10 +5,10 @@ once the lead kept its review. The lead picks a person in the Assignee drop-down
 ``sbir-sme``: the list offers no one else). Accepting the batch (``openteams.sbir-accept-batch``) comes after the edge's
 ``dms.read-table-choices``, which read those choices into the ``assignee`` of each row of the batch's ``topics`` and refused, in words
 naming the topic, a choice that is wrong (the edge's params say which; ``guards.decision`` says it before the lead's decision is
-taken): each topic with an assignee becomes one SBIR submission (an ``SbirPackage``: a package of the released submission template's
-documents, that person its SME), the submission is written into its row, and the edge's ``dms.write-table`` then writes each
-submission's key into the table's Submission column. The submission's own workflow starts at once, so the analyst agent begins to
-fill its documents straight away."""
+taken): each topic with an assignee becomes one SBIR submission (an ``SbirPackage``, that person its SME), made with no documents, the
+submission is written into its row, and the edge's ``dms.write-table`` then writes each submission's key into the table's Submission
+column. The submission's own workflow starts at once, at its "Finding the template" state: ``openteams.sbir-use-template`` makes its documents
+from the released template of its agency and phase, or the submission waits in "Template missing" for a person (``act_use_template``)."""
 
 import re
 import types
@@ -17,7 +17,6 @@ from nova import schema
 
 
 NOT_ACCEPTED = "Not accepted, the batch is still open."
-TEMPLATE = "SBIR submission template"   # the template a submission is made from, when the accept step names none
 
 
 def _lb():
@@ -79,10 +78,10 @@ def _name(hub, ref) -> str:
     return _one((hub.records.read(*ref.split("/", 1)) or {}).get("name")) or ref
 
 
-def template_for(hub, row: dict, general: str) -> tuple[str | None, str]:
+def template_for(hub, row: dict) -> tuple[str | None, str]:
     """``(template ref, "")`` the submission for a topic row is made from, else ``(None, why)`` in words: the released SbirTemplate for
-    the topic's agency and phase, else the one of the agency it is part of (and so on up), else the general template ``general``
-    (a title; it has no agency or phase). Two released for one agency and phase are refused, naming both."""
+    the topic's agency and phase, else the one of the agency it is part of (and so on up). There is no general fallback: a template
+    that names no agency and phase is never a match. Two released templates for one agency and phase are refused, naming both."""
     phase = phase_of(row.get("phase"))
     agency = find_agency(hub, row.get("agency"), row.get("branch"))
     who = _name(hub, agency) if agency else (_one(row.get("agency")) or "its agency")
@@ -95,28 +94,21 @@ def template_for(hub, row: dict, general: str) -> tuple[str | None, str]:
                 raise ValueError(f"{NOT_ACCEPTED} Two released templates are for Phase {phase} of {_name(hub, up)}: {names}. Withdraw one, then accept the batch.")
             if found:
                 return f"SbirTemplate/{found[0]['id']}", ""
-    dms = next(m.module for m in hub.pack.modules if m.id == "dms").lib
-    ref, why = dms.folders.find_template(hub, general)
-    if ref is not None:
-        info, why = dms.folders.released_revision(hub, None, ref)
-        ref = ref if info is not None else None
-    if ref is None:
-        return None, (f"No released Phase {phase} template for {who}, and no general {TEMPLATE} ({why.rstrip('.')}).")
-    return ref, ""
+    return None, f"No released Phase {phase} template for {who}."
 
 
-def templates_for(hub, rows: list[dict], general: str) -> tuple[list[str | None], list[str]]:
-    """The template of each row (``template_for``), and every problem in words, for all the rows at once (nothing is made before they are known)."""
-    got, problems = [], []
+def conflict_problems(hub, rows: list[dict]) -> list[str]:
+    """In words, each topic row for which two released templates are for its agency and phase (the one answer ``template_for`` must give is
+    not there): the accept is refused until one is withdrawn. A row with no template is no problem here: its submission waits in Template missing."""
+    out = []
     for row in rows:
         try:
-            ref, why = template_for(hub, row, general)
+            template_for(hub, row)
         except ValueError as exc:
-            ref, why = None, str(exc).removeprefix(NOT_ACCEPTED).strip()
-        got.append(ref)
-        if why and why not in problems:
-            problems.append(why)
-    return got, problems
+            why = str(exc).removeprefix(NOT_ACCEPTED).strip()
+            if why not in out:
+                out.append(why)
+    return out
 
 
 # ------------------------------------------------------------------------------------------ the solicitation's rules
@@ -144,28 +136,6 @@ def cap_problems(hub, rows: list[dict]) -> list[str]:
             out.append(f"Solicitation {_one(row.get('solicitation_number'))} allows {cap} proposal(s) per company: {len(kept)} submission(s) "
                        f"already made and not withdrawn, and {new} topic(s) assigned in this batch would make {len(kept) + new}. Assign fewer topics, or withdraw a submission.")
     return out
-
-
-def act_find_template(engine, run, step, params, actor):
-    """``openteams.sbir-find-template``: the accept edge's step before ``make``. For each topic assigned in the batch's table, the
-    template its submission is made from (``template_for``: its agency and phase, then the parent agency, then the general template, the
-    ``template`` param). Every topic is checked before anything is made: one with no template, or with two, refuses the accept in words and
-    the batch stays open. Its output ``templates`` maps each assigned topic's name in the batch (as ``act_accept_batch`` reads it)
-    to its template."""
-    hub = engine.hub
-    ref = str(run.get("record") or "")
-    batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
-    if not batch:
-        raise ValueError("openteams.sbir-find-template: the run is about a batch")
-    ids = _lb().source.row_ids(batch.get("topics") or [])
-    picked = [(ids[k], r) for k, r in enumerate(batch.get("topics") or []) if r.get("assignee")]
-    if capped := cap_problems(hub, [r for _, r in picked]):
-        raise ValueError(f"{NOT_ACCEPTED} {' '.join(capped)} Nothing was made.")
-    got, problems = templates_for(hub, [r for _, r in picked], _one(params.get("template")) or TEMPLATE)
-    if problems:
-        raise ValueError(f"{NOT_ACCEPTED} {' '.join(problems)} Nothing was made.")
-    return {"templates": {i: t for (i, _), t in zip(picked, got)},
-            "summary": f"Found the template of {len(picked)} topic(s)."}
 
 
 def known_values(hub, row: dict, sme: str) -> dict:
@@ -220,18 +190,23 @@ def say_profile(hub, who, run, pkg: str, profile, phase: str) -> None:
     live_of(hub).comment(who, pkg, f"Nova: {words}", run=str(run.get("id") or ""))
 
 
-def act_accept_batch(engine, run, step, params, actor):
-    """``openteams.sbir-accept-batch``: the accept edge of the batch. Refuses in words what the rules above refuse, and makes one SBIR
-    submission for each assigned topic, by document control's own ``dms.make-package`` code: a package of the released submission
-    template's documents (the edge's ``template`` param, "SBIR submission template" when it names none) kept in the Submissions folder
-    of the batch's month, as an ``SbirPackage`` whose own fields come from the batch's row (its topic, fit and reason; ``sme`` the
-    assignee, who also keeps it; ``lead`` the person who made the accept move (the batch's keeper when no person did), who submits it; ``batch`` this batch), every field of every document required, the fields Nova already knows filled
-    in (``known_values``, each saying it was filled from the batch; ``fill_own_key`` adds the submission's own key, once it has one), and no task for its keeper (the submission's workflow gives it
-    work when the analyst agent is done). The package's workflow starts at once. Each submission is written into its row of the
-    batch's topics (the table in its Word document is written by the edge's next step).
+def _place(container: str) -> dict:
+    """Where a record made in ``container`` is kept: a document space owns it at its top, any other container is its owner and its parent."""
+    link = {"reference": container}
+    return {"owned_by": link} if container.startswith("DocumentSpace/") else {"owned_by": link, "parent": link}
 
-    ``dms.make-package`` never fails a workflow on its own: it says what went wrong in a note. Here a submission that is not made
-    raises instead, in words naming the topic and the reason, so the whole step is undone and nothing is left half made."""
+
+def act_accept_batch(engine, run, step, params, actor):
+    """``openteams.sbir-accept-batch``: the accept edge of the batch. Refuses in words what the rules above refuse (the proposal cap of a
+    solicitation, two released templates for one agency and phase), and makes one SBIR submission for each assigned topic: an ``SbirPackage``
+    kept in the Submissions folder of the batch's month, whose own fields come from the batch's row (its topic, fit and reason; ``sme`` the
+    assignee, who also keeps it; ``lead`` the person who made the accept move (the batch's keeper when no person did), who submits it;
+    ``batch`` this batch; the solicitation's limits and portal checklist), every field of every document required and no task for its
+    keeper (the submission's workflow gives it work when the analyst agent is done). It is made with **no documents**: its workflow starts
+    at once, at its "Finding the template" state (``act_use_template``). A topic with no template does not refuse the accept. Each
+    submission is written into its row of the batch's topics (the table in its Word document is written by the edge's next step).
+
+    A submission that is not made raises, in words naming the topic and the reason, so the whole step is undone and nothing is left half made."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
@@ -245,12 +220,15 @@ def act_accept_batch(engine, run, step, params, actor):
     space = lb.pages.space_ref_of(hub, batch)
     if not space:
         raise ValueError(f"{NOT_ACCEPTED} The batch is not kept in a document space, so there is no Submissions folder to keep its submissions in.")
+    rows = [dict(r) for r in batch.get("topics") or []]
+    chosen = [rows[k] for k, _, _ in picks]
+    if capped := cap_problems(hub, chosen):
+        raise ValueError(f"{NOT_ACCEPTED} {' '.join(capped)} Nothing was made.")
+    if problems := conflict_problems(hub, chosen):
+        raise ValueError(f"{NOT_ACCEPTED} {' '.join(problems)} Nothing was made.")
     period = str(batch.get("period") or "") or lb.config.month_of(hub)
     into = lb.pages.month_folders(hub, actor, space, period, run.get("id"))["submissions"]
-    general = _one(params.get("template")) or TEMPLATE
-    found = params.get("templates") if isinstance(params.get("templates"), dict) else {}   # the template of each topic, found by the step before (``act_find_template``)
-    make = hub.pack.actions.get("dms.make-package")
-    rows = [dict(r) for r in batch.get("topics") or []]
+    limits_of = next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields.check_limits
     mover = _one(params.get("by")).removeprefix("member:") or (str(actor.get("id") or "") if actor.get("kind") == "person" else "")
     lead = mover if (hub.db.members.get(mover) or {}).get("kind") == "person" else str(batch.get("keeper") or "")   # who made the accept move: they submit each one
     made, keys = [], []
@@ -268,20 +246,163 @@ def act_accept_batch(engine, run, step, params, actor):
         portal = sol.portal_for(profile, phase) if profile else []
         if portal:
             fields["portal_checklist"] = [{"name": x["heading"], "guidance": x["guidance"], "done": False} for x in portal]
-        extra = {"limits": sol.limits_for(profile, phase)} if profile else {}
-        got = make(engine, run, step, {"template": _one(found.get(ident)) or general, "into": into, "kind": "SbirPackage", "keeper": sme, "title": title,
-                                       "every_field_required": True, "no_task": True,
-                                       "values": known_values(hub, row, sme), "values_from": hub.key_of(ref) or "",
-                                       "fields": fields, **extra}, actor)
-        pref = str((got or {}).get("package") or "")
-        if not pref:
-            why = _one((got or {}).get("summary")) or "nothing said why"
-            raise ValueError(f"{NOT_ACCEPTED} The submission for {ident} could not be made. {why} Nothing was made.")
+        limits = limits_of(sol.limits_for(profile, phase)) if profile else None
+        try:
+            got = hub.create_record(actor, "SbirPackage", {"title": title, **_place(into), "keeper": sme, "every_field_required": True, "no_task": True,
+                                                           **({"limits": limits} if limits else {}), **fields}, run_id=run["id"])
+        except Exception as exc:  # noqa: BLE001 - said in words naming the topic
+            why = _one(" ".join(getattr(exc, "problems", None) or []) or exc)
+            raise ValueError(f"{NOT_ACCEPTED} The submission for {ident} could not be made. {why} Nothing was made.") from None
+        pref = f"SbirPackage/{got['id']}"
         made.append(pref)
-        fill_own_key(hub, actor, run, pref)
-        say_profile(hub, hub.member(lead) or actor, run, pref, profile, phase)
         keys.append(hub.key_of(pref) or pref.split("/", 1)[1])
         row.update({"assignee": sme, "submission": {"reference": pref}})
     shown = ", ".join(keys)
     hub.update_record(actor, ref, {"topics": rows}, run_id=run["id"], comment=f"Submissions made for the assigned topics: {shown}")
     return {"made": made, "summary": f"Made {len(made)} submission(s): {shown}."}
+
+
+# -------------------------------------------------------------------------------------------- the submission's template
+def row_of(pkg: dict) -> dict:
+    """A submission's own fields as the topic row they were copied from (what ``template_for`` and ``known_values`` read)."""
+    title, number = _one(pkg.get("title")), _one(pkg.get("topic_number"))
+    if number and title.startswith(number):
+        title = title[len(number):].strip()
+    return {**{k: pkg.get(k) for k in SUBMISSION_FIELDS if pkg.get(k) not in (None, "")}, "title": title}
+
+
+def guard_pick(values, ctx, hub=None):
+    """``GUARDS["openteams-sbir-template"]``: the lead's answer in Template missing. "Use this template" must name a template with a released
+    revision (a draft, a withdrawn one or one never released is refused, in words); the other moves have no rule of their own."""
+    if hub is None or str((values or {}).get("outcome") or "") != "use-this":
+        return []
+    ref = schema.ref_of((values or {}).get("template")) if (values or {}).get("template") else ""
+    if not ref or "/" not in ref or hub.records.read(*ref.split("/", 1)) is None:
+        return ["Choose the template to use."]
+    dms = next(m.module for m in hub.pack.modules if m.id == "dms").lib
+    if not hub.is_a(ref.split("/", 1)[0], "Template"):
+        return [f"{_name(hub, ref)} is not a template."]
+    info, why = dms.folders.released_revision(hub, None, ref)
+    return [] if info is not None else [f"{why} Choose a released template, or release this one first."]
+
+
+def act_use_template(engine, run, step, params, actor):
+    """``openteams.sbir-use-template``: makes a submission's documents, into the package it already is, from a released template. The template
+    is the param ``template`` (a lead's choice: any released Template), else the rule's (``template_for``: the SbirTemplate for the
+    submission's agency and phase, else its parent agency's). With none found it writes a comment on the submission saying which
+    agency and phase have no released template, makes nothing and answers ``found`` false (``strict`` raises instead, so the edge's
+    ``on_fail`` keeps the submission where it is and says why). Found, it makes the documents (document control's ``copy_tree``, in
+    ``use`` mode, as the released revision was signed), writes ``made_from`` and ``made_from_revision`` on the package, fills what Nova
+    already knows (``known_values``, the submission's own key) and says on the package when the template does not match the
+    solicitation's sections. A submission that has its documents is left as it is. ``{"found", "package", "template", "summary"}``."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    pkg = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirPackage/") else None
+    if pkg is None:
+        raise ValueError("openteams.sbir-use-template: the run is about an SBIR submission")
+    key = hub.key_of(ref) or ref
+    if pkg.get("made_from"):
+        return {"found": True, "package": ref, "template": schema.ref_of(pkg["made_from"]), "summary": f"{key} already has its documents."}
+    if pkg.get("status") != "drafting":
+        raise ValueError(f"{key} is {pkg.get('status')}, not drafting: nothing is made")
+    dms = next(m.module for m in hub.pack.modules if m.id == "dms").lib
+    row = row_of(pkg)
+    named = params.get("template")
+    tpl = schema.ref_of(named) if named else ""
+    if tpl:
+        if "/" not in tpl or hub.records.read(*tpl.split("/", 1)) is None or not hub.is_a(tpl.split("/", 1)[0], "Template"):
+            raise ValueError(f"{tpl or 'That'} is not a template.")
+    else:
+        tpl, why = template_for(hub, row)
+        if tpl is None:
+            if params.get("strict") is True:
+                raise ValueError(f"{why} Release an SBIR template for its agency and phase, then check again, or choose a released template.")
+            from nova.live import live_of
+            live_of(hub).comment(engine.automation_actor(run), ref, f"Nova: {why} The submission waits in Template missing until one is released "
+                                 f"in the SBIR Templates space, or its lead chooses a released template.", run=str(run.get("id") or ""))
+            return {"found": False, "package": ref, "template": "", "summary": why}
+    sme = str(pkg.get("sme") or pkg.get("keeper") or "")
+    reader = hub.member(sme) if (hub.db.members.get(sme) or {}).get("status") == "active" else actor
+    info, why = dms.folders.released_revision(hub, reader, tpl)
+    if info is None:
+        raise ValueError(why)
+    lead = str(pkg.get("lead") or "")
+    with hub.db:   # a package made halfway is undone
+        result = dms.folders.copy_tree(hub, actor, tpl, ref, keeper=sme, mode="use", run_id=run.get("id"), reader=reader, released=info)
+        data = {"made_from": {"reference": tpl}, **({"made_from_revision": info["revision"]} if info.get("revision") is not None else {}),
+                **({"gaps": " ".join(result["gaps"])[:2000]} if result["gaps"] else {})}
+        hub.update_record(actor, ref, data, run_id=run.get("id"))
+        batch_ref = schema.ref_of(pkg.get("batch")) if pkg.get("batch") else ""
+        fields = dms.package_fields
+        values = {k: v for k, v in known_values(hub, row, sme).items()}
+        if values:
+            fields.fill_package(hub, actor, ref, values, run_id=run.get("id"), source=(hub.key_of(batch_ref) or "")[:80],
+                                said=f"Filled from {hub.key_of(batch_ref)}" if batch_ref and hub.key_of(batch_ref) else "Filled from what was known when it was made")
+        fill_own_key(hub, actor, run, ref)
+        profile, phase = _profile(hub, row), phase_of(row.get("phase"))
+        say_profile(hub, hub.member(lead) if lead else actor, run, ref, profile, phase)
+    return {"found": True, "package": ref, "template": tpl,
+            "summary": f"Made the documents of {key} from {result['from']}" + (f" revision {result['revision']}" if result["revision"] is not None else "") + "."}
+
+
+TEMPLATE = "SBIR submission template"   # the general template a new one starts as a copy of, when the lead names none (it is never used by itself)
+
+
+def act_new_template(engine, run, step, params, actor):
+    """``openteams.sbir-new-template``: the lead's "Make a new template" in Template missing. Makes a draft ``SbirTemplate`` in the SBIR
+    Templates space, for the submission's agency and phase, titled "<agency> Phase <X> submission template" and kept by the lead: a copy
+    of the released revision of ``start_from`` (any released template), else of the released general "SBIR submission template", else
+    empty (document control's ``copy_tree``, ``use`` mode). The template's own workflow (dms-template) then gives the lead the draft to
+    revise, review (a signed approval by a person) and release; a template that is not released is never used. The submission links it
+    (``new_template``) and a comment on it names it and says it must be approved first. A second one while that draft is open is refused,
+    naming it. ``{"template", "summary"}``."""
+    from nova.live import live_of
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    pkg = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirPackage/") else None
+    if pkg is None:
+        raise ValueError("openteams.sbir-new-template: the run is about an SBIR submission")
+    dms = next(m.module for m in hub.pack.modules if m.id == "dms").lib
+    row = row_of(pkg)
+    phase = phase_of(row.get("phase"))
+    agency = schema.ref_of(pkg.get("agency_record")) if pkg.get("agency_record") else find_agency(hub, row.get("agency"), row.get("branch"))
+    if not agency:
+        raise ValueError(f"The submission's agency ({_one(row.get('agency')) or 'none named'}) is not one the organization keeps: add it as an Agency first, so a template can be for it.")
+    open_ones = [t for t in hub.records.search("SbirTemplate", limit=None)
+                 if schema.ref_of(t.get("agency")) == agency and t.get("phase") == phase and t.get("status") not in ("released", "withdrawn")]
+    mine = schema.ref_of(pkg.get("new_template")) if pkg.get("new_template") else ""
+    for t in open_ones:
+        tref = f"SbirTemplate/{t['id']}"
+        if tref == mine or not mine:
+            raise ValueError(f"{hub.key_of(tref) or tref} ({_one(t.get('title'))}) is already a {t.get('status')} template for Phase {phase} of {_name(hub, agency)}: "
+                             f"revise and release that one, then choose Check again.")
+    lead = str(pkg.get("lead") or pkg.get("keeper") or "")
+    lead = lead if (hub.db.members.get(lead) or {}).get("status") == "active" else str(run.get("started_by") or actor.get("id") or "")
+    reader = hub.member(lead)
+    named = params.get("start_from")
+    start = schema.ref_of(named) if named else ""
+    if start and (hub.records.read(*start.split("/", 1)) is None or not hub.is_a(start.split("/", 1)[0], "Template")):
+        raise ValueError(f"{start} is not a template.")
+    if not start:
+        start = dms.folders.find_template(hub, TEMPLATE)[0] or ""
+    info = None
+    if start:
+        info, why = dms.folders.released_revision(hub, reader, start)
+        if info is None and named:
+            raise ValueError(why)
+    lb = _lb()
+    cfg = lb.config.settings(hub)
+    space = lb.pages.templates_space_of(hub, cfg) or lb.pages.ensure_space(hub, actor, cfg, lead, "templates_space")
+    title = f"{_name(hub, agency)} Phase {phase} submission template"
+    with hub.db:
+        made = hub.create_record(actor, "SbirTemplate", {"title": title, "owned_by": {"reference": f"DocumentSpace/{space['id']}"}, "keeper": lead,
+                                                         "agency": {"reference": agency}, "phase": phase}, run_id=run.get("id"))
+        tref = f"SbirTemplate/{made['id']}"
+        if info is not None:
+            dms.folders.copy_tree(hub, actor, start, tref, keeper=lead, mode="use", run_id=run.get("id"), reader=reader, released=info)
+        hub.update_record(actor, ref, {"new_template": {"reference": tref}}, run_id=run.get("id"))
+        copied = f" It starts as a copy of {_name(hub, start)}." if info is not None else " It starts empty."
+        live_of(hub).comment(engine.automation_actor(run), ref, f"Nova: A new template, {hub.key_of(tref) or tref} ({title}), was made for Phase {phase} of "
+                             f"{_name(hub, agency)}, kept by its lead.{copied} It must be revised, reviewed and released (approved by a person) before it is used: "
+                             f"then choose Check again.", run=str(run.get("id") or ""))
+    return {"template": tref, "summary": f"Made the draft template {hub.key_of(tref) or tref} for Phase {phase} of {_name(hub, agency)}."}

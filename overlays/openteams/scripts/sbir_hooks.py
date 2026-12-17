@@ -35,7 +35,8 @@ ACTIONS = {"openteams.sbir-open-batch": _act("collect", "act_open_batch"), "open
            "openteams.sbir-keep-review": _act("pages", "act_keep_review"),
            "openteams.sbir-fill-document": _act("fill", "act_fill_document"),
            "openteams.sbir-accept-batch": _act("assign", "act_accept_batch"),
-           "openteams.sbir-find-template": _act("assign", "act_find_template"), "openteams.sbir-tell": _act("tell", "act_tell"),
+           "openteams.sbir-use-template": _act("assign", "act_use_template"),
+           "openteams.sbir-new-template": _act("assign", "act_new_template"), "openteams.sbir-tell": _act("tell", "act_tell"),
            "openteams.sbir-write-summary": _act("summary", "act_write_summary")}
 
 
@@ -92,7 +93,12 @@ def _fill_guard(values, ctx, hub=None):
     return scripts.sbir_fill.guard_fill(values, ctx, hub=hub)   # noqa: F821
 
 
-GUARDS = {"openteams-sbir-review": _review_guard, "openteams-sbir-fill": _fill_guard, "openteams.sbir-start": _start_guard}
+def _template_guard(values, ctx, hub=None):
+    return scripts.sbir_assign.guard_pick(values, ctx, hub=hub)   # noqa: F821
+
+
+GUARDS = {"openteams-sbir-review": _review_guard, "openteams-sbir-fill": _fill_guard, "openteams-sbir-template": _template_guard,
+          "openteams.sbir-start": _start_guard}
 
 
 # ----------------------------------------------------------------------------------------------------------- stand-ins
