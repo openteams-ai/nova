@@ -1585,4 +1585,3 @@ class ModelGateway:
         self._told(audit, sent, "chat", out)
         return {"text": out.get("text") or "", "calls": list(out.get("calls") or []), "model": spec,
                 **({"usage": out["usage"]} if isinstance(out.get("usage"), dict) else {})}
-
