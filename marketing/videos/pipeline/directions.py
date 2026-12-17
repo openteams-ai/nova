@@ -69,6 +69,7 @@ from pathlib import Path
 
 from . import inset as INS
 from . import loading as LOAD
+from .office import Office
 from .org import org, people, theme  # noqa: F401  (the [org] table; its own module so it needs no browser)
 from . import split as SP
 from .themes import theme_of
@@ -112,6 +113,10 @@ def load(path: Path) -> dict:
 TOP = {"final_org", "org", "people", "theme", "sign", "ack", "dev", "portal", "track", "track_name", "lower_at", "pace", "load", "scene"}  # a directions file's keys
 PACES = (0.75, 2.5)  # the paces a directions file may set
 SCENE = {"min", "prep", "steps", "card", "lower_at", "split"}  # a [scene.N] table's
+TOP_OF = """([el, most]) => { const r = el.getBoundingClientRect(), d = document.createElement('div');
+  d.style.cssText = `position:absolute;left:${r.x + scrollX}px;top:${r.y + scrollY}px;width:${r.width}px;` +
+    `height:${Math.min(r.height, most)}px;pointer-events:none;background:none;border:0`;
+  document.body.appendChild(d); return d; }"""  # a box's `most`
 LOWER_PX = (250, 900)  # a lower_at in px: its foot's height, from just over the captions (overlay.js) to near the top
 
 
@@ -235,11 +240,12 @@ def _watched_page():
 
 # A step's keys that qualify its action, never the action itself.
 MODIFIERS = ("at", "after", "pane", "on", "into", "nav", "dialog", "cps", "end", "newline", "exact", "to", "place",
-             "track_name", "lower_at", "level", "only")
+             "track_name", "lower_at", "level", "only", "beside", "once", "most")
 # The actions (Actor.run): each step names one.
 VERBS = {"goto", "reload", "click", "point", "type", "fill", "passphrase", "select", "check", "scroll", "top", "box",
          "unbox", "card", "uncard", "lower", "switch", "cut", "press", "wait", "hold", "agents", "ack", "expect",
-         "stage", "track", "tick", "page", "attach", "inset", "assign", "finish", "propose", "clock", "uno", "retry", "export"}
+         "stage", "track", "tick", "page", "attach", "inset", "assign", "finish", "propose", "clock", "uno", "retry", "export",
+         "office", "write", "comment"}
 PAGE_STAGES = tuple(_watched_page().STAGES)  # the stand-in page's stages (tools/watched_page.py)
 HOLD_MOST = 6.0  # seconds: the longest hold (a longer silence loses the viewer: say it, or show something)
 PAIRS = [{"track", "stage"}]  # the only actions one step may carry together: a new strip, and its stage lit
@@ -280,6 +286,24 @@ def check(n: int, where: str, acts: list, split=None):
                 "no action in it" if not verbs else f"one action to a step, not {', '.join(verbs)}"))
         if "only" in act and act["only"] not in ("final", "rehearsal"):
             raise SystemExit(f"scene {n}, {where}: {act!r}: only = \"final\" or \"rehearsal\"")
+        if "once" in act and (act["once"] is not True or where != "prep"):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: once = true marks a prep step that changes the hub's records "
+                             "for good: left out with --prepared, when the shared install already holds what it does")
+        if "most" in act and (verbs[0] != "box" or isinstance(act["most"], bool) or not isinstance(act["most"], int)
+                              or act["most"] < 40):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: most goes with box: the px down a tall target it stops at")
+        if verbs[0] == "office":
+            v = act["office"]
+            if v is not True and not (isinstance(v, dict) and v and set(v) <= {"zoom", "find"}):
+                raise SystemExit(f"scene {n}, {where}: {act!r}: office = true, or {{zoom = 10, find = \"words\"}}")
+        if verbs[0] == "write" and not (isinstance(act["write"], str) and act.get("beside")):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: write = \"text\", beside = \"words of the paragraph it ends\"")
+        if verbs[0] == "comment":
+            v = act["comment"]
+            if not isinstance(v, dict) or not v.get("text") or not set(v) <= {"to", "text"}:
+                raise SystemExit(f"scene {n}, {where}: {act!r}: comment = {{to = \"Name\", text = \"...\"}} (to: optional)")
+        if "beside" in act and verbs[0] not in ("write", "comment"):
+            raise SystemExit(f"scene {n}, {where}: {act!r}: beside goes with write or comment")
         if "place" in act and (verbs[0] != "box" or act["place"] not in PLACES):
             raise SystemExit(f"scene {n}, {where}: {act!r}: place goes with box, and is {', '.join(PLACES[:-1])} or "
                              f"{PLACES[-1]}")
@@ -566,6 +590,9 @@ class Actor:
         within `timeout`: the miss is noted and the take fails (Failed)."""
         from playwright.sync_api import TimeoutError as PageTimeout  # here: the directions check needs no browser
         try:
+            if target.startswith("office="):  # in the office document open on the page: its words, or css: an element of the editor's
+                doc, what = self.office(), target[7:]
+                return doc.proxy(doc.element(what[4:], timeout) if what.startswith("css:") else doc.find(what))
             if target.startswith("css="):
                 loc = self.page.locator(target[4:]).locator("visible=true").first
                 loc.wait_for(state="visible", timeout=timeout)
@@ -578,6 +605,12 @@ class Actor:
                 self.miss(act, target, f"not on the page after {timeout / 1000:.0f}s")
             raise Failed(f"scene {self.scene.n}, sentence {self.rec.sentence}: nothing on the page matches "
                          f"{target!r}") from None
+
+    def office(self) -> Office:
+        return Office(self.page, f"scene {self.scene.n}, sentence {self.rec.sentence}")
+
+    def type_out(self, text: str, cps: float = 24):
+        self.page.keyboard.type(text, delay=0 if self.quiet else 1000 / cps * self.rec.slow)
 
     def show(self, h, cursor: bool = True):
         """Bring the element into view (smoothly) and move the cursor to it."""
@@ -708,6 +741,8 @@ class Actor:
                                      f"({c.label!r}): nothing on the page matches {target!r}") from None
                     self.log(f"[warn] scene {self.scene.n}: callout {v}: {target!r} not found; label only")
             if h is not None:
+                if act.get("most"):  # a tall target: its first px only, as an empty element laid over them
+                    h = page.evaluate_handle(TOP_OF, [h, act["most"]]).as_element()
                 self.show(h, cursor=False)
             opts = {"place": act.get("place"), "avoid": self.near(ahead(self.order, act, self.scene.callouts))}
             page.evaluate("([id, el, label, kind, opts]) => __phv.box(id, el, label, kind, opts)",
@@ -791,17 +826,38 @@ class Actor:
                 raise Failed(f"scene {self.scene.n}: tick started no scheduled run ({got['line']}). The organization's "
                              f"clock is {c['now']} ({c['zone']}); its schedules: {rows}. A daily schedule fires once "
                              "a day, at or after its time (DIRECTIONS.md, tick)")
-        elif verb == "uno":  # a command to the open document's editor (Collabora's postMessage API): {command = ".uno:InsertAnnotation", args = {Text = "..."}}
-            frame = page.query_selector("iframe.doc-office")
-            page.wait_for_timeout(5000)  # the editor loads in the frame inside it: nothing answers a command before it has
-            if frame is None:
-                raise Failed(f"scene {self.scene.n}: uno: no document is open on the page")
-            args = {k: {"type": "boolean" if isinstance(x, bool) else "string", "value": x} for k, x in (v.get("args") or {}).items()}
-            sent = page.evaluate("""([cmd, args]) => { const o = document.querySelector('iframe.doc-office'); const c = o.contentWindow.document.getElementById('office-frame');
-              if (!c) return false; c.contentWindow.postMessage(JSON.stringify({MessageId: 'Send_UNO_Command', SendTime: Date.now(), Values: {Command: cmd, Args: args}}), '*'); return true; }""",
-                                 [v["command"], args])
-            if not sent:
-                raise Failed(f"scene {self.scene.n}: uno {v['command']}: the editor is not loaded yet")
+        elif verb == "office":  # the document open on the page: {zoom = 12, find = "words"}, or true for its furniture alone
+            doc, want = self.office(), v if isinstance(v, dict) else {}
+            doc.clear(want.get("zoom"))
+            if want.get("find"):
+                doc.find(want["find"])
+        elif verb == "write":  # typed into the document, at the end of the paragraph that holds `beside`
+            doc = self.office()
+            doc.after(act["beside"])
+            self.type_out(v, act.get("cps", 24))
+        elif verb == "comment":  # a comment in the document, typed in the editor's own box: {to = "Name", text = "...", send = true}
+            doc = self.office()
+            if act.get("beside"):
+                doc.find(act["beside"])
+            doc.focus()
+            doc.uno(".uno:InsertAnnotation")
+            doc.post("Collapse_Notebookbar")
+            doc.element(".cool-annotation .modify-annotation, .cool-annotation.modify-annotation-container")
+            if v.get("to"):
+                self.type_out("@" + v["to"][:4], act.get("cps", 24))
+                row = doc.frame.locator("#mentionPopupList .ui-treeview-entry", has_text=v["to"]).first
+                row.wait_for(state="visible", timeout=10000)  # the hub's own list of who may read the record
+                if not self.quiet:
+                    self.rec.pause(0.4)
+                row.click()
+            self.type_out(" " + v["text"] if v.get("to") else v["text"], act.get("cps", 24))
+            h = doc.proxy(doc.element("[id^=annotation-save-]"))
+            self.ripple(self.show(h) or (0, 0))
+            doc.frame.locator("[id^=annotation-save-]").locator("visible=true").last.click()
+            doc.uno(".uno:Save")  # the hub tells whoever is named when it keeps a save
+            self.log(f"[comment] scene {self.scene.n}: {v.get('to') or ''} {v['text']!r}")
+        elif verb == "uno":  # a command to the open document's editor: {command = ".uno:Save", args = {Text = "..."}}
+            self.office().uno(v["command"], v.get("args"))
             self.log(f"[uno] scene {self.scene.n}: {v['command']}")
             if not self.quiet:
                 self.rec.pause(1.0)

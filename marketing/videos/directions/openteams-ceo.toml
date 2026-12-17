@@ -10,8 +10,10 @@
 #
 # The month is started by hand (Start work) off camera, and the clock collects its topics (the stand-in feed in a rehearsal;
 # a final build attaches the lead's export where the real feed is not reachable). Scene 5's comment is put into the file by
-# Collabora's editor command (`uno`); scene 6's pick in the Assignee drop-down, scene 9's finish of the gaps and scene 11's
+# Collabora's editor command (`uno`); scene 6's pick in the Assignee drop-down, scene 9's finish of the gaps and scene 12's
 # proposal are made off camera (`assign`, `finish`, `propose`).
+
+theme = "light"   # the cards, the overlay and every person's appearance: Nova and Collabora (#172). Above every [table], or TOML gives it to that table
 
 sign = ["sarah", "sophie", "daniel"]   # who types a passphrase on camera (accepting the batch is Sarah's signed decision)
 ack = ["sarah", "ethan", "chloe", "sophie", "daniel"]
@@ -33,8 +35,6 @@ agencies = ["DOD"]
 
 # --- the organization: [org], theme, [[people]] and [load] ---
 
-theme = "light"                       # every person's appearance: Nova and Collabora (#172)
-
 [org]
 overlay = "openteams"
 owner = { id = "michael-thompson", name = "Michael Thompson" }   # the first owner; never shown on camera
@@ -52,7 +52,7 @@ groups = ["sbir-sme", "document-author"]
 [[people]]
 id = "chloe"
 name = "Chloe Campbell"
-groups = ["sbir-sme", "document-author"]
+groups = ["sbir-sme", "document-author", "document-controller"]
 
 [[people]]
 id = "sophie"
@@ -66,66 +66,100 @@ groups = ["document-controller", "sbir-manager"]   # sbir-manager reaches the pr
 
 [load]                                # local-only data, every path from the environment
 documents = { env = "NOVA_VIDEO_DOCS", space = "SBIR Documents", keeper = "sarah", approver = "daniel" }
-template = { env = "NOVA_VIDEO_TEMPLATE", starter = "sarah", release_by = "daniel", space = "SBIR Templates", title = "SBIR submission template", fixture = "invented-sbir-template" }   # Sarah keeps it, so she may Revise it in scene 10
+template = { env = "NOVA_VIDEO_TEMPLATE", starter = "sarah", release_by = "daniel", space = "SBIR Templates", title = "SBIR submission template", fixture = "invented-sbir-template" }   # Sarah keeps it, so she may Revise it in scene 11
 
 [scene.1.card]
 kind = "problem"
 title = "AI, one person at a time"
-sub = "Nova: built from years of ISO-compliant quality systems"   # the script's first title is "Nova"; one title a card
 lines = ["Your own agent.", "Your own prompts.", "Your own answer."]
 foot = "Organizational AI: one process, one approved context, every time."
-reveal = [5, 5, 5]                    # all three lines are one sentence (5): the card spaces them
-foot_at = 9
+reveal = [6, 6, 6]                    # all three lines are one sentence (6): the card spaces them
+foot_at = 10
+
+[scene.1.card.opening]                # the closing's supernova, first: the two bookend the video
+title = "Nova"
+beats = [
+  {who = "hub", text = "Built with regulated industries in mind."},
+  {who = "person", text = "Every document controlled."},
+  {who = "agent", text = "Every decision signed."},
+]
+reveal = [1, 2, 2]
+until = 5
 
 [scene.2.card]
-kind = "map"
+kind = "terms"
 title = "The paper's ideas, in business words"
-stages = [
-  {name = "Released documents", who = "other", does = "Frames"},
-  {name = "Agents", who = "other", does = "Cogs"},
-  {name = "Workflows", who = "other", does = "Ops"},
-  {name = "Decisions", who = "other", does = "Gates"},
-  {name = "History", who = "other", does = "Tracks"},
+rows = [
+  {word = "Controlled documents", who = "other", paper = "Frames, and more", more = ["The agent's context", "The template", "The work itself"]},
+  {word = "Agents", who = "agent", paper = "Cogs"},
+  {word = "Workflows", who = "hub", paper = "Ops"},
+  {word = "Decisions", who = "person", paper = "Gates"},
+  {word = "History", who = "other", paper = "Tracks"},
 ]
 between = "One core. Document control is a module. SBIR is one overlay."
-reveal = [2, 3, 4, 4, 4]
-between_at = 5
+reveal = [2, 4, 4, 5, 6, 7, 7, 7]     # a row, then its three short words, then the other rows
+between_at = 8
 
+# The whole workflow, every state of its three workflows (overlays/openteams/workflows), before the walk through it.
 [scene.3.card]
-kind = "map"
-title = "SBIR proposals"
-stages = [
-  {name = "Check for new topics", who = "hub", does = "on a schedule"},
-  {name = "SBIR batch", who = "agent", does = "the agent reviews; a person keeps the review and assigns the topics"},
-  {name = "Submission", who = "person", does = "the agent fills; people finish it together; two people sign"},
-]
+kind = "workflow"
+title = "SBIR proposals: the whole workflow"
 between = "Agents draft. People decide and sign. Nova keeps the record."
-reveal = [2, 3, 4]
-between_at = 4
+reveal = [2, 2, 3, 3, 4, 4, 4, 5, 6, 7, 7, 8, 8, 9, 10]
+between_at = 10
 
-[scene.3]
-steps = [{at = 1, lower = "Whitepaper: three Ops, handing work on"}]
+[[scene.3.card.lanes]]
+name = "Monthly check"
+states = [
+  {name = "The month began", who = "hub", does = "on a schedule"},
+  {name = "Batch opened", who = "hub", does = ""},
+]
+
+[[scene.3.card.lanes]]
+name = "SBIR batch"
+sub = "one a month"
+states = [
+  {name = "Collecting topics", who = "hub", does = "from SBIR.gov"},
+  {name = "Being reviewed", who = "agent", does = "drafts a review"},
+  {name = "Deciding on the draft", who = "person", does = "keep, redraft or drop"},
+  {name = "Assigning topics", who = "person", does = "who writes each one", signed = true},
+  {name = "Released", who = "hub", does = ""},
+]
+
+[[scene.3.card.lanes]]
+name = "Submission"
+joins = "one for each topic chosen"
+states = [
+  {name = "Being filled", who = "agent", does = "a first draft"},
+  {name = "With the SME", who = "person", does = "finish it together"},
+  {name = "Management review", who = "person", does = "or send it back", signed = true},
+  {name = "Document control", who = "person", does = "or send it back", signed = true},
+  {name = "Approved", who = "hub", does = "documents released"},
+  {name = "Released, to submit", who = "person", does = "submits it"},
+  {name = "With the agency", who = "other", does = ""},
+  {name = "Selected, or not", who = "person", does = "records it"},
+]
 
 [scene.4]
 # The lead starts the month by hand, off camera (Start work → "Check for new topics": the clock would on the 1st, 09:00). Then
 # the workflow's schedule and the skill the analyst agent is given, on camera.
 prep = [
-  {goto = "/"},
-  {click = "Start work", dialog = true},
-  {click = "Check for new topics", dialog = true},
-  {click = "css=dialog[open] button.primary", nav = true},
+  {goto = "/", once = true},
+  {click = "Start work", dialog = true, once = true},
+  {click = "Check for new topics", dialog = true, once = true},
+  {click = "css=dialog[open] button.primary", nav = true, once = true},
   {goto = "/workflows/openteams-sbir-monthly"},
 ]
 steps = [
   {at = 1, stage = "The month began", level = "Monthly check"},
   {at = 1, lower = "Whitepaper: an Op, triggered on a schedule"},
   {at = 1, box = 1, on = "row=On schedule"},
-  {at = 2, unbox = "all"},
+  {at = 2, after = true, unbox = "all"},
+  {at = 3, lower = ""},   # the prompt fills the page: nothing over it
   {at = 3, goto = "/define/skills/openteams-sbir-review"},
-  {at = 3, box = 2, on = "css=main pre"},
+  {at = 3, box = 2, on = "css=main pre", most = 460, place = "below"},
   {at = 4, unbox = "all"},
-  {at = 4, scroll = "css=main h1"},
-  {at = 4, box = 3, on = "In force: v1"},
+  {at = 4, box = 3, on = "css=tr#v1"},
   {at = "end", unbox = "all"},
 ]
 
@@ -133,40 +167,40 @@ steps = [
 # Off camera: the month's topics are collected, then the analyst agent drafts its review (two passes); the batch waits for
 # Sarah. The topics come from the stand-in feed in a rehearsal, so there is no export to attach.
 prep = [
-  {clock = true},
+  {clock = true, once = true},
   # a final take: SBIR.gov does not answer, three ticks in a row say so, and Sarah attaches the lead's export to the batch
-  {retry = true, only = "final"},
-  {clock = true, only = "final"},
-  {retry = true, only = "final"},
-  {clock = true, only = "final"},
-  {export = {batch = "SBIRB-1", file = "sbir-export.csv"}, only = "final"},
-  {goto = "/SBIRB-1", only = "final"},
-  {click = "Load the export…", dialog = true, only = "final"},
-  {passphrase = "sarah", only = "final"},
-  {click = "css=dialog[open] button.primary", nav = true, only = "final"},
-  {agents = true},
+  {retry = true, only = "final", once = true},
+  {clock = true, only = "final", once = true},
+  {retry = true, only = "final", once = true},
+  {clock = true, only = "final", once = true},
+  {export = {batch = "SBIRB-1", file = "sbir-export.csv"}, only = "final", once = true},
+  {goto = "/SBIRB-1", only = "final", once = true},
+  {click = "Load the export…", dialog = true, only = "final", once = true},
+  {passphrase = "sarah", only = "final", once = true},
+  {click = "css=dialog[open] button.primary", nav = true, only = "final", once = true},
+  {agents = true, once = true},
   {goto = "/"},
 ]
 steps = [
   {at = 1, stage = "Batch opened", level = "Monthly check"},
   {at = 1, stage = "Deciding on the draft", level = "Batch"},
   {at = 1, lower = "Whitepaper: a Cog drafts, a Gate decides"},
-  {at = 1, click = "Read the review, then keep it", nav = true},
-  {at = 3, box = 1, on = "css=.flash.outside-draft"},
+  {at = 1, point = "Read the review, then keep it"},
+  {at = 1, after = true, cut = [{goto = "/SBIRB-1"}, {scroll = "css=iframe.doc-office"}, {office = {zoom = 10, find = "Drafted by SBIR analyst agent"}}]},
+  {at = 3, lower = ""},
+  {at = 3, box = 1, on = "office=Drafted by SBIR analyst agent"},
   {at = 4, unbox = "all"},
-  # Sarah works in the file: a comment on it @mentioning the agent (Collabora's comment, put in by its editor command: the
-  # comment box inside the frame has no page element to type into). Saved, she closes the file (the record page again): the
-  # agent answers, and the reply is written into the file when she is out of it. She opens it again and the reply is threaded.
-  {at = 4, click = "Work in the document"},
-  {at = 4, uno = {command = ".uno:InsertAnnotation", args = {Text = "@SBIR analyst agent why is this one a fit?"}}},
-  {at = 4, wait = 4},
-  {at = 4, after = true, cut = [{goto = "/SBIRB-1"}, {agents = true}, {goto = "/SBIRB-1"}, {click = "Work in the document"}, {wait = 6}]},
-  {at = 5, box = 3, on = "css=iframe.doc-office"},
+  # Sarah works in the file: a comment on it, mentioning the agent, in the editor's own comment box. Its answer is
+  # written into that comment's thread, in the file, once the file is closed; she opens it again and it is there.
+  {at = 4, cut = [{goto = "/SBIRB-1"}, {click = "Work in the document"}, {office = {zoom = 10}}, {scroll = "css=iframe.doc-office"}]},
+  {at = 4, comment = {to = "SBIR analyst agent", text = "why is the fit weak?"}, beside = "The topic is rated weak", cps = 30},
+  {at = 4, after = true, cut = [{wait = 12}, {goto = "/"}, {wait = 6}, {agents = true}, {wait = 4}, {goto = "/SBIRB-1"}, {click = "Work in the document"}, {office = {zoom = 10, find = "The topic is rated weak"}}]},
+  {at = 5, box = 3, on = "office=css:.cool-annotation:has-text('reads the web')", most = 330},
   {at = 6, unbox = "all"},
-  {at = 6, scroll = "css=section.wf-strip"},
+  {at = 6, cut = [{goto = "/SBIRB-1"}, {office = true}]},
   {at = 6, box = 4, on = "css=section.wf-strip"},
-  {at = 6, click = "Keep it…", dialog = true},
-  {at = 6, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}]},
+  {at = 6, after = true, click = "Keep it…", dialog = true},
+  {at = 6, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}, {office = true}]},
   {at = 6, after = true, stage = "Assigning topics", level = "Batch"},
   {at = "end", unbox = "all"},
 ]
@@ -175,30 +209,36 @@ steps = [
 # The batch's Word document, at the table of topics: Sarah's pick of Ethan for the first topic is made off camera (a pick
 # in a drop-down inside Collabora has no page element to click), then she accepts the batch, signed, and the table shows
 # the submission's key.
-prep = [{assign = {batch = "SBIRB-1", topics = {"1" = "ethan"}}}, {goto = "/SBIRB-1"}]
+prep = [
+  {assign = {batch = "SBIRB-1", topics = {"1" = "ethan"}}},
+  {goto = "/SBIRB-1"},
+  {scroll = "css=iframe.doc-office"},
+  {office = {zoom = 10, find = "Ethan Bouchard"}},
+]
 steps = [
-  {at = 1, box = 1, on = "css=iframe.doc-office"},
+  {at = 1, box = 1, on = "office=Ethan Bouchard"},
   {at = 2, unbox = "all"},
+  {at = 2, top = true},
   {at = 2, click = "Accept the batch…", dialog = true},
   {at = 2, passphrase = "sarah"},
-  {at = 2, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}]},
-  {at = 2, after = true, box = 2, on = "css=iframe.doc-office"},
-  {at = 2, after = true, stage = "Released", level = "Batch"},
+  {at = 2, cut = [{click = "css=dialog[open] button.primary", nav = true}, {goto = "/SBIRB-1"}, {scroll = "css=iframe.doc-office"}, {office = {zoom = 10, find = "SBIR-1"}}]},
+  {at = 2, stage = "Released", level = "Batch"},
+  {at = 2, box = 2, on = "office=SBIR-1"},
   {at = "end", hold = 2.5},
   {at = "end", unbox = "all"},
 ]
 
 [scene.7]
 # Split screen: Ethan on the left, Chloe on the right, in the one document (the first of the package's). Off camera: the
-# analyst agent fills the submission, a chunk at a time. Ethan's comment is typed in the file, as Collabora takes it.
+# analyst agent fills the submission, a chunk at a time. Both type in the file itself, and Ethan's comment names Chloe.
 split = ["ethan", "chloe"]
 prep = [
-  {agents = true},
-  {agents = true},
-  {agents = true},
-  {agents = true, only = "final"},
-  {agents = true, only = "final"},
-  {agents = true, only = "final"},
+  {agents = true, once = true},
+  {agents = true, once = true},
+  {agents = true, once = true},
+  {agents = true, only = "final", once = true},
+  {agents = true, only = "final", once = true},
+  {agents = true, only = "final", once = true},
   {goto = "/SBIR-1", pane = "left"},
   {goto = "/SBIR-1", pane = "right"},
   {click = "03_Proposal", nav = true, pane = "left"},
@@ -209,38 +249,40 @@ prep = [
   {click = "Proposal plan", nav = true, pane = "right"},
   {click = "Work in the document", pane = "left"},
   {click = "Work in the document", pane = "right"},
-  {wait = 6},
+  {scroll = "css=iframe.doc-office", pane = "left"},
+  {scroll = "css=iframe.doc-office", pane = "right"},
+  {office = {zoom = 8}, pane = "left"},
+  {office = {zoom = 8}, pane = "right"},
 ]
 steps = [
   {at = 1, stage = "With the SME", level = "Submission"},
   {at = 1, lower = "Whitepaper: Organizational Memory"},
-  {at = 1, type = "Our team has delivered four open-source scientific tools.", into = "css=iframe.doc-office", pane = "left", cps = 30},
+  {at = 1, write = " Our team has delivered four open-source scientific tools.", beside = "This plan covers", pane = "left", cps = 30},
   # the script's first callout ("Two people, one document, live", across both halves) has no `on` target the build can read, so it is not drawn
-  {at = 2, type = " All are released under open licences.", into = "css=iframe.doc-office", pane = "right", cps = 30},
-  {at = 3, press = "Control+Alt+c", pane = "left"},
-  {at = 3, type = "@Chloe Campbell can you check the budget?", pane = "left", cps = 30},
-  {at = 4, press = "Control+s", pane = "left"},
-  {at = 4, wait = 3},
-  {at = 4, goto = "/", pane = "right"},
-  {at = 4, box = 1, on = "css=h2:has-text('Notices')", pane = "right"},
+  {at = 2, write = " We hold a week for the review.", beside = "The solicitation closes", pane = "right", cps = 30},
+  {at = 3, comment = {to = "Chloe Campbell", text = "can you check the dates?"}, beside = "The solicitation closes", pane = "left", cps = 30},
+  {at = 4, cut = [{wait = 15}, {goto = "/"}], pane = "right"},
+  {at = 4, box = 1, on = "css=h2:has-text('Notices') + *", pane = "right"},
+  {at = "end", hold = 1.0},
   {at = "end", unbox = "all"},
 ]
 
 [scene.8]
 # Ethan, at the same submission: a red gap in a document, then the refusal when he sends it to management (a rehearsal's
 # stand-in leaves no gap, so there the send goes through; the real analyst leaves {REQUIRES INPUT} marks).
-prep = [{switch = "ethan", to = "/SBIR-1"}, {click = "03_Proposal", nav = true}, {click = "01_Planning", nav = true}, {click = "Proposal plan", nav = true}]
+prep = [{switch = "ethan", to = "/SBIR-1"}, {click = "03_Proposal", nav = true}, {click = "01_Planning", nav = true}, {click = "Proposal plan", nav = true}, {scroll = "css=iframe.doc-office"}, {office = {zoom = 10, find = "{REQUIRES INPUT}"}}]
 steps = [
   {at = 1, lower = "Whitepaper: a Guard"},
-  {at = 1, scroll = "css=iframe.doc-office"},
-  {at = 1, box = 1, on = "css=iframe.doc-office"},
+  {at = 1, box = 1, on = "office={REQUIRES INPUT}"},
   {at = 2, unbox = "all"},
+  {at = 2, lower = ""},
   {at = 2, goto = "/SBIR-1"},
   # a rehearsal's stand-in leaves no gap, so its send opens the dialog; the real analyst's gaps leave no send to click: the task says
   # in words what is left, and that is what is boxed
   {at = 2, click = "Send to management…", dialog = true, only = "rehearsal"},
   {at = 2, box = 2, on = "css=dialog[open]", only = "rehearsal"},
   {at = 2, box = 2, on = "Every field of every document", only = "final"},
+  {at = "end", hold = 1.0},
   {at = "end", unbox = "all"},
 ]
 
@@ -262,15 +304,16 @@ steps = [
   {at = 2, unbox = "all"},
   {at = 2, stage = "With document control", level = "Submission"},
   {at = 2, switch = "daniel", to = "/"},
-  {at = 2, click = "Approve the submission's documents for release", nav = true},
-  {at = 2, click = "03_Proposal", nav = true},
-  {at = 2, click = "01_Planning", nav = true},
-  {at = 2, click = "Proposal plan", nav = true},
-  {at = 2, click = "Work in the document"},
-  {at = 2, type = "Edited", into = "css=iframe.doc-office"},
-  {at = 2, box = 2, on = "css=iframe.doc-office"},
-  {at = 3, unbox = "all"},
-  {at = 3, click = "css=a[href*='/records/SbirPackage/']", nav = true},
+  {at = 2, cut = [
+    {click = "Approve the submission's documents for release", nav = true},
+    {click = "03_Proposal", nav = true},
+    {click = "01_Planning", nav = true},
+    {click = "Proposal plan", nav = true},
+    {office = true},
+  ]},
+  {at = 3, box = 2, on = "css=.flash.info:has-text('Locked: part of')"},
+  {at = 4, unbox = "all"},
+  {at = 4, cut = [{goto = "/SBIR-1"}]},
   {at = 4, click = "Approve the documents for release…", dialog = true},
   {at = 4, passphrase = "daniel"},
   {at = 4, box = 3, on = "css=dialog[open] input[name=passphrase]"},
@@ -280,7 +323,35 @@ steps = [
   {at = "end", unbox = "all"},
 ]
 
-[scene.10]
+# The template's own workflow (modules/dms/workflows/dms-template.json), and what starts it: the solicitation's watched page
+# (overlays/openteams/workflows/dms-page-changed.json). The next scene walks it on the real pages.
+[scene.10.card]
+kind = "workflow"
+title = "The submission template: its own workflow"
+between = "Nova watches. People revise, and sign."
+reveal = [3, 4, 4, 5, 5, 6, 6, 6]
+between_at = 6
+
+[[scene.10.card.lanes]]
+name = "The solicitation's page"
+states = [
+  {name = "Watched", who = "hub", does = "read every day"},
+  {name = "Page changed", who = "hub", does = "from RFI to RFP"},
+  {name = "Update the template", who = "person", does = "the SBIR lead's task"},
+]
+
+[[scene.10.card.lanes]]
+name = "The submission template"
+joins = "a new revision"
+states = [
+  {name = "Draft", who = "person", does = "the lead revises it"},
+  {name = "In review", who = "person", does = "document control", signed = true},
+  {name = "Released", who = "hub", does = "now in force"},
+  {name = "New submissions", who = "hub", does = "start from it"},
+  {name = "Earlier revision", who = "other", does = "kept, superseded"},
+]
+
+[scene.11]
 # The solicitation's watched page (a SolicitationPage), made off camera: its address is the stand-in agency page, read once
 # for its baseline. On camera: the page changes, Nova reads it, and Sarah, the SBIR lead, has the task; she revises the
 # template and says what changed, Daniel releases revision 2, and the Revisions tab shows revision 1 superseded.
@@ -297,8 +368,9 @@ prep = [
 steps = [
   {at = 1, track = ["RFI", "draft RFP", "final RFP"], track_name = "Solicitation", stage = "RFI"},
   {at = 1, lower = "Whitepaper: Frames, versioned and approved"},
-  {at = 2, goto = "/SPAGE-1"},
+  {at = 1, after = true, goto = "/SPAGE-1"},
   {at = 2, box = 1, on = "css=main h1"},
+  {at = 2, after = true, unbox = "all"},
   {at = 2, after = true, cut = [
     {page = "draft-rfp"},
     {click = "Check the page now", dialog = true},
@@ -307,7 +379,7 @@ steps = [
     {goto = "/"},
   ]},
   {at = 2, after = true, stage = "draft RFP"},
-  {at = 3, unbox = "all"},
+  {at = 2, hold = 1.5},   # Sarah's new task, on her own list
   {at = 3, goto = "/TPL-1"},
   {at = 3, click = "exact=Revise", dialog = true},
   {at = 3, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}]},
@@ -315,6 +387,7 @@ steps = [
   {at = 4, box = 2, on = "row=What changed"},
   {at = 4, type = "Final RFP: new page limits", into = "css=dialog[open] textarea[name='task:note']", cps = 30},
   {at = 5, unbox = "all"},
+  {at = 5, lower = ""},   # the revisions table is at the bottom: nothing over it
   {at = 5, cut = [
     {click = "css=dialog[open] button.primary", nav = true},
     {switch = "daniel", to = "/"},
@@ -325,17 +398,17 @@ steps = [
     {switch = "sarah", to = "/TPL-1"},
   ]},
   {at = 5, stage = "final RFP"},
-  {at = 6, click = "css=a[href*='tab=revisions']", nav = true},
-  {at = 6, box = 3, on = "css=main table >> nth=-1"},
+  {at = 5, click = "css=a[href*='tab=revisions']", nav = true},
+  {at = 5, box = 3, on = "css=main table >> nth=-1"},
   {at = 7, unbox = "all"},
   {at = 7, click = "exact=Revision 1", nav = true},
   {at = 7, box = 4, on = "css=main h1"},
   {at = "end", hold = 1.0},
   {at = "end", unbox = "all"},
-  {at = "end", track = []},
+  {at = "end", cut = [{track = []}]},
 ]
 
-[scene.11]
+[scene.12]
 # Off camera, before Sophie: the change is proposed as Sarah, through the setup server's propose_change (the chat's tool). The
 # Tapas chat is shown as a card, built in three steps; then the live proposed version, and Sophie approves it.
 prep = [
@@ -348,17 +421,19 @@ steps = [
   {at = 2, card = ["The Tapas chat", "Sarah: Add a page-limit check by the SBIR lead before the submission goes to management.", "Drafted over MCP as a change to the SBIR submission workflow: a proposal, waiting for a second policy owner."]},
   {at = 3, uncard = true},
   {at = 3, goto = "/workflows/openteams-sbir-submission"},
+  {at = 3, lower = ""},
   {at = 3, scroll = "css=tr#v2"},
-  {at = 3, box = 3, on = "What changes for agents"},
+  {at = 3, box = 3, on = "css=.card:has(> h3:text-is('What changes for agents')) > ul", most = 130, place = "below"},
   {at = 4, unbox = "all"},
   {at = 4, scroll = "Approve and sign"},
   {at = 4, box = 4, on = "Approve and sign"},
   {at = 4, after = true, click = "Approve and sign", nav = true},
-  {at = "end", hold = 1.0},
   {at = "end", unbox = "all"},
+  {at = "end", scroll = "css=tr#v2"},   # version 2, in force, with who approved it
+  {at = "end", hold = 1.8},
 ]
 
-[scene.12]
+[scene.13]
 # Daniel, on the submission: History, then the organization's Track.
 prep = [{switch = "daniel", to = "/SBIR-1"}]
 steps = [
@@ -368,14 +443,14 @@ steps = [
   {at = 1, lower = "Whitepaper: the Track"},
   {at = 1, click = "css=a[href*='tab=history']", nav = true},
   {at = 1, scroll = "css=table.history-table"},
-  {at = 1, box = 1, on = "css=table.history-table"},
+  {at = 1, box = 1, on = "css=table.history-table", most = 330},
   {at = 2, unbox = "all"},
-  {at = 2, goto = "/track"},
-  {at = 3, box = 2, on = "css=main h1"},
+  {at = 2, switch = "sophie", to = "/track"},   # the track is read by a policy owner: Sophie (Director), as Daniel is refused it
+  {at = 3, box = 2, on = "The track verifies"},
   {at = "end", unbox = "all"},
 ]
 
-[scene.13.card]
+[scene.14.card]
 kind = "recap"
 title = "One solicitation, start to finish"
 columns = [
@@ -389,7 +464,7 @@ line_at = 4
 # the script says: count every number on the card from the walk as recorded. No number is on it yet; add them from the
 # walk log in the final build.
 
-[scene.14.card]
+[scene.15.card]
 kind = "close"
 cta = "Governed AI, using existing processes."
 # the script holds the end card 6 s, not the series' 4: no key says so yet (the close lasts at least 7 s at any pace).

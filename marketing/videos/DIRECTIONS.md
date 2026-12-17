@@ -204,6 +204,8 @@ element off screen is scrolled to first (0.9 s more).
   covers something, the captions' room included, is reported (see "Reading the report"). A target lower than that
   room is scrolled up first, as is one clicked or typed into; at the foot of a page that can't scroll that far, the
   page scrolls past its end (an empty strip under it) just far enough to bring the target above the captions.
+  `most` stops the box that many px down a target too tall for the screen (a long table, a prompt):
+  `{at = 3, box = 2, on = "css=main pre", most = 560}`
 - `unbox`: take a callout down, by number, or `"all"`. `{at = 3, unbox = "all"}`
 - `lower`: a lower third. It stays up across pages and people until `lower = ""`.
   `{at = 1, lower = "Fictional complaint. Illustrative decision."}`
@@ -332,6 +334,22 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
 - `propose`: a change proposed as a member through the setup server's `propose_change` (the chat's tool), off camera:
   `{propose = {member = "sarah", kind = "workflow", id = "...", note = "...", ops = [...]}}`, or `patch_json` (a JSON
   object: `states` added, `edges` changed by id, `add_edges`) to give the whole text of the workflow in force with that patch.
+- `office`: the document open in the office editor on the page, made quiet to film: no toolbar, side panel, ruler or
+  status bar. `{office = true}`, or `{office = {zoom = 10, find = "words"}}`: at that zoom (10 is 100%), moved to the
+  words. The editor keeps a scroll position of its own, so bring its frame on screen first (`{scroll = "css=iframe.doc-office"}`);
+  the page then scrolls by itself when the words are still past its edge. Words in a table bring the toolbar back, and it is put away again.
+  The editor draws the document on a canvas, so its words have no elements: a target `office=words` is where the
+  editor's search finds them, and `office=css:.selector` is an element of the editor's own (a comment is
+  `office=css:.cool-annotation`). Both work for `box` and `point`. `{at = 1, box = 1, on = "office=Ethan Bouchard"}`
+- `write`: typed into the open document, at the end of the paragraph that holds the words `beside`.
+  `{at = 1, write = " One more sentence.", beside = "This plan covers"}`
+- `comment`: a comment in the open document, typed in the editor's own comment box, beside the words `beside`, then saved.
+  `to` picks a person or an agent from the editor's list as they are typed, so the hub tells them (a few seconds after the save:
+  `wait` in a cut before showing it). `{at = 3, comment = {to = "Chloe Campbell", text = "can you check this?"}, beside = "Budget"}`
+- `uno`: a command to the editor, by its name: `{uno = {command = ".uno:Save"}}`
+- `once = true`, on a prep step: it changes the hub's records for good. With `--install <name> --prepared` those steps are
+  left out, when that install already holds what they do (a database dump put back, or an earlier take): a scene can be
+  filmed again without running the agents again.
 - `ack`: clear these members' notices. `{ack = ["omar"]}`
 - `wait`: let the page sit, on camera, for seconds (divided by the pace). It is recording time, not a silence: where
   the page is still, the conform shortens it to fit the sentence. `{at = 1, wait = 2.8}`
@@ -448,6 +466,25 @@ stages = [
 between = "Nova routes each step, opens its records and sets its deadline."
 reveal = "sentences"    # a stage a sentence, then the line between
 
+[scene.4.card]
+kind = "terms"          # a business's word, another's word for it, and what more it is
+title = "The paper's ideas, in business words"
+rows = [
+  {word = "Controlled documents", paper = "Frames", who = "hub", more = ["context", "templates"]},   # `more` builds after its row
+  {word = "Agents", paper = "Cogs", who = "agent"},
+]
+
+[scene.5.card]
+kind = "workflow"       # whole workflows, every state of them, before a demo walks through them
+title = "The whole process"
+[[scene.5.card.lanes]]
+name = "Monthly check"
+states = [{name = "The month began", who = "hub", does = "on the 1st"}]
+[[scene.5.card.lanes]]
+name = "Batch"
+joins = "every topic chosen opens one"   # the words on the line into a lane on a new row
+states = [{name = "Being reviewed", who = "agent", does = "drafts"}, {name = "Released", who = "person", does = "accepts", signed = true}]
+
 [scene.6]
 card = {kind = "chapter", title = "The reports", line = "Each report walks its own workflow.", from = "Complaint handling", to = "Adverse event reports"}
 
@@ -473,6 +510,13 @@ legend, a recap's column with no `head`): the marketing name, one setting (`NAME
 "hub"` stays the key. A map's legend names only the kinds its stages use (and Nova when it has a `between` line),
 so a map with no agent's stage shows no "An agent". A chapter's `from` and
 `to` draw the hand-over from one workflow to the next.
+
+A `workflow` card shows every state from the start, quiet, and each takes its actor's colour as it is said (its parts are
+the states, lane after lane). Lanes stand side by side while they have eight states or fewer between them, then start a new row.
+`signed` puts the rule's shield on a state. Preview the cards without a build: `storycards_preview.py`.
+
+A problem card may open on the close's supernova: `opening = {title = "Nova", beats = ["Built for ..."], reveal = [1], until = 3}`
+(each beat's sentence, and the sentence it gives way to the card at).
 
 For a card that quotes someone or sets two things side by side:
 

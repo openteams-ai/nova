@@ -21,6 +21,7 @@ import re
 import secrets
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -149,6 +150,9 @@ def main():
                 h.db.atomic(h.add_member, owner, {"id": p["id"], "kind": "person", "name": p["name"],
                                                   "roles": p["groups"]})
                 added.append(p["id"])
+            elif set(p["groups"]) - set(h.member(p["id"])["roles"]):  # a standing install, and the directions now give more
+                h.db.atomic(h.set_roles, owner, p["id"], sorted({*h.member(p["id"])["roles"], *p["groups"]}))
+                added.append(p["id"])
             if h.role_request(p["id"]):  # a held-back group: asked, not yet given
                 h.db.atomic(h.approve_roles, owner, p["id"], alone="the recording's owner adds its own people")
             if p.get("theme"):
@@ -226,6 +230,10 @@ def main():
                                     "status": {"$in": ["open", "claimed"]}}, sort="n")
         if item:
             h.engine.complete(who, item["id"], {"outcome": "to-management"}, assign={f"{wf}/manage": manager})
+        # due some days from now: a recording made after the solicitation's close would show the next task overdue in red
+        soon = (datetime.now(timezone.utc) + timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        h.db.atomic(lambda: h.db.items.update({"run_id": run["id"], "status": {"$in": ["open", "claimed"]},
+                                               "due_at": {"$ne": None, "$lt": soon}}, {"$set": {"due_at": soon}}, many=True))
         print(json.dumps({"filled": len(values), "sent": bool(item)}))
     elif a.cmd == "propose":
         # args: the member, then a JSON object {kind, id, ops, note}: the chat's propose_change on the setup server

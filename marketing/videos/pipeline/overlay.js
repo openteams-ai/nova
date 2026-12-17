@@ -2,7 +2,7 @@
 // nothing here is part of Nova, and nothing here changes what a page does. The layer is a manual popover so
 // it sits in the top layer, above an open <dialog>; it takes no pointer events.
 (() => {
-  if (window.__phv) return;
+  if (window.__phv || window !== window.top) return;  // the page itself, not a frame in it (an office document's editor)
   const KIND = {
     agent: { name: "Agent at work", color: "#7c3aed", soft: "rgba(124,58,237,.16)" },
     person: { name: "Person decides", color: "#0f766e", soft: "rgba(15,118,110,.16)" },
@@ -568,6 +568,9 @@
         return;
       }
       if (first.closest("dialog")) return first.scrollIntoView({ behavior: "smooth", block: "center" });
+      // as a person scrolls, by the wheel: Nova puts a page with an office file back where it was when it moves before
+      // anyone has touched it (holdOfficeScroll)
+      window.dispatchEvent(new WheelEvent("wheel"));
       const r = rect(el), se = document.scrollingElement || document.documentElement;
       let by = r.top + r.height / 2 - innerHeight * 0.45;
       const free = se.scrollHeight - innerHeight - scrollY;  // how far the page can scroll down from here

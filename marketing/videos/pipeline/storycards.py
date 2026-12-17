@@ -6,8 +6,10 @@
 
 A spec is the `card = {...}` of a scene in a directions file. Its `kind` picks the card:
 
-    problem   title, sub, lines, foot, clock ("30 days": a quiet deadline at the right), clock_at
+    problem   title, sub, lines, foot, clock ("30 days": a quiet deadline at the right), clock_at, opening
     map       title, sub, stages [{name, who, does}], between
+    terms     title, sub, rows [{word, paper, who, more}], between: a business's word and another's word for it
+    workflow  title, sub, lanes [{name, sub, joins, states [{name, who, does, signed}]}], between: whole workflows
     chapter   title, line, from, to
     recap     title, sub, columns [{who, head, sub, tag, items}], line, between
     close     title (the platform's name, brand.NAME), beats (the series' three), cta
@@ -24,6 +26,15 @@ with a number shows it large ("3 decisions"); a number further in ("Routed 7 ste
 A column's `tag` is a label on its rule ("Proposed"). A recap's `between` is its last line set between its two
 columns and joined to both, where `line` sets it under them (with more or fewer than two columns, it goes under them
 too).
+
+A `workflow` card shows every state of every lane from the start, quiet, and a state takes its actor's colour as its
+part is revealed (the parts are the states, lane after lane). Lanes stand side by side while they have eight states or
+fewer between them, then start a new row; `joins` is the words on the line that leads into a lane on a new row. A
+state that is `signed` has the rule's shield on its mark. A `terms` card's parts are its rows, each followed by its
+`more` (short words that build at the row's right).
+
+A problem card's `opening` is the close's supernova (pipeline/closing.py) over the card until the sentence `until`:
+{title, beats (up to three), reveal (the sentence each beat comes in at; the title comes with the first), until}.
 
 How a card builds. Everything that builds has a step number, and the page gives:
 
@@ -66,17 +77,20 @@ The page is still while nothing is revealed, every state of it reads as a still,
 """
 from __future__ import annotations
 
+import json
 import re
 from html import escape
 
 try:
     from .brand import NAME
+    from . import closing
     from . import themes as T
 except ImportError:  # run as a script (its checks, below): brand.py and themes.py are beside it
     from brand import NAME
+    import closing
     import themes as T
 
-KINDS = ("problem", "map", "chapter", "recap", "close", "title")
+KINDS = ("problem", "map", "terms", "workflow", "chapter", "recap", "close", "title")
 W, H = 1920, 1080
 MARGIN = 0.05           # of the frame, each side: nothing is drawn outside it
 SMALLEST = 30           # px: no type under this
@@ -196,7 +210,7 @@ h1{font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance}
 .k-map h1,.k-recap h1{font-size:max(40px,calc(var(--s)*68px))}
 .k-map h1.t3,.k-recap h1.t3{font-size:max(40px,calc(var(--s)*56px));line-height:1.12}
 .legend{display:flex;gap:44px;margin-top:calc(var(--s)*26px);font-size:30px;line-height:1.2;color:var(--muted)}
-.legend span.key{display:inline-flex;align-items:center;gap:14px}
+.legend span.key{display:inline-flex;align-items:center;gap:14px;white-space:nowrap}
 .legend .disc{--z:38px}
 .path{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));margin:calc(var(--s)*58px) -60px 0;
   --z:calc(var(--s)*var(--node)*1px)}
@@ -215,6 +229,64 @@ h1{font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance}
   font-size:max(32px,calc(var(--s)*40px));line-height:1.22;font-weight:500}
 .between .disc{--z:calc(var(--s)*60px)}
 .between span.t{text-wrap:balance}
+
+/* terms: a business's word, the line to the other's word for it, and what more it is */
+.k-terms h1{font-size:max(40px,calc(var(--s)*68px))}
+.terms{display:grid;grid-template-columns:auto 150px auto 1fr;align-items:center;row-gap:calc(var(--s)*26px);
+  margin-top:calc(var(--s)*50px)}
+.terms .word{display:flex;align-items:center;gap:26px;font-size:max(34px,calc(var(--s)*50px));line-height:1.15;font-weight:700;
+  letter-spacing:-.01em;grid-column:1}
+.terms .word .disc{--z:calc(var(--s)*64px)}
+.terms .to{grid-column:2;height:28px;color:var(--line)}
+.terms .to i{left:30px;right:36px;top:12px}.terms .to svg{right:30px;top:2px}
+.terms .paper{grid-column:3;font-size:max(32px,calc(var(--s)*44px));line-height:1.15;color:var(--quiet)}
+.terms .more{grid-column:4;display:flex;flex-wrap:wrap;gap:14px;padding-left:44px}
+.terms .more span{padding:8px 22px 10px;border-radius:999px;border:2px solid var(--t);color:var(--t);font-size:30px;
+  line-height:1.2;font-weight:600;background:rgba(var(--w),var(--wash-1))}
+
+/* workflow: every state there from the start, quiet; each takes its actor's colour as it is said */
+.k-workflow h1{font-size:max(40px,calc(var(--s)*60px))}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:40px;margin:0 -60px}
+.k-workflow .bar{margin-bottom:calc(var(--s)*22px);margin-left:-60px}
+.k-workflow .legend{margin:0 0 6px;gap:34px}
+.lanes{margin:calc(var(--s)*26px) -84px 0}
+.row{display:flex;align-items:stretch;gap:56px}
+.lane{position:relative;flex:var(--n) 1 0;border:2px solid var(--divide);border-radius:18px;
+  padding:calc(var(--s)*16px) 10px calc(var(--s)*18px);transition:border-color .7s ease var(--m,0s)}
+.lane.at{border-color:var(--line)}
+.lane header{display:flex;align-items:baseline;gap:18px;padding:0 14px;margin-bottom:calc(var(--s)*16px);white-space:nowrap}
+.lane header b{font-size:max(32px,calc(var(--s)*36px));letter-spacing:-.01em}
+.lane header span{font-size:30px;color:var(--quiet)}
+.states{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));--z:calc(var(--s)*74px)}
+.st{position:relative;text-align:center;padding:0 3px}
+.st .mk{position:relative;display:inline-block;height:var(--z)}
+.st .mk>.disc{transition:background-color .7s ease var(--m,0s),color .7s ease var(--m,0s),box-shadow .7s ease var(--m,0s);
+  background:var(--chip-bg);color:var(--quiet);box-shadow:inset 0 0 0 2px var(--divide)}
+.st.at .mk>.disc{background:var(--c);color:#fff;box-shadow:0 0 0 6px rgba(var(--w),.2)}
+.st .seal{position:absolute;right:-16px;bottom:-8px;opacity:0;transition:opacity .6s ease calc(var(--m,0s) + .25s)}
+.st.at .seal{opacity:1}
+.st .seal .disc{--z:calc(var(--s)*40px);box-shadow:0 0 0 3px var(--ground)}
+.st .nm2{font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.02em;margin-top:calc(var(--s)*12px);min-height:2.2em;
+  color:var(--quiet);transition:color .7s ease var(--m,0s)}
+.st .dz{font-size:30px;line-height:1.12;letter-spacing:-.02em;margin-top:calc(var(--s)*6px);color:var(--quiet)}
+.st.at .nm2{color:var(--ink)}.st.at .dz{color:var(--muted)}
+.st .ln{position:absolute;top:calc(var(--z)/2 - 2px);right:calc(50% + var(--z)/2 + 14px);left:calc(-50% + var(--z)/2 + 14px);
+  height:4px;border-radius:2px;background:var(--divide);transition:background-color .7s ease var(--m,0s)}
+.st.at .ln{background:var(--line)}
+.hop{position:absolute;right:-56px;width:56px;top:50%;height:4px;background:var(--line)}
+.hop::after,.drop .d2::after{content:"";position:absolute;width:12px;height:12px;border:solid var(--line);border-width:4px 4px 0 0}
+.hop::after{right:1px;top:-6px;transform:rotate(45deg)}
+.drop{position:relative;height:56px}
+.drop i{position:absolute;background:var(--line)}
+.drop .d1{right:7%;width:4px;top:0;height:28px}.drop .d0{left:6%;right:7%;height:4px;top:26px}
+.drop .d2{left:6%;width:4px;top:26px;height:30px}.drop .d2::after{bottom:1px;left:-6px;transform:rotate(135deg)}
+.drop p{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:0 22px;background:var(--ground);
+  font-size:30px;line-height:1.1;color:var(--muted);white-space:nowrap}
+.k-workflow .between{margin:calc(var(--s)*20px) -84px 0;padding-top:calc(var(--s)*12px);padding-bottom:calc(var(--s)*12px)}
+
+/* a problem card's opening: the supernova over it, gone at its step */
+.opening{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:5;transition:opacity .9s ease,visibility 0s .9s}
+.opening.gone{opacity:0;visibility:hidden}
 
 /* recap: a rule and a head for each actor; the hub's column is the one that is filled */
 .cols{display:grid;gap:36px;margin-top:calc(var(--s)*46px);align-items:stretch}
@@ -351,6 +423,13 @@ JS = """
         wait = Math.max(wait, behind(k) + 0.8);
       }
     });
+    var op = d.querySelector('.opening');  // the supernova over a problem card: its own steps, then it goes
+    if (op) {
+      var until = parseInt(op.getAttribute('data-until'), 10), own = JSON.parse(op.getAttribute('data-own'));
+      for (var q = from + 1; q <= to; q++) if (own[q] && op.contentWindow.reveal) wait = Math.max(wait, op.contentWindow.reveal(own[q]) / 1000);
+      if (whole) op.style.transition = 'none';
+      if (to >= until) { op.classList.add('gone'); wait = Math.max(wait, 0.9); }
+    }
     body.setAttribute('data-shown', cur);
     return Math.round((wait + 0.15) * 1000);
   };
@@ -380,7 +459,7 @@ JS = """
       var block = !svg && getComputedStyle(p).display !== 'inline';
       if (block && p.scrollWidth > p.clientWidth + 1) out.push('too wide: ' + said);
     }
-    d.querySelectorAll('.disc,.clock,.bar,.col,.between,.chip').forEach(function (e) {
+    d.querySelectorAll('.disc,.clock,.bar,.col,.between,.chip,.lane').forEach(function (e) {
       if (shown(e)) box(e.getBoundingClientRect(), e.className);
     });
     [].slice.call(content.children).forEach(function (e) {
@@ -454,6 +533,10 @@ def _parts(spec: dict) -> tuple[int, bool]:
         return len(_list(spec.get("lines"))), bool(spec.get("foot"))
     if kind == "map":
         return len(_list(spec.get("stages"))), bool(spec.get("between"))
+    if kind == "terms":
+        return sum(1 + len(_list(r.get("more"))) for r in _list(spec.get("rows"))), bool(spec.get("between"))
+    if kind == "workflow":
+        return sum(len(_list(x.get("states"))) for x in _list(spec.get("lanes"))), bool(spec.get("between"))
     if kind == "recap":
         return len(_list(spec.get("columns"))), bool(spec.get("line") or spec.get("between"))
     if kind == "chapter":
@@ -461,6 +544,16 @@ def _parts(spec: dict) -> tuple[int, bool]:
     if kind == "close":
         return len(_beats(spec)), bool(str(spec.get("cta") or "").strip())
     return (len(_list(spec.get("lines"))) if spec.get("reveal") else 0), False
+
+
+def _opening(spec: dict) -> tuple[list[int], int]:
+    """A problem card's opening: the sentence each of its beats comes in at, and the one it is gone at (0: none)."""
+    o = spec.get("opening") if spec.get("kind") == "problem" else None
+    if not o:
+        return [], 0
+    beats = _list(o.get("beats"))
+    at = ([int(x) for x in _list(o.get("reveal"))] + [1] * len(beats))[:len(beats)]
+    return at, int(o.get("until") or max(at + [1]) + 1)
 
 
 def _last_at(spec: dict) -> int | None:
@@ -480,8 +573,10 @@ def _steps(spec: dict) -> dict:
         at = [int(x) for x in reveal][:n]
         while len(at) < n:  # a short list: the parts it leaves out follow, a sentence each
             at.append((at[-1] if at else 0) + 1)
-        when = sorted(set(at) | ({clock} if clock else set()))
-        out = {"parts": [when.index(a) + 1 for a in at], "last": None, "clock": when.index(clock) + 1 if clock else 0}
+        beats, until = _opening(spec)
+        when = sorted(set(at) | ({clock} if clock else set()) | set(beats) | ({until} if until else set()))
+        out = {"parts": [when.index(a) + 1 for a in at], "last": None, "clock": when.index(clock) + 1 if clock else 0,
+               "beats": [when.index(a) + 1 for a in beats], "until": when.index(until) + 1 if until else 0}
         if ends:  # last, whatever it is given: at its own sentence or the one after the last part's
             when.append(max(_last_at(spec) or when[-1] + 1, when[-1]))
             out["last"] = len(when)
@@ -594,6 +689,20 @@ def _problem(spec: dict, b: dict) -> str:
     return body
 
 
+def _over(spec: dict, b: dict, theme: str) -> str:
+    """A problem card's opening: the close's supernova, a page of its own over the card. Its own step 1 is its title and
+    2 on are its beats, so the card's step that brings in beat k reveals k + 2 there."""
+    o = spec.get("opening")
+    if not o or not b.get("until"):
+        return ""
+    own: dict[int, int] = {}
+    for k, step in enumerate(b["beats"]):
+        own[step] = max(own.get(step, 0), k + 2)
+    page = closing.html({"title": o.get("title"), "beats": _list(o.get("beats")), "cta": ""}, theme)
+    return (f'<iframe class="opening" data-until="{b["until"]}" data-own="{escape(json.dumps(own))}" '
+            f'srcdoc="{escape(page)}"></iframe>')
+
+
 # stages: (the node's size, its name's, what is done there's), in px at full scale
 MAP_SIZES = {1: (116, 46, 34), 2: (116, 46, 34), 3: (116, 46, 34), 4: (112, 44, 34), 5: (104, 40, 32),
              6: (94, 36, 30), 7: (86, 32, 30)}
@@ -625,6 +734,71 @@ def _map(spec: dict, b: dict) -> str:
         cells += f'<div class="does"{_step(step, d + 0.18, style=col)}>{words(stage.get("does"))}</div>'
     lit = f' data-at="{b["last"]}"' if b["last"] else ""  # the path takes the hub's colour with the line between
     body += f'<div class="path hub"{lit} style="--n:{n};--node:{node};--name:{name};--does:{does}">{cells}</div>'
+    if b["last"]:
+        body += (f'<div class="between hub"{_step(b["last"])}>{_disc("hub")}<span class="t">'
+                 f'{words(spec["between"])}</span></div>')
+    return body
+
+
+def _terms(spec: dict, b: dict) -> str:
+    body = _head(spec, _size(spec.get("title"), sizes=((40, ""),)))
+    cells, parts = "", iter(b["parts"])
+    for r, row in enumerate(_list(spec.get("rows")), 1):
+        who, step, at = _who(row.get("who")), next(parts), f"grid-row:{r};"
+        cells += f'<div class="word {who}"{_step(step, style=at)}>{_disc(who)}{words(row.get("word"))}</div>'
+        cells += f'<div class="to draws" data-step="{step}" style="{at}"><i></i>{ARROW}</div>'
+        cells += f'<div class="paper"{_step(step, 0.3, style=at)}>{words(row.get("paper"))}</div>'
+        more = "".join(f"<span{_step(next(parts))}>{words(m)}</span>" for m in _list(row.get("more")))
+        if more:
+            cells += f'<div class="more {who}" style="{at}">{more}</div>'
+    body += f'<div class="terms">{cells}</div>'
+    if b["last"]:
+        body += (f'<div class="between hub"{_step(b["last"])}>{_disc("hub")}<span class="t">'
+                 f'{words(spec["between"])}</span></div>')
+    return body
+
+
+ACROSS = 8  # states side by side in one row of a workflow card
+
+
+def _workflow(spec: dict, b: dict) -> str:
+    lanes, parts = _list(spec.get("lanes")), iter(b["parts"])
+    on_it = {_who(s.get("who")) for x in lanes for s in _list(x.get("states"))}
+    keys = [(who, label) for who, label in LEGEND if who in on_it]
+    if any(s.get("signed") for x in lanes for s in _list(x.get("states"))):
+        keys.append(("rule", "Signed"))
+    legend = "".join(f'<span class="key {who}">{_disc(who)}{label}</span>' for who, label in keys)
+    body = ('<div class="bar" data-step="0"></div><div class="top">'
+            f'<h1 data-step="0" style="--d:.1s">{words(spec.get("title"))}</h1>'
+            f'<div class="legend" data-step="0" style="--d:.3s">{legend}</div></div>')
+    rows: list[list[str]] = []
+    out, across = "", 0
+    for x in lanes:
+        states = _list(x.get("states"))
+        n = len(states)
+        steps = [next(parts) for _ in states]
+        cells = ""
+        for k, (s, step) in enumerate(zip(states, steps)):
+            who = _who(s.get("who"))
+            seal = f'<span class="seal rule">{_disc("rule")}</span>' if s.get("signed") else ""
+            cells += (f'<div class="st {who}" data-at="{step}">' + ('<span class="ln"></span>' if k else "")
+                      + f'<div class="mk">{_disc(who)}{seal}</div><div class="nm2">{words(s.get("name"))}</div>'
+                      f'<div class="dz">{words(s.get("does"))}</div></div>')
+        lane = (f'<section class="lane" data-at="{steps[0] if steps else 1}" style="--n:{n}"><header><b>{words(x.get("name"))}</b>'
+                f'<span>{words(x.get("sub"))}</span></header><div class="states">{cells}</div>')
+        if rows and across + n <= ACROSS:  # beside the one before it, joined to it
+            rows[-1][-1] = rows[-1][-1].replace("</header>", "</header><i class=\"hop\"></i>", 1)
+            rows[-1].append(lane + "</section>")
+            across += n
+        else:
+            if rows:
+                rows.append(["", f'<div class="drop"><i class="d1"></i><i class="d0"></i><i class="d2"></i>'
+                                 f'<p>{words(x.get("joins"))}</p></div>'])
+            rows.append([lane + "</section>"])
+            across = n
+    for r in rows:
+        out += r[1] if r[0] == "" else f'<div class="row">{"".join(r)}</div>'
+    body += f'<div class="lanes" data-step="0" style="--d:.35s">{out}</div>'
     if b["last"]:
         body += (f'<div class="between hub"{_step(b["last"])}>{_disc("hub")}<span class="t">'
                  f'{words(spec["between"])}</span></div>')
@@ -729,7 +903,7 @@ def _plain(spec: dict, b: dict) -> str:
     return body
 
 
-MAKERS = {"problem": _problem, "map": _map, "recap": _recap, "chapter": _chapter, "close": _close, "title": _plain}
+MAKERS = {"problem": _problem, "map": _map, "terms": _terms, "workflow": _workflow, "recap": _recap, "chapter": _chapter, "close": _close, "title": _plain}
 
 
 def html(spec: dict, theme: str = T.DEFAULT) -> str:
@@ -737,9 +911,12 @@ def html(spec: dict, theme: str = T.DEFAULT) -> str:
     builds it."""
     spec = {**(spec or {}), "kind": _kind(spec or {})}
     kind = spec["kind"]
-    body = f'<div class="content">{MAKERS[kind](spec, _steps(spec))}</div>'
+    b = _steps(spec)
+    body = f'<div class="content">{MAKERS[kind](spec, b)}</div>'
     if kind != "close":  # the close says the name large: not twice
         body += f'<div class="brand">{escape(NAME)}</div>'
+    if kind == "problem":
+        body += _over(spec, b, theme)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>'
             + escape(str(spec.get("title") or kind)) + "</title><style>" + theme_css(theme) + "\n" + actor_css(theme) + CSS
             + "</style></head>"
@@ -747,7 +924,7 @@ def html(spec: dict, theme: str = T.DEFAULT) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------- checks
-contrast, _over = T.contrast, T.over
+contrast = T.contrast
 
 
 def colours(theme: str = T.DEFAULT) -> list[tuple[str, str, str, float, float]]:

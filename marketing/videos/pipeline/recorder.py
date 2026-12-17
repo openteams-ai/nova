@@ -33,6 +33,7 @@ from .errors import Failed  # noqa: F401 (the recorder's callers import it from 
 
 HERE = Path(__file__).resolve().parent
 W, H = 1920, 1080
+SETTLE = 0.65  # seconds with no new frame before the page is taken once more as it stands
 GAP = 0.25  # seconds: the least between one sentence's steps ending and the next sentence starting
 # The libraries Chromium needs that this machine lacks (nss, nspr, alsa: README.md); found here without
 # LD_LIBRARY_PATH being set by hand.
@@ -330,6 +331,7 @@ class Recorder:
         if not ts or abs(ts - now) > 5:  # the browser's own paint time, when it is on our clock
             ts = now
         self._n += 1
+        self._last, self._settled = time.time(), False
         path = self._dir / f"{self._n:06d}.jpg"
         path.write_bytes(base64.b64decode(ev["data"]))
         (pane.raw if self.split_names else self._frames).append((str(path), ts - self._t0))
@@ -348,6 +350,7 @@ class Recorder:
             p.page.screenshot(path=str(first), type="jpeg", quality=92)
             shots.append(str(first))
         self._t0 = time.time()
+        self._last, self._settled = self._t0, True
         if self.split_names:  # the panes' frames are kept apart, and joined when the scene stops
             self._frames = []
             for p, first in zip(self.panes, shots):
@@ -358,11 +361,26 @@ class Recorder:
             p.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 92, "maxWidth": p.w, "maxHeight": p.h,
                                                 "everyNthFrame": 1})
 
+    def _settle(self):
+        """The page as it stands, once it has been quiet a while. The screencast can leave out the last paints of a fade, and
+        what is kept would then stay half drawn until the page next changed."""
+        if self._frames is None or self._settled or time.time() - self._last < SETTLE:
+            return
+        self._settled = True
+        for p in self.panes:
+            t = self.now()
+            self._n += 1
+            path = self._dir / f"{self._n:06d}.jpg"
+            p.page.screenshot(path=str(path), type="jpeg", quality=92, caret="initial")
+            (p.raw if self.split_names else self._frames).append((str(path), t))
+
     def _stop(self) -> list[tuple[str, float]]:
+        for p in self.panes if self.split_names else ():
+            p.raw.sort(key=lambda f: f[1])
         for p in self.panes:
             p.cdp.send("Page.stopScreencast")
         frames, self._frames = self._frames, None
-        return self._mix_frames() if self.split_names else frames
+        return self._mix_frames() if self.split_names else sorted(frames, key=lambda f: f[1])
 
     def now(self) -> float:
         return time.time() - self._t0
@@ -374,10 +392,14 @@ class Recorder:
             if left <= 0:
                 return
             self.page.wait_for_timeout(min(250, left * 1000))
+            self._settle()
 
     def pause(self, s: float):
-        if not self.fast:
-            self.page.wait_for_timeout(s * 1000 * self.slow)
+        if self.fast:
+            return
+        if self._frames is not None and s * self.slow > SETTLE:  # a still held on camera: its settled frame too
+            return self.until(self.now() + s * self.slow)
+        self.page.wait_for_timeout(s * 1000 * self.slow)
 
     # ------------------------------------------------------------------ the scene
     def sign_in(self, member: str):
@@ -419,6 +441,7 @@ class Recorder:
                 p.page.screenshot(path=str(path), type="jpeg", quality=92)
                 (p.raw if self.split_names else held).append((str(path), self.now()))
             self._frames = held
+            self._last, self._settled = time.time(), False
             put_up, self._cutting = self._cutting, None
             for key, text in put_up:  # up from the cut's end, which is when the viewer first sees them
                 self.showing(key, text)

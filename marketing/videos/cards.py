@@ -47,6 +47,7 @@ LEAD, TAIL, BETWEEN = 0.8, 1.2, 1.0  # --live: a card scene's silence before and
 # The closing cards' call to action, on the line their shot keeps for it ("[CTA line: owner supplies; blank until
 # then]"): blank until the owner gives one, its space kept so the card does not move when it is filled.
 CTA = ""
+SILENT_FROM, SILENT_EACH = 1.4, 0.8  # a card with no words over it: when its first step shows, and between steps
 
 def log(msg: str):
     print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
@@ -423,6 +424,11 @@ def card_scene(rec: Recorder, slug: str, s: S.Scene, durs: list[float] | None = 
             log(f"[card] {slug} scene {s.n}: its plan reaches step {max(at.values())} of the card's {last}")
         steps = {k: ([lambda step=step: rec.page.evaluate("n => window.reveal(n)", step)], [])
                  for k, step in at.items()}
+        if not at and plan is not None:  # a card with nothing said over it builds by itself, a step at a time
+            def by_itself(step):
+                rec.until(SILENT_FROM + SILENT_EACH * (step - 1))
+                rec.page.evaluate("n => window.reveal(n)", step)
+            steps["end"] = ([lambda step=step: by_itself(step) for step in range(1, last + 1)], [])
         return record(steps), {"card": spec, "steps": last, "reveal": {str(k): v for k, v in at.items()},
                                "drawn_by": draw.__name__.rsplit(".", 1)[-1]}
     texts = card_shots(s)[:1]

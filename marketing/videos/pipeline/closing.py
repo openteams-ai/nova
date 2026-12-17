@@ -321,7 +321,7 @@ h1{font-size:max(80px,calc(var(--s)*168px));font-weight:700;letter-spacing:-.035
   margin-bottom:calc(var(--s)*36px);text-wrap:balance}
 h1.long{font-size:max(64px,calc(var(--s)*120px));line-height:1.04}
 .beats{font-size:max(40px,calc(var(--s)*58px));line-height:1.25;font-weight:600;letter-spacing:-.01em}
-.beats span{display:block;color:var(--t)}
+.beats span{display:block;color:var(--t);text-wrap:balance}
 .cta{font-size:38px;line-height:1.35;min-height:1.35em;margin-top:calc(var(--s)*30px);font-weight:500;
   text-wrap:balance}
 {actors}

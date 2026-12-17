@@ -209,6 +209,8 @@ def main():
     ap.add_argument("--keep", action="store_true", help="leave the hub's database in place (and say where it was)")
     ap.add_argument("--install", help="record from this shared install (scratch_video_<install>); kept afterwards")
     ap.add_argument("--fresh", action="store_true", help="with --install: set it up again, from a fresh demo")
+    ap.add_argument("--prepared", action="store_true", help="with --install: it already holds what the scenes' `once` "
+                    "prep steps do (a restored state, or an earlier take): leave those steps out")
     ap.add_argument("--drop", action="store_true", help="with --install: drop it after this video")
     ap.add_argument("--no-burn", action="store_true", help="no burned-in captions copy")
     ap.add_argument("--loose", action="store_true", help="a rehearsal goes on after a failed scene; a final build "
@@ -327,6 +329,8 @@ def main():
     for s in sc.scenes:
         items = said[s.n]
         prep, steps, least = D.scene_steps(directions, s, len(items))
+        if a.prepared:
+            prep = [act for act in prep if not act.get("once")]
         starts = N.plan(items, least) if s in scenes and live else []
         if s in scenes and not live:  # the scene on its timeline: the voice sets every sentence's start
             plans[s.n] = C.scene_plan(s, items, directions, pace, voice, spec=cards[s.n])

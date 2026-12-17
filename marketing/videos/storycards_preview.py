@@ -139,6 +139,8 @@ def shows(spec: dict, steps: int) -> list[str]:
     kind = spec.get("kind") or "title"
     first = lambda x: str(x[0] if isinstance(x, (list, tuple)) and x else x)  # noqa: E731
     parts = {"problem": spec.get("lines"),
+             "terms": [w for r in spec.get("rows") or [] for w in [{"name": r.get("word")}, *(r.get("more") or [])]],
+             "workflow": [x for lane in spec.get("lanes") or [] for x in lane.get("states") or []],
              "map": [s.get("name") if isinstance(s, dict) else s for s in spec.get("stages") or []],
              "recap": [(c.get("head") or SC.HEADS.get(SC._who(c.get("who")), "")) if isinstance(c, dict) else c
                        for c in spec.get("columns") or []],
@@ -150,7 +152,8 @@ def shows(spec: dict, steps: int) -> list[str]:
     if b["clock"]:
         out[b["clock"]].append("the clock")
     if b["last"]:
-        out[b["last"]].append({"problem": "the foot", "map": "the line between",
+        out[b["last"]].append({"problem": "the foot", "map": "the line between", "terms": "the line between",
+                               "workflow": "the line between",
                                "recap": "the line between" if spec.get("between") else "the line",
                                "chapter": "the line", "close": "the call to action"}[kind])
     return ["; ".join(x) for x in out]

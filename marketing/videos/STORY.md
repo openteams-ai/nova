@@ -165,9 +165,13 @@ line = "Nobody chased anything."
 reveal = "sentences"
 ```
 
-- **problem**: the opening. A title, up to five lines that build as the narration names them, and a foot line.
+- **problem**: the opening. A title, up to five lines that build as the narration names them, and a foot line. It may
+  start on the close's animation (`opening`), so the video begins and ends on the same picture.
+- **terms**: the business's words beside another source's words for the same things, a row a sentence.
 - **map**: the workflow as a path of stages, each marked with who acts (the callout colours). Use it when the hub's own
   workflow page is too large to read on screen, or for a chain of several workflows.
+- **workflow**: the entire workflow on one card, every state of every level, before the walk starts. Each state takes its
+  actor's colour as the narration reaches it, so the viewer has seen the whole path before the first screen.
 - **chapter**: a short card at a hand-over between workflows: `{kind = "chapter", title = "...", line = "..."}`.
 - **recap**: three columns, people, agents and the hub, with what each did in the walk just shown. Every number on it
   is counted from the walk as recorded, and the script's "backed by" says how it was counted.
