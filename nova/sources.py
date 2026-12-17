@@ -255,6 +255,17 @@ def _retired(rt, rec) -> bool:
             or (lc.get("tones") or {}).get(st) in ("ended", "done"))
 
 
+def _warm(hub, refs: list[str], *memos: dict) -> None:
+    """The records these refs name, read in one query and put in each of ``memos`` (as ``_record`` would, one read each); a ref
+    that finds no row (a type renamed, a record gone) is left to ``_record``."""
+    todo = [r for r in dict.fromkeys(refs) if "/" in r and any(r not in m for m in memos)
+            and hub.record_type_for_reading(r.partition("/")[0]) is not None]
+    for ref, row in zip(todo, hub.db.records.get_many(todo)):  # (one query for the many, where one each was read)
+        if row is not None:
+            for m in memos:
+                m.setdefault(ref, row["data"])
+
+
 def _record(hub, ref: str, memo: dict | None = None):
     if memo is not None and ref in memo:
         return memo[ref]
@@ -344,7 +355,9 @@ def resolve(hub, specs: list[dict], memo: dict | None = None, *, cut: list | Non
     memo = {} if memo is None else memo
     out, seen = [], set()
     for spec in specs:
-        for ref in _refs(hub, spec, MAX_DOCS):
+        refs = _refs(hub, spec, MAX_DOCS)
+        _warm(hub, refs, memo, memo.setdefault("rec", {}))
+        for ref in refs:
             rec = _record(hub, ref, memo)
             rt = hub.record_type(ref.split("/", 1)[0])
             if rec is None or rt is None or _retired(rt, rec) or (spec.get("in_use") and not _in_force(rt, rec)):

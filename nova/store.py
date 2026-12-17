@@ -331,21 +331,15 @@ class Collection:
         with self.store.lock:
             return [_clone(d) for d in self.store._pending_of(self.name)]
 
-    def prefetch(self, ids) -> None:
+    def prefetch(self, ids) -> list[dict | None] | None:
         """The documents with these ids, read in one query and kept for the rest of the request (``Store.reads_once``), so
         the reads of each of them by its id that follow (``get``) cost none. Nothing outside such a request, and for a
-        collection whose reads are not kept so."""
+        collection whose reads are not kept so (None, and no read). Otherwise ``get_many(ids)``."""
         with self.store.lock:
             self.store._flush(self.name)
-            memo = self.store._memo_of(self.name, gets=True)
-            if memo is None:
-                return
-            want = [i for i in dict.fromkeys(ids) if i is not None and ("get", i) not in memo]
-            if not want:
-                return
-            rows = {r["_id"]: r for r in self.c.find({"_id": {"$in": want}}, session=self.store.session())}
-            for i in want:
-                memo[("get", i)] = _clone(rows.get(i))
+            if self.store._memo_of(self.name, gets=True) is None:
+                return None
+            return self.get_many(ids)
 
     def exists(self, flt: dict | None = None) -> bool:
         return self.find_one(flt, fields=["_id"]) is not None

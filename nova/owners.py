@@ -223,11 +223,38 @@ class OwnersMixin:
         if not any(rt.package.get("pattern") for rt in self.package_types().values()):
             return rows
         out = []
+        self._warm_owners(r for r in rows if (r or {}).get("resourceType") in self._package_content_types())
         for r in rows:
             pk = self.package_of(r) if (r or {}).get("resourceType") in self._package_content_types() else None
             if pk is None or not pk.rt.package.get("pattern"):
                 out.append(r)
         return out
+
+    def _warm_owners(self, recs) -> None:
+        """Read the owners of these records, and theirs up the chain, a level at a time in one query each (``Collection.get_many``),
+        so the walk up each record's chain that follows (``owners_up``) is served from the memo, where there is one."""
+        level = []
+        for rec in recs:
+            rt = self.record_type_for_reading((rec or {}).get("resourceType") or "")
+            if rt is not None and rt.owner:
+                ref = schema.ref_of(schema.first(rec, rt.owner["path"]))
+                if ref:
+                    level.append(ref)
+        for _ in range(MAX_OWNER_DEPTH):
+            level = list(dict.fromkeys(level))
+            if not level:
+                return
+            rows = self.db.records.prefetch(level)
+            if rows is None:  # nothing keeps what is read here: the walk reads each owner as it goes
+                return
+            level = []
+            for row in rows:
+                data = (row or {}).get("data")
+                rt = self.record_type_for_reading((data or {}).get("resourceType") or "") if data else None
+                if rt is not None and rt.owner:
+                    ref = schema.ref_of(schema.first(data, rt.owner["path"]))
+                    if ref:
+                        level.append(ref)
 
     def package_contents(self, ref: str) -> list[str]:
         """The records a package governs: those of its ``contents`` types below it, at any depth, nearest first, leaving out
@@ -297,7 +324,10 @@ class OwnersMixin:
         """Everyone who wrote any version of a record (``writers_of``), in the order they first did."""
         rtype, rid = ref.split("/", 1)
         out: list[str] = []
-        for v in self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", ASC)]):
+        versions = self.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", ASC)])
+        self.db.runs.prefetch(v["run_id"] for v in versions if v.get("run_id"))   # each run its version names, read in one query
+        self.db.members.prefetch(a for v in versions for a in [v.get("actor"), *(v.get("authors") or ())] if a)
+        for v in versions:
             out.extend(a for a in self.writers_of(v) if a not in out)
         return out
 
