@@ -43,11 +43,7 @@
       "name": "file",
       "label": "The solicitation",
       "type": "attachment",
-      "accept": [
-        "pdf",
-        "docx",
-        "txt"
-      ],
+      "accept": ["pdf", "docx", "txt"],
       "required": true,
       "help": "the solicitation as the agency published it; the analyst agent reads it to draft this profile"
     },
@@ -55,9 +51,7 @@
       "name": "keeper",
       "label": "Owner",
       "type": "member",
-      "roles": [
-        "sbir-lead"
-      ],
+      "roles": ["sbir-lead"],
       "required": true,
       "help": "the SBIR lead who checks the profile"
     },
@@ -65,11 +59,7 @@
       "name": "status",
       "label": "Status",
       "type": "choice",
-      "choices": [
-        "drafting",
-        "in-force",
-        "superseded"
-      ]
+      "choices": ["drafting", "in-force", "superseded"]
     },
     {
       "name": "max_proposals",
@@ -113,10 +103,7 @@
           "name": "phase",
           "label": "Phase",
           "type": "choice",
-          "choices": [
-            "I",
-            "II"
-          ]
+          "choices": ["I", "II"]
         },
         {
           "name": "order",
@@ -154,10 +141,7 @@
           "name": "phase",
           "label": "Phase",
           "type": "choice",
-          "choices": [
-            "I",
-            "II"
-          ]
+          "choices": ["I", "II"]
         },
         {
           "name": "document",
@@ -183,10 +167,7 @@
           "name": "phase",
           "label": "Phase",
           "type": "choice",
-          "choices": [
-            "I",
-            "II"
-          ]
+          "choices": ["I", "II"]
         },
         {
           "name": "name",
@@ -218,10 +199,7 @@
           "name": "phase",
           "label": "Phase",
           "type": "choice",
-          "choices": [
-            "I",
-            "II"
-          ]
+          "choices": ["I", "II"]
         },
         {
           "name": "months",
@@ -241,9 +219,7 @@
       "name": "superseded_by",
       "label": "Superseded by",
       "type": "reference",
-      "target": [
-        "SbirSolicitation"
-      ],
+      "target": ["SbirSolicitation"],
       "by": "workflow",
       "show": "record.superseded_by != null"
     }
@@ -251,26 +227,20 @@
   "lifecycle": {
     "field": "status",
     "initial": "drafting",
-    "final": [
-      "superseded"
-    ],
+    "final": ["superseded"],
     "abandoned": {
       "drafting": "drafting",
       "in-force": "in-force"
     },
     "transition": [
       {
-        "from": [
-          "drafting"
-        ],
+        "from": ["drafting"],
         "to": "in-force",
         "label": "In force",
         "by": "workflow"
       },
       {
-        "from": [
-          "in-force"
-        ],
+        "from": ["in-force"],
         "to": "superseded",
         "label": "Superseded",
         "by": "workflow"

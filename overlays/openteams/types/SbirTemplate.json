@@ -18,9 +18,7 @@
       "name": "agency",
       "label": "Agency",
       "type": "reference",
-      "target": [
-        "Agency"
-      ],
+      "target": ["Agency"],
       "required": true,
       "rel": "template for",
       "back": "Templates for it",
@@ -30,11 +28,7 @@
       "name": "phase",
       "label": "Phase",
       "type": "choice",
-      "choices": [
-        "I",
-        "II",
-        "III"
-      ],
+      "choices": ["I", "II", "III"],
       "labels": {
         "I": "Phase I",
         "II": "Phase II",

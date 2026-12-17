@@ -25,9 +25,7 @@
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-solicitation",
           "risk": "low",
-          "context": [
-            "provider:openteams-sbir-solicitation"
-          ],
+          "context": ["provider:openteams-sbir-solicitation"],
           "due": "2h",
           "escalate_to": "sbir-lead",
           "people_role": "sbir-lead",
@@ -71,15 +69,9 @@
           ],
           "signer": "person",
           "meaning": "I approve this solicitation profile",
-          "unsigned": [
-            "send-back"
-          ],
-          "say_why": [
-            "send-back"
-          ],
-          "context": [
-            "draft"
-          ],
+          "unsigned": ["send-back"],
+          "say_why": ["send-back"],
+          "context": ["draft"],
           "context_note": "The analyst agent's profile is in the record's fields and tables, drafted from the solicitation's file; what it could not establish is a comment on the record."
         }
       ]
@@ -134,9 +126,7 @@
           "id": "supersede",
           "title": "Supersede an older profile in force with the same number",
           "action": "openteams.sbir-supersede-profile",
-          "after": [
-            "in-force"
-          ],
+          "after": ["in-force"],
           "params": {
             "by": "{{check.by}}"
           }
