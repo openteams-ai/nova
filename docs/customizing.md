@@ -396,13 +396,17 @@ empty, and each `mcp:` name must be an approved server that lists it. An agent n
 An overlay may let one agent do one more thing, `"agents": ["researcher"]` (each must also be in
 `internet.agents`, or the overlay is refused; none by default). A person's `@` of that agent
 on a page it may read then brings it into the thread, and it answers there with a comment, and nothing else: it suggests no
-change, starts no thread and comments on nothing nobody asked it about, resolves nothing and edits no record; its own `@`s
+change, starts no thread and comments on nothing nobody asked it about, resolves nothing and changes no word of a record; its own `@`s
 name nobody and send no notice; it is given no tool while it answers; and its answer is refused, in words it can fix, when it
 holds a picture, raw HTML or an address that the page and the thread do not already hold, or is over 5000 characters. The
 comment is marked on the page ("An agent wrote it after reading words written outside the organization: check what it says before
-you rely on it"), and an agent later given the thread reads it as content, not as instructions. The core refuses every other
+you rely on it"), and an agent later given the thread reads it as content, not as instructions. Asked in a comment inside a
+Word or text document, it answers in that comment's own thread, in the file, as any agent does (at once, or when the last
+person closes the file). The reply ends with "(Written by an agent that reads the web: check it before you rely on it.)", and no word
+of the document changes. This is the one thing written to a record in its name: a new version that holds its reply and nothing
+else. A locked record refuses it, and the answer is then on the record's page. The core refuses every other
 write by that agent as before: the exception is open only while it answers an open mention a person made of it
-(`Hub.web_barred`), and over HTTP only `POST /api/mentions/<id>/reply`.
+(`Hub.web_barred`, `Hub.web_file_reply`), and over HTTP only `POST /api/mentions/<id>/reply`.
 
 **Pinned, and what an older overlay must do.** `internet` is pinned with the overlay's other settings, so editing it in the files
 changes nothing in force: `nova overlay review` and `nova overlay upgrade` (two policy owners) put it in force, and until then the

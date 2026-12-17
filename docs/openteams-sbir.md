@@ -173,7 +173,7 @@ A solicitation's words were written by strangers. The analyst reads them only th
 (`openteams-sbir-batch`, `-topic` and `-kept-review`, listed in the literal `OUTSIDE` of `scripts/sbir_hooks.py`), framed as untrusted,
 and has no write of its own on a batch or a submission. The agent is one of `internet.agents` (an agent whose role reads an `OUTSIDE`
 provider must be a web agent: `web_access.plain_role_problems`), limited by `internet.only` to `fetch`, and the only one
-`internet.comments` lets answer an @ of it on batches and submissions. Each of its steps is a low-risk task whose state has one way
+`internet.comments` lets answer an @ of it on batches and submissions. Asked in a comment inside the batch's Word document, it answers in that comment's thread there. Each of its steps is a low-risk task whose state has one way
 out, to a person's own decision on the draft (for a submission, to the SME's review of every field, then management's and document control's signatures).
 
 On the one edge out of each drafting step (the review and its redraft, and each chunk of a submission) the workflow runs one

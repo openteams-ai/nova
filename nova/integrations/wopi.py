@@ -75,6 +75,7 @@ import hashlib
 import hmac
 import json
 import time
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
 
 from .. import clock
@@ -85,6 +86,7 @@ from .. import decimals
 from .. import filecomments
 from .. import ids as newid
 from .. import filetext
+from .. import web_access
 
 TOKEN_TTL = 10 * 3600  # seconds
 LOCK_TTL = 30 * 60
@@ -94,6 +96,7 @@ EDITED_BY = "Edited in Collabora Online while open to edit by "
 COMMENTED_BY = "Comments added in Collabora Online by "
 REPLIED_BY = "Replied in a comment in the file, in Collabora Online, by "
 REPLIES = "office_replies"
+OUTSIDE_NOTE = "(Written by an agent that reads the web: check it before you rely on it.)"
 COMMENTS_ONLY = ("In review, only comments are kept. Undo the change to the text, or return the document to its author "
                  "to change it.")
 COMMENTS_UNREAD = ("In review, only comments are kept, and the words of this file could not be read to check that none "
@@ -472,6 +475,8 @@ class Wopi:
                                 continue
                             authors = people.get(c["author"]) or []
                             writer = authors[0] if len(authors) == 1 else member["id"]
+                            if self.hub.is_web_agent(self.hub.db.members.get(writer)):
+                                continue  # its words name nobody and tell nobody, however the editor wrote them again
                             unmatched: list[str] = []
                             if ext in filecomments.PLAIN_KINDS:
                                 if offered is None:
@@ -638,31 +643,33 @@ class Wopi:
             ext = cool.extension(a.get("name") or reply["name"], a.get("contentType") or "")
             if ext not in filecomments.LINK_KINDS:
                 return "replies are written into Word and text documents only"
-            if self.locked(rec) or not (hub.allowed(agent, "edit", ("type", rtype)) and bool(f.get("office"))):
+            web = hub.is_web_agent(agent)  # it holds no write: it may reply only as ``_replying`` lets it
+            if self.locked(rec) or not f.get("office") or not (web or hub.allowed(agent, "edit", ("type", rtype))):
                 return "the document is locked, or the agent may not change it"
             data, meta = hub.read_file(agent, ref, a["blob"])
             ctype = a.get("contentType") or meta.get("contentType") or cool.mime_of(ext)
             when = _now().strftime("%Y-%m-%dT%H:%M:%S")
             initials = "".join(w[0] for w in agent["name"].split()[:2]).upper()
+            words = reply["text"] + (f"\n\n{OUTSIDE_NOTE}" if web else "")
             try:
-                new, key = filecomments.add_reply(data, ext, reply["parent"], agent["name"], initials, when, reply["text"])
+                new, key = filecomments.add_reply(data, ext, reply["parent"], agent["name"], initials, when, words)
             except ValueError as exc:
                 return str(exc)
             before, after = (filetext.document_words(x, reply["name"], ctype) for x in (data, new))
             if before is None or before != after:
                 return "the words of the file could not be checked unchanged"
-            att = hub.add_file(agent, rtype, new, a.get("name") or reply["name"], ctype, _commenting=True)
             path = f["path"].removesuffix(".*")
-            value = {**a, "blob": att["blob"], "size": att.get("size"), "contentType": ctype}
-            now = rec.get(path)
-            if isinstance(now, list):
-                value = [value if isinstance(x, dict) and x.get("blob") == a["blob"] else x for x in now]
             expected = str((rec.get("meta") or {}).get("versionId", "")) or None
-            with hub.db:
+            with self._replying(agent, reply, new) if web else nullcontext(), hub.db:
+                att = hub.add_file(agent, rtype, new, a.get("name") or reply["name"], ctype, _commenting=True)
+                value = {**a, "blob": att["blob"], "size": att.get("size"), "contentType": ctype}
+                now = rec.get(path)
+                if isinstance(now, list):
+                    value = [value if isinstance(x, dict) and x.get("blob") == a["blob"] else x for x in now]
                 hub.update_record(agent, ref, {path: value}, comment=REPLIED_BY + agent["name"], _files=(att["blob"],),
                                   expected_version=expected, _commented=path, _reply=True)
                 hub.track.append(agent, "file.commented", ref, data={"field": field, "blob": att["blob"], "was": a["blob"],
-                                                                      "reply": True})
+                                                                      "reply": True, **({"outside": True} if web else {})})
                 sent = next((c for c in filecomments.comments_in(new, ext) if c["key"] == key), None)
                 if sent:  # its own words are not sent on to anyone when the file is next saved
                     hub.db.file_comments.insert({
@@ -675,6 +682,34 @@ class Wopi:
             return ""
         except HubError as exc:
             return str(exc)
+
+    @contextmanager
+    def _replying(self, agent: dict, reply: dict, data: bytes):
+        """While it runs, ``agent`` (a web agent the pack lets comment) is writing ``reply`` into the file, whose bytes are then
+        ``data``: the one fact ``Hub.web_file_reply`` reads to let that write through, and nothing else of the agent's. Refused
+        (:class:`~nova.hub.Denied`) unless the reply is its answer to a comment a person made in this file that mentions it:
+        one it is answering now (``Mentions.answering``), or one it gave while the file was open, held until now."""
+        hub = self.hub
+        row = hub.db.mentions.get(reply.get("mention") or "") or {}
+        now, was = hub.mentions_now, getattr(hub.mentions_now, "file_reply", None)
+        answering = getattr(now, "row", None) or {}
+        asked = (row.get("member") == agent["id"] and row.get("ref") == reply["ref"] and row.get("field") == reply["field"]
+                 and str(row.get("anchor") or "").startswith("file:") and not row.get("declined")
+                 and reply["parent"] == (row.get("comment") or row.get("thread"))
+                 and (hub.db.members.get(row.get("by") or "") or {}).get("kind") == "person")
+        if row.get("answered"):  # answered while the file was open: the reply that was held, as it was held
+            held = hub.db[REPLIES].get(reply["_id"]) or {}
+            due = not held.get("applied") and all(held.get(k) == reply[k] for k in ("mention", "author", "ref", "parent", "text"))
+        else:
+            due = answering.get("id") == row.get("id") and answering.get("agent") == agent["id"]
+        if not (asked and due and hub.web_comments(agent)):
+            raise Denied(web_access.barred_words(agent, "reply in a file but to a person's comment that mentions it",
+                                                 hub.answer_only_why(agent)))
+        now.file_reply = {"agent": agent["id"], "ref": reply["ref"], "blob": hashlib.sha256(data).hexdigest()}
+        try:
+            yield
+        finally:
+            now.file_reply = was
 
     def flush_replies(self, ref: str, *, moving: bool = False) -> None:
         """The agents' replies held for ``ref`` are written into the file, for each file nobody has open now (the people's
