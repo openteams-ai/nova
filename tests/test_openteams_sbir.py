@@ -3448,4 +3448,3 @@ def test_the_batch_and_submission_forms_never_offer_the_stamps_revised_by_and_pr
     for kind in ("SbirBatch", "SbirPackage"):
         typed = {f["name"] for f in schema.form_fields(firm.record_type(kind))}
         assert typed and not typed & {"revised_by", "proposed_by"}, kind
-

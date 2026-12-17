@@ -223,4 +223,3 @@ visible. The script's author walks it on a scratch hub first and writes what the
 - **Automation to show:** the revision is numbered and goes to its owner; approval publishes it, sets its review date
   and asks everyone who must read it, each with a record and a due date of their own; an unread copy of the old
   revision is withdrawn; overdue reading is chased each morning; a year on, the review comes round to the owner.
-

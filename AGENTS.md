@@ -239,6 +239,10 @@ to the end and lists every failure, so all of them get fixed in one pass. `NOVA_
 the end too; `NOVA_TEST_FAST=1` (locally) or `gh workflow run tests.yml --ref <branch> -f fast=true` (CI) makes a full
 run stop at the first failure. `-f coverage=true` always runs everything.
 
+Before committing, `pre-commit run` (or `pre-commit install` once, so every commit runs it): the checks in
+`.pre-commit-config.yaml` (file hygiene, JSON/YAML/TOML that parses, no private keys, ruff for syntax errors). CI runs
+them on every PR (`.github/workflows/pre-commit.yml`) over every file.
+
 ```sh
 scripts/test-mongo.sh   # a one-node MongoDB replica set on 127.0.0.1:27118; every test gets its own database
 .venv/bin/python -m pytest -q
