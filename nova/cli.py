@@ -757,6 +757,7 @@ def _load_from(store, source, manifest: dict) -> dict:
             n += len(batch)
         if n != want:
             raise SystemExit(f"the backup's {name} has {n} documents, its manifest says {want}: it is damaged")
+    store.bumped(sorted(manifest.get("collections") or {}))  # written around the store: its counters (a process that kept rows) move
     for e in source.index():
         data = source.file_bytes(e)
         if hashlib.sha256(data).hexdigest() != e.get("sha256"):

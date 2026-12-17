@@ -295,7 +295,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         mark = self.db.load_mark()
         if mark and mark.get("token") != OWN_LOAD.get():
             raise SetupError(self.db.unfinished_load())  # half a seed, or one still being loaded
-        self.db.memoized |= {t for t, _ in self.KINDS.values()} | {"settings"}  # every write reads them: once in a transaction
+        # every write reads them: once in a transaction, and kept between transactions and requests (the store's notes)
+        self.db.cache(*{t for t, _ in self.KINDS.values()}, "settings", "roles", "data_classes")
         self.db.memoized_gets |= {"records"}  # a write's checks read the same few records (what owns it, what it sits under) again and again
         self.db.on_write.append(self._definition_written)  # a request that writes one reads them afresh from then on
         self.track = Track(self.db, hub_secret(self.state_dir), anchors_for(self.state_dir))

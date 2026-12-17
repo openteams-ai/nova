@@ -29,10 +29,24 @@ same few again and again. Outside a transaction every read goes to the database,
 except in a request that only reads (``reads_once``: a page): its reads of those collections, of the rows asked for by their
 id too (``read_once_gets``: a run, a member, a record), are made once and kept for the request, and forgotten by this
 thread's first write to the collection. A page that names three hundred records asked for the same few rows thousands of times.
+
+A collection named in ``store.cached`` (``cache()``: the definitions, the settings, who may do what) is also kept for the whole
+process, between transactions and requests, and never served stale. The database holds a counter for each of them, in
+``cache_gens`` (``{_id: <collection>, gen: n, tok: <random>}``). Every write to a cached collection raises its counter in the
+same transaction (a write outside one raises it right after), so a rolled-back write raises nothing and a committed one can
+never be seen without it. A transaction reads all the counters once (its first read of a cached collection, inside its
+snapshot), a request that only reads does so at its first (``reads_once``), and what is kept is keyed by the collection, the
+counter and the read: the rows a snapshot sees are those its counters name, and an older snapshot never gets newer rows. Only
+committed rows are kept: a transaction that wrote a collection neither takes the process's copy of it nor adds to it, and a
+request that only reads adds a read only when the counter is still the one it began with. Each read is given its own copy.
+The last two counters of a collection are kept (``_Shared``), within a bound on the whole. Outside any transaction or request
+every read goes to the database. A collection with no counter (never written through the store) is never kept, and what
+writes around the store (``cli`` loads, ``seed``'s drops, a test restoring a snapshot) calls ``forget_cache``.
 """
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import contextvars
 import os
@@ -129,35 +143,129 @@ def _guarded(fn):
     return run
 
 
+_MISS = object()
+
+
+class _Shared:
+    """What the process has read of the cached collections, whichever ``Store`` read it: ``{(database, collection, version,
+    read): rows}`` where the version is the counter (``cache_gens``) the rows were read under. The last ``KEEP`` versions of
+    each collection stay, and ``MAX`` reads in all (least recently used out first)."""
+    KEEP, MAX = 2, 40000
+
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.rows: collections.OrderedDict = collections.OrderedDict()
+        self.versions: dict[tuple, list] = {}   # (database, collection) -> versions held, newest first
+        self.keys: dict[tuple, set] = {}        # (database, collection, version) -> the reads held
+
+    def get(self, db, coll, ver, read):
+        with self.lock:
+            k = (db, coll, ver, read)
+            got = self.rows.get(k, _MISS)
+            if got is not _MISS:
+                self.rows.move_to_end(k)
+            return got
+
+    def put(self, db, coll, ver, read, value) -> None:
+        with self.lock:
+            held = self.versions.setdefault((db, coll), [])
+            if ver in held:
+                held.remove(ver)
+            held.insert(0, ver)
+            while len(held) > self.KEEP:
+                self._drop_version(db, coll, held.pop())
+            self.rows[(db, coll, ver, read)] = value
+            self.rows.move_to_end((db, coll, ver, read))
+            self.keys.setdefault((db, coll, ver), set()).add(read)
+            while len(self.rows) > self.MAX:
+                (d, c, v, r), _ = self.rows.popitem(last=False)
+                self.keys.get((d, c, v), set()).discard(r)
+
+    def _drop_version(self, db, coll, ver) -> None:
+        for r in self.keys.pop((db, coll, ver), ()):
+            self.rows.pop((db, coll, ver, r), None)
+
+    def forget(self, db=None, name=None) -> None:
+        """Everything (or everything of one database, by its ``(uri, name)`` or just its name): what was written around the
+        store."""
+        with self.lock:
+            if db is None and name is not None:
+                for k in {k[0] for k in list(self.rows) + list(self.versions) + list(self.keys) if k[0][1] == name}:
+                    self.forget(db=k)
+                return
+            if db is None:
+                self.rows.clear(), self.versions.clear(), self.keys.clear()
+                return
+            for k in [k for k in self.rows if k[0] == db]:
+                del self.rows[k]
+            for d in (self.versions, self.keys):
+                for k in [k for k in d if k[0] == db]:
+                    del d[k]
+
+
+SHARED = _Shared()
+GENS = "cache_gens"
+
+
+def _bumping(fn):
+    """A write to a cached collection outside a transaction raises its counter when it is done (inside one, ``_wrote`` has
+    raised it in the transaction already)."""
+    def run(self, *a, **k):
+        try:
+            return fn(self, *a, **k)
+        finally:
+            if self.name in self.store.cached and not self.store.in_transaction():
+                self.store._bump(self.name, None)
+    run.__name__, run.__doc__ = fn.__name__, fn.__doc__
+    return run
+
+
 class Collection:
     def __init__(self, store: "Store", name: str):
         self.store, self.name = store, name
         self.c = store.db[name]
 
     # reads ---------------------------------------------------------------------------------------------------------
+    def _read(self, key, load, gets: bool = False):
+        """One read: the transaction's or request's own memo, then the process's (``cached`` collections), then ``load()``."""
+        st = self.store
+        memo = st._memo_of(self.name, gets=gets)
+        if memo is not None and key in memo:
+            return _clone(memo[key])
+        ver = st._cache_ver(self.name)
+        if ver is not None:
+            hit = SHARED.get(st._dbid, self.name, ver, key)
+            if hit is not _MISS:
+                if memo is not None:
+                    memo[key] = _clone(hit)
+                return _clone(hit)
+        got = load()
+        if memo is not None:
+            memo[key] = _clone(got)
+        if ver is not None and st._cache_may_keep(self.name, ver):
+            SHARED.put(st._dbid, self.name, ver, key, _clone(got))
+        return got
+
     @_guarded
     def find(self, flt: dict | None = None, *, sort=None, limit: int | None = None, skip: int = 0,
              fields: list[str] | None = None) -> list[dict]:
         if limit == 0:
             return []
         key = ("find", repr(flt), repr(sort), limit, skip, tuple(fields) if fields else None)
-        with self.store.lock:
-            memo = self.store._memo_of(self.name)
-            if memo is not None and key in memo:
-                return _clone(memo[key])
-            sort = _sort(sort)
+
+        def load():
             cur = self.c.find(flt or {}, {f: 1 for f in fields} if fields else None, session=self.store.session())
             # always a full order: the insertion order (_id for counters) breaks ties, so a page is the same each time
             # (for the ids ``nova.ids`` makes, _id ascending is the order the rows were made)
-            cur = cur.sort(sort + ([("_id", ASC)] if all(f != "_id" for f, _ in sort) else []))
+            order = _sort(sort)
+            cur = cur.sort(order + ([("_id", ASC)] if all(f != "_id" for f, _ in order) else []))
             if skip:
                 cur = cur.skip(skip)
             if limit is not None:
                 cur = cur.limit(limit)
-            rows = list(cur)
-            if memo is not None:
-                memo[key] = _clone(rows)
-            return rows
+            return list(cur)
+        with self.store.lock:
+            return self._read(key, load)
 
     def find_one(self, flt: dict | None = None, *, sort=None, fields: list[str] | None = None) -> dict | None:
         rows = self.find(flt, sort=sort, limit=1, fields=fields)
@@ -166,14 +274,7 @@ class Collection:
     @_guarded
     def get(self, _id) -> dict | None:
         with self.store.lock:
-            memo = self.store._memo_of(self.name, gets=True)
-            key = ("get", _id)
-            if memo is not None and key in memo:
-                return _clone(memo[key])
-            row = self.c.find_one({"_id": _id}, session=self.store.session())
-            if memo is not None:
-                memo[key] = _clone(row)
-            return row
+            return self._read(("get", _id), lambda: self.c.find_one({"_id": _id}, session=self.store.session()), gets=True)
 
     def prefetch(self, ids) -> None:
         """The documents with these ids, read in one query and kept for the rest of the request (``Store.reads_once``), so
@@ -196,20 +297,13 @@ class Collection:
     @_guarded
     def count(self, flt: dict | None = None) -> int:
         with self.store.lock:
-            return self.c.count_documents(flt or {}, session=self.store.session())
+            return self._read(("count", repr(flt)), lambda: self.c.count_documents(flt or {}, session=self.store.session()))
 
     @_guarded
     def distinct(self, field: str, flt: dict | None = None) -> list:
-        key = ("distinct", field, repr(flt))
         with self.store.lock:
-            memo = self.store._memo_of(self.name)
-            if memo is not None and key in memo:
-                return list(memo[key])
-            got = sorted(self.c.distinct(field, flt or {}, session=self.store.session()),
-                         key=lambda v: (str(type(v)), v))
-            if memo is not None:
-                memo[key] = list(got)
-            return got
+            return self._read(("distinct", field, repr(flt)), lambda: sorted(
+                self.c.distinct(field, flt or {}, session=self.store.session()), key=lambda v: (str(type(v)), v)))
 
     def max(self, field: str, flt: dict | None = None, default=None):
         row = self.find_one({**(flt or {}), field: {"$ne": None}} if field not in (flt or {}) else flt,
@@ -224,6 +318,7 @@ class Collection:
                                                                                    if collation else {})))
 
     # writes --------------------------------------------------------------------------------------------------------
+    @_bumping
     @_guarded
     def insert(self, doc: dict) -> dict:
         if "_id" not in doc:
@@ -234,6 +329,7 @@ class Collection:
             self.store._log(self.name, [(doc["_id"], None)])
         return doc
 
+    @_bumping
     @_guarded
     def insert_many(self, docs: list[dict]) -> list[dict]:
         """``insert`` of several documents in one round trip: one that is a duplicate refuses them all in a transaction, where the
@@ -253,6 +349,7 @@ class Collection:
             self.store._log(self.name, [(d["_id"], None) for d in docs])
         return docs
 
+    @_bumping
     @_guarded
     def update(self, flt: dict, ops: dict, *, many: bool = False, upsert: bool = False) -> int:
         """How many documents matched (an upsert that inserted counts one)."""
@@ -278,6 +375,7 @@ class Collection:
     def set(self, _id, fields: dict) -> int:
         return self.update({"_id": _id}, {"$set": fields})
 
+    @_bumping
     @_guarded
     def replace(self, doc: dict, *, upsert: bool = True) -> None:
         with self.store.lock:
@@ -288,6 +386,7 @@ class Collection:
             if r.matched_count or r.upserted_id is not None:
                 self.store._log(self.name, [(doc["_id"], before)])
 
+    @_bumping
     @_guarded
     def delete(self, flt: dict, *, many: bool = True) -> int:
         with self.store.lock:
@@ -298,6 +397,7 @@ class Collection:
             self.store._log(self.name, [(d["_id"], d) for d in before])
             return r.deleted_count
 
+    @_bumping
     @_guarded
     def find_one_and_update(self, flt: dict, ops: dict, *, sort=None, upsert: bool = False) -> dict | None:
         """Change the first match and return it as it is after the change: compare-and-set, claims, counters."""
@@ -387,6 +487,12 @@ class Store:
         self._request = threading.local()  # this thread's request: its reads, while a page that only reads is made
         self.on_write: list = []  # called with the name of each collection written (or put back by a rollback), in the writing thread
         self._memo: dict[str, dict] | None = None  # the open transaction's reads of them: {collection: {read: rows}}
+        self.cached: set[str] = set()  # collections kept for the whole process, by their counters (``cache``)
+        self._dbid = (uri, self.name)  # what the process's copy is keyed by, with the collection
+        self._txn_gens: dict | None = None  # the counters the open transaction's snapshot has, read at its first need
+        self._dirty: set[str] = set()  # cached collections the open transaction wrote: read as it has them, kept nowhere
+        self._bumped: set[str] = set()  # ... whose counter it has raised
+        self._gens_made = False  # every cached collection has its counter (made at the first transaction)
 
     def __getitem__(self, name: str) -> Collection:
         c = self._colls.get(name)
@@ -418,6 +524,67 @@ class Store:
 
     def drop_database(self) -> None:
         self.client.drop_database(self.name)
+        self.forget_cache()
+
+    def cache(self, *names: str) -> None:
+        """Keep these collections' reads for the whole process (see the module's notes). Each is read once in a transaction."""
+        self.cached |= set(names)
+        self.memoized |= set(names)
+
+    def forget_cache(self) -> None:
+        """What was written to this database around the store (a load, a drop, a restore): the process holds none of it."""
+        SHARED.forget(self._dbid)
+        self._gens_made = False
+
+    def bumped(self, names) -> None:
+        """Documents were written to these collections around the store (a load): their counters are raised, so no process
+        takes what it kept of them, and this one forgets all it kept."""
+        for name in names:
+            self._bump(name, None)
+        self.forget_cache()
+
+    def _make_gens(self) -> None:
+        """The counter of each cached collection, where it has none (one is made, at 0, once: a collection with no counter is
+        not kept). Under the writer lease, before the transaction begins."""
+        for name in sorted(self.cached):
+            self.db[GENS].update_one({"_id": name}, {"$setOnInsert": {"gen": 0, "tok": secrets.token_hex(6)}}, upsert=True)
+        self._gens_made = True
+
+    def _load_gens(self, session) -> dict:
+        return {d["_id"]: (d.get("gen"), d.get("tok")) for d in self.db[GENS].find({}, session=session)}
+
+    def _bump(self, coll: str, session) -> None:
+        self.db[GENS].update_one({"_id": coll}, {"$inc": {"gen": 1}, "$set": {"tok": secrets.token_hex(6)}},
+                                 upsert=True, session=session)
+
+    def _cache_ver(self, coll: str):
+        """The counter that names what this read may take from the process's copy of ``coll`` (and add to), read from the
+        database once for the transaction (inside its snapshot) or the request. None: nothing kept for this read: not a
+        cached collection, outside any transaction or request, written already by this transaction or request, or never
+        written through the store."""
+        if coll not in self.cached:
+            return None
+        if self._memo is not None and self._owner == threading.get_ident():
+            if coll in self._dirty:
+                return None
+            if self._txn_gens is None:
+                self._txn_gens = self._load_gens(self._session)
+            return self._txn_gens.get(coll)
+        req = self._request
+        if getattr(req, "reads", None) is None or coll in req.dirty:
+            return None
+        if req.gens is None:
+            req.gens = self._load_gens(None)
+        return req.gens.get(coll)
+
+    def _cache_may_keep(self, coll: str, ver) -> bool:
+        """What was just read under ``ver`` is that version's rows: always in a transaction (its snapshot is what the
+        counter names), in a request only when the counter has not moved since (a writer may have committed between
+        the counters' read and this one)."""
+        if self._memo is not None and self._owner == threading.get_ident():
+            return True
+        row = self.db[GENS].find_one({"_id": coll})
+        return row is not None and (row.get("gen"), row.get("tok")) == ver
 
     def close(self) -> None:
         """Done with this database. The connection pool is shared by every Store on the same server, and stays."""
@@ -425,7 +592,7 @@ class Store:
 
     def collections(self) -> list[str]:
         return sorted(n for n in self.db.list_collection_names()
-                      if not n.startswith(("files.", "system.")) and n != "locks")
+                      if not n.startswith(("files.", "system.")) and n not in ("locks", GENS))
 
     # the mark of a seed load --------------------------------------------------------------------------------------------
     def load_mark(self) -> dict | None:
@@ -499,6 +666,7 @@ class Store:
             yield
             return
         self._request.reads = {}
+        self._request.gens, self._request.dirty = None, set()
         try:
             yield
         finally:
@@ -511,6 +679,14 @@ class Store:
         once = getattr(self._request, "reads", None)
         if once is not None:
             once.pop(coll, None)
+        if coll in self.cached:
+            if self._memo is not None and self._owner == threading.get_ident():
+                self._dirty.add(coll)
+                if coll not in self._bumped:
+                    self._bump(coll, self._session)
+                    self._bumped.add(coll)
+            elif once is not None:
+                self._request.dirty.add(coll)
         for fn in self.on_write:
             fn(coll)
 
@@ -604,6 +780,8 @@ class Store:
             if self._depth == 0:
                 self._take_lease()
                 try:
+                    if self.cached and not self._gens_made:
+                        self._make_gens()
                     self._session = self.client.start_session()
                     self._session.start_transaction(read_concern=ReadConcern("snapshot"),
                                                     write_concern=WriteConcern("majority"))
@@ -616,6 +794,7 @@ class Store:
                 self._doomed = False
                 self._veto = None
                 self._memo = {}
+                self._txn_gens, self._dirty, self._bumped = None, set(), set()
             elif self._doomed and self._owner == threading.get_ident():
                 raise Transient("the transaction was lost; the work is run again")
             else:
@@ -668,6 +847,7 @@ class Store:
                     self._owner = None
                     self._undo = []
                     self._memo = None
+                    self._txn_gens, self._dirty, self._bumped = None, set(), set()
                     survivors, self._survivors = self._survivors, []
                     self._give_lease()
                 # a lost transaction is run again by atomic(), which records its refusals afresh

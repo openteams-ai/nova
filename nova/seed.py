@@ -708,6 +708,7 @@ def _empty_again(sd: Path, stale: bool, token: str) -> None:
                 for name in store.db.list_collection_names():
                     if not name.startswith("system.") and name != "locks":
                         store.db.drop_collection(name)
+                store.forget_cache()
                 store.release_load(token)
                 print(f"the database {store.name} is empty again.", file=sys.stderr)
     except Exception as exc:  # noqa: BLE001

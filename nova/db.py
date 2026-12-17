@@ -76,6 +76,8 @@ from .store import Store, utcnow  # noqa: F401  (utcnow is imported from here ac
 SHAPES = {
     "settings": ("the key", "value"),
     "counters": ("the sequence's name", "n holder"),
+    # the counter of each collection the process keeps (store.py): raised in the transaction of each write to it
+    "cache_gens": ("the collection's name", "gen tok"),
     "locks": ('"writer": the lease of the one writer (store.py); "seed-load": the mark of a seed load not finished',
               "owner until host pid token at"),
     # members, roles and what they may do
