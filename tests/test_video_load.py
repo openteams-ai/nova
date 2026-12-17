@@ -160,3 +160,13 @@ def test_a_failing_loader_shows_no_file_names(tmp_path):
     ok, said = hubctl.run_loader("documents", [str(fake)], dict(os.environ))
     assert ok is False and "Secret Plan" not in said and "Secret" not in said
     assert "documents" in said and "exit status 1" in said and "3 file(s) in the folder" in said
+
+
+def test_a_rehearsal_loads_the_fixture_folder_a_template_names_and_a_final_build_still_wants_its_variable():
+    """`fixture`: a folder under fixtures/ for the rehearsal's template, in place of invented-template; it never reaches the loader."""
+    row = {**DIRECTIONS["load"]["template"], "fixture": "invented-sbir-template"}
+    got = loading.plan({"load": {"template": row}}, rehearse=True)
+    assert got["template"]["path"] == str(VIDEOS / "fixtures" / "invented-sbir-template") and "fixture" not in got["template"]
+    assert (VIDEOS / "fixtures" / "invented-sbir-template").is_dir()
+    with pytest.raises(SystemExit, match="VIDEO_TEST_TEMPLATE is not set"):
+        loading.plan({"load": {"template": row}}, rehearse=False, environ={})

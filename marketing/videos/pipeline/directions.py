@@ -217,7 +217,7 @@ MODIFIERS = ("at", "after", "pane", "on", "into", "nav", "dialog", "cps", "end",
 # The actions (Actor.run): each step names one.
 VERBS = {"goto", "reload", "click", "point", "type", "fill", "passphrase", "select", "check", "scroll", "top", "box",
          "unbox", "card", "uncard", "lower", "switch", "cut", "press", "wait", "hold", "agents", "ack", "expect",
-         "stage", "track", "tick", "page", "attach", "inset", "assign", "finish", "propose", "clock"}
+         "stage", "track", "tick", "page", "attach", "inset", "assign", "finish", "propose", "clock", "uno"}
 PAGE_STAGES = tuple(_watched_page().STAGES)  # the stand-in page's stages (tools/watched_page.py)
 HOLD_MOST = 6.0  # seconds: the longest hold (a longer silence loses the viewer: say it, or show something)
 PAIRS = [{"track", "stage"}]  # the only actions one step may carry together: a new strip, and its stage lit
@@ -765,6 +765,20 @@ class Actor:
                 raise Failed(f"scene {self.scene.n}: tick started no scheduled run ({got['line']}). The organization's "
                              f"clock is {c['now']} ({c['zone']}); its schedules: {rows}. A daily schedule fires once "
                              "a day, at or after its time (DIRECTIONS.md, tick)")
+        elif verb == "uno":  # a command to the open document's editor (Collabora's postMessage API): {command = ".uno:InsertAnnotation", args = {Text = "..."}}
+            frame = page.query_selector("iframe.doc-office")
+            page.wait_for_timeout(5000)  # the editor loads in the frame inside it: nothing answers a command before it has
+            if frame is None:
+                raise Failed(f"scene {self.scene.n}: uno: no document is open on the page")
+            args = {k: {"type": "boolean" if isinstance(x, bool) else "string", "value": x} for k, x in (v.get("args") or {}).items()}
+            sent = page.evaluate("""([cmd, args]) => { const o = document.querySelector('iframe.doc-office'); const c = o.contentWindow.document.getElementById('office-frame');
+              if (!c) return false; c.contentWindow.postMessage(JSON.stringify({MessageId: 'Send_UNO_Command', SendTime: Date.now(), Values: {Command: cmd, Args: args}}), '*'); return true; }""",
+                                 [v["command"], args])
+            if not sent:
+                raise Failed(f"scene {self.scene.n}: uno {v['command']}: the editor is not loaded yet")
+            self.log(f"[uno] scene {self.scene.n}: {v['command']}")
+            if not self.quiet:
+                self.rec.pause(1.0)
         elif verb == "clock":  # off camera: the hub's timers and collections run once (`nova tick`), whether or not a schedule is due
             got = self.hub.tick()
             self.log(f"[clock] scene {self.scene.n}: {got['line']}")

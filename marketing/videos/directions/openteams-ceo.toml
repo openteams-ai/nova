@@ -1,18 +1,17 @@
-# What the browser does in the openteams-ceo video (scripts/openteams-ceo.md, on branch demo-script-travis until it
-# merges); pipeline/directions.py gives the format. Part of #173, phase P6. A DRAFT: it is finished once the other
-# lanes merge (the keys marked "other lane" below), and every selector marked GUESS has not yet been checked against
-# a running page.
+# What the browser does in the openteams-ceo video (scripts/openteams-ceo.md); pipeline/directions.py gives the format.
+# Part of #173; replaces #175. Rehearsed on an invented organization: `NOVA_COLLABORA_URL=http://127.0.0.1:19981 build.py
+# scripts/openteams-ceo.md --rehearse --files fixtures` (the test Collabora of scripts/test-collabora.sh; DIRECTIONS.md,
+# "Office documents in a rehearsal").
 #
-# The walk: a fresh organization (`nova init --overlay openteams --owner ...`, no --demo, no --pack), five people
-# added in this order, the local documents and the released submission template loaded from the environment. Each
-# scene's prep does, off camera, what the scene before it left undone. Records: the first SBIR batch is SBIRB-1, the
-# first submission SBIR-1 (GUESS: the keys of a fresh organization).
+# The walk: a fresh organization (`nova init --overlay openteams --owner ...`, no demo), five people added in this order, the
+# real documents and the released submission template loaded from the environment ([load]: NOVA_VIDEO_DOCS, NOVA_VIDEO_TEMPLATE;
+# a rehearsal loads the invented fixtures instead; real documents are never in the repository). Records: the first SBIR batch
+# is SBIRB-1, the first submission SBIR-1, the template TPL-1, the solicitation page SPAGE-1.
 #
-# The month is started by hand (the lead), and the topics come from an export the lead attaches (SBIR.gov is not
-# reachable from here, and a stand-in feed is going away): marketing/videos/fixtures/sbir-topics-invented.csv in a
-# rehearsal (GUESS: the build copies fixtures into the video's files folder, out/v3/<slug>/files/, for `attach`).
-
-# --- the directions proper (top-level keys come before the first table) ---------------------------------------
+# The month is started by hand (Start work) off camera, and the clock collects its topics (the stand-in feed in a rehearsal;
+# a final build attaches the lead's export where the real feed is not reachable). Scene 5's comment is put into the file by
+# Collabora's editor command (`uno`); scene 6's pick in the Assignee drop-down, scene 9's finish of the gaps and scene 11's
+# proposal are made off camera (`assign`, `finish`, `propose`).
 
 sign = ["sarah", "sophie", "daniel"]   # who types a passphrase on camera (accepting the batch is Sarah's signed decision)
 ack = ["sarah", "ethan", "chloe", "sophie", "daniel"]
@@ -26,11 +25,11 @@ track = [
   {name = "Submission", stages = ["Being filled", "With the SME", "Management review", "With document control", "Approved", "Released, to submit"]},
 ]
 
-# --- other lane: [org], [[people]], theme and [load] ---------------------------------------------------------------
+# --- the organization: [org], theme, [[people]] and [load] ---
 
-theme = "light"                       # other lane (#172): every person's appearance, Nova and Collabora
+theme = "light"                       # every person's appearance: Nova and Collabora (#172)
 
-[org]                                 # other lane
+[org]
 overlay = "openteams"
 owner = { id = "michael-thompson", name = "Michael Thompson" }   # the first owner; never shown on camera
 
@@ -59,7 +58,7 @@ id = "daniel"
 name = "Daniel Roy"
 groups = ["document-controller", "sbir-manager"]   # sbir-manager reaches the private SBIR space, where the package is
 
-[load]                                # other lane: local-only data, every path from the environment
+[load]                                # local-only data, every path from the environment
 documents = { env = "NOVA_VIDEO_DOCS", space = "SBIR Documents", keeper = "sarah", approver = "daniel" }
 template = { env = "NOVA_VIDEO_TEMPLATE", starter = "sarah", release_by = "daniel", space = "SBIR Templates", title = "SBIR submission template", fixture = "invented-sbir-template" }   # Sarah keeps it, so she may Revise it in scene 10
 
@@ -139,12 +138,14 @@ steps = [
   {at = 1, click = "Read the review, then keep it", nav = true},
   {at = 3, box = 1, on = "css=.flash.outside-draft"},
   {at = 4, unbox = "all"},
-  # SWAP when #75 lands (branch office-agent-reply): Sarah selects a paragraph in the file, adds the comment and saves, and
-  # the agent answers in the file's own thread. Until then, the same question in the record's comments.
-  {at = 4, scroll = "css=textarea[aria-describedby=c-rec-help]"},
-  {at = 4, type = "@SBIR analyst agent why is this one a fit?", into = "css=textarea[aria-describedby=c-rec-help]", cps = 30},
-  {at = 4, after = true, cut = [{click = "css=main form button.primary", nav = true}, {agents = true}, {reload = true}]},
-  {at = 5, box = 3, on = "css=section#comments li.thread:last-child"},
+  # Sarah works in the file: a comment on it @mentioning the agent (Collabora's comment, put in by its editor command: the
+  # comment box inside the frame has no page element to type into). Saved, she closes the file (the record page again): the
+  # agent answers, and the reply is written into the file when she is out of it. She opens it again and the reply is threaded.
+  {at = 4, click = "Work in the document"},
+  {at = 4, uno = {command = ".uno:InsertAnnotation", args = {Text = "@SBIR analyst agent why is this one a fit?"}}},
+  {at = 4, wait = 4},
+  {at = 4, after = true, cut = [{goto = "/SBIRB-1"}, {agents = true}, {goto = "/SBIRB-1"}, {click = "Work in the document"}, {wait = 6}]},
+  {at = 5, box = 3, on = "css=iframe.doc-office"},
   {at = 6, unbox = "all"},
   {at = 6, scroll = "css=section.wf-strip"},
   {at = 6, box = 4, on = "css=section.wf-strip"},
@@ -167,6 +168,7 @@ steps = [
   {at = 2, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}]},
   {at = 2, after = true, box = 2, on = "css=iframe.doc-office"},
   {at = 2, after = true, stage = "Released", level = "Batch"},
+  {at = "end", hold = 2.5},
   {at = "end", unbox = "all"},
 ]
 
@@ -249,6 +251,7 @@ steps = [
   {at = 4, box = 3, on = "css=dialog[open] input[name=passphrase]"},
   {at = 4, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}]},
   {at = 4, after = true, stage = "Approved", level = "Submission"},
+  {at = "end", hold = 1.5},
   {at = "end", unbox = "all"},
 ]
 
@@ -302,6 +305,7 @@ steps = [
   {at = 7, unbox = "all"},
   {at = 7, click = "exact=Revision 1", nav = true},
   {at = 7, box = 4, on = "css=main h1"},
+  {at = "end", hold = 1.0},
   {at = "end", unbox = "all"},
   {at = "end", track = []},
 ]
@@ -325,6 +329,7 @@ steps = [
   {at = 4, scroll = "Approve and sign"},
   {at = 4, box = 4, on = "Approve and sign"},
   {at = 4, after = true, click = "Approve and sign", nav = true},
+  {at = "end", hold = 1.0},
   {at = "end", unbox = "all"},
 ]
 
