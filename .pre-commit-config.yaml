@@ -1,0 +1,25 @@
+# Checks run on every commit (`pre-commit install` once) and on every PR in CI (the pre-commit job in tests.yml).
+# Kept to what the tree passes today; widen the ruff rules as the code is cleaned.
+# vendored code and recorded test data are kept byte for byte; Helm templates are not plain YAML
+exclude: ^(nova/web/vendor/|tests/data/)
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=2048]
+      - id: check-json
+      - id: check-yaml
+        exclude: ^deploy/helm/.*/templates/
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: detect-private-key
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.10
+    hooks:
+      - id: ruff-check
+        args: [--select, "E9,F63,F7", --no-fix]

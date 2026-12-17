@@ -512,4 +512,3 @@ def test_a_list_of_a_member_is_read_by_the_index_on_scope_and_time(hub):
     assert out["executionStats"]["totalKeysExamined"] < 400, out["executionStats"]["totalKeysExamined"]
     # and the fragment the hub really makes for a member is of that form: one condition on the scope, no `or` over types
     assert set(frag) == {"scope"} or "$or" in frag and not any("type" in b for b in frag["$or"]), frag
-

@@ -134,16 +134,40 @@ def test_wrong_font_size_and_narrow_margins_are_each_refused_and_a_compliant_fil
     pkg = pkg_with(h, {"format": FMT}, ("Plan", ok))
     assert dlib(h).package_fields.limit_problems(h, read(h, pkg)) == ([], [])
     for bad, expect in ((docx(run("Odd", "Arial"), margins(1), **GOOD), "1 run of text in Arial, not Times New Roman"),
-                        (docx(run("Small", None, 20), margins(1), **GOOD), "1 run of text at 10 point, not 12"),
+                        (docx(run("Small", None, 20), margins(1), **GOOD), "1 run of text at 10 point, smaller than the 12 point minimum"),
                         (docx(run("Fine"), margins(0.5), **GOOD), "margins narrower than 1 inch (top 0.50 inch"),
                         (docx(run("Fine"), margins(1), extra={"word/styles.xml": STYLES.format(font="Arial", half=24)}),
                          "is set in Arial, not Times New Roman"),
                         (docx(run("Fine"), margins(1), extra={"word/styles.xml": STYLES.format(font="Times New Roman", half=22)}),
-                         "is set at 11 point, not 12")):
+                         "is set at 11 point, smaller than the 12 point minimum")):
         pkg = pkg_with(h, {"format": FMT}, ("Plan", bad))
         said = refused(h, pkg)
         assert expect in said and " Plan " in said + " ", (expect, said)
     send(h, pkg_with(h, {"format": FMT}, ("Plan", ok)))
+
+
+def test_size_is_a_minimum_and_size_max_a_maximum_in_half_points(dms):
+    h = dms
+    pf = dlib(h).package_fields
+    styles = lambda half: {"word/styles.xml": STYLES.format(font="Arial", half=half)}   # noqa: E731
+    low = {"format": {"size": 10}}
+    for ok in (docx(run("Big", None, 22), extra=styles(22)), docx(run("Exact", None, 20), extra=styles(20)),
+               docx(run("Half", None, 21), extra=styles(24))):
+        assert pf.limit_problems(h, read(h, pkg_with(h, low, ("Plan", ok)))) == ([], [])
+    for bad, expect in ((docx(run("Small", None, 18), extra=styles(22)), "1 run of text at 9 point, smaller than the 10 point minimum"),
+                        (docx(run("Fine", None, 22), extra=styles(18)), "is set at 9 point, smaller than the 10 point minimum"),
+                        (docx(run("Half", None, 19), extra=styles(22)), "at 9.5 point, smaller than the 10 point minimum")):
+        assert expect in refused(h, pkg_with(h, low, ("Plan", bad)))
+    both = {"format": {"size": 10, "size_max": 12.5}}
+    assert pf.limit_problems(h, read(h, pkg_with(h, both, ("Plan", docx(run("In", None, 25), extra=styles(20)))))) == ([], [])
+    for bad, expect in ((docx(run("Big", None, 26), extra=styles(24)), "1 run of text at 13 point, larger than the 12.5 point most"),
+                        (docx(run("Fine", None, 22), extra=styles(28)), "is set at 14 point, larger than the 12.5 point most")):
+        assert expect in refused(h, pkg_with(h, both, ("Plan", bad)))
+    assert pf.check_limits({"format": {"size": 12, "size_max": 12}}) == {"format": {"size": 12, "size_max": 12}}
+    with pytest.raises(ValueError, match="size_max .* is below size"):
+        pf.check_limits({"format": {"size": 12, "size_max": 11.5}})
+    with pytest.raises(ValueError, match="size_max is a number above zero"):
+        pf.check_limits({"format": {"size_max": 0}})
 
 
 def test_a_limits_that_is_not_in_shape_is_refused_in_words_when_the_package_is_made(dms):
@@ -152,7 +176,7 @@ def test_a_limits_that_is_not_in_shape_is_refused_in_words_when_the_package_is_m
     assert pf.check_limits("") == {} and pf.check_limits({"fields": {"a": 3}, "format": {"size": 12}}) == {"fields": {"a": 3}, "format": {"size": 12}}
     for bad, words_ in (({"words": {}}, "no part called words"), ({"fields": {"a": 0}}, "needs a whole number of words"),
                         ({"pages": {"Plan": "many"}}, "needs a whole number of pages"), ({"sections": [1]}, "keyed by a heading"),
-                        ({"format": {"colour": "red"}}, "font, size and margins_in"), ({"format": {"size": -1}}, "above zero"),
+                        ({"format": {"colour": "red"}}, "font, size, size_max and margins_in"), ({"format": {"size": -1}}, "above zero"),
                         ("not json", "JSON object")):
         with pytest.raises(ValueError, match=words_):
             pf.check_limits(bad)

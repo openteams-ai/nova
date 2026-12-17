@@ -140,7 +140,7 @@ SHAPES = {
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it
-    "mentions": ("id", "id ref who member kind by anchor field file comment thread quote around at item run answered answered_at declined declined_at source deleted follow_up tool_calls read_docs writer edited step"),
+    "mentions": ("id", "id ref who member kind by anchor field file comment thread quote passage around at item run answered answered_at declined declined_at source deleted follow_up tool_calls read_docs writer edited step"),
     # a person's own choice about a record (nova/following.py): asked (they chose to follow), commented (following
     # came with their comment) or off (they stopped, which also stops a type's ``followers`` naming them); a person a
     # type's ``followers`` names and who never chose has no row
@@ -150,6 +150,9 @@ SHAPES = {
     # a comment written inside an office file that Nova has sent on (nova/integrations/wopi.py ``_tell_mentioned``): one
     # row per comment text, so a saved file sends each new comment or reply once; ``key``, ``sent_key`` and ``thread``
     # (the first comment's ``key``) are those of nova/filecomments.py, ``sent_to`` the members it was sent to
+    # an agent's answer to a comment in an office file, waiting for the file to be closed (``Wopi.reply_in_file``): it is
+    # written into the file's own comment thread when the sitting ends (``applied``), or said not to fit (``why``)
+    "office_replies": ("or-<id>", "ref field name parent author mention text at applied applied_at why"),
     "file_comments": ('"Type/id|field|sent_key", or "Type/id|field|*" once the file was first seen', "ref field key sent_key thread by sent_to at baseline"),
     "live_sessions": ('"Type/id#field"', "ref field base_version base_text base_seq text seq members contributors "
                                          "pv started last_op checkpoints saved_at saved_reason outside_at ended"),
@@ -212,6 +215,7 @@ INDEXES = {
                 {"fields": ["number", "number_of"], "unique": True, "partial": {"number_of": {"$type": "string"}}}],
     "office_drafts": [("ref", "field", "base"), ("ref", "working")],
     "file_comments": [("ref", "field", "thread")],
+    "office_replies": [("ref", "applied")],
     "workflow_versions": [("workflow_id", "status"), "status"],
     "block_versions": [("block_id", "status"), "status"],
     "type_versions": [("type_id", "status"), "status"],

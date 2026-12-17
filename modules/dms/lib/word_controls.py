@@ -6,7 +6,10 @@ is within the size bound, so the scan here sees real markup. What this file does
 **block-level** rich-text field (its content is paragraphs of its own) from an inline one, and it fills one with one
 paragraph for each line given, or with paragraphs and tables of its own (``put_block``)."""
 
+import io
 import re
+import struct
+import zipfile
 from html import unescape
 from xml.sax.saxutils import escape
 
@@ -408,3 +411,188 @@ def choose(xml: str, c: Control, value: str) -> str | None:
         props = props[:head.start()] + tag + props[head.end():]
     content = f'<w:r>{rpr}<w:t xml:space="preserve">{escape(_BAD_CHARS.sub("", words))}</w:t></w:r>' if words else f"<w:r>{rpr}</w:r>"
     return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
+
+
+# ------------------------------------------------------------------------------------------------------ picture controls
+_EMU_PER_TWIP = 635
+_TEXT_WIDTH_TWIPS = 12240 - 2 * 1440      # a letter page with one-inch margins, when the document says none
+_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+_IMAGE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+_TYPES_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
+_IMAGES = {"image/png": "png", "image/svg+xml": "svg"}
+_PART_PATH = re.compile(r"word/(?:document|header\d*|footer\d*)\.xml")
+_DRAWING = re.compile(r"<w:drawing\b.*?</w:drawing>", re.S)
+_EXTENT = re.compile(r'<wp:extent\s+cx="(\d+)"\s+cy="(\d+)"')
+_REL_ID = re.compile(r'\bId="([^"]*)"')
+
+
+class PictureError(ValueError):
+    """A picture that cannot be put in: the reason is in its words."""
+
+
+def _png_size(data: bytes) -> tuple[int, int]:
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        raise PictureError("the picture is not a PNG file")
+    w, h = struct.unpack(">II", data[16:24])
+    if not w or not h:
+        raise PictureError("the PNG has no size")
+    return w, h
+
+
+def _svg_size(data: bytes) -> tuple[float, float]:
+    head = data[:4096].decode("utf-8", "replace")
+    tag = re.search(r"<svg\b[^>]*>", head)
+    if not tag:
+        raise PictureError("the picture is not an SVG file")
+    attrs = tag.group(0)
+
+    def num(name):
+        m = re.search(rf'\b{name}="\s*([0-9.]+)\s*(?:px|pt)?\s*"', attrs)
+        return float(m.group(1)) if m else 0.0
+    w, h = num("width"), num("height")
+    if not (w and h):
+        vb = re.search(r'\bviewBox="\s*[-0-9.]+[ ,]+[-0-9.]+[ ,]+([0-9.]+)[ ,]+([0-9.]+)\s*"', attrs)
+        w, h = (float(vb.group(1)), float(vb.group(2))) if vb else (0.0, 0.0)
+    if not (w and h):
+        raise PictureError("the SVG has no width and height, and no viewBox, so its shape is not known")
+    return w, h
+
+
+def _text_width_emu(xml: str) -> int:
+    sz = re.findall(r"<w:pgSz\b[^>]*\bw:w=\"(\d+)\"", xml)
+    mar = re.findall(r"<w:pgMar\b([^>]*)/?>", xml)
+    if sz and mar:
+        left, right = re.search(r'w:left="(\d+)"', mar[-1]), re.search(r'w:right="(\d+)"', mar[-1])
+        width = int(sz[-1]) - int(left.group(1) if left else 0) - int(right.group(1) if right else 0)
+        if width > 0:
+            return width * _EMU_PER_TWIP
+    return _TEXT_WIDTH_TWIPS * _EMU_PER_TWIP
+
+
+def _unique(taken: set[str], make) -> str:
+    n = 1
+    while make(n) in taken:
+        n += 1
+    return make(n)
+
+
+def _drawing(rid: str, svg_rid: str | None, doc_id: int, name: str, cx: int, cy: int) -> str:
+    name = escape(_BAD_CHARS.sub("", name), {'"': "&quot;"})
+    ext = ""
+    if svg_rid:
+        ext = ('<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">'
+               '<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" '
+               f'r:embed="{svg_rid}"/></a:ext></a:extLst>')
+    return (
+        '<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" '
+        'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        f'<wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{doc_id}" name="{name}" descr="{name}"/>'
+        '<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'
+        '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        f'<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="{name}"/><pic:cNvPicPr/></pic:nvPicPr>'
+        f'<pic:blipFill><a:blip r:embed="{rid}">{ext}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+        f'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>'
+        "</wp:inline></w:drawing>")
+
+
+def set_picture(docx: bytes, tag: str, image: bytes, content_type: str = "image/png", fallback_png: bytes | None = None) -> bytes:
+    """``docx`` with the picture control tagged ``tag`` holding ``image`` (``content_type`` ``image/png``, or ``image/svg+xml``
+    with ``fallback_png``, the PNG Word before 2016 shows) in place of its placeholder; the new docx bytes. The picture is
+    added as ``word/media/imageN.*`` with its relationship in the part's ``.rels`` and its content type (each once); it is
+    drawn at the placeholder's size, or, where the control holds no picture, at the image's shape across the page's text
+    width. Anything else the control sits in (a caption paragraph after it) is left as it is. A tag that is not a picture
+    control, or an image that is not what ``content_type`` says, is refused with a :class:`PictureError` that says why."""
+    ext = _IMAGES.get(content_type)
+    if ext is None:
+        raise PictureError(f"a picture of type {content_type!r} cannot be put in a Word picture control (PNG, or SVG with a PNG)")
+    if ext == "svg":
+        w, h = _svg_size(image)
+        if fallback_png is not None:
+            _png_size(fallback_png)
+    else:
+        w, h = _png_size(image)
+    try:
+        zin = zipfile.ZipFile(io.BytesIO(docx))
+    except zipfile.BadZipFile as e:
+        raise PictureError("the file is not a Word document") from e
+    with zin:
+        names = zin.namelist()
+        found, seen = None, []
+        for part in [n for n in names if _PART_PATH.fullmatch(n)]:
+            xml = zin.read(part).decode("utf-8")
+            for c in scan(xml):
+                if c.tag == tag:
+                    seen.append(c.kind)
+                    if c.kind == "picture" and found is None:
+                        found = (part, xml, c)
+        if found is None:
+            if seen:
+                raise PictureError(f"the control tagged {tag!r} is a {seen[0]} control, not a picture control")
+            raise PictureError(f"the document has no control tagged {tag!r}")
+        part, xml, c = found
+        if c.kids or c.inner[1] < c.inner[0] or xml[:c.inner[0]].endswith("/>"):
+            raise PictureError(f"the picture control {tag!r} has no content to put a picture in")
+        inside = xml[c.inner[0]:c.inner[1]]
+        old = _DRAWING.search(inside)
+        ext_m = _EXTENT.search(old.group(0)) if old else None
+        if ext_m and int(ext_m.group(1)) and int(ext_m.group(2)):
+            cx, cy = int(ext_m.group(1)), int(ext_m.group(2))
+        else:
+            cx = _text_width_emu(xml)
+            cy = max(1, round(cx * h / w))
+        rels_name = f"word/_rels/{part.rsplit('/', 1)[1]}.rels"
+        rels = zin.read(rels_name).decode("utf-8") if rels_name in names else f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{_REL_NS}"></Relationships>'
+        taken_ids = set(_REL_ID.findall(rels))
+        media = {n.lower() for n in names}
+        files = []
+        for kind, data, e in (("main", image, ext), ("png", fallback_png, "png")) if ext == "svg" else (("main", image, ext),):
+            if data is None:
+                continue
+            path = _unique(media, lambda n: f"word/media/image{n}.{e}")
+            media.add(path)
+            rid = _unique(taken_ids, lambda n: f"rId{n}")
+            taken_ids.add(rid)
+            files.append((kind, path, data, rid, e))
+        rid_of = {k: rid for k, _, _, rid, _ in files}
+        if ext == "svg" and "png" in rid_of:      # the PNG is the picture Word falls back to; the SVG rides in the extension
+            blip, svg_rid = rid_of["png"], rid_of["main"]
+        else:
+            blip, svg_rid = rid_of["main"], None
+        all_ids = [int(i) for m in zin.namelist() if m.endswith(".xml") and m.startswith("word/")
+                   for i in re.findall(r'<wp:docPr\b[^>]*\bid="(\d+)"', zin.read(m).decode("utf-8", "replace"))]
+        drawing = _drawing(blip, svg_rid, max(all_ids, default=0) + 1, c.alias or tag, cx, cy)
+        if old:
+            content = inside[:old.start()] + drawing + inside[old.end():]
+        else:       # a control in a paragraph holds a run; one between paragraphs holds a paragraph
+            before = xml[:c.start]
+            in_paragraph = max(before.rfind("<w:p>"), before.rfind("<w:p ")) > before.rfind("</w:p>")
+            content = f"<w:r>{drawing}</w:r>" if in_paragraph else f"<w:p><w:r>{drawing}</w:r></w:p>"
+        props = xml[c.open_end:c.open_end + len(c.props)].replace("<w:showingPlcHdr/>", "")
+        new_xml = xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
+        rels = rels.replace("</Relationships>", "".join(
+            f'<Relationship Id="{rid}" Type="{_IMAGE_REL}" Target="{path[len("word/"):]}"/>' for _, path, _, rid, _ in files) + "</Relationships>")
+        types = zin.read("[Content_Types].xml").decode("utf-8")
+        for e in {f[4] for f in files}:
+            mime = "image/svg+xml" if e == "svg" else "image/png"
+            if not re.search(rf'<Default\b[^>]*\bExtension="{e}"', types, re.I):
+                types = types.replace("</Types>", f'<Default Extension="{e}" ContentType="{mime}"/></Types>')
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if item.filename == part:
+                    data = new_xml.encode("utf-8")
+                elif item.filename == rels_name:
+                    data = rels.encode("utf-8")
+                elif item.filename == "[Content_Types].xml":
+                    data = types.encode("utf-8")
+                zout.writestr(item, data)
+            if rels_name not in names:
+                zout.writestr(rels_name, rels)
+            for _, path, data, _, _ in files:
+                zout.writestr(path, data)
+        return out.getvalue()

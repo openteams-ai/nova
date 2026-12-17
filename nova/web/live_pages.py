@@ -318,10 +318,24 @@ class LivePages:
                 f'<div class="filters"><button class="primary">Comment</button></div></form>')
         return ('<section class="page-comments record-comments" id="comments" '
                 'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>'
+                + self._held_replies_html(ref)
                 + (threads(opened) if opened else "")
                 + ('<p class="muted c-none">No comments yet. Write one below.</p>' if not items else "")
                 + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")
                 + form + '</section>')
+
+    def _held_replies_html(self, ref: str) -> str:
+        """The answers an agent gave to comments inside a file that are not in the file yet (it is open, or could not take
+        them): the words, and when they will be written or why they were not."""
+        rows = [r for r in self.hub.db.office_replies.find({"ref": ref, "applied": False}, sort=[("at", 1)])]
+        out = []
+        for r in rows:
+            who = e(self._member_name(r["author"]))
+            when = (f"it could not be written into the file: {e(r['why'])}" if r.get("why")
+                    else "it goes into the file's comment thread when the file is closed")
+            out.append(f'<li class="c-held"><p><strong>{who}</strong> <span class="badge agent">agent</span> answered a comment '
+                       f'in {e(r["name"])}</p><p>{e(r["text"])}</p><p class="muted">{when}.</p></li>')
+        return '<ul class="plain held-replies">' + "".join(out) + "</ul>" if out else ""
 
     def _agent_mark(self, x) -> str:
         # who() marks an agent already (its square avatar, and its badge unless its name says agent); an agent's words

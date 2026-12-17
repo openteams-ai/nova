@@ -76,7 +76,13 @@
     },
     {
       "name": "font_size",
-      "label": "Font size (pt)",
+      "label": "Smallest font size (pt)",
+      "type": "number",
+      "min": 1
+    },
+    {
+      "name": "font_size_max",
+      "label": "Largest font size (pt)",
       "type": "number",
       "min": 1
     },

@@ -167,4 +167,3 @@ def is_template_type(data: bytes) -> bool:
     except (zipfile.BadZipFile, OSError, ValueError, OfficeError):
         return False
     return WORD_TEMPLATE in types or SHEET_TEMPLATE in types
-

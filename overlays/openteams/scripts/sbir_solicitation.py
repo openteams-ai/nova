@@ -12,7 +12,7 @@ import json
 import re
 
 PHASES = {"i": "I", "1": "I", "phase i": "I", "phase 1": "I", "ii": "II", "2": "II", "phase ii": "II", "phase 2": "II"}
-KEYS = {"agency", "title", "max_proposals", "font", "font_size", "margins_in", "header", "sections", "page_limits", "portal_parts", "options"}
+KEYS = {"agency", "title", "max_proposals", "font", "font_size", "font_size_max", "margins_in", "header", "sections", "page_limits", "portal_parts", "options"}
 TABLES = {"sections": {"phase", "order", "heading", "guidance", "max_words"}, "page_limits": {"phase", "document", "max_pages"},
           "portal_parts": {"phase", "name", "what", "limit"}, "options": {"phase", "months", "what"}}
 MAX_ROWS = {"sections": 60, "page_limits": 40, "portal_parts": 40, "options": 20}
@@ -69,7 +69,7 @@ def parse(raw) -> tuple[dict, list[str]]:
     for k in ("agency", "title", "font", "header"):
         if data.get(k) is not None and text_ok(k, data[k], SHORT[k]):
             out[k] = data[k].strip()
-    for k, whole in (("max_proposals", True), ("font_size", False), ("margins_in", False)):
+    for k, whole in (("max_proposals", True), ("font_size", False), ("font_size_max", False), ("margins_in", False)):
         v = data.get(k)
         if v is None:
             continue
@@ -77,6 +77,8 @@ def parse(raw) -> tuple[dict, list[str]]:
             problems.append(f"{k} is a positive number{' (whole)' if whole else ''}, not {str(v)[:30]!r}")
         else:
             out[k] = int(v) if whole else v
+    if "font_size" in out and "font_size_max" in out and out["font_size_max"] < out["font_size"]:
+        problems.append("font_size_max (the largest font size) is below font_size (the smallest)")
     for table, cols in TABLES.items():
         rows = data.get(table)
         if rows is None:
@@ -225,10 +227,10 @@ def _rows(profile, table, phase):
 
 
 def limits_for(profile, phase) -> dict:
-    """``{"fields": {}, "pages": {document: max}, "format": {"font", "size", "margins_in"}, "sections": {heading: max_words}}`` for a phase."""
+    """``{"fields": {}, "pages": {document: max}, "format": {"font", "size" (smallest), "size_max" (largest), "margins_in"}, "sections": {heading: max_words}}`` for a phase."""
     p = profile or {}
     return {"fields": {}, "pages": {r["document"]: r["max_pages"] for r in _rows(p, "page_limits", phase) if r.get("document") and r.get("max_pages")},
-            "format": {"font": p.get("font"), "size": p.get("font_size"), "margins_in": p.get("margins_in")},
+            "format": {"font": p.get("font"), "size": p.get("font_size"), "size_max": p.get("font_size_max"), "margins_in": p.get("margins_in")},
             "sections": {r["heading"]: r["max_words"] for r in _rows(p, "sections", phase) if r.get("heading") and r.get("max_words")}}
 
 

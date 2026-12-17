@@ -142,6 +142,33 @@ def test_mentioning_an_agent_on_a_document_gives_it_the_files_text_the_quote_and
     assert not got["available"] and got["why"] == "text not available"
 
 
+def test_a_file_comment_mention_gives_the_passage_and_the_first_words_of_the_file(doc):
+    hub, ref, _ = doc
+    _let_read(hub)
+    mentions_of(hub).mention(M(hub, "jo"), ref, f"@{AGENT} tighten this", anchor="file:file:t1", quote="tighten this",
+                             field="file", file="Visitors.odt", passage="Badges are returned" + "x" * 1500)
+    ctx = mentions_of(hub).context(M(hub, AGENT), _mention_item(hub, AGENT)["output"]["mention"])
+    assert ctx["mention"]["passage"].startswith("Badges are returned") and len(ctx["mention"]["passage"]) == 1000
+    assert ctx["document"]["name"] == "Visitors.odt" and ctx["document"]["text"] == TEXT + "\nAsk the duty assistant."
+    assert "more" not in ctx["document"]
+    # a long file: the first 6000 characters, and a mark that there is more
+    att = hub.add_file(M(hub, "rana"), "Document", _odt("a" * 5000, "b" * 3000), "Visitors.odt", cool.mime_of("odt"))
+    hub.update_record(M(hub, "rana"), ref, {"file": att})
+    long = mentions_of(hub).context(M(hub, AGENT), _mention_item(hub, AGENT)["output"]["mention"])["document"]
+    assert len(long["text"]) == 6000 and long["text"].startswith("a" * 5000 + "\nb") and long["more"] is True
+
+
+def test_a_passage_of_a_field_the_member_may_not_read_is_not_given(doc, monkeypatch):
+    hub, ref, _ = doc
+    _let_read(hub)
+    mentions_of(hub).mention(M(hub, "jo"), ref, f"@{AGENT} look", anchor="file:file:t1", field="file", file="Visitors.odt",
+                             passage="secret words")
+    from nova import visibility
+    monkeypatch.setattr(visibility, "hidden_fields", lambda *a, **k: [{"name": "file", "path": "file"}])
+    ctx = mentions_of(hub).context(M(hub, AGENT), _mention_item(hub, AGENT)["output"]["mention"])
+    assert "passage" not in ctx["mention"] and not ctx["document"]["available"]
+
+
 def test_the_agents_context_asks_again_whether_it_may_read_the_document(doc):
     hub, ref, _ = doc
     _let_read(hub)

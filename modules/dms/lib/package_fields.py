@@ -191,7 +191,7 @@ LISTED_PER_DOCUMENT = 3   # what is wrong in one document that a refusal names, 
 def check_limits(raw) -> dict:
     """The ``limits`` a package is made with, as an object (an object, or its JSON text; blank is none): ``{"fields": {tag:
     most words}, "sections": {heading: most words}, "pages": {document title: most pages}, "format": {"font": name, "size":
-    points, "margins_in": inches}}``, each part optional. Raises ValueError, in words, for anything else."""
+    points, the smallest, "size_max": points, the largest, "margins_in": inches}}``, each part optional. Raises ValueError, in words, for anything else."""
     if isinstance(raw, str):
         try:
             raw = json.loads(raw) if raw.strip() else {}
@@ -222,14 +222,17 @@ def check_limits(raw) -> dict:
         out[part] = {str(k): int(v) for k, v in got.items()}
     fmt = raw.get("format")
     if fmt not in (None, {}):
-        if not isinstance(fmt, dict) or [k for k in fmt if k not in ("font", "size", "margins_in")]:
-            raise ValueError("limits.format is an object with font, size and margins_in, each optional.")
+        if not isinstance(fmt, dict) or [k for k in fmt if k not in ("font", "size", "size_max", "margins_in")]:
+            raise ValueError("limits.format is an object with font, size, size_max and margins_in, each optional.")
         font, size, margins = fmt.get("font"), fmt.get("size"), fmt.get("margins_in")
+        size_max = fmt.get("size_max")
         if font is not None and not (isinstance(font, str) and font.strip()):
             raise ValueError("limits.format.font is the name of a font, such as Times New Roman.")
-        for name, v in (("size", size), ("margins_in", margins)):
+        for name, v in (("size", size), ("size_max", size_max), ("margins_in", margins)):
             if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
-                raise ValueError(f"limits.format.{name} is a number above zero ({'points' if name == 'size' else 'inches'}).")
+                raise ValueError(f"limits.format.{name} is a number above zero ({'inches' if name == 'margins_in' else 'points'}).")
+        if size is not None and size_max is not None and round(size_max * 2) < round(size * 2):
+            raise ValueError(f"limits.format.size_max ({size_max:g} points) is below size ({size:g} points), the smallest.")
         out["format"] = {k: v for k, v in fmt.items() if v is not None}
     return out
 
@@ -378,10 +381,20 @@ def _pts(half) -> str:
 
 
 def _format_of(data: bytes, fmt: dict, name: str) -> list[str]:
-    """What is wrong with one Word document against ``fmt`` (``font``, ``size``, ``margins_in``), each in words: its default
-    font and size, runs set to another, sections with a narrower margin. The document is read as it is saved, not laid out."""
+    """What is wrong with one Word document against ``fmt`` (``font``, ``size`` the smallest, ``size_max`` the largest, ``margins_in``), each in
+    words: its default font, its default size and runs set below the smallest or above the largest, runs in another font, sections with a narrower margin. The document is read as it is saved, not laid out."""
     flat = lib.office_flip   # noqa: F821
     font, size, margin = fmt.get("font"), fmt.get("size"), fmt.get("margins_in")
+    low = round(size * 2) if size else None                       # sizes are compared in half-points, as Word keeps them
+    high = round(fmt["size_max"] * 2) if fmt.get("size_max") else None
+
+    def wrong(half) -> str | None:
+        half = int(half)
+        if low is not None and half < low:
+            return f"smaller than the {_pts(low)} point minimum"
+        if high is not None and half > high:
+            return f"larger than the {_pts(high)} point most"
+        return None
     try:
         zf = flat.open_zip(data)
         styles = flat.xml_text(zf, "word/styles.xml") or ""
@@ -399,8 +412,8 @@ def _format_of(data: bytes, fmt: dict, name: str) -> list[str]:
             default_size = m.group(1)
     if font and default_font and default_font.casefold() != font.casefold():
         out.append(f"{name} is set in {default_font}, not {font}")
-    if size and default_size and int(default_size) != round(size * 2):
-        out.append(f"{name} is set at {_pts(default_size)} point, not {_pts(round(size * 2))}")
+    if default_size and (why := wrong(default_size)):
+        out.append(f"{name} is set at {_pts(default_size)} point, {why}")
     bad_font, bad_size = {}, {}
     for part, xml in parts:
         for run in _RUN.finditer(xml):
@@ -409,10 +422,10 @@ def _format_of(data: bytes, fmt: dict, name: str) -> list[str]:
             f, z = _FONT.search(rpr.group(1)), _SIZE.search(rpr.group(1))
             if font and f and f.group(1).casefold() != font.casefold():
                 bad_font[f.group(1)] = bad_font.get(f.group(1), 0) + 1
-            if size and z and int(z.group(1)) != round(size * 2):
+            if z and wrong(z.group(1)):
                 bad_size[z.group(1)] = bad_size.get(z.group(1), 0) + 1
     out += [f"{name} has {n} run{'' if n == 1 else 's'} of text in {f}, not {font}" for f, n in bad_font.items()]
-    out += [f"{name} has {n} run{'' if n == 1 else 's'} of text at {_pts(z)} point, not {_pts(round(size * 2))}"
+    out += [f"{name} has {n} run{'' if n == 1 else 's'} of text at {_pts(z)} point, {wrong(z)}"
             for z, n in bad_size.items()]
     if margin:
         for part, xml in parts:

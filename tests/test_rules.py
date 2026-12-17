@@ -15134,5 +15134,3 @@ def test_a_cookie_session_changes_nothing_that_did_not_come_from_the_servers_own
 
 
 # ===================================================================== the phone walk-through's rules (tests/test_phone_fixes.py)
-
-

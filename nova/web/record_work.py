@@ -721,7 +721,7 @@ class RecordWork:
                 said = (f'<span class="ra-mark" aria-hidden="true">{mark}</span> '
                         f'<span class="ra-word{" bad" if bad else ""}">{word}</span>')
                 if r.get("message_why") and bad:
-                    said += f' <span class="muted small">{e(str(r["message_why"])[:200])}</span>' 
+                    said += f' <span class="muted small">{e(str(r["message_why"])[:200])}</span>'
             else:  # done: in the automation's own words when it gives any
                 words = self._said_html(me, str(r["said"])) if r.get("said") else "done"
                 said = f'<span class="ra-mark" aria-hidden="true">✓</span> <span class="ra-word">{words}</span>'

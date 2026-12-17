@@ -3711,4 +3711,3 @@ def test_the_reason_an_owner_approved_alone_is_shown_escaped(hub, server, frozen
     seq = hub.track.append(M(hub, "rana"), "member.roles_changed", "member:jo", data={"added": [], **alone})
     page = call(server, "GET", f"/track/{seq}", token(hub, "rana"))[1]
     assert "&lt;b&gt;x&lt;/b&gt; &amp;" in page and "<b>x</b>" not in page
-

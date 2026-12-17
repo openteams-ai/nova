@@ -57,4 +57,3 @@ def test_each_left_pane_has_its_own_toggle_and_the_saved_state_is_drawn_before_f
         assert wide[0][:2] == [True, False] and wide[0][2] == "56px" and wide[0][3] != "28px"   # the sidebar alone: the rail, not a strip
         assert wide[1][:2] == [False, True] and wide[1][3] == "28px" and wide[1][2] != "28px"   # the navigator alone
         assert wide[2][:2] == [False, False] and "28px" not in wide[2][2:] and wide[2][2] != "56px"
-
