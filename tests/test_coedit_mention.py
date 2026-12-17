@@ -17,13 +17,22 @@ from nova.models import ModelGateway
 from nova.integrations import coedit as ce
 from nova.mentions import mentions_of
 
-from test_coedit import AGENT, DOCX, NEW, OLD, PERSON, TEXT, asked, docx_parts, events, replace, stage, versions  # noqa: F401 - stage is the fixture
+from test_coedit import AGENT, DOCX, NEW, OLD, PERSON, TEXT, asked, add_row, docx_parts, events, replace, stage, stage_grid, table_rows, versions  # noqa: F401 - stage, stage_grid are fixtures
 
 
 @pytest.fixture
 def ed(stage):
     """The stage of ``test_coedit`` with Collabora set up on the hub, as the web server does."""
     hub, w, host, ref, row = stage
+    hub.wopi = w
+    yield hub, w, ref, row
+    del hub.wopi
+
+
+@pytest.fixture
+def ed_grid(stage_grid):
+    """The same, on a document with a table of tasks."""
+    hub, w, host, ref, row = stage_grid
     hub.wopi = w
     yield hub, w, ref, row
     del hub.wopi
@@ -198,3 +207,20 @@ def test_a_mention_that_asks_a_question_is_answered_by_the_model_as_before(ed):
     run(hub, [], mention=lambda ctx: {"body": "It says two days."})
     assert thread_of(hub, row) == ["It says two days."] and len(versions(hub, ref)) == 1
     assert not hub.db.mentions.get(row["id"]).get("edited")
+
+
+def test_a_plan_with_add_row_steps_grows_a_table_through_edit_file_and_the_agent_is_told_how(ed_grid):
+    hub, w, ref, row = ed_grid
+    row = file_mention(hub, row)
+    seen = []
+    run(hub, [plan(add_row("Test beta", "Docs", "Cy", "July"), add_row("Docs", "Release", "Di", "Aug"))], seen)
+    assert [c for c, _ in table_rows(hub, ref)][-3:] == [["Test beta", "Bo", "June"], ["Docs", "Cy", "July"], ["Release", "Di", "Aug"]]
+    assert [new for _, new in table_rows(hub, ref)] == [False, False, False, True, True]        # tracked, for a person to accept
+    [said] = thread_of(hub, row)
+    assert said.startswith("I made 2 of 2 steps as tracked changes") and "Step 2, add a row after \u201cDocs\u201d" in said
+    # the model is told the step exists, in the prompt and in the tool's schema, which accepts its cells
+    from nova.sources import EDIT_SCHEMA
+    item = EDIT_SCHEMA["properties"]["steps"]["items"]
+    assert "add_row" in item["properties"]["op"]["enum"] and item["properties"]["cells"]["type"] == "array"
+    from nova.agents.runner import MENTION_EDITING, STEP_EDITING
+    assert "add_row" in MENTION_EDITING and "add_row" in STEP_EDITING
