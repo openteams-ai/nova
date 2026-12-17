@@ -16,7 +16,7 @@
   "title": "Take an SBIR submission to the agency's answer",
   "summary": [
     "A submission is made with no documents: it looks up the released SBIR template of its agency and phase, and waits in Template missing, with its lead, when there is none.",
-    "A submission is the package of the released submission template's documents for one solicitation topic, from picked to the agency's answer.",
+    "A submission is the package of documents made from its released template, for one solicitation topic, from picked to the agency's answer.",
     "The analyst agent fills the package's fields a chunk of a document at a time, from the topic, the month's kept review and the company's",
     "released documents; what it cannot establish it leaves, and each is marked {REQUIRES INPUT} in red for a person. When no field is left to",
     "fill, the SME finishes the documents and sends the package to management (it is refused while any field is empty, still shows",
@@ -387,18 +387,18 @@
   ],
   "edge": [
     {
-      "id": "found",
-      "label": "Template found",
-      "from": "finding",
-      "to": "filling",
-      "when": "find.found"
-    },
-    {
       "id": "missing",
       "label": "No template for its agency and phase",
       "from": "finding",
       "to": "template-missing",
-      "remark": "Taken when the edge above does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none."
+      "when": "find.found == false"
+    },
+    {
+      "id": "found",
+      "label": "Template found",
+      "from": "finding",
+      "to": "filling",
+      "remark": "Taken when the edge above does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none; it has none so that the strip draws the whole course through filling."
     },
     {
       "id": "check-again",

@@ -11,7 +11,7 @@
     "extends: a kind of DocumentPackage: its states, locks, release signature, the check that every field is filled, and access are the",
     "package's; it names its own workflow (openteams-sbir-submission), over the same states, and so is not walked by dms-package",
     "record: the record is the package: its folders and documents below it are its contents, kept in its month's Submissions folder",
-    "made_by: only the batch's workflow makes one (openteams-sbir-batch, dms.make-package made as this kind): Start and a folder's + never offer it",
+    "made_by: only the batch's workflow makes one (openteams-sbir-batch: openteams.sbir-accept-batch creates it directly, with no documents; its own workflow then makes them from its template): Start and a folder's + never offer it",
     "lifecycle: sending it for review and withdrawing it are its workflow's alone, so no person does either by hand, whoever holds it; the package's own checks (dms.package-filled) stay, so it is sent for review only once every field of every document is filled",
     "signature: the package's own (I approve these documents for release, by a document controller who wrote none of it) is inherited; the others are the manager's approval for the agency and a withdrawal made at either review",
     "check: a released submission is the agency's record",

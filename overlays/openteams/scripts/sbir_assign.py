@@ -370,12 +370,11 @@ def act_new_template(engine, run, step, params, actor):
         raise ValueError(f"The submission's agency ({_one(row.get('agency')) or 'none named'}) is not one the organization keeps: add it as an Agency first, so a template can be for it.")
     open_ones = [t for t in hub.records.search("SbirTemplate", limit=None)
                  if schema.ref_of(t.get("agency")) == agency and t.get("phase") == phase and t.get("status") not in ("released", "withdrawn")]
-    mine = schema.ref_of(pkg.get("new_template")) if pkg.get("new_template") else ""
-    for t in open_ones:
+    if open_ones:   # any open one for this agency and phase, whoever made it and whatever this submission links
+        t = open_ones[0]
         tref = f"SbirTemplate/{t['id']}"
-        if tref == mine or not mine:
-            raise ValueError(f"{hub.key_of(tref) or tref} ({_one(t.get('title'))}) is already a {t.get('status')} template for Phase {phase} of {_name(hub, agency)}: "
-                             f"revise and release that one, then choose Check again.")
+        raise ValueError(f"{hub.key_of(tref) or tref} ({_one(t.get('title'))}) is already a {t.get('status')} template for Phase {phase} of {_name(hub, agency)}: "
+                         f"revise and release that one, then choose Check again.")
     lead = str(pkg.get("lead") or pkg.get("keeper") or "")
     lead = lead if (hub.db.members.get(lead) or {}).get("status") == "active" else str(run.get("started_by") or actor.get("id") or "")
     reader = hub.member(lead)

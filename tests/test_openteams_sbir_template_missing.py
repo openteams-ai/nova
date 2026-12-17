@@ -149,3 +149,17 @@ def test_a_new_template_is_used_only_once_a_person_releases_it(navy):
     release(h, new, who="priya", controller="ethan")
     decide(h, "priya", sub, WF, "pick", "check-again")
     assert stage(h, sub) == "filling" and schema.ref_of(read(h, sub)["made_from"]) == new and docs(h, sub)
+
+
+def test_another_open_template_for_the_agency_and_phase_refuses_a_new_one_whatever_the_submission_links(navy):
+    h, dod, nav = navy
+    tpl, general, ref = missing(navy, {A: NASA})
+    sub = ref_of_sub(h, A)
+    decide(h, "priya", sub, WF, "pick", "new-template")
+    mine_ = schema.ref_of(read(h, sub)["new_template"])
+    from dmstree import release
+    release(h, mine_, who="priya", controller="ethan")                                   # the linked one is released: it is no open draft
+    nasa = next(a for a in h.records.search("Agency", limit=None) if a["identifier"] == "NASA")
+    other = agency_template(h, f"Agency/{nasa['id']}", "I", "NASA by hand", released=False)
+    said = refused(lambda: h._lib.assign.act_new_template(h.engine, run_of(h, sub, WF), None, {}, h.member("priya")), ValueError)
+    assert h.key_of(other) in " ".join(said) and "already a draft template" in " ".join(said)
