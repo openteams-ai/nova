@@ -8,9 +8,7 @@
   ],
   "id": "dms-page-changed",
   "title": "The solicitation's page changed: update the template",
-  "summary": [
-    "A solicitation's page changed: its SBIR lead sees what changed and either updates the SBIR submission template (then Updated, or To draft RFP / To final RFP when the page went to a new stage) or says that nothing needs to change."
-  ],
+  "summary": "A solicitation's page changed: its SBIR lead sees what changed and either updates the SBIR submission template (then Updated, or To draft RFP / To final RFP when the page went to a new stage) or says that nothing needs to change.",
   "record": "WatchedPage",
   "trigger": {
     "event": "record.updated:WatchedPage",
@@ -52,15 +50,9 @@
           "assign_to": "{{record.watcher}}",
           "signer": "person",
           "meaning": "I have brought the SBIR submission template in step with the solicitation's page",
-          "say_why": [
-            "no-change"
-          ],
-          "unsigned": [
-            "no-change"
-          ],
-          "context": [
-            "record:documents"
-          ],
+          "say_why": ["no-change"],
+          "unsigned": ["no-change"],
+          "context": ["record:documents"],
           "due": "7d",
           "escalate_to": "document-controller",
           "instructions": [

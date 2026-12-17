@@ -488,7 +488,7 @@ def test_the_types_are_the_overlay_s_own_kinds_of_controlled_document_with_their
     assert pkg.extends == "DocumentPackage" and pkg.scheme == "documents" and pkg.states() == ["drafting", "review", "approved", "released", "withdrawn"]
     assert firm.is_a("SbirPackage", "Folder") and firm.record_type("SbirProposal") is None
     assert set(firm.tree_types("Document")) >= {"Document", "DocumentFolder", "SbirBatch", "SbirPackage"}
-    assert [o["id"] for o in firm.overlay_overrides()] == ["DocumentSpace"]   # the one thing of a module's replaced: its space may be private
+    assert [o["id"] for o in firm.overlay_overrides()] == ["DocumentSpace", "dms-page-changed"]   # a module's replaced: its space may be private, and a changed page asks the SBIR lead for the template (#162)
     assert firm._lib.config.settings(firm)["name"] == "SBIR"
     firm.db.set_setting("organization_local", {"sbir": {k: v for k, v in SETTINGS["sbir"].items() if k not in ("name", "space")}})
     cfg = firm._lib.config.settings(firm)
@@ -2973,7 +2973,7 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
     hub = Hub(state, pack=str(copy))
     hub.install(str(copy))
     add_people(hub)
-    assert hub.pack_problem is None and "openteams.sbir-collect" in hub.pack.ticks and [o["id"] for o in hub.overlay_overrides()] == ["DocumentSpace"]
+    assert hub.pack_problem is None and "openteams.sbir-collect" in hub.pack.ticks and [o["id"] for o in hub.overlay_overrides()] == ["DocumentSpace", "dms-page-changed"]
     assert hub._active_row("workflow", "openteams-sbir-monthly") and hub._owner_of("workflow", "openteams-sbir-monthly") == ""
     defs.edit(copy / "workflows" / "openteams-sbir-monthly", lambda d: d.update(title="Open each month's SBIR batch"))
     (copy / "scripts" / "sbir_tell.py").write_text((copy / "scripts" / "sbir_tell.py").read_text() + "\n# reviewed change\n")
@@ -3123,7 +3123,7 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     assert "dms" in firm.installed_modules()      # the overlay brings document control
     app = App(firm, dev=False)
     lee = firm.member("priya")
-    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR solicitation profiles", "SBIR submissions", "Watched pages"]
+    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR solicitation profiles", "SBIR submissions", "Watched pages", "Solicitation pages"]
     listed = {v.id for v in firm.views_for(lee)}      # the views a person has, before the sidebar leaves any out
     shown = {v.id for v in app._sidebar_views(lee)}
     for left_out in ("base-sbirbatch-list", "base-sbirpackage-list", "base-page-tree", "base-document-list"):      # documents hang under their space: its page browses them
