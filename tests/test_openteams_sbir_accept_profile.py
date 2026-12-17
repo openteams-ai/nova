@@ -25,7 +25,7 @@ def number_of(h, ref, topic):
 def profile(h, number, status="in-force", **own):
     att = h.add_file(h.member("priya"), "SbirSolicitation", b"Solicitation text.", "solicitation.txt", "text/plain")
     rec = {"solicitation_number": number, "keeper": "priya", "status": status, "file": att,
-           "font": "Arial", "font_size": 11, "margins_in": 1,
+           "font": "Arial", "font_size": 11, "font_size_max": 12.5, "margins_in": 1,
            "sections": [{"phase": "I", "order": 1, "heading": "Technical Objectives", "max_words": 3},
                         {"phase": "I", "order": 2, "heading": "Identification and Significance", "max_words": 50}],
            "page_limits": [{"phase": "I", "document": "Technical volume", "max_pages": 15}],
@@ -73,6 +73,18 @@ def ref_of(p):
     return f"SbirPackage/{p['id']}"
 
 
+def test_the_smallest_and_largest_font_size_go_to_the_limits_and_a_largest_below_the_smallest_is_said(firm):
+    sol = firm.pack.scripts.sbir_solicitation
+    assert sol.limits_for({"font_size": 11, "font_size_max": 12}, "I")["format"] == {"font": None, "size": 11, "size_max": 12, "margins_in": None}
+    assert sol.limits_for({"font_size": 11}, "I")["format"]["size_max"] is None
+    got, problems = sol.parse({"font_size": 11, "font_size_max": 12})
+    assert problems == [] and (got["font_size"], got["font_size_max"]) == (11, 12)
+    _, problems = sol.parse({"font_size": 12, "font_size_max": 11})
+    assert problems == ["font_size_max (the largest font size) is below font_size (the smallest)"]
+    _, problems = sol.parse({"font_size_max": 0})
+    assert problems and problems[0].startswith("font_size_max is a positive number")
+
+
 def test_over_the_cap_refuses_the_accept_in_words_with_nothing_made(firm):
     h = firm
     general(h)
@@ -110,7 +122,7 @@ def test_an_open_cap_lets_the_accept_pass_and_the_limits_checklist_and_headings_
     profile(h, number, max_proposals=2)
     decide_accept(h, ref)
     (pkg,) = submissions(h)
-    assert pkg["limits"] == {"pages": {"Technical volume": 15}, "format": {"font": "Arial", "size": 11, "margins_in": 1},
+    assert pkg["limits"] == {"pages": {"Technical volume": 15}, "format": {"font": "Arial", "size": 11, "size_max": 12.5, "margins_in": 1},
                              "sections": {"Technical Objectives": 3, "Identification and Significance": 50}}
     assert [(r["name"], r["done"]) for r in pkg["portal_checklist"]] == [("Technical Abstract", False)]
     assert "Summary" in pkg["portal_checklist"][0]["guidance"] and "250 words" in pkg["portal_checklist"][0]["guidance"]
