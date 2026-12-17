@@ -16,6 +16,7 @@ h5py = ">=3.12,<4"         # pyproject.toml's hdf5 extra: a seed as one HDF5 fil
 mongodb = "7.0.*"          # mongod, a one-member replica set in the pod; the version Nova's tests and chart run
 rclone = "*"               # sends backups to a bucket (Phase 4E); the lock pins the version
 tzdata = "*"               # the organization's time zone, via zoneinfo
+graphviz = "*"             # draws the figures an agent writes as DOT (#210); the lock pins the version
 
 # SearXNG is not packaged: its source is a pinned git commit (the Dockerfile's SEARXNG_COMMIT, checked by git), and its
 # Python dependencies are these pins, copied from that commit's requirements.txt. It has an environment of its own,

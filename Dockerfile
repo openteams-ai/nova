@@ -1,5 +1,5 @@
 # Nova as a Tapas app (docs/plans/nova-in-tapas.md, Phase 3D). The image holds the locked environment (pixi.lock): Python,
-# pymongo and pypdf, and beside them mongod, rclone and SearXNG, which Nova starts and does not depend on. It runs as any
+# pymongo and pypdf, and beside them mongod, rclone, Graphviz and SearXNG, which Nova starts and does not depend on. It runs as any
 # uid from 100000 to 199999 with gid 100, with a read-only root: it writes only to /tmp and /scratch. Nothing in it is
 # a volume. Its command is scripts/tapas-start.sh. Docker Compose and Helm run Nova with `nova` as their own entrypoint.
 #
