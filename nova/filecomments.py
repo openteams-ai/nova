@@ -23,6 +23,7 @@ import re
 import unicodedata
 import urllib.parse
 import zipfile
+from xml.sax.saxutils import escape as xml_escape
 
 from . import filetext
 
@@ -34,6 +35,7 @@ MAX_PARTS = 5000  # parts of one archive: more is not read
 MAX_COMMENTS = 2000  # comments of one file read
 MAX_LINKS = 50  # links of one comment read
 MAX_WORDS = 5000  # characters of one comment kept
+MAX_PASSAGE = 1000  # characters of the words one comment is attached to kept
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -108,6 +110,7 @@ def _keyed(rows: list[dict], parents: list[int | None]) -> list[dict]:
             r["parent"] = above
             keys[j] = above = _hash(r["author"], r["date"], above)
     for i, r in enumerate(rows):
+        r.setdefault("passage", "")
         r["key"] = keys[i]
         r["sent_key"] = _hash(r["key"], r["text"])
     return rows
@@ -158,6 +161,7 @@ def _docx(zf: zipfile.ZipFile) -> list[dict]:
     refs = {}  # w:id -> place of its reference in the document
     for el in doc.iter(W + "commentReference") if doc is not None else ():
         refs.setdefault(el.get(W + "id"), len(refs))
+    ranges = _docx_ranges(doc) if doc is not None else {}
     out, para_ids, placed = [], [], []
     for c in root.iter(W + "comment"):
         if len(out) >= MAX_COMMENTS:
@@ -193,6 +197,9 @@ def _docx(zf: zipfile.ZipFile) -> list[dict]:
                 "resolved": extra.get(pid, ("", False))[1],
                 "text": "\n".join(paras).strip()[:MAX_WORDS],
                 "links": links[:MAX_LINKS],
+                "passage": ranges.get(c.get(W + "id") or "", ""),
+                "_id": c.get(W + "id") or "",  # where the comment sits in the file, for ``add_reply``
+                "_para": pid,
             }
         )
     at = {pid: i for i, pid in enumerate(para_ids) if pid}
@@ -202,10 +209,72 @@ def _docx(zf: zipfile.ZipFile) -> list[dict]:
     return _keyed([out[i] for i in order], [None if up[i] is None else back.get(up[i]) for i in order])
 
 
+def _walk(root):
+    """``root``'s tree in document order, without recursion: ``("start", el)``, ``("text", words)`` and ``("end", el)``."""
+    stack = [(root, False)]
+    while stack:
+        el, done = stack.pop()
+        if done:
+            yield "end", el
+            if el.tail:
+                yield "text", el.tail
+            continue
+        yield "start", el
+        stack.append((el, True))
+        if el.text:
+            yield "text", el.text
+        for child in reversed(list(el)):
+            stack.append((child, False))
+    # (the root's own tail is read as any other's, and is empty)
+
+
+def _docx_ranges(doc) -> dict[str, str]:
+    """The words each comment is attached to, by its ``w:id``: what lies between its ``commentRangeStart`` and its
+    ``commentRangeEnd`` in ``word/document.xml``. A point comment (a reference only) has none."""
+    W = "{%s}" % _W
+    open_: dict[str, list[str]] = {}
+    out: dict[str, str] = {}
+    for kind, el in _walk(doc):
+        if kind != "start":
+            continue
+        if el.tag == W + "commentRangeStart" and el.get(W + "id") is not None:
+            open_[el.get(W + "id")] = []
+        elif el.tag == W + "commentRangeEnd" and el.get(W + "id") in open_:
+            out[el.get(W + "id")] = "".join(open_.pop(el.get(W + "id"))).strip()[:MAX_PASSAGE]
+        elif el.tag == W + "t" and open_ and el.text:
+            for words in open_.values():
+                words.append(el.text)
+    return out
+
+
+def _odt_ranges(root) -> dict[str, str]:
+    """The words each named annotation is attached to, by its ``office:name``: what lies between the annotation and its
+    ``office:annotation-end``. An annotation with no name or no end (a point comment) has none. The words of the
+    annotations themselves are not part of any range."""
+    O = "{%s}" % _OFFICE
+    open_: dict[str, list[str]] = {}
+    out: dict[str, str] = {}
+    inside = 0  # depth within an annotation, whose own words are not the document's
+    for kind, el in _walk(root):
+        if kind == "start" and el.tag == O + "annotation":
+            inside += 1
+            if el.get(O + "name"):
+                open_[el.get(O + "name")] = []
+        elif kind == "end" and el.tag == O + "annotation":
+            inside -= 1
+        elif kind == "start" and el.tag == O + "annotation-end" and el.get(O + "name") in open_:
+            out[el.get(O + "name")] = "".join(open_.pop(el.get(O + "name"))).strip()[:MAX_PASSAGE]
+        if kind == "text" and not inside:
+            for words in open_.values():
+                words.append(el)
+    return out
+
+
 def _odt(zf: zipfile.ZipFile) -> list[dict]:
     root = filetext._xml(zf, "content.xml")
     if root is None:
         return []
+    ranges = _odt_ranges(root)
     O, L = "{%s}" % _OFFICE, "{%s}" % _LOEXT
     out, names, wanted = [], [], []
     notes = {O + "annotation", "{%s}annotation" % _OOO}  # a text's and a sheet's, and a slide's (Impress writes its own)
@@ -224,6 +293,9 @@ def _odt(zf: zipfile.ZipFile) -> list[dict]:
                 "resolved": (a.get(L + "resolved") or "") == "true",
                 "text": "\n".join(paras).strip()[:MAX_WORDS],
                 "links": links[:MAX_LINKS],
+                "passage": ranges.get(a.get(O + "name") or "", ""),
+                "_n": len(out),  # which annotation it is, for ``add_reply``
+                "_name": a.get(O + "name") or "",
             }
         )
     at = {n: i for i, n in enumerate(names) if n}
@@ -402,3 +474,174 @@ def mentioned(comments: list[dict]) -> dict[str, str]:
             if mid and mid not in out:
                 out[mid] = c["text"]
     return out
+
+
+# ---------------------------------------------------------------------------------------------- writing a reply
+def add_reply(data: bytes, ext: str, parent_key: str, author: str, initials: str, date: str, text: str) -> tuple[bytes, str]:
+    """The file with one more comment: ``text`` by ``author`` (a reply to the comment whose ``key`` is ``parent_key``), at
+    ``date`` (``YYYY-MM-DDTHH:MM:SS``, UTC). Returns ``(the new file, the reply's key)``. No word of the document changes.
+
+    It writes what Collabora writes for a reply (see ``docs/plans/file-comment-threads.md``) so that it shows threaded
+    under its parent, by the given author: a Word file gets the comment, its entry in ``commentsExtended.xml`` (created
+    when missing), ``commentsIds.xml`` and ``commentsExtensible.xml`` when the file has them, and a reference after
+    the last of its thread's; a text document gets an annotation with ``loext:parent-name`` after its thread's last (the
+    parent given a name when it has none). ``ValueError`` when the file is not read, or no comment in it has that key
+    (the parent was deleted or changed): nothing is written then."""
+    ext = (ext or "").lower()
+    if ext not in LINK_KINDS or not data:
+        raise ValueError("replies are written into Word and text documents only")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("the file could not be read") from None
+    with zf:
+        if len(zf.infolist()) > MAX_PARTS:
+            raise ValueError("the file could not be read")
+        rows = _docx(zf) if ext == "docx" else _odt(zf)
+        parent = next((r for r in rows if r["key"] == parent_key), None)
+        if parent is None:
+            raise ValueError("the comment it answers is no longer in the file")
+        thread = next(t for t in threads(rows) if any(c["key"] == parent_key for c in t["comments"]))["comments"]
+        paras = [p.strip() for p in str(text).splitlines() if p.strip()] or [str(text).strip() or "."]
+        date = date[:19]
+        changed = (_docx_reply if ext == "docx" else _odt_reply)(zf, parent, thread, author, initials, date, paras)
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as nz:
+            for info in zf.infolist():
+                nz.writestr(info, changed.pop(info.filename, None) if info.filename in changed else zf.read(info))
+            for name, blob in changed.items():
+                nz.writestr(name, blob)
+    return out.getvalue(), _hash(author, date + ("Z" if ext == "docx" else ""), parent_key)
+
+
+def _esc(s: str) -> str:
+    return xml_escape(s, {'"': "&quot;"})
+
+
+def _part(zf: zipfile.ZipFile, name: str) -> str | None:
+    try:
+        return zf.read(name).decode("utf-8")
+    except KeyError:
+        return None
+
+
+def _docx_reply(zf, parent, thread, author, initials, date, paras) -> dict:
+    changed: dict = {}
+    comments = _part(zf, "word/comments.xml")
+    doc = _part(zf, "word/document.xml")
+    if comments is None or doc is None or not parent.get("_para"):
+        raise ValueError("the comment it answers cannot be found in the file")
+    used = set(re.findall(r'w14:paraId="([0-9A-Fa-f]{8})"', comments + doc))
+    n = max([int(i) for i in re.findall(r'<w:comment\b[^>]*?\bw:id="(\d+)"', comments)] + [-1]) + 1
+    pid = 0x4E6F7600
+    new_ids = []
+    for _ in paras:
+        while f"{pid:08X}" in used:
+            pid += 1
+        used.add(f"{pid:08X}")
+        new_ids.append(f"{pid:08X}")
+    body = "".join(
+        f'<w:p w14:paraId="{new_ids[i]}">' + ("<w:r><w:annotationRef/></w:r>" if i == 0 else "")
+        + f'<w:r><w:t xml:space="preserve">{_esc(p)}</w:t></w:r></w:p>' for i, p in enumerate(paras))
+    mine = (f'<w:comment w:id="{n}" w:author="{_esc(author)}" w:date="{_esc(date)}Z" w:initials="{_esc(initials)}">'
+            f'{body}</w:comment>')
+    head = re.search(r"<w:comments\b[^>]*>", comments)
+    if head is None or "</w:comments>" not in comments:
+        raise ValueError("the file's comments could not be read")
+    start = head.group(0)
+    if "xmlns:w14=" not in start:
+        start2 = start[:-1] + f' xmlns:w14="{_W14}">'
+        comments = comments.replace(start, start2, 1)
+    changed["word/comments.xml"] = comments.replace("</w:comments>", mine + "</w:comments>", 1).encode()
+    last = new_ids[-1]
+    # commentsExtended.xml: the link to the parent (created, with its type and its relationship, when the file has none)
+    link = f'<w15:commentEx w15:paraId="{last}" w15:paraIdParent="{parent["_para"]}" w15:done="0"/>'
+    ext_xml = _part(zf, "word/commentsExtended.xml")
+    if ext_xml is None:
+        changed["word/commentsExtended.xml"] = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<w15:commentsEx xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+            f'xmlns:w15="{_W15}" mc:Ignorable="w15">{link}</w15:commentsEx>').encode()
+        ct = _part(zf, "[Content_Types].xml")
+        rels = _part(zf, "word/_rels/document.xml.rels")
+        if ct is None or rels is None:
+            raise ValueError("the file could not be written")
+        changed["[Content_Types].xml"] = ct.replace("</Types>", '<Override PartName="/word/commentsExtended.xml" ContentType='
+                                                    '"application/vnd.openxmlformats-officedocument.wordprocessingml.'
+                                                    'commentsExtended+xml"/></Types>', 1).encode()
+        k = 1
+        while f'Id="rId{k}"' in rels:
+            k += 1
+        changed["word/_rels/document.xml.rels"] = rels.replace(
+            "</Relationships>", f'<Relationship Id="rId{k}" Type="http://schemas.microsoft.com/office/2011/relationships/'
+            'commentsExtended" Target="commentsExtended.xml"/></Relationships>', 1).encode()
+    else:
+        close = re.search(r"</(\w+):commentsEx>", ext_xml)
+        if close is None:
+            raise ValueError("the file's comments could not be read")
+        changed["word/commentsExtended.xml"] = ext_xml.replace(
+            close.group(0), link.replace("w15:", close.group(1) + ":") + close.group(0), 1).encode()
+    ids = _part(zf, "word/commentsIds.xml")
+    if ids is not None and "</w16cid:commentsIds>" in ids:
+        changed["word/commentsIds.xml"] = ids.replace(
+            "</w16cid:commentsIds>", f'<w16cid:commentId w16cid:paraId="{last}" w16cid:durableId="{last}"/></w16cid:commentsIds>',
+            1).encode()
+    cex = _part(zf, "word/commentsExtensible.xml")
+    if cex is not None and "</w16cex:commentsExtensible>" in cex:
+        changed["word/commentsExtensible.xml"] = cex.replace(
+            "</w16cex:commentsExtensible>", f'<w16cex:commentExtensible w16cex:durableId="{last}" '
+            f'w16cex:dateUtc="{_esc(date)}Z"/></w16cex:commentsExtensible>', 1).encode()
+    # the reference, after the last of its thread's
+    best = -1
+    for c in thread:
+        for m in re.finditer(r'<w:r\b[^>]*>(?:<w:rPr>.*?</w:rPr>|<w:rPr/>)?<w:commentReference w:id="%s"/></w:r>'
+                             % re.escape(c.get("_id", "")), doc):
+            best = max(best, m.end())
+    if best < 0:
+        raise ValueError("the comment it answers has no place in the document")
+    ref = f'<w:r><w:commentReference w:id="{n}"/></w:r>'
+    changed["word/document.xml"] = (doc[:best] + ref + doc[best:]).encode()
+    return changed
+
+
+def _odt_reply(zf, parent, thread, author, initials, date, paras) -> dict:
+    content = _part(zf, "content.xml")
+    if content is None:
+        raise ValueError("the file could not be read")
+    tags = [m for m in re.finditer(r"<office:annotation(?=[\s>])[^>]*>", content)]
+    if parent["_n"] >= len(tags):
+        raise ValueError("the comment it answers cannot be found in the file")
+    names = set(re.findall(r'(?:office:name|loext:parent-name)="([^"]*)"', content))
+    edits: list[tuple[int, int, str]] = []  # (start, end, replacement), applied from the end
+    name = parent["_name"]
+    if not name:
+        k = 1
+        while f"__Annotation__nova_{k}" in names:
+            k += 1
+        name = f"__Annotation__nova_{k}"
+        tag = tags[parent["_n"]]
+        edits.append((tag.end() - 1, tag.end() - 1, f' office:name="{name}"'))
+    where = 0
+    for c in thread:
+        t = tags[c["_n"]]
+        close = content.find("</office:annotation>", t.end())
+        if close < 0:
+            raise ValueError("the file could not be read")
+        where = max(where, close + len("</office:annotation>"))
+        if c["_name"]:
+            m = re.search(r'<office:annotation-end\b[^>]*office:name="%s"[^>]*/>' % re.escape(c["_name"]), content)
+            if m:
+                where = max(where, m.end())
+    coext = ' coext:date-utc="%sZ"' % _esc(date) if "xmlns:coext=" in content[:4000] else ""
+    note = (f'<office:annotation loext:parent-name="{name}"{coext}><dc:creator>{_esc(author)}</dc:creator>'
+            f'<dc:date>{_esc(date)}</dc:date>' + "".join(f"<text:p>{_esc(p)}</text:p>" for p in paras) + "</office:annotation>")
+    edits.append((where, where, note))
+    root = re.search(r"<office:document-content\b[^>]*>", content)
+    if root is None:
+        raise ValueError("the file could not be read")
+    for prefix, uri in (("loext", _LOEXT), ("dc", _DC), ("text", _TEXT)):
+        if f"xmlns:{prefix}=" not in root.group(0):
+            edits.append((root.end() - 1, root.end() - 1, f' xmlns:{prefix}="{uri}"'))
+    for start, end, new in sorted(edits, key=lambda e: -e[0]):
+        content = content[:start] + new + content[end:]
+    return {"content.xml": content.encode()}

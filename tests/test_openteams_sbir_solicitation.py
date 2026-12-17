@@ -126,7 +126,7 @@ def test_limits_portal_and_headings():
     spec = importlib.util.spec_from_file_location("sol_lib", Path(__file__).parent.parent / "overlays/openteams/scripts/sbir_solicitation.py")
     L = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(L)
-    assert L.limits_for(PROFILE, "Phase I") == {"fields": {}, "pages": {"Technical Proposal": 15}, "format": {"font": "Arial", "size": 11, "margins_in": 1},
+    assert L.limits_for(PROFILE, "Phase I") == {"fields": {}, "pages": {"Technical Proposal": 15}, "format": {"font": "Arial", "size": 11, "size_max": None, "margins_in": 1},
                                                  "sections": {"Identification and Significance": 800, "Technical Objectives": 600}}
     assert L.limits_for(PROFILE, "2")["pages"] == {"Technical Proposal": 35}
     assert L.portal_for(PROFILE, "I") == [{"heading": "Technical Abstract", "guidance": "Summary Limit: 250 words."}]

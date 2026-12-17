@@ -1,5 +1,5 @@
 {
-  "version": "23",
+  "version": "26",
   "base": "base",
   "requires": ["dms>=60"],
   "leave_out": {
@@ -39,7 +39,8 @@
     "escalation_role": "director",
     "requires_core": "1.61",
     "changes": [
-      "23: a solicitation profile's font size is the smallest size (label Smallest font size (pt)): a proposal set larger passes (dms 60). New optional Largest font size (pt), font_size_max, passed on as the package's size limit; a largest below the smallest is refused when the profile is drafted. The solicitation skill says so. A profile kept before reads the same, as a smallest. No stored data changes.",
+      "26: a solicitation profile's font size is the smallest size (label Smallest font size (pt)): a proposal set larger passes (dms 60). New optional Largest font size (pt), font_size_max, passed on as the package's size limit; a largest below the smallest is refused when the profile is drafted. The solicitation skill says so. A profile kept before reads the same, as a smallest. No stored data changes.",
+      "24: solicitation pages: a new kind of watched page, SolicitationPage (SPAGE...), for an agency's page for one SBIR solicitation, with its stage (RFI, draft RFP, final RFP), its agency and the template it keeps in step (a template only); Nova reads it every day and, when its text changes, the SBIR lead or manager picked as its watcher (only those two groups are offered) gets the task \"The solicitation's page changed: update the template\", with what changed on the record. The overlay's own dms-page-changed (replaced by id) adds two exits, To draft RFP and To final RFP, that set the stage. Access lines for the new type and the page workflows. No stored data changes.",
       "22: accepting a batch uses the solicitation's profile (SbirSolicitation) when one is in force for a topic's solicitation number: a proposal cap (max_proposals) refuses the accept, in words and before anything is made, when it would pass the count of submissions not withdrawn; the profile's limits (words under each section, pages, font, size, margins) are given to the submission's package, so one over a limit is refused at send for review; the portal parts become a checklist on the submission (a new table, Typed into the portal); sections the template lacks or has out of order are said in a comment on the submission. With no profile in force the submission is made as before, with a comment saying no limits or checklist apply. The SBIR templates space says it holds them (a new field of DocumentSpace, set by the overlay's scripts), and a new SBIR template is offered only in it and its folders (the core's offered_in), never in another document space.",
       "21: SBIR templates by agency and phase: a new kind of template, SbirTemplate, names its agency and phase (both required); an Agency can be part of another (the Navy of the Department of Defense), and only an agency that is part of none is asked for topics; a topic's branch is matched to an agency before its agency is; accepting a batch has a new step, openteams.sbir-find-template, that finds each topic's released template (its agency's and phase's, else its parent agency's, else the general SBIR submission template) before anything is made, and refuses in words when a topic has none or two are released for one agency and phase.",
       "20: an SBIR solicitation profile (SbirSolicitation): what one solicitation asks of a proposal (sections of each phase, page limits, portal parts, options, format). The analyst agent drafts it from the solicitation's file, the SBIR lead approves it (signed) or sends it back, and an approved one supersedes an older one with the same number. Needs no core change.",
@@ -230,6 +231,23 @@
           "return": ["document-controller"],
           "supersede": ["document-controller"],
           "keep": ["document-controller"]
+        }
+      },
+      "dms-check-page-now": {
+        "start": ["sbir-lead", "sbir-manager"]
+      },
+      "dms-page-changed": {
+        "exits": {
+          "updated": ["sbir-lead", "sbir-manager"],
+          "stage-draft-rfp": ["sbir-lead", "sbir-manager"],
+          "stage-final-rfp": ["sbir-lead", "sbir-manager"],
+          "no-change": ["sbir-lead", "sbir-manager"]
+        }
+      },
+      "dms-page-unreadable": {
+        "exits": {
+          "fixed": ["sbir-lead", "sbir-manager"],
+          "stop": ["sbir-lead", "sbir-manager"]
         }
       },
       "dms-folder-to-template": {

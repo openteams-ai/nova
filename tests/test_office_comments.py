@@ -35,7 +35,8 @@ def _docx(*comments: tuple[str, list[str]], extra: dict | None = None, doctype: 
     buf = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(cool.blank_document("docx"))) as src, zipfile.ZipFile(buf, "w") as out:
         for i in src.infolist():
-            out.writestr(i, src.read(i))
+            if i.filename not in (extra or {}):
+                out.writestr(i, src.read(i))
         out.writestr("word/comments.xml", f'<?xml version="1.0"?>{doctype}<w:comments xmlns:w="{W}" xmlns:r="{R}">'
                      + "".join(body) + "</w:comments>")
         out.writestr("word/_rels/comments.xml.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/'
@@ -115,6 +116,32 @@ def test_a_file_that_is_not_safe_to_read_names_nobody():
     assert len(filecomments.comments_in(big, "docx")) == filecomments.MAX_COMMENTS
 
 
+# ------------------------------------------------------------------------------------------ the passage a comment is on
+FIXTURES = __import__("pathlib").Path(__file__).parent / "data" / "file-comments"
+
+
+def _ranged_docx(passage: str) -> bytes:
+    """A Word file whose first comment (an @amara one) is attached to ``passage``: the range in ``word/document.xml``."""
+    doc = (f'<?xml version="1.0"?><w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>Before. </w:t></w:r>'
+           f'<w:commentRangeStart w:id="0"/><w:r><w:t>{passage}</w:t></w:r><w:commentRangeEnd w:id="0"/>'
+           f'<w:r><w:commentReference w:id="0"/></w:r><w:r><w:t> After.</w:t></w:r></w:p></w:body></w:document>')
+    return _docx(("Please check", ["amara"]), extra={"word/document.xml": doc})
+
+
+@pytest.mark.parametrize("ext", ["docx", "odt"])
+def test_a_comment_gives_the_words_it_is_attached_to_and_a_point_comment_none(ext):
+    got = filecomments.comments_in((FIXTURES / f"code-first-save.{ext}").read_bytes(), ext)  # saved by CODE 26.04
+    assert [c["passage"] for c in got] == ["The pump", "", "The"]  # a range, a point comment, a range
+    assert all(c["passage"] == "" for c in filecomments.comments_in((FIXTURES / "code-threads.docx").read_bytes(), "docx")[1:3])
+
+
+def test_a_passage_stops_at_the_end_of_the_range_and_is_cut():
+    d = filecomments.comments_in(_ranged_docx("the ratio"), "docx")
+    assert d[0]["passage"] == "the ratio"  # not "Before." and not "After."
+    long = filecomments.comments_in(_ranged_docx("w" * 3000), "docx")
+    assert len(long[0]["passage"]) == filecomments.MAX_PASSAGE
+
+
 # ------------------------------------------------------------------------------------------ a save Nova keeps
 def test_a_kept_save_mentions_each_member_the_comments_newly_link_to_once(word):
     hub, ref, blob = word
@@ -129,6 +156,14 @@ def test_a_kept_save_mentions_each_member_the_comments_newly_link_to_once(word):
     # the next save, with the same comment and another word, tells nobody again
     _kept(w, hub, ref, after, "rana", _docx((words, ["amara"]), ("Another note", [])))
     assert len(_notices(hub, "amara")) == 1
+
+
+def test_a_kept_save_sends_the_passage_the_comment_is_attached_to(word):
+    hub, ref, blob = word
+    w = Wopi(hub, cool.Collabora("http://127.0.0.1:9", "http://hub.test"))
+    _kept(w, hub, ref, blob, "rana", _ranged_docx("the ratio " + "p" * 1500))
+    got = _notices(hub, "amara")
+    assert len(got) == 1 and got[0]["passage"].startswith("the ratio p") and len(got[0]["passage"]) == 1000
 
 
 def test_a_second_member_in_a_later_save_is_told_and_the_first_is_not_told_again(word):
