@@ -196,6 +196,9 @@ prep = [
   {agents = true},
   {agents = true},
   {agents = true},
+  {agents = true, only = "final"},
+  {agents = true, only = "final"},
+  {agents = true, only = "final"},
   {goto = "/SBIR-1", pane = "left"},
   {goto = "/SBIR-1", pane = "right"},
   {click = "03_Proposal", nav = true, pane = "left"},
@@ -233,8 +236,11 @@ steps = [
   {at = 1, box = 1, on = "css=iframe.doc-office"},
   {at = 2, unbox = "all"},
   {at = 2, goto = "/SBIR-1"},
-  {at = 2, click = "Send to management…", dialog = true},
-  {at = 2, box = 2, on = "css=dialog[open]"},
+  # a rehearsal's stand-in leaves no gap, so its send opens the dialog; the real analyst's gaps leave no send to click: the task says
+  # in words what is left, and that is what is boxed
+  {at = 2, click = "Send to management…", dialog = true, only = "rehearsal"},
+  {at = 2, box = 2, on = "css=dialog[open]", only = "rehearsal"},
+  {at = 2, box = 2, on = "Every field of every document", only = "final"},
   {at = "end", unbox = "all"},
 ]
 
