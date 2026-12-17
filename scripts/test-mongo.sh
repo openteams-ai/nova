@@ -10,7 +10,7 @@ PORT=${NOVA_TEST_MONGO_PORT:-27118}   # "auto": a free port docker picks (printe
 IMAGE=${NOVA_TEST_MONGO_IMAGE:-mongo:7.0}
 CACHE=${NOVA_TEST_MONGO_CACHE_GB:-0.25}   # a test server holds little: keep its cache small, so many can run at once
 if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
-  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  docker rm -f -v "$NAME" >/dev/null 2>&1 || true
   # every test makes its own database (dozens of collections and index files): raise the open-file limit,
   # and keep the data in memory, since it is thrown away
   bind="127.0.0.1:$PORT:27017"; [ "$PORT" = auto ] && bind="127.0.0.1::27017"

@@ -108,7 +108,7 @@ def container(tmp_path_factory):
             time.sleep(2)
         yield {"name": name, "port": port, "secret": secret, "api_key": api_key, "home": home}
     finally:
-        _docker("rm", "-f", name, check=False)
+        _docker("rm", "-f", "-v", name, check=False)
 
 
 def test_everything_comes_up_on_loopback(container):
@@ -260,7 +260,7 @@ def restarted():
     try:
         yield name
     finally:
-        _docker("rm", "-f", name, check=False)
+        _docker("rm", "-f", "-v", name, check=False)
         _docker("volume", "rm", "-f", tmp, scratch, check=False)
 
 

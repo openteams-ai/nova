@@ -68,4 +68,4 @@ def auth_mongo():
                      f'db.createUser({{user:"root",pwd:"{ROOT_PASSWORD}",roles:["root"]}})')
         yield server
     finally:
-        docker("rm", "-f", name, check=False)
+        docker("rm", "-f", "-v", name, check=False)  # -v: the image's own volumes (its data) go with it
