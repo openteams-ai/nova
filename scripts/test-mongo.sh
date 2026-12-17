@@ -17,13 +17,21 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
   # NOVA_TEST_MONGO_TMPFS=1: the data in memory instead. Commits then wait on no disk (under WSL the disk is what keeps
   # the shards idle), at the cost of memory the kernel cannot drop. Applies when the container is (re)created.
   mem=""; [ -n "${NOVA_TEST_MONGO_TMPFS:-}" ] && mem="--tmpfs /data/db"
+  # The container's memory is capped (NOVA_TEST_MONGO_MEMORY, default 3g; "0" for no cap), so a server that grew (the
+  # oplog and cache of hundreds of leftover databases once held 5 GB) cannot push the machine into swap. With the
+  # data on a tmpfs the cap would count the data too, so then no cap unless NOVA_TEST_MONGO_MEMORY is set.
+  limit=${NOVA_TEST_MONGO_MEMORY:-}
+  [ -z "$limit" ] && [ -z "${NOVA_TEST_MONGO_TMPFS:-}" ] && limit=3g
+  [ -n "$limit" ] && [ "$limit" != 0 ] && mem="$mem --memory $limit --memory-swap $limit"
   # localLogicalSessionTimeoutMinutes: the server drops a session idle this long on the wall clock, while pymongo
   # judges a pooled session's age with a monotonic clock that stands still while the machine is suspended. After a
   # long suspend the server had reaped sessions the client still reused (error 11601 "operation was interrupted").
   # A day outlasts any suspend.
+  # --oplogSize 1024 (MB): the default is 5% of the disk, and the oplog of a server that creates and drops thousands of
+  # test databases filled to about 12 GB. It sets the size when the replica set is first initiated (a new container).
   # shellcheck disable=SC2086
   docker run -d --name "$NAME" -p "$bind" --ulimit nofile=1048576:1048576 --rm $mem \
-    "$IMAGE" --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB "$CACHE" \
+    "$IMAGE" --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB "$CACHE" --oplogSize "${NOVA_TEST_MONGO_OPLOG_MB:-1024}" \
     --setParameter localLogicalSessionTimeoutMinutes=1440 >/dev/null
 fi
 PORT=$(docker port "$NAME" 27017/tcp | head -n 1 | sed 's/.*://')

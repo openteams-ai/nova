@@ -1,6 +1,12 @@
 #!/bin/sh
 # Run the suite in N shards at once. Usage: scripts/test-parallel.sh [N|auto] [pytest arguments, e.g. tests/test_web.py]
-# auto (the default): one shard per core, fewer if free memory allows less (about 700 MB a shard), at most 24.
+# auto (the default): one shard per core, fewer if memory allows less, at most 24. Memory: MemAvailable minus a reserve
+# (NOVA_TEST_RESERVE_MB, default 4096), divided by about 700 MB a shard and by the runs holding a slot (as the cores are),
+# so two runs at once do not both count the same free memory. Another run's shards already hold part of MemAvailable's
+# loss, so the share is a ceiling, not a promise.
+# At the start of a run, when no other run holds a slot, the shared MongoDB drops databases no current code makes
+# (ph_*, nova_<12 hex>: leftovers of older code), and, always, those of dead pids (pht<pid>_*); nova_test_seed_* and a
+# live pid's are never dropped.
 # The shards (and every other run on the machine) share one MongoDB, nova-test-mongo-shared; every test process
 # has databases of its own inside it.
 # The hubs the tests start from (an organization installed, its demo loaded...) are built once and kept as files, shared
@@ -52,29 +58,26 @@ fi
 # taken as a count that runs nothing and exits 0
 N=auto
 case "${1:-}" in auto|[0-9]|[0-9][0-9]) N=$1; shift ;; esac
-if [ "$N" = auto ]; then
-  mem=$(awk '/MemAvailable/ {print int($2 / 1024 / 700)}' /proc/meminfo); cpu=$(nproc)
-  N=$(( cpu < mem ? cpu : mem )); [ "$N" -gt 24 ] && N=24
-fi
-# This run's share: the cores over the runs holding a slot now (this run included; or over NOVA_TEST_SLOTS when set),
-# and what free memory allows now (about 700 MB a shard). A held slot is one whose lock cannot be taken through fd 8
-# (this run's own, held on fd 9, counts as held); a lock taken is released at once.
-if [ -n "${NOVA_TEST_SLOTS:-}" ]; then
-  share=$(( $(nproc) / slots ))
-else
-  held=0
-  for k in $(seq 1 "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))"); do
-    f=$lock; [ "$k" -gt 1 ] && f=$lock.$k
-    exec 8>"$f"
-    flock -n 8 || held=$((held + 1))
-    exec 8>&-
-  done
-  [ "$held" -lt 1 ] && held=1
-  share=$(( $(nproc) / held ))
-fi; mem=$(awk '/MemAvailable/ {print int($2 / 1024 / 700)}' /proc/meminfo)
+# memory a run leaves to the rest of the machine, and what one shard takes
+reserve=${NOVA_TEST_RESERVE_MB:-4096}; shardmb=700
+# The runs holding a slot now (this run included): a held slot is one whose lock cannot be taken through fd 8 (this
+# run's own, held on fd 9, counts as held); a lock taken is released at once.
+held=0
+for k in $(seq 1 "$(( $(nproc) / 2 > 1 ? $(nproc) / 2 : 1 ))"); do
+  f=$lock; [ "$k" -gt 1 ] && f=$lock.$k
+  exec 8>"$f"
+  flock -n 8 || held=$((held + 1))
+  exec 8>&-
+done
+[ "$held" -lt 1 ] && held=1
+# This run's share of the cores: the cores over the runs holding a slot (or over NOVA_TEST_SLOTS when set), and of
+# memory: what is available beyond the reserve, over the same runs, about 700 MB a shard.
+if [ -n "${NOVA_TEST_SLOTS:-}" ]; then share=$(( $(nproc) / slots )); else share=$(( $(nproc) / held )); fi
+mem=$(awk -v r="$reserve" -v h="$held" -v m="$shardmb" '/MemAvailable/ {v = int(($2 / 1024 - r) / h / m); print (v < 1 ? 1 : v)}' /proc/meminfo)
 [ "$mem" -lt "$share" ] && share=$mem
+if [ "$N" = auto ]; then N=$share; [ "$N" -gt 24 ] && N=24; fi
 [ "$N" -gt "$share" ] && N=$share; [ "$N" -lt 1 ] && N=1
-echo "$N shards" >&2; out=$(mktemp -d); tag=$$; start=$(date +%s)
+echo "$N shards ($held runs, ${share} by memory/cores)" >&2; out=$(mktemp -d); tag=$$; start=$(date +%s)
 # the hubs the tests start from: kept between runs (see the top), or for this run alone with NOVA_SNAPSHOTS_FRESH=1
 if [ -n "${NOVA_SNAPSHOTS_FRESH:-}" ]; then
   snaps=$out/snapshots
@@ -125,7 +128,7 @@ cleanup() { stop_shards; [ -n "${NOVA_SNAPSHOTS_FRESH:-}" ] && rm -rf "$out/snap
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-if ! flock "$lock.mongo" env NOVA_TEST_MONGO=$name NOVA_TEST_MONGO_PORT=auto NOVA_TEST_MONGO_CACHE_GB="${NOVA_TEST_MONGO_CACHE_GB:-1}" \
+if ! flock "$lock.mongo" env NOVA_TEST_MONGO=$name NOVA_TEST_MONGO_PORT=auto NOVA_TEST_MONGO_CACHE_GB="${NOVA_TEST_MONGO_CACHE_GB:-0.5}" \
     scripts/test-mongo.sh >"$out/mongo.log" 2>&1; then
   cat "$out/mongo.log" >&2; echo "The tests' MongoDB did not start" >&2; exit 1
 fi
@@ -138,13 +141,18 @@ ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}
 if [ -n "$ip" ] && .venv/bin/python -c "import socket, sys; socket.create_connection((sys.argv[1], 27017), 1)" "$ip" \
     2>/dev/null; then addr=$ip:27017; fi
 uri="mongodb://$addr/?replicaSet=rs0&directConnection=true"
-.venv/bin/python - "$uri" <<'PYEOF'
+# old-style names are dropped only when this is the only run (a subprocess of a running test may own one)
+alone=""; [ "$held" -le 1 ] && alone=1
+.venv/bin/python - "$uri" "$alone" <<'PYEOF'
 import os, re, sys
 import pymongo
 c = pymongo.MongoClient(sys.argv[1], serverSelectionTimeoutMS=5000)
 for name in c.list_database_names():
     m = re.match(r"pht(\d+)_", name)
-    if m and not os.path.exists(f"/proc/{m.group(1)}"):
+    if m:
+        if not os.path.exists(f"/proc/{m.group(1)}"):
+            c.drop_database(name)
+    elif sys.argv[2] and (name.startswith("ph_") or re.fullmatch(r"nova_[0-9a-f]{12}", name)):
         c.drop_database(name)
 PYEOF
 xflag=-x; [ -n "$all" ] && xflag=""
