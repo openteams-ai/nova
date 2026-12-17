@@ -54,6 +54,8 @@ from .store import utcnow
 from .workflows import acts_only_source
 
 MENTION_WORKFLOW = "mention"
+MAX_PASSAGE = 1000  # characters kept of the words a file comment is attached to
+DOCUMENT_WORDS = 6000  # characters of a file's words an agent is given with its mention: it reads the rest with its tools
 MENTION_SOURCE = acts_only_source(
     MENTION_WORKFLOW, "You were mentioned", "Someone named a member in a record's text or in a comment on it.",
     "look", "Read where you were mentioned")
@@ -192,13 +194,14 @@ class Mentions:
     # ------------------------------------------------------------------ mentioning
     def mention(self, author: dict, ref: str, text: str, *, anchor: str = "", quote: str = "", field: str = "",
                 file: str = "", cause: int | None = None, skip_refused: bool = False, source: str = "",
-                comment: str = "", thread: str = "", writer: str = "") -> list[dict]:
+                comment: str = "", thread: str = "", writer: str = "", passage: str = "") -> list[dict]:
         """Record and send each mention in ``text`` (written by ``author`` on ``ref``). ``anchor`` is where it was
         written (a comment thread's id, or a field of the record); ``source`` the comment or reply it is in (so deleting that
         comment can be told to the one who is later given it); ``quote`` the passage it is about; ``file`` the name of
 the file in ``field`` it is about, when it is about a file rather than the field's text; ``comment`` and ``thread`` the
         key of the comment inside that file it was made in, and of the first comment of its thread; ``writer`` the id of the
-        member who wrote the words when that is not ``author`` (who saved them), and is the one never told. With
+        member who wrote the words when that is not ``author`` (who saved them), and is the one never told; ``passage`` the
+words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` characters). With
         ``skip_refused`` (text saved by several people at once), a member who may not read ``ref`` is left out and
         the refusal is tracked, instead of stopping the save."""
         if skip_refused:
@@ -214,7 +217,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
                 continue
             out.append(self._send(author, ref, m, text=text, anchor=anchor, quote=quote, field=field, file=file,
                                   cause=cause, source=source, comment=comment, thread=thread,
-                                  writer=writer if writer and writer != author["id"] else ""))
+                                  writer=writer if writer and writer != author["id"] else "", passage=passage))
         return out
 
     def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None) -> list[dict]:
@@ -260,7 +263,8 @@ the file in ``field`` it is about, when it is about a file rather than the field
         return False
 
     def _send(self, author, ref, m, *, text, anchor, quote, field, file="", cause, source="", comment="",
-              thread="", follow_up: bool = False, writer: str = "", step: dict | None = None) -> dict:
+              thread="", follow_up: bool = False, writer: str = "", step: dict | None = None,
+              passage: str = "") -> dict:
         hub = self.hub
         from .engine import _item_doc, _new_id, home_run
         mid = newid.new("mn-")
@@ -285,7 +289,7 @@ the file in ``field`` it is about, when it is about a file rather than the field
                 output={"about": ref, "mention": mid}))
             doc = {"_id": mid, "id": mid, "ref": ref, "who": member_ref(m["id"]), "member": m["id"],
                    "kind": m["kind"], "by": author["id"], "anchor": anchor, "field": field, "file": file or "",
-                   "comment": comment or "", "thread": thread or "", "quote": quote[:500], **({"source": source} if source else {}),
+                   "comment": comment or "", "thread": thread or "", "quote": quote[:500], **({"passage": passage[:MAX_PASSAGE]} if passage else {}), **({"source": source} if source else {}),
                    **({"writer": writer} if writer else {}),
                    "around": text.strip()[:2000 if step else 160] if (follow_up or step) else _around(text, m["id"]),
                    **({"follow_up": True} if follow_up else {}), **({"step": step} if step else {}),
@@ -383,7 +387,8 @@ the file in ``field`` it is about, when it is about a file rather than the field
         out["blob"] = a["blob"]
         if text is None:
             return out
-        return {**out, "available": True, "text": text, "why": ""}
+        more = len(text) > DOCUMENT_WORDS
+        return {**out, "available": True, "text": text[:DOCUMENT_WORDS], "why": "", **({"more": True} if more else {})}
 
     def _reach_checks(self, member: dict, ref: str) -> None:
         """Whether ``member`` may still read where they were mentioned: out of the scope or kept by a directive since, they
@@ -413,6 +418,8 @@ the file in ``field`` it is about, when it is about a file rather than the field
         thread = self.thread(ref, row["anchor"])
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
         mention["file"] = row.get("file") or ""
+        if row.get("passage"):
+            mention["passage"] = row["passage"]
         mention["edit"] = self.may_edit_for(member, row)
         if row.get("step"):  # given by a workflow step: what it asks is its instructions, and why not is said, not guessed
             mention["step"] = True
@@ -424,10 +431,12 @@ the file in ``field`` it is about, when it is about a file rather than the field
         hidden = bool(row.get("field")) and any(f["name"] == row["field"] or f["path"] == row["field"]
                                                 for f in visibility.hidden_fields(self.hub, member, rt))
         if hidden:
-            mention["quote"], thread = "", None  # a passage of a field they may not read is not theirs to see
+            mention["quote"], thread = "", None
+            mention.pop("passage", None)  # a passage of a field they may not read is not theirs to see
         from . import keep  # (here: keep imports the hub, as this module does; an agent's kept words are framed for it)
-        for k in ("quote", "around"):  # words from the page: framed as the page's own text is
-            mention[k] = keep.framed_words(member, rec, mention[k])
+        for k in ("quote", "around", "passage"):  # words from the page: framed as the page's own text is
+            if k in mention:
+                mention[k] = keep.framed_words(member, rec, mention[k])
         out = {"mention": mention,
                "record": {k: v for k, v in keep.framed_for(self.hub, member, rec).items() if k != "meta"},
                "thread": thread,

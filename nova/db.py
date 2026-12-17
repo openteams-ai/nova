@@ -140,7 +140,7 @@ SHAPES = {
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it
-    "mentions": ("id", "id ref who member kind by anchor field file comment thread quote around at item run answered answered_at declined declined_at source deleted follow_up tool_calls read_docs writer edited step"),
+    "mentions": ("id", "id ref who member kind by anchor field file comment thread quote passage around at item run answered answered_at declined declined_at source deleted follow_up tool_calls read_docs writer edited step"),
     # a person's own choice about a record (nova/following.py): asked (they chose to follow), commented (following
     # came with their comment) or off (they stopped, which also stops a type's ``followers`` naming them); a person a
     # type's ``followers`` names and who never chose has no row

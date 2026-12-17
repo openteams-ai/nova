@@ -34,6 +34,7 @@ MAX_PARTS = 5000  # parts of one archive: more is not read
 MAX_COMMENTS = 2000  # comments of one file read
 MAX_LINKS = 50  # links of one comment read
 MAX_WORDS = 5000  # characters of one comment kept
+MAX_PASSAGE = 1000  # characters of the words one comment is attached to kept
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -108,6 +109,7 @@ def _keyed(rows: list[dict], parents: list[int | None]) -> list[dict]:
             r["parent"] = above
             keys[j] = above = _hash(r["author"], r["date"], above)
     for i, r in enumerate(rows):
+        r.setdefault("passage", "")
         r["key"] = keys[i]
         r["sent_key"] = _hash(r["key"], r["text"])
     return rows
@@ -158,6 +160,7 @@ def _docx(zf: zipfile.ZipFile) -> list[dict]:
     refs = {}  # w:id -> place of its reference in the document
     for el in doc.iter(W + "commentReference") if doc is not None else ():
         refs.setdefault(el.get(W + "id"), len(refs))
+    ranges = _docx_ranges(doc) if doc is not None else {}
     out, para_ids, placed = [], [], []
     for c in root.iter(W + "comment"):
         if len(out) >= MAX_COMMENTS:
@@ -193,6 +196,7 @@ def _docx(zf: zipfile.ZipFile) -> list[dict]:
                 "resolved": extra.get(pid, ("", False))[1],
                 "text": "\n".join(paras).strip()[:MAX_WORDS],
                 "links": links[:MAX_LINKS],
+                "passage": ranges.get(c.get(W + "id") or "", ""),
             }
         )
     at = {pid: i for i, pid in enumerate(para_ids) if pid}
@@ -202,10 +206,72 @@ def _docx(zf: zipfile.ZipFile) -> list[dict]:
     return _keyed([out[i] for i in order], [None if up[i] is None else back.get(up[i]) for i in order])
 
 
+def _walk(root):
+    """``root``'s tree in document order, without recursion: ``("start", el)``, ``("text", words)`` and ``("end", el)``."""
+    stack = [(root, False)]
+    while stack:
+        el, done = stack.pop()
+        if done:
+            yield "end", el
+            if el.tail:
+                yield "text", el.tail
+            continue
+        yield "start", el
+        stack.append((el, True))
+        if el.text:
+            yield "text", el.text
+        for child in reversed(list(el)):
+            stack.append((child, False))
+    # (the root's own tail is read as any other's, and is empty)
+
+
+def _docx_ranges(doc) -> dict[str, str]:
+    """The words each comment is attached to, by its ``w:id``: what lies between its ``commentRangeStart`` and its
+    ``commentRangeEnd`` in ``word/document.xml``. A point comment (a reference only) has none."""
+    W = "{%s}" % _W
+    open_: dict[str, list[str]] = {}
+    out: dict[str, str] = {}
+    for kind, el in _walk(doc):
+        if kind != "start":
+            continue
+        if el.tag == W + "commentRangeStart" and el.get(W + "id") is not None:
+            open_[el.get(W + "id")] = []
+        elif el.tag == W + "commentRangeEnd" and el.get(W + "id") in open_:
+            out[el.get(W + "id")] = "".join(open_.pop(el.get(W + "id"))).strip()[:MAX_PASSAGE]
+        elif el.tag == W + "t" and open_ and el.text:
+            for words in open_.values():
+                words.append(el.text)
+    return out
+
+
+def _odt_ranges(root) -> dict[str, str]:
+    """The words each named annotation is attached to, by its ``office:name``: what lies between the annotation and its
+    ``office:annotation-end``. An annotation with no name or no end (a point comment) has none. The words of the
+    annotations themselves are not part of any range."""
+    O = "{%s}" % _OFFICE
+    open_: dict[str, list[str]] = {}
+    out: dict[str, str] = {}
+    inside = 0  # depth within an annotation, whose own words are not the document's
+    for kind, el in _walk(root):
+        if kind == "start" and el.tag == O + "annotation":
+            inside += 1
+            if el.get(O + "name"):
+                open_[el.get(O + "name")] = []
+        elif kind == "end" and el.tag == O + "annotation":
+            inside -= 1
+        elif kind == "start" and el.tag == O + "annotation-end" and el.get(O + "name") in open_:
+            out[el.get(O + "name")] = "".join(open_.pop(el.get(O + "name"))).strip()[:MAX_PASSAGE]
+        if kind == "text" and not inside:
+            for words in open_.values():
+                words.append(el)
+    return out
+
+
 def _odt(zf: zipfile.ZipFile) -> list[dict]:
     root = filetext._xml(zf, "content.xml")
     if root is None:
         return []
+    ranges = _odt_ranges(root)
     O, L = "{%s}" % _OFFICE, "{%s}" % _LOEXT
     out, names, wanted = [], [], []
     notes = {O + "annotation", "{%s}annotation" % _OOO}  # a text's and a sheet's, and a slide's (Impress writes its own)
@@ -224,6 +290,7 @@ def _odt(zf: zipfile.ZipFile) -> list[dict]:
                 "resolved": (a.get(L + "resolved") or "") == "true",
                 "text": "\n".join(paras).strip()[:MAX_WORDS],
                 "links": links[:MAX_LINKS],
+                "passage": ranges.get(a.get(O + "name") or "", ""),
             }
         )
     at = {n: i for i, n in enumerate(names) if n}

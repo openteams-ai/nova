@@ -486,7 +486,8 @@ class Wopi:
                             sent = mentions.mention(
                                 member, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
                                 anchor=f"file:{field}:{t['key']}", quote=c["text"][:500], field=field, file=sess["name"],
-                                skip_refused=True, comment=c["key"], thread=t["key"], writer=writer)
+                                skip_refused=True, comment=c["key"], thread=t["key"], writer=writer,
+                                passage=c.get("passage") or t["comments"][0].get("passage") or "")
                             to = [r["member"] for r in sent]
                             self.hub.db.file_comments.insert(
                                 {"_id": f"{ref}|{field}|{c['sent_key']}", "ref": ref, "field": field, "key": c["key"],
