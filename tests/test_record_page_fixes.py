@@ -7,8 +7,8 @@ from collections import Counter
 
 import pytest
 
-from conftest import M, snapshot_onto
-from dmstree import build_dms, doc, folder, ref, space
+from conftest import M, tree_org
+from dmstree import doc, folder, ref, space
 from nova import schema
 from nova.web.server import App
 from test_type_language import PARENT, UNDER, moves_of
@@ -17,7 +17,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

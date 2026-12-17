@@ -10,15 +10,15 @@ import pytest
 from nova.hub import Denied
 from nova.web.server import App
 
-from conftest import M, item_for, snapshot_onto
-from dmstree import MIME, NOVA, build_dms, decide, doc, office, pdf, read, ref, space
+from conftest import M, item_for, tree_org
+from dmstree import MIME, NOVA, decide, doc, office, pdf, read, ref, space
 from test_office import _page, mock_cool  # noqa: F401 - mock_cool is a fixture
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

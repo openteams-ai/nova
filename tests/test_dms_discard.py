@@ -4,15 +4,15 @@ made again by Use this template or Make a template from this folder. It is still
 discarded. Everything is invented and built in code (tests/dmstree.py)."""
 import pytest
 
-from conftest import M, snapshot_onto
-from dmstree import (build_dms, decide, doc, from_folder, pdf, proposal_template, read, ref, release, space, status, tree_of, use)
+from conftest import M, tree_org
+from dmstree import (decide, doc, from_folder, pdf, proposal_template, read, ref, release, space, status, tree_of, use)
 from nova.hub import Denied, Invalid
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

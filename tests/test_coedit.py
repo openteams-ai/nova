@@ -14,8 +14,7 @@ import zipfile
 
 import pytest
 
-from conftest import M, make_doc, snapshot_onto
-from builders import dms as dms_data
+from conftest import M, make_doc, dms_org
 from nova import office_write
 from nova.hub import Denied, Invalid, member_ref
 from nova.integrations import collabora as cool
@@ -38,15 +37,11 @@ def stage(hub):
     Collabora. Yields ``(hub, wopi, host, ref, mention)``."""
     H.require_collabora()
 
-    def build(hub):
-        hub.approve_module_code(M(hub, "amara"), "dms")
-        hub.install_module(M(hub, "rana"), "dms")
-        dms_data.build(hub)
-        rana = M(hub, PERSON)
-        att = hub.add_file(rana, "Document", office_write.docx("Visitors", [("h1", "Visitors"), ("p", TEXT)]), "Visitors.docx", DOCX)
-        rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft", "file": att})
-        return f"Document/{rec['id']}"
-    ref = snapshot_onto(hub, "coedit:docs", build, modules=["dms"])
+    dms_org(hub)
+    rana = M(hub, PERSON)
+    att = hub.add_file(rana, "Document", office_write.docx("Visitors", [("h1", "Visitors"), ("p", TEXT)]), "Visitors.docx", DOCX)
+    rec = make_doc(hub, rana, {"title": "Visitors", "number": "SOP-021", "status": "draft", "file": att})
+    ref = f"Document/{rec['id']}"
     # the agent has the access any member of the author group has (the scheme's lists); it has no direct writes, and it is not
     # on the draft's edit list: what lets it edit is a person's comment that mentions it
     hub.authz.write([("group:document-author", "member", member_ref(AGENT))])

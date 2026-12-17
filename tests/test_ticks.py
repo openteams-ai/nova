@@ -268,9 +268,8 @@ def test_a_ticker_that_lost_the_claim_does_not_run_the_work(pollers, monkeypatch
 
 # ------------------------------------------------------------------------------------------ dms.watch-pages (#162)
 def test_document_control_brings_the_page_watch_clock_work(hub):
-    from conftest import snapshot_onto
-    from dmstree import build_dms
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    from conftest import tree_org
+    tree_org(hub)
     spec = hub.pack.ticks["dms.watch-pages"]
     assert spec["every"] == 900 and spec["name"] == "Page watch" and callable(spec["run"])
     calls = []
@@ -287,9 +286,8 @@ def test_document_control_brings_the_page_watch_clock_work(hub):
 
 
 def test_a_page_watch_that_cannot_write_is_raised_after_the_others_were_read(hub, monkeypatch):
-    from conftest import M, snapshot_onto
-    from dmstree import build_dms
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    from conftest import M, tree_org
+    tree_org(hub)
     for i in range(2):
         hub.create_record(M(hub, "sam"), "WatchedPage", {"title": f"P{i}", "address": f"https://example.org/{i}", "watcher": "sam"})
     read = []

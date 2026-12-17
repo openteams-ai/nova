@@ -6,8 +6,8 @@ import re
 import pytest
 
 import test_reach_core as reach
-from conftest import M, snapshot_onto
-from dmstree import build_dms, doc, pdf, read, ref, space
+from conftest import M, tree_org
+from dmstree import doc, pdf, read, ref, space
 from nova.hub import Denied
 from test_dms_revision import _released_then_revised
 from test_web import call, server, token  # noqa: F401 - server is a fixture
@@ -15,7 +15,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

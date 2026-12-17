@@ -7,14 +7,14 @@ import re
 
 import pytest
 
-from conftest import M, snapshot_onto
-from dmstree import build_dms, doc, folder, lib, proposal_template, read, ref, release, space, target, template, tree_of
+from conftest import M, tree_org
+from dmstree import doc, folder, lib, proposal_template, read, ref, release, space, target, template, tree_of
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, item_for, snapshot_onto
-from dmstree import (build_dms, decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, space, status,
+from conftest import M, item_for, tree_org
+from dmstree import (decide, doc, folder, link, package, pdf, proposal_template, read, ref, release, space, status,
                      target, tree_of, use)
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run, runs, step_state
@@ -18,7 +18,7 @@ from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

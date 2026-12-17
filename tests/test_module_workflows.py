@@ -10,7 +10,7 @@ import shutil
 import defs
 import pytest
 
-from conftest import words_file, give_workflow_to, M, item_for, snapshot_onto, make_doc as _make_doc, remove_module
+from conftest import words_file, give_workflow_to, M, item_for, dms_org, make_doc as _make_doc, remove_module
 from nova.hub import Denied, Invalid
 from test_web import call, server, token  # noqa: F401 - server is a fixture: the pages a signer reads
 
@@ -54,7 +54,7 @@ def docs(hub):
     def build(h):
         install(h, "dms")
         dms_data.build(h)
-    snapshot_onto(hub, "modwf:docs", build, modules=["dms"])
+    dms_org(hub)
     return hub
 
 

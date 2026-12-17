@@ -10,8 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from conftest import M, give_workflow_to, item_for, snapshot_onto
-from dmstree import build_dms, doc, ref, space
+from conftest import M, give_workflow_to, item_for, tree_org
+from dmstree import doc, ref, space
 from nova import internet, mcp_client
 from nova.hub import Invalid
 from test_module_workflows import open_run, runs
@@ -65,7 +65,7 @@ def site(monkeypatch):
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     for wid in ("dms-page-changed", "dms-page-unreadable", "dms-check-page-now"):
         give_workflow_to(hub, wid, "document-author")
     return hub

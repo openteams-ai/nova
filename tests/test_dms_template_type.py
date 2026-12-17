@@ -5,15 +5,15 @@ revision, read back as it was released. A document controller who wrote none of 
 everything below. Everything here is invented; the files are built in code."""
 import pytest
 
-from conftest import M, item_for, snapshot_onto
-from dmstree import NOVA, build_dms, decide, doc, folder, link, office, proposal_template, read, ref, release, space, status, template
+from conftest import M, item_for, tree_org
+from dmstree import NOVA, decide, doc, folder, link, office, proposal_template, read, ref, release, space, status, template
 from nova.hub import Denied, Invalid
 from test_module_workflows import open_run, runs
 
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     return hub
 
 

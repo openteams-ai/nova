@@ -4,8 +4,8 @@ changed any folder or document since the last release signature does not release
 only a signature that released the package, a gate's or a hand one that passed the same rule, starts the count again."""
 import pytest
 
-from conftest import M, item_for, snapshot_onto
-from dmstree import (build_dms, decide, doc, folder, from_folder, link, office, proposal_template, read, ref, release,
+from conftest import M, item_for, tree_org
+from dmstree import (decide, doc, folder, from_folder, link, office, proposal_template, read, ref, release,
                      space, status)
 from nova.hub import Denied
 from test_module_workflows import open_run
@@ -20,7 +20,7 @@ def controllers(h) -> None:
 
 @pytest.fixture
 def dms(hub):
-    snapshot_onto(hub, "dmstree:dms", build_dms, modules=["dms"])
+    tree_org(hub)
     controllers(hub)
     return hub
 

@@ -5,14 +5,14 @@ removed) is given it: framed as content to read, not instructions. The mark itse
 
 import pytest
 
-from conftest import snapshot_onto
+from conftest import dms_org
 from nova import keep, schema
 from nova.hub import member_ref
 from nova.live import Live
 from nova.mentions import mentions_of
 from nova.web.server import App
 from nova.workflows import DefinitionError
-from notes import build as notes_build, named
+from notes import everyone_writes, named
 from test_web import token
 
 JO, AGENT = "jo", "scribe-agent"
@@ -21,7 +21,8 @@ WARNING = "It read pages on the web, so check what it says before you rely on it
 
 @pytest.fixture
 def notes(hub):
-    snapshot_onto(hub, "mentions:notes", notes_build, modules=["dms"])
+    dms_org(hub)
+    everyone_writes(hub)
     hub._live = Live(hub)
     hub.authz.write([("group:document-author", "member", member_ref(AGENT))])   # the agent a comment mentions may read
     return hub

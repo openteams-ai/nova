@@ -4,7 +4,7 @@ module's upgrade carries documents an older version stored (status words, the ``
 from builders import dms as dms_data
 import pytest
 
-from conftest import M, snapshot_onto, make_doc
+from conftest import M, dms_org, make_doc
 from test_module_workflows import install
 
 
@@ -13,7 +13,7 @@ def dms(hub):
     def build(h):
         install(h, "dms")
         dms_data.build(h)
-    snapshot_onto(hub, "dms-page", build, modules=["dms"])
+    dms_org(hub)
     return hub
 
 
