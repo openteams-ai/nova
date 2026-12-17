@@ -42,6 +42,14 @@ request that only reads adds a read only when the counter is still the one it be
 The last two counters of a collection are kept (``_Shared``), within a bound on the whole. Outside any transaction or request
 every read goes to the database (an agent's step is a request for these only: ``reads_once(cached_only=True)``). A collection with no counter (never written through the store) is never kept, and what
 writes around the store (``cli`` loads, ``seed``'s drops, a test restoring a snapshot) calls ``forget_cache``.
+
+``get_many(ids)`` reads several documents by id in one ``$in`` query, through the same memos and process copy as ``get``. A
+transaction holds the plain inserts it makes to a collection of ``store.grouped`` (events, runs, items, tuples) and sends them in one
+``insert_many``: before any read, update or delete of that collection (and before an ``aggregate``, which may read any), and before
+the commit, so it always reads its own writes. A row's undo, ``on_write``, the counter bump and the memo's forgetting happen when it
+is inserted, as before; a block that is undone takes back what it holds without sending it. A duplicate key in a group is raised at
+the read or the commit that sends it (``DuplicateKey``; in ``dup_lost``, the track's events, ``Transient``, as another writer's append
+was).
 """
 
 from __future__ import annotations
