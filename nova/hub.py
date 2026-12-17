@@ -297,7 +297,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise SetupError(self.db.unfinished_load())  # half a seed, or one still being loaded
         # every write reads them: once in a transaction, and kept between transactions and requests (the store's notes)
         self.db.cache(*{t for t, _ in self.KINDS.values()}, "settings", "roles", "data_classes")
-        self.db.memoized_gets |= {"records", "members"}  # a write's checks read the same few records (what owns it, what it sits under) again and again
+        self.db.memoized_gets |= {"records", "members", "runs", "items"}  # a write's checks read the same few records (what owns it, what it sits under) again and again
         self.db.on_write.append(self._definition_written)  # a request that writes one reads them afresh from then on
         self.track = Track(self.db, hub_secret(self.state_dir), anchors_for(self.state_dir))
         self.track.barred = self.web_barred  # the bottom of the isolation of agents with internet access

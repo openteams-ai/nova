@@ -122,6 +122,15 @@ def _clone(x):
     return x
 
 
+def _ids(flt) -> list | None:
+    """The one id a filter names (``{"_id": x}`` and nothing else), so a write by it changes that document only; None for any other."""
+    if isinstance(flt, dict) and len(flt) == 1 and "_id" in flt:
+        x = flt["_id"]
+        if isinstance(x, (str, int)) and not isinstance(x, bool):
+            return [x]
+    return None
+
+
 def _get(doc, path: str):
     for part in path.split("."):
         if not isinstance(doc, dict):
@@ -374,7 +383,7 @@ class Collection:
         if "_id" not in doc:
             raise ValueError(f"a document for {self.name} needs an _id")
         with self.store.lock:
-            self.store._wrote(self.name)
+            self.store._wrote(self.name, [doc["_id"]])
             if not self.store._defer(self.name, [doc]):  # else: sent with the others, before the collection is read or changed
                 self.store._dup(lambda: self.c.insert_one(doc, session=self.store.session()))
             self.store._log(self.name, [(doc["_id"], None)])
@@ -390,7 +399,7 @@ class Collection:
         if any("_id" not in d for d in docs):
             raise ValueError(f"a document for {self.name} needs an _id")
         with self.store.lock:
-            self.store._wrote(self.name)
+            self.store._wrote(self.name, [d["_id"] for d in docs])
             if not self.store._defer(self.name, docs):
                 self.store._send(self.name, docs)
             self.store._log(self.name, [(d["_id"], None) for d in docs])
@@ -401,7 +410,7 @@ class Collection:
     def update(self, flt: dict, ops: dict, *, many: bool = False, upsert: bool = False) -> int:
         """How many documents matched (an upsert that inserted counts one)."""
         with self.store.lock:
-            self.store._wrote(self.name)
+            self.store._wrote(self.name, _ids(flt))
             self.store._flush(self.name)
             s = self.store.session()
             if self.store.logging():
@@ -427,7 +436,7 @@ class Collection:
     @_guarded
     def replace(self, doc: dict, *, upsert: bool = True) -> None:
         with self.store.lock:
-            self.store._wrote(self.name)
+            self.store._wrote(self.name, [doc["_id"]])
             self.store._flush(self.name)
             s = self.store.session()
             before = self.c.find_one({"_id": doc["_id"]}, session=s) if self.store.logging() else None
@@ -439,7 +448,7 @@ class Collection:
     @_guarded
     def delete(self, flt: dict, *, many: bool = True) -> int:
         with self.store.lock:
-            self.store._wrote(self.name)
+            self.store._wrote(self.name, _ids(flt))
             self.store._flush(self.name)
             s = self.store.session()
             before = list(self.c.find(flt, session=s, limit=0 if many else 1)) if self.store.logging() else []
@@ -452,7 +461,7 @@ class Collection:
     def find_one_and_update(self, flt: dict, ops: dict, *, sort=None, upsert: bool = False) -> dict | None:
         """Change the first match and return it as it is after the change: compare-and-set, claims, counters."""
         with self.store.lock:
-            self.store._wrote(self.name)
+            self.store._wrote(self.name, _ids(flt))
             self.store._flush(self.name)
             s = self.store.session()
             sort = _sort(sort) or None
@@ -703,13 +712,13 @@ class Store:
         if self._memo is not None and self._owner == threading.get_ident():
             if not (coll in self.memoized or (gets and coll in self.memoized_gets)):
                 return None
-            return self._memo.setdefault(coll, {})
+            return self._memo.setdefault("get:" + coll if gets else coll, {})
         once = getattr(self._request, "reads", None)
         if once is None or not (coll in self.memoized or coll in self.read_once or (gets and coll in self.read_once_gets)):
             return None
         if getattr(self._request, "cached_only", False) and coll not in self.cached:
             return None
-        return once.setdefault(coll, {})
+        return once.setdefault("get:" + coll if gets else coll, {})
 
     @contextlib.contextmanager
     def reads_once(self, cached_only: bool = False):
@@ -730,13 +739,27 @@ class Store:
         finally:
             self._request.reads = None
 
-    def _wrote(self, coll: str) -> None:
-        """``coll`` is written: what the transaction read of it may no longer be so."""
+    @staticmethod
+    def _forget(memo: dict, coll: str, ids) -> None:
+        """What a memo holds of ``coll`` after a write: all of it, or (``ids``: the write changed only the documents with these
+        ids) every read but those of the other documents by their ids, which it cannot have changed."""
+        memo.pop(coll, None)
+        if ids is None:
+            memo.pop("get:" + coll, None)
+        else:
+            gets = memo.get("get:" + coll)
+            if gets:
+                for i in ids:
+                    gets.pop(("get", i), None)
+
+    def _wrote(self, coll: str, ids=None) -> None:
+        """``coll`` is written: what the transaction read of it may no longer be so. ``ids``: only the documents with these ids
+        were changed (an insert, or an update, replace or delete by id), so the reads of the others by their ids stand."""
         if self._memo is not None:
-            self._memo.pop(coll, None)
+            self._forget(self._memo, coll, ids)
         once = getattr(self._request, "reads", None)
         if once is not None:
-            once.pop(coll, None)
+            self._forget(once, coll, ids)
         if coll in self.cached:
             if self._memo is not None and self._owner == threading.get_ident():
                 self._dirty.add(coll)
@@ -982,7 +1005,7 @@ class Store:
                 if not self._doomed:  # in a lost transaction there is nothing to undo, and nothing can be written
                     s = self._session
                     for coll, _id, before in reversed(log):
-                        self._wrote(coll)
+                        self._wrote(coll, [_id])
                         if before is None:
                             if not self._unsend(coll, _id):
                                 self.db[coll].delete_one({"_id": _id}, session=s)
