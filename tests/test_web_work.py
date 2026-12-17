@@ -604,6 +604,7 @@ class Held:
     answer_only_why = lambda self, m: "why"  # noqa: E731
     web_route_ok = Hub.web_route_ok
     web_barred = Hub.web_barred
+    web_file_reply = Hub.web_file_reply
     WEB_ROUTES = Hub.WEB_ROUTES
     WEB_COMMENT_ROUTES = Hub.WEB_COMMENT_ROUTES
     web_comments = lambda self, m: False  # noqa: E731 - the pack lets no web agent comment
@@ -613,6 +614,7 @@ class Held:
         self.engine = SimpleNamespace(web_work_ok=lambda item, member: ok, web_mention_ok=lambda item, member: False)
         self.db = SimpleNamespace(surviving=lambda f: f())
         self.track = SimpleNamespace(append=lambda *a, **kw: None)
+        self.mentions_now = SimpleNamespace()  # the office host is writing no reply of an agent's into a file
 
 
 BOT = {"id": "bot", "name": "Bot", "kind": "agent"}
