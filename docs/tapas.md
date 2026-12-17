@@ -376,7 +376,7 @@ those are mounted and, in Compose, their owner is set to `100000:100` once (the 
 that runs Nova from this image (Compose's `agents`) must set the same `NOVA_STATE` as `hub`, or it would make a sealing key
 of its own.
 
-mongod, SearXNG, rclone and the rest of the image are not part of Nova's runtime (which is the standard library, pymongo
+mongod, SearXNG, rclone, Graphviz and the rest of the image are not part of Nova's runtime (which is the standard library, pymongo
 and pypdf), and nothing of Nova depends on them.
 
 ### The icon and the card picture

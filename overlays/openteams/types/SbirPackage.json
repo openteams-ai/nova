@@ -204,6 +204,33 @@
       "show": false
     },
     {
+      "name": "portal_checklist",
+      "label": "Typed into the portal",
+      "type": "table",
+      "max_rows": 40,
+      "show": "record.portal_checklist != null and record.portal_checklist != []",
+      "help": "the parts the agency's portal asks to be typed in, from the solicitation's profile when the submission was made; tick each when done",
+      "column": [
+        {
+          "name": "name",
+          "label": "Part",
+          "type": "string",
+          "max_length": 200
+        },
+        {
+          "name": "guidance",
+          "label": "What it holds and its limit",
+          "type": "text",
+          "max_length": 1200
+        },
+        {
+          "name": "done",
+          "label": "Done",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
       "name": "withdrawn_reason",
       "label": "Why it was withdrawn",
       "type": "text",

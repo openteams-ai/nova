@@ -15,7 +15,7 @@ Notes for anyone, human or agent, changing this code.
   transactions; files in GridFS); there is no SQLite, not even for tests. pytest is for tests only.
   h5py is an optional extra (`nova[hdf5]`, in the image), imported only in `nova/seed_h5.py` and only when a seed is
   written or read as one HDF5 file.
-  mongod, SearXNG, rclone and Collabora (CODE, `--build-arg NOVA_COLLABORA=0` leaves it out) ship in the image beside Nova
+  mongod, SearXNG, rclone, Graphviz and Collabora (CODE, `--build-arg NOVA_COLLABORA=0` leaves it out) ship in the image beside Nova
   (`pixi.toml`, `Dockerfile`, `scripts/tapas-start.sh`) and are not part of its runtime.
 - **The core knows nothing about any one organization.** Anything of one trade belongs in that trade's own module. There are no packs: the layers are core, modules, connectors, the base
   organization and an overlay (`docs/overlays.md`). `tests/test_core_is_neutral.py` fails if the core's code, or any page
@@ -226,15 +226,18 @@ If you change one of these, add or update a test in `tests/test_rules.py` that s
 ## Checks before you finish
 
 The whole suite runs on GitHub Actions (`.github/workflows/tests.yml`) on every pull request and every push to main, so
-locally you run only the tests your change touches (`-k`, or the one file), not the whole suite.
+while building you run only the tests your change touches (`-k`, or the one file); the whole suite is the final cycle.
 `scripts/test-parallel.sh` keeps the hubs the tests start from in `${XDG_CACHE_HOME:-$HOME/.cache}/nova/test-hubs` between runs
 (files older than two days are removed; a file's name carries a fingerprint of the code, packs, helpers and defining test
 file, and of today's date, so a changed hub is built again); `NOVA_SNAPSHOTS_FRESH=1` builds them all anew for that run.
 CI always builds fresh.
-Test runs stop at the first failure: `scripts/test-parallel.sh` and every CI shard run pytest with `-x`, the first
-failing shard stops the others of its run, and one failing CI job cancels the rest. For the full list of failures use
-`NOVA_TEST_ALL=1 scripts/test-parallel.sh`, or on CI `gh workflow run tests.yml --ref <branch> -f all=true`
-(`-f coverage=true` always runs everything).
+While building or fixing, run targeted tests: the files or `-k` your change touches, plus the tests that list the
+overlay's or a module's parts exactly (expected actions and skills, sidebar views, the access table, the definitions
+layout). A targeted run (`scripts/test-parallel.sh tests/test_x.py`) stops at the first failure: pytest `-x`, and the
+first failing shard stops the others. A full run (the local suite with no files named, or CI) is the final cycle: it runs
+to the end and lists every failure, so all of them get fixed in one pass. `NOVA_TEST_ALL=1` makes a targeted run go to
+the end too; `NOVA_TEST_FAST=1` (locally) or `gh workflow run tests.yml --ref <branch> -f fast=true` (CI) makes a full
+run stop at the first failure. `-f coverage=true` always runs everything.
 
 ```sh
 scripts/test-mongo.sh   # a one-node MongoDB replica set on 127.0.0.1:27118; every test gets its own database

@@ -79,7 +79,7 @@ def _words(raw, key: str) -> list[str]:
 
 def followed_split(hub, listed: list[str]) -> tuple[list[str], list[str]]:
     """``(codes, skipped)``: the agencies asked for topics by the code the API is asked for, and the names of the ones left out because
-    they have no code (the API is asked for a code, never a full name). The organization's Agency records that are not retired, in the
+    they have no code (the API is asked for a code, never a full name). The organization's Agency records that are not retired and not part of another agency, in the
     order of their names; the setting's ``listed`` while it has no Agency record at all. Raises ValueError, in words, when every
     agency it has is retired, or none of the live ones has a code: there would be none to ask."""
     try:
@@ -88,7 +88,8 @@ def followed_split(hub, listed: list[str]) -> tuple[list[str], list[str]]:
         rows = []
     if not rows:
         return listed, []
-    live = sorted((r for r in rows if not r.get("retired")), key=lambda r: str(r.get("name") or "").casefold())
+    # an agency that is part of another (the Navy, of the Department of Defense) is not asked: SBIR.gov lists its topics under its parent
+    live = sorted((r for r in rows if not r.get("retired") and not r.get("part_of")), key=lambda r: str(r.get("name") or "").casefold())
     if not live:
         raise ValueError("Every agency is retired, so there is none to ask for topics: add an agency, or take one off retirement")
     codes = [" ".join(str(r.get("identifier") or "").split()) for r in live]

@@ -1,7 +1,7 @@
 {
-  "version": "19",
+  "version": "22",
   "base": "base",
-  "requires": ["dms>=54"],
+  "requires": ["dms>=59"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -37,8 +37,11 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.46",
+    "requires_core": "1.61",
     "changes": [
+      "22: accepting a batch uses the solicitation's profile (SbirSolicitation) when one is in force for a topic's solicitation number: a proposal cap (max_proposals) refuses the accept, in words and before anything is made, when it would pass the count of submissions not withdrawn; the profile's limits (words under each section, pages, font, size, margins) are given to the submission's package, so one over a limit is refused at send for review; the portal parts become a checklist on the submission (a new table, Typed into the portal); sections the template lacks or has out of order are said in a comment on the submission. With no profile in force the submission is made as before, with a comment saying no limits or checklist apply. The SBIR templates space says it holds them (a new field of DocumentSpace, set by the overlay's scripts), and a new SBIR template is offered only in it and its folders (the core's offered_in), never in another document space.",
+      "21: SBIR templates by agency and phase: a new kind of template, SbirTemplate, names its agency and phase (both required); an Agency can be part of another (the Navy of the Department of Defense), and only an agency that is part of none is asked for topics; a topic's branch is matched to an agency before its agency is; accepting a batch has a new step, openteams.sbir-find-template, that finds each topic's released template (its agency's and phase's, else its parent agency's, else the general SBIR submission template) before anything is made, and refuses in words when a topic has none or two are released for one agency and phase.",
+      "20: an SBIR solicitation profile (SbirSolicitation): what one solicitation asks of a proposal (sections of each phase, page limits, portal parts, options, format). The analyst agent drafts it from the solicitation's file, the SBIR lead approves it (signed) or sends it back, and an approved one supersedes an older one with the same number. Needs no core change.",
       "19: documents have no body (dms 57): an SBIR batch's words are its Word file. A batch kept before with words only in its body is still read from there for a submission's review; the text is shown as a comment by the document upgrade. Needs core 1.46.",
       "18: the SBIR monthly workflow has no limit of one batch a month: the clock still opens a month's batch once (and does nothing when the month has one), and a lead who starts it by hand opens a new run of the month, labelled December 2026-1, December 2026-2 and so on (the first run keeps the plain month). Each batch holds its run number (Run in the month).",
       "17: the overlay names no people: they come from Tapas (or `nova init --owner`), each admitted into groups by a member admin. The analyst agent is made with the first owner as its sponsor (its `sponsor` says first-owner), and the first owner holds the organization's owner relation. The SBIR lead is found from the SBIR lead group (one person; several: the Default owner setting names one; none: the month's run waits and tells the owners), no longer the member named in `lead`.",
@@ -268,6 +271,13 @@
       "openteams-sbir-monthly": {
         "start": ["sbir-lead"]
       },
+      "openteams-sbir-solicitation": {
+        "exits": {
+          "drafted": ["sbir-analyst"],
+          "approve": ["sbir-lead"],
+          "send-back": ["sbir-lead"]
+        }
+      },
       "openteams-sbir-submission": {
         "exits": {
           "filled": ["sbir-analyst"],
@@ -303,7 +313,7 @@
       "profile": {
         "model": "anthropic/claude-sonnet-5-5",
         "max_risk": "low",
-        "skills": ["openteams-sbir-review", "openteams-sbir-fill"],
+        "skills": ["openteams-sbir-review", "openteams-sbir-fill", "openteams-sbir-solicitation"],
         "thinking": "high"
       }
     }

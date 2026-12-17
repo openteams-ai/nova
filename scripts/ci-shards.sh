@@ -5,9 +5,10 @@
 # LOGDIR/shard-i.log and, when it ends, to the job log. The job fails when any shard does.
 # With NOVA_CI_COVERAGE set (a manual run asking for coverage), each shard runs under coverage and writes its data to
 # LOGDIR/coverage/cov.<host>.<pid>.<random> (a name without a leading dot, so the artifact upload keeps it).
-# The job stops at the first failure: each shard runs pytest with -x, and when one shard fails the others (and their
-# child processes) are stopped and the job fails at once. With NOVA_TEST_ALL=1 set (a manual run with all=true, and always
-# when measuring coverage) there is no -x and every shard runs to the end.
+# With NOVA_TEST_ALL=1 set (every CI run, unless a manual run asks for fast=true; always when measuring coverage) there is
+# no -x and every shard runs to the end. Without it (a manual run with fast=true) the job stops at the first failure: each
+# shard runs pytest with -x, and when one shard fails the others (and their child processes) are stopped and the job fails
+# at once.
 # This is not scripts/test-parallel.sh: that one shares a laptop between runs, which a runner never needs.
 set -u
 # only NOVA_TEST_ALL=1 (or true) runs every test to the end

@@ -4160,6 +4160,21 @@ class RecordPages:
                 return found
         return None
 
+    def offered_in(self, rt, place: dict) -> bool:
+        """Whether a record of the type ``rt`` is offered in ``place`` (a record that may own it, or a folder in one): the type's
+        ``offered_in`` holds for the record at the top of the place's owners (the place itself when it has none). An offer only; the
+        check that refuses a record is not this."""
+        cond = rt.doc.get("offered_in")
+        if not cond:
+            return True
+        top = place
+        for _, owner in self.hub.owners_up(place):
+            top = owner or top
+        top_rt = self.hub.record_type(top.get("resourceType") or "")
+        if top_rt is None:
+            return False
+        return schema.expr.holds(cond, schema.check_context(top_rt, top, self.hub.engine.now().date().isoformat()))
+
     def _owned_in(self, rt, owner: dict) -> bool:
         """Whether a record of the type ``rt`` may be owned by ``owner`` (a record): its type is, or is under, one the
         type's owner names."""

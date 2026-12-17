@@ -1,0 +1,154 @@
+{
+  "id": "openteams-sbir-solicitation",
+  "title": "Profile an SBIR solicitation",
+  "summary": [
+    "A solicitation's profile: what it asks of a proposal (the sections of each phase, page limits, what is typed into the portal, options and format).",
+    "The analyst agent drafts it from the solicitation's file; its words are text from outside, so they go only into the draft profile's own fields. The SBIR lead reads it,",
+    "may edit its tables by hand, and approves it (signed) or sends it back with a note (unsigned, a comment). Once approved it is in force, and an older profile",
+    "in force with the same solicitation number is superseded."
+  ],
+  "record": "SbirSolicitation",
+  "start": {
+    "to": "drafting",
+    "label": "Profile started"
+  },
+  "state": [
+    {
+      "id": "drafting",
+      "label": "Being drafted",
+      "tone": "active",
+      "work": [
+        {
+          "id": "draft",
+          "title": "Draft the solicitation's profile from its file",
+          "kind": "task",
+          "assign_to": "{{record.keeper}}",
+          "skill": "openteams-sbir-solicitation",
+          "risk": "low",
+          "context": ["provider:openteams-sbir-solicitation"],
+          "due": "2h",
+          "escalate_to": "sbir-lead",
+          "people_role": "sbir-lead",
+          "fields": [
+            {
+              "name": "profile",
+              "label": "The profile",
+              "type": "text",
+              "required": true,
+              "help": "one JSON object of the profile's fields and tables (see the skill)"
+            },
+            {
+              "name": "gaps",
+              "label": "What could not be established",
+              "type": "text",
+              "help": "what the solicitation did not say or was not shown, in a few sentences; empty only if nothing was missing"
+            }
+          ],
+          "instructions": [
+            "Read the solicitation shown under What this step reads and write its profile as one JSON object, from what it says and nothing else.",
+            "Leave out what it does not say. Nova writes it into the record for the SBIR lead to check."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "checking",
+      "label": "Being checked",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "check",
+          "title": "Check the profile against the solicitation, then approve it or send it back",
+          "kind": "gate",
+          "assign_to": "{{record.keeper}}",
+          "due": "7d",
+          "escalate_to": "sbir-manager",
+          "instructions": [
+            "Read the profile's fields and tables against the solicitation's file; you may correct the tables by hand first. Approve it: your decision signs it,",
+            "and it is in force. Or send it back and say what to change in your comment: that is not signed, and is written as a comment on the profile."
+          ],
+          "signer": "person",
+          "meaning": "I approve this solicitation profile",
+          "unsigned": ["send-back"],
+          "say_why": ["send-back"],
+          "context": ["draft"],
+          "context_note": "The analyst agent's profile is in the record's fields and tables, drafted from the solicitation's file; what it could not establish is a comment on the record."
+        }
+      ]
+    },
+    {
+      "id": "in-force",
+      "label": "In force",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "drafted",
+      "label": "Drafted",
+      "from": "drafting",
+      "to": "checking",
+      "do": [
+        {
+          "id": "write-profile",
+          "title": "Write the agent's profile into the record's fields and tables",
+          "action": "openteams.sbir-write-profile",
+          "unread": true,
+          "params": {
+            "profile": "{{draft.profile}}",
+            "gaps": "{{draft.gaps}}",
+            "agent": "{{draft.by_name}}",
+            "by_kind": "{{draft.by_kind}}",
+            "outside": "{{draft.outside}}"
+          },
+          "on_fail": "checking"
+        }
+      ]
+    },
+    {
+      "id": "approve",
+      "label": "Approve the profile",
+      "from": "checking",
+      "to": "in-force",
+      "do": [
+        {
+          "id": "in-force",
+          "title": "Put the profile in force",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "status": "in-force"
+            }
+          }
+        },
+        {
+          "id": "supersede",
+          "title": "Supersede an older profile in force with the same number",
+          "action": "openteams.sbir-supersede-profile",
+          "after": ["in-force"],
+          "params": {
+            "by": "{{check.by}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "send-back",
+      "label": "Send back to be drafted again",
+      "from": "checking",
+      "to": "drafting",
+      "do": [
+        {
+          "id": "sent-back-said",
+          "title": "Write the note as a comment on the profile",
+          "action": "record.comment",
+          "params": {
+            "by": "{{check.by}}",
+            "body": "Sent back: {{check.comment}}"
+          }
+        }
+      ]
+    }
+  ]
+}

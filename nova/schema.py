@@ -773,7 +773,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "adds", "adds_when", "members", "access", "also", "one_file"},
+         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
@@ -1872,6 +1872,17 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         if bad:
             problems.append('adds_when: a condition over the record, as in adds_when = "record.status != \'done\'": '
                             'its page offers to add under it only while it holds')
+    offered = doc.get("offered_in")
+    if offered is not None:
+        try:
+            if not isinstance(offered, str) or not offered.strip():
+                raise expr.ExprError("a condition")
+            bad = [p for p in expr.paths(offered) if not p.startswith("record.") and p != "today"]
+        except expr.ExprError:
+            bad = ["a condition"]
+        if bad:
+            problems.append('offered_in: a condition over the record at the top of the place (the space, for a folder in one), as in '
+                            'offered_in = "record.holds_templates": a page offers to make one there only while it holds')
     if doc.get("booking") is not None:
         problems += _check_booking(rt, doc["booking"])
     if doc.get("workflow") is not None:
