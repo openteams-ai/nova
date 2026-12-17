@@ -132,15 +132,18 @@ class LocalAuthorizer:
         db.cache("tuples")  # every check reads them: once in a transaction, and kept for the process (store's notes)
 
     def write(self, tuples):
-        with self.db:
-            for obj, rel, sub in tuples:
-                self.db.tuples.update({"_id": f"{obj}#{rel}@{sub}"},
-                                      {"$setOnInsert": {"object": obj, "relation": rel, "subject": sub}}, upsert=True)
+        want = {f"{obj}#{rel}@{sub}": {"_id": f"{obj}#{rel}@{sub}", "object": obj, "relation": rel, "subject": sub}
+                for obj, rel, sub in tuples}
+        if not want:
+            return
+        with self.db:  # the ones not there yet, in one read and one insert (an existing tuple is left as it is)
+            have = {r["_id"] for r in self.db.tuples.find({"_id": {"$in": list(want)}}, fields=["_id"])}
+            self.db.tuples.insert_many([d for i, d in want.items() if i not in have])
 
     def delete(self, tuples):
-        with self.db:
-            for obj, rel, sub in tuples:
-                self.db.tuples.delete({"_id": f"{obj}#{rel}@{sub}"})
+        ids = list(dict.fromkeys(f"{obj}#{rel}@{sub}" for obj, rel, sub in tuples))
+        if ids:
+            self.db.tuples.delete({"_id": {"$in": ids}})
 
     def read(self, *, obj=None, relation=None, subject=None):
         flt = {col: val for col, val in (("object", obj), ("relation", relation), ("subject", subject))

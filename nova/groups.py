@@ -80,13 +80,16 @@ class GroupsMixin:
             if not self._group_type_ready(actor):
                 return done
             gone = self.undefined_role_ids()
-            for row in self.db.roles.find({}, sort="name"):
+            rows = self.db.roles.find({}, sort="name")
+            kept = dict(zip((r["id"] for r in rows), self.db.records.get_many(f"{GROUP_TYPE}/{r['id']}" for r in rows)))  # every group's record, in one query
+            renamed = GROUP_TYPE in self.records.renames()
+            for row in rows:
                 gid = row["id"]
                 want = {"name": row["name"], "description": row.get("description") or "",
                         "people_only": bool(row.get("people_only")),
                         "agents_only": bool(row.get("agents_only")), "retired": gid in gone}
                 ref = self.group_ref(gid)
-                have = self.records.read(GROUP_TYPE, gid)
+                have = kept[gid]["data"] if kept.get(gid) else (self.records.read(GROUP_TYPE, gid) if renamed else None)
                 if have is None:
                     self.create_record(actor, GROUP_TYPE, {"id": gid, **want})
                     done["made"].append(gid)

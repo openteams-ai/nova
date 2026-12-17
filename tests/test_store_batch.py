@@ -270,3 +270,27 @@ def test_a_fixed_action_stays_within_its_round_trips(chores, monkeypatch):
 # measured: made 70 reads and 18 writes, then 129 and 45 in all (before: 82 and 21, then 167 and 55, with 13 trips for the events)
 MADE = {"reads": 76, "writes": 20}
 DONE = {"reads": 140, "writes": 48}
+
+
+def test_one_install_of_the_openteams_overlay_stays_within_its_round_trips(monkeypatch):
+    """Upper bounds for an install, and for the groups it keeps (``keep_groups``): the tuples it writes go in one read and one insert, and
+    the group records are read in one query. Measured: 356 reads and 129 writes, of which keep_groups 103 and 46 (before: 523 and 248, 118 and 51)."""
+    from nova.hub import Hub
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    trips = Trips(monkeypatch)
+    h = Hub(None, pack="openteams")
+    kept = []
+    real = Hub.keep_groups
+
+    def counted(self, *a, **k):
+        r0, w0 = trips.reads(), trips.writes()
+        try:
+            return real(self, *a, **k)
+        finally:
+            kept.append((trips.reads() - r0, trips.writes() - w0))
+    monkeypatch.setattr(Hub, "keep_groups", counted)
+    h.install("openteams")
+    assert trips.reads() <= 400 and trips.writes() <= 145
+    assert max(r for r, _ in kept) <= 115 and max(w for _, w in kept) <= 52
+    assert len(trips.of("tuples", "update_one")) == 0     # none written one by one
+    assert h.authz.read(obj="organization:main")             # and they are there
