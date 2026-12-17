@@ -441,7 +441,7 @@ def _package_kind(hub, kind) -> str:
     return kind
 
 
-SET_BY_MAKING = ("title", "keeper", "made_from", "made_from_revision", "every_field_required", "no_task", "gaps", "owned_by",
+SET_BY_MAKING = ("title", "keeper", "made_from", "made_from_revision", "every_field_required", "limits", "no_task", "gaps", "owned_by",
                 "parent", "status", "id", "resourceType")   # what making a package itself sets: ``fields`` may not name them
 
 
@@ -503,6 +503,7 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
         "keeper": keeper, **({"made_from_revision": info["revision"]} if info and info["revision"] is not None else {}),
         **({"every_field_required": True} if params.get("every_field_required") is True else {}),
         **({"no_task": True} if params.get("no_task") is True else {}),
+        **({"limits": limits} if (limits := lib.package_fields.check_limits(params.get("limits"))) else {}),   # noqa: F821
         **_own_fields(hub, kind, params.get("fields"))},
         run["id"], "package")
     result = copy_tree(hub, actor, tpl, package, keeper=keeper, mode="use", run_id=run["id"], reader=reader,
@@ -698,7 +699,7 @@ def _make_package(engine, run, step, params, actor, ref: str, rec: dict) -> tupl
     if found:
         return found, []
     made = act_use_template(engine, as_keeper, step, {"template": tpl, "where": where, "title": title, "keeper": keeper,
-                                                      **{k: params[k] for k in ("values", "values_from", "every_field_required", "no_task", "fields") if k in params},
+                                                      **{k: params[k] for k in ("values", "values_from", "every_field_required", "no_task", "fields", "limits") if k in params},
                                                       "kind": kind},
                             actor, released=info)   # the release was just checked for this reader: it is not read back again
     return str(made["package"]), list(made.get("gaps") or [])

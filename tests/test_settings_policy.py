@@ -64,7 +64,7 @@ def test_the_openteams_overlay_declares_its_sbir_settings():
     group = next(g for g in pack.settings if g["key"] == "sbir")
     assert {f["name"] for f in group["fields"]} >= {"lead", "space", "topics_folder", "submissions_folder"}
     assert not {"proposals_folder", "proposal_template"} & {f["name"] for f in group["fields"]}   # the proposal step is gone
-    assert pack.organization["requires_core"] == "1.46"
+    assert pack.organization["requires_core"] == "1.61"
 
 
 def test_a_declared_setting_is_proposed_and_approved_and_leaves_the_rest_of_the_overlays_table(yard):  # noqa: F811

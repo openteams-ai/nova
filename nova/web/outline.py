@@ -307,6 +307,8 @@ def adder(pages, me, kinds: list[str], *, by_owner: bool = True):
             rt = hub.record_type(t)
             if rt is None or not (pages._owned_in(rt, node["rec"]) if by_owner else pages._sits_under(rt, node["rec"])):
                 continue
+            if rt.doc.get("offered_in") and not pages.offered_in(rt, node["rec"]):   # a kind that belongs to some places only
+                continue
             if t not in makers:
                 makers[t] = pages._may_create(me, t)
             if makers[t]:

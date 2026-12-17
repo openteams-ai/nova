@@ -20,10 +20,11 @@ on:
         description: Measure line coverage and keep each job's data files as an artifact (slower)
         type: boolean
         default: false
-      # A run stops at the first failure (pytest -x in every shard, and one failing job cancels the others). To see every
-      # failure instead:  gh workflow run tests.yml --repo openteams-ai/nova --ref <branch> -f all=true
-      all:
-        description: Run every test to the end and let every job finish, for the full list of failures
+      # A run goes to the end and lists every failure (no pytest -x, and no job cancels the others). To stop at the first
+      # failure instead (pytest -x in every shard, and one failing job cancels the others):
+      #   gh workflow run tests.yml --repo openteams-ai/nova --ref <branch> -f fast=true
+      fast:
+        description: Stop at the first failure (pytest -x, and one failing job cancels the others)
         type: boolean
         default: false
 
@@ -41,10 +42,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 40
     strategy:
-      # tests stop at the first failure: one failing job cancels the rest, and inside a job the shards run pytest -x and the
-      # first failing shard stops its siblings. A manual run with all=true, or with coverage=true (coverage must
-      # measure everything), lets every job finish and runs every test.
-      fail-fast: ${{ !(inputs.all || inputs.coverage) }}
+      # every run goes to the end and lists every failure: no job cancels the others, and inside a job the shards run
+      # without pytest -x. Only a manual run with fast=true stops at the first failure (one failing job cancels the rest,
+      # the shards run pytest -x and the first failing shard stops its siblings); coverage=true always runs everything.
+      fail-fast: ${{ inputs.fast == true && !inputs.coverage }}
       matrix:
         job: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
@@ -102,7 +103,7 @@ jobs:
           echo "NOVA_TEST_BRIDGE=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')" >> "$GITHUB_ENV"
 
       - name: Run every test
-        if: inputs.all || inputs.coverage
+        if: ${{ !(inputs.fast == true) || inputs.coverage }}
         run: echo "NOVA_TEST_ALL=1" >> "$GITHUB_ENV"
 
       # Only a manual run with coverage=true comes here: on a pull request or a push inputs.coverage is empty and
