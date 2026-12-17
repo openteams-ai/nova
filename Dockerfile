@@ -71,7 +71,7 @@ FROM cool-key-${NOVA_COLLABORA} AS cool-key
 FROM ${BASE_IMAGE}
 ARG NOVA_COMMIT=unknown
 ARG NOVA_COLLABORA=1
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates graphviz && rm -rf /var/lib/apt/lists/*
 # Collabora Online (CODE) for the document page's viewer, when NOVA_COLLABORA is 1: the vendor's signed apt repository
 # (its keyring above), the versions pinned and checked after the install. The install's own proof key is removed (each
 # start makes one), the tools Nova does not use are removed, and /etc/passwd becomes a link to a file the start writes:
