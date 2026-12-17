@@ -255,6 +255,7 @@ def _read_rows(coll, flt: dict, limit: int) -> list[dict]:
     """The rows that match, in no order (the caller sorts, so the database never sorts what an index holds by
     something else)."""
     with coll.store.lock:
+        coll.store._flush(coll.name)
         return list(coll.c.find(flt, limit=limit, session=coll.store.session()))
 
 

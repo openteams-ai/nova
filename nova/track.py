@@ -215,8 +215,10 @@ class Track:
         return seq
 
     def head(self) -> dict | None:
-        """The newest event."""
-        return self.db.events.find_one(sort=[("_id", DESC)])
+        """The newest event. A transaction's appends are held and sent together (``Store.grouped``): the track alone appends,
+        each one numbered after the one before, so the newest of those held is the head, with no read."""
+        held = self.db.events.held()
+        return held[-1] if held else self.db.events.find_one(sort=[("_id", DESC)])
 
     def get(self, seq: int) -> dict | None:
         return self.db.events.get(seq) if seq is not None else None

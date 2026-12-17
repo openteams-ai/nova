@@ -265,6 +265,7 @@ class Collection:
                 cur = cur.limit(limit)
             return list(cur)
         with self.store.lock:
+            self.store._flush(self.name)
             return self._read(key, load)
 
     def find_one(self, flt: dict | None = None, *, sort=None, fields: list[str] | None = None) -> dict | None:
@@ -274,13 +275,59 @@ class Collection:
     @_guarded
     def get(self, _id) -> dict | None:
         with self.store.lock:
+            self.store._flush(self.name)
             return self._read(("get", _id), lambda: self.c.find_one({"_id": _id}, session=self.store.session()), gets=True)
+
+    @_guarded
+    def get_many(self, ids) -> list[dict | None]:
+        """``get`` of each of ``ids``, in one query: a list as long as ``ids``, row for row in the order asked (an id asked twice
+        gives its row twice), and ``None`` in the place of an id with no row (``None`` itself is no id and has none). It goes
+        through what ``get`` does: a row the transaction's or request's memo, or the process's copy (``cache``), has is given
+        from memory, only the rest is asked of the database (one ``$in``), and each row read is kept as ``get`` keeps it, so
+        the ``get`` of it that follows costs nothing. Each row is its own copy."""
+        ids = list(ids)
+        st = self.store
+        with st.lock:
+            st._flush(self.name)
+            memo = st._memo_of(self.name, gets=True)
+            ver = st._cache_ver(self.name)
+            got: dict = {}
+            want: list = []
+            for i in dict.fromkeys(i for i in ids if i is not None):
+                key = ("get", i)
+                if memo is not None and key in memo:
+                    got[i] = memo[key]
+                    continue
+                hit = SHARED.get(st._dbid, self.name, ver, key) if ver is not None else _MISS
+                if hit is not _MISS:
+                    if memo is not None:
+                        memo[key] = _clone(hit)
+                    got[i] = hit
+                else:
+                    want.append(i)
+            if want:
+                rows = {r["_id"]: r for r in self.c.find({"_id": {"$in": want}}, session=st.session())}
+                keep = ver is not None and st._cache_may_keep(self.name, ver)
+                for i in want:
+                    got[i] = row = rows.get(i)
+                    if memo is not None:
+                        memo[("get", i)] = _clone(row)
+                    if keep:
+                        SHARED.put(st._dbid, self.name, ver, ("get", i), _clone(row))
+            return [_clone(got[i]) if i is not None else None for i in ids]
+
+    def held(self) -> list[dict]:
+        """The documents this transaction has inserted that are not yet sent to the database (``Store.grouped``), oldest first,
+        as copies. Empty outside a transaction and for a collection whose inserts are sent one by one."""
+        with self.store.lock:
+            return [_clone(d) for d in self.store._pending_of(self.name)]
 
     def prefetch(self, ids) -> None:
         """The documents with these ids, read in one query and kept for the rest of the request (``Store.reads_once``), so
         the reads of each of them by its id that follow (``get``) cost none. Nothing outside such a request, and for a
         collection whose reads are not kept so."""
         with self.store.lock:
+            self.store._flush(self.name)
             memo = self.store._memo_of(self.name, gets=True)
             if memo is None:
                 return
@@ -297,11 +344,13 @@ class Collection:
     @_guarded
     def count(self, flt: dict | None = None) -> int:
         with self.store.lock:
+            self.store._flush(self.name)
             return self._read(("count", repr(flt)), lambda: self.c.count_documents(flt or {}, session=self.store.session()))
 
     @_guarded
     def distinct(self, field: str, flt: dict | None = None) -> list:
         with self.store.lock:
+            self.store._flush(self.name)
             return self._read(("distinct", field, repr(flt)), lambda: sorted(
                 self.c.distinct(field, flt or {}, session=self.store.session()), key=lambda v: (str(type(v)), v)))
 
@@ -314,6 +363,7 @@ class Collection:
     def aggregate(self, pipeline: list[dict], collation: dict | None = None) -> list[dict]:
         """``collation``: how the database compares text in a sort (``nova.natural.COLLATION``)."""
         with self.store.lock:
+            self.store._flush_all()  # a pipeline may read other collections too
             return list(self.c.aggregate(pipeline, session=self.store.session(), **({"collation": collation}
                                                                                    if collation else {})))
 
@@ -325,7 +375,8 @@ class Collection:
             raise ValueError(f"a document for {self.name} needs an _id")
         with self.store.lock:
             self.store._wrote(self.name)
-            self.store._dup(lambda: self.c.insert_one(doc, session=self.store.session()))
+            if not self.store._defer(self.name, [doc]):  # else: sent with the others, before the collection is read or changed
+                self.store._dup(lambda: self.c.insert_one(doc, session=self.store.session()))
             self.store._log(self.name, [(doc["_id"], None)])
         return doc
 
@@ -340,12 +391,8 @@ class Collection:
             raise ValueError(f"a document for {self.name} needs an _id")
         with self.store.lock:
             self.store._wrote(self.name)
-            try:
-                self.store._dup(lambda: self.c.insert_many(docs, session=self.store.session()))
-            except BulkWriteError as exc:
-                if any(e.get("code") == 11000 for e in (exc.details or {}).get("writeErrors", [])):
-                    raise DuplicateKey(str(exc)) from None
-                raise
+            if not self.store._defer(self.name, docs):
+                self.store._send(self.name, docs)
             self.store._log(self.name, [(d["_id"], None) for d in docs])
         return docs
 
@@ -355,6 +402,7 @@ class Collection:
         """How many documents matched (an upsert that inserted counts one)."""
         with self.store.lock:
             self.store._wrote(self.name)
+            self.store._flush(self.name)
             s = self.store.session()
             if self.store.logging():
                 before = list(self.c.find(flt, session=s, limit=0 if many else 1))
@@ -380,6 +428,7 @@ class Collection:
     def replace(self, doc: dict, *, upsert: bool = True) -> None:
         with self.store.lock:
             self.store._wrote(self.name)
+            self.store._flush(self.name)
             s = self.store.session()
             before = self.c.find_one({"_id": doc["_id"]}, session=s) if self.store.logging() else None
             r = self.store._dup(lambda: self.c.replace_one({"_id": doc["_id"]}, doc, upsert=upsert, session=s))
@@ -391,6 +440,7 @@ class Collection:
     def delete(self, flt: dict, *, many: bool = True) -> int:
         with self.store.lock:
             self.store._wrote(self.name)
+            self.store._flush(self.name)
             s = self.store.session()
             before = list(self.c.find(flt, session=s, limit=0 if many else 1)) if self.store.logging() else []
             r = (self.c.delete_many if many else self.c.delete_one)(flt, session=s)
@@ -403,6 +453,7 @@ class Collection:
         """Change the first match and return it as it is after the change: compare-and-set, claims, counters."""
         with self.store.lock:
             self.store._wrote(self.name)
+            self.store._flush(self.name)
             s = self.store.session()
             sort = _sort(sort) or None
             before = self.c.find_one(flt, sort=sort, session=s) if self.store.logging() else None
@@ -493,6 +544,9 @@ class Store:
         self._dirty: set[str] = set()  # cached collections the open transaction wrote: read as it has them, kept nowhere
         self._bumped: set[str] = set()  # ... whose counter it has raised
         self._gens_made = False  # every cached collection has its counter (made at the first transaction)
+        self.grouped: set[str] = {"events", "runs", "items", "tuples"}  # collections whose plain inserts a transaction sends together
+        self.dup_lost: set[str] = {"events"}  # ... of which a duplicate _id is another writer's append: the transaction is lost (Transient)
+        self._pending: dict[str, list[dict]] = {}  # the open transaction's inserts not yet sent: {collection: [documents]}
 
     def __getitem__(self, name: str) -> Collection:
         c = self._colls.get(name)
@@ -694,6 +748,60 @@ class Store:
         for fn in self.on_write:
             fn(coll)
 
+    # grouped inserts --------------------------------------------------------------------------------------------------
+    def _pending_of(self, coll: str) -> list[dict]:
+        return self._pending.get(coll, ()) if self._owner == threading.get_ident() else ()
+
+    def _defer(self, coll: str, docs: list[dict]) -> bool:
+        """Hold these inserts to send with the others (True), when the open transaction is this thread's and ``coll`` is a
+        grouped collection; else False, and the caller sends them now."""
+        if coll not in self.grouped or not self.in_transaction() or self._doomed:
+            return False
+        self._pending.setdefault(coll, []).extend(_clone(d) for d in docs)
+        return True
+
+    def _send(self, coll: str, docs: list[dict], s=None) -> None:
+        """Insert these documents in one round trip. A duplicate key is a ``DuplicateKey``."""
+        if not docs:
+            return
+        s = s or self.session()
+        try:
+            if len(docs) == 1:
+                self._dup(lambda: self.db[coll].insert_one(docs[0], session=s))
+            else:
+                self._dup(lambda: self.db[coll].insert_many(docs, session=s))
+        except BulkWriteError as exc:
+            if any(e.get("code") == 11000 for e in (exc.details or {}).get("writeErrors", [])):
+                raise DuplicateKey(f"{coll}: one of {len(docs)} documents sent together has a key that is taken: {exc}") from None
+            raise
+
+    def _flush(self, coll: str, s=None) -> None:
+        """Send what the transaction holds for ``coll`` before it is read, changed or committed (it reads its own writes).
+        Pending inserts are removed first: a refused group is not sent twice, and what it already put in is undone as any row."""
+        docs = self._pending.pop(coll, None)
+        if docs:
+            try:
+                self._send(coll, docs, s)
+            except DuplicateKey as exc:
+                if coll in self.dup_lost:
+                    self._lost()
+                    raise Transient(f"{coll}: a document was appended by another writer: {exc}") from None
+                raise
+
+    def _flush_all(self, s=None) -> None:
+        for coll in list(self._pending):
+            self._flush(coll, s)
+
+    def _unsend(self, coll: str, _id) -> bool:
+        """Take back an insert not sent yet (a rolled-back block): True if it was held."""
+        held = self._pending.get(coll)
+        if held:
+            for k in range(len(held) - 1, -1, -1):
+                if held[k].get("_id") == _id:
+                    del held[k]
+                    return True
+        return False
+
     def _log(self, coll: str, before: list[tuple]) -> None:
         if self.logging():
             self._undo[-1].extend((coll, i, d) for i, d in before)
@@ -795,6 +903,7 @@ class Store:
                     raise
                 self._owner = threading.get_ident()
                 self._undo = []
+                self._pending = {}
                 self._doomed = False
                 self._veto = None
                 self._memo = {}
@@ -825,7 +934,7 @@ class Store:
     def __exit__(self, exc_type, exc, tb):
         self._depth -= 1
         replay = []
-        lost = veto = None
+        lost = veto = flush_failed = None
         if exc is not None and is_transient(exc) and self._owner == threading.get_ident():
             self._doomed = True
         try:
@@ -845,18 +954,29 @@ class Store:
                             lost = Transient("the transaction was lost (another writer, or a failover); the work "
                                              "is run again")
                     else:
-                        self._commit(s)
+                        try:
+                            self._flush_all(s)  # what the transaction holds is sent before it is committed
+                        except BaseException as e:
+                            if s.in_transaction:
+                                try:
+                                    s.abort_transaction()
+                                except PyMongoError:
+                                    pass
+                            flush_failed = Transient(str(e)) if isinstance(e, PyMongoError) and is_transient(e) else e
+                        else:
+                            self._commit(s)
                 finally:
                     s.end_session()
                     self._owner = None
                     self._undo = []
+                    self._pending = {}
                     self._memo = None
                     self._txn_gens, self._dirty, self._bumped = None, set(), set()
                     survivors, self._survivors = self._survivors, []
                     self._give_lease()
                 # a lost transaction is run again by atomic(), which records its refusals afresh
                 if not doomed:
-                    replay = [x[1] for x in survivors if exc_type or veto or x[2]]
+                    replay = [x[1] for x in survivors if exc_type or veto or flush_failed or x[2]]
             elif exc_type:
                 log = self._undo.pop()
                 if not self._doomed:  # in a lost transaction there is nothing to undo, and nothing can be written
@@ -864,7 +984,8 @@ class Store:
                     for coll, _id, before in reversed(log):
                         self._wrote(coll)
                         if before is None:
-                            self.db[coll].delete_one({"_id": _id}, session=s)
+                            if not self._unsend(coll, _id):
+                                self.db[coll].delete_one({"_id": _id}, session=s)
                         else:
                             self.db[coll].replace_one({"_id": _id}, before, upsert=True, session=s)
                     for x in self._survivors:
@@ -876,6 +997,8 @@ class Store:
                     self._undo[-1].extend(done)  # the block around it may still be undone
             for fn in replay:  # writes that must outlive a rollback (a refusal in the audit track)
                 self.atomic(fn)
+            if flush_failed is not None:  # the grouped inserts were refused at the commit: nothing is kept
+                raise flush_failed
         finally:
             self.lock.release()
         if lost is not None:
