@@ -60,6 +60,10 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
+      # The dms module draws a DOT figure with Graphviz's dot (tests/test_dms_figures.py fails on CI where it is missing)
+      - name: Graphviz
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends graphviz
+
       # scripts/test-mongo.sh uses .venv/bin/python (pymongo) to see the replica set is primary
       - name: Install
         run: |
