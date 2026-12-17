@@ -985,7 +985,7 @@ ACTION_PARAMS = {
         {"name": "every_field_required", "label": "Every field required", "type": "boolean",
          "help": "the package is not sent for review, approved or released while any field of its documents is empty, still shows the template's guidance, or is marked {REQUIRES INPUT}"},
         {"name": "limits", "label": "Limits", "type": "object",
-         "help": "what the package's documents may not go over, each part optional: fields {tag: most words}, sections {heading: most words} (the words under a heading of a Word document), pages {document title: most pages}, format {font, size (points), margins_in}; the package is not sent for review, approved or released while one is over"},
+         "help": "what the package's documents may not go over, each part optional: fields {tag: most words}, sections {heading: most words} (the words under a heading of a Word document), pages {document title: most pages}, format {font, size (points, the smallest), size_max (points, the largest), margins_in}; the package is not sent for review, approved or released while one is over"},
     ],
     "dms.package-fields": [
         {"name": "package", "label": "Package", "type": "string",

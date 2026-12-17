@@ -110,7 +110,7 @@
     {
       "remark": [
         "by: set when the package is made (dms.make-package, limits): {fields: {tag: most words}, sections: {heading: most words},",
-        "pages: {document title: most pages}, format: {font, size, margins_in}}, each part optional; while it is set, the package is",
+        "pages: {document title: most pages}, format: {font, size (smallest), size_max (largest), margins_in}}, each part optional; while it is set, the package is",
         "not sent for review, approved or released while a document in it is over one (the check dms.package-filled)"
       ],
       "name": "limits",
