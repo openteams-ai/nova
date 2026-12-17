@@ -4,7 +4,8 @@
     "the two things it adds are its agency and its phase. Accepting a batch (openteams.sbir-find-template) finds, for each topic, the released one for the topic's agency and phase, else for the agency",
     "that agency is part of (same phase), else the general template (a plain Template titled \"SBIR submission template\", for any phase), and the submission is made from it. A topic whose row names no phase is a Phase I one.",
     "extends: a kind of Template: its states, locks, release signature and access are the template's; its workflow is dms-template",
-    "agency, phase: both required, so no SBIR template is for no one; two released templates for one agency and phase are refused when a batch is accepted (a topic must have one answer), so revise the one in use instead of releasing a second; one for each phase of the same agency is fine"
+    "agency, phase: both required, so no SBIR template is for no one; two released templates for one agency and phase are refused when a batch is accepted (a topic must have one answer), so revise the one in use instead of releasing a second; one for each phase of the same agency is fine",
+    "offered_in: a new SBIR template is offered (New, +) only in the SBIR Templates space and its folders, never in another document space"
   ],
   "id": "SbirTemplate",
   "extends": "Template",
@@ -37,5 +38,6 @@
       "required": true,
       "help": "the phase of the topics whose submissions are made from this template (one released template for each agency and phase)"
     }
-  ]
+  ],
+  "offered_in": "record.holds_templates"
 }

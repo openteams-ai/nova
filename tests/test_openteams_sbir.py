@@ -3003,7 +3003,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
     assert {"Agency", "SbirBatch", "SbirPackage", "DocumentSpace"} <= types and "WikiPage" not in types and "SbirProposal" not in types
     assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst"]
     assert pack.internet["agents"] == ["sbir-analyst"] and pack.internet["mcp"] == [] and pack.internet["search"] == {"provider": "none"}
-    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-fill.json", "openteams-sbir-review.json"]
+    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-fill.json", "openteams-sbir-review.json", "openteams-sbir-solicitation.json"]
 
 
 def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_links_to_its_agency():
