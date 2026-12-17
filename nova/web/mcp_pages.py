@@ -236,6 +236,8 @@ class McpPages:
                     btns += (f'<form method="post" action="/settings/connections/{e(s["id"])}/approve" '
                              f'class="inline"><button data-confirm="Let them connect to {e(s["name"])}? You sign '
                              f'it.">Approve</button></form>')
+                elif owner and me["id"] in {req_["by"], *req_.get("asked_by", [])} and hub.may_approve_alone(me, "you asked for it"):
+                    btns += self._alone_form(me, f"/settings/connections/{e(s['id'])}/approve")
                 if owner:
                     btns += (f'<form method="post" action="/settings/connections/{e(s["id"])}/withdraw" '
                              f'class="inline"><button class="secondary">Withdraw</button></form>')
@@ -363,7 +365,7 @@ class McpPages:
                 mcp.ask_access(hub, me, sid, roles=many("roles"), members=many("members"), clients=clients,
                                reason=str(f.get("reason", "")), acknowledged=f.get("acknowledged") == "1")
             elif verb == "approve":
-                mcp.approve_access(hub, me, sid)
+                mcp.approve_access(hub, me, sid, self._alone_reason(req, f))
             elif verb == "withdraw":
                 mcp.withdraw_access(hub, me, sid)
             else:

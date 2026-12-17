@@ -957,7 +957,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if verb == "roles":
             return hub.set_roles(me, mid, list(b.get("roles", [])))
         if verb == "approve-roles":
-            return hub.approve_roles(me, mid)
+            return hub.approve_roles(me, mid, self._alone_reason(req, b))
         if verb == "withdraw-roles":
             hub.withdraw_roles(me, mid)
             return {"withdrawn": True}
@@ -967,7 +967,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             return hub.propose_agent_profile(me, mid, {k: v for k, v in b.items() if k != "note"},
                                              str(b.get("note", "")))
         if verb == "approve-profile":
-            return hub.approve_agent_profile(me, mid, int(b.get("version", 0)), str(b.get("meaning", "")))
+            return hub.approve_agent_profile(me, mid, int(b.get("version", 0)), str(b.get("meaning", "")),
+                                             self._alone_reason(req, b))
         if verb == "withdraw-profile":
             hub.withdraw_agent_profile(me, mid, int(b.get("version", 0)), str(b.get("reason", "")))
             return {"withdrawn": True}
@@ -975,7 +976,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             return hub.request_switch_off(me, mid, str(b.get("reason", "")), hand_over=b.get("hand_over"),
                                           stop=b.get("stop"), work=b.get("work"))
         if verb == "approve-switch-off":
-            return hub.approve_switch_off(me, mid)
+            return hub.approve_switch_off(me, mid, self._alone_reason(req, b))
         if verb == "withdraw-switch-off":
             hub.withdraw_switch_off(me, mid)
             return {"withdrawn": True}
@@ -5047,6 +5048,25 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             return
         self.hub.reauthenticate(req["me"], given)
 
+    def _alone_reason(self, req, f) -> str:
+        """The reason an organization owner gives to approve a change alone (``alone`` in the form or body), or "" for a plain
+        approval. Only a person at a page, signed in: never a bearer call (a token, the owner's own too). The signer is
+        confirmed as for any signature."""
+        reason = str(f.get("alone", "") or "").strip()
+        if not reason:
+            return ""
+        if not req.get("cookie_session"):
+            raise Denied("a change is approved alone from the page, by the owner signed in, never with a token")
+        self._confirm_signer(req, f)
+        return reason
+
+    def _alone_form(self, me, action: str, hidden: str = "") -> str:
+        """The form offering "approve alone, as the organization's owner": a reason, and the signer's confirmation."""
+        return (f'<form method="post" action="{action}" class="card alone-form">{hidden}'
+                f'<label>Reason for approving alone *<textarea name="alone" rows="2" maxlength="{self.hub.ALONE_REASON_MAX}" '
+                f'required></textarea></label>{self._sign_prompt(me)}'
+                f'<button class="danger">Approve alone, as the organization\'s owner</button></form>')
+
     def _already_done(self, req, iid: str, back: str | None) -> Rendered | None:
         """The page for a move on work that was finished already (a second click, two people or two tabs at once):
         what it was, who finished it and when, and the way back to its record. None while the work is still open."""
@@ -5940,6 +5960,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if hub.is_policy_owner(me) and me["kind"] == "person" and me["id"] not in (req["by"], mid):
             btns += (f'<form method="post" action="/team/{e(mid)}/approve-disable" class="inline">'
                      f'<button class="danger">Approve: switch {e(m["name"])} off</button></form>')
+        elif me["id"] == req["by"] and me["id"] != mid and hub.may_approve_alone(me, "you asked for it"):
+            btns += self._alone_form(me, f"/team/{e(mid)}/approve-disable")
         if me["id"] != mid and (me["id"] == req["by"] or hub.is_policy_owner(me)):  # never the one it is about
             btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-disable" class="inline">'
                      f'<button class="secondary">{"Withdraw" if me["id"] == req["by"] else "Decline"}</button></form>')
@@ -6169,6 +6191,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 btns += (f'<form method="post" action="/team/{e(mid)}/approve-profile" class="inline"><input '
                          f'type="hidden" name="version" value="{prop["version"]}"><button>Approve version '
                          f'{prop["version"]}</button></form>')
+            elif me["id"] == prop["author"] and hub.may_approve_alone(me, "you proposed it"):
+                btns += self._alone_form(me, f"/team/{e(mid)}/approve-profile",
+                                         f'<input type="hidden" name="version" value="{prop["version"]}">')
             if me["id"] == prop["author"] or hub.is_policy_owner(me):
                 btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-profile" class="inline"><input '
                          f'type="hidden" name="version" value="{prop["version"]}"><button class="secondary">'
@@ -6243,6 +6268,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             if hub.is_policy_owner(me) and me["id"] not in {pending["by"], mid, *pending.get("asked_by", [])}:
                 btns += (f'<form method="post" action="/team/{e(mid)}/approve-roles" class="inline">'
                          f'<button>Approve these groups</button></form>')
+            elif (hub.is_policy_owner(me) and mid != me["id"] and me["id"] in {pending["by"], *pending.get("asked_by", [])}
+                  and hub.may_approve_alone(me, "you asked for it")):
+                btns += self._alone_form(me, f"/team/{e(mid)}/approve-roles")
             if admin or hub.is_policy_owner(me):
                 btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-roles" class="inline">'
                          f'<button class="secondary">Withdraw the request</button></form>')
@@ -6348,7 +6376,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             if verb == "roles":
                 hub.set_roles(me, mid, many("roles"))
             elif verb == "approve-roles":
-                hub.approve_roles(me, mid)
+                hub.approve_roles(me, mid, self._alone_reason(req, f))
             elif verb == "withdraw-roles":
                 hub.withdraw_roles(me, mid)
             elif verb == "sponsor":
@@ -6366,7 +6394,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                                     "settle": bool(f.get("settle"))},
                                           str(f.get("note", "")))
             elif verb == "approve-profile":
-                hub.approve_agent_profile(me, mid, int(f.get("version") or 0))
+                hub.approve_agent_profile(me, mid, int(f.get("version") or 0), alone=self._alone_reason(req, f))
             elif verb == "withdraw-profile":
                 hub.withdraw_agent_profile(me, mid, int(f.get("version") or 0), str(f.get("reason", "")))
             elif verb == "ask-disable":
@@ -6380,7 +6408,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             done = self.MEMBER_DONE.get(verb)
             raise Redirect(f"/team/{mid}" + (f"?done={verb}" if done else ""))
         if verb == "approve-disable":
-            out = hub.approve_switch_off(me, mid)
+            out = hub.approve_switch_off(me, mid, self._alone_reason(req, f))
         else:
             hand, stop = self._fates(f)
             out = hub.set_status(me, mid, "active" if verb == "enable" else "disabled", f.get("reason", ""),

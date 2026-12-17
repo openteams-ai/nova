@@ -418,6 +418,14 @@ def cmd_token(args):
     print(hub.issue_token(actor, args.member, args.label or "cli", scope="portal" if args.portal else "api"))
 
 
+def _alone(hub, args) -> str:
+    """``--alone "<reason>"``: the organization's owner (``--as``) approves alone; the track says it was the command line."""
+    reason = getattr(args, "alone", None) or ""
+    if reason:
+        hub.alone_via = "command line"
+    return reason
+
+
 def cmd_member(args):
     """Add members and change groups, sponsors, profiles and credentials, as a member admin would on the Team page."""
     hub = build_hub(args)
@@ -430,7 +438,7 @@ def cmd_member(args):
         out = hub.set_roles(actor, args.id, args.group or [])
         print(f"{out['name']} is in: {', '.join(out['roles']) or 'no groups'}")
     elif args.sub == "approve-groups":
-        out = hub.approve_roles(actor, args.id)
+        out = hub.approve_roles(actor, args.id, _alone(hub, args))
         print(f"{out['name']} is in: {', '.join(out['roles'])}")
     elif args.sub == "sponsor":
         out = hub.set_sponsor(actor, args.id, args.sponsor)
@@ -483,7 +491,7 @@ def cmd_member(args):
             print(f"asked: a second policy owner approves with nova member approve-disable {args.id} "
                   f"--as <another policy owner>")
     elif args.sub == "approve-disable":
-        out = hub.approve_switch_off(actor, args.id)
+        out = hub.approve_switch_off(actor, args.id, _alone(hub, args))
         print(f"{out['name']} is switched off")
     elif args.sub == "withdraw-disable":
         hub.withdraw_switch_off(actor, args.id)
@@ -507,7 +515,7 @@ def cmd_member(args):
             print(f"proposed version {out['version']} of {args.id}'s profile; it takes effect when another policy "
                   f"owner approves it: nova member approve-profile {args.id} {out['version']} --as <policy owner>")
     elif args.sub == "approve-profile":
-        out = hub.approve_agent_profile(actor, args.id, args.version)
+        out = hub.approve_agent_profile(actor, args.id, args.version, alone=_alone(hub, args))
         print(f"version {args.version} of {out['name']}'s profile is in force")
     elif args.sub == "withdraw-profile":
         hub.withdraw_agent_profile(actor, args.id, args.version, args.reason or "")
@@ -1443,8 +1451,11 @@ def main(argv=None):
     p = mb.add_parser("groups", help="set the groups a member is in (every one, repeated --group; none clears)")
     p.add_argument("id")
     p.add_argument("--group", action="append")
-    p = mb.add_parser("approve-groups", help="a second policy owner approves a requested change of groups")
+    p = mb.add_parser("approve-groups", help="a second policy owner approves a requested change of groups (or the "
+                                             "organization's owner, alone)")
     p.add_argument("id")
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, approve what you asked for yourself, "
+                                                      "giving the reason (kept on the track)")
     p = mb.add_parser("sponsor", help="give an agent or service a new sponsor")
     p.add_argument("id")
     p.add_argument("sponsor")
@@ -1470,8 +1481,11 @@ def main(argv=None):
         p.add_argument("--stop", action="append", metavar="AGENT",
                        help="let an agent or service they sponsor stop; its credentials end for good (repeat)")
         p.add_argument("--stop-all", action="store_true", help="let every one not handed over stop")
-    p = mb.add_parser("approve-disable", help="a second policy owner approves switching a member off")
+    p = mb.add_parser("approve-disable", help="a second policy owner approves switching a member off (or the "
+                                              "organization's owner, alone)")
     p.add_argument("id")
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, approve what you asked for yourself, "
+                                                      "giving the reason (kept on the track)")
     p = mb.add_parser("withdraw-disable", help="withdraw or decline a request to switch a member off")
     p.add_argument("id")
     p = mb.add_parser("enable", help="switch a member on again (a member admin)")
@@ -1490,6 +1504,8 @@ def main(argv=None):
     p = mb.add_parser("approve-profile", help="a policy owner other than its author puts a proposed profile in force")
     p.add_argument("id")
     p.add_argument("version", type=int)
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, approve what you asked for yourself, "
+                                                      "giving the reason (kept on the track)")
     p = mb.add_parser("withdraw-profile", help="withdraw or decline a proposed profile")
     p.add_argument("id")
     p.add_argument("version", type=int)

@@ -4668,13 +4668,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._apply_roles(actor, mid, before, wanted)
         return self.member(mid)
 
-    def approve_roles(self, actor: dict, mid: str) -> dict:
-        """A second policy owner gives the roles another member admin (or policy owner) asked for."""
+    def approve_roles(self, actor: dict, mid: str, alone: str = "") -> dict:
+        """A second policy owner gives the roles another member admin (or policy owner) asked for. The organization's owner,
+        given a reason in ``alone``, may approve what they asked for themselves (never a change to their own groups)."""
         self.require(actor, "policy_owner", "organization:main", "approve a group change")
         req = self.role_request(mid)
         if not req:
             raise Invalid("there is no group change waiting for approval")
-        if actor["id"] in {req["by"], mid, *req.get("asked_by", [])}:
+        asked = {req["by"], *req.get("asked_by", [])}
+        extra = self._alone_data(actor, alone, actor["id"] in asked) if actor["id"] != mid else {}
+        if actor["id"] == mid or actor["id"] in asked and not extra:
             raise Denied("a group change is approved by a policy owner other than the one who asked, and not by the "
                          "member it is for")
         target = self.member(mid)
@@ -4683,7 +4686,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with self.db:
             self.db.del_setting(f"role_request:{mid}")
             self._settle_approval(f"roles:{mid}")
-            self._apply_roles(actor, mid, set(target["roles"]), set(req["roles"]), approved_from=req["by"])
+            self._apply_roles(actor, mid, set(target["roles"]), set(req["roles"]), approved_from=req["by"], alone=extra)
         return self.member(mid)
 
     def withdraw_roles(self, actor: dict, mid: str) -> None:
@@ -4695,7 +4698,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._settle_approval(f"roles:{mid}")
                 self.track.append(actor, "member.roles_withdrawn", member_ref(mid))
 
-    def _apply_roles(self, actor: dict, mid: str, before: set, after: set, approved_from: str | None = None) -> None:
+    def _apply_roles(self, actor: dict, mid: str, before: set, after: set, approved_from: str | None = None,
+                     alone: dict | None = None) -> None:
         if before == after:
             return
         with self.db:
@@ -4722,7 +4726,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.credentials_within_reach(actor, f"{self.member(mid)['name']}'s groups changed")
             self.track.append(actor, "member.roles_changed", member_ref(mid),
                               data={"added": sorted(after - before), "removed": sorted(before - after),
-                                    **({"asked_by": approved_from} if approved_from else {})})
+                                    **({"asked_by": approved_from} if approved_from else {}), **(alone or {})},
+                              signed=({"member": mid, "added": sorted(after - before), "removed": sorted(before - after),
+                                       "meaning": self._alone_meaning(f"I give {target['name']} these groups")}
+                                      if alone else None))
 
     def _held_through(self, mid: str, rel: str, roles: set) -> bool:
         """Whether the member would still hold ``rel`` on the organization holding exactly ``roles``: granted to them
@@ -4762,6 +4769,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     MIN_POLICY_OWNERS = 2  # two approve each change; the organization's owner alone is enough (``_keep_a_policy_owner``)
 
     ALONE_REASON_MAX = 300
+    alone_via = ""  # set by the command line (``"command line"``): the owner's alone approvals say how they were made
 
     def policy_owner_count(self) -> int:
         """Active people who are policy owners."""
@@ -4790,7 +4798,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("approving alone needs a reason")
         if len(reason) > self.ALONE_REASON_MAX:
             raise Denied(f"the reason for approving alone is at most {self.ALONE_REASON_MAX} characters")
-        return {"alone": "owner", "alone_reason": reason}
+        return {"alone": "owner", "alone_reason": reason, **({"via": self.alone_via} if self.alone_via else {})}
+
+    def _alone_data(self, actor: dict, reason: str, refused: bool) -> dict:
+        """What an approval carries when the organization's owner makes it alone: ``_owner_alone``'s data, or ``{}`` for a plain
+        approval. A reason given is always checked (someone who is not the owner is ``Denied``); it marks the approval only
+        where the two-person rule would have refused it (``refused``): where someone else asked, the owner approves as a
+        second person and nothing is marked alone."""
+        if not str(reason or "").strip():
+            return {}
+        data = self._owner_alone(actor, reason)
+        return data if refused else {}
+
+    @staticmethod
+    def _alone_meaning(meaning: str) -> str:
+        return f"{meaning}, approved alone, as the organization's owner"
 
     def may_approve_alone(self, actor: dict, refusal: str | None) -> bool:
         """Whether a page should offer "approve alone" to ``actor`` for a change whose plain approval is refused with
@@ -5015,13 +5037,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self._switch(actor, target, status, reason, plan)
 
     def _switch(self, actor: dict, target: dict, status: str, reason: str, plan: dict | None,
-                asked_by: str | None = None, keep: bool = True) -> dict:
+                asked_by: str | None = None, keep: bool = True, alone: dict | None = None) -> dict:
         mid = target["id"]
         # the roles held by whoever goes off: this member, and the agents that stop with them
         going = [target] + [self.member(a) for a in (plan or {}).get("stop", [])]
         had = [r for r in dict.fromkeys(r for m in going for r in m["roles"]) if self.active_holders(r)]
         with self.db:
-            released = self._set_status(actor, target, status, reason, plan, asked_by, keep)
+            released = self._set_status(actor, target, status, reason, plan, asked_by, keep, alone)
         out = self.member(mid)
         out["roles_left_empty"] = [r for r in had if not self.active_holders(r)] if status == "disabled" else []
         out["released"] = released or []
@@ -5030,7 +5052,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def _set_status(self, actor: dict, target: dict, status: str, reason: str, plan: dict | None = None,
-                    asked_by: str | None = None, keep: bool = True) -> list[str]:
+                    asked_by: str | None = None, keep: bool = True, alone: dict | None = None) -> list[str]:
         mid = target["id"]
         plan = plan or {"hand_over": {}, "stop": []}
         owners, admins = self.policy_owner_count(), len(self.member_admins())
@@ -5047,8 +5069,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             data["work"] = {k: v for k, v in plan["work"].items()}  # each piece of their work: who took it, or the queue
         if asked_by:
             data["asked_by"] = asked_by
+        data.update(alone or {})
         self.track.append(actor, "member.disabled" if status == "disabled" else "member.enabled", member_ref(mid),
-                          data=data)
+                          data=data,
+                          signed=({"member": mid, "meaning": self._alone_meaning(f"I switch {target['name']} off")}
+                                  if alone else None))
         released: list[str] = []
         if status == "disabled":
             # switching someone off ends their credentials for good: switching them on again does not revive them
@@ -5096,15 +5121,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"reason": req["reason"], "handed_over": plan["hand_over"], "stopped": plan["stop"]})
         return req
 
-    def approve_switch_off(self, actor: dict, mid: str) -> dict:
-        """A second policy owner, not the one who asked and not the member, switches them off as asked."""
+    def approve_switch_off(self, actor: dict, mid: str, alone: str = "") -> dict:
+        """A second policy owner, not the one who asked and not the member, switches them off as asked. The organization's
+        owner, given a reason in ``alone``, may approve what they asked for themselves (never switching themselves off)."""
         if actor.get("kind") != "person":
             raise Denied("a person approves switching someone off")
         self.require(actor, "policy_owner", "organization:main", "approve switching someone off")
         req = self.off_request(mid)
         if not req:
             raise Invalid("nobody has asked to switch them off")
-        if actor["id"] in (req["by"], mid):
+        extra = self._alone_data(actor, alone, actor["id"] == req["by"]) if actor["id"] != mid else {}
+        if actor["id"] == mid or actor["id"] == req["by"] and not extra:
             raise Denied("switching someone off is approved by a policy owner other than the one who asked, and not "
                          "by the member it is for")
         target = self.member(mid)
@@ -5115,7 +5142,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         plan["work"] = self._work_plan(target, req.get("work"), actor=actor, strict=False)  # and their work: what no longer holds
         with self.db:                                                          # goes back to the queue
             self.db.del_setting(f"off_request:{mid}")
-            return self._switch(actor, target, "disabled", req["reason"], plan, asked_by=req["by"])
+            return self._switch(actor, target, "disabled", req["reason"], plan, asked_by=req["by"], alone=extra)
 
     def holder_approves_switch_off(self, mid: str) -> dict:
         """When a policy owner has asked to switch someone off and nobody else could approve it (the organization's
@@ -5492,15 +5519,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                 "reduction": True})
         return {"agent_id": mid, "version": version, "profile": profile, "status": "active"}
 
-    def approve_agent_profile(self, actor: dict, mid: str, version: int, meaning: str = "") -> dict:
-        """A policy owner who did not propose it puts a proposed profile in force, signing its text."""
+    def approve_agent_profile(self, actor: dict, mid: str, version: int, meaning: str = "", alone: str = "") -> dict:
+        """A policy owner who did not propose it puts a proposed profile in force, signing its text. The organization's owner,
+        given a reason in ``alone``, may approve one they proposed themselves."""
         row = self.db.agent_profile_versions.find_one({"agent_id": mid, "version": int(version)})
         if not row or row["status"] != "proposed":
             raise Invalid("only a proposed profile can be approved")
         if actor.get("kind") != "person":
             raise Denied("an agent's profile is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "approve a change to an agent's profile")
-        if row["author"] == actor["id"]:
+        extra = self._alone_data(actor, alone, row["author"] == actor["id"])
+        if row["author"] == actor["id"] and not extra:
             raise Denied("whoever proposed a change does not approve it")
         target = self.member(mid)
         base = self.db.agent_profile_versions.find_one({"agent_id": mid, "status": "active"})
@@ -5513,6 +5542,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"this profile no longer checks: {exc}") from None
         digest = hashlib.sha256(row["source"].encode()).hexdigest()
         meaning = meaning or f"I approve version {row['version']} of {target['name']}'s profile"
+        if extra:
+            meaning = self._alone_meaning(meaning)
         with self.db:
             self.db.agent_profile_versions.update({"agent_id": mid, "status": "active"},
                                                   {"$set": {"status": "retired"}}, many=True)
@@ -5523,17 +5554,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(f"version {row['version']} is no longer proposed")
             self.db.members.set(mid, {"profile": profile})
             self._settle_approval(f"profile:{mid}")
-            self._list_hosted(actor, mid, profile, row)
+            self._list_hosted(actor, mid, profile, row, extra)
             self.track.append(actor, "agent.profile_approved", member_ref(mid),
-                              data={"version": row["version"], "source_sha256": digest, "asked_by": row["author"]},
+                              data={"version": row["version"], "source_sha256": digest, "asked_by": row["author"],
+                                    **extra},
                               signed={"agent": mid, "version": row["version"], "meaning": meaning,
                                       "source_sha256": digest})
             self.track.append(actor, "member.profile_changed", member_ref(mid),
                               data={"before": target["profile"], "after": profile, "asked_by": row["author"],
-                                    "version": row["version"]})
+                                    "version": row["version"], **extra})
         return self.member(mid)
 
-    def _list_hosted(self, actor: dict, mid: str, profile: dict, row: dict) -> None:
+    def _list_hosted(self, actor: dict, mid: str, profile: dict, row: dict, alone: dict | None = None) -> None:
         """Approving a profile whose model is off the premises and which the pack does not list for the agent lists
         it for the organization: the approval is the reviewed decision that its work may go there. The track says which
         agent, which model, who runs it and where, and who asked and approved (never a key)."""
@@ -5549,7 +5581,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                         "approved_by": actor["id"], "approved_at": utcnow()})
         self.track.append(actor, "agent.hosted_listed", member_ref(mid),
                           data={"spec": spec, "provider": what["provider"], "region": what["region"],
-                                "version": row["version"], "asked_by": row["author"], "approved_by": actor["id"]})
+                                "version": row["version"], "asked_by": row["author"], "approved_by": actor["id"],
+                                **(alone or {})})
 
     def withdraw_agent_profile(self, actor: dict, mid: str, version: int, reason: str = "") -> None:
         """Its author withdraws a proposed profile, or a policy owner declines it."""

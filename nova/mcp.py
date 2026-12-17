@@ -202,15 +202,18 @@ def ask_access(hub, actor: dict, sid: str, *, roles=(), members=(), clients=(), 
     return {"waiting": True, **req}
 
 
-def approve_access(hub, actor: dict, sid: str) -> dict:
-    """A second policy owner (not one who asked) switches the server on as asked."""
+def approve_access(hub, actor: dict, sid: str, alone: str = "") -> dict:
+    """A second policy owner (not one who asked) switches the server on as asked. The organization's owner, given a reason in
+    ``alone``, may approve what they asked for themselves (a person at a page or the command line; no MCP tool calls this)."""
     if actor.get("kind") != "person":
         raise Denied("a person approves who connects to the MCP servers")
     hub.require(actor, "policy_owner", "organization:main", "approve who connects to the MCP servers")
     req = request_of(hub, sid)
     if not req:
         raise Invalid("there is no change waiting for approval on this server")
-    if actor["id"] in {req["by"], *req.get("asked_by", [])}:
+    asked = actor["id"] in {req["by"], *req.get("asked_by", [])}
+    extra = hub._alone_data(actor, alone, asked)
+    if asked and not extra:
         raise Denied("who connects to an MCP server is approved by a policy owner other than the one who asked")
     with hub.db:
         pol = access(hub)
@@ -219,10 +222,11 @@ def approve_access(hub, actor: dict, sid: str) -> dict:
         hub.db.set_setting(ACCESS_SETTING, pol)
         hub.db.del_setting(REQUEST_SETTING.format(sid))
         hub.track.append(actor, "mcp.enabled", f"mcp:{sid}",
-                         data={"server": sid, **pol[sid], "residency": residency(hub)},
+                         data={"server": sid, **pol[sid], "residency": residency(hub), **extra},
                          signed={"server": sid, "roles": pol[sid]["roles"], "members": pol[sid]["members"],
                                  "clients": pol[sid]["clients"],
-                                 "meaning": f"I let these groups, members and clients reach the {sid} MCP server"})
+                                 "meaning": (hub._alone_meaning if extra else str)(
+                                     f"I let these groups, members and clients reach the {sid} MCP server")})
     return pol[sid]
 
 
