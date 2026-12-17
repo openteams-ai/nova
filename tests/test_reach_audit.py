@@ -52,6 +52,10 @@ FUNCTIONS = {
                                         "nothing of a record is returned to anyone",
     ("nova/live.py", "_framed"): "reads only the record's own kept mark to frame its words for an agent the "
                                  "caller already checked for reach; nothing of the record is returned",
+    ("nova/owners.py", "_warm_owners"): "reads the owners of a list of records only to put them in the request's memo, so the walk up "
+                                        "each chain that follows is served from it; nothing is returned",
+    ("nova/sources.py", "_warm"): "puts the records a step's sources name in the step's own memo, in one query; the reads that "
+                                  "follow (``readable``) still check reach for each; nothing is returned",
     ("nova/owners.py", "owned_directly"): "lists the refs owned by a record to hand them over with it; the core's "
                                           "own bookkeeping, no content returned",
     ("nova/owners.py", "_owned_follow"): "hands owned records over to the owner's new workflow, all or none; the "
