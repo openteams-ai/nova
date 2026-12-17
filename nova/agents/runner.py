@@ -493,8 +493,10 @@ class AgentRunner:
                 "mention": ctx.get("mention"), "context": ctx}
         results: list[dict] = []
         refused = bad_plans = 0
+        # reading for a mention is part of replying, to the track (it takes answer, read and reply)
+        audit = lambda data: sent({**data, "what": "reply"})  # noqa: E731
         while len(results) < srcs.MENTION_CALLS:
-            out = self.gateway.chat(me, system, messages, tools, {**seen, "results": list(results)}, audit=sent)
+            out = self.gateway.chat(me, system, messages, tools, {**seen, "results": list(results)}, audit=audit)
             if sent.lost:
                 raise ModelError(f"what was sent to {out.get('model')} could not be written on the track: {sent.lost}")
             calls = out.get("calls") or []
