@@ -283,16 +283,47 @@ def put_file(h, ref, data, by="priya"):
 DRAFTED = "Drafted by SBIR analyst agent on 2026-12-01 from the agencies' own words"
 
 
-ACCEPT_FINDS = ("Find the released template each assigned topic's submission is made from: its agency's and phase's, else its parent agency's, else the general one; "
-                "nothing is made if any topic has none")
-ACCEPT_MAKES = ("Make a submission for each topic assigned in the table of the batch's Word document: a package of the released submission template's documents, "
-                "given to its assignee")
+ACCEPT_MAKES = ("Make a submission for each topic assigned in the table of the batch's Word document, given to its assignee: "
+                "its own workflow finds the template of its agency and phase")
+
+
+STANDIN_AGENCIES = (("Department of Energy", "DOE"), ("National Science Foundation", "NSF"), ("National Aeronautics and Space Administration", "NASA"))
+
+
+def agency_named(h, name, code):
+    """The Agency of that name (made when the firm has none): the stand-in's topics are the agencies' own."""
+    for a in h.records.search("Agency", limit=None):
+        if a["name"] == name:
+            return f"Agency/{a['id']}"
+    return f"Agency/{h.create_record(h.member('priya'), 'Agency', {'name': name, 'identifier': code})['id']}"
+
+
+def agency_templates(h, fielded=False, where="SBIR Documents", build=None) -> dict:
+    """A released Phase I SbirTemplate for each of the stand-in's three agencies (Energy, the science foundation, space), each with the
+    documents of the plain template (one Word volume) or, ``fielded``, of the fielded one (a cover sheet and a cost workbook): accepting a
+    batch needs one for each topic's agency and phase, or its submission waits in Template missing. ``build(h, template ref)``: makes the
+    documents instead. ``{agency name: template ref}``."""
+    from dmstree import doc, release
+    out = {}
+    space = ref_of("DocumentSpace", space_page(h, where))
+    for name, code in STANDIN_AGENCIES:
+        agency = agency_named(h, name, code)
+        t = h.create_record(h.member("priya"), "SbirTemplate", {"title": f"{name} Phase I submission template", "owned_by": {"reference": space},
+                                                                  "keeper": "priya", "agency": {"reference": agency}, "phase": "I"})
+        ref = f"SbirTemplate/{t['id']}"
+        (build or (_fielded_documents if fielded else _plain_documents))(h, ref)
+        release(h, ref, who="priya", controller="ethan")
+        out[name] = ref
+    return out
 
 
 def ensure_template(h):
-    """A released "SBIR submission template" in the firm, made (with no fields) when it has none: accepting a batch is refused without one."""
+    """Released templates in the firm, made (with no fields) when it has none: the general "SBIR submission template" and one for each
+    of the stand-in's agencies (a submission is made from the one of its agency and phase)."""
     if not [t for t in h.records.search("Template", limit=None) if t["title"] == "SBIR submission template" and t["status"] == "released"]:
         released_submission_template(h)
+    if not [t for t in h.records.search("SbirTemplate", limit=None) if t["status"] == "released"]:
+        agency_templates(h)
 
 
 def accept(h, ref, who="priya"):
@@ -409,7 +440,7 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert {"openteams-sbir-batches", "openteams-sbir-submissions"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
-                    "openteams.sbir-accept-batch", "openteams.sbir-find-template", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
+                    "openteams.sbir-accept-batch", "openteams.sbir-use-template", "openteams.sbir-new-template", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
                     "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-supersede-profile"}
     assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile"}   # the review and the filled chunk, written unread into the record's own files
     assert {"openteams-sbir-review", "openteams-sbir-fill", "openteams.sbir-start"} <= set(m.guards) and "openteams.sbir-withdraw-start" not in m.guards
@@ -1317,22 +1348,16 @@ def test_accept_makes_a_submission_for_each_assigned_topic_with_its_sme_and_the_
     assert sorted(k["id"] for k in kids) == sorted([one["id"], two["id"]]) and {k["resourceType"] for k in kids} == {"SbirPackage"}
 
 
-def test_accepting_with_no_released_template_is_refused_in_words_and_makes_nothing(firm):
+def test_accepting_with_no_released_template_is_not_refused_and_each_submission_waits_in_template_missing_with_no_documents(firm):
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
-    docs, folders = len(firm.records.search("Document", limit=None)), len(firm.records.search("DocumentFolder", limit=None))
-    said = " ".join(refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")))   # no template made first: refused before anything runs
-    assert "there is no template called" in said and "“SBIR submission template”" in said and "Not accepted, the batch is still open." in said, said
-    assert not firm.records.search("SbirPackage", limit=None) and read(firm, ref)["status"] != "released"
-    assert not [r for r in read(firm, ref)["topics"] if r.get("submission")] and not read(firm, ref).get("outcome")
-    assert len(firm.records.search("Document", limit=None)) == docs and len(firm.records.search("DocumentFolder", limit=None)) == folders
-    from dmstree import template
-    template(firm, "priya", "SBIR submission template", ref_of("DocumentSpace", space_page(firm)))   # a template that is only a draft is not made from either
-    assert "has no released revision yet" in " ".join(refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")))
-    assert not submissions(firm) and stop(firm, ref) == "under-review"
-    released_submission_template(firm)                                                                   # once one is released, the same accept goes
     decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")
     assert len(submissions(firm)) == 2 and read(firm, ref)["status"] == "released"
+    from test_openteams_sbir_submission import stage
+    for p in submissions(firm):
+        assert stage(firm, ref_of("SbirPackage", p)) == "template-missing" and not package_docs(firm, ref_of("SbirPackage", p))
+    released_submission_template(firm)                                                                   # the general template is not used by itself
+    assert all(not p.get("made_from") for p in submissions(firm))
 
 
 def test_each_submission_s_lead_is_the_person_who_accepted_and_its_sme_the_one_assigned_in_the_table(firm):
@@ -1378,10 +1403,15 @@ def released_submission_template(h, where="SBIR Documents") -> str:
     from dmstree import doc, ref as ref_of_record, release, template
     space = ref_of("DocumentSpace", space_page(h, where))
     t = template(h, "priya", "SBIR submission template", space)
-    doc(h, "priya", "Technical volume", t, file=_VOLUME)
+    _plain_documents(h, ref_of_record(t))
     ref = ref_of_record(t)
     release(h, ref, who="priya", controller="ethan")
     return ref
+
+
+def _plain_documents(h, ref):
+    from dmstree import doc
+    doc(h, "priya", "Technical volume", ref, file=_VOLUME)
 
 
 def signed_meanings(h, ref: str) -> list[tuple[str, str]]:
@@ -1390,7 +1420,6 @@ def signed_meanings(h, ref: str) -> list[tuple[str, str]]:
 
 
 def test_a_released_template_makes_each_submission_in_the_month_s_submissions_folder_once_and_the_batch_row_links_it(firm):
-    tpl = released_submission_template(firm)
     ref = proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
     folder = month_folders(firm)["submissions"]
     assert not read(firm, ref).get("package")                      # the batch has no package: its summary is in its own body
@@ -1398,7 +1427,8 @@ def test_a_released_template_makes_each_submission_in_the_month_s_submissions_fo
     for number, sme in (("DEMO-C01-01", "ethan"), ("DEMO-N02-01", "chloe")):
         mine = submission(firm, number)
         assert mine["title"] == firm.title(mine) and mine["keeper"] == sme and mine["status"] in ("drafting", "review")
-        assert schema.ref_of(mine["made_from"]) == tpl and schema.ref_of(mine["owned_by"]) == folder   # in the month's Submissions folder
+        assert read(firm, schema.ref_of(mine["made_from"]))["resourceType"] == "SbirTemplate" and schema.ref_of(mine["owned_by"]) == folder   # made from its agency's template, in the month's Submissions folder
+        assert mine["made_from_revision"] == 1
         assert mine["every_field_required"] is True                                                    # no field may be left empty
         assert schema.ref_of(rows[number]["submission"]) == ref_of("SbirPackage", mine)                # the batch's row names it
         assert package_docs(firm, ref_of("SbirPackage", mine)) == {d["title"]: f"Document/{d['id']}" for d in firm.records.search("Document", limit=None)
@@ -1407,12 +1437,12 @@ def test_a_released_template_makes_each_submission_in_the_month_s_submissions_fo
 
 
 def test_a_package_template_kept_in_the_sbir_templates_space_makes_each_submission(firm):
-    """The template is found by its title, whatever space holds it: kept in SBIR Templates (a private space of its own), it still makes the
+    """The template is found by its agency and phase, whatever space holds it: kept in SBIR Templates (a private space of its own), it still makes the
     submission, which is filed in the month's Submissions folder of SBIR Documents."""
     from nova import schema
     cfg = firm._lib.config.settings(firm)
     firm._lib.pages.ensure_space(firm, firm.member("priya"), cfg, which="templates_space")
-    tpl = released_submission_template(firm, "SBIR Templates")
+    tpl = agency_templates(firm, where="SBIR Templates")["Department of Energy"]
     proposed(firm, ("DEMO-C01-01",), ("ethan",))
     mine = submission(firm, "DEMO-C01-01")
     assert schema.ref_of(mine["made_from"]) == tpl and schema.ref_of(mine["owned_by"]) == month_folders(firm)["submissions"]
@@ -1460,24 +1490,23 @@ REQUIRES = "{REQUIRES INPUT}"
 COST_NAMES = [("fill_agency", "Inputs!$B$2"), ("fill_rate", "Inputs!$B$3"), ("fill_start", "Inputs!$B$4")]
 
 
-def fielded_submission_template(h) -> str:
-    """A released "SBIR submission template" whose documents have fields: a Word cover sheet (what Nova knows of a topic, a
-    technical abstract, a principal investigator no one has said, and the Proposal field the accept fills with the submission's own key)
-    and a cost workbook (the agency, a rate and a start date)."""
-    from dmstree import doc, ref as ref_of_record, release, template
+def _fielded_documents(h, ref):
+    from dmstree import doc
     from test_dms_templates import dotx, para, sdt, sdt_block
     from test_dms_xlsx_fill import book
-    space = ref_of("DocumentSpace", space_page(h))
-    t = template(h, "priya", "SBIR submission template", space)
-    doc(h, "priya", "Cover sheet", t, ("Cover sheet.dotx", dotx(
+    doc(h, "priya", "Cover sheet", ref, ("Cover sheet.dotx", dotx(
         para("Topic: ", sdt(2, "topic_number", "Topic number")),
         para("Title: ", sdt(3, "topic_title", "Topic title")), para("Agency: ", sdt(4, "agency", "Agency")),
         para("Expert: ", sdt(5, "sme", "Subject matter expert")), sdt_block(6, "abstract", "Technical abstract"),
         para("Lead: ", sdt(7, "pi_name", "Principal investigator")), para("Proposal: ", sdt(8, "proposal_key", "Proposal key")))))
-    doc(h, "priya", "Cost workbook", t, ("Cost workbook.xltx", book(COST_NAMES, template=True)))
-    ref = ref_of_record(t)
-    release(h, ref, who="priya", controller="ethan")
-    return ref
+    doc(h, "priya", "Cost workbook", ref, ("Cost workbook.xltx", book(COST_NAMES, template=True)))
+
+
+def fielded_submission_template(h) -> dict:
+    """A released Phase I template for each of the stand-in's agencies whose documents have fields (``agency_templates``): a Word cover
+    sheet (what Nova knows of a topic, a technical abstract, a principal investigator no one has said, and the Proposal field the
+    submission fills with its own key) and a cost workbook (the agency, a rate and a start date)."""
+    return agency_templates(h, fielded=True)
 
 
 def package_docs(h, pkg: str) -> dict:
@@ -1659,26 +1688,22 @@ def test_the_fill_in_form_is_in_words_labels_are_field_titles_and_a_known_value_
     assert not any("Tag " in f["help"] or "It says now" in f["help"] or "submission_key" in f["help"] for f in form)
 
 
-def test_a_submission_is_made_from_the_released_template_titled_sbir_submission_template_and_no_other(firm):
-    """The accept edge names the template by its title, "SBIR submission template", and the submission is made from the released
-    Template of that title; one left under the old title, "SBIR proposal template", is not found, and the accept says so."""
+def test_a_released_template_that_names_no_agency_and_phase_is_never_used_by_itself(firm):
+    """The general "SBIR submission template" is no match for any agency and phase: the submission waits in Template missing, and its lead may
+    choose the general template there."""
     from nova import schema
-    wf = json.loads((OVERLAY / "workflows" / "openteams-sbir-batch.json").read_text())
-    assert '"template": "SBIR submission template"' in json.dumps(wf, indent=2) and "SBIR proposal template" not in json.dumps(wf)
-    from dmstree import doc, ref as ref_of_record, release, template
-    old = template(firm, "priya", "SBIR proposal template", ref_of("DocumentSpace", space_page(firm)))
-    doc(firm, "priya", "Technical volume", old, file=_VOLUME)
-    release(firm, ref_of_record(old), who="priya", controller="ethan")
+    from test_openteams_sbir_submission import stage
+    wf = json.dumps(json.loads((OVERLAY / "workflows" / "openteams-sbir-batch.json").read_text()))
+    assert "SBIR submission template" not in wf and "openteams.sbir-find-template" not in wf
+    general = released_submission_template(firm)
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
-    said = " ".join(refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")))
-    assert not submissions(firm) and stop(firm, ref) == "under-review"                                   # the old title makes nothing
-    assert "there is no template called" in said and "“SBIR submission template”" in said, said
-    new = released_submission_template(firm)
-    assert read(firm, new)["title"] == "SBIR submission template" and read(firm, new)["status"] == "released"
     decide(firm, "priya", ref, "openteams-sbir-batch", "assign", "accept")
     mine = submission(firm, "DEMO-C01-01")
-    assert schema.ref_of(mine["made_from"]) == new
+    sub = ref_of("SbirPackage", mine)
+    assert not mine.get("made_from") and stage(firm, sub) == "template-missing"
+    decide(firm, "priya", sub, WF, "pick", "use-this", template=general)
+    assert schema.ref_of(read(firm, sub)["made_from"]) == general and stage(firm, sub) == "filling"
 
 
 def test_the_demo_makes_the_private_sbir_documents_space_and_a_started_batch_is_filed_in_it(monkeypatch):
@@ -2786,7 +2811,7 @@ def test_the_home_view_lists_every_kind_of_page_the_reader_may_read_each_marked_
         assert HANDBOOK in shown
         if who is lee:
             assert batch_titles <= set(shown) and {p["title"] for p in submissions(firm)} <= set(shown)
-            assert {r["resourceType"] for _, r in tree["tree"]} == {"SbirBatch", "SbirPackage", "Document", "DocumentFolder", "Template"}
+            assert {r["resourceType"] for _, r in tree["tree"]} == {"SbirBatch", "SbirPackage", "Document", "DocumentFolder", "Template", "SbirTemplate"}
         else:                                  # a reader of documents only: no SBIR page in the tree, the count or the list
             assert not (batch_titles & set(shown)) and {r["resourceType"] for _, r in tree["tree"]} <= {"DocumentFolder", "Document"}
             assert {r["resourceType"] for r in recent["rows"]} <= {"DocumentFolder", "Document"}
@@ -2930,7 +2955,7 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert dos["drafted"] == ["Write the draft review into the batch's Word document"]
     assert dos["redrafted"] == ["Write the second draft review into the batch's Word document, in place of the first"]
     assert works["assign"]["title"] == "Assign the topics in the batch's Word document, then accept the batch"
-    assert dos["accept"] == ["Read who each topic is assigned to from the table in the batch's Word document", ACCEPT_FINDS, ACCEPT_MAKES,
+    assert dos["accept"] == ["Read who each topic is assigned to from the table in the batch's Word document", ACCEPT_MAKES,
                              "Write each submission's key into the table", "Say what the batch came to", "Put the month's summary into the batch's Word document: "
                              "what the analyst recommended, what the lead kept, and who was given which topic"]
     assert works["look"]["title"] == "Read the review, then keep it, ask for another draft, or drop it"
@@ -3003,7 +3028,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
     assert {"Agency", "SbirBatch", "SbirPackage", "DocumentSpace"} <= types and "WikiPage" not in types and "SbirProposal" not in types
     assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst"]
     assert pack.internet["agents"] == ["sbir-analyst"] and pack.internet["mcp"] == [] and pack.internet["search"] == {"provider": "none"}
-    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-fill.json", "openteams-sbir-review.json", "openteams-sbir-solicitation.json"]
+    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-fill.json", "openteams-sbir-review.json", "openteams-sbir-solicitation.json", "openteams-sbir-template.json"]
 
 
 def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_links_to_its_agency():
@@ -3106,7 +3131,7 @@ def test_a_submission_carries_its_agency_when_the_topic_names_one_the_organizati
     ref = kept(h)                                  # the agencies followed are its Agency records: the topics of all three are in the batch
     h.update_record(me, f"Agency/{nsf['id']}", {**read(h, f"Agency/{nsf['id']}"), "name": "National Science Board", "identifier": "NSB"})   # the NSF is no longer one it keeps
     assign_topics(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
-    accept(h, ref)
+    decide(h, "priya", ref, "openteams-sbir-batch", "assign", "accept")   # (not ``accept``: it makes the stand-in's agencies)
     run_all_local(h, log=quiet)
     one, two = submission(h, "DEMO-C01-01"), submission(h, "DEMO-N02-01")
     assert one["agency"] == "Department of Energy" and one["agency_record"] == {"reference": f"Agency/{doe['id']}"}
@@ -3152,7 +3177,7 @@ def test_the_accept_dialog_says_what_the_move_makes_and_a_submitted_form_says_it
     code, page = call(web, "GET", f"/items/{item_for(firm, run, 'assign')}/decide?outcome=accept", token(firm, "priya"))
     assert code == 200
     assert "What follows" in page and "Make a submission for each topic assigned in the table of the batch's Word document" in html.unescape(page)
-    assert "a package of the released submission template" in page and "documents, given to its assignee" in page
+    assert "its own workflow finds the template of its agency and phase" in html.unescape(page) and "given to its assignee" in page
     assert "function sayWorking" in JS and "Working…" in JS and "aria-busy" in JS
 
 

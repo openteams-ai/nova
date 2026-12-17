@@ -9,7 +9,7 @@ from nova.agents.runner import run_all_local
 
 from nova import office_write
 from test_openteams_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
-    accept, assign_topics, decide, firm, kept, read, refused, run_of, released_submission_template, space_page, stop, submissions,
+    accept, agency_templates, assign_topics, decide, firm, kept, read, refused, run_of, released_submission_template, space_page, stop, submissions,
 )
 from test_openteams_sbir_submission import SMES, comments_on
 from test_openteams_sbir_agency_templates import A, B, topics
@@ -39,15 +39,15 @@ def profile(h, number, status="in-force", **own):
 
 
 def general(h, headings=("Technical Objectives", "Identification and Significance")):
-    """A released "SBIR submission template" whose one Word document has these headings, the first with five words under it."""
-    from dmstree import doc, ref as ref_of_record, release, template
-    space = f"DocumentSpace/{space_page(h)['id']}"
-    t = template(h, "priya", "SBIR submission template", space)
+    """A released Phase I template for each of the stand-in's agencies, whose one Word document has these headings, the first with five words under it."""
+    from dmstree import doc
     blocks = []
     for k, name in enumerate(headings):
         blocks += [("h1", name), ("p", "one two three four five" if k == 0 else "short")]
-    doc(h, "priya", "Technical volume", t, file=("Technical volume.docx", office_write.docx("Technical volume", blocks)))
-    release(h, ref_of_record(t), who="priya", controller="ethan")
+
+    def build(h, ref):
+        doc(h, "priya", "Technical volume", ref, file=("Technical volume.docx", office_write.docx("Technical volume", blocks)))
+    agency_templates(h, build=build)
 
 
 def batch(h, numbers=(A, B)):

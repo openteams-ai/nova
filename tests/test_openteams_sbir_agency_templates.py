@@ -1,5 +1,5 @@
 """SBIR templates by agency and phase: accepting a batch makes each topic's submission from the released template for its agency and
-phase (``SbirTemplate``), else the one of the agency it is part of, else the general "SBIR submission template".
+phase (``SbirTemplate``), else the one of the agency it is part of. There is no general fallback: with none, the submission waits in Template missing.
 
 The overlay is the one ``test_openteams_sbir`` builds. The batch's two stand-in topics (DEMO-C01-01, DEMO-N02-01) are given the agency,
 branch and phase each test wants (their rows in the batch, before the lead assigns them)."""
@@ -51,7 +51,7 @@ def batch_of(h, rows):
 
 def made(h):
     """``{topic number: the template its submission was made from}``."""
-    return {p["topic_number"]: schema.ref_of(p["made_from"]) for p in submissions(h)}
+    return {p["topic_number"]: schema.ref_of(p["made_from"]) if p.get("made_from") else None for p in submissions(h)}
 
 
 def accept_refused(h, ref):
@@ -83,7 +83,7 @@ def test_a_navy_topic_gets_the_navy_template_for_its_phase_and_no_other(navy):
     assert schema.ref_of(sub["agency_record"]) == nav and schema.ref_of(sub["made_from"]) == one
 
 
-def test_another_dod_branch_gets_dods_template_for_the_phase_else_the_general_one_and_a_phase_ii_topic_never_gets_the_phase_i_one(navy):
+def test_another_dod_branch_gets_dods_template_for_the_phase_and_a_phase_ii_topic_never_gets_the_phase_i_one_or_the_general_one(navy):
     h, dod, nav = navy
     agency_template(h, nav, "I", "Navy Phase I")
     mine = agency_template(h, dod, "I", "DoD Phase I")
@@ -91,17 +91,18 @@ def test_another_dod_branch_gets_dods_template_for_the_phase_else_the_general_on
     ref = batch_of(h, {A: {"agency": "Department of Defense", "branch": "Army", "phase": "Phase I"},
                        B: {"agency": "Department of Defense", "branch": "Navy", "phase": "Phase II"}})
     accept(h, ref)
-    assert made(h) == {A: mine, B: general}      # Navy has only a Phase I template, and neither has DoD a Phase II one
+    assert made(h) == {A: mine, B: None}      # Navy has only a Phase I template, and neither has DoD a Phase II one: the general one is not used
+    assert general
 
 
-def test_a_topic_with_no_phase_is_a_phase_i_one_and_an_unkept_agency_gets_the_general_template(navy):
+def test_a_topic_with_no_phase_is_a_phase_i_one_and_an_unkept_agency_gets_no_template(navy):
     h, dod, nav = navy
     one = agency_template(h, nav, "I", "Navy Phase I")
     general = released_submission_template(h)
     ref = batch_of(h, {A: {"agency": "Department of the Navy", "branch": "", "phase": ""},
                        B: {"agency": "National Aeronautics and Space Administration", "branch": "Orbital", "phase": "Phase I"}})
     accept(h, ref)
-    assert made(h) == {A: one, B: general}
+    assert made(h) == {A: one, B: None} and general
 
 
 def test_a_draft_or_withdrawn_template_is_never_used(navy):
@@ -115,19 +116,19 @@ def test_a_draft_or_withdrawn_template_is_never_used(navy):
     general = released_submission_template(h)
     ref = batch_of(h, {A: {"agency": "Department of Defense", "branch": "Navy", "phase": "Phase I"}})
     accept(h, ref)
-    assert made(h) == {A: general}
+    assert made(h) == {A: None} and general
 
 
-def test_with_no_template_at_all_the_accept_is_refused_in_words_and_nothing_is_made(navy):
+def test_with_no_template_at_all_the_accept_is_not_refused_and_the_submissions_wait_in_template_missing(navy):
     h, dod, nav = navy
     agency_template(h, nav, "I", "Navy draft", released=False)
     ref = batch_of(h, {A: {"agency": "Department of Defense", "branch": "Navy", "phase": "Phase II"}, B: {"phase": "Phase I"}})
-    said = accept_refused(h, ref)
-    assert "No released Phase II template for Department of the Navy, and no general SBIR submission template" in said, said
-    assert "Not accepted, the batch is still open." in said and not submissions(h) and stop(h, ref) == "under-review"
-    released_submission_template(h)
-    accept(h, ref)
-    assert len(submissions(h)) == 2
+    decide(h, "priya", ref, "openteams-sbir-batch", "assign", "accept")
+    assert len(submissions(h)) == 2 and read(h, ref)["status"] == "released" and made(h) == {A: None, B: None}
+    from test_openteams_sbir_submission import comments_on
+    mine = next(p for p in submissions(h) if p["topic_number"] == A)
+    said = " ".join(str(c) for c in comments_on(h, f"SbirPackage/{mine['id']}"))
+    assert "No released Phase II template for Department of the Navy." in said
 
 
 def test_two_released_templates_for_one_agency_and_phase_are_refused_naming_both(navy):
@@ -141,13 +142,13 @@ def test_two_released_templates_for_one_agency_and_phase_are_refused_naming_both
     assert "Navy one" in said and "Navy two" in said and "Phase I of Department of the Navy" in said, said
 
 
-def test_one_topic_without_a_template_holds_back_every_submission(navy):
+def test_one_topic_without_a_template_holds_back_no_other_submission(navy):
     h, dod, nav = navy
-    agency_template(h, nav, "I", "Navy Phase I")                    # no general template: the NASA topic has none
+    one = agency_template(h, nav, "I", "Navy Phase I")                  # none for NASA
     ref = batch_of(h, {A: {"agency": "Department of Defense", "branch": "Navy", "phase": "Phase I"},
                        B: {"agency": "National Aeronautics and Space Administration", "branch": "", "phase": "Phase I"}})
-    said = accept_refused(h, ref)
-    assert "No released Phase I template for National Aeronautics and Space Administration" in said, said
+    decide(h, "priya", ref, "openteams-sbir-batch", "assign", "accept")
+    assert made(h) == {A: one, B: None}
 
 
 def test_an_agency_that_is_part_of_another_is_not_asked_for_topics(firm):

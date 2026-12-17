@@ -273,7 +273,7 @@ def test_closing_a_plain_batch_still_puts_the_summary_section_after_its_note_and
     sbir_gov(firm, monkeypatch, FakeSbir({}), agencies=["DOE"])
     firm.engine._now = NOON.replace(month=2)
     firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
-    for _ in range(2):
+    for _ in range(8):          # the stand-in's three Agency records are asked one after the other
         firm._lib.collect.collect(firm, NOON.replace(month=2))
     (b,) = [x for x in batches(firm) if x["period"] == "2027-01" or x["topic_count"] == 0]
     ref = ref_of("SbirBatch", b)
