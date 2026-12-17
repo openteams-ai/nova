@@ -351,6 +351,9 @@ class ActionPages:
                 elif me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
                     approve = (f'<form method="post" action="/actions/{e(aid)}/{v["version"]}/approve" class="inline">'
                                f'<button>Approve and sign</button></form>')
+                elif (me["kind"] == "person" and hub.is_policy_owner(me)
+                      and hub.may_approve_alone(me, hub.approval_refusal(me, v))):
+                    approve = self._alone_form(me, f"/actions/{e(aid)}/{v['version']}/approve")
                 withdraw = ""
                 if v["author"] == me["id"] or hub.is_policy_owner(me):
                     withdraw = (f'<form method="post" action="/actions/{e(aid)}/{v["version"]}/withdraw" class="inline">'
@@ -370,7 +373,7 @@ class ActionPages:
 
     def post_action_verb(self, req, aid, ver, verb):
         if verb == "approve":
-            self.hub.approve_action(req["me"], aid, int(ver))
+            self.hub.approve_action(req["me"], aid, int(ver), alone=self._alone_reason(req, self.form(req)))
         else:
             self.hub.withdraw_action(req["me"], aid, int(ver), self.form(req).get("reason", ""))
         raise _redirect(f"/actions/{aid}")

@@ -72,3 +72,35 @@ def test_the_switch_off_and_profile_pages_offer_it_to_the_owner_who_asked(hub, s
     agent = hub.members("agent")[0]["id"]
     hub.propose_agent_profile(M(hub, "rana"), agent, {"max_risk": "high"})
     assert has_button(owner("GET", f"/team/{agent}")[1])
+
+
+# ------------------------------------------------------------------------------ phase 3: definitions and policy
+WIDGET = 'id = "Widget"\nscheme = "workshop-service"\n[[field]]\nname = "x"\n'
+
+
+def test_a_type_version_the_owner_proposed_offers_approve_alone_and_a_post_with_a_reason_puts_it_in_force(hub, server):
+    owner, words = sign_in(hub, server, "rana")
+    p = hub.propose("type", M(hub, "rana"), WIDGET)
+    page = owner("GET", "/define/types/Widget")[1]
+    assert has_button(page) and "Approve and sign" not in page
+    assert owner("POST", f"/define/types/Widget/{p['version']}/approve", {"alone": "", "passphrase": words})[0] == 403
+    assert owner("POST", f"/define/types/Widget/{p['version']}/approve", {"alone": "only director", "passphrase": words})[0] == 303
+    assert hub.record_type("Widget") is not None
+
+
+def test_a_type_version_someone_else_proposed_offers_the_owner_the_plain_approve_only(hub, server):
+    owner, _ = sign_in(hub, server, "rana")
+    hub.propose("type", M(hub, "amara"), WIDGET)
+    page = owner("GET", "/define/types/Widget")[1]
+    assert "Approve and sign" in page and not has_button(page)
+
+
+def test_a_token_call_with_alone_on_a_workflow_approval_is_refused(hub, server):
+    row = hub.db.workflow_versions.find_one({"workflow_id": "workshop-new-customer-intake", "status": "active"})
+    import json
+    doc = json.loads(row["source"])
+    doc["title"] = "Retitled"
+    p = hub.propose_workflow(M(hub, "rana"), json.dumps(doc), "x")
+    code, body = call(server, "POST", f"/api/workflows/{doc['id']}/{p['version']}/approve", token(hub, "rana"),
+                      {"alone": "from a token"})
+    assert code == 403 and "never with a token" in body

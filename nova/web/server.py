@@ -900,7 +900,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return self.hub.propose_workflow(req["me"], b.get("source", ""), b.get("note", ""))
 
     def api_approve(self, req, wid, ver):
-        return self.hub.approve_workflow(req["me"], wid, int(ver), self.body_json(req).get("meaning", ""))
+        b = self.body_json(req)
+        return self.hub.approve_workflow(req["me"], wid, int(ver), b.get("meaning", ""), self._alone_reason(req, b))
 
     def api_blocks(self, req):
         return {"blocks": [{"id": b["block"].id, "title": b["block"].title, "runtime": b["block"].runtime,
@@ -921,7 +922,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             return {"ok": False, "problems": exc.problems}
 
     def api_approve_block(self, req, bid, ver):
-        return self.hub.approve_block(req["me"], bid, int(ver), self.body_json(req).get("meaning", ""))
+        b = self.body_json(req)
+        return self.hub.approve_block(req["me"], bid, int(ver), b.get("meaning", ""), self._alone_reason(req, b))
 
     def api_members(self, req):
         warn = self.hub.member_admin_warning()
@@ -4407,6 +4409,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 elif me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
                     approve = (f'<form method="post" action="/workflows/{e(wid)}/{v["version"]}/approve" class="inline">'
                                f'<button>Approve and sign</button></form>')
+                elif (me["kind"] == "person" and hub.is_policy_owner(me)
+                      and hub.may_approve_alone(me, hub.approval_refusal(me, v))):
+                    approve = self._alone_form(me, f"/workflows/{e(wid)}/{v['version']}/approve")
                 withdraw = ""
                 if v["author"] == me["id"] or hub.is_policy_owner(me):
                     withdraw = (f'<form method="post" action="/workflows/{e(wid)}/{v["version"]}/withdraw" class="inline">'
@@ -5418,7 +5423,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def post_workflow_verb(self, req, wid, ver, verb):
         if verb == "approve":
-            self.hub.approve_workflow(req["me"], wid, int(ver))
+            self.hub.approve_workflow(req["me"], wid, int(ver), alone=self._alone_reason(req, self.form(req)))
         else:
             self.hub.withdraw_workflow(req["me"], wid, int(ver), self.form(req).get("reason", ""))
         raise Redirect(f"/workflows/{wid}")
@@ -5588,6 +5593,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 elif me["kind"] == "person" and hub.is_policy_owner(me) and not hub.approval_refusal(me, v):
                     approve = (f'<form method="post" action="/blocks/{e(bid)}/{v["version"]}/approve" class="inline">'
                                f'<button>Approve and sign</button></form>')
+                elif (me["kind"] == "person" and hub.is_policy_owner(me)
+                      and hub.may_approve_alone(me, hub.approval_refusal(me, v))):
+                    approve = self._alone_form(me, f"/blocks/{e(bid)}/{v['version']}/approve")
                 withdraw = ""
                 if v["author"] == me["id"] or hub.is_policy_owner(me):
                     withdraw = (f'<form method="post" action="/blocks/{e(bid)}/{v["version"]}/withdraw" class="inline">'
@@ -5614,7 +5622,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def post_block_verb(self, req, bid, ver, verb):
         if verb == "approve":
-            self.hub.approve_block(req["me"], bid, int(ver))
+            self.hub.approve_block(req["me"], bid, int(ver), alone=self._alone_reason(req, self.form(req)))
         else:
             self.hub.withdraw_block(req["me"], bid, int(ver), self.form(req).get("reason", ""))
         raise Redirect(f"/blocks/{bid}")

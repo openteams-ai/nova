@@ -2977,18 +2977,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The ask to remove this module, waiting for a second policy owner."""
         return self.db.get_setting(f"module_removal:{name}")
 
-    def approve_module_removal(self, actor: dict, name: str) -> dict:
-        """A second policy owner, not the one who asked, removes the module."""
+    def approve_module_removal(self, actor: dict, name: str, alone: str = "") -> dict:
+        """A second policy owner, not the one who asked, removes the module (the organization's owner alone, with a reason)."""
         if actor.get("kind") != "person":
             raise Denied("a module is removed by a person")
         self.require(actor, "policy_owner", "organization:main", "approve removing modules")
         req = self.module_removal_request(name)
         if not req:
             raise Invalid(f"nobody has asked to remove the {name} module")
-        why = self.approval_refusal(actor, {"author": req["by"]})
-        if why:
-            raise Denied(why)
-        return self._remove_module(actor, name, req)
+        extra = self._approval_alone(actor, {"author": req["by"]}, alone)
+        return self._remove_module(actor, name, req, extra)
 
     def withdraw_module_removal(self, actor: dict, name: str) -> None:
         """Whoever asked, or another policy owner, takes the ask back."""
@@ -3031,7 +3029,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """A run as a person knows it: its title, else its workflow."""
         return str(run.get("title") or run.get("workflow_id") or run["id"])
 
-    def _remove_module(self, actor: dict, name: str, req: dict) -> dict:
+    def _remove_module(self, actor: dict, name: str, req: dict, alone: dict | None = None) -> dict:
         """Take a module out, after a second policy owner approved it: its workflows, views, blocks, skills and types
         are retired (records stay, readable, with their history and signatures); what it added to other types and
         views is taken out of them. Roles and data classes stay, and so do people's roles: members and records still
@@ -3043,8 +3041,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.del_setting(f"module_removal:{name}")
             self._settle_approval(f"module-removal:{name}")
             root = self.track.append(actor, "module.removed", f"module:{name}",
-                                     data={"module": name, "reason": reason, "asked_by": req.get("by")},
-                                     signed={"module": name, "meaning": f"I remove the {name} module"})
+                                     data={"module": name, "reason": reason, "asked_by": req.get("by"), **(alone or {})},
+                                     signed={"module": name, "meaning": (self._alone_meaning if alone else str)(
+                                         f"I remove the {name} module")})
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
             owned["type"].sort(key=lambda t: -len(getattr(self.record_type(t), "ancestors", ())))  # under ones first
@@ -10800,7 +10799,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append(row)
         return out
 
-    def _approvable(self, kind: str, actor: dict, did: str, version: int) -> dict:
+    def _approval_alone(self, actor: dict, row: dict, alone: str = "") -> dict:
+        """The data an approval of ``row`` carries: ``{}`` for a plain one; the owner's alone data where the two-person rule
+        (``approval_refusal``) would have refused them and they gave a reason (``_alone_data``). Raises ``Denied`` with the
+        rule's words where it refuses and there is no alone."""
+        why = self.approval_refusal(actor, row)
+        extra = self._alone_data(actor, alone, bool(why))
+        if why and not extra:
+            raise Denied(why)
+        return extra
+
+    def _approvable(self, kind: str, actor: dict, did: str, version: int, alone: str = "") -> dict:
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did, "version": version})
         if not row or row["status"] != "proposed":
@@ -10808,10 +10817,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if actor["kind"] != "person":
             raise Denied(f"{schema.a_an(kind)} change is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"approve {kind} changes")
-        why = self.approval_refusal(actor, row)
-        if why:
-            raise Denied(why)
-        return row
+        return {**row, "_alone": self._approval_alone(actor, row, alone)}   # (``_activate`` reads it; never stored)
 
     def _activate(self, kind: str, actor: dict, did: str, version: int, row: dict, meaning: str, extra=None) -> None:
         table, col = self.KINDS[kind]
@@ -10833,9 +10839,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.track.append(actor, f"{kind}.withdrawn", f"{kind}:{did}",
                                   data={"version": earlier["version"],
                                         "reason": f"replaced by version {version}, which carries it"})
+        alone = row.get("_alone") or {}
         self.track.append(actor, f"{kind}.approved", f"{kind}:{did}",
-                          data={"version": version, "source_sha256": digest, **(extra or {})},
-                          signed={kind: did, "version": version, "meaning": meaning, "source_sha256": digest})
+                          data={"version": version, "source_sha256": digest, **(extra or {}), **alone},
+                          signed={kind: did, "version": version, "source_sha256": digest,
+                                  "meaning": self._alone_meaning(meaning) if alone else meaning})
 
     def _withdraw(self, kind: str, actor: dict, did: str, version: int, reason: str) -> None:
         table, col = self.KINDS[kind]
@@ -11227,8 +11235,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self._propose_edit("workflow", actor, wf.id, source, note, based_on=based_on, shortcut=shortcut,
                                   extra={**(extra or {}), **({"unread": unread} if unread else {})} or None)
 
-    def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "") -> dict:
-        row = self._approvable("workflow", actor, wid, version)
+    def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "", alone: str = "") -> dict:
+        row = self._approvable("workflow", actor, wid, version, alone)
         try:
             wf = self.check_workflow(row["source"], approving=True)
         except wfmod.DefinitionError as exc:
@@ -11306,8 +11314,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied(f"only a person may propose {schema.a_an(b.runtime)} block: agents never write code or engine calls")
         return self._propose_edit("block", actor, b.id, source, note)
 
-    def approve_block(self, actor: dict, bid: str, version: int, meaning: str = "") -> dict:
-        row = self._approvable("block", actor, bid, version)
+    def approve_block(self, actor: dict, bid: str, version: int, meaning: str = "", alone: str = "") -> dict:
+        row = self._approvable("block", actor, bid, version, alone)
         try:
             b = blockmod.parse(row["source"], self.pack)
         except wfmod.DefinitionError as exc:
@@ -11371,11 +11379,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         a = self.check_action(source)
         return self._propose_edit("action", actor, a.id, source, note)
 
-    def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "") -> dict:
+    def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "", alone: str = "") -> dict:
         """A different policy owner approves, and signs the version, its code, the writes it declares and the flows
         between schemes it was allowed (``actions.class_flows``). What is signed is composed here, never given: a
         ``meaning`` the approver gives is added to it as their own note."""
-        row = self._approvable("action", actor, aid, version)
+        row = self._approvable("action", actor, aid, version, alone)
         try:
             a = actionsmod.check_definition(self, row["source"])
         except wfmod.DefinitionError as exc:

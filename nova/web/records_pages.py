@@ -5599,6 +5599,8 @@ class RecordPages:
                     + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
                        f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
                        f'</form> ')
+                    + (self._alone_form(me, f"/modules/{e(mid)}/approve-removal")
+                       if mine and hub.may_approve_alone(me, "you asked for it") else "")
                     + f'<form method="post" action="/modules/{e(mid)}/withdraw-removal" class="inline">'
                       f'<button class="secondary">Withdraw the ask</button></form></div>')
             else:
@@ -5628,7 +5630,7 @@ class RecordPages:
             hub.set_roles(req["me"], who["id"], [*who["roles"], form.get("role", "")])
             raise self._redirect(f"/modules/{mid}")
         if verb == "approve-removal":
-            self.hub.approve_module_removal(req["me"], mid)
+            self.hub.approve_module_removal(req["me"], mid, self._alone_reason(req, self.form(req)))
             raise self._redirect("/modules")
         if verb == "withdraw-removal":
             self.hub.withdraw_module_removal(req["me"], mid)

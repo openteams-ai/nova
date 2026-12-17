@@ -166,6 +166,8 @@ class DefinitionPages:
                 elif owner and not hub.approval_refusal(me, v):
                     buttons += (f'<form method="post" action="/define/{kinds}/{e(did)}/{v["version"]}/approve" '
                                 f'class="inline"><button class="primary">Approve and sign</button></form>')
+                elif owner and hub.may_approve_alone(me, hub.approval_refusal(me, v)):
+                    buttons += self._alone_form(me, f"/define/{kinds}/{e(did)}/{v['version']}/approve")
                 if v["author"] == me["id"] or owner:
                     buttons += (f'<form method="post" action="/define/{kinds}/{e(did)}/{v["version"]}/withdraw" '
                                 f'class="inline"><label class="visually-hidden" for="r{v["version"]}">Reason</label>'
@@ -272,6 +274,8 @@ class DefinitionPages:
             if owner and asked["by"] != me["id"]:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/approve-retire" class="inline">'
                          f'<button class="danger" data-confirm="Retire {e(did)}?">Approve and retire</button></form>')
+            elif owner and hub.may_approve_alone(me, "you proposed it"):
+                btns += self._alone_form(me, f"/define/{kinds}/{e(did)}/approve-retire")
             if owner or asked["by"] == me["id"]:
                 btns += (f'<form method="post" action="/define/{kinds}/{e(did)}/withdraw-retire" class="inline">'
                          f'<button class="secondary">Withdraw the proposal</button></form>')
@@ -321,6 +325,9 @@ class DefinitionPages:
         if owner and ask["by"] != me["id"]:
             btns += (f'<form method="post" action="/define/not-used/{ask["kind"]}/{e(ask["id"])}/approve" class="inline">'
                      f'<input type="hidden" name="back" value="{e(back)}"><button class="primary">Approve and sign</button></form>')
+        elif owner and hub.may_approve_alone(me, "you proposed it"):
+            btns += self._alone_form(me, f"/define/not-used/{ask['kind']}/{e(ask['id'])}/approve",
+                                     f'<input type="hidden" name="back" value="{e(back)}">')
         if owner or ask["by"] == me["id"]:
             btns += (f'<form method="post" action="/define/not-used/{ask["kind"]}/{e(ask["id"])}/withdraw" class="inline">'
                      f'<input type="hidden" name="back" value="{e(back)}"><button class="secondary">Withdraw the proposal'
@@ -409,7 +416,7 @@ class DefinitionPages:
         if verb == "propose":
             hub.propose_leave_out(me, kind, did, f.get("reason", ""), f.get("together", ""))
         elif verb == "approve":
-            hub.approve_leave_out(me, kind, did)
+            hub.approve_leave_out(me, kind, did, self._alone_reason(req, f))
         else:
             hub.withdraw_leave_out(me, kind, did)
         raise self._redirect(back)
@@ -612,7 +619,7 @@ class DefinitionPages:
         kind, _, _ = KINDS[kinds]
         me = req["me"]
         if verb == "approve":
-            self.hub.approve(me, kind, did, int(ver))
+            self.hub.approve(me, kind, did, int(ver), alone=self._alone_reason(req, self.form(req)))
         elif verb == "withdraw":
             self.hub.withdraw(me, kind, did, int(ver), self.form(req).get("reason", ""))
         else:
@@ -629,7 +636,7 @@ class DefinitionPages:
             self.hub.retire(req["me"], kind, did, self.form(req).get("reason", ""))
             raise self._redirect(page)
         if verb == "approve-retire":
-            self.hub.approve_retirement(req["me"], kind, did)
+            self.hub.approve_retirement(req["me"], kind, did, self._alone_reason(req, self.form(req)))
             raise self._redirect(own or f"/define/{kinds}")
         self.hub.withdraw_retirement(req["me"], kind, did)
         raise self._redirect(page)
