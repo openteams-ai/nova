@@ -62,6 +62,7 @@ MAX_CELLS = 20           # cells in one added row
 EDIT_SECONDS = 120.0     # an edit, from the first join to the leave
 JOIN_SECONDS = 30.0      # the document loads (a cold one is read by Collabora first)
 SETTLE_SECONDS = 0.3     # the editor takes in a selection (a table command sent at once is dropped)
+ROW_SETTLES = (0.0, 1.0, 2.0)   # before each try at adding a row (a dropped command is sent again after a longer wait)
 CELL_SECONDS = 2.0       # the editor says which cell the search selected (it says nothing when it is the one it was in)
 STEP_SECONDS = 15.0      # one command's reply
 SAVE_SECONDS = 30.0      # the save, answered by Collabora and by Nova
@@ -633,11 +634,18 @@ class Coedit:
         if len(cells) > len(row):
             raise StepNotApplied(f"the row has {len(row)} cell{'s' if len(row) != 1 else ''}, and {len(cells)} were given")
         expect = "\n".join([*lines[:at + 1], "\t".join(cells + [""] * (len(row) - len(cells))), *lines[at + 1:]])
-        self._find(sock, passage, settle=True)
-        sock.send_uno(".uno:InsertRowsAfter")      # no change outside a table: the read-back below says so
-        sock.settle(SETTLE_SECONDS)
-        if self._words(sock).replace(ZWJ, "") == before.replace(ZWJ, ""):
-            raise StepNotApplied("the passage is not in a table row, so no row was added")
+        # a line with a tab is a row of a table (so a dropped command is retried, each time after a longer settle); a line
+        # without one may be a paragraph, which the editor leaves as it is
+        for settle in (ROW_SETTLES if len(row) > 1 else ROW_SETTLES[:1]):
+            self._find(sock, passage, settle=True)
+            sock.settle(settle)
+            sock.send_uno(".uno:InsertRowsAfter")
+            sock.settle(SETTLE_SECONDS)
+            if self._words(sock).replace(ZWJ, "") != before.replace(ZWJ, ""):
+                break
+        else:
+            raise StepNotApplied("the editor did not add the row (it dropped the command), so no row was added" if len(row) > 1
+                                 else "the passage is not in a table row, so no row was added")
         self._find(sock, passage, settle=True)       # the selection is now the row's cells: select the passage again,
         sock.send("key type=input char=0 key=1024")  # and go down into the new row's first cell
         sock.send("key type=up char=0 key=1024")

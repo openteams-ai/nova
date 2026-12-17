@@ -413,3 +413,34 @@ def test_a_switched_off_agent_has_its_rows_taken_back(stage_grid):
     assert len(versions(hub, ref)) == 1
     text, _ = words_now(w, hub, ref)
     assert "Docs" not in text and "Cy" not in text and text.count("\t") == 6      # the person's session: the table as it was
+
+
+def test_a_dropped_row_command_is_sent_again_and_the_row_is_still_added(stage_grid, monkeypatch):
+    """The editor drops a table command that follows a selection too soon (as on a loaded machine); the step sends it again
+    after a longer wait. Here the first one is dropped for certain, and the waits before the first try are none."""
+    hub, w, host, ref, row = stage_grid
+    monkeypatch.setattr(ce, "SETTLE_SECONDS", 0.0)
+    monkeypatch.setattr(ce, "CELL_SECONDS", 0.0)
+    sent, dropped = [], []
+    real = ce.CoolSocket.send_uno
+
+    def send_uno(self, command, args=None):
+        sent.append(command)
+        if command == ".uno:InsertRowsAfter" and not dropped:
+            dropped.append(command)
+            return self.mark()
+        return real(self, command, args)
+    monkeypatch.setattr(ce.CoolSocket, "send_uno", send_uno)
+    res = ce.Coedit(w).edit(row["id"], {"steps": [add_row("Build alpha", "Docs", "Cy", "July")]})
+    assert sent.count(".uno:InsertRowsAfter") == 2 and res["applied"] == 1 and res["saved"], res
+    assert [c for c, _ in table_rows(hub, ref)][2] == ["Docs", "Cy", "July"]
+
+
+def test_a_row_the_editor_never_adds_is_reported_as_dropped_and_a_paragraph_as_not_a_table(stage_grid, monkeypatch):
+    hub, w, host, ref, row = stage_grid
+    monkeypatch.setattr(ce, "ROW_SETTLES", (0.0, 0.0, 0.0))
+    real = ce.CoolSocket.send_uno
+    monkeypatch.setattr(ce.CoolSocket, "send_uno", lambda self, c, a=None: self.mark() if c == ".uno:InsertRowsAfter" else real(self, c, a))
+    res = ce.Coedit(w).edit(row["id"], {"steps": [add_row("Build alpha", "x"), add_row("Tasks follow.", "x")]})
+    assert [s["applied"] for s in res["steps"]] == [False, False] and not res["saved"]
+    assert "dropped the command" in res["steps"][0]["why"] and "not in a table row" in res["steps"][1]["why"]
