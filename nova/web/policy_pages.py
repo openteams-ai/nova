@@ -57,6 +57,8 @@ class PolicyPages:
                 if not refused and not mine:
                     buttons += (f'<form method="post" action="/settings/policy/approve" class="inline">{hidden}'
                                 f'<button class="primary">Approve and sign</button></form> ')
+                elif hub.may_approve_alone(me, refused or ("you proposed it" if mine else "")):
+                    buttons += self._alone_form(me, "/settings/policy/approve", hidden)
                 buttons += (f'<form method="post" action="/settings/policy/withdraw" class="inline">{hidden}'
                             f'<button>{"Withdraw it" if mine else "Decline it"}</button></form>')
             note = f'<p class="muted">{e(r["note"])}</p>' if r.get("note") else ""
@@ -78,7 +80,7 @@ class PolicyPages:
         back = hub.policy_href({"kind": kind, "key": key})
         row = hub.db.policy_changes.get(f"{kind}|{key}@{version}") or {}
         if verb == "approve":
-            hub.approve_policy(me, kind, key, version)
+            hub.approve_policy(me, kind, key, version, alone=self._alone_reason(req, f))
             said = "approved"
         else:
             hub.withdraw_policy(me, kind, key, version, str(f.get("reason", "")))

@@ -643,7 +643,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                          f"{p.version}: its code and its settings"})
         return data
 
-    def upgrade_pack(self, actor: dict) -> dict:
+    def upgrade_pack(self, actor: dict, alone: str = "") -> dict:
         """Put the organization pack as it is on disk into force: its pack.py and its settings. Another policy owner
         must have reviewed exactly these files. Record types, workflows and the rest are versioned definitions: a new
         one arrives active; a changed one is proposed here, and goes live when a policy owner other than the one
@@ -656,8 +656,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if same and not self._definitions_differ(p):
             raise Invalid("the organization pack on disk is the one in force")
         # files that say what was reviewed (only remarks, layout or format differ) need no review: they change nothing that runs
-        if not same and not [r for r in self.pack_reviewers(p) if r != actor["id"]]:
-            raise Denied("the organization pack as it is on disk has not been reviewed by another policy owner")
+        extra = {}
+        if not same:
+            extra = self._review_alone(actor, self.pack_reviewers(p), alone)
+            if extra is None:
+                raise Denied("the organization pack as it is on disk has not been reviewed by another policy owner")
         before = self.db.get_setting("pack_config") or {}
         cfg = self._pack_config(p)
         new_grants = {tuple(t) for t in self._grant_tuples(p)}
@@ -675,7 +678,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         held = {k: getattr(self.pack, k) for k in self.PACK_CONFIG} if isinstance(self.pack, packmod.Pack) else None
         code = self._reviewed_code_tables(p)
         try:
-            out = self._upgrade_pack_in(actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held)
+            out = self._upgrade_pack_in(actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held, extra)
             self.keep_groups()
             return out
         except BaseException:
@@ -708,7 +711,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             setattr(self.pack, k, {**getattr(self.pack, k), **getattr(new, k)})
         return held
 
-    def _upgrade_pack_in(self, actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held) -> dict:
+    def _upgrade_pack_in(self, actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held,
+                         alone: dict | None = None) -> dict:
         with self.db:
             self.db.set_setting("pack_config", cfg)
             self.left_out_settled(cfg["left_out"])  # what the new overlay says the same as a change made here: that change is done
@@ -753,9 +757,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                     "changed": sorted(k for k in cfg if before.get(k) != cfg[k]),
                                     "roles_added": [r["id"] for r in new_roles],
                                     "data_classes_added": [d["id"] for d in new_classes],
-                                    "grants_added": [list(t) for t in added], "grants_revoked": [list(t) for t in drop]},
+                                    "grants_added": [list(t) for t in added], "grants_revoked": [list(t) for t in drop],
+                                    **(alone or {})},
                               signed={"pack": p.id, "version": p.version, "digest": p.digest,
-                                      "meaning": f"I put the organization pack {p.id}, version {p.version}, into force"})
+                                      "meaning": (self._alone_meaning if alone else str)(
+                                          f"I put the organization pack {p.id}, version {p.version}, into force")})
             self._pack_words_upgraded(actor, p, root)  # the overlay's own groups and schemes: their new words
             # the pack's types, workflows, views, skills and blocks: a new one arrives active, as on install; a
             # changed one is proposed, for a policy owner other than the one upgrading to approve
@@ -2128,7 +2134,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                          f"definitions"})
         return data
 
-    def install_connector(self, actor: dict, cid: str) -> dict:
+    def install_connector(self, actor: dict, cid: str, alone: str = "") -> dict:
         """Put a connector the overlay names, and nobody installed here, into force: another policy owner must have
         reviewed exactly its files, and the modules it needs must be installed. Its definitions arrive active, signed
         by the person installing it, as with the organization."""
@@ -2145,7 +2151,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if absent:
             raise Invalid(f"the {cid} connector needs {', '.join(absent)}: install "
                           f"{'it' if len(absent) == 1 else 'them'} first")
-        if not [r for r in self.connector_code_reviewers(cid, read) if r != actor["id"]]:
+        extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone)
+        if extra is None:
             raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
                          f"of them reviews it first (nova overlay review)")
         try:
@@ -2159,9 +2166,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 root = self.track.append(actor, "connector.installed", f"connector:{cid}",
                                          data={"connector": cid, "version": new.version,
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
-                                               "unread": web_access.unread_list(new)},
+                                               "unread": web_access.unread_list(new), **extra},
                                          signed={"connector": cid, "version": new.version,
-                                                 "meaning": f"I install the {new.organization.get('name', cid)} connector",
+                                                 "meaning": (self._alone_meaning if extra else str)(
+                                                     f"I install the {new.organization.get('name', cid)} connector"),
                                                  "pack_py_sha256": new.module_sha256})
                 self._install_part(actor, new, cid, root)
                 self._install_types(actor, [(new, cid)], root)
@@ -2178,7 +2186,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.connector_problems.pop(cid, None)
         return {"connector": cid, "version": new.version, "unread": web_access.unread_list(new), **reach}
 
-    def upgrade_connector(self, actor: dict, cid: str) -> dict:
+    def upgrade_connector(self, actor: dict, cid: str, alone: str = "") -> dict:
         """Put a connector as it is on disk into force: another policy owner must have reviewed exactly these files.
         Its code runs from now on; a new definition arrives active, a changed one is proposed for a policy owner other
         than the one upgrading, a new role or data class is added and its grants given."""
@@ -2196,9 +2204,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         same = self._digest_ok(force.get("digest"), read)
         if same and cid not in self.connector_problems and not self._definitions_differ(read):
             raise Invalid(f"the {cid} connector on disk is the one in force")
-        if not same and not [r for r in self.connector_code_reviewers(cid, read) if r != actor["id"]]:
-            raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
-                         f"of them reviews it first (nova overlay review)")
+        extra = {}
+        if not same:
+            extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone)
+            if extra is None:
+                raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
+                             f"of them reviews it first (nova overlay review)")
         try:
             new = connectors.load_connector(old.dir, expect_sha256=read.module_sha256, expect_digest=read.digest)
         except (FileNotFoundError, ValueError) as exc:
@@ -2220,10 +2231,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 root = self.track.append(actor, "connector.upgraded", f"connector:{cid}",
                                          data={"connector": cid, "version": new.version,
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
-                                               "unread": web_access.unread_list(new)},
+                                               "unread": web_access.unread_list(new), **extra},
                                          signed={"connector": cid, "version": new.version,
-                                                 "meaning": f"I upgrade the {new.organization.get('name', cid)} "
-                                                            f"connector to version {new.version}",
+                                                 "meaning": (self._alone_meaning if extra else str)(
+                                                     f"I upgrade the {new.organization.get('name', cid)} "
+                                                     f"connector to version {new.version}"),
                                                  "pack_py_sha256": new.module_sha256})
                 self._install_part(actor, part, cid, root)
                 fresh = [t for t in self._grant_tuples(new) if tuple(t) not in held]
@@ -2300,14 +2312,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                    "subject": f"module:{mid}"}, sort=[("seq", DESC)], limit=1)
         return rows[0]["data"].get("digest") if rows else None
 
-    def _require_code_review(self, actor: dict, m: packmod.Pack, running: str | None) -> None:
+    def _require_code_review(self, actor: dict, m: packmod.Pack, running: str | None, alone: str = "") -> dict:
         """A module as it is on disk (code and definitions) needs a review signed by a policy owner other than
-        whoever puts it into force. The installer (setting up a new organization from its pack) is exempt."""
+        whoever puts it into force, or the organization's owner's own review, put into force alone with a reason. The
+        installer (setting up a new organization from its pack) is exempt. Returns what the event carries (alone, or {})."""
         if actor.get("kind") != "person" or self._digest_ok(running, m):
-            return
-        if not [r for r in self.module_code_reviewers(m.id, m) if r != actor["id"]]:
+            return {}
+        extra = self._review_alone(actor, self.module_code_reviewers(m.id, m), alone)
+        if extra is None:
             raise Denied(f"the {m.id} module as it is on disk has not been reviewed by another policy owner: one of "
                          f"them reviews it first (Review on its modules page, or module review {m.id})")
+        return extra
 
     @staticmethod
     def _load_reviewed(name: str, read: packmod.Pack, leave_out: dict | None = None) -> packmod.Pack:
@@ -2320,7 +2335,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the {name} module changed on disk while it was being installed: review it again")
         return m
 
-    def install_module(self, actor: dict, name: str) -> dict:
+    def install_module(self, actor: dict, name: str, alone: str = "") -> dict:
         """Add a module (document control, quality, product lifecycle...) to a running organization. An owner or policy
         owner does it; its definitions arrive active, signed by the person who installed it."""
         if actor.get("kind") not in ("person", "installer"):
@@ -2355,7 +2370,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"policy owner to approve ("
                           + "; ".join(f"{r}: {', '.join(w)}" for r, w in waiting.items())
                           + f"): approve them first, then install {m.id}")
-        self._require_code_review(actor, m, None)
+        extra = self._require_code_review(actor, m, None, alone)
         m = self._load_reviewed(name, m, self.pack.left_out)
         try:
             packmod.add_module(self.pack, m)
@@ -2373,9 +2388,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         self.db.set_setting(self.UPGRADE_PROGRESS, {k: v for k, v in again.items() if k not in m.upgrades})
                 root = self.track.append(actor, "module.installed", f"module:{m.id}",
                                          data={"module": m.id, "version": m.version, "pack_py_sha256": m.module_sha256,
-                                               "digest": m.digest, "unread": web_access.unread_list(m)},
+                                               "digest": m.digest, "unread": web_access.unread_list(m), **extra},
                                          signed={"module": m.id, "version": m.version,
-                                                 "meaning": f"I install the {m.organization.get('name', m.id)} module",
+                                                 "meaning": (self._alone_meaning if extra else str)(
+                                                     f"I install the {m.organization.get('name', m.id)} module"),
                                                  "pack_py_sha256": m.module_sha256})
                 self._settle_approval(f"module:{m.id}")
                 self._install_part(actor, m, m.id, root)
@@ -2767,7 +2783,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_source("type", did, src)
         return {did for did, _ in changed}
 
-    def upgrade_module(self, actor: dict, name: str) -> dict:
+    def upgrade_module(self, actor: dict, name: str, alone: str = "") -> dict:
         """Move an installed module to the version on disk. Its new code runs from now on (signed into the track by
         the person upgrading); new definitions arrive active, as on install (its new types all in before any is
         checked, so they may point at each other); a definition the module changed is proposed, for another policy
@@ -2792,7 +2808,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"{'it' if len(absent) == 1 else 'them'} first, then upgrade {new.id}")
         self._check_builds_on(new, "upgrade")
         self._check_upgrade_keeps(new, plan)
-        self._require_code_review(actor, new, self._module_digest(new.id))
+        extra = self._require_code_review(actor, new, self._module_digest(new.id), alone)
         new = self._load_reviewed(name, new, self.pack.left_out)
         if old is not None:
             packmod.remove_module(self.pack, old)
@@ -2809,10 +2825,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 root = self.track.append(actor, "module.upgraded", f"module:{new.id}",
                                          data={"module": new.id, "version": new.version,
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
-                                               "unread": web_access.unread_list(new), "plan": plan},
+                                               "unread": web_access.unread_list(new), "plan": plan, **extra},
                                          signed={"module": new.id, "version": new.version,
-                                                 "meaning": f"I upgrade the {new.organization.get('name', new.id)} "
-                                                            f"module to version {new.version}",
+                                                 "meaning": (self._alone_meaning if extra else str)(
+                                                     f"I upgrade the {new.organization.get('name', new.id)} "
+                                                     f"module to version {new.version}"),
                                                  "pack_py_sha256": new.module_sha256})
                 part = packmod.Pack(**{**new.__dict__, "roles": [r for r in new.roles if r["id"] in plan["roles"]],
                                        "data_classes": [d for d in new.data_classes
@@ -2977,18 +2994,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The ask to remove this module, waiting for a second policy owner."""
         return self.db.get_setting(f"module_removal:{name}")
 
-    def approve_module_removal(self, actor: dict, name: str) -> dict:
-        """A second policy owner, not the one who asked, removes the module."""
+    def approve_module_removal(self, actor: dict, name: str, alone: str = "") -> dict:
+        """A second policy owner, not the one who asked, removes the module (the organization's owner alone, with a reason)."""
         if actor.get("kind") != "person":
             raise Denied("a module is removed by a person")
         self.require(actor, "policy_owner", "organization:main", "approve removing modules")
         req = self.module_removal_request(name)
         if not req:
             raise Invalid(f"nobody has asked to remove the {name} module")
-        why = self.approval_refusal(actor, {"author": req["by"]})
-        if why:
-            raise Denied(why)
-        return self._remove_module(actor, name, req)
+        extra = self._approval_alone(actor, {"author": req["by"]}, alone)
+        return self._remove_module(actor, name, req, extra)
 
     def withdraw_module_removal(self, actor: dict, name: str) -> None:
         """Whoever asked, or another policy owner, takes the ask back."""
@@ -3031,7 +3046,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """A run as a person knows it: its title, else its workflow."""
         return str(run.get("title") or run.get("workflow_id") or run["id"])
 
-    def _remove_module(self, actor: dict, name: str, req: dict) -> dict:
+    def _remove_module(self, actor: dict, name: str, req: dict, alone: dict | None = None) -> dict:
         """Take a module out, after a second policy owner approved it: its workflows, views, blocks, skills and types
         are retired (records stay, readable, with their history and signatures); what it added to other types and
         views is taken out of them. Roles and data classes stay, and so do people's roles: members and records still
@@ -3043,8 +3058,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.del_setting(f"module_removal:{name}")
             self._settle_approval(f"module-removal:{name}")
             root = self.track.append(actor, "module.removed", f"module:{name}",
-                                     data={"module": name, "reason": reason, "asked_by": req.get("by")},
-                                     signed={"module": name, "meaning": f"I remove the {name} module"})
+                                     data={"module": name, "reason": reason, "asked_by": req.get("by"), **(alone or {})},
+                                     signed={"module": name, "meaning": (self._alone_meaning if alone else str)(
+                                         f"I remove the {name} module")})
             for r in resting:
                 self.engine.stop(actor, r["id"], f"the {name} module was removed", root)
             owned["type"].sort(key=lambda t: -len(getattr(self.record_type(t), "ancestors", ())))  # under ones first
@@ -4289,25 +4305,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.db.items.update({"kind": "notice", "status": {"$in": ["open", "claimed"]}, "output.waits": waits},
                              {"$set": {"status": "done", "updated_at": utcnow()}}, many=True)
 
-    def waiting_approvals(self, actor: dict) -> list[dict]:
+    def waiting_approvals(self, actor: dict, alone: bool = False) -> list[dict]:
         """What waits for a second policy owner that ``actor`` may approve: role changes, agents' profiles and
         reviewed modules not yet in force. ``[{"what", "by", "at", "href"}]``, oldest first. Empty for anyone who is
-        not a policy owner."""
+        not a policy owner. ``alone=True``: instead, what only the organization's owner may approve, alone, because the
+        two-person rule refuses it to them (they asked for it, wrote it, or reviewed it themselves): each entry is marked
+        ``"alone": True``. Empty for anyone but the owner."""
         if actor.get("kind") != "person" or actor.get("status") != "active" or not self.is_policy_owner(actor):
             return []
+        if alone and not self.may_approve_alone(actor, "x"):
+            return []
+        out = self._waiting_approvals(actor, alone)
+        return [{**w, "alone": True} for w in out] if alone else out
+
+    def _waiting_approvals(self, actor: dict, alone: bool) -> list[dict]:
+        def skip(refused: bool) -> bool:   # the list of plain approvals leaves out what is refused; the alone list what is not
+            return (not refused) if alone else refused
         out = []
         for row in self.db.settings.find({"_id": {"$regex": "^role_request:"}}):
             req, mid = row["value"] or {}, row["_id"].removeprefix("role_request:")
             target = self.db.members.get(mid)
-            if (not target or target["status"] != "active"
-                    or actor["id"] in {req.get("by"), mid, *req.get("asked_by", [])}):
+            if (not target or target["status"] != "active" or actor["id"] == mid
+                    or skip(actor["id"] in {req.get("by"), *req.get("asked_by", [])})):
                 continue
             roles = ", ".join(self._role_name(r) for r in req.get("roles") or []) or "no groups"
             out.append({"what": f"{target['name']} to hold {roles}", "by": req.get("by"), "at": req.get("at") or "",
                         "href": f"/team/{mid}"})
         for row in self.db.agent_profile_versions.find({"status": "proposed"}):
             target = self.db.members.get(row["agent_id"])
-            if not target or row["author"] == actor["id"]:
+            if not target or skip(row["author"] == actor["id"]):
                 continue
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
@@ -4316,7 +4342,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
             req = row["value"] or {}
             kind, _, did = row["_id"].removeprefix("retire_request:").partition(":")
-            if kind not in pages or req.get("by") == actor["id"]:
+            if kind not in pages or skip(req.get("by") == actor["id"]):
                 continue
             try:
                 name = {"workflow": lambda: self.workflow(did)[0].title, "block": lambda: self.block(did)[0].title,
@@ -4326,10 +4352,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"what": f"Retiring the {name} {'record type' if kind == 'type' else kind}"
                                 + (f": {req['reason']}" if req.get("reason") else ""),
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
-        out += self.leave_out_waiting(actor)
+        out += self.leave_out_waiting(actor, alone)
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
             for row in self.db[table].find({"status": "proposed"}):
-                if row.get("module") or self.approval_refusal(actor, row):
+                if row.get("module") or skip(bool(self.approval_refusal(actor, row))):
                     continue  # (one a module's install or upgrade proposed waits on the module's own page; and the
                     # list is the Approve button's: what its author, or whoever may not approve it, is not offered)
                 href = (f"/define/{self.PAGES[kind][0]}/{row[col]}#v{row['version']}" if kind in self.PAGES else
@@ -4338,7 +4364,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out.append({"what": f"A change to the {name} {self.PAGES.get(kind, (None, kind))[1]}",
                             "by": row["author"], "at": row["created_at"], "href": href})
         for row in self.policy_waiting():
-            if self.approval_refusal(actor, row):
+            if skip(bool(self.approval_refusal(actor, row))):
                 continue
             out.append({"what": self.policy_words(row)["title"], "by": row["author"], "at": row["created_at"],
                         "href": self.policy_href(row)})
@@ -4347,16 +4373,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             latest[ev["data"]["module"]] = ev
         for mid, ev in latest.items():
             digest = ev["data"].get("digest")
-            if self._same_digest(digest, self._module_digest(mid)) or actor["id"] in self._reviewers_of_digest(mid, digest):
+            if self._same_digest(digest, self._module_digest(mid)):
+                continue
+            who = self._reviewers_of_digest(mid, digest)
+            if skip(actor["id"] in who) or (alone and who != [actor["id"]]):   # (alone: only their own review is there)
                 continue
             out.append({"what": f"The {mid.replace('-', ' ')} module, version {ev['data'].get('version')}, to put into force",
                         "by": ev["actor"], "at": ev["at"], "href": f"/modules/{mid}"})
         for row in self.db.settings.find({"_id": {"$regex": "^module_removal:"}}):
             req, mid = row["value"] or {}, row["_id"].removeprefix("module_removal:")
-            if not self.approval_refusal(actor, {"author": req.get("by")}):
+            if not skip(bool(self.approval_refusal(actor, {"author": req.get("by")}))):
                 out.append({"what": f"Removing the {mid.replace('-', ' ')} module", "by": req.get("by"),
                             "at": req.get("at") or "", "href": f"/modules/{mid}"})
         return sorted(out, key=lambda x: x["at"])
+
+    def approved_alone(self, limit: int = 20) -> list[dict]:
+        """The latest approvals the organization's owner made alone, newest first: the sealed events that carry
+        ``data.alone`` (``{"seq", "at", "actor", "action", "subject", "reason"}``)."""
+        rows = self.track.trusted({"data.alone": "owner"}, sort=[("seq", DESC)], limit=limit)
+        return [{"seq": r["seq"], "at": r["at"], "actor": r["actor"], "action": r["action"], "subject": r["subject"],
+                 "reason": r["data"].get("alone_reason", "")} for r in rows]
 
     def privileged_roles(self) -> set[str]:
         """Roles whose holders approve changes or manage members."""
@@ -4668,13 +4704,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._apply_roles(actor, mid, before, wanted)
         return self.member(mid)
 
-    def approve_roles(self, actor: dict, mid: str) -> dict:
-        """A second policy owner gives the roles another member admin (or policy owner) asked for."""
+    def approve_roles(self, actor: dict, mid: str, alone: str = "") -> dict:
+        """A second policy owner gives the roles another member admin (or policy owner) asked for. The organization's owner,
+        given a reason in ``alone``, may approve what they asked for themselves (never a change to their own groups)."""
         self.require(actor, "policy_owner", "organization:main", "approve a group change")
         req = self.role_request(mid)
         if not req:
             raise Invalid("there is no group change waiting for approval")
-        if actor["id"] in {req["by"], mid, *req.get("asked_by", [])}:
+        asked = {req["by"], *req.get("asked_by", [])}
+        extra = self._alone_data(actor, alone, actor["id"] in asked) if actor["id"] != mid else {}
+        if actor["id"] == mid or actor["id"] in asked and not extra:
             raise Denied("a group change is approved by a policy owner other than the one who asked, and not by the "
                          "member it is for")
         target = self.member(mid)
@@ -4683,7 +4722,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         with self.db:
             self.db.del_setting(f"role_request:{mid}")
             self._settle_approval(f"roles:{mid}")
-            self._apply_roles(actor, mid, set(target["roles"]), set(req["roles"]), approved_from=req["by"])
+            self._apply_roles(actor, mid, set(target["roles"]), set(req["roles"]), approved_from=req["by"], alone=extra)
         return self.member(mid)
 
     def withdraw_roles(self, actor: dict, mid: str) -> None:
@@ -4695,7 +4734,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._settle_approval(f"roles:{mid}")
                 self.track.append(actor, "member.roles_withdrawn", member_ref(mid))
 
-    def _apply_roles(self, actor: dict, mid: str, before: set, after: set, approved_from: str | None = None) -> None:
+    def _apply_roles(self, actor: dict, mid: str, before: set, after: set, approved_from: str | None = None,
+                     alone: dict | None = None) -> None:
         if before == after:
             return
         with self.db:
@@ -4722,7 +4762,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.credentials_within_reach(actor, f"{self.member(mid)['name']}'s groups changed")
             self.track.append(actor, "member.roles_changed", member_ref(mid),
                               data={"added": sorted(after - before), "removed": sorted(before - after),
-                                    **({"asked_by": approved_from} if approved_from else {})})
+                                    **({"asked_by": approved_from} if approved_from else {}), **(alone or {})},
+                              signed=({"member": mid, "added": sorted(after - before), "removed": sorted(before - after),
+                                       "meaning": self._alone_meaning(f"I give {target['name']} these groups")}
+                                      if alone else None))
 
     def _held_through(self, mid: str, rel: str, roles: set) -> bool:
         """Whether the member would still hold ``rel`` on the organization holding exactly ``roles``: granted to them
@@ -4762,6 +4805,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     MIN_POLICY_OWNERS = 2  # two approve each change; the organization's owner alone is enough (``_keep_a_policy_owner``)
 
     ALONE_REASON_MAX = 300
+    alone_via = ""  # set by the command line (``"command line"``): the owner's alone approvals say how they were made
 
     def policy_owner_count(self) -> int:
         """Active people who are policy owners."""
@@ -4790,7 +4834,34 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("approving alone needs a reason")
         if len(reason) > self.ALONE_REASON_MAX:
             raise Denied(f"the reason for approving alone is at most {self.ALONE_REASON_MAX} characters")
-        return {"alone": "owner", "alone_reason": reason}
+        return {"alone": "owner", "alone_reason": reason, **({"via": self.alone_via} if self.alone_via else {})}
+
+    def _alone_data(self, actor: dict, reason: str, refused: bool) -> dict:
+        """What an approval carries when the organization's owner makes it alone: ``_owner_alone``'s data, or ``{}`` for a plain
+        approval. A reason given is always checked (someone who is not the owner is ``Denied``); it marks the approval only
+        where the two-person rule would have refused it (``refused``): where someone else asked, the owner approves as a
+        second person and nothing is marked alone."""
+        if not str(reason or "").strip():
+            return {}
+        data = self._owner_alone(actor, reason)
+        return data if refused else {}
+
+    def _review_alone(self, actor: dict, reviewers: list[str], alone: str) -> dict | None:
+        """Whether code is reviewed enough to be put into force by ``actor``: ``{}`` when another policy owner reviewed exactly
+        these files (a plain install or upgrade); the owner's alone data when the only review is their own and they gave a
+        reason (alone: the review and putting it into force are two acts by the one person); None when it is not reviewed
+        enough. A reason from anyone but the owner is ``Denied``."""
+        if [r for r in reviewers if r != actor["id"]]:
+            self._alone_data(actor, alone, False)   # (checked, whoever the reason is from; it marks nothing here)
+            return {}
+        if actor["id"] in reviewers:
+            return self._alone_data(actor, alone, True) or None
+        self._alone_data(actor, alone, True)   # not the owner: refused in words; the owner who reviewed nothing: None below
+        return None
+
+    @staticmethod
+    def _alone_meaning(meaning: str) -> str:
+        return f"{meaning}, approved alone, as the organization's owner"
 
     def may_approve_alone(self, actor: dict, refusal: str | None) -> bool:
         """Whether a page should offer "approve alone" to ``actor`` for a change whose plain approval is refused with
@@ -5015,13 +5086,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self._switch(actor, target, status, reason, plan)
 
     def _switch(self, actor: dict, target: dict, status: str, reason: str, plan: dict | None,
-                asked_by: str | None = None, keep: bool = True) -> dict:
+                asked_by: str | None = None, keep: bool = True, alone: dict | None = None) -> dict:
         mid = target["id"]
         # the roles held by whoever goes off: this member, and the agents that stop with them
         going = [target] + [self.member(a) for a in (plan or {}).get("stop", [])]
         had = [r for r in dict.fromkeys(r for m in going for r in m["roles"]) if self.active_holders(r)]
         with self.db:
-            released = self._set_status(actor, target, status, reason, plan, asked_by, keep)
+            released = self._set_status(actor, target, status, reason, plan, asked_by, keep, alone)
         out = self.member(mid)
         out["roles_left_empty"] = [r for r in had if not self.active_holders(r)] if status == "disabled" else []
         out["released"] = released or []
@@ -5030,7 +5101,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def _set_status(self, actor: dict, target: dict, status: str, reason: str, plan: dict | None = None,
-                    asked_by: str | None = None, keep: bool = True) -> list[str]:
+                    asked_by: str | None = None, keep: bool = True, alone: dict | None = None) -> list[str]:
         mid = target["id"]
         plan = plan or {"hand_over": {}, "stop": []}
         owners, admins = self.policy_owner_count(), len(self.member_admins())
@@ -5047,8 +5118,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             data["work"] = {k: v for k, v in plan["work"].items()}  # each piece of their work: who took it, or the queue
         if asked_by:
             data["asked_by"] = asked_by
+        data.update(alone or {})
         self.track.append(actor, "member.disabled" if status == "disabled" else "member.enabled", member_ref(mid),
-                          data=data)
+                          data=data,
+                          signed=({"member": mid, "meaning": self._alone_meaning(f"I switch {target['name']} off")}
+                                  if alone else None))
         released: list[str] = []
         if status == "disabled":
             # switching someone off ends their credentials for good: switching them on again does not revive them
@@ -5096,15 +5170,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"reason": req["reason"], "handed_over": plan["hand_over"], "stopped": plan["stop"]})
         return req
 
-    def approve_switch_off(self, actor: dict, mid: str) -> dict:
-        """A second policy owner, not the one who asked and not the member, switches them off as asked."""
+    def approve_switch_off(self, actor: dict, mid: str, alone: str = "") -> dict:
+        """A second policy owner, not the one who asked and not the member, switches them off as asked. The organization's
+        owner, given a reason in ``alone``, may approve what they asked for themselves (never switching themselves off)."""
         if actor.get("kind") != "person":
             raise Denied("a person approves switching someone off")
         self.require(actor, "policy_owner", "organization:main", "approve switching someone off")
         req = self.off_request(mid)
         if not req:
             raise Invalid("nobody has asked to switch them off")
-        if actor["id"] in (req["by"], mid):
+        extra = self._alone_data(actor, alone, actor["id"] == req["by"]) if actor["id"] != mid else {}
+        if actor["id"] == mid or actor["id"] == req["by"] and not extra:
             raise Denied("switching someone off is approved by a policy owner other than the one who asked, and not "
                          "by the member it is for")
         target = self.member(mid)
@@ -5115,7 +5191,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         plan["work"] = self._work_plan(target, req.get("work"), actor=actor, strict=False)  # and their work: what no longer holds
         with self.db:                                                          # goes back to the queue
             self.db.del_setting(f"off_request:{mid}")
-            return self._switch(actor, target, "disabled", req["reason"], plan, asked_by=req["by"])
+            return self._switch(actor, target, "disabled", req["reason"], plan, asked_by=req["by"], alone=extra)
 
     def holder_approves_switch_off(self, mid: str) -> dict:
         """When a policy owner has asked to switch someone off and nobody else could approve it (the organization's
@@ -5492,15 +5568,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                 "reduction": True})
         return {"agent_id": mid, "version": version, "profile": profile, "status": "active"}
 
-    def approve_agent_profile(self, actor: dict, mid: str, version: int, meaning: str = "") -> dict:
-        """A policy owner who did not propose it puts a proposed profile in force, signing its text."""
+    def approve_agent_profile(self, actor: dict, mid: str, version: int, meaning: str = "", alone: str = "") -> dict:
+        """A policy owner who did not propose it puts a proposed profile in force, signing its text. The organization's owner,
+        given a reason in ``alone``, may approve one they proposed themselves."""
         row = self.db.agent_profile_versions.find_one({"agent_id": mid, "version": int(version)})
         if not row or row["status"] != "proposed":
             raise Invalid("only a proposed profile can be approved")
         if actor.get("kind") != "person":
             raise Denied("an agent's profile is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "approve a change to an agent's profile")
-        if row["author"] == actor["id"]:
+        extra = self._alone_data(actor, alone, row["author"] == actor["id"])
+        if row["author"] == actor["id"] and not extra:
             raise Denied("whoever proposed a change does not approve it")
         target = self.member(mid)
         base = self.db.agent_profile_versions.find_one({"agent_id": mid, "status": "active"})
@@ -5513,6 +5591,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"this profile no longer checks: {exc}") from None
         digest = hashlib.sha256(row["source"].encode()).hexdigest()
         meaning = meaning or f"I approve version {row['version']} of {target['name']}'s profile"
+        if extra:
+            meaning = self._alone_meaning(meaning)
         with self.db:
             self.db.agent_profile_versions.update({"agent_id": mid, "status": "active"},
                                                   {"$set": {"status": "retired"}}, many=True)
@@ -5523,17 +5603,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(f"version {row['version']} is no longer proposed")
             self.db.members.set(mid, {"profile": profile})
             self._settle_approval(f"profile:{mid}")
-            self._list_hosted(actor, mid, profile, row)
+            self._list_hosted(actor, mid, profile, row, extra)
             self.track.append(actor, "agent.profile_approved", member_ref(mid),
-                              data={"version": row["version"], "source_sha256": digest, "asked_by": row["author"]},
+                              data={"version": row["version"], "source_sha256": digest, "asked_by": row["author"],
+                                    **extra},
                               signed={"agent": mid, "version": row["version"], "meaning": meaning,
                                       "source_sha256": digest})
             self.track.append(actor, "member.profile_changed", member_ref(mid),
                               data={"before": target["profile"], "after": profile, "asked_by": row["author"],
-                                    "version": row["version"]})
+                                    "version": row["version"], **extra})
         return self.member(mid)
 
-    def _list_hosted(self, actor: dict, mid: str, profile: dict, row: dict) -> None:
+    def _list_hosted(self, actor: dict, mid: str, profile: dict, row: dict, alone: dict | None = None) -> None:
         """Approving a profile whose model is off the premises and which the pack does not list for the agent lists
         it for the organization: the approval is the reviewed decision that its work may go there. The track says which
         agent, which model, who runs it and where, and who asked and approved (never a key)."""
@@ -5549,7 +5630,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                         "approved_by": actor["id"], "approved_at": utcnow()})
         self.track.append(actor, "agent.hosted_listed", member_ref(mid),
                           data={"spec": spec, "provider": what["provider"], "region": what["region"],
-                                "version": row["version"], "asked_by": row["author"], "approved_by": actor["id"]})
+                                "version": row["version"], "asked_by": row["author"], "approved_by": actor["id"],
+                                **(alone or {})})
 
     def withdraw_agent_profile(self, actor: dict, mid: str, version: int, reason: str = "") -> None:
         """Its author withdraws a proposed profile, or a policy owner declines it."""
@@ -10777,7 +10859,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append(row)
         return out
 
-    def _approvable(self, kind: str, actor: dict, did: str, version: int) -> dict:
+    def _approval_alone(self, actor: dict, row: dict, alone: str = "") -> dict:
+        """The data an approval of ``row`` carries: ``{}`` for a plain one; the owner's alone data where the two-person rule
+        (``approval_refusal``) would have refused them and they gave a reason (``_alone_data``). Raises ``Denied`` with the
+        rule's words where it refuses and there is no alone."""
+        why = self.approval_refusal(actor, row)
+        extra = self._alone_data(actor, alone, bool(why))
+        if why and not extra:
+            raise Denied(why)
+        return extra
+
+    def _approvable(self, kind: str, actor: dict, did: str, version: int, alone: str = "") -> dict:
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did, "version": version})
         if not row or row["status"] != "proposed":
@@ -10785,10 +10877,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if actor["kind"] != "person":
             raise Denied(f"{schema.a_an(kind)} change is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"approve {kind} changes")
-        why = self.approval_refusal(actor, row)
-        if why:
-            raise Denied(why)
-        return row
+        return {**row, "_alone": self._approval_alone(actor, row, alone)}   # (``_activate`` reads it; never stored)
 
     def _activate(self, kind: str, actor: dict, did: str, version: int, row: dict, meaning: str, extra=None) -> None:
         table, col = self.KINDS[kind]
@@ -10810,9 +10899,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.track.append(actor, f"{kind}.withdrawn", f"{kind}:{did}",
                                   data={"version": earlier["version"],
                                         "reason": f"replaced by version {version}, which carries it"})
+        alone = row.get("_alone") or {}
         self.track.append(actor, f"{kind}.approved", f"{kind}:{did}",
-                          data={"version": version, "source_sha256": digest, **(extra or {})},
-                          signed={kind: did, "version": version, "meaning": meaning, "source_sha256": digest})
+                          data={"version": version, "source_sha256": digest, **(extra or {}), **alone},
+                          signed={kind: did, "version": version, "source_sha256": digest,
+                                  "meaning": self._alone_meaning(meaning) if alone else meaning})
 
     def _withdraw(self, kind: str, actor: dict, did: str, version: int, reason: str) -> None:
         table, col = self.KINDS[kind]
@@ -11204,8 +11295,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self._propose_edit("workflow", actor, wf.id, source, note, based_on=based_on, shortcut=shortcut,
                                   extra={**(extra or {}), **({"unread": unread} if unread else {})} or None)
 
-    def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "") -> dict:
-        row = self._approvable("workflow", actor, wid, version)
+    def approve_workflow(self, actor: dict, wid: str, version: int, meaning: str = "", alone: str = "") -> dict:
+        row = self._approvable("workflow", actor, wid, version, alone)
         try:
             wf = self.check_workflow(row["source"], approving=True)
         except wfmod.DefinitionError as exc:
@@ -11283,8 +11374,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied(f"only a person may propose {schema.a_an(b.runtime)} block: agents never write code or engine calls")
         return self._propose_edit("block", actor, b.id, source, note)
 
-    def approve_block(self, actor: dict, bid: str, version: int, meaning: str = "") -> dict:
-        row = self._approvable("block", actor, bid, version)
+    def approve_block(self, actor: dict, bid: str, version: int, meaning: str = "", alone: str = "") -> dict:
+        row = self._approvable("block", actor, bid, version, alone)
         try:
             b = blockmod.parse(row["source"], self.pack)
         except wfmod.DefinitionError as exc:
@@ -11348,11 +11439,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         a = self.check_action(source)
         return self._propose_edit("action", actor, a.id, source, note)
 
-    def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "") -> dict:
+    def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "", alone: str = "") -> dict:
         """A different policy owner approves, and signs the version, its code, the writes it declares and the flows
         between schemes it was allowed (``actions.class_flows``). What is signed is composed here, never given: a
         ``meaning`` the approver gives is added to it as their own note."""
-        row = self._approvable("action", actor, aid, version)
+        row = self._approvable("action", actor, aid, version, alone)
         try:
             a = actionsmod.check_definition(self, row["source"])
         except wfmod.DefinitionError as exc:

@@ -1978,9 +1978,9 @@ class CatalogMixin:
                           [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]) from None
         return self._propose_edit(kind, actor, d.id, source, note, based_on=based_on, shortcut=shortcut, extra=extra)
 
-    def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "") -> dict:
+    def approve(self, actor: dict, kind: str, did: str, version: int, meaning: str = "", alone: str = "") -> dict:
         from .hub import Invalid
-        row = self._approvable(kind, actor, did, version)
+        row = self._approvable(kind, actor, did, version, alone)
         try:
             d = self.check_definition(kind, row["source"], legacy=True)
         except DefinitionError as exc:
@@ -2191,8 +2191,9 @@ class CatalogMixin:
         """A proposal to retire this definition, waiting for a second policy owner."""
         return self.db.get_setting(f"retire_request:{kind}:{did}")
 
-    def approve_retirement(self, actor: dict, kind: str, did: str) -> None:
-        """A second policy owner, not the one who proposed it, retires the definition."""
+    def approve_retirement(self, actor: dict, kind: str, did: str, alone: str = "") -> None:
+        """A second policy owner, not the one who proposed it, retires the definition (the organization's owner alone, with a
+        reason, one they proposed themselves)."""
         from .hub import Denied, Invalid
         if actor.get("kind") != "person":
             raise Denied("a definition is retired by a person, never an agent")
@@ -2200,7 +2201,8 @@ class CatalogMixin:
         req = self.retire_request(kind, did)
         if not req:
             raise Invalid(f"nobody has proposed retiring the {kind} {did}")
-        if actor["id"] == req["by"]:
+        extra = self._alone_data(actor, alone, actor["id"] == req["by"])
+        if actor["id"] == req["by"] and not extra:
             raise Denied("a retirement is approved by a policy owner other than the one who proposed it")
         row = self._retirable(kind, did)
         if row["version"] != req["version"]:
@@ -2208,7 +2210,7 @@ class CatalogMixin:
                           f"{row['version']}): propose it again")
         with self.db:
             self.db.del_setting(f"retire_request:{kind}:{did}")
-            self._retire_now(actor, kind, did, req["reason"], proposed_by=req["by"])
+            self._retire_now(actor, kind, did, req["reason"], proposed_by=req["by"], alone=extra)
 
     def withdraw_retirement(self, actor: dict, kind: str, did: str) -> None:
         """The proposer, or another policy owner, takes back a proposal to retire."""
@@ -2316,7 +2318,7 @@ class CatalogMixin:
         return out
 
     def _retire_now(self, actor: dict, kind: str, did: str, reason: str = "", proposed_by: str | None = None,
-                    in_flight: bool = False, by_module: bool = False) -> None:
+                    in_flight: bool = False, by_module: bool = False, alone: dict | None = None) -> None:
         """Retire at once: after a second policy owner approved it, or when a module that brought it is removed or
         upgraded (the module change itself was reviewed by two people). ``in_flight``: the organization's own upgrade
         leaves it out (``Pack.left_out``), and what still follows it (records, runs under way) goes on as it is."""
@@ -2330,8 +2332,9 @@ class CatalogMixin:
             self._defs_reset()
             self.track.append(actor, f"{kind}.retired", f"{kind}:{did}",
                               data={"version": row["version"], "reason": reason,
-                                    **({"proposed_by": proposed_by} if proposed_by else {})},
-                              signed={kind: did, "version": row["version"], "meaning": f"I retire the {kind} {did}"})
+                                    **({"proposed_by": proposed_by} if proposed_by else {}), **(alone or {})},
+                              signed={kind: did, "version": row["version"],
+                                      "meaning": (self._alone_meaning if alone else str)(f"I retire the {kind} {did}")})
 
     def roll_back(self, actor: dict, kind: str, did: str, version: int, note: str = "") -> dict:
         """Propose an earlier version again, as a new version: going back is a change like any other."""

@@ -144,11 +144,9 @@ def test_a_person_in_a_group_the_owner_does_not_reach_gets_a_passphrase_and_no_s
     assert not [t for t in _run(hub, INBOX) if "setup code" in t.lower()]
 
 
-def test_a_held_back_group_ends_approved_by_the_owner(built):
-    """The recording's owner gives a held-back group alone: through approve_roles(alone=) once #121 Phase 2 has it, until then the
-    same writes without its second-owner check (hubctl.py, _approve_alone)."""
+def test_a_held_back_group_ends_approved_by_the_owner_alone(built):
     hub, *_ = built
-    hub.people([{"id": "kit", "name": "Kit Roy", "groups": ["director"], "theme": None}])
+    hub.people([{"id": "kit", "name": "Kit Roy", "groups": ["director"], "theme": None}])   # the owner asked: approved alone (#121)
     assert "director" in _run(hub, SHOW)["kit"][0]
 
 

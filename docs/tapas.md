@@ -125,7 +125,7 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 - `propose_change` takes the same and a short `note`, and proposes it. It answers with the version, the diff and the link
   to the version's page in Nova. `list_my_proposals` gives the person's own, with their status.
 
-**Who approves.** A change from the chat changes nothing until a second policy owner approves it on its page. It never
+**Who approves.** A change from the chat changes nothing until a second policy owner approves it on its page (the organization's owner may approve alone from the page, never from the chat). It never
 takes the shortcut that puts a remarks-only edit into force at once, even for a policy owner; the proposer never
 approves it; and the page says "Proposed from the Tapas chat: a model wrote this for <person>" above its changes. The
 track shows `<kind>.proposed` with `via: "model"` and the client. The chat cannot approve, withdraw, retire, roll back or
@@ -427,4 +427,4 @@ is run from a developer's computer, against a scratch database first.
 - `docs/tapas-laptop.md`: the local Tapas twin, the laptop's Mongo and S3, and `scripts/tapas-local.sh`.
 - `docs/plans/nova-in-tapas.md`: the plan, its phases and its checks.
 
-**Until the owner may grant groups alone (#121).** The first owner is a policy owner and member admin only; the groups beyond their reach (such as the SBIR ones) wait for a second policy owner. Whoever holds the server and the track's secret can give a person a policy owner's role with `nova owners recover --grant <member>` (`NOVA_SECRET` set), which is how a second director is made today.
+**Approving alone.** The first owner is a policy owner and member admin; the groups beyond their reach (such as the SBIR ones) wait for a second policy owner, and the owner may approve them alone: on the request, "Approve alone, as the organization's owner", with a reason that is signed and marked on the track. That is how a second director is made. Whoever holds the server and the track's secret can still give a person a policy owner's role with `nova owners recover --grant <member>` (`NOVA_SECRET` set) when the owner is gone.

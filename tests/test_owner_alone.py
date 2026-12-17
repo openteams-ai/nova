@@ -2,6 +2,8 @@
 check that lets only that person approve alone and the words it needs, the minimum of two policy owners that one owner
 satisfies, and how an approval made alone shows in history."""
 
+import json
+
 import pytest
 
 from conftest import M
@@ -87,3 +89,150 @@ def test_with_the_owner_switched_off_a_non_owner_director_left_alone_is_refused(
 
 def test_the_two_person_minimum_stays_two_for_the_recovery_path(hub):
     assert hub.MIN_POLICY_OWNERS == 2
+
+
+# ------------------------------------------------------------------------------------ phase 2: people controls
+def last(hub, action):
+    return next(e for e in hub.track.list(limit=500) if e["action"] == action)   # newest first
+
+
+def ask_director(hub, who="liam", asker="rana"):
+    hub.set_roles(M(hub, asker), who, ["workshop-technician", "workshop-director"])
+    assert hub.role_request(who)
+
+
+def test_a_sole_owner_adds_a_second_director_by_approving_alone_and_the_event_is_signed(hub):
+    hub.authz.delete([("group:workshop-director", "member", "member:amara")])   # the owner is the only director
+    assert hub.policy_owner_count() == 1
+    ask_director(hub)
+    with pytest.raises(Denied, match="other than the one who asked"):
+        hub.approve_roles(M(hub, "rana"), "liam")   # a plain approval is still refused to the one who asked
+    with pytest.raises(Denied, match="other than the one who asked"):
+        hub.approve_roles(M(hub, "rana"), "liam", "  ")   # no reason is no "alone": the plain refusal
+    hub.approve_roles(M(hub, "rana"), "liam", "no other director exists")
+    assert hub.policy_owner_count() == 2 and hub.is_policy_owner(M(hub, "liam"))
+    ev = last(hub, "member.roles_changed")
+    assert ev["data"]["alone"] == "owner" and ev["data"]["alone_reason"] == "no other director exists"
+    assert ev["data"]["signed"]["meaning"].endswith("approved alone, as the organization's owner")
+    assert hub.track.verify()["ok"]
+
+
+def test_a_plain_approval_by_the_owner_of_someone_elses_request_is_not_marked_alone(hub):
+    ask_director(hub, asker="amara")
+    hub.approve_roles(M(hub, "rana"), "liam", "an unneeded reason")   # amara asked: rana is a second person
+    assert "alone" not in last(hub, "member.roles_changed")["data"]
+    assert hub.is_policy_owner(M(hub, "liam"))
+
+
+def test_a_policy_owner_who_is_not_the_owner_is_denied_with_alone_and_the_request_stays(hub):
+    ask_director(hub, asker="amara")
+    with pytest.raises(Denied, match="only the organization's owner"):
+        hub.approve_roles(M(hub, "amara"), "liam", "I asked for it")
+    assert hub.role_request("liam")
+
+
+def test_the_owner_cannot_approve_a_change_to_their_own_groups_alone(hub):
+    hub.db.set_setting("role_request:rana", {"by": "amara", "roles": ["workshop-technician"], "asked_by": ["amara"],
+                                              "at": "2026-01-01T00:00:00Z"})
+    with pytest.raises(Denied, match="not by the member it is for"):
+        hub.approve_roles(M(hub, "rana"), "rana", "for myself")
+
+
+def test_a_new_director_cannot_approve_their_own_request_and_the_owner_approves_it_plainly(hub):
+    hub.authz.delete([("group:workshop-director", "member", "member:amara")])
+    ask_director(hub)
+    hub.approve_roles(M(hub, "rana"), "liam", "first director")
+    ask_director(hub, who="amara", asker="liam")
+    with pytest.raises(Denied):
+        hub.approve_roles(M(hub, "liam"), "amara")
+    hub.approve_roles(M(hub, "rana"), "amara")
+    assert "alone" not in last(hub, "member.roles_changed")["data"]
+
+
+def test_the_owner_approves_a_switch_off_they_asked_for_alone_and_it_is_signed(hub):
+    hub.request_switch_off(M(hub, "rana"), "liam", "left the yard")
+    with pytest.raises(Denied, match="other than the one who asked"):
+        hub.approve_switch_off(M(hub, "rana"), "liam")
+    hub.approve_switch_off(M(hub, "rana"), "liam", "no other director")
+    assert hub.member("liam")["status"] == "disabled"
+    ev = last(hub, "member.disabled")
+    assert ev["data"]["alone"] == "owner" and ev["data"]["signed"]["meaning"].startswith("I switch")
+
+
+def test_nobody_switches_themselves_off_alone(hub):
+    hub.db.set_setting("off_request:rana", {"by": "rana", "reason": "x", "hand_over": {}, "stop": [], "work": {},
+                                            "at": "2026-01-01T00:00:00Z"})
+    with pytest.raises(Denied, match="not by the member it is for"):
+        hub.approve_switch_off(M(hub, "rana"), "rana", "myself")
+
+
+def test_a_non_owner_is_denied_alone_on_a_switch_off(hub):
+    hub.request_switch_off(M(hub, "amara"), "liam", "left the yard")
+    with pytest.raises(Denied, match="only the organization's owner"):
+        hub.approve_switch_off(M(hub, "amara"), "liam", "I asked")
+
+
+def test_the_owner_approves_a_profile_they_proposed_alone_and_the_hosted_listing_says_so(hub):
+    agent = hub.members("agent")[0]["id"]
+    prop = hub.propose_agent_profile(M(hub, "rana"), agent, {"max_risk": "high"})
+    assert prop["status"] == "proposed"
+    with pytest.raises(Denied, match="whoever proposed"):
+        hub.approve_agent_profile(M(hub, "rana"), agent, prop["version"])
+    with pytest.raises(Denied, match="only the organization's owner"):
+        hub.approve_agent_profile(M(hub, "amara"), agent, prop["version"], alone="x")
+    hub.approve_agent_profile(M(hub, "rana"), agent, prop["version"], alone="the only director")
+    ev = last(hub, "agent.profile_approved")
+    assert ev["data"]["alone"] == "owner" and ev["data"]["signed"]["meaning"].endswith("as the organization's owner")
+    assert hub.member(agent)["profile"]["max_risk"] == "high"
+
+
+def test_the_owner_approves_an_mcp_access_they_asked_for_alone(hub):
+    from nova import mcp
+    mcp.ask_access(hub, M(hub, "rana"), "organization", roles=["workshop-front-desk"], reason="front desk",
+                   acknowledged=True)
+    with pytest.raises(Denied, match="other than the one who asked"):
+        mcp.approve_access(hub, M(hub, "rana"), "organization")
+    with pytest.raises(Denied, match="only the organization's owner"):
+        mcp.approve_access(hub, M(hub, "amara"), "organization", alone="x")
+    mcp.approve_access(hub, M(hub, "rana"), "organization", alone="only director")
+    ev = last(hub, "mcp.enabled")
+    assert ev["data"]["alone"] == "owner" and "approved alone" in ev["data"]["signed"]["meaning"]
+
+
+def test_the_command_line_approves_alone_for_the_owner_and_the_event_says_how(hub, monkeypatch, capsys):
+    from nova import cli
+    monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)
+    ask_director(hub)
+    with pytest.raises(SystemExit):
+        cli.main(["member", "approve-groups", "liam", "--as", "rana"])
+    cli.main(["member", "approve-groups", "liam", "--as", "rana", "--alone", "no other director"])
+    assert hub.is_policy_owner(M(hub, "liam"))
+    assert last(hub, "member.roles_changed")["data"]["via"] == "command line"
+
+
+def test_a_review_counts_for_putting_code_into_force_only_as_the_owners_own_with_a_reason(hub):
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    assert hub._review_alone(rana, ["amara"], "") == {}                     # another owner reviewed it: plain
+    assert hub._review_alone(rana, ["rana"], "") is None                    # only their own review, no reason: refused
+    assert hub._review_alone(rana, ["rana"], "away")["alone"] == "owner"   # their own review, a reason: alone
+    assert hub._review_alone(rana, [], "away") is None                      # nobody reviewed it: never
+    with pytest.raises(Denied, match="only the organization's owner"):
+        hub._review_alone(amara, ["amara"], "away")                         # a director who is not the owner
+
+
+def test_no_mcp_tool_approves_and_no_mcp_code_gives_a_reason_to_approve_alone(hub):
+    """Issue 121: the owner approves alone from a page or the command line, never through a chat's tools."""
+    import re
+    from pathlib import Path
+    from nova import mcp
+    rana, seen = M(hub, "rana"), 0
+    for s in mcp.servers(hub):
+        for t in mcp.tools(hub, s["id"], rana):
+            seen += 1
+            assert "approve" not in t["name"] and "alone" not in t["name"], (s["id"], t["name"])
+            assert not re.search(r"approve|alone", json.dumps(t["_call"], default=str)), (s["id"], t["name"])
+    assert seen
+    root = Path(mcp.__file__).parent
+    for name in ("mcp_setup.py", "mcp_bridge.py", "mcp_client.py"):
+        text = (root / name).read_text()
+        assert not re.search(r"\.approve\w*\(|_owner_alone|alone\s*=", text), name

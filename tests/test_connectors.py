@@ -516,3 +516,34 @@ def test_own_is_reserved_and_no_connector_takes_it_by_name_or_by_an_action(tmp_p
     shutil.copytree(HERE / "connectors" / "beacon", top, ignore=IGNORE)
     with pytest.raises(ValueError, match="own is reserved"):
         conn.load_connector(str(top), run_code=False)
+
+
+def test_the_owner_upgrades_and_installs_a_connector_alone_on_their_own_review(tmp_path):
+    """Issue 121: the owner's own review and a reason put a connector into force; the events say so."""
+    from conftest import M
+    from nova.hub import Denied
+    d = _connector(tmp_path)
+    state, root, hub = _installed(tmp_path)
+    (d / "lib" / "helper.py").write_text("def shout(word):\n    return 'changed'\n")
+    again = Hub(state)
+    lee = M(again, "lee")
+    again.approve_connector_code(lee, "beacon")
+    with pytest.raises(Denied, match="has not been reviewed by another"):
+        again.upgrade_connector(lee, "beacon")
+    again.upgrade_connector(lee, "beacon", "the other owner is away")
+    ev = again.track.trusted({"action": "connector.upgraded"})[-1]
+    assert ev["data"]["alone"] == "owner" and "approved alone" in ev["data"]["signed"]["meaning"]
+
+
+def test_the_owner_installs_a_connector_the_overlay_names_later_alone_on_their_own_review(tmp_path):
+    from conftest import M
+    from nova.hub import Denied
+    state2, root2, hub2 = _installed(tmp_path, attach="")
+    _attach(root2, 'connectors = ["beacon"]\n')
+    third = Hub(state2)
+    lee = M(third, "lee")
+    with pytest.raises(Denied, match="has not been reviewed by another"):
+        third.install_connector(lee, "beacon", "unreviewed")
+    third.approve_connector_code(lee, "beacon")
+    third.install_connector(lee, "beacon", "the other owner is away")
+    assert third.track.trusted({"action": "connector.installed"})[-1]["data"]["alone"] == "owner"

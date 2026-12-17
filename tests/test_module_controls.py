@@ -162,3 +162,14 @@ def test_a_definition_retired_in_the_browser_stays_retired_unless_the_module_cha
     view.write_text(view.read_text().replace("The module's", "The module's new words"))
     plan = firm.module_plan("alpha")
     assert "view alpha-board" in plan["changed"] and "view alpha-board" not in plan["stays_retired"]
+
+
+def test_the_modules_page_offers_install_alone_only_to_the_owner_who_reviewed_it(firm, modules_dir):
+    """Issue 121: a module only the owner reviewed shows "Install alone"; one another owner reviewed shows the plain button."""
+    make_module(modules_dir, "gamma")
+    lee, kai = M(firm, "lee"), M(firm, "kai")
+    firm.approve_module_code(lee, "gamma")
+    mine = str(App(firm, dev=False).page_module(_req(lee), "gamma"))
+    assert "Install alone, as the organization" in mine and "You reviewed it: another policy owner" in mine
+    theirs = str(App(firm, dev=False).page_module(_req(kai), "gamma"))
+    assert 'class="primary"' in theirs and "Install alone" not in theirs      # kai installs plainly

@@ -20,6 +20,8 @@ There are four ways to customize, from least effort to most. Start at the top an
 Two things hold at every level:
 
 - **A change is a proposal.** One policy owner proposes it and a different one approves it, after seeing the diff.
+  The organization's owner may approve alone, with a reason, where no second person could: the approval is signed and
+  marked "approved alone by the owner" on the track and on the approvals list.
   That is true in the browser, on the command line and for files on disk. The demo organization has two policy owners,
   Sophie and Daniel, so you can try both sides. A proposed type, view, skill, workflow or block sends a notice to the
   other policy owners, on their work and in the list of what waits for a second policy owner; it is closed once the
@@ -1079,7 +1081,7 @@ waiting for approval (it names them: approve them first, then install). What it 
 and the waiting proposal could then no longer be approved. An upgrade is refused when it would remove a record type that still has records, or a workflow
 with work under way. Finish the work, then remove the module (its records stay readable) and install it again.
 
-**Removing a module takes two policy owners**, as every retirement does. One asks (`nova module remove <id> --as <owner> --reason ...`, or
+**Removing a module takes two policy owners** (or the organization's owner, alone, with a reason), as every retirement does. One asks (`nova module remove <id> --as <owner> --reason ...`, or
 "Ask to remove the module" on its page); another approves it (`--approve`, or "Approve removing it"), or the one who asked
 withdraws it (`--withdraw`). The ask is refused at once, and the approval again, while another module or the organization builds on it, or
 its work is under way: the refusal names the work. Removing it retires its definitions and takes back the access its schemes gave; **people keep

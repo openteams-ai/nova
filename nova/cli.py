@@ -418,6 +418,14 @@ def cmd_token(args):
     print(hub.issue_token(actor, args.member, args.label or "cli", scope="portal" if args.portal else "api"))
 
 
+def _alone(hub, args) -> str:
+    """``--alone "<reason>"``: the organization's owner (``--as``) approves alone; the track says it was the command line."""
+    reason = getattr(args, "alone", None) or ""
+    if reason:
+        hub.alone_via = "command line"
+    return reason
+
+
 def cmd_member(args):
     """Add members and change groups, sponsors, profiles and credentials, as a member admin would on the Team page."""
     hub = build_hub(args)
@@ -430,7 +438,7 @@ def cmd_member(args):
         out = hub.set_roles(actor, args.id, args.group or [])
         print(f"{out['name']} is in: {', '.join(out['roles']) or 'no groups'}")
     elif args.sub == "approve-groups":
-        out = hub.approve_roles(actor, args.id)
+        out = hub.approve_roles(actor, args.id, _alone(hub, args))
         print(f"{out['name']} is in: {', '.join(out['roles'])}")
     elif args.sub == "sponsor":
         out = hub.set_sponsor(actor, args.id, args.sponsor)
@@ -483,7 +491,7 @@ def cmd_member(args):
             print(f"asked: a second policy owner approves with nova member approve-disable {args.id} "
                   f"--as <another policy owner>")
     elif args.sub == "approve-disable":
-        out = hub.approve_switch_off(actor, args.id)
+        out = hub.approve_switch_off(actor, args.id, _alone(hub, args))
         print(f"{out['name']} is switched off")
     elif args.sub == "withdraw-disable":
         hub.withdraw_switch_off(actor, args.id)
@@ -507,7 +515,7 @@ def cmd_member(args):
             print(f"proposed version {out['version']} of {args.id}'s profile; it takes effect when another policy "
                   f"owner approves it: nova member approve-profile {args.id} {out['version']} --as <policy owner>")
     elif args.sub == "approve-profile":
-        out = hub.approve_agent_profile(actor, args.id, args.version)
+        out = hub.approve_agent_profile(actor, args.id, args.version, alone=_alone(hub, args))
         print(f"version {args.version} of {out['name']}'s profile is in force")
     elif args.sub == "withdraw-profile":
         hub.withdraw_agent_profile(actor, args.id, args.version, args.reason or "")
@@ -966,7 +974,7 @@ def cmd_module_install(args):
     actor = hub.member(args.as_member)
     if not actor:
         raise SystemExit(f"there is no member {args.as_member}")
-    out = hub.install_module(actor, args.name)
+    out = hub.install_module(actor, args.name, _alone(hub, args))
     if args.demo:
         m = next(x for x in hub.pack.modules if x.id == out["module"])
         fn = getattr(m.module, "demo", None) if m.module else None
@@ -1118,7 +1126,8 @@ def cmd_overlay_upgrade(args):
     if not hub._digest_ok(force.get("digest"), packmod.load(hub._pack_path(), run_code=False, in_force=True)) or not changed:
         cmd_pack_upgrade(args)
     for c in changed:
-        out = hub.upgrade_connector(me, c["id"]) if c.get("installed", True) else hub.install_connector(me, c["id"])
+        out = (hub.upgrade_connector(me, c["id"], _alone(hub, args)) if c.get("installed", True)
+               else hub.install_connector(me, c["id"], _alone(hub, args)))
         print(f"the {out['connector']} connector {out['version']} is in force; restart Nova to run it")
         _say_unread(out.get("unread"))
         for label in out.get("added", []):
@@ -1160,7 +1169,7 @@ def cmd_pack_review(args):
 
 def cmd_pack_upgrade(args):
     hub = build_hub(args)
-    out = hub.upgrade_pack(_person(hub, args.as_member))
+    out = hub.upgrade_pack(_person(hub, args.as_member), _alone(hub, args))
     print(f"the organization pack {out['pack']} {out['version']} is in force; restart Nova to run it")
     _say_unread(out.get("unread"))
     for label in out.get("added", []):
@@ -1193,7 +1202,7 @@ def cmd_module_plan(args):
 
 def cmd_module_upgrade(args):
     hub = build_hub(args)
-    out = hub.upgrade_module(_person(hub, args.as_member), args.name)
+    out = hub.upgrade_module(_person(hub, args.as_member), args.name, _alone(hub, args))
     print(f"upgraded {out['module']} to {out['version']}")
     _say_unread(out.get("unread"))
     print(LIVE_HINT)
@@ -1209,7 +1218,7 @@ def cmd_module_remove(args):
         print(f"withdrew the ask to remove {args.name}")
         return
     if args.approve:
-        out = hub.approve_module_removal(who, args.name)
+        out = hub.approve_module_removal(who, args.name, _alone(hub, args))
         print(f"removed {out['module']}; its records stay, readable")
         print(LIVE_HINT)
         return
@@ -1443,8 +1452,11 @@ def main(argv=None):
     p = mb.add_parser("groups", help="set the groups a member is in (every one, repeated --group; none clears)")
     p.add_argument("id")
     p.add_argument("--group", action="append")
-    p = mb.add_parser("approve-groups", help="a second policy owner approves a requested change of groups")
+    p = mb.add_parser("approve-groups", help="a second policy owner approves a requested change of groups (or the "
+                                             "organization's owner, alone)")
     p.add_argument("id")
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, approve what you asked for yourself, "
+                                                      "giving the reason (kept on the track)")
     p = mb.add_parser("sponsor", help="give an agent or service a new sponsor")
     p.add_argument("id")
     p.add_argument("sponsor")
@@ -1470,8 +1482,11 @@ def main(argv=None):
         p.add_argument("--stop", action="append", metavar="AGENT",
                        help="let an agent or service they sponsor stop; its credentials end for good (repeat)")
         p.add_argument("--stop-all", action="store_true", help="let every one not handed over stop")
-    p = mb.add_parser("approve-disable", help="a second policy owner approves switching a member off")
+    p = mb.add_parser("approve-disable", help="a second policy owner approves switching a member off (or the "
+                                              "organization's owner, alone)")
     p.add_argument("id")
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, approve what you asked for yourself, "
+                                                      "giving the reason (kept on the track)")
     p = mb.add_parser("withdraw-disable", help="withdraw or decline a request to switch a member off")
     p.add_argument("id")
     p = mb.add_parser("enable", help="switch a member on again (a member admin)")
@@ -1490,6 +1505,8 @@ def main(argv=None):
     p = mb.add_parser("approve-profile", help="a policy owner other than its author puts a proposed profile in force")
     p.add_argument("id")
     p.add_argument("version", type=int)
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, approve what you asked for yourself, "
+                                                      "giving the reason (kept on the track)")
     p = mb.add_parser("withdraw-profile", help="withdraw or decline a proposed profile")
     p.add_argument("id")
     p.add_argument("version", type=int)
@@ -1587,6 +1604,8 @@ def main(argv=None):
     p.set_defaults(fn=cmd_pack_review)
     p = pk.add_parser("upgrade", help="put the reviewed organization pack on disk into force")
     p.add_argument("--as", dest="as_member", required=True)
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
+                                                      "giving the reason (kept on the track)")
     p.set_defaults(fn=cmd_pack_upgrade)
     ov = sub.add_parser("overlay", help="the installed overlay and its modules: code and settings, under change "
                                         "control").add_subparsers(dest="sub", required=True)
@@ -1605,6 +1624,8 @@ def main(argv=None):
     p.set_defaults(fn=cmd_overlay_review)
     p = ov.add_parser("upgrade", help="put the reviewed overlay on disk into force")
     p.add_argument("--as", dest="as_member", required=True)
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
+                                                      "giving the reason (kept on the track)")
     p.set_defaults(fn=cmd_overlay_upgrade)
     sc = sub.add_parser("schema", help="JSON Schemas of the definitions").add_subparsers(dest="sub", required=True)
     p = sc.add_parser("export", help="write a JSON Schema for each kind of definition (a file points at one with "
@@ -1619,6 +1640,8 @@ def main(argv=None):
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True, help="the policy owner installing it")
     p.add_argument("--demo", action="store_true", help="also load the module's demo data")
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
+                                                      "giving the reason (kept on the track)")
     p.set_defaults(fn=cmd_module_install)
     p = mo.add_parser("review", help="sign that you reviewed a module on disk (code and definitions): a second policy "
                                      "owner then installs or upgrades it")
@@ -1631,6 +1654,8 @@ def main(argv=None):
     p = mo.add_parser("upgrade", help="run the module's new code; new definitions arrive, changed ones are proposed")
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True)
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
+                                                      "giving the reason (kept on the track)")
     p.set_defaults(fn=cmd_module_upgrade)
     p = mo.add_parser("remove", help="ask to retire a module's definitions and take out what it added (records stay); a second policy owner approves")
     p.add_argument("name")
@@ -1638,6 +1663,8 @@ def main(argv=None):
     p.add_argument("--reason")
     p.add_argument("--approve", action="store_true", help="a second policy owner approves the ask to remove it")
     p.add_argument("--withdraw", action="store_true", help="take the ask back")
+    p.add_argument("--alone", metavar="REASON", help="with --approve, as the organization's owner, approve the removal "
+                                                      "you asked for, giving the reason (kept on the track)")
     p.set_defaults(fn=cmd_module_remove)
 
     p = sub.add_parser("tick", help="run scheduled workflows and flag overdue work (run it from cron)")

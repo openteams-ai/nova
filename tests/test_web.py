@@ -412,7 +412,8 @@ def test_connections_are_off_until_a_second_policy_owner_approves_on_the_page(hu
     assert not hub.db.get_setting("mcp_request:organization") or hub.db.get_setting("mcp_request:organization")["by"] != "jo"
     assert call(server, "POST", "/settings/connections/organization/ask", rana, form=form)[0] == 303
     page = call(server, "GET", "/settings/connections", rana)[1]
-    assert "waiting for a second policy owner" in page and "/organization/approve" not in page  # not the asker's
+    assert "waiting for a second policy owner" in page and 'data-confirm="Let them connect' not in page  # no plain Approve for the asker
+    assert "Approve alone, as the organization" in page   # rana is the owner: she may approve it alone
     assert "/organization/approve" in call(server, "GET", "/settings/connections", amara)[1]
     assert call(server, "POST", "/settings/connections/organization/approve", amara)[0] == 303
     code, page = call(server, "POST", "/settings/connections/token", jo,

@@ -352,7 +352,7 @@ Who may do what is written as **lists of groups**, and nowhere else. The example
   one person. Wherever one of them says `roles` (`only_by`, `change_by`, `edit_by`, `change_kind_by`, a signature, a view,
   a scope's `override` and `roles`), it names groups, by the group's id.
 - **Changing it.** A change to a scheme's lists, a workflow's lists or the organization's lists is proposed and approved
-  by a second policy owner, as every change to how the organization works is. A change to who is in a group is made by a
+  by a second policy owner (or the organization's owner alone, with a reason, marked on the track), as every change to how the organization works is. A change to who is in a group is made by a
   member admin; putting someone into a group on the policy owner or member admin list still waits for a second
   policy owner, and so does putting an agent or a service into a group on a restricted scheme's lists. Types' and workflows' own Access tabs, and the groups, propose these; they do not
   change them on the spot.

@@ -15,7 +15,6 @@ video's own scratch database (scratch_video_<slug>, a rehearsal's scratch_rehear
 scratch_pipe_*); every command refuses any other name.
 """
 import argparse
-import inspect
 import json
 import os
 import re
@@ -89,16 +88,6 @@ def acknowledge(h, member: dict, item_id: str) -> None:
     h.db.atomic(lambda: h.engine.acknowledge(member, item_id))
 
 
-def _approve_alone(h, owner, mid):
-    """What approve_roles does, without its second-owner check (the recording's owner adds its own people)."""
-    req = h.role_request(mid)
-    target = h.member(mid)
-    with h.db:
-        h.db.del_setting(f"role_request:{mid}")
-        h._settle_approval(f"roles:{mid}")
-        h._apply_roles(owner, mid, set(target["roles"]), set(req["roles"]), approved_from=req["by"])
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
@@ -152,7 +141,6 @@ def main():
     elif a.cmd == "people":
         # The owner adds each person (Hub.add_member) with their groups, approves a held-back group (the owner's own
         # approval), and each person's Appearance is set as the settings page saves it (Hub.set_preferences, their own).
-        from nova.hub import Denied
         want = json.load(sys.stdin)
         owner = h.member(_owner_id(h))
         added, themed = [], []
@@ -162,16 +150,7 @@ def main():
                                                   "roles": p["groups"]})
                 added.append(p["id"])
             if h.role_request(p["id"]):  # a held-back group: asked, not yet given
-                try:
-                    if "alone" in inspect.signature(h.approve_roles).parameters:  # #121 Phase 2
-                        h.db.atomic(h.approve_roles, owner, p["id"], alone="the recording's owner adds its own people")
-                    else:
-                        h.db.atomic(h.approve_roles, owner, p["id"])
-                except Denied as e:
-                    if "other than the one who asked" not in str(e):
-                        raise
-                    # #121 Phase 2 (approve_roles(alone=)) is not built: give the roles the way it will, as the owner alone
-                    h.db.atomic(_approve_alone, h, owner, p["id"])
+                h.db.atomic(h.approve_roles, owner, p["id"], alone="the recording's owner adds its own people")
             if p.get("theme"):
                 h.db.atomic(h.set_preferences, h.member(p["id"]), {"theme": p["theme"]})
                 themed.append(p["id"])

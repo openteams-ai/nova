@@ -224,7 +224,7 @@ class LeaveOutMixin:
             self.track.append(actor, f"{req['kind']}.{'left_out' if req['mode'] == 'leave' else 'used_again'}_withdrawn",
                               f"{req['kind']}:{req['id']}", data={})
 
-    def approve_leave_out(self, actor: dict, kind: str, did: str) -> dict:
+    def approve_leave_out(self, actor: dict, kind: str, did: str, alone: str = "") -> dict:
         """A policy owner other than the proposer puts the change in force, signing it. Not used here: the active versions
         are retired (what the pack's own upgrade does: runs under way finish, records and history stay). Used again: the
         module's text comes back in force."""
@@ -232,7 +232,7 @@ class LeaveOutMixin:
         req = self.leave_out_request(kind, did)
         if not req:
             raise Invalid(f"nobody has proposed a change to the {NOUNS.get(kind, kind)} {did}")
-        self._second_person(actor, req["by"])
+        extra = self._second_person(actor, req["by"], alone=alone)
         items = [(req["kind"], req["id"]), *[tuple(x) for x in req.get("with") or []]]
         mode = req["mode"]
         why = self.leave_out_refusal(items, mode)
@@ -242,12 +242,14 @@ class LeaveOutMixin:
         words = ", ".join(f"the {NOUNS[k]} {d}" for k, d in items)
         meaning = (f"I agree the organization does not use {words}" if mode == "leave" else
                    f"I put {words} back in use here")
+        if extra:
+            meaning = self._alone_meaning(meaning)
         done = []
         with self.db:
             self.db.del_setting(f"{self.LEAVE_OUT_REQUEST}{req['kind']}:{req['id']}")
             root = self.track.append(
                 actor, f"{req['kind']}.{'left_out' if mode == 'leave' else 'used_again'}", f"{req['kind']}:{req['id']}",
-                data={"reason": req["reason"], "proposed_by": req["by"], "with": req["with"]},
+                data={"reason": req["reason"], "proposed_by": req["by"], "with": req["with"], **extra},
                 signed={"kind": req["kind"], "id": req["id"], "with": req["with"], "meaning": meaning,
                         "proposed_by": req["by"]})
             if mode == "leave":
@@ -367,11 +369,12 @@ class LeaveOutMixin:
                 self._install_extensions(actor, dataclasses.replace(m, extensions=mine), root)
         self._defs_reset()
 
-    def leave_out_waiting(self, actor: dict) -> list[dict]:
-        """What waits for ``actor`` to approve (a policy owner other than who proposed it), for the list of approvals."""
+    def leave_out_waiting(self, actor: dict, alone: bool = False) -> list[dict]:
+        """What waits for ``actor`` to approve (a policy owner other than who proposed it), for the list of approvals;
+        ``alone``: what they proposed themselves instead (the organization's owner may approve it alone)."""
         out = []
         for r in self.leave_out_requests():
-            if r["by"] == actor["id"]:
+            if (r["by"] != actor["id"]) == alone:
                 continue
             names = ", ".join([r["id"], *[d for _, d in r.get("with") or []]])
             out.append({"what": (f"Not using {names} here" if r["mode"] == "leave" else f"Using {names} here again")

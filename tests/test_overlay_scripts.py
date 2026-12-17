@@ -273,3 +273,21 @@ def test_what_a_script_declares_as_outside_or_unread_must_be_a_literal_that_is_w
     (d / "scripts" / "more.py").write_text('OUTSIDE = {"harbour-topic": "again"}\n')
     with pytest.raises(ValueError, match="OUTSIDE harbour-topic is declared by more than one script"):
         packmod.load(str(d))
+
+
+def test_the_owner_upgrades_the_overlay_alone_on_their_own_review(tmp_path):
+    """Issue 121: the owner's own review of the overlay's scripts, and a reason, put them into force."""
+    d = _overlay(tmp_path, {"automate.py": AUTOMATE})
+    state = tmp_path / "state"
+    hub = Hub(state, pack=str(d))
+    hub.install(str(d))
+    (d / "scripts" / "automate.py").write_text(AUTOMATE + '\nACTIONS["harbour.sneaky"] = act_hello\n')
+    again = Hub(state)
+    owner = next(m for m in again.members("person") if again.is_organization_owner(m))
+    again.review_pack(owner)
+    with pytest.raises(Denied, match="has not been reviewed by another"):
+        again.upgrade_pack(owner)
+    again.upgrade_pack(owner, "the other owner is away")
+    ev = again.track.trusted({"action": "organization.upgraded"})[-1]
+    assert ev["data"]["alone"] == "owner" and "approved alone" in ev["data"]["signed"]["meaning"]
+    assert Hub(state).pack_problem is None

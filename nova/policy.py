@@ -88,19 +88,19 @@ class PolicyMixin:
             self._tell_approvers(actor, seq, set(), title, summary, href, waits=f"policy:{kind}:{key}")
         return row
 
-    def _second_person(self, actor: dict, author: str, what: str = "approve a change to the organization's settings") -> None:
+    def _second_person(self, actor: dict, author: str, what: str = "approve a change to the organization's settings",
+                       alone: str = "") -> dict:
         """Whoever approves a change is a policy owner other than who proposed it, and not their sponsor, nor someone who
         issued them a credential still in use (the rule a record type's approval holds, ``_approvable``)."""
         from .hub import Denied
         if actor.get("kind") != "person":
             raise Denied("a change to the organization's settings is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", what)
-        why = self.approval_refusal(actor, {"author": author})
-        if why:
-            raise Denied(why)
+        return self._approval_alone(actor, {"author": author}, alone)   # {} or what the owner approving alone carries
 
-    def approve_policy(self, actor: dict, kind: str, key: str, version: int, meaning: str = "") -> dict:
-        """A policy owner other than the proposer puts a proposed change in force, signing what it says."""
+    def approve_policy(self, actor: dict, kind: str, key: str, version: int, meaning: str = "", alone: str = "") -> dict:
+        """A policy owner other than the proposer puts a proposed change in force, signing what it says (the organization's
+        owner alone, with a reason in ``alone``)."""
         from .hub import Invalid
         row = self.db.policy_changes.get(f"{kind}|{key}@{int(version)}")
         if not row or row["status"] != "proposed":
@@ -111,10 +111,13 @@ class PolicyMixin:
         words = self.policy_words(row)
         title = str(words.get("title") or "")
         # a change to who may do what says which one in the refusal, not "the organization's settings"
-        self._second_person(actor, row["author"], **({"what": "approve a change to " + title.removeprefix("Change ")}
-                                                     if kind == "access" and title.startswith("Change ") else {}))
+        extra = self._second_person(actor, row["author"], alone=alone,
+                                    **({"what": "approve a change to " + title.removeprefix("Change ")}
+                                       if kind == "access" and title.startswith("Change ") else {}))
         digest = hashlib.sha256(json.dumps(row["payload"], sort_keys=True).encode()).hexdigest()
         meaning = meaning or f"I approve this change to the {KINDS[kind]}: {words['title']}"
+        if extra:
+            meaning = self._alone_meaning(meaning)
         with self.db:
             getattr(self, f"_apply_{kind}")(actor, row)
             self.db.policy_changes.update({"kind": kind, "key": key, "status": "active"}, {"$set": {"status": "retired"}},
@@ -127,7 +130,7 @@ class PolicyMixin:
             self._settle_approval(f"policy:{kind}:{key}")
             self.track.append(actor, "policy.approved", f"policy:{kind}:{key}",
                               data={"kind": kind, "key": key, "version": row["version"], "asked_by": row["author"],
-                                    "payload_sha256": digest},
+                                    "payload_sha256": digest, **extra},
                               signed={"kind": kind, "key": key, "version": row["version"], "meaning": meaning,
                                       "payload_sha256": digest})
             self._defs_reset()

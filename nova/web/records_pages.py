@@ -5569,6 +5569,11 @@ class RecordPages:
                             f'in.">{what}</button></form>')
             elif reviewers == [me["id"]]:
                 buttons += "<p class='muted'>You reviewed it: another policy owner puts it into force.</p>"
+                if not plan["clashes"] and hub.may_approve_alone(me, "you reviewed it"):   # the owner may, alone, with a reason
+                    buttons += self._alone_form(
+                        me, "/modules" if not installed else f"/modules/{e(mid)}/upgrade",
+                        f'<input type="hidden" name="name" value="{e(mid)}">',
+                        label=f"{what} alone, as the organization's owner")
             out.append(f"<div class='filters'>{buttons}</div>")
         out.append("</div>")
         unheld = hub.module_roles_unheld(mid) if installed else hub.module_roles_unheld(mid, offered=[
@@ -5599,6 +5604,8 @@ class RecordPages:
                     + ("" if mine else f'<form method="post" action="/modules/{e(mid)}/approve-removal" class="inline">'
                        f'<button class="danger" data-confirm="Remove {e(mid)}? You sign it.">Approve removing it</button>'
                        f'</form> ')
+                    + (self._alone_form(me, f"/modules/{e(mid)}/approve-removal")
+                       if mine and hub.may_approve_alone(me, "you asked for it") else "")
                     + f'<form method="post" action="/modules/{e(mid)}/withdraw-removal" class="inline">'
                       f'<button class="secondary">Withdraw the ask</button></form></div>')
             else:
@@ -5612,7 +5619,8 @@ class RecordPages:
         return self.layout(req, f"Module {mid}", "".join(out), crumbs=[("/modules", "Modules")])
 
     def post_module(self, req):
-        self.hub.install_module(req["me"], self.form(req).get("name", ""))
+        f = self.form(req)
+        self.hub.install_module(req["me"], f.get("name", ""), self._alone_reason(req, f))
         raise self._redirect("/modules")
 
     def post_module_verb(self, req, mid, verb):
@@ -5620,7 +5628,7 @@ class RecordPages:
             self.hub.approve_module_code(req["me"], mid)
             raise self._redirect(f"/modules/{mid}" if mid in self.hub.installed_modules() else "/modules")
         if verb == "upgrade":
-            self.hub.upgrade_module(req["me"], mid)
+            self.hub.upgrade_module(req["me"], mid, self._alone_reason(req, self.form(req)))
             raise self._redirect("/modules")
         if verb == "give-role":
             form, hub = self.form(req), self.hub
@@ -5628,7 +5636,7 @@ class RecordPages:
             hub.set_roles(req["me"], who["id"], [*who["roles"], form.get("role", "")])
             raise self._redirect(f"/modules/{mid}")
         if verb == "approve-removal":
-            self.hub.approve_module_removal(req["me"], mid)
+            self.hub.approve_module_removal(req["me"], mid, self._alone_reason(req, self.form(req)))
             raise self._redirect("/modules")
         if verb == "withdraw-removal":
             self.hub.withdraw_module_removal(req["me"], mid)
