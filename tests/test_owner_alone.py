@@ -206,3 +206,13 @@ def test_the_command_line_approves_alone_for_the_owner_and_the_event_says_how(hu
     cli.main(["member", "approve-groups", "liam", "--as", "rana", "--alone", "no other director"])
     assert hub.is_policy_owner(M(hub, "liam"))
     assert last(hub, "member.roles_changed")["data"]["via"] == "command line"
+
+
+def test_a_review_counts_for_putting_code_into_force_only_as_the_owners_own_with_a_reason(hub):
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    assert hub._review_alone(rana, ["amara"], "") == {}                     # another owner reviewed it: plain
+    assert hub._review_alone(rana, ["rana"], "") is None                    # only their own review, no reason: refused
+    assert hub._review_alone(rana, ["rana"], "away")["alone"] == "owner"   # their own review, a reason: alone
+    assert hub._review_alone(rana, [], "away") is None                      # nobody reviewed it: never
+    with pytest.raises(Denied, match="only the organization's owner"):
+        hub._review_alone(amara, ["amara"], "away")                         # a director who is not the owner

@@ -643,7 +643,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                          f"{p.version}: its code and its settings"})
         return data
 
-    def upgrade_pack(self, actor: dict) -> dict:
+    def upgrade_pack(self, actor: dict, alone: str = "") -> dict:
         """Put the organization pack as it is on disk into force: its pack.py and its settings. Another policy owner
         must have reviewed exactly these files. Record types, workflows and the rest are versioned definitions: a new
         one arrives active; a changed one is proposed here, and goes live when a policy owner other than the one
@@ -656,8 +656,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if same and not self._definitions_differ(p):
             raise Invalid("the organization pack on disk is the one in force")
         # files that say what was reviewed (only remarks, layout or format differ) need no review: they change nothing that runs
-        if not same and not [r for r in self.pack_reviewers(p) if r != actor["id"]]:
-            raise Denied("the organization pack as it is on disk has not been reviewed by another policy owner")
+        extra = {}
+        if not same:
+            extra = self._review_alone(actor, self.pack_reviewers(p), alone)
+            if extra is None:
+                raise Denied("the organization pack as it is on disk has not been reviewed by another policy owner")
         before = self.db.get_setting("pack_config") or {}
         cfg = self._pack_config(p)
         new_grants = {tuple(t) for t in self._grant_tuples(p)}
@@ -675,7 +678,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         held = {k: getattr(self.pack, k) for k in self.PACK_CONFIG} if isinstance(self.pack, packmod.Pack) else None
         code = self._reviewed_code_tables(p)
         try:
-            out = self._upgrade_pack_in(actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held)
+            out = self._upgrade_pack_in(actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held, extra)
             self.keep_groups()
             return out
         except BaseException:
@@ -708,7 +711,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             setattr(self.pack, k, {**getattr(self.pack, k), **getattr(new, k)})
         return held
 
-    def _upgrade_pack_in(self, actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held) -> dict:
+    def _upgrade_pack_in(self, actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held,
+                         alone: dict | None = None) -> dict:
         with self.db:
             self.db.set_setting("pack_config", cfg)
             self.left_out_settled(cfg["left_out"])  # what the new overlay says the same as a change made here: that change is done
@@ -753,9 +757,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                     "changed": sorted(k for k in cfg if before.get(k) != cfg[k]),
                                     "roles_added": [r["id"] for r in new_roles],
                                     "data_classes_added": [d["id"] for d in new_classes],
-                                    "grants_added": [list(t) for t in added], "grants_revoked": [list(t) for t in drop]},
+                                    "grants_added": [list(t) for t in added], "grants_revoked": [list(t) for t in drop],
+                                    **(alone or {})},
                               signed={"pack": p.id, "version": p.version, "digest": p.digest,
-                                      "meaning": f"I put the organization pack {p.id}, version {p.version}, into force"})
+                                      "meaning": (self._alone_meaning if alone else str)(
+                                          f"I put the organization pack {p.id}, version {p.version}, into force")})
             self._pack_words_upgraded(actor, p, root)  # the overlay's own groups and schemes: their new words
             # the pack's types, workflows, views, skills and blocks: a new one arrives active, as on install; a
             # changed one is proposed, for a policy owner other than the one upgrading to approve
@@ -2128,7 +2134,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                                          f"definitions"})
         return data
 
-    def install_connector(self, actor: dict, cid: str) -> dict:
+    def install_connector(self, actor: dict, cid: str, alone: str = "") -> dict:
         """Put a connector the overlay names, and nobody installed here, into force: another policy owner must have
         reviewed exactly its files, and the modules it needs must be installed. Its definitions arrive active, signed
         by the person installing it, as with the organization."""
@@ -2145,7 +2151,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if absent:
             raise Invalid(f"the {cid} connector needs {', '.join(absent)}: install "
                           f"{'it' if len(absent) == 1 else 'them'} first")
-        if not [r for r in self.connector_code_reviewers(cid, read) if r != actor["id"]]:
+        extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone)
+        if extra is None:
             raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
                          f"of them reviews it first (nova overlay review)")
         try:
@@ -2159,9 +2166,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 root = self.track.append(actor, "connector.installed", f"connector:{cid}",
                                          data={"connector": cid, "version": new.version,
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
-                                               "unread": web_access.unread_list(new)},
+                                               "unread": web_access.unread_list(new), **extra},
                                          signed={"connector": cid, "version": new.version,
-                                                 "meaning": f"I install the {new.organization.get('name', cid)} connector",
+                                                 "meaning": (self._alone_meaning if extra else str)(
+                                                     f"I install the {new.organization.get('name', cid)} connector"),
                                                  "pack_py_sha256": new.module_sha256})
                 self._install_part(actor, new, cid, root)
                 self._install_types(actor, [(new, cid)], root)
@@ -2178,7 +2186,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.connector_problems.pop(cid, None)
         return {"connector": cid, "version": new.version, "unread": web_access.unread_list(new), **reach}
 
-    def upgrade_connector(self, actor: dict, cid: str) -> dict:
+    def upgrade_connector(self, actor: dict, cid: str, alone: str = "") -> dict:
         """Put a connector as it is on disk into force: another policy owner must have reviewed exactly these files.
         Its code runs from now on; a new definition arrives active, a changed one is proposed for a policy owner other
         than the one upgrading, a new role or data class is added and its grants given."""
@@ -2196,9 +2204,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         same = self._digest_ok(force.get("digest"), read)
         if same and cid not in self.connector_problems and not self._definitions_differ(read):
             raise Invalid(f"the {cid} connector on disk is the one in force")
-        if not same and not [r for r in self.connector_code_reviewers(cid, read) if r != actor["id"]]:
-            raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
-                         f"of them reviews it first (nova overlay review)")
+        extra = {}
+        if not same:
+            extra = self._review_alone(actor, self.connector_code_reviewers(cid, read), alone)
+            if extra is None:
+                raise Denied(f"the {cid} connector as it is on disk has not been reviewed by another policy owner: one "
+                             f"of them reviews it first (nova overlay review)")
         try:
             new = connectors.load_connector(old.dir, expect_sha256=read.module_sha256, expect_digest=read.digest)
         except (FileNotFoundError, ValueError) as exc:
@@ -2220,10 +2231,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 root = self.track.append(actor, "connector.upgraded", f"connector:{cid}",
                                          data={"connector": cid, "version": new.version,
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
-                                               "unread": web_access.unread_list(new)},
+                                               "unread": web_access.unread_list(new), **extra},
                                          signed={"connector": cid, "version": new.version,
-                                                 "meaning": f"I upgrade the {new.organization.get('name', cid)} "
-                                                            f"connector to version {new.version}",
+                                                 "meaning": (self._alone_meaning if extra else str)(
+                                                     f"I upgrade the {new.organization.get('name', cid)} "
+                                                     f"connector to version {new.version}"),
                                                  "pack_py_sha256": new.module_sha256})
                 self._install_part(actor, part, cid, root)
                 fresh = [t for t in self._grant_tuples(new) if tuple(t) not in held]
@@ -2300,14 +2312,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                    "subject": f"module:{mid}"}, sort=[("seq", DESC)], limit=1)
         return rows[0]["data"].get("digest") if rows else None
 
-    def _require_code_review(self, actor: dict, m: packmod.Pack, running: str | None) -> None:
+    def _require_code_review(self, actor: dict, m: packmod.Pack, running: str | None, alone: str = "") -> dict:
         """A module as it is on disk (code and definitions) needs a review signed by a policy owner other than
-        whoever puts it into force. The installer (setting up a new organization from its pack) is exempt."""
+        whoever puts it into force, or the organization's owner's own review, put into force alone with a reason. The
+        installer (setting up a new organization from its pack) is exempt. Returns what the event carries (alone, or {})."""
         if actor.get("kind") != "person" or self._digest_ok(running, m):
-            return
-        if not [r for r in self.module_code_reviewers(m.id, m) if r != actor["id"]]:
+            return {}
+        extra = self._review_alone(actor, self.module_code_reviewers(m.id, m), alone)
+        if extra is None:
             raise Denied(f"the {m.id} module as it is on disk has not been reviewed by another policy owner: one of "
                          f"them reviews it first (Review on its modules page, or module review {m.id})")
+        return extra
 
     @staticmethod
     def _load_reviewed(name: str, read: packmod.Pack, leave_out: dict | None = None) -> packmod.Pack:
@@ -2320,7 +2335,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"the {name} module changed on disk while it was being installed: review it again")
         return m
 
-    def install_module(self, actor: dict, name: str) -> dict:
+    def install_module(self, actor: dict, name: str, alone: str = "") -> dict:
         """Add a module (document control, quality, product lifecycle...) to a running organization. An owner or policy
         owner does it; its definitions arrive active, signed by the person who installed it."""
         if actor.get("kind") not in ("person", "installer"):
@@ -2355,7 +2370,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"policy owner to approve ("
                           + "; ".join(f"{r}: {', '.join(w)}" for r, w in waiting.items())
                           + f"): approve them first, then install {m.id}")
-        self._require_code_review(actor, m, None)
+        extra = self._require_code_review(actor, m, None, alone)
         m = self._load_reviewed(name, m, self.pack.left_out)
         try:
             packmod.add_module(self.pack, m)
@@ -2373,9 +2388,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         self.db.set_setting(self.UPGRADE_PROGRESS, {k: v for k, v in again.items() if k not in m.upgrades})
                 root = self.track.append(actor, "module.installed", f"module:{m.id}",
                                          data={"module": m.id, "version": m.version, "pack_py_sha256": m.module_sha256,
-                                               "digest": m.digest, "unread": web_access.unread_list(m)},
+                                               "digest": m.digest, "unread": web_access.unread_list(m), **extra},
                                          signed={"module": m.id, "version": m.version,
-                                                 "meaning": f"I install the {m.organization.get('name', m.id)} module",
+                                                 "meaning": (self._alone_meaning if extra else str)(
+                                                     f"I install the {m.organization.get('name', m.id)} module"),
                                                  "pack_py_sha256": m.module_sha256})
                 self._settle_approval(f"module:{m.id}")
                 self._install_part(actor, m, m.id, root)
@@ -2767,7 +2783,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._check_source("type", did, src)
         return {did for did, _ in changed}
 
-    def upgrade_module(self, actor: dict, name: str) -> dict:
+    def upgrade_module(self, actor: dict, name: str, alone: str = "") -> dict:
         """Move an installed module to the version on disk. Its new code runs from now on (signed into the track by
         the person upgrading); new definitions arrive active, as on install (its new types all in before any is
         checked, so they may point at each other); a definition the module changed is proposed, for another policy
@@ -2792,7 +2808,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"{'it' if len(absent) == 1 else 'them'} first, then upgrade {new.id}")
         self._check_builds_on(new, "upgrade")
         self._check_upgrade_keeps(new, plan)
-        self._require_code_review(actor, new, self._module_digest(new.id))
+        extra = self._require_code_review(actor, new, self._module_digest(new.id), alone)
         new = self._load_reviewed(name, new, self.pack.left_out)
         if old is not None:
             packmod.remove_module(self.pack, old)
@@ -2809,10 +2825,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 root = self.track.append(actor, "module.upgraded", f"module:{new.id}",
                                          data={"module": new.id, "version": new.version,
                                                "pack_py_sha256": new.module_sha256, "digest": new.digest,
-                                               "unread": web_access.unread_list(new), "plan": plan},
+                                               "unread": web_access.unread_list(new), "plan": plan, **extra},
                                          signed={"module": new.id, "version": new.version,
-                                                 "meaning": f"I upgrade the {new.organization.get('name', new.id)} "
-                                                            f"module to version {new.version}",
+                                                 "meaning": (self._alone_meaning if extra else str)(
+                                                     f"I upgrade the {new.organization.get('name', new.id)} "
+                                                     f"module to version {new.version}"),
                                                  "pack_py_sha256": new.module_sha256})
                 part = packmod.Pack(**{**new.__dict__, "roles": [r for r in new.roles if r["id"] in plan["roles"]],
                                        "data_classes": [d for d in new.data_classes
@@ -4808,6 +4825,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return {}
         data = self._owner_alone(actor, reason)
         return data if refused else {}
+
+    def _review_alone(self, actor: dict, reviewers: list[str], alone: str) -> dict | None:
+        """Whether code is reviewed enough to be put into force by ``actor``: ``{}`` when another policy owner reviewed exactly
+        these files (a plain install or upgrade); the owner's alone data when the only review is their own and they gave a
+        reason (alone: the review and putting it into force are two acts by the one person); None when it is not reviewed
+        enough. A reason from anyone but the owner is ``Denied``."""
+        if [r for r in reviewers if r != actor["id"]]:
+            self._alone_data(actor, alone, False)   # (checked, whoever the reason is from; it marks nothing here)
+            return {}
+        if actor["id"] in reviewers:
+            return self._alone_data(actor, alone, True) or None
+        self._alone_data(actor, alone, True)   # not the owner: refused in words; the owner who reviewed nothing: None below
+        return None
 
     @staticmethod
     def _alone_meaning(meaning: str) -> str:

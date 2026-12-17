@@ -5065,12 +5065,12 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         self._confirm_signer(req, f)
         return reason
 
-    def _alone_form(self, me, action: str, hidden: str = "") -> str:
+    def _alone_form(self, me, action: str, hidden: str = "", label: str = "Approve alone, as the organization's owner") -> str:
         """The form offering "approve alone, as the organization's owner": a reason, and the signer's confirmation."""
         return (f'<form method="post" action="{action}" class="card alone-form">{hidden}'
                 f'<label>Reason for approving alone *<textarea name="alone" rows="2" maxlength="{self.hub.ALONE_REASON_MAX}" '
                 f'required></textarea></label>{self._sign_prompt(me)}'
-                f'<button class="danger">Approve alone, as the organization\'s owner</button></form>')
+                f'<button class="danger">{e(label)}</button></form>')
 
     def _already_done(self, req, iid: str, back: str | None) -> Rendered | None:
         """The page for a move on work that was finished already (a second click, two people or two tabs at once):

@@ -5569,6 +5569,11 @@ class RecordPages:
                             f'in.">{what}</button></form>')
             elif reviewers == [me["id"]]:
                 buttons += "<p class='muted'>You reviewed it: another policy owner puts it into force.</p>"
+                if not plan["clashes"] and hub.may_approve_alone(me, "you reviewed it"):   # the owner may, alone, with a reason
+                    buttons += self._alone_form(
+                        me, "/modules" if not installed else f"/modules/{e(mid)}/upgrade",
+                        f'<input type="hidden" name="name" value="{e(mid)}">',
+                        label=f"{what} alone, as the organization's owner")
             out.append(f"<div class='filters'>{buttons}</div>")
         out.append("</div>")
         unheld = hub.module_roles_unheld(mid) if installed else hub.module_roles_unheld(mid, offered=[
@@ -5614,7 +5619,8 @@ class RecordPages:
         return self.layout(req, f"Module {mid}", "".join(out), crumbs=[("/modules", "Modules")])
 
     def post_module(self, req):
-        self.hub.install_module(req["me"], self.form(req).get("name", ""))
+        f = self.form(req)
+        self.hub.install_module(req["me"], f.get("name", ""), self._alone_reason(req, f))
         raise self._redirect("/modules")
 
     def post_module_verb(self, req, mid, verb):
@@ -5622,7 +5628,7 @@ class RecordPages:
             self.hub.approve_module_code(req["me"], mid)
             raise self._redirect(f"/modules/{mid}" if mid in self.hub.installed_modules() else "/modules")
         if verb == "upgrade":
-            self.hub.upgrade_module(req["me"], mid)
+            self.hub.upgrade_module(req["me"], mid, self._alone_reason(req, self.form(req)))
             raise self._redirect("/modules")
         if verb == "give-role":
             form, hub = self.form(req), self.hub

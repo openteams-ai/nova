@@ -223,3 +223,17 @@ def test_the_organization_is_not_replacing_anything_when_no_module_has_the_id(tm
     h.install(str(root))
     assert h.overlay_overrides() == []
     assert h.module_plan("alpha")["overridden"] == []
+
+
+def test_the_owner_upgrades_a_module_alone_on_their_own_review(hub, modules_dir):  # noqa: F811
+    """Issue 121: the owner's own review, and a reason, put the upgrade into force; without the reason it is refused."""
+    from nova.hub import Denied
+    d = modules_dir / "alpha"
+    (d / "module.toml").write_text(re.sub(r'version = "1"', 'version = "2"', (d / "module.toml").read_text()))
+    lee = M(hub, "lee")
+    hub.approve_module_code(lee, "alpha")
+    with pytest.raises(Denied, match="has not been reviewed by another"):
+        hub.upgrade_module(lee, "alpha")
+    hub.upgrade_module(lee, "alpha", "the other owner is away")
+    ev = next(e for e in hub.track.list(limit=100) if e["action"] == "module.upgraded")
+    assert ev["data"]["alone"] == "owner" and "approved alone" in ev["data"]["signed"]["meaning"]

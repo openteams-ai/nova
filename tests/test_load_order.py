@@ -181,3 +181,36 @@ def test_two_modules_in_one_organization_with_the_same_group_refuse_the_install(
     root = make_root(tmp_path, ["alpha", "beta"])
     with pytest.raises(ValueError, match="alpha-lead"):
         Hub(None, pack=str(root))
+
+
+def test_the_owner_installs_a_module_alone_on_their_own_review(tmp_path, modules_dir):
+    """Issue 121: with their own review and a reason, the owner puts a module into force; the event says so."""
+    from nova.hub import Denied
+    make_module(modules_dir, "alpha")
+    make_module(modules_dir, "beta")
+    root = make_root(tmp_path, ["alpha"])
+    h = Hub(None, pack=str(root))
+    h.install(str(root))
+    lee = M(h, "lee")
+    with pytest.raises(Denied, match="has not been reviewed by another"):
+        h.install_module(lee, "beta", "I own it")          # nobody reviewed it
+    h.approve_module_code(lee, "beta")
+    with pytest.raises(Denied, match="has not been reviewed by another"):
+        h.install_module(lee, "beta")                       # without alone, as today
+    h.install_module(lee, "beta", "the only other owner is away")
+    assert "beta" in h.installed_modules()
+    ev = next(e for e in h.track.list(limit=100) if e["action"] == "module.installed" and e["subject"] == "module:beta")
+    assert ev["data"]["alone"] == "owner" and ev["data"]["alone_reason"] == "the only other owner is away"
+    assert "approved alone" in ev["data"]["signed"]["meaning"]
+
+
+def test_a_review_by_another_owner_installs_plainly_and_is_not_marked_alone(tmp_path, modules_dir):
+    make_module(modules_dir, "alpha")
+    make_module(modules_dir, "beta")
+    root = make_root(tmp_path, ["alpha"])
+    h = Hub(None, pack=str(root))
+    h.install(str(root))
+    h.approve_module_code(M(h, "kai"), "beta")
+    h.install_module(M(h, "lee"), "beta", "not needed")
+    ev = next(e for e in h.track.list(limit=100) if e["action"] == "module.installed" and e["subject"] == "module:beta")
+    assert "alone" not in ev["data"]
