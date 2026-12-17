@@ -3123,7 +3123,7 @@ def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_
     assert "dms" in firm.installed_modules()      # the overlay brings document control
     app = App(firm, dev=False)
     lee = firm.member("priya")
-    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR submissions", "Watched pages"]
+    assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR solicitation profiles", "SBIR submissions", "Watched pages"]
     listed = {v.id for v in firm.views_for(lee)}      # the views a person has, before the sidebar leaves any out
     shown = {v.id for v in app._sidebar_views(lee)}
     for left_out in ("base-sbirbatch-list", "base-sbirpackage-list", "base-page-tree", "base-document-list"):      # documents hang under their space: its page browses them
