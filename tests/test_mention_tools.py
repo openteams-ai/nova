@@ -352,6 +352,38 @@ def test_a_model_that_fails_while_reading_leaves_the_thread_told_it_could_not_an
     assert not asked_reply and thread_of(hub, row) == ["I can't answer this: my model did not answer. A person should look."]
 
 
+def test_an_agent_on_a_model_off_the_premises_reads_for_a_mention_and_answers_it(ask, monkeypatch):
+    """Reading the documents before an answer is part of replying: what the model off the premises was sent for it is
+    written on the track as a reply (the hub takes no other word for it), so the thread gets its answer."""
+    hub, ref, row = ask
+    spec = "anthropic/claude-sonnet-5-5"
+    monkeypatch.setattr(hub.pack, "models", {"hosted": [
+        {"provider": "Anthropic", "region": "outside Canada", "agents": [AGENT], "models": [spec], "files": True}]})
+    agent = hub.db.members.get(AGENT)
+    hub.db.members.set(AGENT, {"profile": {**(agent.get("profile") or {}), "model": spec}})
+
+    class Hosted:  # stands for Claude: off the premises
+        external = True
+        takes = frozenset()
+
+        def chat(self, model, system, messages, tools, ctx, thinking=None, **kw):
+            call = {"id": "c0", "name": "mention_search", "args": {"query": "gate code red binder"}}
+            return {"text": "", "calls": [] if ctx["results"] else [call], "served_by": model, "usage": {}}
+
+        def __call__(self, model, system, prompt, schema, ctx, **kw):
+            return {"answer": {"body": "It is kept in the red binder."}, "escalate": False, "reason": "",
+                    "served_by": model, "usage": {}}
+
+    [notice] = [i for i in hub.engine.inbox(M(hub, AGENT)) if (i.get("output") or {}).get("mention") == row["id"]]
+    gateway = ModelGateway(hub, allow_external=True)
+    gateway.backends.update(anthropic=Hosted())
+    assert AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once() >= 1
+    assert thread_of(hub, row) == ["It is kept in the red binder."]
+    sent = [e["data"]["what"] for e in hub.db.events.find({"action": "item.model_used"}, sort="seq")
+            if e["subject"] == f"item:{notice['id']}"]
+    assert sent == ["reply"] * 3   # the search, the end of the reading, the answer
+
+
 def test_a_read_the_hub_refuses_ends_the_reading_and_the_hub_decides_whether_the_answer_stands(ask, monkeypatch):
     hub, ref, row = ask
     from nova.agents.runner import Refused
