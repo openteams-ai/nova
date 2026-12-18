@@ -851,21 +851,27 @@ MENTION_TOOLS = (MENTION_SEARCH_TOOL, MENTION_READ_TOOL)
 # checks it and makes the change (tracked, in Collabora); the model never sends a command.
 EDIT_SCHEMA = {"type": "object", "properties": {
     "steps": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "object", "properties": {
-        "op": {"type": "string", "enum": ["replace", "insert", "comment", "add_row"]},
+        "op": {"type": "string", "enum": ["replace", "insert", "comment", "add_row", "set"]},
         "find": {"type": "string", "description": "replace: the words to change, quoted exactly, one line, found once"},
         "with": {"type": "string", "description": "replace: the words to put instead"},
         "after": {"type": "string", "description": "insert, add_row: the words to insert after (add_row: the words in the first cell of the row to add a row after), quoted exactly, one line, found once"},
         "text": {"type": "string", "description": "insert: the words to insert; comment: what the comment says"},
         "on": {"type": "string", "description": "comment: the words the comment is on, quoted exactly, one line, found once"},
         "cells": {"type": "array", "items": {"type": "string"},
-                  "description": "add_row: the new row's texts from the left, one line each (an empty text leaves a cell empty)"}},
+                  "description": "add_row: the new row's texts from the left, one line each (an empty text leaves a cell empty)"},
+        "cell": {"type": "string", "description": "set (a workbook): the address of the cell, such as B2"},
+        "value": {"type": "string", "description": "set (a workbook): the plain text or number (written as text) to put in the cell; a formula (starting with =) is not entered"},
+        "sheet": {"type": "string", "description": "set (a workbook): the sheet's name, exactly; needed when the workbook has more than one"},
+        "why": {"type": "string", "description": "set (a workbook): why the cell changes, one line; it goes in the comment Nova puts on the cell"}},
         "required": ["op"], "additionalProperties": False}}},
     "required": ["steps"], "additionalProperties": False}
 MENTION_EDIT_TOOL = {"name": "edit_file",
                      "description": "Change the Word document you were asked about, as tracked changes people accept or "
                                     "reject. Give a plan of steps: replace {find, with}, insert {after, text}, comment {on, "
                                     "text} or add_row {after, cells}, a new table row straight after the row whose first cell holds the words after. Each find, after and on quotes words of the document exactly, from one line, "
-                                    "found once there. Use it only when the comment asks for a change; make the whole change "
+                                    "found once there. For an Excel workbook the only step is set {cell, value, sheet, why}: "
+                                    "one cell gets a plain value (never a formula), and Nova puts a comment on it saying what it "
+                                    "held and why. Use it only when the comment asks for a change; make the whole change "
                                     "in one plan. You can use it once: Nova answers in the thread with what was changed.",
                      "schema": EDIT_SCHEMA}
 MENTION_CALLS = 20        # calls to them for one mention (the hub counts them, atomically, on the mention)

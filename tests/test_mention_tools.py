@@ -11,7 +11,7 @@ from conftest import M, quiet
 from nova import sources, web_access
 from nova.agents.runner import AgentRunner, HttpClient, LocalClient, fit_reads
 from nova.models import ModelError, ModelGateway
-from nova.hub import Denied
+from nova.hub import Denied, Invalid
 from nova.mentions import mentions_of
 from nova.web.server import App
 from test_office_mentions import AGENT, TEXT, _odt, _page, doc  # noqa: F401 - doc is the fixture
@@ -474,3 +474,164 @@ def test_over_http_a_web_agent_that_only_answers_may_read_for_its_own_open_menti
                             json.dumps({"name": "mention_search", "args": {"query": "notes on the call"}}).encode())
     assert st == 200 and "Notes on the call" in json.loads(out)["body"]
     assert h.db.mentions.get(row["id"])["tool_calls"] == 1
+
+
+# ---- answer_sources: what the agent's reviewed profile lets it read beyond the record (#77 phase 2)
+OTHER = "The harbour office keeps the spare keys in the grey cabinet."
+KEYS = {"query": "spare keys grey cabinet"}
+
+
+@pytest.fixture
+def wide(ask):
+    """The ask fixture, and a second Document (not the one the mention is on) whose file holds a sentence the first lacks."""
+    from conftest import make_doc
+    hub, ref, row = ask
+    rana = M(hub, "rana")
+    att = hub.add_file(rana, "Document", _odt(OTHER), "Keys.odt", "application/vnd.oasis.opendocument.text")
+    keys = make_doc(hub, rana, {"title": "Keys", "number": "SOP-022", "status": "draft", "file": att})
+    return hub, row, f"Document/{keys['id']}"
+
+
+def _propose(hub, sources):
+    """The agent's profile with ``answer_sources`` proposed by one owner and approved by another: in force."""
+    prop = hub.propose_agent_profile(M(hub, "rana"), AGENT, {"answer_sources": sources})
+    assert prop["status"] == "proposed"
+    hub.approve_agent_profile(M(hub, "amara"), AGENT, prop["version"])
+    return prop
+
+
+def test_with_answer_sources_naming_a_type_a_passage_in_another_record_of_it_is_found_and_read(wide):
+    hub, row, keys = wide
+    _propose(hub, ["type:Document"])
+    assert hub.member(AGENT)["profile"]["answer_sources"] == ["type:Document"]
+    got = call(hub, row, "mention_search", KEYS)
+    assert "grey cabinet" in got["body"] and not got["error"]
+    ref_doc = next(l for l in got["body"].splitlines() if "for mention_read: ref" in l)
+    key = ref_doc.split("ref ")[1].split(",")[0]
+    read = call(hub, row, "mention_read", {"ref": key, "part": int(ref_doc.split("passage ")[1].split(" of")[0])})
+    assert not read["error"] and "grey cabinet" in read["body"]
+    # what it read from the other record is known words for the answer, as the mention's own record's are
+    assert "grey cabinet" in mentions_of(hub)._known_words(M(hub, AGENT), hub.db.mentions.get(row["id"]))
+    assert "red binder" in call(hub, row, "mention_search", {"query": "gate code red binder"})["body"]  # the record still is
+
+
+def test_without_answer_sources_only_the_record_is_searched_and_a_key_from_elsewhere_is_not_read(wide):
+    hub, row, keys = wide
+    assert "grey cabinet" not in call(hub, row, "mention_search", KEYS)["body"]
+    assert "red binder" in call(hub, row, "mention_search", {"query": "gate code red binder"})["body"]
+    _propose(hub, ["type:Document"])
+    got = call(hub, row, "mention_search", KEYS)
+    key = next(l for l in got["body"].splitlines() if "for mention_read: ref" in l).split("ref ")[1].split(",")[0]
+    hub.propose_agent_profile(M(hub, "rana"), AGENT, {"answer_sources": []})   # taken away: at once
+    assert call(hub, row, "mention_read", {"ref": key, "part": 0})["error"]
+
+
+def test_a_source_that_names_a_record_reads_that_record_and_no_other(wide):
+    from conftest import make_doc
+    hub, row, keys = wide
+    att = hub.add_file(M(hub, "rana"), "Document", _odt("The boat shed is locked with a blue padlock."), "Shed.odt",
+                       "application/vnd.oasis.opendocument.text")
+    make_doc(hub, M(hub, "rana"), {"title": "Shed", "number": "SOP-023", "status": "draft", "file": att})
+    _propose(hub, [f"files:{keys}"])
+    assert "grey cabinet" in call(hub, row, "mention_search", KEYS)["body"]
+    assert "blue padlock" not in call(hub, row, "mention_search", {"query": "boat shed blue padlock"})["body"]
+
+
+def test_a_source_the_asker_may_not_read_is_not_found_though_the_agent_may(wide, monkeypatch):
+    hub, row, keys = wide
+    _propose(hub, ["type:Document"])
+    real = hub.may_read_file
+    monkeypatch.setattr(hub, "may_read_file", lambda m, *a, **k: m["id"] != "jo" and real(m, *a, **k))
+    assert "grey cabinet" not in call(hub, row, "mention_search", KEYS)["body"]
+    monkeypatch.undo()
+    assert "grey cabinet" in call(hub, row, "mention_search", KEYS)["body"]
+
+
+def test_a_source_the_agent_may_not_read_is_not_found_though_the_asker_may(wide, monkeypatch):
+    hub, row, keys = wide
+    _propose(hub, ["type:Document"])
+    real = hub.may_read_file
+    monkeypatch.setattr(hub, "may_read_file", lambda m, *a, **k: m["id"] != AGENT and real(m, *a, **k))
+    assert "grey cabinet" not in call(hub, row, "mention_search", KEYS)["body"]
+    monkeypatch.undo()
+    assert "grey cabinet" in call(hub, row, "mention_search", KEYS)["body"]
+
+
+def test_a_bad_source_is_refused_when_proposed_and_the_list_is_kept_as_text_without_repeats(wide):
+    hub, row, keys = wide
+    for bad in (["nonsense"], ["type:lower"], ["record:NoSlash"], [3], {"kind": "type"}, ["type:Document@in_use"] * 51):
+        with pytest.raises(Invalid, match="answer_sources"):
+            hub.propose_agent_profile(M(hub, "rana"), AGENT, {"answer_sources": bad})
+    prop = hub.propose_agent_profile(M(hub, "rana"), AGENT, {"answer_sources": [
+        "type:Document@in_use", {"kind": "type", "type": "Document", "in_use": True}, " type:Template "]})
+    assert prop["profile"]["answer_sources"] == ["type:Document@in_use", "type:Template"]
+    lines = hub.propose_agent_profile(M(hub, "rana"), AGENT, {"answer_sources": "type:Document\r\n\ntype:Document\n"})
+    assert lines["profile"]["answer_sources"] == ["type:Document"]
+
+
+def test_answer_sources_change_only_through_an_approved_proposal_and_taking_one_away_is_at_once(wide):
+    hub, row, keys = wide
+    prop = hub.propose_agent_profile(M(hub, "rana"), AGENT, {"answer_sources": ["type:Document"]})
+    assert prop["status"] == "proposed" and "answer_sources" not in hub.member(AGENT)["profile"]
+    assert "grey cabinet" not in call(hub, row, "mention_search", KEYS)["body"]
+    with pytest.raises(Denied):
+        hub.approve_agent_profile(M(hub, "rana"), AGENT, prop["version"])   # not by whoever proposed it
+    hub.approve_agent_profile(M(hub, "amara"), AGENT, prop["version"])
+    assert "grey cabinet" in call(hub, row, "mention_search", KEYS)["body"]
+    # a wider list waits for approval; a narrower one is in force at once
+    wider = hub.propose_agent_profile(M(hub, "rana"), AGENT, {"answer_sources": ["type:Document", "type:Template"]})
+    assert wider["status"] == "proposed" and hub.member(AGENT)["profile"]["answer_sources"] == ["type:Document"]
+    out = hub.propose_agent_profile(M(hub, "rana"), AGENT, {"answer_sources": []})
+    assert out["status"] == "active" and "answer_sources" not in hub.member(AGENT)["profile"]
+    assert "grey cabinet" not in call(hub, row, "mention_search", KEYS)["body"]
+
+
+def _agent_page(hub, who="rana"):
+    app = App(hub, dev=True)
+
+    def go(method, path, form=None):
+        import urllib.parse
+        body = urllib.parse.urlencode(form, doseq=True).encode() if form is not None else b""
+        code, _, out = _page(app, path, who, method, body)
+        return code, out.decode()
+    return go
+
+
+def test_the_agent_page_says_answer_sources_in_words_and_its_checkboxes_propose_them(wide):
+    hub, row, keys = wide
+    go = _agent_page(hub)
+    page = go("GET", f"/team/{AGENT}")[1]
+    assert 'name="answer_type" value="Document"' in page and 'name="answer_in_use" value="Document"' in page
+    assert "type:" not in page and "@in_use" not in page and 'name="answer_sources"' not in page
+    profile = hub.member(AGENT)["profile"]
+    form = {"model": profile.get("model", ""), "max_risk": "low", "answer_type": ["Document"], "answer_in_use": ["Document"]}
+    assert go("POST", f"/team/{AGENT}/profile", form)[0] in (200, 303)
+    assert hub.agent_profile_proposal(AGENT)["profile"]["answer_sources"] == ["type:Document@in_use"]
+    page = go("GET", f"/team/{AGENT}")[1]
+    assert "Controlled documents in use" in page and "type:" not in page and "@in_use" not in page   # the proposal's row, in words
+    hub.approve_agent_profile(M(hub, "amara"), AGENT, hub.agent_profile_proposal(AGENT)["version"])
+    page = go("GET", f"/team/{AGENT}")[1]
+    assert "reads Controlled documents in use to answer a mention" in page   # the versions table
+    assert 'name="answer_type" value="Document" checked' in page and 'name="answer_in_use" value="Document" checked' in page
+    assert "type:" not in page and "@in_use" not in page
+    go("POST", f"/team/{AGENT}/profile", {**form, "answer_in_use": []})   # the box for only those in use, cleared
+    assert hub.agent_profile_proposal(AGENT)["profile"]["answer_sources"] == ["type:Document"]
+
+
+def test_a_source_set_outside_the_form_is_shown_in_words_and_kept_when_the_form_is_saved(wide, monkeypatch):
+    hub, row, keys = wide
+    _propose(hub, [f"files:{keys}", f"tree:{keys}@in_use", "type:Document"])
+    go = _agent_page(hub)
+    page = go("GET", f"/team/{AGENT}")[1]
+    assert "the files of SOP-022 Keys" in page and "SOP-022 Keys and what is filed under it (in use only)" in page
+    assert keys not in page and "files:" not in page and "tree:" not in page and "@in_use" not in page
+    profile = hub.member(AGENT)["profile"]
+    form = {"model": profile.get("model", ""), "max_risk": "low", "answer_type": ["Document"], "note": "another change"}
+    go("POST", f"/team/{AGENT}/profile", {**form, "answer_type": []})   # the type unticked: the two records stay
+    # taking the type away only reduces what it reads: in force at once, and the two records are still named
+    assert hub.member(AGENT)["profile"]["answer_sources"] == [f"files:{keys}", f"tree:{keys}@in_use"]
+    # a record the viewer may not read, or one that is gone, is named by its type only, never by its id
+    real = hub.read_record
+    monkeypatch.setattr(hub, "read_record", lambda me, ref, **k: (_ for _ in ()).throw(Denied("no")) if ref == keys else real(me, ref, **k))
+    page = go("GET", f"/team/{AGENT}")[1]
+    assert keys not in page and keys.split("/")[1] not in page and "Controlled document (not shown)" in page
