@@ -10,18 +10,19 @@ from __future__ import annotations
 
 import html
 import urllib.parse
+from datetime import datetime, timezone
 
 from .. import clock
+from ..history import ACTORS, FILTERS, arrange, row_diff
 from ..schema import human as schema_human
+from . import history_band
+from .journey_pages import span_words
 
 e = html.escape
 
 PAGE = 50  # groups (writes) to a page
 KINDS = [("created", "★", "Created"), ("field", "✎", "Field"), ("move", "→", "Move"), ("signature", "✍", "Signature"),
          ("file", "📎", "File"), ("comment", "💬", "Comment")]
-ACTORS = [("people", "People", "person"), ("agents", "Agents", "agent"), ("services", "Services", "service"),
-          ("automations", "Automations", "automation")]
-FILTERS = ("actor", "kind", "from", "to", "order")
 CUT_LINE, CUT_LINES = 160, 12
 
 
@@ -59,15 +60,7 @@ class HistoryPages:
             return "<p class='muted'>No history.</p>"
         asked = {k: (q.get(k) or "").strip() for k in FILTERS}
         newest = asked["order"] != "oldest"
-        shown = self._history_filtered(rows, asked)
-        groups: list[list[dict]] = []
-        for r in shown:
-            if groups and groups[-1][0]["group"] == r["group"]:
-                groups[-1].append(r)
-            else:
-                groups.append([r])
-        if newest:
-            groups.reverse()
+        groups = arrange(rows, asked, self.hub.engine.zone())
         try:
             page = max(1, int(q.get("hp") or 1))
         except ValueError:
@@ -92,31 +85,50 @@ class HistoryPages:
             nav.append(link(page + 1, "Older" if newest else "Newer"))
         count = (f"<p class='muted small'>{len(groups)} {'entry' if len(groups) == 1 else 'entries'}"
                  f"{f', page {page} of {last}' if last > 1 else ''}.</p>")
-        return self._history_filters(me, rows, asked, url) + count + table + (
+        sheet = urllib.parse.urlencode(kept).replace("&", "&amp;")
+        export = (f'<p class="hist-export"><a href="/records/{e(ref)}/history.csv{"?" + sheet if sheet else ""}">'
+                  f'Export this history (CSV)</a></p>')
+        return self._history_band(me, rt, ref, rows) + self._history_filters(me, rows, asked, url) + count + export + table + (
             f"<p class='hist-pages'>{' · '.join(nav)}</p>" if nav else "")
 
-    def _history_filtered(self, rows: list[dict], asked: dict) -> list[dict]:
-        """The rows that match the filters (each a GET parameter, so a link carries it)."""
-        kinds = {k for k in asked["kind"].split(",") if k}
-        actor = asked["actor"]
-        zone = self.hub.engine.zone()
+    # ------------------------------------------------------------------------------------------ the stage band
+    def _history_band(self, me, rt, ref: str, rows: list[dict]) -> str:
+        """The stages the record has been in as one band, each as wide as the time it was there, a tick on it for each change (shaped
+        by its kind), the stages again in words, and for a narrow screen the same stages as a strip. A record of a type with no
+        lifecycle has none. It tells the whole record, whatever the table is filtered to."""
+        named = [st for st in self.hub.record_journey(me, ref)["stages"] if st["kind"] != "none" and st["at"]]
+        if not named:
+            return ""
 
-        def day(r) -> str:
-            return clock.shown(r["at"], zone)[:10]
-        out = []
+        def when(v) -> datetime:
+            t = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+            return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+        now = clock.real()
+        stages = [{"label": st["label"], "tone": self.TONE_CLASS.get(st["tone"] or "", None) or self._state_tone(st["state"], rt),
+                   "start": when(st["at"]), "end": now if st["now"] or not st["until"] else when(st["until"]), "now": bool(st["now"])}
+                  for st in named]
+        say = lambda t: clock.shown(t.isoformat(), self.hub.engine.zone())  # noqa: E731
+        words = {k: w for k, _, w in KINDS}
+        seen = set()
+        ticks = []
         for r in rows:
-            if kinds and r["kind"] not in kinds:
+            if (r["group"], r["kind"]) in seen:
                 continue
-            if actor:
-                kind = next((k for name, _, k in ACTORS if name == actor), None)
-                if (r["actor"]["kind"] != kind) if kind else (r["actor"]["id"] != actor):
-                    continue
-            if asked["from"] and day(r) < asked["from"]:
-                continue
-            if asked["to"] and day(r) > asked["to"]:
-                continue
-            out.append(r)
-        return out
+            seen.add((r["group"], r["kind"]))
+            ticks.append({"at": when(r["at"]), "kind": r["kind"],
+                          "words": f"{say(when(r['at']))} · {words.get(r['kind'], r['kind'])}: {r['change']} (by {r['actor']['name']})"})
+        lay = history_band.layout(stages, ticks)
+        title = (f"Stages of the record: {len(stages)}, from {say(stages[0]['start'])} to "
+                 f"{'now' if stages[-1]['now'] else say(stages[-1]['end'])}; {len(rows)} changes marked")
+        svg = history_band.draw(lay, say=say, kinds=KINDS, title=title)
+        items = "".join(
+            f"<li><b>{e(g['label'])}</b>: {e(say(g['start']))} to {'now' if g['now'] else e(say(g['end']))}, "
+            f"{'where it is now' if g['now'] else 'for ' + e(span_words(g['seconds']))}</li>" for g in lay["segments"])
+        strip = ('<ol class="jr-strip hist-strip" aria-label="The stages it has been in, in order">' + "".join(
+            f'<li{" class=now" if st["now"] else ""}>{self._stage_loz(rt, st)} <span class="muted small">{e(say(g["start"]))}</span></li>'
+            for st, g in zip(named, lay["segments"])) + "</ol>")
+        return (f'<section class="hist-band" aria-label="The stages of the record">{svg}{strip}'
+                f'<details class="hist-stages"><summary>The stages in words</summary><ol class="plain">{items}</ol></details></section>')
 
     def _history_filters(self, me, rows: list[dict], asked: dict, url: str) -> str:
         people = {}
@@ -171,15 +183,43 @@ class HistoryPages:
         for link in r.get("links") or []:
             if link.get("anchor"):
                 more += f' <a href="#{e(link["anchor"])}">Open the comment</a>'
+        if r.get("compare"):
+            more += f' <a href="{e(r["compare"])}">Compare versions</a>'
         change = f'<span class="hist-kind"><span aria-hidden="true">{icon}</span> {word}</span> {label}{more}{said}{ran}'
         return (f'<tr><td class="hist-date{mark}">{self._at(r["at"])}</td><td class="hist-actor{mark}">{self._history_actor(r["actor"])}</td>'
                 f'<td class="hist-change">{change}</td><td class="hist-before">{self._history_value(r, "before")}</td>'
-                f'<td class="hist-after">{self._history_value(r, "after")}</td></tr>')
+                f'<td class="hist-after">{self._history_value(r, "after")}{self._history_diff(r)}</td></tr>')
+
+    def _history_diff(self, r: dict) -> str:
+        """What a long value changed, opened under its short form: struck through what was taken out and underlined what was put in
+        (with the key, so colour is never the only sign); a table or a list a line to a line."""
+        runs = row_diff(r)
+        if not runs:
+            return ""
+        body = "".join(f"<del>{e(t)}</del>" if k == "del" else f"<ins>{e(t)}</ins>" if k == "ins" else e(t) for k, t in runs) \
+            if not r.get("by_line") else "".join(
+                f'<div class="diff-line">{"<del>" if k == "del" else "<ins>" if k == "ins" else ""}{e(t) or "&nbsp;"}'
+                f'{"</del>" if k == "del" else "</ins>" if k == "ins" else ""}</div>' for k, t in runs)
+        return (f'<details class="diff hist-diff"><summary>Show the difference</summary>'
+                f'<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>'
+                f'<div class="diff-text">{body}</div></details>')
+
+    def _history_files(self, files: list[dict]) -> str:
+        """The files of one side of a file row: each by name and size, a link to open it where the viewer may (none where they
+        may not), else just the words."""
+        out = []
+        for f in files:
+            size = f' <span class="muted">{max(1, round(f["size"] / 1024))} KB</span>' if isinstance(f.get("size"), int) else ""
+            name = e(f["name"])
+            out.append((f'<a href="{e(f["href"])}" download>{name}</a>' if f.get("href") else name) + size)
+        return "<br>".join(out)
 
     def _history_value(self, r: dict, side: str) -> str:
         text = r[side]
         if r["hidden"]:
             return f'<span class="muted">{e(text)}</span>'
+        if r.get(f"{side}_files"):
+            return self._history_files(r[f"{side}_files"])
         lines = text.split("\n")
         cut = [x if len(x) <= CUT_LINE else x[:CUT_LINE - 1] + "…" for x in lines[:CUT_LINES]] + (
             ["…"] if len(lines) > CUT_LINES else [])
