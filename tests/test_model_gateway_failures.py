@@ -82,7 +82,7 @@ def test_an_answer_that_fails_off_the_premises_is_told_to_the_audit_as_failed_an
     assert [(t["what"], t["outcome"], t["served_by"]) for t in told] == [("answer", "answered", "claude-sonnet-5-5")]
 
 
-def test_an_answer_that_fails_on_the_premises_is_raised_and_nothing_is_told():
+def test_an_answer_that_fails_on_the_premises_is_raised_and_told_as_a_local_use_with_no_residency():
     told = []
 
     class Local(Hosted):
@@ -91,7 +91,9 @@ def test_an_answer_that_fails_on_the_premises_is_raised_and_nothing_is_told():
     gw.backends["ollama"] = Local(models.ModelError("cannot reach it"))
     with pytest.raises(models.ModelError, match="cannot reach it"):
         gw.answer({"id": "a", "profile": {"model": "ollama/qwen3.5:4b"}}, CTX, audit=told.append)
-    assert told == []  # what stays here is not for the audit trail of what leaves
+    (said,) = told   # a model here is told too (what its window was spent on), but it has no provider or region to say
+    assert (said["local"], said["outcome"], said["spec"], said["error"]) == (True, "failed", "ollama/qwen3.5:4b", "cannot reach it")
+    assert "provider" not in said and "region" not in said and said["sizes"]["total"] > 0
 
 
 # ------------------------------------------------------------------------------------------------ the stand-in

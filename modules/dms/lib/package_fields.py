@@ -699,6 +699,7 @@ CHUNK_FIELDS = 30        # fields in one chunk
 CHUNK_CHARS = 24000      # characters of titles, context and guidance in one chunk
 DIGEST_CHARS = 12000     # characters of the digest of what is filled
 DIGEST_VALUE = 300       # characters of one value in the digest
+DIGEST_OWN = 2000        # characters of one value of the document being filled, in the digest
 
 
 def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUNK_CHARS) -> dict | None:
@@ -742,29 +743,113 @@ def _held(data: bytes, ext: str) -> dict[str, str]:
     return lib.xlsx_fill.field_words(data)   # noqa: F821
 
 
-def package_digest(hub, pkg: str, cap: int = DIGEST_CHARS) -> str:
-    """What the documents of a package say so far, so that what is written next agrees with it: for each document that holds a
-    filled field, a line with its key and title, then a line ``tag: value`` for each (a long value is cut). A field that is
-    empty, shows guidance or is marked is left out. Cut at ``cap`` characters, at the end of a line."""
-    lines = []
+def _held_by_document(hub, pkg: str) -> list[tuple[str, dict, dict[str, str]]]:
+    """Each document of a package that holds a filled field, in the package's order: ``(ref, record, {tag: its words on one line})``."""
+    out = []
     for ref, doc in package_documents(hub, pkg):
         got = _file(hub, doc)
         try:
             held = _held(*got) if got else {}
         except (OSError, ValueError, KeyError, zipfile.BadZipFile):
             held = {}
-        if not held:
-            continue
-        lines.append(f"## {_named(hub, ref, doc)}")
-        for key, words in held.items():
-            words = " ".join(str(words).split())
-            lines.append(f"{key}: {words[:DIGEST_VALUE]}{'…' if len(words) > DIGEST_VALUE else ''}")
-    out = ""
-    for line in lines:
-        if len(out) + len(line) + (1 if out else 0) > cap:
-            return out if out else line[:cap]
-        out += ("\n" if out else "") + line
+        held = {key: " ".join(str(words).split()) for key, words in held.items()}
+        if held:
+            out.append((ref, doc, held))
     return out
+
+
+def _short(words: str, limit: int) -> str:
+    return words[:limit] + ("…" if len(words) > limit else "")
+
+
+def _digest_entries(hub, pkg: str, current: str | None, own_limit: int = DIGEST_OWN) -> tuple[list[tuple[int, str | None, str, str]], dict[str, str]]:
+    """The lines of the package's digest in order, each ``(part, heading, line, ref of the document it is counted under)`` (part 0
+    is the document being filled, 1 what the documents say alike, 2 the other documents; a heading is given once, before the
+    first of its lines that is kept), and the key of each document that holds a filled field. A value of the document being
+    filled is cut at ``own_limit`` characters."""
+    docs = _held_by_document(hub, pkg)
+    key = {ref: hub.key_of(ref) or ref for ref, _, _ in docs}
+    holders: dict[str, list[tuple[str, str]]] = {}
+    for ref, _, held in docs:
+        for tag, words in held.items():
+            holders.setdefault(tag, []).append((ref, words))
+    alike = {tag for tag, got in holders.items() if len(got) > 1 and len({w for _, w in got}) == 1}
+
+    def line(ref: str, tag: str, words: str, limit: int) -> str:
+        other = next((r for r, w in holders[tag] if r != ref and w != words), None)
+        return f"{tag}: {_short(words, limit)}" + (f" (differs from {key[other]})" if other else "")
+
+    out, mine = [], set()
+    for ref, doc, held in docs:
+        if ref == current:
+            mine = set(held)
+            heading = f"## {_named(hub, ref, doc)} (the document being filled)"
+            out += [(0, heading, line(ref, t, w, own_limit), ref) for t, w in held.items()]
+    out += [(1, "## Said the same in more than one document", f"{t}: {_short(got[0][1], DIGEST_VALUE)}", got[0][0])
+            for t, got in holders.items() if t in alike and t not in mine]
+    for ref, doc, held in docs:
+        if ref != current:
+            out += [(2, f"## {_named(hub, ref, doc)}", line(ref, t, w, DIGEST_VALUE), ref) for t, w in held.items() if t not in alike]
+    return out, key
+
+
+def _digest_pick(entries: list, budget: int) -> list[bool]:
+    """Which entries fit in ``budget`` characters: the document being filled in up to half of it; then, in order, the rest until
+    a line does not fit (nothing after that line is kept; what the first part leaves of its half goes on to the rest)."""
+    kept, size, own, shown, halted, own_full = [], 0, 0, set(), False, False
+    for part, heading, text, _ in entries:
+        add = text if heading in shown else f"{heading}\n{text}"
+        cost = len(add) + (1 if size else 0)
+        if part == 0:
+            fits = not own_full and size + cost <= budget and own + cost <= budget // 2
+            own_full = own_full or not fits
+        else:
+            fits = not halted and size + cost <= budget
+            halted = halted or not fits
+        kept.append(fits)
+        if fits:
+            shown.add(heading)
+            size += cost
+            own += cost if part == 0 else 0
+    return kept
+
+
+def package_digest(hub, pkg: str, cap: int = DIGEST_CHARS, current: str | None = None) -> str:
+    """What the documents of a package say so far, so that what is written next agrees with it. A field that is empty, shows
+    guidance or is marked is left out. In this order, as far as ``cap`` characters allow (cut at the end of a line):
+
+    1. the document being filled, ``current`` (a document's ref): a line ``tag: value`` for each field it holds, each value up
+       to :data:`DIGEST_OWN` characters (at most a quarter of ``cap``, and never under :data:`DIGEST_VALUE`, so that a small
+       ``cap`` still holds some), in up to half of ``cap``;
+    2. what the documents say alike: a tag that every document holding it gives the same words, said once (a tag that
+       ``current`` holds is said in its own part);
+    3. each other document that holds a filled field, in the package's order: a line with its key and title, then a line
+       ``tag: value`` for each of its fields not said above, each value cut at :data:`DIGEST_VALUE` characters.
+
+    A tag whose words differ between documents is given under each of them, with ``(differs from DOC-n)`` after it, naming the
+    first other document that holds other words. When the digest is cut, its last line says what was left out: ``(left out: N
+    fields of DOC-a, M fields of DOC-b)``. With no ``current`` the first part is empty. The same package gives the same digest."""
+    entries, key = _digest_entries(hub, pkg, current, min(DIGEST_OWN, max(DIGEST_VALUE, cap // 4)))
+    reserve = 0
+    while True:
+        kept = _digest_pick(entries, cap - reserve)
+        left: dict[str, int] = {}
+        for (_, _, _, ref), keep in zip(entries, kept):
+            if not keep:
+                left[ref] = left.get(ref, 0) + 1
+        note = ("(left out: " + ", ".join(f"{n} field{'' if n == 1 else 's'} of {key[r]}" for r, n in left.items()) + ")") if left else ""
+        if len(note) + 1 <= reserve or not left:
+            break
+        reserve = len(note) + 1
+    if not any(kept):
+        first = entries[0] if entries else None
+        return (first[1] or first[2])[:cap] if first else ""
+    out, shown = [], set()
+    for (_, heading, text, _), keep in zip(entries, kept):
+        if keep:
+            out += [text] if heading in shown else [heading, text]
+            shown.add(heading)
+    return "\n".join(out + ([note] if note else []))
 
 
 # ------------------------------------------------------------------------------------------------------------- actions

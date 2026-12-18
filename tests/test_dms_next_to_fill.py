@@ -2,6 +2,8 @@
 still show the template's guidance, with the words around each), ``package_digest`` (what the package holds so far), ``mark`` as a
 set of tags, the provider ``dms-next-to-fill``, ``next`` in ``dms.package-fields``, and ``fields`` on ``dms.make-package``. Every
 file is a few invented bytes built in code."""
+import re
+
 import pytest
 
 from conftest import M
@@ -165,22 +167,16 @@ def test_the_form_the_provider_shows_carries_each_field_s_guidance(dms):
                                           '- two: Introduction 2 (shows the template\'s guidance) — near: "Introduction" — guidance: "Name the lead"']
 
 
-def test_the_digest_lists_the_values_filled_so_far_by_document_leaves_out_the_rest_and_is_cut_at_its_cap(dms):
+def test_the_digest_lists_the_values_filled_so_far_says_what_the_documents_share_once_leaves_out_the_rest_and_is_cut_at_its_cap(dms):
     h = dms
     pkg = made(h, values={"client": "Acme (invented)"})
     fillm(h, pkg, {"rate": 120}, {"start"})
     cover, costs = docs_of(h, pkg)["Cover letter"][0], docs_of(h, pkg)["Costs"][0]
     text = pf(h).package_digest(h, pkg)
-    heads = [l for l in text.splitlines() if l.startswith("## ")]
-    assert set(heads) == {f"## {h.key_of(cover)} Cover letter", f"## {h.key_of(costs)} Costs"}
-    cover_part = text.split(f"## {h.key_of(cover)} Cover letter")[1].split("## ")[0]
-    costs_part = text.split(f"## {h.key_of(costs)} Costs")[1].split("## ")[0]
-    assert cover_part.strip() == "client: Acme (invented)"                               # guidance, empty and marked are left out
-    assert set(costs_part.strip().splitlines()) == {"client: Acme (invented)", "rate: 120"}
-    assert MARK not in text and "theme" not in text and "start" not in text
-    short = pf(h).package_digest(h, pkg, cap=len(heads[0]) + 30)
-    assert 0 < len(short) <= len(heads[0]) + 30 and text.startswith(short) and short != text
-    assert pf(h).package_digest(h, pkg, cap=5) == text[:5]                               # one line longer than the cap is cut
+    share = "## Said the same in more than one document"
+    assert text.splitlines() == [share, "client: Acme (invented)", f"## {h.key_of(costs)} Costs", "rate: 120"]   # guidance, empty and marked are left out
+    assert h.key_of(cover) not in text and MARK not in text and "theme" not in text and "start" not in text
+    assert pf(h).package_digest(h, pkg, cap=5) == text[:5]                               # nothing fits: the first line is cut
     empty, _ = long_package(h, n=2)
     assert pf(h).package_digest(h, empty) == ""
 
@@ -191,6 +187,127 @@ def test_a_long_value_is_cut_in_the_digest(dms):
     fill(h, pkg, {"f01": "word " * 200})
     (line,) = [l for l in pf(h).package_digest(h, pkg).splitlines() if l.startswith("f01: ")]
     assert len(line) < 320 and line.endswith("…")
+
+
+def spread(h, names=("Alpha", "Beta", "Gamma", "Delta"), tags=("client", "goal", "scope")):
+    """A package "Spread pack" of Word documents each with the same fields: ``(package ref, {title: ref})``."""
+    pkg = package(h, "Spread pack", space(h, "Work"))
+    refs = {}
+    for name in names:
+        rows = [para(f"{t.title()}: ", sdt(i, t, t.title())) for i, t in enumerate(tags, 1)]
+        refs[name] = ref(doc(h, "sam", name, pkg, (f"{name}.docx", docx(*rows))))
+    return ref(pkg), refs
+
+
+def put(h, r: str, values: dict):
+    """Fill one document of a package with the values (the same tag may hold other words in another document)."""
+    run = run_on(r)
+    return pf(h).fill_document(h, h.engine.automation_actor(run), r, read(h, r), values, run_id=run["id"], said="Filled by a model")
+
+
+def lengthy(name: str, what: str, words: int = 70) -> str:
+    return f"{name} {what} " + "word " * words + "end"
+
+
+def test_the_digest_for_a_document_starts_with_its_own_answers_when_the_earlier_documents_alone_pass_the_cap(dms):
+    h = dms
+    pkg, refs = spread(h)
+    for name, r in refs.items():
+        put(h, r, {"client": "Acme (invented)", "goal": lengthy(name, "goal"), "scope": lengthy(name, "scope")})
+    last = refs["Delta"]
+    cap = 2000
+    before = pf(h).package_digest(h, pkg, cap=cap)
+    assert "Gamma goal" in before and "Delta goal" not in before                         # the earlier documents alone fill the cap
+    got = pf(h).package_digest(h, pkg, cap=cap, current=last)
+    own = f"## {h.key_of(last)} Delta (the document being filled)"
+    assert got.startswith(own + "\n")
+    own_lines = got.splitlines()[1:4]
+    assert own_lines[0] == "client: Acme (invented)"
+    assert own_lines[1].startswith(f"goal: {lengthy('Delta', 'goal')} (differs from DOC-")      # whole, though past the cut of 300
+    assert own_lines[2].startswith(f"scope: {lengthy('Delta', 'scope')} (differs from DOC-")
+    assert len(got) <= cap and "…" not in "\n".join(own_lines)
+    assert got.splitlines()[-1].startswith("(left out: ") and h.key_of(last) not in got.splitlines()[-1]
+    # a value of the others is cut at 300 characters
+    assert "…" in got
+    # the same package gives the same digest
+    assert got == pf(h).package_digest(h, pkg, cap=cap, current=last)
+
+
+def test_the_document_being_filled_takes_up_to_half_the_room_and_leaves_the_rest_to_the_others(dms):
+    h = dms
+    pkg, refs = spread(h, names=("Alpha", "Beta"))
+    put(h, refs["Alpha"], {"client": "Acme (invented)"})
+    put(h, refs["Beta"], {"goal": "word " * 400, "scope": "word " * 400})                 # 2,000 characters each
+    cap = 4000
+    got = pf(h).package_digest(h, pkg, cap=cap, current=refs["Beta"])
+    beta, alpha = got.index(f"## {h.key_of(refs['Beta'])} Beta"), got.index(f"## {h.key_of(refs['Alpha'])} Alpha")
+    assert beta == 0 and 0 < alpha <= cap // 2 + 2 and len(got) <= cap                  # the first of Beta's two answers (cut at a quarter of the cap) fills its half
+    assert "goal: " in got and "scope: " not in got and got.splitlines()[-1] == f"(left out: 1 field of {h.key_of(refs['Beta'])})"
+
+
+def test_the_provider_s_digest_starts_with_the_document_it_gives_the_form_for(dms):
+    h = dms
+    pkg = made(h, values={"client": "Acme (invented)"})
+    got = h.pack.providers["dms-next-to-fill"](h.engine, run_on(pkg), None, M(h, "sam"))
+    named = f"## {got['document_key']} {read(h, got['document'])['title']} (the document being filled)"
+    assert got["digest"].startswith(named + "\nclient: Acme (invented)")
+    assert got["digest"] == pf(h).package_digest(h, pkg, current=got["document"])
+    assert got["digest"].count("client: Acme (invented)") == 1
+
+
+def test_a_detail_every_document_holds_is_said_once(dms):
+    h = dms
+    pkg, refs = spread(h)
+    for name, r in refs.items():
+        put(h, r, {"client": "Acme (invented)", "goal": f"{name} goal"})
+    for current in (None, refs["Gamma"]):
+        text = pf(h).package_digest(h, pkg, current=current)
+        assert text.count("client: Acme (invented)") == 1
+        goals = [l for l in text.splitlines() if l.startswith("goal: ")]
+        assert sorted(l.split(" goal")[0] for l in goals) == ["goal: Alpha", "goal: Beta", "goal: Delta", "goal: Gamma"]   # each one's own
+    text = pf(h).package_digest(h, pkg)
+    assert text.splitlines()[:2] == ["## Said the same in more than one document", "client: Acme (invented)"]
+    assert all(" (differs from " in l for l in text.splitlines() if l.startswith("goal: "))
+
+
+def test_a_tag_with_two_values_is_flagged_under_both_documents(dms):
+    h = dms
+    pkg, refs = spread(h, names=("Alpha", "Beta", "Gamma"))
+    put(h, refs["Alpha"], {"client": "Acme (invented)", "goal": "Move the depot"})
+    put(h, refs["Beta"], {"client": "Apex (invented)", "scope": "The yard"})
+    key = {n: h.key_of(r) for n, r in refs.items()}
+    text = pf(h).package_digest(h, pkg)
+    assert text.splitlines() == [f"## {key['Alpha']} Alpha", f"client: Acme (invented) (differs from {key['Beta']})", "goal: Move the depot",
+                                 f"## {key['Beta']} Beta", f"client: Apex (invented) (differs from {key['Alpha']})", "scope: The yard"]
+    own = pf(h).package_digest(h, pkg, current=refs["Beta"]).splitlines()
+    assert own[:3] == [f"## {key['Beta']} Beta (the document being filled)", f"client: Apex (invented) (differs from {key['Alpha']})", "scope: The yard"]
+    assert f"client: Acme (invented) (differs from {key['Beta']})" in own
+
+
+def test_a_cut_digest_names_what_it_left_out_and_still_fits_its_cap(dms):
+    h = dms
+    pkg, refs = spread(h, names=("Alpha", "Beta", "Gamma"))
+    for name, r in refs.items():
+        put(h, r, {"client": f"{name} client", "goal": f"{name} goal", "scope": f"{name} scope"})
+    key = {n: h.key_of(r) for n, r in refs.items()}
+    full = pf(h).package_digest(h, pkg)
+    assert "(left out" not in full
+    total = sum(1 for l in full.splitlines() if ": " in l and not l.startswith("("))
+    assert total == 9
+    cut = pf(h).package_digest(h, pkg, cap=len(full) // 2)
+    assert 0 < len(cut) <= len(full) // 2
+    *kept, note = cut.splitlines()
+    shown = sum(1 for l in kept if not l.startswith("## "))
+    gone = {n: int(c) for c, n in re.findall(r"(\d+) fields? of (DOC-\d+)", note)}
+    assert note.startswith("(left out: ") and note.endswith(")") and sum(gone.values()) == total - shown and shown < total
+    assert set(gone) <= set(key.values()) and key["Alpha"] not in gone                 # the first document is the one that fits
+    assert full.startswith("\n".join(kept))
+    # a document being filled has its own room, and the note still fits the cap
+    small = pf(h).package_digest(h, pkg, cap=300, current=refs["Gamma"])
+    assert small.startswith(f"## {key['Gamma']} Gamma (the document being filled)\nclient: Gamma client") and len(small) <= 300
+    assert small.splitlines()[-1].startswith("(left out: ")
+    one = pf(h).package_digest(h, pkg, cap=len(full) - 2)                                  # the last line goes, and the note takes its room
+    assert one.splitlines()[-2:] == [f"goal: Gamma goal (differs from {key['Alpha']})", f"(left out: 1 field of {key['Gamma']})"] and len(one) <= len(full) - 2
 
 
 def test_mark_as_a_set_marks_only_the_named_tags_that_are_still_unfilled_in_word_and_in_the_workbook(dms):

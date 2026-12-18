@@ -24,6 +24,7 @@ from nova.hub import Denied, Hub, Invalid
 from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, ref_of, release, released_submission_template, run_of, write_doc  # noqa: F401 - the fixture
 import dms_groups
 from test_web_work import Client, _ctx, _runner, call
+from nova.agents.runner import _Sent
 
 DOC = "type:Document@in_use"
 
@@ -679,3 +680,244 @@ def test_a_short_entry_leaves_its_room_to_the_longer_ones_and_one_that_fits_is_s
     got, given, body = shown_to_search(context)
     assert got == context and given == json.dumps(context, default=str, ensure_ascii=False)
     assert fit_context(context, CONTEXT_CHARS) is context
+
+
+# ------------------------------------------------------------------------- a step's prompt is fitted to the model's window
+from nova import models  # noqa: E402
+from nova.agents.runner import ANSWER_EXTRA, AgentRunner, _wide, fit_results, said_once  # noqa: E402
+
+
+def hit(ref, n, text, title="Guide"):
+    """One passage as ``sources.step_search`` writes it into a result."""
+    return (f"Document: [[DOC-{ref}]] {title}\n(cite it as written above; for sources_read: ref {ref}, passage {n} of 9)\n"
+            + text)
+
+
+def search_result(*hits, query="q"):
+    return {"tool": "sources_search", "args": {"query": query}, "error": False,
+            "text": sources.framed("\n\n---\n\n".join(hits))}
+
+
+def window(monkeypatch, tokens):
+    monkeypatch.setenv("OLLAMA_NUM_CTX", str(tokens))
+
+
+def prompt_ctx(context, per_visit=()):
+    return {"run": {"title": "Fill", "record": "Thing/1"}, "step": {"id": "fill", "title": "Fill", "kind": "task", "risk": "low",
+            "instructions": "Fill every field."}, "skill": {"instructions": "Use the documents."},
+            "fields": [{"name": "a", "type": "text", "required": True}], "schema": {"type": "object", "properties": {}},
+            "context": context, "per_visit": list(per_visit)}
+
+
+ME = {"id": "bot", "name": "Bot", "organization": "Org"}
+
+
+def fitter():
+    return AgentRunner(Client(), models.ModelGateway(None, scripted=True), log=lambda *a: None)
+
+
+def test_a_passage_that_two_results_hold_is_given_once_in_the_later_one_and_a_read_of_the_same_part_too():
+    one = search_result(hit("DOC-1", 3, "alpha " * 40), hit("DOC-2", 1, "beta " * 40), query="first")
+    two = search_result(hit("DOC-1", 3, "alpha " * 40), hit("DOC-4", 7, "gamma " * 40), query="second")
+    read = {"tool": "sources_read", "args": {"ref": "DOC-2", "part": 1}, "text": "beta " * 40, "error": False}
+    again = {**read, "text": "beta " * 40 + "more"}
+    failed = {**read, "text": "refused", "error": True}
+    got, once = said_once([one, two, read, again, failed])
+    assert once == 2
+    assert got[1] == two and got[4] == failed                                 # the later and a failed one are as they were
+    assert got[0]["text"].count("alpha") == 0 and got[0]["text"].count("beta") == 40  # the first: DOC-1's passage 3 is in the later result
+    assert "this passage is given once, in a later result" in got[0]["text"] and got[0]["text"].rstrip().endswith(
+        "[END OF DOCUMENT TEXT]") and got[0]["text"].startswith("[DOCUMENT TEXT")
+    assert got[2]["text"] == "(this passage is given once, in a later read)" and got[3] == again
+    assert said_once([one, two, read, again, failed]) == (got, once)           # the same input, the same output
+    assert said_once([two]) == ([two], 0)
+
+
+def test_results_are_cut_newest_first_each_keeping_its_frame_and_the_oldest_are_left_out_when_too_little_remains():
+    rs = [search_result(hit(f"DOC-{i}", 1, f"w{i} " * 1000), query=f"q{i}") for i in range(5)]
+    assert fit_results(rs, _wide(rs) + 10) == (rs, 0, 0)                        # fits: as they are
+    room = _wide(rs[4]) + _wide(rs[3]) // 2
+    kept, dropped, cut = fit_results(rs, room)
+    assert [r["args"]["query"] for r in kept] == ["q3", "q4"] and dropped == 3 and cut == 1
+    assert kept[1] == rs[4] and "(cut: the first" in kept[0]["text"] and kept[0]["text"].endswith("[END OF DOCUMENT TEXT]")
+    assert rs[3]["text"].startswith(kept[0]["text"].split("\n(cut:")[0]) and _wide(kept) <= room
+    assert fit_results(rs, room) == (kept, dropped, cut)                       # deterministic
+    assert fit_results(rs, 100) == ([], 5, 0)                                  # less than is worth keeping: none
+
+
+def test_a_prompt_that_fits_is_sent_as_it_is_and_one_with_too_many_results_is_cut_in_the_stated_order(monkeypatch):
+    window(monkeypatch, 4096)                                                   # a prompt of (4096 - 1024) * 3 characters
+    runner, room = fitter(), models.ModelGateway(None, scripted=True).prompt_room("standin")
+    assert room == 9216
+    few = prompt_ctx({"form": "short", "sources:results": [search_result(hit("DOC-1", 1, "a " * 100))]})
+    assert runner._fit_prompt(ME, few, []) is few                               # fits: nothing is touched, nothing said
+    rs = [search_result(hit("DOC-1", 3, "same " * 300), query="a"), search_result(hit("DOC-2", 1, "old " * 700), query="b"),
+          search_result(hit("DOC-1", 3, "same " * 300), hit("DOC-3", 2, "new " * 600), query="c")]
+    ctx = prompt_ctx({"form": {"title": "Radar", "text": "t " * 300}, "sources:results": rs})
+    got = runner._fit_prompt(ME, ctx, [])
+    size = len(models.build_prompt(ME, got, 'Org')[0]) + len(models.build_prompt(ME, got, 'Org')[1])
+    assert size > len(models.build_prompt(ME, ctx, 'Org')[1]) - 6000 and size <= room
+    context = got["context"]
+    assert context["form"] == ctx["context"]["form"]                            # the context is cut last, and it fit
+    assert got["step"] == ctx["step"] and got["fields"] == ctx["fields"] and got["skill"] == ctx["skill"]   # never cut
+    kept = context["sources:results"]
+    assert kept[-1] == rs[2]                                                    # the newest whole
+    assert kept[0]["text"].count("same") == 0                                   # a passage given twice: once, in the later
+    assert any("(cut: the first" in r["text"] for r in kept) or len(kept) < 3
+    note = context[models.LEFT_OUT]
+    assert note.startswith("Left out so this fits the model's window:") and "said once" in note
+    assert list(context)[-2:] == ["sources:results", models.LEFT_OUT]           # after what stays the same
+    assert runner._fit_prompt(ME, ctx, []) == got                               # deterministic
+
+
+def test_a_context_that_alone_passes_the_room_is_cut_by_its_shares_with_a_note_and_a_short_one_is_not(monkeypatch):
+    window(monkeypatch, 4096)
+    runner, room = fitter(), 9216
+    big = {"chunk": {"form": words("f", 2500)}, "topic": {"text": words("t", 2500)}, "note": "Short note.", "tags": ["a", "b"]}
+    rs = [search_result(hit("DOC-1", 1, "result " * 100))]
+    ctx = prompt_ctx({**big, "sources:results": rs})
+    got = runner._fit_prompt(ME, ctx, [])
+    context = got["context"]
+    assert "sources:results" not in context and "1 search result left out" in context[models.LEFT_OUT]   # results go first
+    assert "2 entries of what the step is given cut short" in context[models.LEFT_OUT]
+    assert context["note"] == "Short note." and context["tags"] == ["a", "b"]  # short ones whole
+    for entry, key in (("chunk", "form"), ("topic", "text")):
+        assert context[entry][key].startswith(big[entry][key][:500]) and "(cut: the first" in context[entry][key]
+    system, prompt = models.build_prompt(ME, got, 'Org')
+    assert len(system) + len(prompt) <= room < len(models.build_prompt(ME, ctx, 'Org')[1])
+    assert runner._fit_prompt(ME, ctx, []) == got                               # the same inputs, the same cut
+    small = prompt_ctx({"chunk": {"form": "short"}, "note": "Short note."})
+    assert runner._fit_prompt(ME, small, []) is small                           # a short context is untouched
+
+
+def test_what_is_fitted_comes_after_the_part_of_the_prompt_that_stays_the_same_between_visits(monkeypatch):
+    window(monkeypatch, 4096)
+    runner = fitter()
+    held = {"topic": {"text": words("t", 1200)}}
+
+    def visit(piece, query):
+        rs = [search_result(hit("DOC-1", n, f"{query} " * 400), query=f"{query}{n}") for n in range(1, 6)]
+        ctx = prompt_ctx({**held, "chunk": {"form": piece}, "sources:results": rs}, per_visit=["chunk"])
+        fit = runner._fit_prompt(ME, ctx, [])
+        return models.build_prompt(ME, fit, 'Org')[1], fit
+    one, fit_one = visit("FIRST", "alpha")
+    two, fit_two = visit("SECOND", "beta")
+    assert models.LEFT_OUT in fit_one["context"] and one.held > 0 and one.held == two.held
+    assert one[:one.held] == two[:two.held] and "FIRST" not in one[:one.held]  # the same bytes, so a cache reads them back
+    assert one.index(models.LEFT_OUT) > one.held and one.index("sources:results") > one.held
+
+
+def test_the_search_stops_when_the_next_round_would_pass_the_room_the_window_leaves_for_what_it_brings_back(monkeypatch):
+    window(monkeypatch, 4096)
+
+    class Docs(Client):
+        def sources(self, iid, name, args):
+            self.made.append((name, args))
+            return {"body": sources.framed(hit("DOC-1", len(self.made), "page " * 400)), "error": False}
+
+    def research(ctx):
+        return {"calls": [{"name": "sources_search", "args": {"query": f"q{len(ctx['rounds'])}"}}]}
+    client = Docs()
+    runner = AgentRunner(client, models.ModelGateway(None, standins={"chat": research}, scripted=True), log=lambda *a: None)
+    ctx = {**_ctx(), "fields": [], "step": {"id": "write", "title": "Write", "kind": "task", "risk": "low", "skill": "writer"}}
+    del ctx["internet"]
+    ctx["sources"] = {"tools": [{"name": n, "description": "d", "schema": {}} for n in SOURCE_TOOLS], "of": [DOC],
+                      "named": "Documents", "calls": 0, "most": 60}
+    ctx["context"] = {"input": {"q": "x"}}
+    sent = _Sent(runner, ME, "i1")
+    got = runner._research(ME, "i1", ctx, sent)
+    room = runner._room_for_results(ME, ctx, "standin", 0)
+    assert 0 < len(got) < 10 and len(got) == len(client.made)                   # it stopped, long before the 100 calls
+    assert sum(_wide(r) + 12 for r in got) <= room + _wide(got[-1])              # what it holds is within the room, give or take the last
+    assert sum(_wide(r) + 12 for r in got) + _wide(got[-1]) > room               # and one more result like it would not fit
+    assert runner._room_for_results(ME, ctx, "standin", 0) < models.ModelGateway(None, scripted=True).prompt_room("standin")
+    ctx["context"] = {"input": {"q": words("x", 5000)}}                         # no room at all for results: it does not search
+    client.made.clear()
+    assert runner._research(ME, "i1", ctx, sent) == [] and client.made == []
+    assert runner._room_for_results(ME, ctx, "standin", 0) <= ANSWER_EXTRA
+    ctx["context"] = {"input": {"q": "x"}}                                      # the search's own first message takes room too
+    assert runner._room_for_results(ME, ctx, "standin", 0) > 0 > runner._room_for_results(ME, ctx, "standin", 20000)
+
+
+class Here:
+    """A model on the premises: it searches the documents as scripted, then answers; what it was sent is kept."""
+    external, takes = False, frozenset()
+
+    def __init__(self, queries):
+        self.queries, self.asked, self.prompts = list(queries), 0, []
+
+    def chat(self, model, system, rs, tools, ctx, thinking=None, level=None):
+        self.asked += 1
+        call = [{"id": f"c{self.asked}", "name": "sources_search", "args": {"query": self.queries.pop(0)}}] if self.queries else []
+        return {"text": "", "calls": call, "usage": {}}
+
+    def __call__(self, model, system, prompt, schema, ctx, **kw):
+        self.prompts.append((system, prompt))
+        return {"answer": {"summary": "From the documents."}, "escalate": False, "reason": "ok", "served_by": model, "usage": {}}
+
+
+def big_library(h):
+    """Two released documents of many passages each, so a search brings back about as much as a result may hold."""
+    refs = {}
+    for name, word in (("Sensor handbook", "lidar"), ("Radar handbook", "radar")):
+        text = f"# {name}\n\n" + "\n\n".join(f"## Section {i}\n\nThe {word} section {i} says: " + f"{word} tracking merges tracks. " * 25
+                                             for i in range(12))
+        refs[name] = write_doc(h, "lena", name, text)
+        release(h, refs[name], "lena", "omar")
+    return refs
+
+
+def digest_run(h, monkeypatch, tokens, queries):
+    """The desk's digest step, answered by a model on the premises with a window of ``tokens``: ``(model, item)``."""
+    window(monkeypatch, tokens)
+    big_library(h)
+    h.db.members.set("bot", {"profile": {"model": "ollama/stub", "max_risk": "low", "skills": ["digest"]}})
+    q = h.create_record(h.member("lena"), "Question", {"title": "What do we know of tracking?", "stage": "reading"})
+    item = item_for(h, run_of(h, f"Question/{q['id']}", "docdesk-digest", status="running"), "read")
+    model = Here(queries)
+    gateway = models.ModelGateway(h)
+    gateway.backends["ollama"] = model
+    assert run_all_local(h, gateway=gateway, log=quiet) >= 1
+    return model, item
+
+
+def test_a_step_with_more_results_than_the_window_holds_still_answers_and_its_prompt_says_what_was_left_out(desk, monkeypatch):
+    h = desk
+    model, item = digest_run(h, monkeypatch, 3072, ["lidar tracking", "lidar tracking merges", "radar tracking"])
+    system, prompt = model.prompts[-1]
+    room = models.ModelGateway(None).prompt_room("ollama/stub")
+    assert room == (3072 - 768) * 3 and len(system) + len(prompt) <= room       # it fits, so nothing was refused
+    assert model.asked == 1 and model.queries == ["lidar tracking merges", "radar tracking"]   # it stopped asking: the room was spent
+    assert "sources:results" in prompt and "Left out so this fits the model's window" in prompt
+    assert prompt.index("sources:results") < prompt.index(models.LEFT_OUT)
+    row = h.db.items.get(item)
+    assert row["step_id"] == "look" and row["output"]["summary"] == "From the documents."   # answered, not sent to a person
+    sizes = [e["data"]["sizes"] for e in h.db.events.find({"action": "item.model_used"}, sort="seq")
+             if e["data"].get("what") == "answer" and e["data"]["sizes"].get("results")]
+    assert sizes and sizes[-1]["total"] == len(system) + len(prompt) and sizes[-1]["room"] == room
+    assert all(e["data"]["local"] and "provider" not in e["data"]
+               for e in h.db.events.find({"action": "item.model_used"}))        # every call here is told, with no residency
+
+
+def test_a_prompt_that_fits_a_large_window_is_sent_whole_and_says_nothing_was_left_out(desk, monkeypatch):
+    model, item = digest_run(desk, monkeypatch, 32768, ["lidar tracking", "lidar tracking"])
+    system, prompt = model.prompts[-1]
+    assert models.LEFT_OUT not in prompt and prompt.count("section 3 says") >= 1 and model.asked == 3
+    assert prompt.count("[DOCUMENT TEXT") == 2                                  # the two searches, whole, as before
+
+
+def test_the_track_keeps_the_sizes_of_a_prompt_by_name_and_number_only(desk):
+    h = desk
+    bot = h.member("bot")
+    q = h.create_record(h.member("lena"), "Question", {"title": "Q?", "stage": "reading"})
+    item = item_for(h, run_of(h, f"Question/{q['id']}", "docdesk-digest", status="running"), "read")
+    h.engine.claim(bot, item)
+    h.engine.model_used(bot, item, {"spec": "ollama/stub", "what": "answer", "outcome": "answered", "local": True,
+                                    "sizes": {"system": 10, "total": 99, "room": 500.5, "bogus": 7, "results": "many",
+                                              "context": {"form": 40, "x" * 300: 2, "bad": "words"}}})
+    data = h.db.events.find_one({"action": "item.model_used"})["data"]
+    assert data["local"] is True and not {"provider", "region", "listed"} & set(data)
+    assert data["sizes"] == {"system": 10, "total": 99, "room": 0, "results": 0,
+                             "context": {"form": 40, "x" * 100: 2, "bad": 0}}   # numbers only, a key kept short, nothing else
+    h.engine.model_used(bot, item, {"spec": "ollama/stub", "what": "answer", "outcome": "answered"})
+    assert "sizes" not in h.db.events.find_one({"action": "item.model_used"}, sort=[("seq", -1)])["data"]
