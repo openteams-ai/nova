@@ -80,6 +80,24 @@
       "help": "what a set of documents made from this template is for, and who uses it"
     },
     {
+      "remark": [
+        "office: the definitions workbook is edited in the office suite (Collabora) while the template is a draft; each save is a new version",
+        "field_definitions: one row per fill-in field tag (what goes in it, its kind and limit, whether it is required, who answers it and from which source), so a field used in several of the template's documents is defined once and the definition stays after the field is filled",
+        "locked: it is part of what the release signature covers, so it is changed only while the template is a draft, like the template's other fields",
+        "read: a package reads the workbook of the revision it was made from (made_from, made_from_revision), never a later one; lib/field_definitions.py reads it by its header row and says each bad row in words"
+      ],
+      "name": "field_definitions",
+      "label": "Field definitions",
+      "type": "attachment",
+      "office": true,
+      "accept": ["xlsx"],
+      "help": [
+        "a workbook with one row per fill-in field, by its tag: what goes in it, an example, its kind (short text, narrative,",
+        "number, date or choice), a limit, its choices, whether it is required, who answers it (the agent or a person) and the",
+        "source. It is edited together in the browser while the template is a draft, and released with it"
+      ]
+    },
+    {
       "remark": "by: written by its release alone (dms-template): never typed, and never a number a draft has not earned",
       "name": "revision",
       "label": "Revision",
