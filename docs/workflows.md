@@ -632,7 +632,9 @@ managers", "Ask an analyst to call the client"):
   characters, and opens under it to its difference (struck through and underlined, word by word, or a row to a line for a
   table); a file is named with its size and linked where the reader may open it (none where the file would be refused
   them, as a draft's to a reader given only the version in force); a field row links to Compare, the two versions side
-  by side. The form above the table filters by who, what, and the days (in the organization's
+  by side. "Export this history (CSV)" (`/records/T/id/history.csv`, `export.history`) gives the same rows with the form's
+  filters and order, whole values and no difference, "Hidden" where the reader may not read, a cell a spreadsheet would read as
+  a formula quoted; the export is on the track like a trace's. The form above the table filters by who, what, and the days (in the organization's
   time zone) and reverses the order, all on the server and in the address; it is paged by fifty saves, with Newer and Older.
   **By stage** (one click away, `?tab=history&hv=stages`) is the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
   the top are the stages it has been in, in order: a stop its own workflow keeps is one, but another workflow's
