@@ -551,26 +551,34 @@ def _digest(words) -> str:
     return hashlib.sha1(" ".join(str(words or "").split()).encode("utf-8")).hexdigest()[:12]
 
 
-def _prefilled_lines(doc: dict) -> dict[str, tuple[str, str]]:
-    """``prefilled`` as ``{key: (source, digest)}``: a line is ``key<TAB>source`` and, for a Word field, ``<TAB>digest`` of the
-    words Nova wrote (a line from before has none)."""
+def _prefilled_lines(doc: dict) -> dict[str, tuple[str, str, str]]:
+    """``prefilled`` as ``{key: (source, digest, who)}``: a line is ``key<TAB>source`` and, for a Word field, ``<TAB>digest`` of the
+    words Nova wrote (a line from before has none); a field a member filled from what it read has a fourth column, ``<TAB>who``,
+    the member's own name (``source`` is then the documents it came from, or empty when it named none)."""
     out = {}
     for line in str((doc or {}).get("prefilled") or "").splitlines():
         key, _, rest = line.partition("\t")
-        src, _, digest = rest.partition("\t")
+        src, _, rest = rest.partition("\t")
+        digest, _, who = rest.partition("\t")
         if key.strip():
-            out[key.strip()] = (src.strip(), digest.strip())
+            out[key.strip()] = (src.strip(), digest.strip(), who.strip())
     return out
 
 
-def _prefilled_text(held: dict[str, tuple[str, str]]) -> str:
-    return "\n".join(f"{k}\t{src}" + (f"\t{dg}" if dg else "") for k, (src, dg) in held.items())
+def _prefilled_text(held: dict[str, tuple[str, str, str]]) -> str:
+    return "\n".join(f"{k}\t{src}" + (f"\t{dg}" if dg or who else "") + (f"\t{who}" if who else "") for k, (src, dg, who) in held.items())
 
 
 def prefilled_of(doc: dict) -> dict[str, str]:
     """The fields Nova filled when the document was made, by key, each with where its words came from (``prefilled``: a line
     ``key<TAB>source`` for each)."""
-    return {k: src for k, (src, _) in _prefilled_lines(doc).items()}
+    return {k: src for k, (src, _, _) in _prefilled_lines(doc).items()}
+
+
+def prefilled_by(doc: dict) -> dict[str, str]:
+    """The fields a member filled from what it read, by key, each with the member's name (the fourth column of a ``prefilled``
+    line). A field filled when the document was made, and one from before, are not in it."""
+    return {k: who for k, (_, _, who) in _prefilled_lines(doc).items() if who}
 
 
 def still_prefilled(doc: dict, data: bytes) -> dict[str, str]:
@@ -578,7 +586,7 @@ def still_prefilled(doc: dict, data: bytes) -> dict[str, str]:
     the ones Nova wrote, by the digest kept with the line): the fill-in form says "Filled from ..." only of what is still
     Nova's. A line with no digest (from before, or a workbook's) is kept."""
     now = lib.templates._held_words(data)   # noqa: F821
-    return {k: src for k, (src, dg) in _prefilled_lines(doc).items() if not dg or _digest(now.get(k)) == dg}
+    return {k: src for k, (src, dg, _) in _prefilled_lines(doc).items() if not dg or _digest(now.get(k)) == dg}
 
 
 def unmark_written(doc: dict, data: bytes, values: dict) -> str | None:
@@ -593,11 +601,37 @@ def unmark_written(doc: dict, data: bytes, values: dict) -> str | None:
     return _prefilled_text({k: v for k, v in held.items() if k not in lost})
 
 
+MAX_SOURCES = 12     # documents named for one field
+SOURCE_CHARS = 80    # characters of one document's key or of a member's name
+
+
+def _said(text, limit: int = SOURCE_CHARS) -> str:
+    """One short line, with no tab and no ``[[`` or ``]]``, for a name kept in a ``prefilled`` line or said in a note."""
+    return " ".join(str(text or "").replace("[", " ").replace("]", " ").split())[:limit].strip()
+
+
+def _sources_of(value) -> list[str]:
+    """The documents named for one field, as a list of short keys (a key, or a list of them), once each."""
+    given = [value] if isinstance(value, str) else value if isinstance(value, (list, tuple)) else []
+    return list(dict.fromkeys(k for k in (_said(x) for x in given) if k))[:MAX_SOURCES]
+
+
+def _and(words: list[str]) -> str:
+    """``DOC-12``, ``DOC-12 and DOC-31``, ``DOC-12, DOC-31 and DOC-40``."""
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1] if words else ""
+
+
 def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=False, run_id=None,
-                  said: str = "Filled", source: str = "") -> dict | None:
+                  said: str = "Filled", source: str | dict = "", by: str = "") -> dict | None:
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
     filled and what is marked, by field title. ``to_fill`` says whether any field is still unfilled. None when the document
-    is not a draft, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`)."""
+    is not a draft, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`).
+
+    ``source`` is where the words came from: one text for every field this call fills (the fill-in form says "Filled from
+    ..." beside each), or a dict by tag, ``{tag: [key, ...]}``, the documents each field was written from. With a dict, every
+    field this call fills keeps a ``prefilled`` line naming ``by`` (the member who wrote it; the actor's name when none is
+    given) and its documents, or none; the form says "Filled by <by> from DOC-12 and DOC-31" or "Written by <by>, no document
+    named", and so does the document's history (``said`` is then not used). A line goes when a person changes the field's words."""
     if doc.get("status") != "draft":
         return None
     got = _file(hub, doc)
@@ -616,15 +650,23 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     def titles(keys) -> str:
         return ", ".join(before[k]["title"] if k in before else k for k in keys)
     words = []
-    if filled:
+    by_field = isinstance(source, dict)
+    who = _said(by) or _said((actor or {}).get("name") or (actor or {}).get("id")) or "Nova"
+    named = {k: _sources_of(source.get(k)) for k in filled} if by_field else {}
+    if filled and by_field:   # fields written from the same documents are said together, in the order they were filled
+        for keys in dict.fromkeys(tuple(named[k]) for k in filled):
+            group = titles([k for k in filled if tuple(named[k]) == keys])
+            words.append(f"Filled by {who} from {_and(list(keys))}: {group}." if keys else f"Written by {who}, no document named: {group}.")
+    elif filled:
         words.append(f"{said}: {titles(filled)}.")
     if marked:
         words.append(f"Marked {MARK} in red, for a person to write: {titles(marked)}.")
     more = {}
-    if source and filled:   # where the words Nova wrote came from, for the form that asks for the rest
+    if (source or by_field) and filled:   # where the words Nova wrote came from, for the form that asks for the rest
         held = _prefilled_lines(doc)
         written = lib.templates._held_words(made) if ext == "docx" else {}   # noqa: F821 - what Nova wrote, to tell a person's change
-        held.update({k: (source, _digest(written[k]) if k in written else "") for k in filled})
+        held.update({k: ((_and(named[k]) if by_field else source), _digest(written[k]) if k in written else "", who if by_field else "")
+                     for k in filled})
         more = {"prefilled": _prefilled_text(held)}
     hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **more}, run_id=run_id, comment=" ".join(words))
     return {"reference": ref, "filled": [before[k]["title"] if k in before else k for k in filled],
