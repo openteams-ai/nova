@@ -715,7 +715,7 @@ def released_in(h, owner, title, body):
 def places(h):
     """Documents in force in four places: a folder of the company's open space (with a folder of policies and one of reports
     below it, and a document kept in the folder itself) and, in the private SBIR space, a folder of capture notes. Each says
-    something no other says. (The analyst may read documents and folders but not the spaces, so a space is never named to it.)"""
+    something no other says."""
     from test_openteams_sbir import COMPANY
     open_, secret = space_ref(h, COMPANY), space_ref(h, "SBIR Documents")
     root = folder_in(h, open_, "Company files")
@@ -804,7 +804,6 @@ def test_a_folder_is_listed_only_when_both_may_read_it_and_a_folder_out_of_reach
     got, rows = listed(h, item, folder=refs["policies"])
     assert [r[0] for r in rows] == [ks["travel"]] and "in that folder" in got["body"]
     assert {r[0] for r in listed(h, item, folder=refs["root"])[1]} == {ks["annual"], ks["travel"], ks["welcome"]}   # a folder holds what is below it
-    assert listed(h, item, folder=refs["open"])[0]["error"]                  # the space is not one the analyst may read: no such folder to it
     assert [r[0] for r in listed(h, item, folder=refs["capture"])[1]] == [ks["bid"]]
     empty = folder_in(h, refs["open"], "Nothing yet")
     none, rows = listed(h, item, folder=empty)
@@ -1046,3 +1045,33 @@ def test_a_short_entry_leaves_its_room_to_the_longer_ones_and_one_that_fits_is_s
     got, given, body = shown_to_search(context)
     assert got == context and given == json.dumps(context, default=str, ensure_ascii=False)
     assert fit_context(context, CONTEXT_CHARS) is context
+
+
+def test_the_analyst_reads_document_spaces_so_a_document_kept_in_a_space_is_listed_with_it_and_a_search_within_the_space_finds_it(firm):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    note = released_in(h, refs["open"], "Space note", "The lighthouse inspection is booked for spring.")
+    ks["note"] = key_of_file(h, note)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    got, rows = listed(h, item)
+    by = {r[0]: r for r in rows}
+    assert by[ks["note"]][2] == f"kept in Company documents ({refs['open']})"          # the space is its place, named
+    assert by[ks["welcome"]][2] == f"kept in Company files ({refs['root']})"           # a folder in it still is its own
+    assert {r[0] for r in listed(h, item, folder=refs["open"])[1]} == {ks["note"], ks["annual"], ks["travel"], ks["welcome"]}
+    assert [r[0] for r in listed(h, item, folder=refs["secret"])[1]] == [ks["bid"]]    # the private space, which it reaches
+    said, inside = found_in(h, item, "lighthouse inspection", **{"in": refs["open"]})
+    assert not said["error"] and inside == {ks["note"]} and "booked for spring" in said["body"]
+    assert found_in(h, item, "harbour", **{"in": refs["open"]})[1] == {ks["annual"], ks["welcome"]}   # and what is below the space
+    # the person the step is for must reach the space too: for one who holds nothing of the SBIR work, the private space is no folder
+    undo = for_person(h, "jacob")
+    try:
+        assert listed(h, item, folder=refs["secret"])[0]["error"] and found_in(h, item, "harbour", **{"in": refs["secret"]})[0]["error"]
+        assert {r[0] for r in listed(h, item, folder=refs["open"])[1]} == {ks["note"], ks["annual"], ks["travel"], ks["welcome"]}
+    finally:
+        undo()
+    # and the analyst still writes nothing there
+    priya, analyst = h.member("priya"), h.member(AGENT)
+    assert h.may_read(analyst, "DocumentSpace") and not h.allowed(analyst, "create", ("type", "DocumentSpace"))
+    assert not h.allowed(analyst, "edit", ("type", "DocumentSpace")) and not h.allowed(analyst, "move", ("type", "DocumentSpace"))
