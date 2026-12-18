@@ -6207,6 +6207,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                     if on else "No")
                 rows.append(("Settles its questions before answering", words(prof.get("settle")),
                              words(new.get("settle"))))
+            if sorted(new.get("answer_sources", [])) != sorted(prof.get("answer_sources", [])):
+                rows.append(("Reads to answer a mention", e(", ".join(prof.get("answer_sources", [])) or "the record only"),
+                             e(", ".join(new.get("answer_sources", [])) or "the record only")))
             if sorted(new.get("skills", [])) != sorted(prof["skills"]):
                 def skills(xs, other):  # the whole list, with what the change adds or takes away marked
                     return ", ".join(f'<b>{e(self.human(x))}</b>' if x not in other else e(self.human(x))
@@ -6268,6 +6271,12 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        f'{" checked" if prof.get("settle") else ""}> It settles its questions before it answers'
                        f'</label><p class="muted">It keeps a list of the questions it has to settle, shown as '
                        f'its progress, and is asked to carry on, a few times at most, while one is open.</p></fieldset>'
+                       f'<fieldset class="choices options"><legend>Answering a mention</legend><label>Sources it may '
+                       f'read beyond the record it is asked on, one a line<textarea name="answer_sources" rows="3" '
+                       f'placeholder="type:Document@in_use">{e(chr(10).join(prof.get("answer_sources", [])))}</textarea>'
+                       f'</label><p class="muted">As record:Type/id, files:Type/id, tree:Type/id or type:Type, each '
+                       f'may end @in_use. Left empty, it reads the record only. What it finds is still only what it and '
+                       f'the person who asked may both read.</p></fieldset>'
                        f'<label>Why (for the reviewer)<input name="note" placeholder="what the change is for"></label>'
                        f'<button>Propose the change</button></form>')
         versions = hub.agent_profile_versions(mid)
@@ -6281,7 +6290,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'{"thinking " + e(v["profile"]["thinking"]) + " · " if v["profile"].get("thinking") else ""}'
                 f'{e(", ".join(self.human(x) for x in v["profile"].get("skills", [])))}'
                 f'{" · changes records directly" if v["profile"].get("direct_writes") else ""}'
-                f'{" · settles its questions before answering" if v["profile"].get("settle") else ""}</td>'
+                f'{" · settles its questions before answering" if v["profile"].get("settle") else ""}'
+                f'{" · reads " + e(", ".join(v["profile"]["answer_sources"])) + " to answer a mention" if v["profile"].get("answer_sources") else ""}</td>'
                 f'<td>{self.who(v["author"]) if hub.db.members.get(v["author"]) else e(v["note"])}</td>'
                 f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>' for v in versions)
             out.append(f'<details><summary>Profile versions ({len(versions)})</summary><div class="tablewrap"><table>'
@@ -6425,7 +6435,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                                     "thinking": str(f.get("thinking", "")),
                                                     "skills": many("skills") + kept,  # what the form did not list stays
                                                     "direct_writes": bool(f.get("direct_writes")),
-                                                    "settle": bool(f.get("settle"))},
+                                                    "settle": bool(f.get("settle")),
+                                                    "answer_sources": str(f.get("answer_sources", ""))},
                                           str(f.get("note", "")))
             elif verb == "approve-profile":
                 hub.approve_agent_profile(me, mid, int(f.get("version") or 0), alone=self._alone_reason(req, f))

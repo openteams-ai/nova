@@ -76,7 +76,7 @@ def test_the_newest_change_is_first_and_order_oldest_reverses_it(yard, web):
     assert [c[1] for c in newest] == ["three", "two", "one", "Open"]
     oldest = changes(history(web, hub, "ann", ref, "&order=oldest"))
     assert oldest == list(reversed(newest))
-    assert [c[0].split()[-1] for c in newest[:3]] == ["Note"] * 3   # the kind is an icon and a word, then the field
+    assert [c[0].split()[:3] for c in newest[:3]] == [["✎", "Field", "Note"]] * 3   # the kind is an icon and a word, then the field
 
 
 def test_each_filter_narrows_the_rows_on_the_server(yard, web):
@@ -296,3 +296,95 @@ def test_a_moves_note_is_not_said_again_after_a_signatures_own_comment(yard):
     sig = row_(kind="signature", change="Signed", note="SIGNNOTE")
     fld = row_(note="MOVENOTE")
     assert render(yard, mv, sig, fld).count("“MOVENOTE”") == 1
+
+
+# ------------------------------------------------------------------------------------------------ long values (phase 3)
+def after_cell(page: str, n: int = 0) -> str:
+    """The raw End value cell of the n-th row of the table, as the page gives it."""
+    return re.findall(r'<td class="hist-after">(.*?)</td>', table(page), re.S)[n]
+
+
+def test_a_long_text_shows_eighty_characters_and_opens_to_its_difference_struck_and_underlined(yard, web):
+    hub = yard
+    ref = made(hub)
+    story = "The gate sticks in the cold and the latch needs oil. " * 8
+    hub.update_record(ann(hub), ref, {"log": story})
+    newer = story.replace("latch", "<b>hinge</b>")
+    hub.update_record(ann(hub), ref, {"log": newer})
+    page = history(web, hub, "ann", ref)
+    cell = after_cell(page)   # the newest change is first
+    shown = html.unescape(cell.split("<details")[0])
+    assert shown == newer[:79].rstrip() + "…" and len(shown) <= 80
+    assert '<details class="diff hist-diff"><summary>Show the difference</summary>' in cell
+    assert "<del>latch</del>" in cell and "<ins>&lt;b&gt;hinge&lt;/b&gt;</ins>" in cell and "<b>hinge" not in page   # escaped
+    assert "Taken out: <del>like this</del>. Put in: <ins>like this</ins>." in cell   # struck and underlined, with the key: not colour alone
+    assert re.sub(r"<[^>]+>", "", cell.split('<div class="diff-text">')[1]).count("The gate sticks") == 8   # the whole text is there
+    before = re.findall(r'<td class="hist-before">(.*?)</td>', table(page), re.S)[0]
+    assert before.split("<details")[0] == html.escape(story[:79].rstrip() + "…") and "<details" not in before   # the diff opens once, under the End value
+
+
+def test_a_short_value_has_no_difference_to_open(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"log": "Gate sticks"})
+    assert "<details" not in table(history(web, hub, "ann", ref))
+
+
+def test_a_table_field_shows_each_row_a_line_with_the_rows_taken_out_and_put_in_marked(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"checks": [{"item": "Bilge", "result": "Dry"}, {"item": "Rudder", "result": "Stiff"}]})
+    hub.update_record(ann(hub), ref, {"checks": [{"item": "Bilge", "result": "Dry"}, {"item": "Rudder", "result": "Free"}]})
+    cell = after_cell(history(web, hub, "ann", ref))
+    assert cell.startswith("Item Bilge · Result Dry…<details")
+    assert re.findall(r'<div class="diff-line">(.*?)</div>', cell) == [
+        "Item Bilge · Result Dry", "<del>Item Rudder · Result Stiff</del>", "<ins>Item Rudder · Result Free</ins>"]
+
+
+def test_a_file_row_names_both_files_with_their_sizes_linked_and_both_download(yard, web):
+    hub = yard
+    one = hub.add_file(ann(hub), "Entry", b"first photo", "dock-one.jpg", "image/jpeg")
+    two = hub.add_file(ann(hub), "Entry", b"second photo", "dock-two.jpg", "image/jpeg")
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"photo": one})
+    hub.update_record(ann(hub), ref, {"photo": two})
+    page = history(web, hub, "ann", ref)
+    row = re.findall(r"<tr>(.*?)</tr>", table(page), re.S)[1]   # (the head is the first)
+    for blob, name in ((one["blob"], "dock-one.jpg"), (two["blob"], "dock-two.jpg")):
+        link = f'<a href="/records/{ref}/files/{blob}" download>{name}</a> <span class="muted">1 KB</span>'
+        assert link in row
+        status, body = call(web, "GET", f"/records/{ref}/files/{blob}", token(hub, "ann"))
+        assert status == 200 and body in ("first photo", "second photo")
+    assert row.index("dock-one.jpg") < row.index("dock-two.jpg")   # before, then after
+
+
+def test_a_file_the_viewer_may_not_open_is_named_and_not_linked(yard):
+    out = render(yard, row_(kind="file", change="Photo", before="a.jpg", after="b.jpg",
+                            before_files=[{"blob": "a" * 64, "name": "a.jpg", "size": 3000, "href": None}],
+                            after_files=[{"blob": "b" * 64, "name": "<i>b</i>.jpg", "size": None, "href": f"/records/Entry/E-1/files/{'b' * 64}"}]))
+    before = out.split('class="hist-before">')[1].split("</td>")[0]
+    after = out.split('class="hist-after">')[1].split("</td>")[0]
+    assert before == 'a.jpg <span class="muted">3 KB</span>' and "<a " not in before
+    assert after == f'<a href="/records/Entry/E-1/files/{"b" * 64}" download>&lt;i&gt;b&lt;/i&gt;.jpg</a>'
+
+
+def test_a_field_row_links_to_compare_and_the_page_it_links_to_tells_the_same_change(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"log": "Gate sticks"})
+    hub.move_record(ann(hub), ref, "review", comment="Over")
+    page = history(web, hub, "ann", ref)
+    rows_ = re.findall(r"<tr>(.*?)</tr>", table(page), re.S)[1:]   # (without the head)
+    links = [re.findall(r'<a href="([^"]+)">Compare versions</a>', r) for r in rows_]
+    assert links == [[], [f"/records/{ref}/compare?a=1&amp;b=2"], []]   # the move and the creation have none
+    status, body = call(web, "GET", f"/records/{ref}/compare?a=1&b=2", token(hub, "ann"))
+    assert status == 200 and "<ins>Gate sticks</ins>" in body
+
+
+def test_a_hidden_row_has_no_compare_link_and_no_difference(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"code": "1234\n" * 50})
+    page = history(web, hub, "vic", ref)
+    assert "Compare versions" not in table(page) and "<details" not in table(page) and "1234" not in page
+    assert "Compare versions" in table(history(web, hub, "eli", ref)) and "<details" in table(history(web, hub, "eli", ref))

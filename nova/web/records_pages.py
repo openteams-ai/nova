@@ -184,6 +184,7 @@ class RecordPages:
         R("POST", r"/api/records/(?P<rtype>[A-Za-z][\w]*)/(?:\$|%24)import", self.api_import)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/export", self.page_export_record)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/trace", self.get_trace)
+        R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/history\.csv", self.get_history_csv)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)", self.page_record)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/revisions/(?P<version>\d{1,9})", self.page_revision)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/activity", self.page_record_activity)
@@ -263,6 +264,10 @@ class RecordPages:
         q = req["query"]
         return self._download(exportmod.trace(self.hub, req["me"], f"{rtype}/{rid}", q.get("graph") or "",
                                               q.get("way") or "down"))
+
+    def get_history_csv(self, req, rtype, rid):
+        """A record's History as CSV, with the filters and order of its tab in the address (export.history)."""
+        return self._download(exportmod.history(self.hub, req["me"], f"{rtype}/{rid}", req["query"]))
 
     def page_export_list(self, req, rtype):
         me, hub, q = req["me"], self.hub, req["query"]
