@@ -8,6 +8,8 @@ import pytest
 from conftest import M, item_for, tree_org
 from dmstree import NOVA, decide, doc, folder, link, office, proposal_template, read, ref, release, space, status, template
 from nova.hub import Denied, Invalid
+from test_dms_field_definitions import goal, name, refresh, reword, template_of
+from test_dms_templates import sdt
 from test_module_workflows import open_run, runs
 
 
@@ -202,3 +204,24 @@ def test_the_page_says_what_a_record_is_part_of_in_the_words_of_its_package(dms)
     assert words(t["cover"]) == f"Part of {key}, released, revision 1. Kept as it was when {key} was released: nothing in it changes"
     assert "copy" not in words(t["cover"]).lower()
     assert words(t["template"]).startswith("Holds ")
+
+
+def test_send_for_review_warns_of_the_field_list_with_the_list_and_still_moves(dms):
+    h = dms
+    tref, docs = template_of(h, Cover=[goal(), name()], Plan=[name(4)])
+    step = h.workflow("dms-template")[0].step("revise")
+    warned = lambda: h.engine.warnings(M(h, "sam"), open_run(h, "dms-template", tref), step)   # noqa: E731
+    assert step.warn == "dms-template-undefined" and step.moves == ["review", "retiring"]
+    said = warned()                                  # no list yet: both fields lack a definition
+    assert "2 fields; 2 without a definition, 0 unused, 0 conflicts" in said[0] and "sending it for review goes on either way" in said[0]
+    n = lambda t: f"{h.key_of(docs[t])} {t}"   # noqa: E731
+    assert said[1:] == [f"intro__goal has no definition (in {n('Cover')}).", f"intro__name has no definition (in {n('Cover')}, {n('Plan')})."]
+    refresh(h, tref)                                 # every field has a row that says what goes in it
+    assert warned() == []
+    reword(h, docs["Plan"], name(4), sdt(5, "plan__extra", "Extra", "text", "More"))
+    reword(h, docs["Cover"], name())                 # the goal is no document's any more; the extra is new
+    said = warned()
+    assert "1 without a definition, 1 unused" in said[0]
+    assert "plan__extra has no definition" in said[1] and "intro__goal is in the field list, but no document holds it." in said[2]
+    h.update_record(M(h, "sam"), tref, {"status": "review"})   # it warned and did not refuse
+    assert status(h, tref) == "review"

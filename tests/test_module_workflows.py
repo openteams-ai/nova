@@ -687,7 +687,7 @@ def test_an_upgrade_whose_new_types_need_a_changed_type_puts_that_change_in_forc
     d = mods / "dms"
     later = {p: p.read_text() for p in [*d.glob("types/*.json"), *d.glob("workflows/*.json")]}
     for name in ("types/Template.json", "types/DocumentPackage.json", "workflows/dms-package.json",
-                 "workflows/dms-template.json", "workflows/dms-use-template.json",
+                 "workflows/dms-template.json", "workflows/dms-template-definitions.json", "workflows/dms-use-template.json",
                  "workflows/dms-folder-to-template.json",
                  "types/WatchedPage.json", "workflows/dms-check-page-now.json", "workflows/dms-page-changed.json",
                  "workflows/dms-page-unreadable.json"):
