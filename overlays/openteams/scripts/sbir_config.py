@@ -59,6 +59,27 @@ def block(text, cap: int) -> str:
                    if c in "\n\t" or unicodedata.category(c) not in _DROP)[:cap]
 
 
+_CUT_MARK = re.compile(r"\n\(cut: the first (\d+) of (\d+) characters\)\Z")
+
+
+def cut_marked(text: str, room: int) -> str:
+    """``text`` in at most ``room`` characters. A text that does not fit is cut and ends with a mark, "(cut: the first N of M
+    characters)", where N is how much of it is kept and M its full length; the mark is counted within the room. A text that was cut
+    before (it ends with its mark) is cut again from what it kept, and its mark names the first full length."""
+    text = text or ""
+    if len(text) <= room:
+        return text
+    full = len(text)
+    found = _CUT_MARK.search(text)
+    if found:
+        text, full = text[:found.start()], int(found.group(2))
+    for n in range(min(len(text), room), -1, -1):
+        mark = f"\n(cut: the first {n} of {full} characters)"
+        if n + len(mark) <= room:
+            return text[:n] + mark
+    return f"(cut: the first 0 of {full} characters)"[:max(0, room)]
+
+
 def web(address, cap: int = 400) -> str:
     """An address as the agency gave it, kept only when it is an http or https one with a host; else nothing."""
     text = plain(address, cap + 1)
