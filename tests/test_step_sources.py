@@ -895,7 +895,7 @@ def test_a_step_with_more_results_than_the_window_holds_still_answers_and_its_pr
     sizes = [e["data"]["sizes"] for e in h.db.events.find({"action": "item.model_used"}, sort="seq")
              if e["data"].get("what") == "answer" and e["data"]["sizes"].get("results")]
     assert sizes and sizes[-1]["total"] == len(system) + len(prompt) and sizes[-1]["room"] == room
-    assert all(e["data"]["local"] and e["data"]["provider"] is None
+    assert all(e["data"]["local"] and "provider" not in e["data"]
                for e in h.db.events.find({"action": "item.model_used"}))        # every call here is told, with no residency
 
 
@@ -916,7 +916,7 @@ def test_the_track_keeps_the_sizes_of_a_prompt_by_name_and_number_only(desk):
                                     "sizes": {"system": 10, "total": 99, "room": 500.5, "bogus": 7, "results": "many",
                                               "context": {"form": 40, "x" * 300: 2, "bad": "words"}}})
     data = h.db.events.find_one({"action": "item.model_used"})["data"]
-    assert data["local"] is True and data["listed"] is False and data["provider"] is None
+    assert data["local"] is True and not {"provider", "region", "listed"} & set(data)
     assert data["sizes"] == {"system": 10, "total": 99, "room": 0, "results": 0,
                              "context": {"form": 40, "x" * 100: 2, "bad": 0}}   # numbers only, a key kept short, nothing else
     h.engine.model_used(bot, item, {"spec": "ollama/stub", "what": "answer", "outcome": "answered"})

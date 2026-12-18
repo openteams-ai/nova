@@ -5053,8 +5053,8 @@ class Engine:
     SIZE_KEYS = ("system", "instructions", "results", "total", "room")   # characters of a prompt's parts (``sizes``; ``context`` too: one number a key)
 
     def model_used(self, member: dict, item_id: str, data: dict) -> int:
-        """On the track (``item.model_used``): what an agent's model off the premises was sent for the item the agent
-        holds, as its runner says it sent it: the model asked and the one that served it, any file a runner says it
+        """On the track (``item.model_used``): what an agent's model was sent for the item the agent holds (a model off the
+        premises, and a model here too, which has no provider, region or listing to say), as its runner says it sent it: the model asked and the one that served it, any file a runner says it
         sent (names, types and sizes, never their bytes: none goes from a runner that holds to the rule that a file
         stays on the premises, and one that does not is written all the same), the tokens it used, the sizes in characters of what it
         was sent (``sizes``: the system prompt, the instructions, each context entry by its key, what its searches brought back, the
@@ -5091,13 +5091,14 @@ class Engine:
         sizes = {**{k: count(sizes[k]) for k in self.SIZE_KEYS if k in sizes},
                  **({"context": {str(k)[:100]: count(v) for k, v in list(sizes["context"].items())[:100]}}
                     if isinstance(sizes.get("context"), dict) else {})}
+        here = data.get("local") is True and not where   # a model the pack lists as hosted is never written as one here
         entry = {"step": item["step_id"], "spec": spec, "served_by": said(data.get("served_by"), 200),
-                 "provider": where.get("provider"), "region": where.get("region"), "listed": bool(where),
+                 **({} if here else {"provider": where.get("provider"), "region": where.get("region"), "listed": bool(where)}),
                  "what": what, "outcome": outcome, "attempt": attempt,
                  **({"files": [{"name": said(f.get("name"), 200), "contentType": said(f.get("contentType"), 100),
                                 "size": count(f.get("size"))} for f in files]} if files else {}),
                  "usage": {k: count(usage[k]) for k in self.USAGE_KEYS if k in usage},
-                 **({"local": True} if data.get("local") is True else {}), **({"sizes": sizes} if sizes else {})}
+                 **({"local": True} if here else {}), **({"sizes": sizes} if sizes else {})}
         if data.get("error"):
             entry["error"] = said(data["error"], 300)
         if data.get("thinking") in THINKING_LEVELS:  # the level its profile asked for (``thinking``)

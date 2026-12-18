@@ -12963,7 +12963,8 @@ def test_a_hosted_model_answers_only_for_an_agent_the_pack_lists_is_given_no_fil
     assert model == "words" and "Zebrafinch" in prompt
     assert used() == []  # nothing went off the premises
     [here] = told(True)  # what the model here was sent is told too, with the sizes of its prompt and no residency
-    assert (here["spec"], here["outcome"], here["provider"], here["listed"]) == ("ollama/words", "escalated", None, False)
+    assert (here["spec"], here["outcome"], here["local"]) == ("ollama/words", "escalated", True)
+    assert not {"provider", "region", "listed"} & set(here)   # no residency to say: never read as a model that is not listed
     assert here["sizes"]["total"] > 0 and here["sizes"]["total"] <= here["sizes"]["room"]
     # a model off the premises sees or reads no document, and an agent answered off them names no model that does
     for change, says in (({"vision_model": "anthropic/claude-sonnet-5-5"}, "a document is read on the premises"),
