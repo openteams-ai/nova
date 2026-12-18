@@ -6994,6 +6994,20 @@ table.history-table tbody.hist-group{border-top:2px solid var(--border)}
 table.history-table td{vertical-align:top}table.history-table .hist-kind{white-space:nowrap}
 table.history-table .hist-diff{margin:6px 0 0}table.history-table .hist-diff summary{cursor:pointer}
 table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-height:20px;overflow-wrap:anywhere}
+.hist-band{margin:0 0 12px}.hist-band .hist-svg{display:block;width:100%;height:auto;max-width:900px}
+.hist-strip{display:none}
+.hist-seg rect{stroke:var(--sunken);stroke-width:1;fill:var(--loz-default-bg)}.hist-seg text{fill:var(--loz-default-fg);font-size:12px;font-weight:700}
+.hist-seg.inprogress rect{fill:var(--loz-inprogress-bg)}.hist-seg.inprogress text{fill:var(--loz-inprogress-fg)}
+.hist-seg.success rect{fill:var(--loz-success-bg)}.hist-seg.success text{fill:var(--loz-success-fg)}
+.hist-seg.removed rect{fill:var(--loz-removed-bg)}.hist-seg.removed text{fill:var(--loz-removed-fg)}
+.hist-seg.moved rect{fill:var(--loz-moved-bg)}.hist-seg.moved text{fill:var(--loz-moved-fg)}
+.hist-seg.new rect{fill:var(--loz-new-bg)}.hist-seg.new text{fill:var(--loz-new-fg)}
+.hist-seg.now rect{stroke:var(--brand);stroke-width:2.5}
+.hist-date{fill:var(--subtle);font-size:12px}
+.hist-tick{fill:var(--fg);stroke:none}.hist-tick text{fill:var(--fg);font-size:12px}
+.hist-tick .hist-ring{fill:none;stroke:var(--fg);stroke-width:2}.hist-tick .hist-line{fill:none;stroke:var(--fg);stroke-width:2.5}
+.hist-stages{margin:4px 0 0}.hist-stages summary{cursor:pointer}
+@media (max-width:640px){.hist-band .hist-svg{display:none}.hist-strip{display:flex}}
 table.history-table .hist-note{margin:2px 0 0}table.history-table .hist-ran{margin:2px 0 0;font-size:.9em}
 .filters.when{display:inline-flex;gap:4px;margin-left:8px}.filters.when .btn.selected{background:var(--selected-bg);color:var(--selected-fg)}
 .rw-activity{border-top:1px solid var(--line);padding-top:12px}
