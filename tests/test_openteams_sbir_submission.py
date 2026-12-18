@@ -658,7 +658,7 @@ def test_to_management_is_refused_while_any_field_is_unfilled_or_marked(firm, mo
     cover, cost = package_docs(firm, ref)["Cover sheet"], package_docs(firm, ref)["Cost workbook"]
     left = [(cover, read(firm, cover), [{"key": "abstract", "title": "Technical abstract", "state": "guidance"}]),
             (cost, read(firm, cost), [{"key": "rate", "title": "Rate", "state": "empty"}])]
-    monkeypatch.setattr(pf(firm), "still_to_fill", lambda hub, p: left)
+    monkeypatch.setattr(pf(firm), "still_to_fill", lambda hub, p, required_only=False: left)
     said = " ".join(refused(lambda: to_review(firm, ref)))
     assert "Rate (empty)" in said and "Technical abstract (still shows the template's guidance)" in said and "Cover sheet" in said and "…" not in said
     monkeypatch.undo()
