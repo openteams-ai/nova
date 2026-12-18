@@ -9,7 +9,7 @@ import pytest
 from conftest import M
 from dmstree import doc, package, read, ref, space
 from test_dms_make_package import make, work  # noqa: F401 - work is a fixture
-from test_dms_required_fields import MARK, dlib, dms, docs_of, file_of, fill, made  # noqa: F401 - dms is a fixture
+from test_dms_required_fields import BID_DEFINITIONS, MARK, dlib, dms, docs_of, file_of, fill, made  # noqa: F401 - dms is a fixture
 from test_dms_templates import docx, document_xml, para, sdt
 
 
@@ -416,3 +416,130 @@ def test_make_package_refuses_a_field_the_kind_has_not_and_one_that_making_sets_
     out = make(h, rec, {**PARAMS, "fields": {"approver": "nobody-at-all"}})              # the type says what a value may be
     assert out["made"] is False and "there is no member 'nobody-at-all'" in out["summary"]
     assert not h.records.search("DocumentPackage", limit=None)                            # nothing was made halfway
+
+
+# ======================================================================================== the template's field definitions (dms 66)
+def emptied(h, r: str, tag: str):
+    """The Word document with the field ``tag`` as Word leaves one nobody wrote in and whose placeholder is gone (empty, showing nothing)."""
+    data = file_of(h, r)
+    flat = dlib(h).office_flip
+    zf = flat.open_zip(data)
+    main = flat.main_part(zf, "word/document.xml")
+    xml = flat.xml_text(zf, main)
+    start = xml.index(f'<w:tag w:val="{tag}"/>')
+    a, b = xml.rindex("<w:sdt>", 0, start), xml.index("</w:sdt>", start) + len("</w:sdt>")
+    control = xml[a:b].replace("<w:showingPlcHdr/>", "").replace(">Click to enter<", "><")
+    sam = M(h, "sam")
+    new = h.add_file(sam, "Document", flat.rewrite(data, {main: (xml[:a] + control + xml[b:]).encode("utf-8")}), "Cover.docx",
+                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    h.update_record(sam, r, {"file": new})
+
+
+def defined_chunk(h, pkg: str) -> dict:
+    """The next chunk once the workbook holds what it can and Client, which both documents have, is filled: the cover letter's."""
+    fill(h, pkg, {"client": "Acme (invented)", "rate": 120, "start": "2027-01-04"})
+    return pf(h).next_to_fill(h, pkg)
+
+
+def test_a_chunk_carries_each_fields_definition_after_the_guidance_is_gone(dms):
+    """Theme's placeholder is gone from the file (the field is empty), so the chunk has no guidance for it, and still tells the model
+    what goes in it, an example, its kind, limit and source. Undo: leave ``definition`` out of the chunk's fields and this fails."""
+    h = dms
+    pkg = made(h, definitions=BID_DEFINITIONS)
+    emptied(h, docs_of(h, pkg)["Cover letter"][0], "theme")
+    got = defined_chunk(h, pkg)
+    assert got["title"] == "Cover letter" and [(f["key"], f["state"]) for f in got["fields"]] == [("theme", "empty")]
+    theme = got["fields"][0]
+    assert "guidance" not in theme
+    assert theme["definition"] == {"what": "What the bid is about, in a sentence.", "example": "Moving the depot", "kind": "narrative",
+                                   "limit": "8 words"}
+
+
+def test_the_form_the_provider_shows_prints_the_definition_before_the_guidance_and_names_how_many_are_a_persons(dms):
+    """A field's line says what goes in it, its example, kind, limit and source, and ends with its guidance (what a reader of the line
+    looks for); the form says how many fields a person answers and lists none of them. Undo: print the definition after the
+    guidance, or leave the person's count out of the form, and this fails."""
+    h = dms
+    pkg = made(h, definitions=BID_DEFINITIONS)
+    fill(h, pkg, {"client": "Acme (invented)", "rate": 120, "start": "2027-01-04"})
+    got = h.pack.providers["dms-next-to-fill"](h.engine, run_on(pkg), None, M(h, "sam"))
+    head, line, last = got["form"].splitlines()
+    assert got["tags"] == ["theme"] and got["person_left"] == 1 and line == (
+        '- theme: Theme (shows the template\'s guidance) — near: "Theme:" — what goes in it: "What the bid is about, in a sentence." '
+        '— example: "Moving the depot" — kind: narrative — limit: 8 words — guidance: "Click to enter"')
+    assert last == f"1 more field of {h.key_of(pkg)} is for a person to answer: they are not listed here, and you leave them alone."
+
+
+def test_a_field_a_person_answers_is_left_out_of_the_chunk_and_counted(dms):
+    """Lead is a person's: the cover letter's chunk has Theme and not Lead, ``left`` does not count it and ``person_left`` does,
+    marked or not; with Theme filled no chunk is left, and the provider says only a person's fields are. Undo: stop leaving a
+    person's field out of the chunk and this fails."""
+    h = dms
+    pkg = made(h, definitions=BID_DEFINITIONS)
+    got = defined_chunk(h, pkg)
+    assert [f["key"] for f in got["fields"]] == ["theme"] and got["left"] == 1 and got["documents_left"] == 1 and got["person_left"] == 1
+    fill(h, pkg, {"theme": "Moving the depot"})
+    assert pf(h).next_to_fill(h, pkg) is None and pf(h).person_left(h, pkg) == 1       # nothing for a model: a person's field is left
+    shown = h.pack.providers["dms-next-to-fill"](h.engine, run_on(pkg), None, M(h, "sam"))
+    assert shown["found"] is False and shown["person_left"] == 1 and shown["form"] == (
+        f"No field of {h.key_of(pkg)} is left for you to fill: 1 field is for a person to answer.")
+    fill(h, pkg, {}, mark=True)                                                          # marked for the person, and still counted as theirs
+    assert pf(h).person_left(h, pkg) == 1
+    fill(h, pkg, {"lead": "Sam"})
+    assert pf(h).person_left(h, pkg) == 0
+    assert "filled" in h.pack.providers["dms-next-to-fill"](h.engine, run_on(pkg), None, M(h, "sam"))["form"]
+
+
+def test_an_agent_that_fills_and_marks_never_writes_a_persons_field_and_the_history_names_it(dms):
+    """With mark, a value for a person's field is not written and the field is marked as an unknown is, whether the marks are a set of
+    tags or true; the history says the template names a person for it. Without mark (a package made with what is known) the value is
+    written. Undo: let the value through, or leave the field out of the marks, and this fails."""
+    h = dms
+    pkg = made(h, definitions=BID_DEFINITIONS)
+    cover, record = docs_of(h, pkg)["Cover letter"]
+    got = pf(h).fill_document(h, M(h, "sam"), cover, record, {"theme": "Moving the depot", "lead": "A guess (invented)"},
+                              mark={"client"}, run_id="run-agent", said="Filled by an agent")
+    assert got["filled"] == ["Theme"] and got["marked"] == ["Client", "Lead"] and got["person"] == ["Lead"]
+    assert states(h, cover) == {"client": "marked", "theme": "filled", "lead": "marked"}
+    said = " ".join(str(e.get("data")) for e in h.db.events.find({"subject": cover}))
+    assert f"Marked {MARK} in red, for a person to write: Client, Lead." in said and "The template says a person answers: Lead." in said
+    assert "A guess" not in document_xml(file_of(h, cover))
+    again, record = docs_of(h, made(h, definitions=BID_DEFINITIONS))["Cover letter"]
+    got = pf(h).fill_document(h, M(h, "sam"), again, record, {"lead": "A guess (invented)"}, mark=True, run_id="run-agent")
+    assert got["marked"] == ["Client", "Theme", "Lead"] and got["person"] == ["Lead"] and "A guess" not in document_xml(file_of(h, again))
+    known, record = docs_of(h, made(h, definitions=BID_DEFINITIONS))["Cover letter"]
+    got = pf(h).fill_document(h, M(h, "sam"), known, record, {"lead": "Sam"}, run_id="run-known", said="Filled from what was known")
+    assert got["filled"] == ["Lead"] and "person" not in got and states(h, known)["lead"] == "filled"
+
+
+def test_a_package_with_no_workbook_fills_as_before(dms):
+    """A template with no definitions workbook gives the chunk, the provider's line and the answer of a fill exactly as they were: no
+    definition, no person_left, no change to the history. Undo: give a package with no workbook a ``person_left`` or a definition and
+    this fails."""
+    h = dms
+    pkg = made(h)
+    got = pf(h).next_to_fill(h, pkg)
+    assert set(got) == {"document", "key", "title", "fields", "left", "documents_left"} and got["left"] == 6
+    assert all(set(f) <= {"key", "title", "state", "context", "guidance"} for f in got["fields"])
+    assert pf(h).person_left(h, pkg) == 0 and pf(h).definitions_of(h, pkg) == {}
+    shown = h.pack.providers["dms-next-to-fill"](h.engine, run_on(pkg), None, M(h, "sam"))
+    assert "person_left" not in shown and not any("what goes in it" in line or "for a person" in line for line in shown["form"].splitlines())
+    cover, record = docs_of(h, pkg)["Cover letter"]
+    done = pf(h).fill_document(h, M(h, "sam"), cover, record, {"lead": "Sam", "theme": "Moving the depot"}, mark=True, run_id="run-plain")
+    assert done == {"reference": cover, "filled": ["Theme", "Lead"], "marked": ["Client"], "left": 1}
+    said = " ".join(str(e.get("data")) for e in h.db.events.find({"subject": cover}))
+    assert "a person answers" not in said
+    assert states(h, cover) == {"client": "marked", "theme": "filled", "lead": "filled"}
+
+
+def test_a_workbook_fields_definition_comes_with_its_input_message_and_a_field_with_no_row_has_none(dms):
+    """Rate is defined (a number from 0 to 500, not required: still asked of a model) and keeps the sheet's own message; Start has no
+    row, so it is given as it always was. Undo: key the definitions by the workbook name with its ``fill_`` and this fails."""
+    h = dms
+    pkg = made(h, definitions=BID_DEFINITIONS)
+    fill(h, pkg, {"client": "Acme (invented)", "theme": "Moving the depot"})
+    got = pf(h).next_to_fill(h, pkg)
+    by = {f["key"]: f for f in got["fields"]}
+    assert got["title"] == "Costs" and list(by) == ["rate", "start"] and got["person_left"] == 1
+    assert by["rate"]["definition"] == {"what": "The hourly rate in dollars.", "example": "120", "kind": "number", "limit": "0 to 500"}
+    assert by["rate"]["guidance"].startswith("Rate:") and "definition" not in by["start"]

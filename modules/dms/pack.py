@@ -393,7 +393,7 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     if not one and (pkg.get("limits") or pkg.get("every_field_required")):
         pf = lib.package_fields   # noqa: F821
         problems, notes = pf.limit_problems(hub, pkg) if pkg.get("limits") else ([], [])
-        left = pf.still_to_fill(hub, ref) if pkg.get("every_field_required") else []
+        left = pf.still_to_fill(hub, ref, required_only=True) if pkg.get("every_field_required") else []
         return ([f"Approving it is refused. {pf.limits_refusal(hub, ref, problems)}"] if problems else []) + notes \
             + ([f"Approving it is refused. {pf.refusal(hub, ref, left)}"] if left else [])
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
@@ -438,7 +438,7 @@ def provide_package_left(engine, run, step, member) -> list[str]:
     if rec.get("limits"):
         problems, notes = lib.package_fields.limit_problems(hub, rec)   # noqa: F821
         over = ([f"The package {hub.key_of(ref) or ref} is over its limits and is not sent on while it is:", *problems] if problems else []) + notes
-    docs = lib.package_fields.unfilled_fields(hub, ref) if rec.get("every_field_required") else []   # noqa: F821
+    docs = lib.package_fields.unfilled_fields(hub, ref, required_only=True) if rec.get("every_field_required") else []   # noqa: F821
     if not docs:
         return over
     n = sum(len(d["fields"]) for d in docs)
@@ -451,11 +451,14 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     """``dms-next-to-fill``: the next chunk of the run's document package to fill (the run's record is a document package, or a
     kind of one): one document's next fields, as a form to read, with what the package says so far. ``{found, package,
     document, document_key, form, tags, digest, left}``. ``form`` is plain text: a header naming the document by its key and
-    title, then one line for each field, ``- <tag>: <title> (<empty | shows the template's guidance>) \u2014 near: "<words>"``, and,
-    for a field whose guidance can be read, `` \u2014 guidance: "<its guidance words>"`` after it;
+    title, then one line for each field, ``- <tag>: <title> (<empty | shows the template's guidance>) \u2014 near: "<words>"``,
+    then, for a field its template defines (dms 66), `` \u2014 what goes in it: "..." \u2014 example: "..." \u2014 kind: ... \u2014 limit: ...
+    \u2014 choices: "..." \u2014 source: "..."`` (each part only when the definition gives it), and last, for a field whose guidance can be
+    read, `` \u2014 guidance: "<its guidance words>"`` (always the end of the line);
     ``tags`` are the fields' tags in order; ``digest`` the values filled so far (cut at 12,000 characters): the document being
     filled first, then what the documents say alike, then the others (see :func:`package_digest`);
-    ``left`` the fields still to fill in the whole package. ``found`` is False, and ``form`` says every field is filled, when
+    ``left`` the fields still to fill in the whole package; for a package whose template defines its fields, ``person_left`` too,
+    how many a person answers (they are not in ``form``, and a line under the lines of the form says so). ``found`` is False, and ``form`` says every field is filled, when
     none is left, and False for a record that is not a document package.
 
     The words in ``form`` and ``digest`` are the organization's own: its template's titles and guidance, and what its documents
@@ -471,18 +474,30 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     name = hub.key_of(ref) or ref
     got = lib.package_fields.next_to_fill(hub, ref)   # noqa: F821
     if got is None:
+        if (person := lib.package_fields.person_left(hub, ref)):   # noqa: F821 - only a person's fields are left
+            return {**none, "package": name, "person_left": person,
+                    "form": f"No field of {name} is left for you to fill: {person} field{'' if person == 1 else 's'} "
+                            f"{'is' if person == 1 else 'are'} for a person to answer."}
         return {**none, "package": name, "form": f"Every field of {name} is filled: there is nothing left to fill."}
     how = {"empty": "empty", "guidance": "shows the template's guidance"}
     lines = [f"Document {got['key']} {got['title']}".strip() + f": {len(got['fields'])} of its fields to fill."]
     for f in got["fields"]:
         near = f' \u2014 near: "{f["context"]}"' if f.get("context") else ""
-        guide = f' \u2014 guidance: "{f["guidance"]}"' if f.get("guidance") else ""
-        lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])}){near}{guide}")
+        guide = f' \u2014 guidance: "{f["guidance"]}"' if f.get("guidance") else ""   # last: a reader finds it at the end of the line
+        d = f.get("definition") or {}
+        defined = "".join(f" \u2014 {label}: " + (f'"{d[k]}"' if k in ("what", "example", "choices", "source") else d[k])
+                          for k, label in (("what", "what goes in it"), ("example", "example"), ("kind", "kind"), ("limit", "limit"),
+                                           ("choices", "choices"), ("source", "source")) if d.get(k))
+        lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])}){near}{defined}{guide}")
+    person = got.get("person_left") or 0
+    if person:
+        lines.append(f"{person} more field{'' if person == 1 else 's'} of {name} {'is' if person == 1 else 'are'} for a person to answer: "
+                     f"they are not listed here, and you leave them alone.")
     return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
             "form": "\n".join(lines), "tags": [f["key"] for f in got["fields"]],
             "digest": lib.package_fields.package_digest(   # noqa: F821
                 hub, ref, cap=lib.package_fields.DIGEST_CHARS, current=got["document"]),   # noqa: F821
-            "left": got["left"]}
+            "left": got["left"], **({"person_left": got["person_left"]} if "person_left" in got else {})}
 
 
 provide_next_to_fill.per_visit = True

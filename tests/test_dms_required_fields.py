@@ -18,6 +18,8 @@ from test_module_workflows import open_run
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 MARK = "{REQUIRES INPUT}"
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+DEF_HEAD = ["Tag", "Title", "What goes in it", "Example", "Kind", "Limit", "Choices", "Required", "Answered by", "Source"]
 NAMES = [("fill_client", "Inputs!$B$2"), ("fill_rate", "Inputs!$B$3"), ("fill_start", "Inputs!$B$4")]
 
 
@@ -31,10 +33,15 @@ def dlib(h):
     return next(m for m in h.pack.modules if m.id == "dms").module.lib
 
 
-def bid_template(h) -> str:
+def bid_template(h, definitions=None) -> str:
     """A released template "Bid pack": a Word template with three fields (Client, Theme, Lead), a workbook template with three
-    (Client, Rate, Start) and a page of words with none."""
+    (Client, Rate, Start) and a page of words with none. ``definitions``: rows of a definitions workbook (under
+    :data:`DEF_HEAD`) kept on the template before it is released."""
     t = template(h, "sam", "Bid pack", space(h, "Templates"))
+    if definitions:
+        sam = M(h, "sam")
+        book_ = dlib(h).xlsx_write.workbook([{"header": c} for c in DEF_HEAD], definitions)
+        h.update_record(sam, ref(t), {"field_definitions": h.add_file(sam, "Template", book_, "definitions.xlsx", XLSX_TYPE)})
     doc(h, "sam", "Cover letter", t, ("Cover.dotx", dotx(para("Client: ", sdt(1, "client", "Client")), para("Theme: ", sdt(2, "theme", "Theme")),
                                                        para("Lead: ", sdt(3, "lead", "Lead")))))
     doc(h, "sam", "Costs", t, ("Costs.xltx", book(NAMES, template=True)))
@@ -43,9 +50,10 @@ def bid_template(h) -> str:
     return ref(t)
 
 
-def made(h, required: bool = True, values=None) -> str:
-    """The package "Acme bid (invented)" made from the bid template in the space Work, held by Sam: its ref."""
-    tpl = bid_template(h)
+def made(h, required: bool = True, values=None, definitions=None) -> str:
+    """The package "Acme bid (invented)" made from the bid template in the space Work, held by Sam: its ref. ``definitions``: as
+    :func:`bid_template` has it."""
+    tpl = bid_template(h, definitions)
     where = ref(space(h, "Work"))
     run = {"id": "run-made", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": tpl, "started_by": "sam"}
     params = {"template": tpl, "where": where, "keeper": "sam", "title": "Acme bid (invented)",
@@ -366,3 +374,99 @@ def test_a_line_with_one_source_and_no_name_still_reads_as_it_did(dms):
     after = read(h, ref_)
     assert pf.prefilled_of(after) == {"client": "DOC-12"} and pf.prefilled_by(after) == {}
     assert after["prefilled"].startswith("client\tDOC-12\t") and after["prefilled"].count("\t") == 2     # the line is the one it always was
+
+
+# ======================================================================================== the template's field definitions (dms 66)
+# Invented definitions of the bid pack's fields: Client is a short text of at most 20 characters, Theme a narrative of 8 words, Lead
+# is a person's, Rate is a number from 0 to 500 that is not required, and Start has no row at all.
+BID_DEFINITIONS = [
+    ["client", "Client", "The name of the client.", "Acme (invented)", "short text", "20 characters", None, "yes", "agent", "the brief"],
+    ["theme", "Theme", "What the bid is about, in a sentence.", "Moving the depot", "narrative", "8 words", None, "yes", "agent", None],
+    ["lead", "Lead", "The person who leads the bid.", "Sam", "short text", None, None, "yes", "person", None],
+    ["rate", "Rate", "The hourly rate in dollars.", "120", "number", "0 to 500", None, "no", "agent", None],
+]
+
+
+def test_a_field_defined_as_not_required_does_not_hold_a_package_back(dms):
+    """Rate is defined as not required: a package whose every field is required is not held back for it, nor warned of it, while
+    Client, Theme, Lead and Start (which has no row) still hold it. Undo: count a not-required field as unfilled in
+    ``still_to_fill`` (or leave ``required_only`` off the check) and this fails."""
+    h = dms
+    pkg = made(h, definitions=BID_DEFINITIONS)
+    words = refusal(h, pkg)
+    assert "Rate" not in words and "Client (empty)" in words and "Start (empty)" in words        # Client is the workbook's, Rate is not asked
+    lines = h.pack.providers["dms-package-left"](h.engine, {"record": pkg}, None, M(h, "sam"))
+    assert not any("Rate" in line for line in lines) and any("Costs: Client, Start" in line for line in lines)
+    fill(h, pkg, {"client": "Acme (invented)", "theme": "Moving the depot", "lead": "Sam", "start": "2027-01-04"})
+    send(h, pkg)                                               # Rate is still empty, and the package goes on
+    assert status(h, pkg) == "review"
+    assert [f["key"] for f in dlib(h).package_fields.document_fields(h, docs_of(h, pkg)["Costs"][1]) if f["state"] != "filled"] == ["rate"]
+
+
+def test_an_undefined_field_still_holds_a_package_back_when_every_field_is_required(dms):
+    """Start has no row in the definitions: it counts as required, as every field does with no definitions, and a defined field
+    that says Required: yes holds the package as well. Undo: leave an undefined field out of the check and this fails."""
+    h = dms
+    pkg = made(h, definitions=BID_DEFINITIONS)
+    fill(h, pkg, {"client": "Acme (invented)", "theme": "Moving the depot", "lead": "Sam"})
+    words = refusal(h, pkg)
+    assert "Start (empty) in" in words and "Rate" not in words and "and 1 field in 1 document is not filled in" in words
+    fill(h, pkg, {"start": "2027-01-04"})
+    send(h, pkg)
+    assert status(h, pkg) == "review"
+    other = made(h, definitions=[["rate", "Rate", None, None, None, None, None, "yes"]])          # a row that says yes, and the rest undefined
+    assert "Rate (empty)" in refusal(h, other) and "Start (empty)" in refusal(h, other)
+
+
+def person_forms(h, pkg: str) -> tuple[dict, dict]:
+    """The fill-in forms of the package's cover letter and of its costs, each by label (:func:`form_of`)."""
+    docs = docs_of(h, pkg)
+    return form_of(h, docs["Cover letter"][0]), form_of(h, docs["Costs"][0])
+
+
+def test_a_fill_forms_help_is_the_definition_and_a_required_field_is_marked(dms, fake):
+    """A defined field's help is what goes in it, then "For example: ...", its limit and its source, in place of the template's
+    guidance; its label says (required) unless the row says no; a field with no row keeps the guidance. Undo: use the guidance
+    before the definition in ``_form`` (or leave out the label's mark) and this fails."""
+    h = dms
+    pkg, plain = made(h, definitions=BID_DEFINITIONS), made(h)
+    fake()
+    cover, costs = person_forms(h, pkg)
+    client = cover["Client (required)"]
+    assert client["help"].startswith("The name of the client. For example: Acme (invented). Limit: 20 characters. Source: the brief.")
+    assert "The template shows" not in client["help"]
+    assert cover["Theme (required)"]["help"].startswith("What the bid is about, in a sentence. For example: Moving the depot. Limit: 8 words.")
+    assert "Lead (required)" in cover and "Lead" not in cover
+    rate = costs["Rate"]                                                          # not required: no mark
+    assert rate["help"].startswith("The cell beside it says: Rate. The hourly rate in dollars. For example: 120. Limit: 0 to 500.")
+    assert "Rate (required)" not in costs and "Client (required)" in costs
+    assert costs["Start"]["help"] == "The cell beside it says: Start. It is Inputs!B4 and takes a date (like 2026-12-31)."   # no row: as before
+    before_cover, before_costs = person_forms(h, plain)                           # a template with no workbook: nothing changes
+    assert not any(label.endswith("(required)") for label in [*before_cover, *before_costs])
+    assert before_cover["Theme"]["help"].startswith("The template shows: Click to enter.")
+
+
+def test_a_value_against_its_kind_or_limit_is_refused_naming_the_tag(dms, fake):
+    """The answers a person gives are held to the definition: too many words, too many characters, not a number, a number out of
+    its range are each refused in words that name the tag; a good answer and a field with no row are taken. Undo: leave
+    ``value_problems`` out of ``guard_values`` and this fails."""
+    h = dms
+    pkg = made(h, definitions=BID_DEFINITIONS)
+    fake()
+    templates = dlib(h).templates
+    docs = docs_of(h, pkg)
+
+    def said(doc: str, answer: dict) -> list[str]:
+        ref_ = docs[doc][0]
+        run = {"id": "run-guard", "workflow_id": "an-edge", "record": ref_, "started_by": "sam"}
+        shown = templates.act_document_fields(h.engine, run, None, {"document": ref_}, M(h, "sam"))
+        return templates.guard_values(answer, {"context": {"fields": shown}})
+
+    nine = " ".join(["word"] * 9)
+    assert said("Cover letter", {"theme": nine}) == ["theme takes at most 8 words, and this is 9."]
+    assert said("Cover letter", {"client": "A very long name of a client (invented)"}) == ["client takes at most 20 characters, and this is 39."]
+    assert said("Cover letter", {"client": "Acme (invented)", "theme": "Moving the depot", "lead": "Sam"}) == []
+    assert said("Costs", {"rate": "plenty"}) == ["rate takes a number, not 'plenty'."]
+    assert said("Costs", {"rate": "900"}) == ["rate takes a number of at most 500, not 900."]
+    assert said("Costs", {"rate": "120", "start": "2027-01-04"}) == []
+    assert said("Costs", {"start": "soon, I hope"}) == ["Start takes a date (like 2026-12-31), not soon, I hope."]   # no row: its cell's own kind, as before

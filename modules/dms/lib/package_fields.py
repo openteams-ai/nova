@@ -7,7 +7,10 @@ A field is a Word document's fill-in field (a content control with a tag, of a k
 :data:`MARK` (``{REQUIRES INPUT}``, written in red where a person or a model gave no value). A package whose
 ``every_field_required`` is set is not sent for review, approved or released while any document in it has an unfilled field:
 the refusal names each document by its key and title and each field by its title. A package without it keeps the warning of
-dms 22 (the provider dms-still-to-fill). Standard library only."""
+dms 22 (the provider dms-still-to-fill). From dms 66 a package made from a template that holds a definitions workbook
+(``field_definitions.py``) reads each field's definition in filling: a field defined as not required does not hold the package
+back, a chunk carries each field's definition, and a field defined as answered by a person is not asked of a model and is
+marked for a person. A package whose template holds none works as before. Standard library only."""
 
 import hashlib
 import json
@@ -51,6 +54,63 @@ def trimmed(words, limit: int = GUIDANCE_CHARS) -> str:
     if text[len(cut)] != " " and " " in cut:
         cut = cut[:cut.rindex(" ")]
     return cut.rstrip() + "…"
+
+
+# ------------------------------------------------------------------------------------------------------- definitions
+KIND_NAMES = {"text": "short text", "narrative": "narrative", "number": "number", "date": "date", "choice": "choice"}
+
+
+def _folded(tag) -> str:
+    """A field's tag as compared with a definition's: case ignored, a workbook name's ``fill_`` left off."""
+    return str(tag or "").strip().casefold().removeprefix("fill_")
+
+
+def definitions_of(hub, pkg: str) -> dict[str, dict]:
+    """The definitions of a package's fields, by tag as :func:`definition_of` finds them: those of the template it was made from, at
+    the revision it was made from (:func:`lib.field_definitions.of_package`); ``{}`` for a package with none. A bad row of the
+    workbook is left out: the template's own check names it. This reads the template's workbook as it is stored, whoever asks: a
+    caller has already checked that the member it works for reaches the package."""
+    got, _ = lib.field_definitions.of_package(hub, pkg)   # noqa: F821 - lib/field_definitions.py
+    return {_folded(t): d for t, d in got.items()}
+
+
+def definition_of(defs: dict, key) -> dict | None:
+    """The definition of the field ``key`` (a Word tag, or a workbook name with or without ``fill_``) in ``defs`` (:func:`definitions_of`)."""
+    return defs.get(_folded(key)) if defs else None
+
+
+def definitions_of_document(hub, doc: dict) -> dict[str, dict]:
+    """:func:`definitions_of` the package a Document is in; ``{}`` when it is in none."""
+    pk = hub.package_of(doc)
+    return definitions_of(hub, pk.ref) if pk is not None else {}
+
+
+def limit_words(limit: dict | None) -> str:
+    """A definition's limit in words: ``120 words``, ``500 characters``, ``0 to 100``, ``at least 5``, ``at most 9``; empty for none."""
+    limit = limit or {}
+    if "words" in limit:
+        return f"{limit['words']} words"
+    if "characters" in limit:
+        return f"{limit['characters']} characters"
+    low, high = limit.get("min"), limit.get("max")
+    plain = lambda v: str(int(v)) if float(v).is_integer() else str(v)   # noqa: E731
+    if low is not None and high is not None:
+        return f"{plain(low)} to {plain(high)}"
+    if low is not None:
+        return f"at least {plain(low)}"
+    if high is not None:
+        return f"at most {plain(high)}"
+    return ""
+
+
+def described(definition: dict) -> dict:
+    """What a model is told of a field's definition: ``what`` (what goes in it), ``example``, ``kind`` (in words), ``limit``
+    (in words), ``choices`` (a choice's) and ``source``, each only when the definition says it, each on one line and at most
+    :data:`GUIDANCE_CHARS` characters."""
+    got = {"what": trimmed(definition.get("what")), "example": trimmed(definition.get("example")),
+           "kind": KIND_NAMES.get(definition.get("kind") or "", ""), "limit": limit_words(definition.get("limit")),
+           "choices": trimmed("; ".join(definition.get("choices") or [])), "source": trimmed(definition.get("source"))}
+    return {k: v for k, v in got.items() if v}
 
 
 def file_fields(data: bytes, ext: str, context: bool = False, guidance: bool = False) -> list[dict] | None:
@@ -125,11 +185,15 @@ def package_documents(hub, pkg: str) -> list[tuple[str, dict]]:
     return [(r, d) for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None]
 
 
-def still_to_fill(hub, pkg: str) -> list[tuple[str, dict, list[dict]]]:
-    """Each document in the package with a field still to fill, and those fields: ``(ref, record, [field])``."""
+def still_to_fill(hub, pkg: str, required_only: bool = False) -> list[tuple[str, dict, list[dict]]]:
+    """Each document in the package with a field still to fill, and those fields: ``(ref, record, [field])``. With
+    ``required_only``, a field its template defines as not required is left out (one with no definition, or no definitions at
+    all, is still counted: it is required, as every field is without one)."""
     out = []
+    defs = definitions_of(hub, pkg) if required_only else {}
     for ref, doc in package_documents(hub, pkg):
-        left = [f for f in document_fields(hub, doc) or [] if f["state"] != "filled"]
+        left = [f for f in document_fields(hub, doc) or [] if f["state"] != "filled"
+                and not (defs and (d := definition_of(defs, f["key"])) and not d["required"])]
         if left:
             out.append((ref, doc, left))
     return out
@@ -170,13 +234,14 @@ def refusal(hub, pkg: str, left: list, listed: int = LISTED) -> str:
 def check_package_filled(record: dict, hub, record_type=None) -> list[str]:
     """dms.package-filled, on the moves that send a package for review, approve it and release it: a package that says every
     field is required (``every_field_required``) goes on only once no document in it has a field that is empty, still
-    shows the template's guidance, or holds :data:`MARK`. One that does not say so is not asked (dms-still-to-fill warns)."""
+    shows the template's guidance, or holds :data:`MARK`; a field its template defines as not required is not asked (dms 66). One
+    that does not say so is not asked (dms-still-to-fill warns)."""
     if not record.get("id"):
         return []
     rtype = getattr(record_type, "id", None) or record.get("resourceType") or "DocumentPackage"
     pkg = f"{rtype}/{record['id']}"
     out = []
-    if record.get("every_field_required") and (left := still_to_fill(hub, pkg)):
+    if record.get("every_field_required") and (left := still_to_fill(hub, pkg, required_only=True)):
         out.append(schema.Sentence(refusal(hub, pkg, left)))
     if record.get("limits") and (problems := limit_problems(hub, {**record, "resourceType": rtype})[0]):
         out.append(schema.Sentence(limits_refusal(hub, pkg, problems)))   # dms 58: a package over its limits
@@ -626,6 +691,8 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
     filled and what is marked, by field title. ``to_fill`` says whether any field is still unfilled. None when the document
     is not a draft, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`).
+    With ``mark``, a field the template's definitions say a person answers (dms 66) is never written from ``values`` and is marked
+    like an unknown, and its title is named after the marks in the history and in ``person`` of the answer (only when there is one).
 
     ``source`` is where the words came from: one text for every field this call fills (the fill-in form says "Filled from
     ..." beside each), or a dict by tag, ``{tag: [key, ...]}``, the documents each field was written from. With a dict, every
@@ -639,6 +706,14 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
         return None
     data, ext = got
     before = {f["key"]: f for f in file_fields(data, ext) or []}
+    person = set()
+    if mark:   # one that fills and marks what it cannot answer (a model): what the template says a person answers is not for it (dms 66)
+        defs = definitions_of_document(hub, doc)
+        person = {k for k, f in before.items() if f["state"] != "filled" and (d := definition_of(defs, k)) and d["by"] == "person"}
+        if person:
+            left_to = {_folded(k) for k in person}
+            values = {k: v for k, v in (values or {}).items() if _folded(k) not in left_to}
+            mark = mark if mark is True else set(mark) | person   # marked as an unknown is: the same path
     made, filled, marked = fill_file(data, ext, values, mark=mark)
     if made == data:
         return None
@@ -661,6 +736,9 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
         words.append(f"{said}: {titles(filled)}.")
     if marked:
         words.append(f"Marked {MARK} in red, for a person to write: {titles(marked)}.")
+    for_person = [k for k in marked if k in person]   # of those, what the template says only a person answers
+    if for_person:
+        words.append(f"The template says a person answers: {titles(for_person)}.")
     more = {}
     if (source or by_field) and filled:   # where the words Nova wrote came from, for the form that asks for the rest
         held = _prefilled_lines(doc)
@@ -670,7 +748,8 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
         more = {"prefilled": _prefilled_text(held)}
     hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **more}, run_id=run_id, comment=" ".join(words))
     return {"reference": ref, "filled": [before[k]["title"] if k in before else k for k in filled],
-            "marked": [before[k]["title"] if k in before else k for k in marked], "left": len(left)}
+            "marked": [before[k]["title"] if k in before else k for k in marked], "left": len(left),
+            **({"person": [before[k]["title"] for k in for_person]} if for_person else {})}
 
 
 def fill_package(hub, actor: dict, pkg: str, values: dict, mark=False, run_id=None,
@@ -686,12 +765,12 @@ def fill_package(hub, actor: dict, pkg: str, values: dict, mark=False, run_id=No
             "marked": sum(len(d["marked"]) for d in done)}
 
 
-def unfilled_fields(hub, pkg: str) -> list[dict]:
+def unfilled_fields(hub, pkg: str, required_only: bool = False) -> list[dict]:
     """What a person or a model is asked to fill in a package: each draft document with a field still to fill, by its key
-    and title, with each such field's key, title and state."""
+    and title, with each such field's key, title and state. ``required_only``: as :func:`still_to_fill` has it."""
     return [{"document": hub.key_of(ref) or ref, "title": hub.short_title(doc),
              "fields": [{"key": f["key"], "title": f["title"], "state": f["state"]} for f in fields]}
-            for ref, doc, fields in still_to_fill(hub, pkg) if doc.get("status") == "draft"]
+            for ref, doc, fields in still_to_fill(hub, pkg, required_only) if doc.get("status") == "draft"]
 
 
 # ------------------------------------------------------------------------------------------------------------- a chunk at a time
@@ -704,20 +783,32 @@ DIGEST_OWN = 2000        # characters of one value of the document being filled,
 
 def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUNK_CHARS) -> dict | None:
     """The next chunk of a package to fill, for a person or a model that fills a long package a piece at a time; None when no
-    field is left to fill. It comes from the first draft document of the package, in the order the package holds them, that
+    field is left for it to fill. It comes from the first draft document of the package, in the order the package holds them, that
     has a field which is empty or still shows the template's guidance (a marked field is passed over, so each pass leaves
-    fewer): its first fields, at most ``limit`` of them, while their titles, context and guidance total at most ``max_chars``
-    (one field is always given). ``{document, key, title, fields: [{key, title, state, context, guidance}], left,
-    documents_left}``; ``context`` is the words around the field in the document; ``guidance`` is the text the field shows
-    while unfilled, its placeholder (at most :data:`GUIDANCE_CHARS` characters, on one line), and is left out of a field that
-    shows none, such as one that is empty (see :func:`file_fields`); ``left`` the fields to fill in the whole package and
-    ``documents_left`` the documents that have any."""
-    chunk, left, documents = None, 0, 0
+    fewer): its first fields, at most ``limit`` of them, while their titles, context, guidance and definition total at most
+    ``max_chars`` (one field is always given). ``{document, key, title, fields: [{key, title, state, context, guidance,
+    definition}], left, documents_left}``; ``context`` is the words around the field in the document; ``guidance`` is the
+    text the field shows while unfilled, its placeholder (at most :data:`GUIDANCE_CHARS` characters, on one line), and is left
+    out of a field that shows none, such as one that is empty (see :func:`file_fields`); ``left`` the fields to fill in the
+    whole package and ``documents_left`` the documents that have any.
+
+    **Definitions (dms 66).** When the template the package was made from holds a definitions workbook, a field it defines carries
+    ``definition`` (:func:`described`: what goes in it, an example, its kind, limit, choices and source, each when given), which stays
+    when the guidance is gone. A field it defines as answered by a person is left out of the chunk, ``left`` and
+    ``documents_left``: ``person_left`` counts the fields of the whole package that a person answers and are not filled yet
+    (marked ones too), and is in the answer only for a package that has definitions. A package whose template has no workbook
+    gives what it always gave. The definitions are read from the template's own file: the caller has checked that the member it
+    works for reaches the package."""
+    chunk, left, documents, person = None, 0, 0, 0
+    defs = definitions_of(hub, pkg)
     for ref, doc in package_documents(hub, pkg):
         if doc.get("status") != "draft":
             continue
         got = _file(hub, doc)
-        todo = [f for f in (file_fields(*got, context=True, guidance=True) if got else None) or [] if f["state"] in ("empty", "guidance")]
+        every = [f for f in (file_fields(*got, context=True, guidance=True) if got else None) or [] if f["state"] != "filled"]
+        mine = {f["key"]: d for f in every if (d := definition_of(defs, f["key"])) and d["by"] == "person"}
+        person += len(mine)
+        todo = [f for f in every if f["state"] in ("empty", "guidance") and f["key"] not in mine]
         if not todo:
             continue
         left += len(todo)
@@ -725,15 +816,31 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
         if chunk is None:
             fields, used = [], 0
             for f in todo:
-                used += len(f["title"]) + len(f.get("context") or "") + len(f.get("guidance") or "")
+                said = described(d) if (d := definition_of(defs, f["key"])) else {}
+                used += len(f["title"]) + len(f.get("context") or "") + len(f.get("guidance") or "") + sum(len(v) for v in said.values())
                 if fields and (len(fields) >= limit or used > max_chars):
                     break
                 fields.append({"key": f["key"], "title": f["title"], "state": f["state"], "context": f.get("context") or "",
-                               **({"guidance": f["guidance"]} if f.get("guidance") else {})})
+                               **({"guidance": f["guidance"]} if f.get("guidance") else {}), **({"definition": said} if said else {})})
             chunk = {"document": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": fields}
     if chunk is None:
         return None
-    return {**chunk, "left": left, "documents_left": documents}
+    return {**chunk, "left": left, "documents_left": documents, **({"person_left": person} if defs else {})}
+
+
+def person_left(hub, pkg: str) -> int:
+    """How many fields of the package's draft documents the template's definitions say a person answers and are not filled yet
+    (empty, showing guidance or marked); 0 for a package with no definitions. :func:`next_to_fill` counts the same as
+    ``person_left``, but gives nothing when no field is left for a model, so a caller that is told so asks this."""
+    defs = definitions_of(hub, pkg)
+    if not defs:
+        return 0
+    n = 0
+    for ref, doc in package_documents(hub, pkg):
+        if doc.get("status") == "draft":
+            n += sum(1 for f in document_fields(hub, doc) or []
+                     if f["state"] != "filled" and (d := definition_of(defs, f["key"])) and d["by"] == "person")
+    return n
 
 
 def _held(data: bytes, ext: str) -> dict[str, str]:
