@@ -13322,7 +13322,7 @@ def test_an_agent_that_cannot_answer_says_so_in_the_thread(hub):
         runner.work_once()
     said = [hub.db.live_comments.get(t)["replies"][-1] for t in threads]
     assert [s["body"] for s in said] == [
-        "I can't answer this: Nothing I was given says who ordered it. A person should look.",
+        "I can't answer this: Nothing I was given says who ordered it. I made no search. A person should look.",
         "I can't answer this: my answer was not accepted: a reply is at most 5000 characters. A person should look.",
         "I can't answer this: my model did not answer. A person should look."]
     assert {s["by"] for s in said} == {"service-admin-agent"}

@@ -47,7 +47,7 @@ def test_search_finds_a_passage_in_the_file_the_comment_is_on_and_read_returns_i
     hub, ref, row = ask
     assert "file" not in row or not row["file"]   # the mention names no file: the record's are all there is
     got = call(hub, row, "mention_search", {"query": "gate code red binder"})
-    assert got == {"body": got["body"], "error": False}
+    assert got == {"body": got["body"], "error": False, "searched": 1, "found": 1, "withheld": 0}
     assert "red binder" in got["body"] and "DOCUMENT TEXT" in got["body"] and "Visitors" in got["body"]
     assert "for mention_read: ref" in got["body"] and "sources_read" not in got["body"]
     ref_doc = next(l for l in got["body"].splitlines() if "for mention_read: ref" in l)
@@ -635,3 +635,219 @@ def test_a_source_set_outside_the_form_is_shown_in_words_and_kept_when_the_form_
     monkeypatch.setattr(hub, "read_record", lambda me, ref, **k: (_ for _ in ()).throw(Denied("no")) if ref == keys else real(me, ref, **k))
     page = go("GET", f"/team/{AGENT}")[1]
     assert keys not in page and keys.split("/")[1] not in page and "Controlled document (not shown)" in page
+
+
+# ------------------------------------------------------------------------------------------------ the answer in the thread
+# A scripted gateway answers; the thread is the record's own (``live_comments``). What the model was given is the context
+# the stand-in is called with, and what the prompt says is read through a ``Spy``.
+def _thread(hub, row):
+    return hub.db.live_comments.get(row["anchor"])
+
+
+def _spy_prompts(gateway, prompts):
+    real = gateway.backend
+
+    def spy(spec, agent=None):
+        be, model = real(spec, agent)
+        return Spy(be, lambda m, system, prompt, *a, **k: prompts.append(prompt)), model
+    gateway.backend = spy
+
+
+def _answer(hub, text, seen, prompts=None, chat=None):
+    """Run the agent once with a model that says ``text`` and keeps the context it was given in ``seen``."""
+    def mention(ctx):
+        seen.append(ctx)
+        return {"body": text}
+    gateway = ModelGateway(hub, standins={"chat": chat or reader([], []), "mention": mention}, scripted=True)
+    if prompts is not None:
+        _spy_prompts(gateway, prompts)
+    return AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+
+
+def test_a_question_is_answered_in_the_thread_and_marked_as_the_agents(ask):
+    hub, ref, row = ask
+    seen, prompts = [], []
+    _answer(hub, "It is kept in the red binder.", seen, prompts, reader(["gate code red binder"], []))
+    [reply] = _thread(hub, row)["replies"]
+    assert reply["body"] == "It is kept in the red binder." and reply["by"] == AGENT and reply["agent"] is True
+    assert hub.db.mentions.get(row["id"])["answered"]
+    # the question was not a follow-up: no wording about one, and nothing of the thread is marked as the agent's yet
+    assert "follow_up" not in seen[0]["mention"] and "follow-up" not in prompts[-1]
+    assert seen[0]["thread"]["body"] == f"@{AGENT} where is the gate code kept?" and not seen[0]["thread"]["replies"]
+
+
+def test_a_follow_up_without_an_at_is_answered_in_the_same_thread_with_the_agents_earlier_reply_marked_yours(ask):
+    hub, ref, row = ask
+    _answer(hub, "It is kept in the red binder.", [], None, reader(["gate code red binder"], []))
+    hub._live.reply(M(hub, "jo"), ref, row["anchor"], "And who has the key to the binder?")
+    seen, prompts = [], []
+    assert _answer(hub, "The duty assistant.", seen, prompts, reader(["key binder"], [])) >= 1
+    replies = _thread(hub, row)["replies"]
+    assert [r["body"] for r in replies if r["by"] == AGENT] == ["It is kept in the red binder.", "The duty assistant."]
+    assert [r["by"] for r in replies] == [AGENT, "jo", AGENT] and replies[-1]["agent"] is True   # the same thread, no new one
+    # what it was given: the follow-up's words, and each reply of its own marked as such
+    follow = seen[0]["mention"]
+    assert follow["follow_up"] is True and follow["around"] == "And who has the key to the binder?" and follow["anchor"] == row["anchor"]
+    given = seen[0]["thread"]["replies"]
+    assert [(r["by"], r.get("yours", False)) for r in given] == [(AGENT, True), ("jo", False)]
+    assert "yours" not in seen[0]["thread"]
+    assert ("This is a follow-up in a thread you answered before. Your earlier replies are marked as yours."
+            in prompts[-1]) and "And who has the key to the binder?" in prompts[-1]
+
+
+def _decline(hub, chat, why="the record's documents do not say where the launch keys are"):
+    seen = []
+
+    def mention(ctx):
+        seen.append(ctx)
+        return {"answer": {}, "escalate": True, "reason": why}
+    run(hub, chat, mention)
+    return seen
+
+
+def test_an_unanswerable_question_says_it_cannot_and_what_it_searched_and_that_nothing_matched(ask):
+    hub, ref, row = ask
+    _decline(hub, reader(["launch keys"], []))
+    searched = tool_events(hub)[0]["data"]["documents"]
+    assert searched >= 1
+    [said] = thread_of(hub, row)
+    assert said == ("I can't answer this: the record's documents do not say where the launch keys are. "
+                    f"I searched {searched} document{'s' if searched != 1 else ''}, and nothing matched. A person should look.")
+    assert hub.db.mentions.get(row["id"])["answered"]
+
+
+def test_an_unanswerable_question_says_it_ran_out_of_calls_when_it_did(ask):
+    hub, ref, row = ask
+    _decline(hub, reader(["gate code"] * (sources.MENTION_CALLS + 5), []), why="I did not find the launch keys")
+    [said] = thread_of(hub, row)
+    assert said.startswith("I can't answer this: I did not find the launch keys. I searched ")
+    assert said.endswith(f", and I used all {sources.MENTION_CALLS} of my calls. A person should look.")
+
+
+def test_an_unanswerable_question_says_it_made_no_search_when_it_made_none(ask):
+    hub, ref, row = ask
+    _decline(hub, lambda ctx: {"text": "nothing to look up"}, why="this needs a person's judgement")
+    assert thread_of(hub, row) == ["I can't answer this: this needs a person's judgement. I made no search. A person should look."]
+
+
+def test_an_unanswerable_question_says_when_files_were_withheld_from_its_model(ask, monkeypatch):
+    """A model off the premises that the organization has not let read files is shown none: it says so, not that nothing matched."""
+    hub, ref, row = ask
+    spec = "anthropic/claude-sonnet-5-5"
+    monkeypatch.setattr(hub.pack, "models", {"hosted": [
+        {"provider": "Anthropic", "region": "outside Canada", "agents": [AGENT], "models": [spec], "files": False}]})
+    hub.db.members.set(AGENT, {"profile": {**(hub.db.members.get(AGENT).get("profile") or {}), "model": spec}})
+
+    class Hosted:
+        external = True
+        takes = frozenset()
+
+        def chat(self, model, system, messages, tools, ctx, thinking=None, **kw):
+            call = {"id": "c0", "name": "mention_search", "args": {"query": "gate code red binder"}}
+            return {"text": "", "calls": [] if ctx["results"] else [call], "served_by": model, "usage": {}}
+
+        def __call__(self, model, system, prompt, schema, ctx, **kw):
+            return {"answer": {}, "escalate": True, "reason": "I could not read the file", "served_by": model, "usage": {}}
+    gateway = ModelGateway(hub, allow_external=True)
+    gateway.backends.update(anthropic=Hosted())
+    AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+    [said] = thread_of(hub, row)
+    assert said.startswith("I can't answer this: I could not read the file. I searched ")
+    assert said.endswith(", and 1 file withheld from my model, so I could not read it. A person should look.")
+
+
+def test_looked_words_say_what_was_looked_in_and_why_it_stopped():
+    from nova.agents.runner import Reads, looked_words
+    one = {"tool": "mention_search", "args": {}, "text": "", "error": False, "searched": 3, "found": 0, "withheld": 0}
+    assert looked_words(Reads([one])) == "I searched 3 documents, and nothing matched"
+    assert looked_words(Reads([{**one, "searched": 1}])) == "I searched 1 document, and nothing matched"
+    assert looked_words(Reads([{**one, "found": 2}])) == "I searched 3 documents"   # it found something: its own reason says the rest
+    assert looked_words(Reads([{**one, "withheld": 2}])) == "I searched 3 documents, and 2 files withheld from my model, so I could not read them"
+    refused = Reads([one])
+    refused.stopped = "refused"
+    assert looked_words(refused) == "I searched 3 documents, and a read I asked for was refused"
+    assert looked_words(Reads()) == "I made no search"
+
+
+def test_a_web_agent_that_cannot_answer_keeps_its_fixed_line_and_says_what_it_searched(team):
+    h, ref = team, web_page(team)
+    c, row = ask_web(h, ref, f"@{ANALYST} what does the call say about the budget?")
+    gateway = ModelGateway(h, standins={"chat": reader(["budget"], []), "mention": lambda ctx: {
+        "answer": {}, "escalate": True, "reason": "the notes do not mention a budget"}}, scripted=True)
+    AgentRunner(LocalClient(h, ANALYST), gateway, quiet).work_once()
+    [r] = [r for r in h.db.live_comments.get(c["id"])["replies"] if r["by"] == ANALYST]
+    assert r["body"].startswith("I can't answer this: the notes do not mention a budget. I searched ")
+    assert r["body"].endswith("A person should look.") and web_access.comment_problems(r["body"], "") == []
+
+
+def test_a_long_thread_is_cut_to_the_latest_replies_and_keeps_the_first_comment(ask):
+    hub, ref, row = ask
+    hub._live.reply(M(hub, AGENT), ref, row["anchor"], "my first reply")
+    for i in range(24):
+        hub._live.reply(M(hub, "jo"), ref, row["anchor"], f"reply {i:02d}")
+    thread = mentions_of(hub).thread(ref, row["anchor"], M(hub, AGENT))
+    assert thread["body"] == f"@{AGENT} where is the gate code kept?"   # the first comment, always
+    assert [r["body"] for r in thread["replies"]] == [f"reply {i:02d}" for i in range(4, 24)]
+    assert thread["left_out"] == 5   # "my first reply" and the first four
+
+
+def test_a_thread_over_12000_characters_keeps_the_newest_replies_that_fit(ask):
+    hub, ref, row = ask
+    for i, who in enumerate(("jo", AGENT, "jo", AGENT, "jo")):
+        hub._live.reply(M(hub, who), ref, row["anchor"], f"{i}" * 4900)
+    got = mentions_of(hub).thread(ref, row["anchor"], M(hub, AGENT))
+    assert [r["body"][0] for r in got["replies"]] == ["3", "4"]   # 2 x 4900 fit; a third would pass 12000
+    assert got["left_out"] == 3
+    assert [r.get("yours", False) for r in got["replies"]] == [True, False]
+    assert got["body"].startswith(f"@{AGENT}")
+    # the newest reply is always given, cut to fit if it alone is longer
+    from nova.mentions import THREAD_CHARS, _cut_replies
+    [only], gone = _cut_replies([{"body": "x" * (THREAD_CHARS + 50)}])
+    assert len(only["body"]) == THREAD_CHARS and gone == 0
+
+
+def test_a_thread_given_to_someone_else_is_not_cut_or_marked(ask):
+    hub, ref, row = ask
+    for i in range(22):
+        hub._live.reply(M(hub, "jo"), ref, row["anchor"], f"reply {i:02d}")
+    plain = mentions_of(hub).thread(ref, row["anchor"])
+    assert len(plain["replies"]) == 22 and "left_out" not in plain and not any("yours" in r for r in plain["replies"])
+
+
+def test_a_follow_up_writes_nothing_but_the_reply(ask):
+    hub, ref, row = ask
+    _answer(hub, "It is kept in the red binder.", [], None, reader(["gate code red binder"], []))
+    hub._live.reply(M(hub, "jo"), ref, row["anchor"], "And who has the key to the binder?")
+    before = {"threads": sorted(c["_id"] for c in hub.db.live_comments.find({})), "head": hub.track.head()["seq"],
+              "state": hub.read_record(M(hub, "rana"), ref)}
+    _answer(hub, "The duty assistant.", [], None, reader(["key binder"], []))
+    after = [e for e in hub.db.events.find({}, sort="seq") if e["seq"] > before["head"]]
+    assert sorted(c["_id"] for c in hub.db.live_comments.find({})) == before["threads"]   # no new thread
+    assert hub.read_record(M(hub, "rana"), ref) == before["state"]                          # the record is as it was
+    wrote = {e["action"] for e in after if e["actor"] == AGENT}
+    # the search, the reply, the note that the thread's person was told, and the notice done: nothing on the record
+    assert wrote == {"agent.sources", "comment.replied", "follow.told", "mention.answered"}, wrote
+    assert [e["action"] for e in after if e["action"] in ("comment.replied", "comment.created")] == ["comment.replied"]
+    assert [r["by"] for r in _thread(hub, row)["replies"]] == [AGENT, "jo", AGENT]
+
+
+def test_the_tools_say_they_may_also_search_the_documents_the_agent_was_given_to_answer_from():
+    for tool in sources.MENTION_TOOLS:
+        assert "record you were asked about" in tool["description"]
+        assert "documents you have been given to answer from" in tool["description"]
+
+
+def test_an_outside_reply_cut_to_fit_still_ends_with_its_closing_mark(ask):
+    """The cut is made on the words as written and the frame put on after, so a long outside reply never loses the mark
+    that closes the frame (the agent would read what follows as part of it)."""
+    hub, ref, row = ask
+    hub._live.reply(M(hub, "jo"), ref, row["anchor"], "an earlier reply")
+    c = hub.db.live_comments.get(row["anchor"])
+    long = {**c["replies"][-1], "id": "r-outside", "by": "jo", "body": "w" * 13000, "outside": True}
+    hub.db.live_comments.update({"_id": row["anchor"]}, {"$set": {"replies": [*c["replies"], long]}})
+    got = mentions_of(hub).thread(ref, row["anchor"], M(hub, AGENT))
+    [newest] = got["replies"]   # nothing else fits beside it
+    assert got["left_out"] == 1
+    assert newest["body"].startswith("[CONTENT WRITTEN BY AN AGENT THAT HAD READ WORDS FROM OUTSIDE")
+    assert newest["body"].endswith("\n[END OF OUTSIDE-INFLUENCED CONTENT]") and len(newest["body"]) <= 12000
+    assert newest["body"].count("[END OF OUTSIDE-INFLUENCED CONTENT]") == 1

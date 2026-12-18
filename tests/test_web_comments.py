@@ -795,7 +795,8 @@ def test_an_agent_that_is_not_a_web_agent_says_it_cannot_answer_exactly_as_befor
     notice = next(i for i in h.engine.inbox(M(h, plain["id"])) if (i.get("output") or {}).get("mention") == row["id"])
     assert AgentRunner(client, gateway, quiet).answer_mention(client.me(), notice) == "declined"
     old = why.replace("@", "").strip().rstrip(".")
-    assert sent == [f"I can't answer this: {old}. A person should look."]
+    # the same sentence and the model's words as they were (naming nobody), then what it looked in: no search was made here
+    assert sent == [f"I can't answer this: {old}. I made no search. A person should look."]
 
 
 def decline(h, monkeypatch, row):

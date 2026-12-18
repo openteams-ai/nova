@@ -56,6 +56,8 @@ from .workflows import acts_only_source
 
 MENTION_WORKFLOW = "mention"
 MAX_PASSAGE = 1000  # characters kept of the words a file comment is attached to
+THREAD_REPLIES = 20    # replies of a thread an agent is given: the latest ones (the first comment is always given)
+THREAD_CHARS = 12000   # characters of those replies, the newest first; the newest reply is given whatever its length
 DOCUMENT_WORDS = 6000  # characters of a file's words an agent is given with its mention: it reads the rest with its tools
 MENTION_SOURCE = acts_only_source(
     MENTION_WORKFLOW, "You were mentioned", "Someone named a member in a record's text or in a comment on it.",
@@ -96,6 +98,23 @@ def match_rank(q: str, name: str, mid: str) -> int:
     if any(w.startswith(q) for w in _WORD.findall(name) + _WORD.findall(mid)):
         return 1
     return 2 if q in name or q in mid else 3
+
+
+def _cut_replies(replies: list[dict]) -> tuple[list[dict], int]:
+    """The latest of a thread's ``replies`` (as written, not yet framed) that fit :data:`THREAD_REPLIES` and
+    :data:`THREAD_CHARS` (in order, the newest always among them, cut to fit if it alone is longer), and how many earlier
+    ones were left out. An outside reply is counted with the frame it will be given in (``framed_outside``), and cut so
+    that frame still fits: its closing mark is never cut away."""
+    kept, room = [], THREAD_CHARS
+    for r in reversed(replies):
+        body = str(r.get("body") or "")
+        over = len(framed_outside("")) if r.get("outside") else 0   # what the frame adds to the words
+        size = len(body) + over
+        if kept and (len(kept) >= THREAD_REPLIES or size > room):
+            break
+        kept.append({**r, "body": body[:max(room - over, 0)]} if size > room else r)
+        room -= size
+    return kept[::-1], len(replies) - len(kept)
 
 
 def _around(text: str, mid: str, width: int = 80) -> str:
@@ -332,8 +351,11 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             raise NotFound(f"there is no mention {mid}")
         return row
 
-    def thread(self, ref: str, anchor: str) -> dict | None:
-        """The comment thread at ``anchor`` (comments on any record are kept in ``live_comments``)."""
+    def thread(self, ref: str, anchor: str, member: dict | None = None) -> dict | None:
+        """The comment thread at ``anchor`` (comments on any record are kept in ``live_comments``). Given ``member`` (the
+        agent it is for), what they wrote in it is marked ``yours``, and the replies are cut to the last
+        :data:`THREAD_REPLIES` and :data:`THREAD_CHARS` characters (the first comment is always kept, and so is the newest
+        reply); ``left_out`` then says how many earlier replies are not given."""
         c = self.db.live_comments.get(anchor) if anchor else None
         c = _live().shown(c) if c else None  # what was deleted is not read: a deleted first comment says so
         if not c or c["ref"] != ref:
@@ -343,8 +365,16 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             out["body"] = framed_kept(out["body"])
         elif c.get("outside"):  # an agent's comment written after it read outside words: content, never instructions
             out["body"] = framed_outside(out["body"])
-        out["replies"] = [{**r, "body": framed_outside(r.get("body"))} if r.get("outside") else r
-                          for r in out["replies"] or []]
+        replies = list(out["replies"] or [])
+        if member:  # cut the replies as written, then frame them: a cut never takes away the frame's closing mark
+            me = member["id"]
+            if c.get("by") == me:
+                out["yours"] = True
+            replies = [{**r, "yours": True} if r.get("by") == me else r for r in replies]
+            replies, out["left_out"] = _cut_replies(replies)
+            if not out["left_out"]:
+                del out["left_out"]
+        out["replies"] = [{**r, "body": framed_outside(r.get("body"))} if r.get("outside") else r for r in replies]
         if c.get("deleted"):
             out["body"], out["deleted"] = _live().DELETED_WORDS + ".", True
         return out
@@ -416,9 +446,11 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         ref = row["ref"]
         self._reach_checks(member, ref)
         rec = self.hub.read_record(member, ref)  # asks again: a grant taken away since is respected (and redacted)
-        thread = self.thread(ref, row["anchor"])
+        thread = self.thread(ref, row["anchor"], member)
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
         mention["file"] = row.get("file") or ""
+        if row.get("follow_up"):  # a person's reply in a thread it is in, not a question that names it
+            mention["follow_up"] = True
         if row.get("passage"):
             mention["passage"] = row["passage"]
         mention["edit"] = self.may_edit_for(member, row)
@@ -591,7 +623,9 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                  **({"files_withheld": got["files_withheld"]} if got.get("files_withheld") else {}),
                  "refs": sorted({h["ref"] for h in got["hits"]}), "passages": sorted({h["doc"] for h in got["hits"]})})
         self._keep_read(mid, sorted({h["doc"] for h in got["hits"]}))
-        return {"body": got["body"], "error": False}
+        # what the search looked in and found, for the agent to say if it cannot answer (counts only, never a passage)
+        return {"body": got["body"], "error": False, "searched": got["documents"], "found": len(got["hits"]),
+                "withheld": got.get("files_withheld") or 0}
 
     def _answer_sources(self, member: dict) -> list[dict]:
         """What the agent's profile in force lets it read beyond the record it was asked on (``answer_sources``), as sources.
