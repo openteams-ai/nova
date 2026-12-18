@@ -2,7 +2,7 @@
 same every time (issue #120, S1). One slide master, one layout, a theme and one empty title slide: the smallest
 package Collabora Impress opens, edits and saves (checked in the spike, docs/plans/powerpoint.md).
 
-``blank()`` is not yet offered anywhere: ``collabora.blank_document("pptx")`` is wired in Phase 1."""
+``collabora.blank_document("pptx")`` returns ``blank()``; it is one of ``collabora.BLANK_KINDS``, so an organization may list it in its ``blank_kinds`` setting."""
 
 from __future__ import annotations
 

@@ -40,6 +40,7 @@ _MIME = {
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
     "xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
+    "ppt": "application/vnd.ms-powerpoint",
     "potx": "application/vnd.openxmlformats-officedocument.presentationml.template",
     "ott": "application/vnd.oasis.opendocument.text-template",
     "ots": "application/vnd.oasis.opendocument.spreadsheet-template",

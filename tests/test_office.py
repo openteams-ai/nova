@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import M, dms_org, make_doc, a_document_space
+from nova import filetext
 from nova.hub import Denied, Invalid
 from nova.integrations import collabora as cool, rsa
 from nova.integrations.wopi import EDITED_BY, Wopi
@@ -629,8 +630,53 @@ def test_a_new_blank_document(docs, mock_cool, monkeypatch):
     for kind in cool.BLANK_KINDS:
         part, words = (("word/document.xml", b"<w:body>") if kind == "docx" else
                        ("xl/worksheets/sheet1.xml", b"<worksheet") if kind == "xlsx" else
+                       ("ppt/presentation.xml", b"<p:presentation") if kind == "pptx" else
                        ("content.xml", b"office:document-content"))
         assert words in zipfile.ZipFile(io.BytesIO(cool.blank_document(kind))).read(part)
+
+
+def test_a_blank_presentation_is_a_valid_pptx_with_a_mime_type_and_the_same_bytes_each_time():
+    data = cool.blank_document("pptx")
+    z = zipfile.ZipFile(io.BytesIO(data))
+    assert {"[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml", "ppt/slides/slide1.xml"} <= set(z.namelist())
+    assert b"presentationml.presentation.main+xml" in z.read("[Content_Types].xml")
+    assert filetext.words_comparable("Deck.pptx")
+    out = io.BytesIO()   # the text reader finds a typed title on the blank's one slide
+    with zipfile.ZipFile(out, "w") as w:
+        for n in z.namelist():
+            body = z.read(n)
+            if n == "ppt/slides/slide1.xml":
+                body = body.replace(b'<a:endParaRPr lang="en-US"/>', b"<a:r><a:t>Quarterly plan</a:t></a:r>")
+            w.writestr(n, body)
+    assert "Quarterly plan" in filetext.text_of(out.getvalue(), "Deck.pptx")
+    assert cool.blank_document("pptx") == data
+    assert cool.mime_of("pptx") == "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    assert cool.BLANK_KINDS["pptx"] == "PowerPoint presentation"
+
+
+def test_the_ppt_mime_type_is_powerpoints():
+    assert cool.mime_of("ppt") == "application/vnd.ms-powerpoint"
+
+
+def test_a_presentation_is_offered_only_when_the_setting_lists_it(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    rana = M(hub, "rana")
+    app = App(hub, dev=True)
+    rec = make_doc(hub, rana, {"title": "Deck", "status": "draft"})
+    path = f"/records/Document/{rec['id']}"
+    hub.set_organization(rana, {"blank_kinds": ["odt", "odp"]})
+    assert "pptx" not in _new_document_kinds(_page(app, path)[2].decode())
+    code, _, body = _page(app, f"{path}/office/file/new", method="POST", body=b"kind=pptx&name=Deck")
+    assert code != 303 and hub.read_record(rana, f"Document/{rec['id']}").get("file") is None   # refused, nothing attached
+    hub.set_organization(rana, {"blank_kinds": ["docx", "pptx"]})
+    page = _page(app, path)[2].decode()
+    assert "pptx" in _new_document_kinds(page) and "PowerPoint presentation" in page
+    code, headers, _ = _page(app, f"{path}/office/file/new", method="POST", body=b"kind=pptx&name=Deck")
+    assert code == 303 and "/office/file/" in headers["Location"]
+    att = hub.read_record(rana, f"Document/{rec['id']}")["file"]
+    assert att["name"] == "Deck.pptx" and att["contentType"] == cool.mime_of("pptx")
+    assert hub.read_file(rana, f"Document/{rec['id']}", att["blob"])[0] == cool.blank_document("pptx")
 
 
 def _new_document_kinds(page: str) -> list[str]:
@@ -651,8 +697,8 @@ def test_new_document_offers_what_the_organization_ticked_that_the_field_accepts
     assert _new_document_kinds(_page(app, path)[2].decode()) == ["odt", "ods", "odp"]
     local = hub.db.get_setting("organization_local", {})   # an organization from before the setting: no key, so office_format
     hub.db.set_setting("organization_local", {k: v for k, v in local.items() if k != "blank_kinds"})
-    assert "blank_kinds" not in hub.organization and hub.blank_kinds() == ["docx", "xlsx", "odp"]
-    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "xlsx", "odp"]
+    assert "blank_kinds" not in hub.organization and hub.blank_kinds() == ["docx", "xlsx", "pptx", "odp"]
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "xlsx", "pptx", "odp"]
     hub.set_organization(rana, {"office_format": "opendocument"})
     assert hub.blank_kinds() == ["odt", "ods", "odp"]
     assert _new_document_kinds(_page(app, path)[2].decode()) == ["odt", "ods", "odp"]
@@ -1070,14 +1116,14 @@ def test_saving_a_new_export_format_keeps_the_blank_files_of_an_organization_tha
     app = App(hub, dev=True)
     local = hub.db.get_setting("organization_local", {})   # an organization from before the setting
     hub.db.set_setting("organization_local", {k: v for k, v in local.items() if k != "blank_kinds"})
-    assert hub.blank_kinds() == ["docx", "xlsx", "odp"]
+    assert hub.blank_kinds() == ["docx", "xlsx", "pptx", "odp"]
     page = _page(app, "/settings/organization", "rana")[2].decode()
     shown = re.findall(r'name="blank_kinds" value="(\w+)" checked', page)
-    assert shown == ["docx", "xlsx", "odp"]
+    assert shown == ["docx", "xlsx", "pptx", "odp"]
     body = ("name=Test&escalation_role=document-controller&timezone=America%2FHalifax&office_format=opendocument&_blank_kinds=1"
             + "".join(f"&blank_kinds={k}" for k in shown)).encode()
     assert _page(app, "/settings/organization", "rana", "POST", body)[0] == 200
-    assert hub.office_format() == "opendocument" and hub.blank_kinds() == ["docx", "xlsx", "odp"]   # the blanks did not move
+    assert hub.office_format() == "opendocument" and hub.blank_kinds() == ["docx", "xlsx", "pptx", "odp"]   # the blanks did not move
 
 
 def test_a_blank_kind_the_field_does_not_accept_is_refused_on_post(docs, mock_cool, monkeypatch):

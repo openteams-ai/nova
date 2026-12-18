@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.65"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.72"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -111,6 +111,7 @@ CORE_CONTRACT = "1.65"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.63: a step that names ``sources`` gives its agent a third tool, ``sources_list`` (the documents the person the step is for and the agent may both read: key, title, folder, type, length in words; optional ``folder`` and ``page``), ``sources_read`` takes an optional ``count`` of passages (as many as fit 20,000 characters, and the answer says which parts it gave), ``sources_search`` takes an optional ``in`` (a folder or one document, by the key the list gave), and the step's view says how many documents there are (``sources.documents``); a listed document is not a document read
 # 1.64: an agent profile's ``answer_sources`` (sources in a step's form: ``record:``, ``files:``, ``tree:``, ``type:``, each may end ``@in_use``): besides the record it was asked on, what an agent answering a mention may search and read with ``mention_search`` and ``mention_read``, each passage still read only as the agent AND the person who asked may; proposed and approved like the rest of a profile, taking a source away is a reduction
 # 1.65: the mention an agent is given (``context``) says ``follow_up`` when a person's reply in a thread it is in gave it (not an @ to it); in the thread, each of its own earlier replies is marked ``yours``, the replies are the latest 20 within 12000 characters (the first comment always), and ``left_out`` counts those not given; ``mention_search`` answers also say ``searched`` (documents looked in), ``found`` (passages) and ``withheld`` (files kept from its model), counts only.
+# 1.72: ``pptx`` (a PowerPoint presentation) is a kind of blank file (``collabora.BLANK_KINDS``) an organization may list in its ``blank_kinds`` setting, made by ``collabora.blank_document("pptx")``; an organization on the Word default (no stored setting) is offered it too (Word, Excel, PowerPoint, OpenDocument presentation), and nothing stored is changed; ``odp`` is named "Presentation (OpenDocument)"; ``ppt`` has its MIME type
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
