@@ -5806,6 +5806,7 @@ class Engine:
                 "tools": [{k: t[k] for k in ("name", "description", "schema")} for t in srcs.STEP_TOOLS]
                 if member.get("kind") == "agent" else [],
                 "calls": seen["calls"], "most": srcs.MAX_STEP_CALLS,
+                **self._sources_count(run, step, member),
                 # the documents the agent was shown a passage of in this visit: what a draft may cite (a guard reads it)
                 **({"read": seen["docs"]} if member.get("kind") in ("agent", "automation") else {})}
         return out
@@ -5927,6 +5928,15 @@ class Engine:
             {"_id": item["id"], "sources_seen.since": since, "sources_seen.step": step,
              "sources_seen.calls": {"$lt": srcs.MAX_STEP_CALLS}}, {"$inc": {"sources_seen.calls": 1}}) is not None
 
+    def _sources_count(self, run: dict, step, member: dict) -> dict:
+        """What an agent is told of how many documents its step's sources hold: ``{"documents": n}``, those the person the
+        step is for and the agent may both read now (the number only: what they are is ``sources_list``). Nothing for
+        anyone else, and 0 where there is no person to read for."""
+        if member.get("kind") != "agent":
+            return {}
+        person = self.sources_person(run, step)
+        return {"documents": srcs.count_readable(self.hub, person, member, step.sources) if person else 0}
+
     def sources_person(self, run: dict, step) -> dict | None:
         """The person a step's sources are read for: the member its ``sources_for`` names (a template, as ``assign_to``), else
         whoever started the run, when that is an active person. None when there is none: nothing is read then."""
@@ -5942,7 +5952,7 @@ class Engine:
 
     @_as_reader
     def sources(self, member: dict, item_id: str, name: str, args) -> dict:
-        """One call of a step's two sources tools (``sources_search``, ``sources_read``) by the agent holding the item:
+        """One call of a step's three sources tools (``sources_search``, ``sources_read``, ``sources_list``) by the agent holding the item:
         ``{"body", "error"}`` (``refused`` and ``spent`` as :meth:`internet` says them). The step must name sources; what is
         found is what the person the step is for (:meth:`sources_person`) may read now AND the agent may (``sources.readable``),
         and comes back framed as content. Each call is ``agent.sources`` on the track, the
@@ -5969,7 +5979,7 @@ class Engine:
             return {"body": text, "error": True, "refused": True, **({"spent": True} if spent else {})}
         tool = next((t for t in srcs.STEP_TOOLS if t["name"] == name), None)
         if tool is None:
-            return refuse(f"{name[:60]} is not a tool this step gives you: use sources_search or sources_read")
+            return refuse(f"{name[:60]} is not a tool this step gives you: use sources_search, sources_read or sources_list")
         problems = mcp.check_args(tool["schema"], args)
         if problems:
             return {"body": "the arguments have problems: " + "; ".join(problems), "error": True}
@@ -5982,6 +5992,12 @@ class Engine:
                           "not look up")
         state = self._sources_state(self.item(item_id))
         base["person"] = person["id"]
+        if name == "sources_list":  # what there is to read, never a passage: a document listed is not a document read
+            got = srcs.step_list(hub, person, member, step.sources, args.get("folder"), args.get("page"))
+            hub.track.append(member, srcs.TALK, subject, run_id=run["id"], cause=item.get("cause"), data={
+                **base, "status": "ok" if got["rows"] else "empty", "found": len(got["rows"]), "documents": got["total"],
+                "page": got["page"], **({"folder": str(args["folder"])[:200]} if args.get("folder") else {})})
+            return {"body": got["body"], "error": bool(got["unknown"])}
         if name == "sources_read":
             count = int(args["count"]) if args.get("count") else None
             got = srcs.step_read(hub, person, member, step.sources, str(args["ref"]), int(args["part"]), count)

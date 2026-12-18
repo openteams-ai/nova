@@ -55,6 +55,8 @@ COVERAGE = 0.2           # a passage must hold this share of what the question a
 ABSENT = 0.6             # a word of the question that no passage has weighs this much of the rarest one: a different wording is not a gap
 KEEP = 0.30              # and this share of the best passage's score
 LIMIT = 10000            # characters of one tool result, with its frame
+LIST_ROWS = 100          # documents one ``sources_list`` call names
+LIST_TITLE = 100         # characters of a title in the list (a title is a person's words, and the list is one call)
 READ_LIMIT = 4500
 WIDE_LIMIT = 20000       # characters of a read that asks for a count of passages (a whole short document), with its frame
 READ_FRAME = 1200        # of those, kept for the frame and the heading: the passages themselves fill the rest
@@ -449,14 +451,14 @@ def index_doc(hub, d: dict) -> dict:
     """The document's row in the index, rebuilt first when its content has changed since it was read."""
     want = _sha(d["text"]) if d["kind"] == "text" else d["blob"]
     row = hub.db.source_docs.get(d["key"])
-    if row and row["hash"] == want and row["extractor"] == EXTRACTOR and not _read_again(row, d):
+    if row and row["hash"] == want and row["extractor"] == EXTRACTOR and "words" in row and not _read_again(row, d):
         return row
     got, note = _blocks(hub, d)
     pas = passages(got["blocks"], d["title"]) if got else []
     title_terms = tokens(f"{d['title']} {d.get('label') or ''}")
     docrow = {"_id": d["key"], "ref": d["ref"], "kind": d["kind"], "field": d.get("field"), "blob": d.get("blob"),
               "name": d.get("name"), "title": d["title"], "hash": want, "extractor": EXTRACTOR, "n": len(pas),
-              "total": 0, "pages": (got or {}).get("pages"), "cut": bool((got or {}).get("cut")), "note": note,
+              "words": sum(len(b["text"].split()) for b in (got or {}).get("blocks") or []), "total": 0, "pages": (got or {}).get("pages"), "cut": bool((got or {}).get("cut")), "note": note,
               "at": _now()}
     rows = []
     for n, p in enumerate(pas):
@@ -537,7 +539,7 @@ def _fresh(hub, d: dict) -> dict | None:
     """The document's row in the index when it is there and current; None when it has to be read first."""
     want = _sha(d["text"]) if d["kind"] == "text" else d["blob"]
     row = hub.db.source_docs.get(d["key"])
-    return row if row and row["hash"] == want and row["extractor"] == EXTRACTOR else None
+    return row if row and row["hash"] == want and row["extractor"] == EXTRACTOR and "words" in row else None
 
 
 def search_specs(hub, person: dict, specs: list[dict], query: str, limit: int = 6, *, also: dict | None = None,
@@ -550,11 +552,7 @@ def search_specs(hub, person: dict, specs: list[dict], query: str, limit: int = 
     import time
     stop = time.monotonic() + budget if budget else None
     memo: dict = {}
-    docs = resolve(hub, specs, memo, cut=cut)
-    reach = hub.reach(person)
-    areach = hub.reach(also) if also else None
-    mine = [d for d in docs if readable(hub, person, d, memo, reach)
-            and (also is None or readable(hub, also, d, memo, areach))]
+    docs, mine, reach, areach = _shown_docs(hub, person, also, specs, memo, cut)
     kept = _kept_files(hub, person, also, docs, memo, reach, areach)
     rows, late = {}, 0
     for d in mine:
@@ -573,6 +571,18 @@ def search_specs(hub, person: dict, specs: list[dict], query: str, limit: int = 
                      "text": p["text"], "score": round(score, 3), "of": r["n"], "name": r.get("name"),
                      "cite": cite_of(hub, p["ref"], memo)})
     return {"hits": hits, "documents": len(mine), "late": late, **({"files_withheld": kept} if kept else {})}
+
+
+def _shown_docs(hub, person: dict, also: dict | None, specs: list[dict], memo: dict, cut: list | None = None):
+    """``(docs, mine, reach, areach)``: the documents the sources name, those among them ``person`` may be shown now and
+    ``also`` (an agent working for them) too, and the two members' reach. The one place a search, a read and a list are
+    held to the same access checks."""
+    docs = resolve(hub, specs, memo, cut=cut)
+    reach = hub.reach(person)
+    areach = hub.reach(also) if also else None
+    mine = [d for d in docs if readable(hub, person, d, memo, reach)
+            and (also is None or readable(hub, also, d, memo, areach))]
+    return docs, mine, reach, areach
 
 
 def _kept_files(hub, person: dict, also: dict | None, docs: list[dict], memo: dict, reach, areach) -> int:
@@ -645,6 +655,117 @@ def kept_doc(hub, person: dict, agent: dict, specs: list[dict], key: str) -> boo
     return bool(d is not None and _kept_files(hub, person, agent, [d], memo, hub.reach(person), hub.reach(agent)))
 
 
+# ------------------------------------------------------------------------------------------------ the list of what may be read
+PLACE = re.compile(r"[A-Z][A-Za-z0-9]*/[A-Za-z0-9_.-]+")
+
+
+def _place_reached(hub, person: dict, also: dict | None, ref: str, memo: dict, reach, areach) -> bool:
+    """Whether the record ``ref`` (a folder, a space, or any record) is one ``person`` and ``also`` may both be shown: its type
+    is one they read, and it is in their reach and out of no directive's. A folder that is not is neither named
+    nor taken as a place to look in."""
+    rec = _record(hub, ref, memo.setdefault("rec", {}))
+    t = ref.split("/", 1)[0]
+    if rec is None or hub.record_type(t) is None:
+        return False
+    for who, rch in ((person, reach), *(((also, areach),) if also is not None else ())):
+        if not hub.may_read(who, t) or hub.kept_from(who, ref, reaching=True, reach=rch):
+            return False
+    return True
+
+
+def within_docs(hub, person: dict, also: dict | None, mine: list[dict], within, memo: dict, reach, areach) -> list[dict] | None:
+    """Of ``mine`` (the documents both may read), those in ``within``: one document, by its key, or a place, by its record
+    (``Type/id``: a folder, a space, a template, a package: the records kept in it and in what is kept in it, and the
+    record itself). None when it names nothing there that both may read, which is said the same whether it does not
+    exist or is theirs not to see."""
+    within = str(within or "").strip()
+    if "#" in within:
+        return [d for d in mine if d["key"] == within] or None
+    if not PLACE.fullmatch(within) or not _place_reached(hub, person, also, within, memo, reach, areach):
+        return None
+    below = {within, *hub.owned_below(within)}
+    return [d for d in mine if d["ref"] in below]
+
+
+def list_specs(hub, person: dict, specs: list[dict], *, also: dict | None = None, folder: str | None = None, page: int = 1,
+               budget: float | None = None, cut: list | None = None) -> dict:
+    """The documents of a step's sources that ``person`` may be shown now and ``also`` (an agent working for them) too, as
+    rows, :data:`LIST_ROWS` to a page, in the order of their titles: ``{rows, total, page, pages, unknown}`` where a row is
+    ``{key, title, label, folder: {ref, title} | None, type, words, note}``. ``folder``: only those in that place or below
+    it (:func:`within_docs`); ``unknown`` is true when it names nothing the two may read. ``words`` is None for a file
+    not read yet (``budget``: seconds the index may take to read the files of this page). The folder is named only when
+    both may read it. Never a passage."""
+    import time
+    stop = time.monotonic() + budget if budget else None
+    memo: dict = {}
+    _, mine, reach, areach = _shown_docs(hub, person, also, specs, memo, cut)
+    unknown = False
+    if folder:
+        got = within_docs(hub, person, also, mine, folder, memo, reach, areach)
+        unknown, mine = got is None, got or []
+    mine.sort(key=lambda d: (d["title"].casefold(), d["key"]))
+    pages = max(1, -(-len(mine) // LIST_ROWS))
+    page = max(1, min(int(page or 1), pages))
+    rows = []
+    for d in mine[(page - 1) * LIST_ROWS:page * LIST_ROWS]:
+        row = None
+        if d["kind"] == "file":  # its words are counted when it is read: not at all once the budget is spent
+            row = _fresh(hub, d) if stop is not None and time.monotonic() > stop else index_doc(hub, d)
+        rt = hub.record_type_for_reading(d["ref"].split("/", 1)[0])
+        up = hub.direct_owner(_record(hub, d["ref"], memo.setdefault("rec", {})))
+        place = None
+        if up and _place_reached(hub, person, also, up, memo, reach, areach):
+            with hub.reading_as(None):
+                place = {"ref": up, "title": hub.title(_record(hub, up, memo["rec"])) or up}
+        words = len(d["text"].split()) if d["kind"] == "text" else (row["words"] if row else None)
+        rows.append({"key": d["key"], "title": d["title"], "label": d["label"] if d["kind"] == "file" else "",
+                     "folder": place, "type": (rt.label if rt is not None else "") or d["ref"].split("/", 1)[0],
+                     "words": words, "note": (row or {}).get("note") or ""})
+    return {"rows": rows, "total": len(mine), "page": page, "pages": pages, "unknown": unknown}
+
+
+def count_readable(hub, person: dict, agent: dict, specs: list[dict]) -> int:
+    """How many documents the sources name that ``person`` and ``agent`` may both be shown now (at most
+    :data:`MAX_DOCS` are counted): the one number the step's view gives an agent."""
+    return len(_shown_docs(hub, person, agent, specs, {}, [])[1])
+
+
+def _short(text: str, n: int) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
+def step_list(hub, person: dict, agent: dict, specs: list[dict], folder: str | None, page: int | None) -> dict:
+    """One ``sources_list`` of a step: ``{"body": framed text, "rows", "total", "unknown"}``. Each row says the key
+    ``sources_read`` and ``in`` take, the title, the folder it is kept in (by the key ``folder`` and ``in`` take), its type and its
+    length in words. A document listed is not a document read: it is cited only once a passage of it was shown."""
+    got = list_specs(hub, person, specs, also=agent, folder=folder, page=page or 1, budget=WARM_BUDGET, cut=[])
+    if got["unknown"]:
+        return {**got, "body": "there is no such folder among these documents that you may read: use a folder as an earlier "
+                               "list gave it, or leave folder out"}
+    if not got["rows"]:
+        return {**got, "body": "No documents among these that you may read" + (" are in that folder." if folder else ".")}
+    lines = []
+    for r in got["rows"]:
+        title = _short(r["title"], LIST_TITLE) + (f" (of {_short(r['label'], LIST_TITLE)})" if r["label"] else "")
+        kept = f"kept in {_short(r['folder']['title'], 60)} ({r['folder']['ref']})" if r["folder"] else "kept in no folder you may read"
+        length = ("no words Nova can read" if r["note"] else "not read yet" if r["words"] is None
+                  else f"{r['words']} words")
+        lines.append(f"{r['key']} | {title} | {kept} | {r['type']} | {length}")
+    first = (got["page"] - 1) * LIST_ROWS + 1
+    room, shown = WIDE_LIMIT - READ_FRAME, 0
+    while shown < len(lines) and room >= len(lines[shown]) + 1:  # whole rows only; the rest of a long page is left out, said so
+        room -= len(lines[shown]) + 1
+        shown += 1
+    more = (f" Ask for page {got['page'] + 1} for the next." if got["page"] < got["pages"] else "")
+    left = (f" {len(lines) - shown} more lines of this page were left out for length: name a folder to list fewer."
+            if shown < len(lines) else "")
+    head = (f"Documents you may read{' in that folder' if folder else ''}: {first} to {first + shown - 1} of "
+            f"{got['total']} (page {got['page']} of {got['pages']}).{more}{left} Each line: key | title | folder | type | "
+            "length. Listing a document does not read it: read it with sources_read, and cite only what you have read.\n")
+    return {**got, "body": framed(head + "\n".join(lines[:shown]))}
+
+
 # ------------------------------------------------------------------------------------------------ what the model is told
 def framed(body: str) -> str:
     """The words of the documents, as the model is given them: marked as content to read from the organization's own
@@ -656,7 +777,7 @@ def framed(body: str) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ a workflow step's tools
-# An agent doing a step that names ``sources`` is given these two tools and no others of the sources (``Engine.sources``
+# An agent doing a step that names ``sources`` is given these three tools and no others of the sources (``Engine.sources``
 # answers them, as the person the step is for, and puts each use on the track): the documents are the organization's
 # controlled ones, and each is cited by its key or number.
 SEARCH_SCHEMA = {"type": "object", "properties": {
@@ -684,7 +805,19 @@ STEP_READ_TOOL = {"name": "sources_read",
                                  "instead (as many as fit): part 0 and a large count reads a short document whole, and the "
                                  "answer says which parts it gave and where the next begins.",
                   "schema": STEP_READ_SCHEMA}
-STEP_TOOLS = (STEP_SEARCH_TOOL, STEP_READ_TOOL)
+LIST_SCHEMA = {"type": "object", "properties": {
+    "folder": {"type": "string", "maxLength": 200,
+               "description": "only the documents kept in this folder, or below it, as an earlier list gave it"},
+    "page": {"type": "integer", "minimum": 1, "description": f"which page of the list, from 1 ({LIST_ROWS} documents a page)"}},
+    "additionalProperties": False}
+STEP_LIST_TOOL = {"name": "sources_list",
+                  "description": "List the documents this step may read: each one's key, title, the folder it is kept in, its "
+                                 "type and its length in words, in the order of their titles. Use it to see what exists "
+                                 "before you search, or to find a document you know by its title. Listing a document does not "
+                                 "read it: read it with sources_read, and cite only what you have read. folder narrows the "
+                                 "list to one folder, as an earlier list gave it; page asks for the next one.",
+                  "schema": LIST_SCHEMA}
+STEP_TOOLS = (STEP_SEARCH_TOOL, STEP_READ_TOOL, STEP_LIST_TOOL)
 MAX_STEP_CALLS = 60       # calls to them in one visit to a step (the hub counts them, atomically, as it does the web's)
 WARM_BUDGET = 15.0        # seconds the first search of a visit may spend reading documents not indexed yet
 MAX_SEEN = 200            # documents a visit keeps the key of, for the guard that checks what the draft cites

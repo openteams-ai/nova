@@ -1,5 +1,5 @@
 """A workflow step may name the organization's own documents for the agent doing it (``"sources"``, ``nova/sources.py``).
-The agent is given two tools, ``sources_search`` and ``sources_read``, whether or not it reads the web; what they find is only
+The agent is given three tools, ``sources_search``, ``sources_read`` and ``sources_list``, whether or not it reads the web; what they find is only
 what the person the step is for (and the agent) may read now, and, for ``@in_use``, only records in force (a released
 controlled document, never a draft, one in review or a superseded one). Each call is ``agent.sources`` on the item, naming what
 was asked and which documents it came from and never a passage.
@@ -156,7 +156,7 @@ def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and
     assert h.may_read(analyst, "Document") and h.may_read(analyst, "SbirBatch")   # documents, as a grant: the batches are company documents too (owner's decision 2026-12-10)
 
 
-def test_every_analyst_drafting_step_is_given_the_two_tools_for_the_person_it_is_for_and_none_of_them_reads_the_web(firm):
+def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_is_for_and_none_of_them_reads_the_web(firm):
     """The company's own words reach the analyst only through the step's sources, as the person the step is for may read them,
     and never through a web tool: no step of the overlay lists an internet tool, the analyst has no search, and the steps people take
     name no sources (nothing of the documents is offered to anyone who is not the agent)."""
@@ -181,7 +181,7 @@ def test_every_analyst_drafting_step_is_given_the_two_tools_for_the_person_it_is
     draft = item_for(h, run, "fill")
     h.engine.claim(analyst, draft)
     view = h.engine.context(analyst, draft)
-    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read"] and view["sources"]["of"] == [DOC]
+    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read", "sources_list"] and view["sources"]["of"] == [DOC]
     assert "internet" not in view
     assert "provider:openteams-sbir-pages" not in view["context"]
     assert {"provider:dms-next-to-fill", "provider:openteams-sbir-kept-review", "provider:openteams-sbir-topic"} <= set(view["context"])
@@ -227,14 +227,14 @@ def test_the_demo_gives_the_dms_roles_to_the_lead_and_a_senior_engineer_and_not_
 
 
 # --------------------------------------------------------------------------------------------------- the tools
-def test_a_step_with_sources_gives_its_agent_the_two_tools_and_a_person_none_and_a_step_without_gives_nothing(firm):
+def test_a_step_with_sources_gives_its_agent_the_three_tools_and_a_person_none_and_a_step_without_gives_nothing(firm):
     h = firm
     run, item = analyst_item(h)
     view = h.engine.context(h.member(AGENT), item)
-    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read"]
+    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read", "sources_list"]
     assert view["sources"]["of"] == [DOC] and view["sources"]["read"] == [] and view["sources"]["most"] == sources.MAX_STEP_CALLS
     assert "internet" not in view          # the step names no internet tool: it reads no web, and offers none
-    assert set(SOURCE_TOOLS) == {"sources_search", "sources_read"}
+    assert set(SOURCE_TOOLS) == {"sources_search", "sources_read", "sources_list"}
     # a person's view of the same step names the sources and holds no tool
     step = h.workflow("openteams-sbir-batch")[0].step("review")
     person = h.engine._step_view(h.member("priya"), h.db.items.get(item), h.db.runs.get(run["id"]),
@@ -254,7 +254,7 @@ def test_a_web_agent_may_call_the_sources_route_and_write_the_event_for_a_step_i
     assert sources.TALK == "agent.sources"
 
 
-def test_an_agent_without_web_access_is_given_the_two_tools_in_the_same_loop_and_no_internet_tool():
+def test_an_agent_without_web_access_is_given_the_sources_tools_in_the_same_loop_and_no_internet_tool():
     docs = [{"name": n, "description": "d", "schema": {}} for n in ("sources_search", "sources_read")]
     ctx = _ctx()
     del ctx["internet"]            # a plain agent's step names no internet tool and the hub offers it none
@@ -684,3 +684,239 @@ def test_a_long_document_is_read_a_part_at_a_time_to_its_end_and_no_read_is_long
     assert [n for n in range(80) if f"Paragraph {n:03d}:" not in said] == []   # every paragraph came, to the last
     # the passages overlap only where one paragraph was cut: a paragraph is never lost between two reads
     assert "that is the end of the document" in calls[-1][2] and all("the next is part" in c[2] for c in calls[:-1])
+
+
+# ------------------------------------------------------------------------------------------ the list of what may be read (#270)
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def space_ref(h, name):
+    return next(f"DocumentSpace/{s['id']}" for s in h.records.search("DocumentSpace", limit=None) if s.get("name") == name)
+
+
+def folder_in(h, owner, title):
+    from dmstree import folder, ref as ref_of_record
+    return ref_of_record(folder(h, "priya", title, owner))
+
+
+def released_in(h, owner, title, body):
+    """A document of the company written by Priya and released by Ethan, kept in ``owner`` (a space or a folder)."""
+    from dmstree import link
+    from nova import office_write
+    word = h.add_file(h.member("priya"), "Document", office_write.docx(title, [("p", t) for t in body.split("\n\n")]),
+                      f"{title}.docx", DOCX)
+    data = {"title": title, "keeper": "priya", "file": word, "owned_by": link(owner),
+            **({} if owner.startswith("DocumentSpace/") else {"parent": link(owner)})}
+    ref = f"Document/{h.create_record(h.member('priya'), 'Document', data)['id']}"
+    release(h, ref, "priya", "ethan")
+    return ref
+
+
+def places(h):
+    """Documents in force in four places: a folder of the company's open space (with a folder of policies and one of reports
+    below it, and a document kept in the folder itself) and, in the private SBIR space, a folder of capture notes. Each says
+    something no other says. (The analyst may read documents and folders but not the spaces, so a space is never named to it.)"""
+    from test_openteams_sbir import COMPANY
+    open_, secret = space_ref(h, COMPANY), space_ref(h, "SBIR Documents")
+    root = folder_in(h, open_, "Company files")
+    policies, reports, capture = (folder_in(h, root, "Policies"), folder_in(h, root, "Reports"),
+                                  folder_in(h, secret, "Capture notes"))
+    return {"open": open_, "secret": secret, "root": root, "policies": policies, "reports": reports, "capture": capture,
+            "travel": released_in(h, policies, "Travel policy", "Flights are booked through the travel desk.\n\nHotels are capped at two hundred dollars."),
+            "annual": released_in(h, reports, "Annual report", "Revenue grew in the harbour division."),
+            "welcome": released_in(h, root, "Welcome note", "Welcome to the company, we mention the harbour often."),
+            "bid": released_in(h, capture, "Capture plan", "The harbour bid is led by the capture lead, in confidence.")}
+
+
+def keys(h, refs):
+    return {k: key_of_file(h, r) for k, r in refs.items() if k in ("travel", "annual", "welcome", "bid")}
+
+
+def for_person(h, who, run_step="review"):
+    """Make the step's documents be read for ``who`` (restored by the caller with the returned undo)."""
+    step = h.workflow("openteams-sbir-batch")[0].step(run_step)
+    old = step.sources_for
+    step.sources_for = who
+
+    def undo():
+        step.sources_for = old
+    return undo
+
+
+def listed(h, item, **args):
+    got = h.engine.sources(h.member(AGENT), item, "sources_list", args)
+    return got, [line.split(" | ") for line in got["body"].splitlines() if " | " in line and "Each line:" not in line]
+
+
+def test_the_list_gives_each_document_s_key_title_folder_type_and_length_in_the_order_of_their_titles(firm):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    got, rows = listed(h, item)
+    assert not got["error"] and got["body"].startswith("[DOCUMENT TEXT from the sources you were given")
+    assert [r[0] for r in rows] == [ks["annual"], ks["bid"], ks["travel"], ks["welcome"]]       # by title: Annual, Capture, Travel, Welcome
+    by = {r[0]: r for r in rows}
+    travel = by[ks["travel"]]
+    assert travel[1].startswith("Travel policy.docx") and f"kept in Policies ({refs['policies']})" == travel[2]
+    assert travel[3] == "Controlled document" and travel[4] == "14 words"   # its two paragraphs
+    assert f"kept in Company files ({refs['root']})" == by[ks["welcome"]][2]                      # one kept in the folder above the others
+    assert f"kept in Capture notes ({refs['capture']})" == by[ks["bid"]][2]
+    assert "Listing a document does not read it" in got["body"] and "page 1 of 1" in got["body"]
+
+
+def test_the_list_holds_only_what_the_person_the_step_is_for_and_the_agent_may_both_read(firm):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    everything = {ks["annual"], ks["bid"], ks["travel"], ks["welcome"]}
+    assert {r[0] for r in listed(h, item)[1]} == everything                     # Priya and the analyst reach the private space too
+    # for a person who holds nothing of the SBIR work: the private space's document is not listed, nor its folder named
+    undo = for_person(h, "jacob")
+    try:
+        got, rows = listed(h, item)
+        assert {r[0] for r in rows} == everything - {ks["bid"]}
+        assert "Capture" not in got["body"] and refs["capture"] not in got["body"] and refs["secret"] not in got["body"]
+        # and the number the agent is told of is theirs too
+        assert h.engine.context(h.member(AGENT), item)["sources"]["documents"] == 3
+    finally:
+        undo()
+    # for an agent that has no reach into the private space, working for the same person
+    priya = h.member("priya")
+    h._create_member(priya, {"id": "other-agent", "kind": "agent", "name": "Other agent", "sponsor": "priya", "roles": ["document-author"],
+                             "profile": {"model": "standin", "max_risk": "low", "skills": []}})
+    spec = [sources.parse_source(DOC)]
+    both = sources.list_specs(h, priya, spec, also=h.member("other-agent"))
+    assert {r["key"] for r in both["rows"]} == everything - {ks["bid"]} and both["total"] == 3
+    assert {r["key"] for r in sources.list_specs(h, priya, spec, also=h.member(AGENT))["rows"]} == everything
+    assert {r["key"] for r in sources.list_specs(h, priya, spec)["rows"]} == everything
+
+
+def test_a_folder_is_listed_only_when_both_may_read_it_and_a_folder_out_of_reach_is_no_folder(firm):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    got, rows = listed(h, item, folder=refs["policies"])
+    assert [r[0] for r in rows] == [ks["travel"]] and "in that folder" in got["body"]
+    assert {r[0] for r in listed(h, item, folder=refs["root"])[1]} == {ks["annual"], ks["travel"], ks["welcome"]}   # a folder holds what is below it
+    assert listed(h, item, folder=refs["open"])[0]["error"]                  # the space is not one the analyst may read: no such folder to it
+    assert [r[0] for r in listed(h, item, folder=refs["capture"])[1]] == [ks["bid"]]
+    empty = folder_in(h, refs["open"], "Nothing yet")
+    none, rows = listed(h, item, folder=empty)
+    assert not none["error"] and rows == [] and "No documents among these that you may read are in that folder" in none["body"]
+    undo = for_person(h, "jacob")
+    try:
+        unknown, rows = listed(h, item, folder=refs["capture"])
+        nothing, rows2 = listed(h, item, folder="DocumentFolder/nosuchfolder")
+        assert unknown["error"] and rows == [] and unknown["body"] == nothing["body"]   # said the same as a folder that is not there
+        assert "there is no such folder" in unknown["body"] and "Capture" not in unknown["body"]
+        assert {r[0] for r in listed(h, item, folder=refs["root"])[1]} == {ks["annual"], ks["travel"], ks["welcome"]}
+    finally:
+        undo()
+
+
+def test_a_listed_document_that_was_not_read_cannot_be_cited_until_a_passage_of_it_is_shown(firm):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    shown = h.key_of(refs["travel"])
+    assert listed(h, item)[1] and h.engine.context(h.member(AGENT), item)["sources"]["read"] == []   # listed: nothing read
+    from nova.pack import taken
+    guard = h.pack.guards["openteams-sbir-review"]
+    values = {"title": "Ten topics", "body": f"The travel policy [[{shown}]] says so.", "assessments": [], "gaps": ""}
+
+    def cites():
+        ctx = {**h.engine.context(h.member(AGENT), item), "by": {"id": AGENT, "kind": "agent"}}
+        return [p for p in guard(values, ctx, **taken(guard, hub=h)) if f"cites [[{shown}]]" in p]
+    assert cites()                                                       # not yet: it was only listed
+    read = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": ks["travel"], "part": 0})
+    assert not read["error"] and "Flights are booked" in read["body"]
+    assert not cites()                                                   # read, so it may be cited
+    assert [d["key"] for d in h.engine.context(h.member(AGENT), item)["sources"]["read"]] == [shown]
+
+
+def test_a_list_call_is_counted_and_on_the_track_with_what_was_asked_and_how_many_and_never_a_row(firm):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    run, item = analyst_item(h)
+    claimed(h, item)
+    before = len(events(h))
+    listed(h, item)
+    listed(h, item, folder=refs["policies"], page=1)
+    listed(h, item, folder="DocumentFolder/nosuchfolder")
+    assert h.engine.context(h.member(AGENT), item)["sources"]["calls"] == 3
+    ev = events(h)[before:]
+    assert [e["data"]["tool"] for e in ev] == ["sources_list"] * 3
+    a, b, c = (e["data"] for e in ev)
+    assert a["status"] == "ok" and a["found"] == 4 and a["documents"] == 4 and a["page"] == 1 and "folder" not in a
+    assert b["found"] == 1 and b["documents"] == 1 and b["folder"] == refs["policies"]
+    assert c["status"] == "empty" and c["found"] == 0
+    assert all(e["subject"] == f"item:{item}" and e["run_id"] == run["id"] and e["data"]["person"] == "priya" for e in ev)
+    blob = json.dumps([e["data"] for e in ev])
+    for row in (*ks.values(), "Travel policy", "Annual report", "Capture plan", "Welcome note", "Flights are booked"):
+        assert row not in blob
+    # it is one of the step's calls: when they are spent it is refused as the others are
+    h.db.items.update({"_id": item}, {"$set": {"sources_seen.calls": sources.MAX_STEP_CALLS}})
+    spent = h.engine.sources(h.member(AGENT), item, "sources_list", {})
+    assert spent["error"] and spent["spent"] and "which is all it has" in spent["body"]
+    bad = h.engine.sources(h.member(AGENT), item, "sources_list", {"page": 0})
+    assert bad["error"] and "arguments have problems" in bad["body"]
+
+
+def test_a_long_list_is_paged_in_the_order_of_titles_and_a_page_past_the_end_is_the_last(firm, monkeypatch):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    monkeypatch.setattr(sources, "LIST_ROWS", 3)
+    one, rows1 = listed(h, item)
+    two, rows2 = listed(h, item, page=2)
+    assert [r[0] for r in rows1] == [ks["annual"], ks["bid"], ks["travel"]] and "page 1 of 2" in one["body"] and "Ask for page 2" in one["body"]
+    assert [r[0] for r in rows2] == [ks["welcome"]] and "4 to 4 of 4" in two["body"] and "Ask for page" not in two["body"]
+    assert [r[0] for r in listed(h, item, page=9)[1]] == [ks["welcome"]]
+
+
+def test_the_step_s_view_says_how_many_documents_there_are_to_its_agent_and_the_prompt_says_it_in_one_line(firm):
+    h = firm
+    refs = places(h)
+    run, item = analyst_item(h)
+    claimed(h, item)
+    view = h.engine.context(h.member(AGENT), item)
+    assert view["sources"]["documents"] == 4
+    person = h.engine._step_view(h.member("priya"), h.db.items.get(item), h.db.runs.get(run["id"]),
+                                 h.workflow("openteams-sbir-batch")[0], h.workflow("openteams-sbir-batch")[0].step("review"))
+    assert "documents" not in person["sources"]                          # the number is for the agent
+    ctx = _ctx()
+    ctx["sources"] = {"tools": [{"name": "sources_list", "description": "d", "schema": {}}], "of": [DOC], "named": "Documents",
+                      "calls": 0, "most": 60, "documents": 4}
+    del ctx["internet"]
+    runner, client, gateway, sent = _runner([{"text": "", "calls": []}])
+    runner._research({"id": "bot", "name": "Bot"}, "i1", ctx, sent)
+    ask = gateway.seen[0][1][0]["body"]
+    assert "There are 4 documents among them that you may read: sources_list shows what there is." in ask
+    assert "see which of them you may read with sources_list" in gateway.seen[0][0]
+
+
+
+def test_a_document_indexed_before_lengths_were_kept_is_read_again_and_listed_with_its_length(firm):
+    h = firm
+    refs = places(h)
+    key = key_of_file(h, refs["travel"])
+    _, item = analyst_item(h)
+    claimed(h, item)
+    sources.warm(h, [sources.parse_source(DOC)])
+    row = h.db.source_docs.get(key)
+    assert row["words"] == 14
+    h.db.source_docs.replace({k: v for k, v in row.items() if k != "words"})     # an index made by the code before
+    assert sources._fresh(h, next(d for d in sources.resolve(h, [sources.parse_source(DOC)]) if d["key"] == key)) is None
+    row = next(r for r in listed(h, item)[1] if r[0] == key)
+    assert row[4] == "14 words" and h.db.source_docs.get(key)["words"] == 14

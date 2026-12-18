@@ -130,7 +130,7 @@ SHAPES = {
     "agent_source_versions": ('"agent_id@version"', "agent_id version status name title instructions sources "
                                                     "talk_roles model sponsor source author note created_at "
                                                     "approved_by approved_at based_on"),
-    "source_docs": ('"Type/id#field" or "Type/id#file:<sha16>"', "ref kind field blob name title hash extractor n "
+    "source_docs": ('"Type/id#field" or "Type/id#file:<sha16>"', "ref kind field blob name title hash extractor n words "
                                                                  "total pages cut note at"),
     "source_passages": ('"doc:n"', "doc ref n where text terms tf len"),
     # records

@@ -3620,7 +3620,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 if k == "how":
                     return self._how(v, me)
                 if k == "tool":  # an agent's call to the documents its task names, in words
-                    return {"sources_search": "searched the documents", "sources_read": "read a document"}.get(v, e(self.human(v)))
+                    return {"sources_search": "searched the documents", "sources_read": "read a document",
+                            "sources_list": "listed the documents"}.get(v, e(self.human(v)))
                 if f is not None and f["type"] == "choice":
                     return e(self._choice_label(f, v))
                 if k == "workflow":
