@@ -301,7 +301,7 @@ def test_the_analyst_fills_every_chunk_until_none_is_left_and_the_run_waits_in_d
     assert not people_comments(firm, ref)                                  # nothing was left, so there are no gaps to say
     assert any("No solicitation record was in force for this topic's solicitation" in c["body"] for c in comments_on(firm, ref))   # Nova's own note, written when the batch was accepted
     for ref_doc in documents_of(firm, ref):
-        assert any("Filled by the analyst agent" in c for c in history_comments(firm, ref_doc, "priya"))
+        assert any(f"Written by {firm.member(AGENT)['name']}, no document named" in c for c in history_comments(firm, ref_doc, "priya"))
     assert read(firm, subs["DEMO-C01-01"])["topic_number"] == "DEMO-C01-01"
 
 
@@ -470,8 +470,8 @@ def test_the_sme_who_took_the_escalated_step_fills_the_chunk_and_the_documents_s
     doc = shown["document"]
     states = {f["key"]: f["state"] for f in pf(firm).document_fields(firm, read(firm, doc))}
     assert all(states[t] == "filled" for t in shown["tags"])
-    assert any("Filled by Chloe Lavoie" in c or "Filled by Chloe" in c for c in history_comments(firm, doc, "priya"))
-    assert not any("Filled by the analyst agent" in c for c in history_comments(firm, doc, "priya") if "Chloe" in c)
+    assert any(f"Written by {firm.member('chloe')['name']}, no document named" in c for c in history_comments(firm, doc, "priya"))
+    assert not any(f"by {firm.member(AGENT)['name']}" in c for c in history_comments(firm, doc, "priya") if "Chloe" in c)
     fill_loop(firm, ref)                                                  # the rest goes on, to the SME's finish task
     assert stage(firm, ref) == "drafting" and left_of(firm, ref) == {}
 
@@ -1274,7 +1274,10 @@ def test_a_field_nova_filled_loses_its_filled_from_mark_once_a_person_writes_dif
     doc = read(firm, cover)
     data = firm.db.get_file(doc["file"]["blob"])[0]
     pf_ = lib.package_fields
-    assert pf_.unmark_written(doc, data, {"pi_name": "Ethan"}) is None                       # a field Nova did not fill: nothing to clear
+    assert pf_.unmark_written(doc, data, {"no_such_field": "Ethan"}) is None                 # a field Nova did not fill: nothing to clear
+    by_analyst = pf_.prefilled_by(doc)                                                         # the analyst's own fields are kept too, with its name
+    assert by_analyst["abstract"] == firm.member(AGENT)["name"] and "topic_number" not in by_analyst
+    assert "abstract" not in pf_.prefilled_by({"prefilled": pf_.unmark_written(doc, data, {"abstract": "A person's own words"})})
     now = lib.templates._held_words(data)["topic_number"]
     assert pf_.unmark_written(doc, data, {"topic_number": now}) is None
     text = pf_.unmark_written(doc, data, {"topic_number": "DEMO-OTHER-1"})                    # different words: it is the person's now

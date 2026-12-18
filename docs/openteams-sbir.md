@@ -232,13 +232,13 @@ content control with a tag, or a workbook's `fill_` name, as the template has th
 1. **What Nova knows, when the submission is made.** The accept step gives the package a value for each field whose tag (or
    `fill_` name without `fill_`) is one Nova knows: the topic's number and title, the agency, the solicitation, the program and phase, the closing date and the SME's name
    (`sbir_assign.known_values`). The history of each document says which it filled.
-2. **The analyst agent, a chunk at a time** (above). Each document's history says "Filled by the analyst agent (no person has checked these yet)" and lists what it marked.
+2. **The analyst agent, a chunk at a time** (above). Each document's history says "Filled by <the agent> from DOC-12 and DOC-31" (the documents it cited that it was shown) or "Written by <the agent>, no document named" (no person has checked these yet) and lists what it marked.
 3. **The SME.** The SME writes the rest in the office editor (**Edit**) or with **Fill in its fields** on each document's page, and reads what the agent wrote. The move **To management** is refused, in words that name each document by its key and title and each field by its title, while any field is empty, still shows guidance or is marked `{REQUIRES INPUT}` (the check `dms.package-filled` on the package's lifecycle): so the SME's finishing is the every-field check, and management never signs a submission with a field left.
 
 The SME has one task on a submission, not a track for each of its documents: the task is the submission's own, due ten days before the topic closes, and the refusal of **To management** is the checklist, each document by its key and title with the titles of the fields
 still to fill. An `SbirPackage` is a kind of document package that only its workflow sends for review and withdraws: its page offers **Send for review** and **Withdraw** to no one, at any stage (the workflow's moves are the ones). Each document's own
 page keeps **Fill in its fields**. Its form is in words: each field is asked by its title in the document, never its tag, with what the template
-shows in it; a field Nova filled holds those words and says where they came from (`Filled from SBIR-12`).
+shows in it; a field Nova filled holds those words and says where they came from (`Filled from SBIR-12`); one the analyst agent wrote says who wrote it and from which controlled documents it drew (`Filled by <agent> from DOC-12 and DOC-31`), or that it named none (`Written by <agent>, no document named`).
 
 ## The company's own documents
 

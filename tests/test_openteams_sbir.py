@@ -1597,7 +1597,7 @@ def test_a_submission_has_what_nova_knows_filled_when_made_and_the_analyst_s_ans
         assert red_cell(data, c) and (REQUIRES in cell(data, S1, c) or REQUIRES in part(data, "xl/sharedStrings.xml")), c
     assert not red_cell(data, "B2")
     said = " ".join(str(e.get("data")) for e in firm.db.events.find({"subject": cover}))
-    assert "Filled by the analyst agent" in said and f"Marked {REQUIRES} in red" in said
+    assert f"Written by {firm.member(AGENT)['name']}, no document named" in said and f"Marked {REQUIRES} in red" in said
     # the SME may not send it to management while a field is unanswered: each document by its key and title, each field by its title
     with pytest.raises(Invalid) as e:
         decide(firm, "ethan", sref, WF, "finish", "to-management", assign={f"{WF}/manage": "daniel"})

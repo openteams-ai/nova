@@ -10,6 +10,11 @@ What it holds: ``guard_fill`` (``GUARDS["openteams-sbir-fill"]``: the hard rules
 (``STANDINS["openteams-sbir-fill"]``: the model-free analyst, so the tests and a demo run with no model) and ``act_fill_document``
 (``openteams.sbir-fill-document``: the unread automation of the edge out of the analyst's step, ``UNREAD`` in ``sbir_hooks.py``).
 
+A value may cite the documents it was written from in double brackets, as ``[[DOC-12]]``: ``answers_of`` takes the citations out of the
+words (no ``[[`` ever reaches a Word file) and ``act_fill_document`` keeps, for each field, those the visit was shown (what the step read
+of the company's documents, and the month's kept review), by the key each goes by; the form and the document's history say them
+beside the field, or that none was named. One it was not shown is dropped and named in the chunk's comment, never a refusal.
+
 The action writes only the answers of the chunk it works out again itself, into that one draft document, each unanswered field
 marked ``{REQUIRES INPUT}`` in red for a person, the document's history saying the analyst agent filled them; and, when the analyst
 named what it could not establish, a comment on the submission, written by the workflow (the analyst agent only answers: Nova
@@ -42,9 +47,20 @@ def _one(text) -> str:
     return " ".join(str(text or "").split())
 
 
-def answers_of(raw) -> tuple[list[tuple[str, str]], list[str]]:
-    """The analyst's ``fields`` (a list of lines, or text of them) as ``([(tag, value)], lines that do not read)``, in order, each
-    value on one line. A line is ``TAG | value``; a value left empty after the bar is an answer of "cannot say" (kept, as ``""``)."""
+def lift(value) -> tuple[str, list[str]]:
+    """A value without its citations: ``(the words, [what each [[...]] named])``, in order, once each. The words are on one line,
+    with no ``[[`` or ``]]`` left (a stray one is dropped too) and no space left before the punctuation a citation followed.
+    What a citation names is the model's text, data to check against what was shown, never a key to trust."""
+    text = str(value or "")
+    named = list(dict.fromkeys(m.strip() for m in scripts.sbir_guards.DOC_LINK.findall(text) if m.strip()))   # noqa: F821
+    words = scripts.sbir_guards.DOC_LINK.sub(" ", text).replace("[[", " ").replace("]]", " ")   # noqa: F821
+    return re.sub(r"\s+([.,;:!?])", r"\1", _one(words)), named
+
+
+def answers_of(raw) -> tuple[list[tuple[str, str, list[str]]], list[str]]:
+    """The analyst's ``fields`` (a list of lines, or text of them) as ``([(tag, value, cited)], lines that do not read)``, in order, each
+    value on one line and without its ``[[DOC-12]]`` citations (``cited``: what they named, see :func:`lift`). A line is
+    ``TAG | value``; a value left empty after the bar is an answer of "cannot say" (kept, as ``""``)."""
     out, bad = [], []
     for line in raw if isinstance(raw, list) else str(raw or "").splitlines():
         text = str(line or "").strip().lstrip("-*").strip()
@@ -55,7 +71,7 @@ def answers_of(raw) -> tuple[list[tuple[str, str]], list[str]]:
         if not sep or not FIELD_TAG.match(tag):
             bad.append(text[:80])
         else:
-            out.append((tag, _one(value)))
+            out.append((tag, *lift(value)))
     return out, bad
 
 
@@ -118,7 +134,7 @@ def guard_fill(values, ctx, hub=None):
                         + "; ".join(bad[:5]))
     seen: dict[str, str] = {}
     twice, unknown = [], []
-    for tag, value in pairs:
+    for tag, value, _ in pairs:
         if tag in seen:
             twice.append(tag)
         elif tag not in tags:
@@ -244,6 +260,42 @@ def fill_standin(ctx):
             "reason": "answered from the topic's own words, and with plain sentences where it says nothing"}
 
 
+# ------------------------------------------------------------------------------------------------------------ sources
+FILL_STEP = "fill"   # the submission workflow's step the analyst answers; its item holds what the visit read
+
+
+def _seen_names(engine, run, step) -> dict[str, str]:
+    """What the analyst's visit to the fill step was shown, by every name a document may be cited by (``sbir_guards.shown_names``): the
+    company's documents it was shown a passage of (kept by the hub on the step's item, never by the model) and the month's kept review."""
+    item = ((run.get("steps") or {}).get(FILL_STEP) or {}).get("item")
+    read = engine._sources_state(engine.item(item))["docs"] if item else []
+    kept = scripts.sbir_providers.provide_kept_review(engine, run, step, None)   # noqa: F821
+    return scripts.sbir_guards.shown_names({"sources": {"read": read}, "context": {"provider:openteams-sbir-kept-review": kept}})   # noqa: F821
+
+
+def _plain(name: str) -> str:
+    """A name a model gave, as plain words for a note (no brackets, no @, at most 60 characters)."""
+    return " ".join(re.sub(r"[^\w .:/#-]", "", name).split())[:60]
+
+
+def _sources(engine, run, cited: dict[str, list[str]], step=None) -> tuple[dict[str, list[str]], list[str]]:
+    """What each field was written from: ``({tag: [the key of each document it cited and the visit was shown]}, [what it cited and was
+    not shown])``, the second without a name twice. A field that cited nothing has an empty list; a name that is not one the visit
+    was shown is dropped (it is the model's text, never a key to trust)."""
+    names = _seen_names(engine, run, step) if any(cited.values()) else {}
+    kept: dict[str, list[str]] = {}
+    dropped: list[str] = []
+    for tag, named in cited.items():
+        kept[tag] = []
+        for name in named:
+            key = names.get(name.casefold())
+            if key:
+                kept[tag] = list(dict.fromkeys([*kept[tag], key]))
+            elif (plain := _plain(name)) and plain not in dropped:
+                dropped.append(plain)
+    return kept, dropped
+
+
 # ------------------------------------------------------------------------------------------------------------ action
 def act_fill_document(engine, run, step, params, actor):
     """``openteams.sbir-fill-document``: the unread automation of the edge out of the analyst's step (``filled``; ``UNREAD`` in
@@ -255,7 +307,9 @@ def act_fill_document(engine, run, step, params, actor):
     written after reading words from outside when an agent said them (a person's hand-in says "what is still not known", and names no agent).
     When no chunk is left (a template with no fields), it writes nothing and says so: the workflow's next step finds nothing left and goes on to the SME. It
     raises, in words, when a chunk is shown and it writes and marks nothing (the chunk is already as the answers would make it), so
-    the workflow's ``on_fail`` takes the run to the SME and the run never loops.
+    the workflow's ``on_fail`` takes the run to the SME and the run never loops. A ``[[DOC-12]]`` in an answer is taken out of the words
+    (``answers_of``) and kept as the field's source when the visit was shown that document (``_sources``): the fill-in form and the
+    document's history say it beside the field, by the name of whoever answered; one it was not shown is dropped, named in the comment.
     ``{"written": n, "marked": m, "document": "Document/<id>", "summary"}``."""
     hub = engine.hub
     ref = str(run.get("record") or "")
@@ -273,10 +327,12 @@ def act_fill_document(engine, run, step, params, actor):
     shown = [str(f["key"]) for f in chunk["fields"]]
     pairs, _ = answers_of(params.get("fields"))
     given: dict[str, str] = {}
-    for tag, value in pairs:
-        if tag in shown:
-            given.setdefault(tag, value)
+    cited: dict[str, list[str]] = {}
+    for tag, value, named in pairs:
+        if tag in shown and tag not in given:
+            given[tag], cited[tag] = value, named
     values = {t: v for t, v in given.items() if v and not _placeholder(v)}
+    sources, dropped = _sources(engine, run, {t: cited[t] for t in values}, step)
     empty = set(shown)   # every tag of the chunk still unfilled after the write is marked for a person: one it left out or empty, and one whose answer the document refused (a sentence for a date)
     docref = str(chunk["document"])
     doc = hub.records.read(*docref.split("/", 1))
@@ -285,21 +341,26 @@ def act_fill_document(engine, run, step, params, actor):
     agent = _one(params.get("agent")) or "the analyst agent"
     said = f"Filled by {agent}" if str(params.get("by_kind") or "") == "person" else FILLED_BY
     with hub.db:   # a document that cannot be written leaves the submission as it was
-        got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said)
+        got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said, source=sources, by=agent)
     written, marked = len((got or {}).get("filled") or []), len((got or {}).get("marked") or [])
     if not written and not marked:
         raise ValueError(f"Nothing could be written into {chunk.get('key') or docref}: the analyst's answers changed none of its fields")
     gaps = str(params.get("gaps") or "").strip()
     commented = ""
-    if gaps:   # the workflow writes it: the analyst agent is a web agent, which writes only the draft of a step a person decides on
+    left_out = ""
+    if dropped:   # a citation of a document it was not shown: no source, and said once beside the gaps
+        left_out = (f"{agent} named documents it was not shown, so they are left out as sources: " if str(params.get("by_kind") or "") != "person"
+                    else "Documents named that were not shown to the one who wrote the answers are left out as sources: ") + ", ".join(dropped) + "."
+    if gaps or left_out:   # the workflow writes it: the analyst agent is a web agent, which writes only the draft of a step a person decides on
         try:
             from nova.hub import Denied, Invalid, NotFound
             from nova.live import live_of
             by_person = str(params.get("by_kind") or "") == "person"   # a person handed the chunk in: the note does not name the agent
             heading = "what is still not known" if by_person else "what the analyst agent could not establish"
-            live_of(hub).comment(engine.automation_actor(run), ref, f"{chunk.get('key') or docref}: {heading}. {gaps}"[:MAX_GAPS + 200],
+            body = " ".join(x for x in ((f"{heading}. {gaps}" if gaps else ""), left_out) if x)
+            live_of(hub).comment(engine.automation_actor(run), ref, f"{chunk.get('key') or docref}: {body}"[:MAX_GAPS + 200 + len(left_out)],
                                  run=str(run.get("id") or ""), outside=not by_person)
-            commented = " Its gaps are a comment on the submission."
+            commented = " Its gaps are a comment on the submission." if gaps else " The documents left out are a comment on the submission."
         except (Denied, Invalid, NotFound):   # the fields are written whatever happens to a note
             commented = " Its gaps could not be written as a comment."
     return {"written": written, "marked": marked, "document": docref,
