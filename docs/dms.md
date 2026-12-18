@@ -425,7 +425,23 @@ Tag, Title, What goes in it, Example, Kind (short text, narrative, number, date 
 - **`field_definitions.value_problems(definition, words)`** says in words why an answer does not fit its kind, limit or choices; an empty
   answer fits.
 
-Nothing in filling reads them yet: they are read here, and the refresh, the check and their use in filling follow.
+### Refresh and check (version 65)
+
+- **Refresh the field list** (`dms-template-definitions`, the action `dms.template-definitions`) is offered on a draft template. It
+  reads every document's fill-in fields (Word content controls with a tag, workbook `fill_` names) and writes the workbook as a new
+  version, or makes it when the template has none. A tag with no row gets one: its title, a Kind guessed from its control (a plain text
+  field is short text, a rich text field a narrative, a date field a date, a drop-down a choice, a cell by its number format), the
+  guidance it shows as What goes in it, Required yes, Answered by agent. **Used in** is written from the documents (their keys). A row
+  whose tag no document holds has its **Used in** emptied and "Unused: ..." put at the start of its **Remark** (taken off when the tag
+  comes back). Every other cell of an existing row, and every other part of the file, is kept as it is. Nothing is written when
+  nothing changes.
+- It comments on the template how many fields there are, how many lack a definition (no row, or a row that says nothing of what goes
+  in it), are unused or conflict. A **conflict** is a tag that is a different kind of field in different documents, or one defined
+  as a Kind its field cannot take (a choice in a plain text field, a number in a date field).
+- **`dms-template-undefined`** gives the same problems as lines. The step that sends a template for review (`revise`) warns with it in
+  its dialog; it warns and never refuses, so a template can be reviewed while its definitions are still being written.
+
+Nothing in filling reads the definitions yet: their use in filling follows.
 
 ## Version 11 (from 10)
 

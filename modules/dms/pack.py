@@ -504,7 +504,8 @@ provide_next_to_fill.per_visit = True
 
 
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left,
-             "dms-next-to-fill": provide_next_to_fill}
+             "dms-next-to-fill": provide_next_to_fill,
+             **lib.field_definitions.PROVIDERS}   # noqa: F821 - lib/field_definitions.py: the field list of a template
 
 
 def panel_fields_to_fill(hub, member, ref: str, rec: dict) -> dict | None:
@@ -962,6 +963,7 @@ ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_wi
 ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a released Word template (lib/templates.py, run first)
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
+ACTIONS.update(lib.field_definitions.ACTIONS)   # noqa: F821 - a template's field list refreshed from its documents (lib/field_definitions.py)
 ACTIONS.update(lib.word_tables.ACTIONS)   # noqa: F821 - a table field written into a Word file, and its drop-downs read back (lib/word_tables.py)
 GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
