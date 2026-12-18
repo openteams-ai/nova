@@ -195,7 +195,7 @@ KEYS = {
              "fields", "review_of",
              "not_by", "signer", "meaning", "meanings", "meanings_if_did", "say_why", "why_words", "unsigned", "checked", "agent_criteria", "action", "params",
              "persons_only", "block", "due", "escalate_to", "reassign_by", "priority", "assign_to", "default_to", "people_role", "for_each",
-             "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "sources", "sources_for",
+             "where", "until", "for", "at", "timeout", "moves", "requires_links", "internet", "sources", "sources_for", "scratch",
              "fields_from", "warn"},
     "automation": {"id", "title", "kind", "when", "action", "block", "params", "for_each", "where", "context",
                    "after", "to", "on_fail", "unread", "run_anyway"},
