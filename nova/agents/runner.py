@@ -90,6 +90,7 @@ STEP_EDITING = (
     "after it. If the instructions need no change, send no plan.")
 BAD_PLANS = 2           # edit plans a model may send before the agent tells the thread it could not (one correction)
 READ_CHARS = 16000     # characters of what it read that go into the answer's prompt (the newest first, cut to fit)
+CONTEXT_CHARS = 24000  # characters of JSON of what a step is given that the search stage is shown (cut to fit, every entry kept)
 READS_DOCS = "the organization's documents"
 
 
@@ -124,6 +125,77 @@ def fit_reads(read: list[dict], room: int = READ_CHARS) -> list[dict]:
         room -= len(text)
         out.append({"tool": r["tool"], "args": r["args"], "text": text, **({"error": True} if r.get("error") else {})})
     return out[::-1]
+
+
+def _json(value) -> str:
+    """``value`` as it is written into a prompt (what :func:`fit_context` measures)."""
+    return json.dumps(value, default=str, ensure_ascii=False)
+
+
+def _cut_at(value, cap: int):
+    """``value`` with every text longer than ``cap`` characters cut to its first ``cap``, followed by a note of how much
+    was kept. Recurses into dicts and lists; keys and anything that is not text are left alone. A text is cut only when
+    that makes it shorter (the note is part of what is sent)."""
+    if isinstance(value, str):
+        cut = f"{value[:cap]} (cut: the first {cap} of {len(value)} characters)"
+        return cut if len(cut) < len(value) else value
+    if isinstance(value, dict):
+        return {k: _cut_at(v, cap) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_cut_at(v, cap) for v in value]
+    return value
+
+
+def _longest_text(value) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, (list, tuple)):
+        return max((_longest_text(v) for v in value), default=0)
+    return 0
+
+
+def _fit_value(value, room: int):
+    """``value`` cut inside its longest texts until its JSON is at most ``room`` characters: the one cap on a text's
+    length that is as large as it can be, so the longest texts lose the most and shorter ones stay whole. If the room is
+    less than what its keys and short values need, they are kept and it stays longer."""
+    if len(_json(value)) <= room:
+        return value
+    lo, hi = 0, _longest_text(value)   # a cap of ``hi`` cuts nothing (it does not fit); ``lo`` is the least that can be done
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if len(_json(_cut_at(value, mid))) <= room:
+            lo = mid
+        else:
+            hi = mid
+    return _cut_at(value, lo)
+
+
+def fit_context(context: dict, room: int) -> dict:
+    """What a step is given (``context``, entry by entry), cut to as many characters of JSON as ``room`` allows and no
+    more than that: every top-level entry is kept, in its order, so no entry is lost whole to the ones before it. A
+    context whose JSON fits is returned as it is. Otherwise each entry has an even share of the room left after the
+    keys; an entry that fits its share is given whole and the room it leaves is shared among the longer ones (again,
+    until no more fit); a longer one is cut inside its longest text values, at any depth, never in its keys or short
+    values (a list of short strings stays whole), and each text that was cut ends with "(cut: the first N of M
+    characters)". Knows nothing of what any entry holds, and is the same for the same input. A context of only short
+    values and long keys may stay longer than ``room``."""
+    if len(_json(context)) <= room:
+        return context
+    keys = {k: len(_json({k: 0})) - 3 for k in context}                  # a key and its ": ", as written
+    left = room - 2 - 2 * (len(context) - 1) - sum(keys.values())         # braces and separators, then the keys, are fixed
+    sizes = {k: len(_json(v)) for k, v in context.items()}
+    long = list(context)
+    while long:                                                           # the water-filling: whole if it fits the share
+        share = max(left, 0) // len(long)
+        whole = [k for k in long if sizes[k] <= share]
+        if not whole:
+            break
+        left -= sum(sizes[k] for k in whole)
+        long = [k for k in long if k not in whole]
+    share = max(left, 0) // len(long) if long else 0
+    return {k: (_fit_value(v, share) if k in long else v) for k, v in context.items()}
 
 
 class Rejected(Exception):
@@ -588,7 +660,7 @@ class AgentRunner:
             ("For this step:\n" + step["instructions"]) if step.get("instructions") else "",
             (f"{back.get('by') or 'A person'} sent this work back to you after you passed it up, and said: "
              f"{json.dumps(back['note'], ensure_ascii=False)}") if back.get("note") else "",
-            "What the step is given:\n" + json.dumps(shown.get("context") or {}, default=str, ensure_ascii=False)[:12000],
+            "What the step is given:\n" + _json(fit_context(shown.get("context") or {}, CONTEXT_CHARS)),
             (f"There {'is 1 document' if n_docs == 1 else f'are {n_docs} documents'} among them that you may read: sources_list "
              "shows what there is.") if docs and isinstance(n_docs, int) and n_docs else "",
             f"Find what it needs {where} with your tools ({', '.join(t['name'] for t in tools)}).") if p)
