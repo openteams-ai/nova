@@ -586,21 +586,55 @@ def test_answer_sources_change_only_through_an_approved_proposal_and_taking_one_
     assert "grey cabinet" not in call(hub, row, "mention_search", KEYS)["body"]
 
 
-def test_the_agent_page_shows_answer_sources_and_its_form_proposes_them(wide):
-    hub, row, keys = wide
+def _agent_page(hub, who="rana"):
     app = App(hub, dev=True)
 
-    def go(method, path, body=b""):
-        code, _, out = _page(app, path, "rana", method, body)
+    def go(method, path, form=None):
+        import urllib.parse
+        body = urllib.parse.urlencode(form, doseq=True).encode() if form is not None else b""
+        code, _, out = _page(app, path, who, method, body)
         return code, out.decode()
-    assert 'name="answer_sources"' in go("GET", f"/team/{AGENT}")[1]
+    return go
+
+
+def test_the_agent_page_says_answer_sources_in_words_and_its_checkboxes_propose_them(wide):
+    hub, row, keys = wide
+    go = _agent_page(hub)
+    page = go("GET", f"/team/{AGENT}")[1]
+    assert 'name="answer_type" value="Document"' in page and 'name="answer_in_use" value="Document"' in page
+    assert "type:" not in page and "@in_use" not in page and 'name="answer_sources"' not in page
     profile = hub.member(AGENT)["profile"]
-    form = f"model={profile.get('model', '')}&max_risk=low&answer_sources=type%3ADocument%0D%0Atype%3ATemplate".encode()
+    form = {"model": profile.get("model", ""), "max_risk": "low", "answer_type": ["Document"], "answer_in_use": ["Document"]}
     assert go("POST", f"/team/{AGENT}/profile", form)[0] in (200, 303)
-    assert "type:Document, type:Template" in go("GET", f"/team/{AGENT}")[1]   # the proposal, shown against what is in force
+    assert hub.agent_profile_proposal(AGENT)["profile"]["answer_sources"] == ["type:Document@in_use"]
+    page = go("GET", f"/team/{AGENT}")[1]
+    assert "Controlled documents in use" in page and "type:" not in page and "@in_use" not in page   # the proposal's row, in words
     hub.approve_agent_profile(M(hub, "amara"), AGENT, hub.agent_profile_proposal(AGENT)["version"])
     page = go("GET", f"/team/{AGENT}")[1]
-    assert "type:Document\ntype:Template</textarea>" in page and "to answer a mention" in page
+    assert "reads Controlled documents in use to answer a mention" in page   # the versions table
+    assert 'name="answer_type" value="Document" checked' in page and 'name="answer_in_use" value="Document" checked' in page
+    assert "type:" not in page and "@in_use" not in page
+    go("POST", f"/team/{AGENT}/profile", {**form, "answer_in_use": []})   # the box for only those in use, cleared
+    assert hub.agent_profile_proposal(AGENT)["profile"]["answer_sources"] == ["type:Document"]
+
+
+def test_a_source_set_outside_the_form_is_shown_in_words_and_kept_when_the_form_is_saved(wide, monkeypatch):
+    hub, row, keys = wide
+    _propose(hub, [f"files:{keys}", f"tree:{keys}@in_use", "type:Document"])
+    go = _agent_page(hub)
+    page = go("GET", f"/team/{AGENT}")[1]
+    assert "the files of SOP-022 Keys" in page and "SOP-022 Keys and what is filed under it (in use only)" in page
+    assert keys not in page and "files:" not in page and "tree:" not in page and "@in_use" not in page
+    profile = hub.member(AGENT)["profile"]
+    form = {"model": profile.get("model", ""), "max_risk": "low", "answer_type": ["Document"], "note": "another change"}
+    go("POST", f"/team/{AGENT}/profile", {**form, "answer_type": []})   # the type unticked: the two records stay
+    # taking the type away only reduces what it reads: in force at once, and the two records are still named
+    assert hub.member(AGENT)["profile"]["answer_sources"] == [f"files:{keys}", f"tree:{keys}@in_use"]
+    # a record the viewer may not read, or one that is gone, is named by its type only, never by its id
+    real = hub.read_record
+    monkeypatch.setattr(hub, "read_record", lambda me, ref, **k: (_ for _ in ()).throw(Denied("no")) if ref == keys else real(me, ref, **k))
+    page = go("GET", f"/team/{AGENT}")[1]
+    assert keys not in page and keys.split("/")[1] not in page and "Controlled document (not shown)" in page
 
 
 # ------------------------------------------------------------------------------------------------ the answer in the thread
