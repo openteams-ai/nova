@@ -11,8 +11,7 @@ from __future__ import annotations
 import html
 import urllib.parse
 
-from .. import clock
-from ..history import row_diff
+from ..history import ACTORS, FILTERS, arrange, row_diff
 from ..schema import human as schema_human
 
 e = html.escape
@@ -20,9 +19,6 @@ e = html.escape
 PAGE = 50  # groups (writes) to a page
 KINDS = [("created", "★", "Created"), ("field", "✎", "Field"), ("move", "→", "Move"), ("signature", "✍", "Signature"),
          ("file", "📎", "File"), ("comment", "💬", "Comment")]
-ACTORS = [("people", "People", "person"), ("agents", "Agents", "agent"), ("services", "Services", "service"),
-          ("automations", "Automations", "automation")]
-FILTERS = ("actor", "kind", "from", "to", "order")
 CUT_LINE, CUT_LINES = 160, 12
 
 
@@ -60,15 +56,7 @@ class HistoryPages:
             return "<p class='muted'>No history.</p>"
         asked = {k: (q.get(k) or "").strip() for k in FILTERS}
         newest = asked["order"] != "oldest"
-        shown = self._history_filtered(rows, asked)
-        groups: list[list[dict]] = []
-        for r in shown:
-            if groups and groups[-1][0]["group"] == r["group"]:
-                groups[-1].append(r)
-            else:
-                groups.append([r])
-        if newest:
-            groups.reverse()
+        groups = arrange(rows, asked, self.hub.engine.zone())
         try:
             page = max(1, int(q.get("hp") or 1))
         except ValueError:
@@ -93,31 +81,11 @@ class HistoryPages:
             nav.append(link(page + 1, "Older" if newest else "Newer"))
         count = (f"<p class='muted small'>{len(groups)} {'entry' if len(groups) == 1 else 'entries'}"
                  f"{f', page {page} of {last}' if last > 1 else ''}.</p>")
-        return self._history_filters(me, rows, asked, url) + count + table + (
+        sheet = urllib.parse.urlencode(kept).replace("&", "&amp;")
+        export = (f'<p class="hist-export"><a href="/records/{e(ref)}/history.csv{"?" + sheet if sheet else ""}">'
+                  f'Export this history (CSV)</a></p>')
+        return self._history_filters(me, rows, asked, url) + count + export + table + (
             f"<p class='hist-pages'>{' · '.join(nav)}</p>" if nav else "")
-
-    def _history_filtered(self, rows: list[dict], asked: dict) -> list[dict]:
-        """The rows that match the filters (each a GET parameter, so a link carries it)."""
-        kinds = {k for k in asked["kind"].split(",") if k}
-        actor = asked["actor"]
-        zone = self.hub.engine.zone()
-
-        def day(r) -> str:
-            return clock.shown(r["at"], zone)[:10]
-        out = []
-        for r in rows:
-            if kinds and r["kind"] not in kinds:
-                continue
-            if actor:
-                kind = next((k for name, _, k in ACTORS if name == actor), None)
-                if (r["actor"]["kind"] != kind) if kind else (r["actor"]["id"] != actor):
-                    continue
-            if asked["from"] and day(r) < asked["from"]:
-                continue
-            if asked["to"] and day(r) > asked["to"]:
-                continue
-            out.append(r)
-        return out
 
     def _history_filters(self, me, rows: list[dict], asked: dict, url: str) -> str:
         people = {}
