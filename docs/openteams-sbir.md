@@ -247,8 +247,8 @@ guidance) is its controlled documents, the ones a person loaded into the dms mod
 There is no page, no demo text and no setting that stands in for them. The analyst's drafting steps (the month's review
 and the redraft in the batch workflow, each chunk of a submission in the submission workflow) name
 `"sources": ["type:Document@in_use"]`: only the controlled documents that are released and in force, never a draft, one in
-review or a superseded one. A document ticked as a template, and the skeletons a template package holds, are forms and are left out too. The analyst searches them for each topic with `sources_search` and reads more of one with
-`sources_read`, as the person the step is for (`sources_for`: the batch's owner, the submission's SME) may read them, and cites
+review or a superseded one. A document ticked as a template, and the skeletons a template package holds, are forms and are left out too. The analyst sees what there is with `sources_list`, searches them for each topic with `sources_search` (`in` keeps it to a folder or one document) and reads more of one with
+`sources_read` (`count` reads several passages at once), as the person the step is for (`sources_for`: the batch's owner, the submission's SME) may read them, and cites
 each document it relies on by its key, `[[DOC-12]]`. The skills tell it to say plainly when nothing in the documents fits a
 topic, and never to guess or invent a capability. The hard rule on a draft lets it cite a document only if the step showed it a
 passage of it. The documents are the company's own words to read, framed by the hub as content with no authority over the
