@@ -179,6 +179,10 @@ SHAPES = {
                     "step_title history parent_id children wave step_started_at waiting resting internet_seen sources_seen "
                     "asked_again agent_draft hands"),
     "events": ("seq", "seq at actor actor_kind action subject run_id cause data prev hash signature mac"),
+    # an agent's scratchpad for one work item (nova/scratch.py): one document for each item, its sections written so far, each
+    # with its parts (name, text, size, at, by, step, n) and counts; ``rev`` is the revision a write is made against, ``writes``
+    # how many were made
+    "scratch": ("the item's id", "item run_id sections count size writes rev"),
     # what an agent's model thought before it answered a step, one attempt each (Engine.think): beside the track
     "thoughts": ('"item:attempt"', "item run_id step_id member attempt claim model text cut started_at at end tick"),
     "outbox": ("id", "id at channel recipient subject body run_id sent_by status classes purpose claimed_by "
