@@ -1100,6 +1100,44 @@ def test_a_passage_that_two_results_hold_is_given_once_in_the_later_one_and_a_re
     assert said_once([two]) == ([two], 0)
 
 
+def test_a_read_that_asks_for_a_count_is_said_once_only_for_the_same_count_never_for_a_plain_read_of_its_part():
+    plain = {"tool": "sources_read", "args": {"ref": "DOC-2", "part": 3}, "text": "plain " * 20, "error": False}
+    five = {"tool": "sources_read", "args": {"ref": "DOC-2", "part": 3, "count": 5}, "text": "five " * 20, "error": False}
+    two = {"tool": "sources_read", "args": {"ref": "DOC-2", "part": 3, "count": 2}, "text": "two " * 20, "error": False}
+    got, once = said_once([plain, five, two])
+    assert (got, once) == ([plain, five, two], 0)                               # three different reads: each is given
+    got, once = said_once([five, plain, {**five, "text": "five " * 20 + "!"}, two])
+    assert once == 1 and got[0]["text"] == "(this passage is given once, in a later read)"   # the same count again: said once
+    assert got[1] == plain and got[3] == two                                    # the plain read of the same part and the other count stay
+
+
+def test_a_count_read_and_a_list_are_cut_like_any_result_keeping_their_head_and_their_frame(firm):
+    h = firm
+    ref = long_document(h)
+    places(h)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    key = key_of_file(h, ref)
+    read = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": key, "part": 2, "count": 100})
+    result = {"tool": "sources_read", "args": {"ref": key, "part": 2, "count": 100}, "text": read["body"], "error": False}
+    listing = h.engine.sources(h.member(AGENT), item, "sources_list", {})
+    rows = {"tool": "sources_list", "args": {}, "text": listing["body"], "error": False}
+    assert said_once([result, rows]) == ([result, rows], 0)                     # neither holds a passage a search names
+    kept, dropped, cut = fit_results([result, rows], _wide(rows) + 3000)
+    assert dropped == 0 and cut == 1 and kept[1] == rows                        # the newest is whole, the read is cut to what is left
+    text = kept[0]["text"]
+    assert text.startswith("[DOCUMENT TEXT") and "(parts 2 to " in text and "(cut: the first" in text
+    assert text.endswith("[END OF DOCUMENT TEXT]") and _wide(kept) <= _wide(rows) + 3000
+    kept, dropped, cut = fit_results([result, rows], _wide(rows) + 100)       # too little left for the read to be worth keeping
+    assert (kept, dropped, cut) == ([rows], 1, 0)
+    kept, dropped, cut = fit_results([result, rows], _wide([result, rows]) - 2000)   # a read is cut before a later list, which is a result like the others
+    assert (dropped, cut) == (0, 1) and kept[1] == rows and "(cut: the first" in kept[0]["text"]
+    big = {**rows, "text": "[DOCUMENT TEXT]\n" + "\n".join(f"Document/x{n}#file:{n:016d} | Title {n} | kept in F | Controlled document | 9 words"
+                                                       for n in range(100)) + "\n" + "[END OF DOCUMENT TEXT]"}
+    kept, dropped, cut = fit_results([big], _wide(big) // 2)                      # a full page of the list, cut to a small window
+    assert (dropped, cut) == (0, 1) and kept[0]["text"].startswith("[DOCUMENT TEXT]") and kept[0]["text"].endswith("[END OF DOCUMENT TEXT]")
+
+
 def test_results_are_cut_newest_first_each_keeping_its_frame_and_the_oldest_are_left_out_when_too_little_remains():
     rs = [search_result(hit(f"DOC-{i}", 1, f"w{i} " * 1000), query=f"q{i}") for i in range(5)]
     assert fit_results(rs, _wide(rs) + 10) == (rs, 0, 0)                        # fits: as they are

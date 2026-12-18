@@ -214,7 +214,8 @@ def _wide(value) -> int:
 def said_once(results: list[dict]) -> tuple[list[dict], int]:
     """``results`` (``[{tool, args, text, error}]``, in order) with a passage that two of them hold given once: the
     later result keeps it, the earlier one says it is given there, in the place of its words. A passage is a search hit's
-    document and passage number; a read is the same document and part asked again. Returns the results and how many
+    document and passage number; a read is the same document, part and count asked again (a read of 5 passages from
+    part 3 is not a plain read of part 3, which gives parts 2 to 4). Returns the results and how many
     passages were said once. The same input gives the same output."""
     seen: set = set()
     out, once = [], 0
@@ -224,7 +225,7 @@ def said_once(results: list[dict]) -> tuple[list[dict], int]:
             continue
         args = r.get("args") or {}
         if r.get("tool") == "sources_read":
-            key = ("read", str(args.get("ref")), str(args.get("part")))
+            key = ("read", str(args.get("ref")), str(args.get("part")), str(args.get("count")))  # a count read is not a plain read
             if key in seen:
                 out.append({**r, "text": "(this passage is given once, in a later read)"})
                 once += 1
