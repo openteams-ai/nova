@@ -21,7 +21,8 @@ provider whose key the server holds (Claude), by a second policy owner approving
 unless both say so, for that agent; a profile naming one that is neither listed nor allowed to be asked for is refused
 when it is proposed. The profile form offers every model such a provider's own list names, and says why when it
 cannot be picked (:meth:`ModelGateway.offered`). Each call that sends a step off the premises is written on the track (``item.model_used``: the
-model, who served it and where, the tokens it used), so the organization can say what went where.
+model, who served it and where, the tokens it used, and the sizes in characters of the parts of what it was sent), so the
+organization can say what went where; a call to a model here is written the same way (``local``), with no residency to say.
 
 What goes off the premises is a record's values, never a file, unless the pack says otherwise below. Documents are read here, by models on the premises:
 an agent whose profile's ``model`` is off the premises names no ``vision_model`` or ``reading_model`` (one that does
@@ -83,6 +84,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from types import SimpleNamespace
 from . import decimals, web_access
 from .fields import when_asked
 
@@ -418,6 +420,14 @@ def _said_once(context: dict) -> dict:
     return out
 
 
+# The entries a runner adds to a step's context after the work's own: what its search stage read (the sources', the
+# web's) and the line saying what was left out to make the prompt fit. They follow the part of a prompt that stays
+# the same between visits of a step (``Prompt.held``), so what is fitted to the window never changes that part.
+LEFT_OUT = "prompt:left_out"
+AFTER_HELD = ("sources:results", "web:results", LEFT_OUT)
+CHARS_PER_TOKEN = 3  # what a prompt is measured by: three characters to a token, cautious, no tokenizer (a backend that counts differently is still held to its window)
+
+
 class Prompt(str):
     """A step prompt: the text, and ``held``, the number of characters at its start that stay the same from one visit
     of the step to the next (a loop's later rounds), which a backend may cache. 0: none."""
@@ -459,7 +469,7 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
     moving_keys = [k for k in ctx.get("per_visit") or () if k in got]
     held = 0
     if moving_keys:  # a loop's next piece: what stays the same between visits comes first, so a backend may reuse it
-        moving_keys += [k for k in ("sources:results", "web:results") if k in got and k not in moving_keys]
+        moving_keys += [k for k in AFTER_HELD if k in got and k not in moving_keys]
         kept = {k: v for k, v in got.items() if k not in moving_keys}
         parts.append("<context>\n" + json.dumps(kept, indent=1, default=str) + "\n</context>")
         held = len("\n\n".join(parts))
@@ -488,6 +498,18 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
     prompt = Prompt("\n\n".join(parts))
     prompt.held = held
     return system, prompt
+
+
+def prompt_sizes(system: str, prompt: str, ctx: dict) -> dict:
+    """What a step's prompt is made of, in characters, for the track: the system prompt, the instructions (the skill's and the
+    step's), each entry of the context as it is written into the prompt (the key only, never a word of it), what the agent's
+    searches brought back (``results``), and the whole. A number for each part, so what a window is spent on can be read back."""
+    step, skill = ctx.get("step") or {}, ctx.get("skill") or {}
+    got = _said_once(ctx.get("context") or {})
+    wide = lambda v: len(json.dumps(v, indent=1, default=str))  # noqa: E731 - as the prompt writes it
+    return {"system": len(system), "instructions": len(skill.get("instructions") or "") + len(step.get("instructions") or ""),
+            "context": {k: wide(v) for k, v in got.items() if k not in AFTER_HELD[:2]},
+            "results": sum(wide(got[k]) for k in AFTER_HELD[:2] if k in got), "total": len(system) + len(prompt)}
 
 
 def parse_answer(text: str) -> dict:
@@ -1264,6 +1286,12 @@ class ModelGateway:
         name = (spec or "standin").partition("/")[0]
         return min(ANSWER_TOKENS, window // 4) if name == "anthropic" else min(8192, window // 4)
 
+    def prompt_room(self, spec: str) -> int:
+        """The characters a step's prompt (the system prompt and the prompt) may have for this model: its window, less the room
+        kept for the answer (:meth:`answer_room`), at :data:`CHARS_PER_TOKEN` characters to a token. Nothing is cut to this
+        here: the runner fits what it adds to it, and a local model refuses what its window does not hold."""
+        return max(0, self.context_window(spec) - self.answer_room(spec)) * CHARS_PER_TOKEN
+
     def external(self, spec: str) -> bool:
         """Whether a model sends what it is given off the premises (its backend says, for that model: an Ollama or
         LiteLLM server may serve some models here and others elsewhere). ``standin`` never does."""
@@ -1412,11 +1440,12 @@ class ModelGateway:
         return b, model
 
     def _sent(self, spec: str, agent: dict | None, level: str | None = None) -> dict | None:
-        """What the track is told of a call that sends a step off the premises (None for one that stays here): the
-        model, and who runs it and where (by the pack, not by the runner's say), and the thinking level it was asked
-        for, when one was. No file goes with one."""
-        if not self.external(spec):
-            return None
+        """What the track is told of a call: the model, and for one off the premises who runs it and where (by the pack,
+        not by the runner's say), and the thinking level it was asked for, when one was. No file goes with one. A model
+        here is told too (``local``: no residency to say, the sizes of what it was sent are the use); a stand-in never is."""
+        if not self.external(spec):  # a model here is written as well, with the sizes of what it was sent (never a stand-in)
+            return None if (spec or "standin").partition("/")[0] == "standin" else {"spec": spec, "local": True,
+                                                                                    **({"thinking": level} if level else {})}
         where = self.hosted(agent).get(spec) or {}
         return {"spec": spec, "provider": where.get("provider"), "region": where.get("region"),
                 **({"thinking": level} if level else {})}
@@ -1486,22 +1515,10 @@ class ModelGateway:
         template = json.dumps({k: "" for k in keys}, indent=4, ensure_ascii=False)
         return read_fields(backend.read(model, READ_FIELDS + template, [picture], {**call, "keys": keys}), keys)
 
-    def answer(self, agent: dict, ctx: dict, organization: str = "the organization", pictures=(), thinking=None,
-               audit=None) -> dict:
-        """``{"answer", "escalate", "reason", "model"}`` for the work item described by ``ctx``. ``pictures``: the
-        pictures its step carries ({name, contentType, size}, and ``data`` for one fetched to be shown), shown only
-        to the profile's ``vision_model``, which is given nothing else the step reads (:func:`picture_alone`); any
-        other model is told what it is not shown. Files read for the step (:meth:`read`) are answered from by the
-        profile's ``model``, given nothing else the step reads either: the words read go in the skill's ``words``
-        field, and the fields its form gives (:func:`read_answer`) in theirs, as read, and the model is not asked
-        them; one the step requires that was not read goes to a person, unasked. ``thinking``: a :class:`Thinking`
-        the model's thinking goes to, as it comes. ``audit``: called with what was sent, when the model that answers
-        is off the premises (:meth:`_sent`).
-
-        The vision model is shown what it takes (:meth:`takes`), up to :data:`MAX_SHOWN` bytes in all; a picture
-        beyond that is one it is told it cannot see. A model off the premises is shown nothing and given nothing read
-        from a file: the step's files reach it as their names alone (:func:`files_withheld`), unless the pack lets it
-        be given files (:meth:`files_allowed`)."""
+    def _prepare(self, agent: dict, ctx: dict, organization: str = "the organization", pictures=()) -> "SimpleNamespace":
+        """What :meth:`answer` sends for ``ctx``, as far as the prompt: the model's spec, the context as that model is
+        given it (files withheld, a picture's reading put in), the system prompt and the prompt, the pictures shown, and
+        what the step carries that was read (``read``, ``words``, ``given``) or could not be (``unread``). Calls no model."""
         profile = agent.get("profile") or {}
         # a profile that names no model is an agent added before the hub gave one: it answers with Nova's default
         spec = profile.get("model") or default_model()
@@ -1518,9 +1535,8 @@ class ModelGateway:
         read = read_files(ctx)
         words = ((ctx.get("skill") or {}).get("reading") or {}).get("words") if read else None
         given, unread = read_answer(ctx, read) if read else ({}, [])
-        if unread:  # nothing to answer it from: the answering model is not asked what the reading did not give
-            return {"answer": {}, "escalate": True, "reason": "; ".join(unread) + ": a person reads the picture",
-                    "model": next(iter(read.values()))["reading"]["by"]}
+        if unread:
+            return SimpleNamespace(unread=unread, read=read)
         if shown or read:
             ctx = picture_alone(ctx)
         if shown:
@@ -1528,20 +1544,54 @@ class ModelGateway:
         for name in ([words] if words else []) + list(given):
             ctx = without_field(ctx, name)
         spec = "standin" if self.scripted else spec
-        backend, model = self.backend(spec, agent)
         pack = getattr(self.hub, "pack", None)
         rules = (pack.organization.get("agent_rules") if pack else None) or []
         system, prompt = build_prompt(agent, ctx, organization, rules, shown=shown, unseen=unseen,
                                       read=[{"name": v.get("name"),
                                              "contentType": v.get("picture") or v.get("contentType")}
                                             for v in read.values()])
+        return SimpleNamespace(unread=[], read=read, spec=spec, ctx=ctx, system=system, prompt=prompt, shown=shown,
+                               words=words, given=given)
+
+    def prompt_size(self, agent: dict, ctx: dict, organization: str = "the organization", pictures=()) -> tuple[int, int]:
+        """``(size, room)``: the characters the prompt of ``ctx`` has (the system prompt and the prompt, as :meth:`answer` would send
+        them) and the characters the agent's model allows (:meth:`prompt_room`). Calls no model."""
+        step = self._prepare(agent, ctx, organization, pictures)
+        if step.unread:
+            return 0, self.prompt_room(self.spec_of(agent))
+        return len(step.system) + len(step.prompt), self.prompt_room(step.spec)
+
+    def answer(self, agent: dict, ctx: dict, organization: str = "the organization", pictures=(), thinking=None,
+               audit=None) -> dict:
+        """``{"answer", "escalate", "reason", "model"}`` for the work item described by ``ctx``. ``pictures``: the
+        pictures its step carries ({name, contentType, size}, and ``data`` for one fetched to be shown), shown only
+        to the profile's ``vision_model``, which is given nothing else the step reads (:func:`picture_alone`); any
+        other model is told what it is not shown. Files read for the step (:meth:`read`) are answered from by the
+        profile's ``model``, given nothing else the step reads either: the words read go in the skill's ``words``
+        field, and the fields its form gives (:func:`read_answer`) in theirs, as read, and the model is not asked
+        them; one the step requires that was not read goes to a person, unasked. ``thinking``: a :class:`Thinking`
+        the model's thinking goes to, as it comes. ``audit``: called with what was sent, when the model that answers
+        is off the premises (:meth:`_sent`).
+
+        The vision model is shown what it takes (:meth:`takes`), up to :data:`MAX_SHOWN` bytes in all; a picture
+        beyond that is one it is told it cannot see. A model off the premises is shown nothing and given nothing read
+        from a file: the step's files reach it as their names alone (:func:`files_withheld`), unless the pack lets it
+        be given files (:meth:`files_allowed`)."""
+        step = self._prepare(agent, ctx, organization, pictures)
+        if step.unread:  # nothing to answer it from: the answering model is not asked what the reading did not give
+            return {"answer": {}, "escalate": True, "reason": "; ".join(step.unread) + ": a person reads the picture",
+                    "model": next(iter(step.read.values()))["reading"]["by"]}
+        spec, ctx, words, given, read = step.spec, step.ctx, step.words, step.given, step.read
+        backend, model = self.backend(spec, agent)
         if thinking is not None:
             thinking.model = spec
         level = self.level(agent)
         sent = self._sent(spec, agent, level)
+        if sent is not None:
+            sent = {**sent, "sizes": {**prompt_sizes(step.system, step.prompt, ctx), "room": self.prompt_room(spec)}}
         try:
-            out = backend(model, system, prompt, envelope(ctx["schema"]), {**ctx, "agent": agent.get("id", "")},
-                          pictures=shown, thinking=thinking, **({"level": level} if level else {}))
+            out = backend(model, step.system, step.prompt, envelope(ctx["schema"]), {**ctx, "agent": agent.get("id", "")},
+                          pictures=step.shown, thinking=thinking, **({"level": level} if level else {}))
         except ModelError as exc:
             self._told(audit, sent, "answer", error=exc)
             raise
@@ -1600,8 +1650,12 @@ class ModelGateway:
             thinking.model = spec
         level = self.level(agent)
         sent = self._sent(spec, agent, level)
+        convo = rounds(messages)
+        if sent is not None:  # the conversation so far: what the window is spent on, as far as it is told here
+            sent = {**sent, "sizes": {"system": len(system), "total": len(system) + len(json.dumps(convo, default=str)),
+                                      "room": self.prompt_room(spec)}}
         try:
-            out = backend.chat(model, system, rounds(messages), tools,
+            out = backend.chat(model, system, convo, tools,
                                {**(ctx or {}), "agent": agent.get("id", ""), "messages": messages,
                                 **({"held_tools": held} if held and not tools else {})}, thinking=thinking,
                                **({"level": level} if level else {}))

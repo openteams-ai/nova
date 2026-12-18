@@ -31,13 +31,14 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import time
 import urllib.error
 import urllib.request
 
 from .. import filetext, web_access
 from .. import sources as srcs
-from ..models import Looped, ModelError, ModelGateway, NotAllowed, Thinking, default_model, files_withheld, read_files
+from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, Thinking, default_model, files_withheld, read_files
 from .. import decimals
 from ..fields import FOR_A_PERSON
 
@@ -196,6 +197,103 @@ def fit_context(context: dict, room: int) -> dict:
         long = [k for k in long if k not in whole]
     share = max(left, 0) // len(long) if long else 0
     return {k: (_fit_value(v, share) if k in long else v) for k, v in context.items()}
+
+
+# ------------------------------------------------------------------------------- fitting a step's prompt to the window
+ANSWER_EXTRA = 1500    # characters kept of a prompt's room for the lines the runner adds when the answer is made from what was read
+MIN_KEPT = 200         # characters of a search result worth keeping: a result cut to less is left out
+FRAME_END = "[END OF DOCUMENT TEXT]"
+_PASSAGE = re.compile(r"ref (\S[^,\n]*), passage (\d+) of (\d+)\)")   # the line a search hit names its passage by (nova/sources.py)
+
+
+def _wide(value) -> int:
+    """``value`` as the prompt writes it (what :meth:`ModelGateway.prompt_size` measures)."""
+    return len(json.dumps(value, indent=1, default=str))
+
+
+def said_once(results: list[dict]) -> tuple[list[dict], int]:
+    """``results`` (``[{tool, args, text, error}]``, in order) with a passage that two of them hold given once: the
+    later result keeps it, the earlier one says it is given there, in the place of its words. A passage is a search hit's
+    document and passage number; a read is the same document and part asked again. Returns the results and how many
+    passages were said once. The same input gives the same output."""
+    seen: set = set()
+    out, once = [], 0
+    for r in reversed(results):
+        if r.get("error"):
+            out.append(r)
+            continue
+        args = r.get("args") or {}
+        if r.get("tool") == "sources_read":
+            key = ("read", str(args.get("ref")), str(args.get("part")))
+            if key in seen:
+                out.append({**r, "text": "(this passage is given once, in a later read)"})
+                once += 1
+            else:
+                seen.add(key)
+                out.append(r)
+            continue
+        blocks = str(r.get("text") or "").split("\n\n---\n\n")
+        for i, block in enumerate(blocks):
+            m = _PASSAGE.search(block)
+            if not m:
+                continue
+            key = ("hit", m.group(1), m.group(2))
+            if key in seen:
+                blocks[i] = (block[:m.end()] + "\n(this passage is given once, in a later result)"
+                             + (("\n" + FRAME_END) if block.rstrip().endswith(FRAME_END) else ""))
+                once += 1
+            else:
+                seen.add(key)
+        out.append({**r, "text": "\n\n---\n\n".join(blocks)})
+    return out[::-1], once
+
+
+def _cut_result(r: dict, room: int) -> dict | None:
+    """``r`` with its text cut, and a note of how much was kept, so that it is at most ``room`` characters as the prompt
+    writes it (a framed text keeps its closing line); ``r`` itself when it fits; None when less than :data:`MIN_KEPT`
+    characters of its text would be left."""
+    if _wide(r) <= room:
+        return r
+    text = str(r.get("text") or "")
+    framed = text.rstrip().endswith(FRAME_END)
+    made = lambda k: {**r, "text": text[:k] + f"\n(cut: the first {k} of {len(text)} characters)"  # noqa: E731
+                      + (("\n" + FRAME_END) if framed else "")}
+    lo, hi = 0, len(text)
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        lo, hi = (mid, hi) if _wide(made(mid)) <= room else (lo, mid)
+    return made(lo) if lo >= min(MIN_KEPT, len(text)) and _wide(made(lo)) <= room else None
+
+
+def fit_results(results: list[dict], room: int) -> tuple[list[dict], int, int]:
+    """``results`` as much as fits ``room`` characters, as the prompt writes them: the newest first, each cut to what is
+    left (:func:`_cut_result`) and the oldest left out when too little remains, as :func:`fit_reads` does. Returns what is
+    kept, how many of the oldest were left out and how many of the others were cut."""
+    if _wide(results) <= room:
+        return results, 0, 0
+    kept, left, cut = [], room - 4, 0                  # the list's brackets; and an entry's nesting and comma, below
+    for i in range(len(results) - 1, -1, -1):
+        one = _cut_result(results[i], left - 12)
+        if one is None:
+            return kept[::-1], i + 1, cut
+        cut += one is not results[i]
+        kept.append(one)
+        left -= _wide(one) + 12
+    return kept[::-1], 0, cut
+
+
+def left_out_words(once: int, dropped: int, cut: int, total: int, context_cut: int, chars: int) -> str:
+    """The one line of the prompt that says what was left out to fit the model's window, and how much."""
+    plural = lambda n, one, many: f"{n} {one if n == 1 else many}"  # noqa: E731
+    bits = [b for b in (plural(once, "passage that more than one search gave, said once",
+                               "passages that more than one search gave, each said once") if once else "",
+                        (plural(total, "search result left out", "search results left out") if dropped == total else
+                         f"the {dropped} oldest of the {total} search results left out") if dropped else "",
+                        plural(cut, "search result cut short", "search results cut short") if cut else "",
+                        plural(context_cut, "entry of what the step is given cut short",
+                               "entries of what the step is given cut short") if context_cut else "") if b]
+    return (f"Left out so this fits the model's window: {'; '.join(bits)} ({chars} characters in all). What was left out "
+            "or cut here did not reach you: where the step needs it, that is a gap to say, not something to fill in.")
 
 
 class Rejected(Exception):
@@ -400,6 +498,9 @@ class _Sent:
         try:
             self.runner.client.model_used(self.iid, {**data, "attempt": self.attempt})
         except Exception as exc:  # noqa: BLE001 - however the write fails, the item goes to people
+            if data.get("local"):  # a model here sent nothing off the premises: its use unsaid is only logged
+                self.runner.log(f"[{self.me['id']}] could not write what {data.get('spec')} was sent for {self.iid}: {exc}")
+                return
             self.lost = str(exc) or type(exc).__name__
             self.runner.log(f"[{self.me['id']}] could not write what {data.get('spec')} was sent for {self.iid}: {exc}")
 
@@ -668,12 +769,17 @@ class AgentRunner:
         results: list[dict] = []
         refused = 0  # calls the hub refused, one after another
         audit = lambda data: sent({**data, "what": "answer"})  # noqa: E731 - a research call's use is the step's, to the track
+        system = (SOURCES_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS,
+                                        what=(ctx.get("sources") or {}).get("named") or "records",
+                                        web=SOURCES_WEB if web else "") if docs else
+                  RESEARCH_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS))
+        room = self._room_for_results(me, ctx, spec, len(system) + len(ask))
+        if room is not None and room <= 0:
+            self.log(f"[{me['id']}] no room left in the model's window for what its searches bring back: it answers "
+                     f"from what the step is given")
+            return []
         while len(results) < RESEARCH_CALLS:
             try:
-                system = (SOURCES_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS,
-                                                what=(ctx.get("sources") or {}).get("named") or "records",
-                                                web=SOURCES_WEB if web else "") if docs else
-                          RESEARCH_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS))
                 out = self.gateway.chat(me, system, messages, tools, {"step": step, "context": shown.get("context") or {},
                                                           "results": list(results)}, audit=audit)
             except ModelError as exc:
@@ -698,7 +804,87 @@ class AgentRunner:
                 refused = refused + 1 if got.get("refused") else 0
                 if got.get("spent") or refused >= 2:  # the step has read all it may, or the model keeps asking for
                     return results                    # what is refused: the answer is made from what it has
+                if room is not None and self._spent(results, room):  # the next round would pass the window's room
+                    self.log(f"[{me['id']}] the room in the model's window for what its searches bring back is spent "
+                             f"after {len(results)} call(s): it answers from what it has")
+                    return results
         return results
+
+    def _room_for_results(self, me: dict, ctx: dict, spec: str, asked: int) -> int | None:
+        """The characters what the searches bring back may take, so the answer's prompt and the search conversation both
+        fit the model's window: the answer's room less its prompt without them and the lines added to it, and the
+        conversation's room less its system prompt and first message (``asked``). None when the gateway cannot say
+        (:meth:`ModelGateway.prompt_size`)."""
+        measure, room_of = getattr(self.gateway, "prompt_size", None), getattr(self.gateway, "prompt_room", None)
+        if measure is None or room_of is None:
+            return None
+        size, room = measure(me, ctx, me.get("organization", "the organization"))
+        return min(room - size - ANSWER_EXTRA, room_of(spec) - asked)
+
+    @staticmethod
+    def _spent(results: list[dict], room: int) -> bool:
+        """Whether what was read, with its repeated passages said once, takes the room, or would once another result as
+        large as the largest is added."""
+        once, _ = said_once(results)
+        return sum(_wide(r) + 12 for r in once) + max((_wide(r) for r in once), default=0) > room
+
+    def _fit_prompt(self, me: dict, ctx: dict, pictures: list[dict]) -> dict:
+        """``ctx`` with what the prompt it makes holds more than the model's window allows trimmed, in this order, and one
+        line in the context (:data:`LEFT_OUT`) saying what and how much: a passage two results hold said once; the search
+        results, the oldest left out when too little room remains and the others cut (:func:`fit_results`); then the
+        step's own context, entry by entry by :func:`fit_context`'s shares. The instructions, the fields and the allowed
+        values are never cut. ``ctx`` as it is when it fits, or when the gateway cannot measure it; what is still too
+        large after this is refused by the model (a local one) and goes to a person."""
+        measure = getattr(self.gateway, "prompt_size", None)
+        org = me.get("organization", "the organization")
+        if measure is None:
+            return ctx
+        size, room = measure(me, ctx, org, pictures)
+        if size <= room:
+            return ctx
+        base = {k: v for k, v in (ctx.get("context") or {}).items() if k not in ("sources:results", LEFT_OUT)}
+        results = list((ctx.get("context") or {}).get("sources:results") or [])
+        once, n_once = said_once(results)
+        state = {"kept": once, "dropped": 0, "cut": 0, "ctx_cut": 0, "chars": 0, "base": base}
+
+        def shaped() -> dict:
+            note = (left_out_words(n_once, state["dropped"], state["cut"], len(results), state["ctx_cut"], state["chars"])
+                    if n_once or state["dropped"] or state["cut"] or state["ctx_cut"] else None)
+            return {**ctx, "context": {**state["base"], **({"sources:results": state["kept"]} if state["kept"] else {}),
+                                       **({LEFT_OUT: note} if note else {})}}
+
+        def over() -> int:
+            size, room = measure(me, shaped(), org, pictures)
+            return size - room
+
+        want = _wide(once)
+        for _ in range(8):                       # the results, until the prompt fits or none is left
+            gap = over()
+            if gap <= 0 or not state["kept"]:
+                break
+            want = max(0, want - gap - 8)
+            state["kept"], state["dropped"], state["cut"] = fit_results(once, want) if want else ([], len(results), 0)
+            state["chars"] = _wide(results) - _wide(state["kept"])
+        else:
+            state["kept"], state["dropped"], state["cut"] = [], len(results), 0
+            state["chars"] = _wide(results)
+        gap = over()
+        if gap > 0:                               # the results are gone and the context alone passes the room
+            movable = {k: v for k, v in base.items() if k != "web:results"}
+            cap, before = len(_json(movable)), len(_json(movable))
+            for _ in range(8):
+                cap = max(0, cap - gap - 8)
+                fitted = fit_context(movable, cap)
+                state["base"] = {k: fitted.get(k, v) for k, v in base.items()}
+                state["ctx_cut"] = sum(1 for k in movable if fitted[k] != movable[k])
+                state["chars"] = (_wide(results) if results else 0) + before - len(_json(fitted))
+                gap = over()
+                if gap <= 0 or not cap:
+                    break
+        out = shaped()
+        self.log(f"[{me['id']}] fitted the prompt to the model's window: "
+                 f"{(out['context'].get(LEFT_OUT) or 'nothing could be left out')}")
+        return out
 
     def handle(self, me: dict, item: dict) -> str:
         iid = item["id"]
@@ -747,8 +933,8 @@ class AgentRunner:
             thought = _Thoughts(self, me, iid, attempt)
             sent.attempt = attempt
             try:
-                out = self.gateway.answer(me, ctx, me.get("organization", "the organization"), pictures=pictures,
-                                          thinking=thought.thinking, audit=sent)
+                out = self.gateway.answer(me, self._fit_prompt(me, ctx, pictures), me.get("organization", "the organization"),
+                                          pictures=pictures, thinking=thought.thinking, audit=sent)
             except ModelError as exc:
                 thought.save("looped" if isinstance(exc, Looped) else "failed")
                 return self._escalate(me, iid, self._model_said(exc))
