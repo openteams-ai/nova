@@ -5936,6 +5936,15 @@ class Engine:
         return {"calls": int(got.get("calls") or 0), "warmed": bool(got.get("warmed")),
                 "docs": [d for d in got.get("docs") or [] if isinstance(d, dict)]}
 
+    def sources_shown(self, run: dict, step_id: str) -> list[dict]:
+        """The documents the agent working a step of ``run`` was shown a passage of, in the visit the step's work item is at now: a list of
+        ``{doc, ref, key, number, title}``, in the order they were first shown. The hub keeps it (``sources_search`` and ``sources_read``),
+        never the model's text, so a script or guard may hold what an agent cites to what it was shown. A copy: changing it changes nothing
+        the engine keeps. Empty when the step has no work item (it is not reached, or it names no sources) or nothing was shown."""
+        item = ((run.get("steps") or {}).get(step_id) or {}).get("item")
+        row = self.hub.db.items.get(item) if item else None
+        return copy.deepcopy(self._sources_state(self._item_row(row))["docs"]) if row else []
+
     def _sources_reserve(self, item: dict) -> bool:
         """Take one of the step's calls to its sources, atomically (as :meth:`_internet_reserve`): False when none is left."""
         items, since, step = self.hub.db.items, item.get("step_started_at"), item.get("step_id")

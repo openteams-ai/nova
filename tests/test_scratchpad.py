@@ -1,4 +1,4 @@
-"""An agent's scratchpad (``nova/scratch.py``, core contract 1.66): a step that says ``"scratch": true`` gives its agent three
+"""An agent's scratchpad (``nova/scratch.py``, core contract 1.67): a step that says ``"scratch": true`` gives its agent three
 tools, ``scratch_write``, ``scratch_read`` and ``scratch_list``, over a working area kept with the work item. What is shown
 here: a write and a read; each limit refusing in words and changing nothing; who may use the tools and who may read the
 scratchpad (a person who may not see the item cannot); the track keeping each write by section, part and size and never the
