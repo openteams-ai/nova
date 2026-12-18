@@ -67,14 +67,28 @@ def recommended(rows: list[dict]) -> tuple[int, int] | None:
     return (sum(1 for r in assessed if r.get("pursue") is True), len(assessed)) if assessed else None
 
 
+def _look(ctx: dict):
+    """What the lead decided on the analyst's review (the batch run's ``look-again`` step, else its ``look``), or None when it was never read."""
+    got = ctx.get("look-again") if isinstance(ctx.get("look-again"), dict) else ctx.get("look")
+    return got if isinstance(got, dict) else None
+
+
+def review_kept(batch: dict, ctx: dict) -> bool | None:
+    """Whether the lead kept the analyst's review (its outcome starts with keep; with no outcome, whether any topic's row holds a fit),
+    False when it was dropped and None when the review was never read."""
+    got = _look(ctx)
+    if got is None:
+        return None
+    outcome = str(got.get("outcome") or "")
+    return outcome.startswith("keep") if outcome else any(r.get("fit") for r in batch.get("topics") or [])
+
+
 def _review_sentence(batch: dict, ctx: dict, count: int) -> str:
     """What the lead did with the analyst's review: kept it (with their note, when they wrote one) or dropped it. A batch whose
     review was never read says nothing of it."""
-    got = ctx.get("look-again") if isinstance(ctx.get("look-again"), dict) else ctx.get("look")
-    if not isinstance(got, dict):
+    got, kept = _look(ctx), review_kept(batch, ctx)
+    if got is None:
         return ""
-    outcome = str(got.get("outcome") or "")
-    kept = outcome.startswith("keep") if outcome else any(r.get("fit") for r in batch.get("topics") or [])
     who = " ".join(str(got.get("by_name") or "").split()) or "The lead"
     note = _words(got.get("comment"))
     seen = recommended(batch.get("topics") or []) if kept else None

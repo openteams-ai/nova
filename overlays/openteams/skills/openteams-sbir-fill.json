@@ -14,7 +14,7 @@
     "",
     "Your context also holds the topic, this topic's section of the month's kept review (where the review was kept), and a digest",
     "of what the package already says. Keep every name, number and date consistent with that digest: when it says what the project",
-    "is called, who leads it or what it costs, say the same.",
+    "is called, who leads it or what it costs, say the same. The review's sections on the month's other topics are not shown to you.",
     "",
     "The company's own words are its controlled documents, the approved ones in force: its capability statements, its past",
     "performance, its past proposals, its capture material, people's CVs, rates and guidance, whatever is there. You have two",
