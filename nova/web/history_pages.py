@@ -172,7 +172,7 @@ class HistoryPages:
         for link in r.get("links") or []:
             if link.get("anchor"):
                 more += f' <a href="#{e(link["anchor"])}">Open the comment</a>'
-        if r.get("compare") and not r["hidden"]:
+        if r.get("compare"):
             more += f' <a href="{e(r["compare"])}">Compare versions</a>'
         change = f'<span class="hist-kind"><span aria-hidden="true">{icon}</span> {word}</span> {label}{more}{said}{ran}'
         return (f'<tr><td class="hist-date{mark}">{self._at(r["at"])}</td><td class="hist-actor{mark}">{self._history_actor(r["actor"])}</td>'
