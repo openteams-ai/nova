@@ -233,6 +233,18 @@ def test_the_digest_for_a_document_starts_with_its_own_answers_when_the_earlier_
     assert got == pf(h).package_digest(h, pkg, cap=cap, current=last)
 
 
+def test_the_document_being_filled_takes_up_to_half_the_room_and_leaves_the_rest_to_the_others(dms):
+    h = dms
+    pkg, refs = spread(h, names=("Alpha", "Beta"))
+    put(h, refs["Alpha"], {"client": "Acme (invented)"})
+    put(h, refs["Beta"], {"goal": "word " * 400, "scope": "word " * 400})                 # 2,000 characters each
+    cap = 4000
+    got = pf(h).package_digest(h, pkg, cap=cap, current=refs["Beta"])
+    beta, alpha = got.index(f"## {h.key_of(refs['Beta'])} Beta"), got.index(f"## {h.key_of(refs['Alpha'])} Alpha")
+    assert beta == 0 and 0 < alpha <= cap // 2 + 2 and len(got) <= cap                  # the first of Beta's two answers (cut at a quarter of the cap) fills its half
+    assert "goal: " in got and "scope: " not in got and got.splitlines()[-1] == f"(left out: 1 field of {h.key_of(refs['Beta'])})"
+
+
 def test_the_provider_s_digest_starts_with_the_document_it_gives_the_form_for(dms):
     h = dms
     pkg = made(h, values={"client": "Acme (invented)"})
