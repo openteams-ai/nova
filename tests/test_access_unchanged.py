@@ -24,6 +24,10 @@ NEWER = ("type:UserGroup:", "type:WatchedPage:", "exit:dms-page-changed/", "exit
 # alone, and nobody else takes, does or is given it
 # (test_rules::test_a_task_for_everyone_given_to_one_person_is_their_own_work_and_nobody_else_does_it)
 OWN_WORK_FOR_EVERYONE = ("exit:dms-training/read:take",)
+# What a member holds now that it did not before, by the owner's decision, matched exactly (no prefix) and only for the member
+# named: the owner decided on #270 (2026-12-18) that the analyst agent views document spaces (View only: no create, edit or
+# move), so a document kept directly in a space is listed under that space. The test says the action is really there.
+GIVEN_LATER = {"sbir-analyst": ("type:DocumentSpace:view",)}
 
 
 @pytest.mark.parametrize("case", sorted(am.CASES))
@@ -31,7 +35,11 @@ def test_what_each_member_may_do_is_what_it_was(case, tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     left_out = lambda table: {k: [a for a in v if not a.startswith(NEWER + OWN_WORK_FOR_EVERYONE)] for k, v in table.items()}  # noqa: E731
     before = left_out(json.loads((BEFORE / f"{case}.json").read_text()))
-    now = left_out(am.case_matrix(ROOT, case, tmp_path))
+    table = am.case_matrix(ROOT, case, tmp_path)
+    for who, actions in GIVEN_LATER.items():   # given on purpose, so it must be there, whole and exact: the allowance cannot go stale
+        for action in actions:
+            assert action in table.get(who, ()) or (who not in table and case != "openteams"), (who, action)
+    now = {k: [a for a in v if a not in GIVEN_LATER.get(k, ())] for k, v in left_out(table).items()}
     assert {k: v for k, v in now.items() if k in before} == before
     # a group the organization defines now that no definition did before (document control's, in an organization that does
     # not install it) is held by nobody here and is worth what every person has, and no more
