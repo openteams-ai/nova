@@ -134,6 +134,9 @@
           "fill": ["document-author"]
         }
       },
+      "dms-template-definitions": {
+        "start": ["document-author"]
+      },
       "dms-template": {
         "exits": {
           "send": ["document-author"],

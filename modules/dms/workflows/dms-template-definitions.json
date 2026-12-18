@@ -1,0 +1,32 @@
+{
+  "remark": [
+    "Started by hand on a draft template: it reads every document of the template for its fill-in fields and brings the template's",
+    "field list (its Field definitions workbook) in step: a row for each new tag, Used in written from the documents, a row whose",
+    "tag is gone marked unused. Rows that are there are kept as they are. It leaves a comment on the template that says how many",
+    "fields there are, how many lack a definition, are unused or conflict. Its start has an automation and no state to enter, so the",
+    "run ends once it has run. Only a draft is refreshed: the list is locked with the template's other fields in review and once released.",
+    "where: a template that is not a draft has no button (the action refuses it in words too)"
+  ],
+  "id": "dms-template-definitions",
+  "title": "Refresh the field list",
+  "summary": "Read the fields of every document in the template and bring its field list up to date: a row for each new field, the documents that use each one, and the rows no document uses marked unused.",
+  "record": "Template",
+  "trigger": {
+    "where": "record.status == 'draft'",
+    "where_says": "The field list is refreshed while the template is a draft: revise it first",
+    "one_open_per": "record"
+  },
+  "start": {
+    "label": "Field list refreshed",
+    "do": [
+      {
+        "id": "refresh",
+        "title": "Bring the field list in step with the documents",
+        "action": "dms.template-definitions",
+        "params": {
+          "template": "{{run.record}}"
+        }
+      }
+    ]
+  }
+}
