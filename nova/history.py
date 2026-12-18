@@ -40,6 +40,37 @@ WORDS_AT = 80    # a long value is shown as this many characters, with "…"
 LONG_AT = 120    # a value is long past this many characters, or when it runs over more than one line
 
 
+ACTORS = [("people", "People", "person"), ("agents", "Agents", "agent"), ("services", "Services", "service"),
+          ("automations", "Automations", "automation")]
+FILTERS = ("actor", "kind", "from", "to", "order")
+
+
+def arrange(rows: list[dict], asked: dict, zone) -> list[list[dict]]:
+    """The writes of a history as a reader asked for them (each a GET parameter: ``actor`` a member's id or people, agents,
+    services or automations; ``kind`` a comma list; ``from`` and ``to`` days in the organization's zone; ``order=oldest``):
+    each a list of the rows saved together, newest first unless asked for oldest. The page and its export read the same."""
+    from . import clock
+    kinds = {k for k in (asked.get("kind") or "").split(",") if k}
+    actor, lo, hi = asked.get("actor") or "", asked.get("from") or "", asked.get("to") or ""
+    kind = next((k for name, _, k in ACTORS if name == actor), None)
+    groups: list[list[dict]] = []
+    for r in rows:
+        if kinds and r["kind"] not in kinds:
+            continue
+        if actor and ((r["actor"]["kind"] != kind) if kind else (r["actor"]["id"] != actor)):
+            continue
+        day = clock.shown(r["at"], zone)[:10]
+        if (lo and day < lo) or (hi and day > hi):
+            continue
+        if groups and groups[-1][0]["group"] == r["group"]:
+            groups[-1].append(r)
+        else:
+            groups.append([r])
+    if asked.get("order") != "oldest":
+        groups.reverse()
+    return groups
+
+
 def cut(text: str) -> str:
     """The first ``WORDS_AT`` characters of a line of words, ending in "…" when it was cut."""
     return text if len(text) <= WORDS_AT else text[:WORDS_AT - 1].rstrip() + "…"
