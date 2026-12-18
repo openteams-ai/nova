@@ -248,7 +248,7 @@ left to fill, or (for a Word file) Collabora is not set up: the start is refused
    that are not one, in the dialog.
 2. **The values are supplied**: a document author, or an agent in the document authors' group and the skill
    `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds below it (and, for a value Nova filled when the package was made, where it came
-   from: "Filled from SBIR-12"; the mark goes once a person writes different words in the field), as for a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
+   from: "Filled from SBIR-12", or, when a member wrote it from the documents it read, "Filled by Ana from DOC-12 and DOC-31" or "Written by Ana, no document named"; the mark goes once a person writes different words in the field), as for a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
    before anything starts: it is written in on its page.
 3. **The draft is filled in place** (`dms.fill-document`): Collabora writes each field, the draft's file is replaced by the
    filled one (a new version of the same record, as a saved edit is; nothing is copied and it stays a draft) and the mark clears
