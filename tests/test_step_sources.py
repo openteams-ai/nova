@@ -842,6 +842,29 @@ def test_a_listed_document_that_was_not_read_cannot_be_cited_until_a_passage_of_
     assert [d["key"] for d in h.engine.context(h.member(AGENT), item)["sources"]["read"]] == [shown]
 
 
+def test_the_engine_says_which_documents_a_step_s_agent_was_shown_and_gives_a_copy_nobody_can_use_to_change_it(firm, monkeypatch):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    run, item = analyst_item(h)
+    claimed(h, item)
+    assert h.engine.sources_shown(run, "review") == []                       # nothing read yet
+    assert h.engine.sources_shown(run, "no-such-step") == []                 # a step with no item says nothing
+    shown = h.key_of(refs["travel"])
+    read = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": ks["travel"], "part": 0})
+    assert not read["error"]
+    got = h.engine.sources_shown(run, "review")
+    assert [d["key"] for d in got] == [shown] and got == h.engine.context(h.member(AGENT), item)["sources"]["read"]
+    got[0]["key"] = "DOC-999"                                                 # a caller's change reaches nothing the engine keeps
+    got.append({"key": "DOC-998"})
+    assert [d["key"] for d in h.engine.sources_shown(run, "review")] == [shown]
+    assert [d["key"] for d in h.engine.context(h.member(AGENT), item)["sources"]["read"]] == [shown]
+    kept = {"calls": 1, "warmed": True, "docs": [{"key": "DOC-12", "title": "Invented guide"}]}   # a state that is the engine's own object
+    monkeypatch.setattr(h.engine, "_sources_state", lambda item: kept)
+    h.engine.sources_shown(run, "review")[0]["key"] = "DOC-999"
+    assert kept["docs"] == [{"key": "DOC-12", "title": "Invented guide"}]
+
+
 def test_a_list_call_is_counted_and_on_the_track_with_what_was_asked_and_how_many_and_never_a_row(firm):
     h = firm
     refs = places(h)
