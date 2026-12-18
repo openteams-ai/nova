@@ -13,7 +13,7 @@ import json
 import re
 from datetime import date, datetime
 
-DESCRIPTION_CAP = 8000      # characters of one topic's description kept
+DESCRIPTION_CAP = 20000     # characters of one topic's description kept; a longer one is cut and says so (config.cut_marked)
 TITLE_CAP = 300
 EXPORT_CAP = 20 * 1024 * 1024   # an export is read whole: it is at most what a file may be
 _SKIP = {"of", "and", "the", "for"}
@@ -235,10 +235,10 @@ def narrow(cfg: dict, solicitations: list[dict], *, by_agency: bool) -> list[dic
             if not isinstance(t, dict) or not cf.plain(t.get("topic_number"), 60) or not topic_matches(cfg["keywords"], t):
                 continue
             subs = [{"subtopic_number": cf.plain(x.get("subtopic_number"), 60), "subtopic_title": cf.plain(x.get("subtopic_title"), TITLE_CAP),
-                     "subtopic_description": cf.block(x.get("subtopic_description"), 2000)}
+                     "subtopic_description": cf.cut_marked(cf.block(x.get("subtopic_description"), 10 ** 7), 2000)}
                     for x in _list(t.get("subtopics")) if isinstance(x, dict)][:20]
             topics.append({"topic_number": cf.plain(t.get("topic_number"), 60), "topic_title": cf.plain(t.get("topic_title"), TITLE_CAP),
-                           "branch": cf.plain(t.get("branch"), 120), "topic_description": cf.block(t.get("topic_description"), DESCRIPTION_CAP),
+                           "branch": cf.plain(t.get("branch"), 120), "topic_description": cf.cut_marked(cf.block(t.get("topic_description"), 10 ** 7), DESCRIPTION_CAP),
                            "sbir_topic_link": cf.web(t.get("sbir_topic_link")), "subtopics": subs})
         if topics:
             out.append({k: (cf.plain(s.get(k), 300) if k != "solicitation_agency_url" else cf.web(s.get(k)))
