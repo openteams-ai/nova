@@ -614,3 +614,73 @@ def test_a_pattern_field_must_be_a_yes_no_field_of_the_type():
     for bad, says in (("title", "is string"), ("nothing", "there is no field")):
         with pytest.raises(schema.DefinitionError, match=says):
             schema.parse(json.dumps({**base, "pattern_field": bad}))
+
+
+# ------------------------------------------------------------------------------- reading more at once (#270)
+def key_of_file(h, ref):
+    """The key a step's tools name the Word file of the document ``ref`` by."""
+    return next(d["key"] for d in sources.resolve(h, [sources.parse_source(DOC)]) if d["ref"] == ref and d["kind"] == "file")
+
+
+def long_document(h, paragraphs=80):
+    """A released document of many paragraphs, each numbered, long enough to take several wide reads."""
+    body = "\n\n".join(f"Paragraph {n:03d}: " + ("the sensor array is calibrated against the range reference. " * 6)
+                       for n in range(paragraphs))
+    ref = write_doc(h, "priya", "Long test report", body)
+    release(h, ref, "priya", "ethan")
+    return ref
+
+
+def read_whole(h, item, key, count=100):
+    """The calls it takes to read the document to its end: [(first, last, body)]."""
+    calls, part = [], 0
+    while True:
+        got = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": key, "part": part, "count": count})
+        assert not got["error"], got["body"]
+        ev = events(h)[-1]["data"]
+        calls.append((ev["first"], ev["last"], got["body"]))
+        if "that is the end of the document" in got["body"]:
+            return calls
+        part = ev["last"] + 1
+
+
+def test_a_short_document_is_read_whole_in_one_call_when_a_count_is_given_and_only_a_stretch_without_one(firm):
+    h = firm
+    refs = library(h)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    key = key_of_file(h, refs["past"])
+    whole = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": key, "part": 0, "count": 100})
+    assert not whole["error"]
+    assert "Past proposal: sensor fusion" in whole["body"] and "budget a test range early" in whole["body"]   # the first words and the last
+    assert re.search(r"parts 0 to \d+ of \d+, numbered from 0; that is the end of the document\)", whole["body"])
+    ev = events(h)[-1]["data"]
+    assert ev["tool"] == "sources_read" and ev["count"] == 100 and ev["first"] == 0 and ev["found"] is True
+    assert "Phase I toolkit" not in json.dumps(ev)
+    # without a count it is as it was: the passage named and those beside it, said as a passage
+    old = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": key, "part": 0})
+    assert "(passage 0 of " in old["body"] and "numbered from 0" not in old["body"]
+    assert "count" not in events(h)[-1]["data"]
+    bad = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": key, "part": 0, "count": 0})
+    assert bad["error"] and "arguments have problems" in bad["body"]
+
+
+def test_a_long_document_is_read_a_part_at_a_time_to_its_end_and_no_read_is_longer_than_the_wide_limit(firm):
+    h = firm
+    ref = long_document(h)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    key = key_of_file(h, ref)
+    # asked for one passage it gives that one and says where the next begins
+    one = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": key, "part": 0, "count": 1})
+    assert "parts 0 to 0 of" in one["body"] and "the next is part 1" in one["body"] and "Paragraph 079:" not in one["body"]
+    calls = read_whole(h, item, key)
+    assert len(calls) >= 2                                              # it did not fit one read
+    assert all(len(body) <= sources.WIDE_LIMIT for _, _, body in calls)  # the limit holds
+    firsts = [c[0] for c in calls]
+    assert firsts[0] == 0 and all(calls[i + 1][0] == calls[i][1] + 1 for i in range(len(calls) - 1))   # each starts where the last stopped
+    assert all(last - first + 1 < 100 for first, last, _ in calls[:-1])   # a read gives as many as fit, not as many as asked
+    said = "\n".join(body for _, _, body in calls)
+    assert [n for n in range(80) if f"Paragraph {n:03d}:" not in said] == []   # every paragraph came, to the last
+    # the passages overlap only where one paragraph was cut: a paragraph is never lost between two reads
+    assert "that is the end of the document" in calls[-1][2] and all("the next is part" in c[2] for c in calls[:-1])

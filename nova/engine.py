@@ -5983,11 +5983,14 @@ class Engine:
         state = self._sources_state(self.item(item_id))
         base["person"] = person["id"]
         if name == "sources_read":
-            got = srcs.step_read(hub, person, member, step.sources, str(args["ref"]), int(args["part"]))
+            count = int(args["count"]) if args.get("count") else None
+            got = srcs.step_read(hub, person, member, step.sources, str(args["ref"]), int(args["part"]), count)
             read = got["got"] if got else None
             hub.track.append(member, srcs.TALK, subject, run_id=run["id"], cause=item.get("cause"), data={
                 **base, "status": "ok" if read else ("withheld" if got else "empty"), "ref": str(args["ref"])[:200],
-                "found": bool(read), "refs": [read["ref"]] if read else []})
+                "found": bool(read), "refs": [read["ref"]] if read else [],
+                **({"count": count} if count else {}),
+                **({"first": read["first"], "last": read["last"]} if read and count else {})})
             if got is None:
                 return {"body": "there is no such document among this step's that you may read for this person",
                         "error": True}
