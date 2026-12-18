@@ -9,9 +9,11 @@ import pytest
 
 from conftest import M
 from nova.hub import Denied
+from nova.history import row_diff, short_form
 from nova.live import live_of
 from test_dms_revision import dms  # noqa: F401 - the fixture
 from test_groups_access import a_yard, new_keys
+from dmstree import decide, doc, pdf, read, ref as ref_of, space
 
 ENTRY = {
     "id": "Entry", "label": "Log entry", "plural": "Log entries", "scheme": "logbooks", "strict": True,
@@ -24,6 +26,8 @@ ENTRY = {
         {"name": "boat", "label": "Boat", "type": "reference", "target": ["Vessel"]},
         {"name": "photo", "label": "Photo", "type": "attachment"},
         {"name": "log", "label": "Log", "type": "text"},
+        {"name": "checks", "label": "Checks", "type": "table", "column": [
+            {"name": "item", "label": "Item"}, {"name": "result", "label": "Result"}]},
         {"name": "code", "label": "Gate code", "type": "string", "scheme": "private-logbooks"},
         {"name": "state", "label": "State", "type": "choice", "choices": ["open", "review", "closed"], "required": True},
     ],
@@ -385,3 +389,102 @@ def test_a_field_its_scheme_hides_is_not_said_withheld_at_a_request_when_the_dir
     _withholds(hub, monkeypatch, whole=False)   # names Weather only: the code change is hidden by its scheme
     (held,) = rows(hub, "vic", ref, hidden=True)
     assert held["change"].startswith("A field you may not read changed") and "Withheld" not in held["change"]
+
+
+# ------------------------------------------------------------------------------------------------ long values (phase 3)
+def test_a_long_value_is_cut_to_eighty_characters_and_keeps_its_whole_text_and_a_short_one_is_not_cut(yard):
+    hub = yard
+    ref = made(hub)
+    story = "The gate sticks in the cold. " * 14   # 406 characters
+    hub.update_record(ann(hub), ref, {"log": story})
+    (r,) = rows(hub, "ann", ref, field="log")
+    assert len(r["after"]) == 80 and r["after"].endswith("…") and story.startswith(r["after"][:-1])
+    assert r["full_after"] == story and r["before"] == "—" and r["long"] is True and r["by_line"] is False
+    for text, whole in (("x" * 120, True), ("x" * 121, False), ("one\ntwo", False), ("y" * 80, True)):   # long: past 120, or on more than one line
+        assert (short_form(text) == text) is whole, text
+    assert short_form("one\ntwo") == "one…" and short_form("z" * 200) == "z" * 79 + "…"
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"log": "x" * 120})
+    last = rows(hub, "ann", ref, field="log")[-1]
+    assert last["after"] == "x" * 120 and last["long"] is False and row_diff(last) == []   # nothing to open
+
+
+def test_the_difference_of_a_long_text_is_told_by_word_and_that_of_a_table_a_row_to_a_line(yard):
+    hub = yard
+    ref = made(hub)
+    story = "The gate sticks in the cold and the latch needs oil. " * 8
+    hub.update_record(ann(hub), ref, {"log": story})
+    hub.update_record(ann(hub), ref, {"log": story.replace("latch", "hinge")})
+    last = rows(hub, "ann", ref, field="log")[-1]
+    runs = row_diff(last)
+    assert ("del", "latch") in runs and ("ins", "hinge") in runs and last["by_line"] is False
+    assert "".join(t for k, t in runs if k != "ins") == story and "".join(t for k, t in runs if k != "del") == last["full_after"]
+    hub.update_record(ann(hub), ref, {"checks": [{"item": "Bilge", "result": "Dry"}, {"item": "Rudder", "result": "Stiff"}]})
+    hub.update_record(ann(hub), ref, {"checks": [{"item": "Bilge", "result": "Dry"}, {"item": "Rudder", "result": "Free"},
+                                                {"item": "Lights", "result": "On"}]})
+    first, second = rows(hub, "ann", ref, field="checks")
+    assert first["by_line"] is True and first["long"] is True and first["after"] == "Item Bilge · Result Dry…"
+    assert row_diff(second) == [("same", "Item Bilge · Result Dry"), ("del", "Item Rudder · Result Stiff"),
+                                ("ins", "Item Rudder · Result Free"), ("ins", "Item Lights · Result On")]
+    hub.update_record(ann(hub), ref, {"checks": []})
+    assert row_diff(rows(hub, "ann", ref, field="checks")[-1])[-1] == ("del", "Item Lights · Result On")   # a row taken out is a line struck
+
+
+def test_a_hidden_row_has_no_difference_to_open_and_a_reader_who_may_read_the_field_has(yard):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"code": "1234\n" * 40})
+    (hidden,) = rows(hub, "vic", ref, hidden=True)
+    assert row_diff({**hidden, "long": True, "full_before": "a\n", "full_after": "b\n"}) == [] and "1234" not in str(rows(hub, "vic", ref))
+    assert rows(hub, "eli", ref, field="code")[0]["long"] is True   # the reader who may read it is given it to open
+
+
+def test_a_field_or_file_row_links_the_version_before_it_with_the_one_it_made_and_other_rows_do_not(yard):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair", "note": "Rounds, late"})
+    hub.move_record(ann(hub), ref, "review", comment="Over")
+    got = rows(hub, "ann", ref)
+    fields = [r for r in got if r["field"] in ("weather", "note")]
+    assert {r["compare"] for r in fields} == {f"/records/{ref}/compare?a=1&b=2"}
+    assert all(r["compare"] is None for r in got if r["kind"] in ("created", "move", "signature", "comment"))
+    assert all(r["compare"] is None for r in hub.history_rows(M(hub, "ann"), ref) if r["hidden"])
+
+
+def test_a_file_row_links_both_files_and_both_download_and_a_model_kept_from_files_is_linked_to_none(yard, monkeypatch):
+    hub = yard
+    one = hub.add_file(ann(hub), "Entry", b"first photo", "dock-one.jpg", "image/jpeg")
+    two = hub.add_file(ann(hub), "Entry", b"second photo", "dock-two.jpg", "image/jpeg")
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"photo": one})
+    hub.update_record(ann(hub), ref, {"photo": two})
+    replaced = rows(hub, "ann", ref, kind="file")[1]
+    (was,), (now,) = replaced["before_files"], replaced["after_files"]
+    assert was["href"] == f"/records/{ref}/files/{one['blob']}" and now["href"] == f"/records/{ref}/files/{two['blob']}"
+    for f, raw in ((was, b"first photo"), (now, b"second photo")):
+        assert hub.read_file(ann(hub), ref, f["href"].rsplit("/", 1)[1])[0] == raw   # the link opens
+    monkeypatch.setattr(hub, "kept_from_files", lambda member: True)   # a model off the premises is given no file: read_file refuses
+    files = [f for r in hub.history_rows(ann(hub), ref) if r["kind"] == "file" for f in r["before_files"] + r["after_files"]]
+    assert [f["name"] for f in files] == ["dock-one.jpg", "dock-one.jpg", "dock-two.jpg"] and not any(f["href"] for f in files)
+
+
+def test_a_reader_given_only_the_files_in_force_is_linked_to_no_file_of_a_draft(dms):
+    h = dms
+    sam, liam = M(h, "sam"), M(h, "liam")
+    d = ref_of(doc(h, "sam", "Gloves", space(h, "Policies"), ("Draft one.pdf", pdf("one")), keeper="sam"))
+    first = read(h, d)["file"]
+    second = h.add_file(sam, "Document", pdf("two"), "Final.pdf", "application/pdf")
+    h.update_record(sam, d, {"file": second})            # the file is replaced before release
+    h.update_record(sam, d, {"status": "review"})
+    decide(h, d, "approve", "amara", workflow="dms-document")
+    h.update_record(sam, d, {"status": "draft", "revision_reason": "Gloves"})   # revised: readers are given the released file only
+    assert h.only_in_force_files(liam, "Document", d.split("/")[1]) == "released"
+    for who, linked in (("liam", {second["blob"]}), ("sam", {first["blob"], second["blob"]})):
+        (replaced,) = [r for r in h.history_rows(M(h, who), d) if r["kind"] == "file" and r["before_files"] and r["after_files"]]
+        got = {f["blob"] for f in replaced["before_files"] + replaced["after_files"] if f["href"]}
+        assert got == linked, who
+        for blob in got:
+            assert h.read_file(M(h, who), d, blob)[0]     # each link opens
+    for f in [f for r in h.history_rows(liam, d) for f in r.get("before_files", []) + r.get("after_files", []) if not f["href"]]:
+        with pytest.raises(Exception):
+            h.read_file(liam, d, f["blob"])               # and the one left out would be refused

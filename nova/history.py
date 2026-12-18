@@ -9,8 +9,11 @@ the record's versions, its track events and its comments once each, and gives pl
 ``kind`` is created, field, move, signature, file or comment. ``group`` is the write the row belongs to (the seq of its
 track event): a move's values, the signature that made it and what its edge ran share the move's group; a comment, or a
 signature given on its own, is a group alone; a version seeded with no event is the negative of its version number.
-``before`` and ``after`` are the words for a cell ("—" when there is nothing); ``full_before`` and ``full_after`` are the
-whole text ("" when there is nothing). A field the viewer may not read is one row, ``hidden``, naming no field and no
+``before`` and ``after`` are the words for a cell ("—" when there is nothing), a long value cut to its first 80 characters
+(``short_form``; the row is then ``long``, and ``row_diff`` tells its difference: by word, or by line when ``by_line``: a table or
+a field of several values); ``full_before`` and ``full_after`` are the whole text ("" when there is nothing). A file row has
+``before_files`` and ``after_files`` (``blob``, ``name``, ``size`` and ``href``, None where ``Hub.read_file`` would refuse the
+viewer); a field or file row has ``compare``, the page that sets its version beside the one before it, or None. A field the viewer may not read is one row, ``hidden``, naming no field and no
 value. The writes are told by ``MovesMixin._record_changes`` (never read twice here); what a viewer may read is decided
 there and by ``Hub.record_history`` (redaction, reach, a subject's directive), so no value is told that they may not read.
 
@@ -33,7 +36,42 @@ HIDDEN = "Hidden"
 HIDDEN_CHANGE = "A field you may not read changed"
 WITHHELD = "Withheld at the subject's request"
 NOT_READABLE = "a record you may not read"
-WORDS_AT = 80
+WORDS_AT = 80    # a long value is shown as this many characters, with "…"
+LONG_AT = 120    # a value is long past this many characters, or when it runs over more than one line
+
+
+def cut(text: str) -> str:
+    """The first ``WORDS_AT`` characters of a line of words, ending in "…" when it was cut."""
+    return text if len(text) <= WORDS_AT else text[:WORDS_AT - 1].rstrip() + "…"
+
+
+def short_form(text: str) -> str:
+    """A changed value as a cell shows it: whole when it is short and on one line, else its first line cut to ``WORDS_AT``
+    characters with "…" (the whole text is the row's ``full_before`` / ``full_after``, and its difference opens under it)."""
+    head, _, rest = text.partition("\n")
+    if not rest and len(text) <= LONG_AT:
+        return text
+    return cut(head) if len(head) > WORDS_AT else head + "…"
+
+
+def row_diff(r: dict) -> list[tuple[str, str]]:
+    """What a long field value changed, as runs of ``("same" | "del" | "ins", text)``: word by word for text; a line at a time for
+    a table (a row to a line) and for a field that holds several values. ``[]`` for a row that has no difference to open."""
+    from .live import word_diff
+    if not r.get("long") or r.get("hidden"):
+        return []
+    a, b = r.get("full_before") or "", r.get("full_after") or ""
+    if not r.get("by_line"):
+        return word_diff(a, b)
+    import difflib
+    la, lb = a.split("\n") if a else [], b.split("\n") if b else []
+    out: list[tuple[str, str]] = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, la, lb, autojunk=False).get_opcodes():
+        if tag == "equal":
+            out += [("same", x) for x in la[i1:i2]]
+        else:
+            out += [("del", x) for x in la[i1:i2]] + [("ins", x) for x in lb[j1:j2]]
+    return out
 
 
 class _Reads:
@@ -151,8 +189,10 @@ def _refs_in_value(reads: _Reads, rec, f) -> list[str]:
     return out
 
 
-def _files_of(rec, f) -> list[dict]:
-    return [{"blob": x["blob"], "name": str(x.get("name") or x["blob"][:12]), "size": x.get("size")}
+def _files_of(b, rec, f) -> list[dict]:
+    """The files a field holds, each with where the viewer may open it (``href``) or None when ``read_file`` would refuse it."""
+    return [{"blob": x["blob"], "name": str(x.get("name") or x["blob"][:12]), "size": x.get("size"),
+             "href": f"/records/{b.ref}/files/{x['blob']}" if b.can_open(x["blob"]) else None}
             for v in schema.get(rec or {}, f["path"]) for x in (v if isinstance(v, list) else [v])
             if isinstance(x, dict) and isinstance(x.get("blob"), str)]
 
@@ -247,11 +287,18 @@ class HistoryMixin:
                         continue
                     files = f.get("type") == "attachment"
                     links = _refs_in_value(b.reads, v["data"], f) + _refs_in_value(b.reads, prev["data"] if prev else None, f)
-                    extra = {"before_files": _files_of(prev["data"] if prev else None, f),
-                             "after_files": _files_of(v["data"], f)} if files else {}
+                    was, now = "\n".join(old), "\n".join(new)
+                    if files:   # both versions' files, each linked where the viewer may open it
+                        extra = {"before_files": _files_of(b, prev["data"] if prev else None, f), "after_files": _files_of(b, v["data"], f)}
+                        shown = (was, now)
+                    else:       # a long value is shown short, and its difference opens under it
+                        # (an agent is given the whole of it: a frame its words may carry runs longer than the cut, and it reads no cell)
+                        shown = (was, now) if viewer.get("kind") == "agent" else (short_form(was), short_form(now))
+                        extra = {"long": shown != (was, now), "by_line": f.get("type") == "table" or len(old) > 1 or len(new) > 1}
                     out.append(b.row(**base, sub=n, kind="file" if files else "field", change=f["label"], field=f["name"],
-                                     before="\n".join(old), after="\n".join(new), links=[{"ref": r} for r in dict.fromkeys(links)],
-                                     **extra))
+                                     before=shown[0], after=shown[1], full_before=was, full_after=now,
+                                     links=[{"ref": r} for r in dict.fromkeys(links)],
+                                     compare=f"/records/{ref}/compare?a={prev['version']}&b={v['version']}" if prev else None, **extra))
                     n += 1
                 if c.get("unread") or c.get("hide"):
                     classes = f" ({c['hide']})" if c.get("hide") else ""
@@ -315,9 +362,8 @@ class HistoryMixin:
                 out.append(b.row(**base, change=f"{kind} deleted"))
             else:
                 body = "" if item.get("deleted") else str(item.get("body") or "")
-                cut = body if len(body) <= WORDS_AT else body[:WORDS_AT - 1].rstrip() + "…"
                 out.append(b.row(**base, change=f"{kind} added",
-                                 after=cut if body else "This comment was deleted", full_after=body))
+                                 after=cut(body) if body else "This comment was deleted", full_after=body))
         return out
 
 
@@ -339,6 +385,32 @@ class _Build:
         self.scheme_hides = {f["label"] for f in visibility.hidden_fields(hub, viewer, rt)}
         self.changes = hub._record_changes(viewer, rt, ref)
         self._activity = None
+        self._openable: set | None = None
+
+    # ------------------------------------------------------------------ the files
+    def can_open(self, blob: str) -> bool:
+        """Whether the viewer may open this file through the record (``Hub.read_file``'s rule, worked out once for all of them): its
+        model is not kept from files, and some version of the record, as the viewer is shown it, names it; a reader of a record
+        being revised, who is given only the files of the version in force, is not given a draft's."""
+        if self._openable is None:
+            self._openable = self._files_to_open()
+        return blob in self._openable
+
+    def _files_to_open(self) -> set:
+        from .hub import _files_in
+        hub, viewer = self.hub, self.viewer
+        if hub.kept_from_files(viewer):
+            return set()
+        rtype, _, rid = self.ref.partition("/")
+        masked = hub.restrictions.mask(viewer, hub.records.read(rtype, rid))
+        in_force = hub.only_in_force_files(viewer, rtype, rid)
+        path = self.rt.lifecycle["path"] if in_force else ""
+        out: set = set()
+        for v in hub.db.record_versions.find({"type": rtype, "id": rid}, fields=["data"]):
+            if in_force and schema.first(v["data"], path) != in_force:
+                continue
+            out |= {a["blob"] for a in _files_in(hub.restrictions.apply(viewer, v["data"]) if masked else v["data"])}
+        return out
 
     # ------------------------------------------------------------------ who
     def actor(self, mid, *, run=None, via=None, authors=None) -> dict:
@@ -392,9 +464,9 @@ class _Build:
     # ------------------------------------------------------------------ a row
     @staticmethod
     def row(*, seq, group, at, actor, version, sub, kind, change, before="", after="", full_before=None, full_after=None,
-            hidden=False, links=None, note="", field="", run=None, **extra) -> dict:
+            hidden=False, links=None, note="", field="", run=None, compare=None, **extra) -> dict:
         return {"seq": seq, "group": group, "at": at, "actor": actor, "kind": kind, "field": field, "version": version,
                 "change": change, "before": before or NONE, "after": after or NONE,
                 "full_before": before if full_before is None else full_before,
                 "full_after": after if full_after is None else full_after,
-                "hidden": hidden, "links": links or [], "note": note, "run": run, "_sub": sub, "_rank": 0, **extra}
+                "hidden": hidden, "links": links or [], "compare": compare, "note": note, "run": run, "_sub": sub, "_rank": 0, **extra}
