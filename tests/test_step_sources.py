@@ -679,3 +679,21 @@ def test_a_short_entry_leaves_its_room_to_the_longer_ones_and_one_that_fits_is_s
     got, given, body = shown_to_search(context)
     assert got == context and given == json.dumps(context, default=str, ensure_ascii=False)
     assert fit_context(context, CONTEXT_CHARS) is context
+
+
+# ------------------------------------------------------------------------- what the track keeps of a model's use
+def test_the_track_keeps_the_sizes_of_a_prompt_by_name_and_number_only(desk):
+    h = desk
+    bot = h.member("bot")
+    q = h.create_record(h.member("lena"), "Question", {"title": "Q?", "stage": "reading"})
+    item = item_for(h, run_of(h, f"Question/{q['id']}", "docdesk-digest", status="running"), "read")
+    h.engine.claim(bot, item)
+    h.engine.model_used(bot, item, {"spec": "ollama/stub", "what": "answer", "outcome": "answered", "local": True,
+                                    "sizes": {"system": 10, "total": 99, "room": 500.5, "bogus": 7, "results": "many",
+                                              "context": {"form": 40, "x" * 300: 2, "bad": "words"}}})
+    data = h.db.events.find_one({"action": "item.model_used"})["data"]
+    assert data["local"] is True and data["listed"] is False and data["provider"] is None
+    assert data["sizes"] == {"system": 10, "total": 99, "room": 0, "results": 0,
+                             "context": {"form": 40, "x" * 100: 2, "bad": 0}}   # numbers only, a key kept short, nothing else
+    h.engine.model_used(bot, item, {"spec": "ollama/stub", "what": "answer", "outcome": "answered"})
+    assert "sizes" not in h.db.events.find_one({"action": "item.model_used"}, sort=[("seq", -1)])["data"]

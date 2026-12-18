@@ -399,6 +399,9 @@ class _Sent:
         try:
             self.runner.client.model_used(self.iid, {**data, "attempt": self.attempt})
         except Exception as exc:  # noqa: BLE001 - however the write fails, the item goes to people
+            if data.get("local"):  # a model here sent nothing off the premises: its use unsaid is only logged
+                self.runner.log(f"[{self.me['id']}] could not write what {data.get('spec')} was sent for {self.iid}: {exc}")
+                return
             self.lost = str(exc) or type(exc).__name__
             self.runner.log(f"[{self.me['id']}] could not write what {data.get('spec')} was sent for {self.iid}: {exc}")
 
