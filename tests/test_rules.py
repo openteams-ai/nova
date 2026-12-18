@@ -12951,13 +12951,21 @@ def test_a_hosted_model_answers_only_for_an_agent_the_pack_lists_is_given_no_fil
         AgentRunner(LocalClient(hub, agent), gw, quiet).work_once()
         return hub.engine.item(item_for(hub, run, "look")), asked[-1]
 
-    def used():
-        return [e["data"] for e in hub.db.events.find({"action": "item.model_used"}, sort=[("seq", 1)])]
+    def told(local=False):
+        return [e["data"] for e in hub.db.events.find({"action": "item.model_used"}, sort=[("seq", 1)])
+                if bool(e["data"].get("local")) == local]
+
+    used = told   # what went off the premises; what a model here was sent is told(True)
 
     hub.approve_agent_profile(amara, agent, hub.propose_agent_profile(
         rana, agent, {"model": "ollama/words", "vision_model": "ollama/eyes"})["version"])
     item, (model, prompt, shown) = look()
-    assert model == "words" and "Zebrafinch" in prompt and used() == []  # answered here: the file's words
+    assert model == "words" and "Zebrafinch" in prompt
+    assert used() == []  # nothing went off the premises
+    [here] = told(True)  # what the model here was sent is told too, with the sizes of its prompt and no residency
+    assert (here["spec"], here["outcome"], here["local"]) == ("ollama/words", "escalated", True)
+    assert not {"provider", "region", "listed"} & set(here)   # no residency to say: never read as a model that is not listed
+    assert here["sizes"]["total"] > 0 and here["sizes"]["total"] <= here["sizes"]["room"]
     # a model off the premises sees or reads no document, and an agent answered off them names no model that does
     for change, says in (({"vision_model": "anthropic/claude-sonnet-5-5"}, "a document is read on the premises"),
                          ({"model": "anthropic/claude-sonnet-5-5"}, "names no vision model")):
@@ -12968,10 +12976,12 @@ def test_a_hosted_model_answers_only_for_an_agent_the_pack_lists_is_given_no_fil
     item, (model, prompt, shown) = look()
     assert model == "claude-sonnet-5-5" and shown == []
     assert "Zebrafinch" not in prompt and "letter.txt" in prompt and "stays on the premises" in prompt
-    assert used() == [{"step": "look", "spec": "anthropic/claude-sonnet-5-5", "served_by": "claude-sonnet-5-5-20261101",
-                       "provider": "Anthropic", "region": "outside Canada", "listed": True, "what": "answer",
-                       "outcome": "escalated", "attempt": 1, "usage": {"input_tokens": 3000, "output_tokens": 200}}]
-    ev = hub.db.events.find_one({"action": "item.model_used"})
+    [said] = used()
+    assert said.pop("sizes")["total"] > 0   # what it was sent is told in characters, never in words
+    assert said == {"step": "look", "spec": "anthropic/claude-sonnet-5-5", "served_by": "claude-sonnet-5-5-20261101",
+                    "provider": "Anthropic", "region": "outside Canada", "listed": True, "what": "answer",
+                    "outcome": "escalated", "attempt": 1, "usage": {"input_tokens": 3000, "output_tokens": 200}}
+    ev = hub.db.events.find_one({"action": "item.model_used"}, sort=[("seq", -1)])
     assert ev["actor"] == agent and ev["subject"] == f"item:{item['id']}" and hub.track.verify()["ok"]
     # nor does it fetch the file, or read the field filled from it
     with pytest.raises(Refused, match="a file stays on the premises"):
