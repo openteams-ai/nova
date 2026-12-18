@@ -407,6 +407,26 @@ picked), and `paused`. It is a record of its own, so a released document stays l
 - **Who may use it.** The record is in the `documents` scheme. The organization says who starts Check now and who takes each exit.
   An organization may replace a workflow by its id to word the task its own way, and may extend `WatchedPage` for its own kinds.
 
+## Field definitions (version 64)
+
+A template may hold one **definitions workbook**, its `field_definitions` file (an `.xlsx`, edited in Collabora while the template is a
+draft, locked and released with it under the same signature). One row per field tag, so a field used in several of the template's
+documents is defined once, and the definition stays after the field is filled. The header row names the columns, in any order:
+Tag, Title, What goes in it, Example, Kind (short text, narrative, number, date or choice), Limit, Choices, Required, Answered by
+(agent or person), Source, Used in and Remark. A blank Kind is any text, a blank Required is yes, a blank Answered by is the agent.
+
+- **`field_definitions.read(data)`** gives `({tag: definition}, problems)` with `xlsx_fill.Book` and no other library. A bad row is left
+  out and said in words, with its row and tag: an unknown kind, a limit that is not a number (text: `500`, `500 characters`, `300 words`;
+  a number: `0 to 100`, `at least 0`, `at most 100`), choices missing or on a kind that takes none, a Required or Answered by that is not
+  one of its words, a tag defined twice (the first is kept), a row with no tag.
+- **`field_definitions.of_package(hub, pkg)`** gives the definitions of the template a package was made from (`made_from`), as it was at
+  the revision it was made from (`made_from_revision`): the last version of the template that was in use at that revision, never a draft
+  of the next one. A workbook is read once for each file (the cache is its hash).
+- **`field_definitions.value_problems(definition, words)`** says in words why an answer does not fit its kind, limit or choices; an empty
+  answer fits.
+
+Nothing in filling reads them yet: they are read here, and the refresh, the check and their use in filling follow.
+
 ## Version 11 (from 10)
 
 | Before | Now |
