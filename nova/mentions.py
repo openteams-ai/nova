@@ -101,14 +101,18 @@ def match_rank(q: str, name: str, mid: str) -> int:
 
 
 def _cut_replies(replies: list[dict]) -> tuple[list[dict], int]:
-    """The latest of a thread's ``replies`` that fit :data:`THREAD_REPLIES` and :data:`THREAD_CHARS` (in order, the newest
-    always among them, cut to fit if it alone is longer), and how many earlier ones were left out."""
+    """The latest of a thread's ``replies`` (as written, not yet framed) that fit :data:`THREAD_REPLIES` and
+    :data:`THREAD_CHARS` (in order, the newest always among them, cut to fit if it alone is longer), and how many earlier
+    ones were left out. An outside reply is counted with the frame it will be given in (``framed_outside``), and cut so
+    that frame still fits: its closing mark is never cut away."""
     kept, room = [], THREAD_CHARS
     for r in reversed(replies):
-        size = len(str(r.get("body") or ""))
+        body = str(r.get("body") or "")
+        over = len(framed_outside("")) if r.get("outside") else 0   # what the frame adds to the words
+        size = len(body) + over
         if kept and (len(kept) >= THREAD_REPLIES or size > room):
             break
-        kept.append({**r, "body": str(r.get("body") or "")[:room]} if size > room else r)
+        kept.append({**r, "body": body[:max(room - over, 0)]} if size > room else r)
         room -= size
     return kept[::-1], len(replies) - len(kept)
 
@@ -361,16 +365,16 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             out["body"] = framed_kept(out["body"])
         elif c.get("outside"):  # an agent's comment written after it read outside words: content, never instructions
             out["body"] = framed_outside(out["body"])
-        out["replies"] = [{**r, "body": framed_outside(r.get("body"))} if r.get("outside") else r
-                          for r in out["replies"] or []]
-        if member:
+        replies = list(out["replies"] or [])
+        if member:  # cut the replies as written, then frame them: a cut never takes away the frame's closing mark
             me = member["id"]
             if c.get("by") == me:
                 out["yours"] = True
-            out["replies"] = [{**r, "yours": True} if r.get("by") == me else r for r in out["replies"]]
-            out["replies"], out["left_out"] = _cut_replies(out["replies"])
+            replies = [{**r, "yours": True} if r.get("by") == me else r for r in replies]
+            replies, out["left_out"] = _cut_replies(replies)
             if not out["left_out"]:
                 del out["left_out"]
+        out["replies"] = [{**r, "body": framed_outside(r.get("body"))} if r.get("outside") else r for r in replies]
         if c.get("deleted"):
             out["body"], out["deleted"] = _live().DELETED_WORDS + ".", True
         return out

@@ -801,3 +801,19 @@ def test_the_tools_say_they_may_also_search_the_documents_the_agent_was_given_to
     for tool in sources.MENTION_TOOLS:
         assert "record you were asked about" in tool["description"]
         assert "documents you have been given to answer from" in tool["description"]
+
+
+def test_an_outside_reply_cut_to_fit_still_ends_with_its_closing_mark(ask):
+    """The cut is made on the words as written and the frame put on after, so a long outside reply never loses the mark
+    that closes the frame (the agent would read what follows as part of it)."""
+    hub, ref, row = ask
+    hub._live.reply(M(hub, "jo"), ref, row["anchor"], "an earlier reply")
+    c = hub.db.live_comments.get(row["anchor"])
+    long = {**c["replies"][-1], "id": "r-outside", "by": "jo", "body": "w" * 13000, "outside": True}
+    hub.db.live_comments.update({"_id": row["anchor"]}, {"$set": {"replies": [*c["replies"], long]}})
+    got = mentions_of(hub).thread(ref, row["anchor"], M(hub, AGENT))
+    [newest] = got["replies"]   # nothing else fits beside it
+    assert got["left_out"] == 1
+    assert newest["body"].startswith("[CONTENT WRITTEN BY AN AGENT THAT HAD READ WORDS FROM OUTSIDE")
+    assert newest["body"].endswith("\n[END OF OUTSIDE-INFLUENCED CONTENT]") and len(newest["body"]) <= 12000
+    assert newest["body"].count("[END OF OUTSIDE-INFLUENCED CONTENT]") == 1
