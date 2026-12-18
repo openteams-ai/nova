@@ -16,6 +16,8 @@ switched off (``Wopi.verify``).
 * ``comment {on, text}``: a comment on the words ``on``.
 * ``add_row {after, cells}``: one new row in a table, straight after the row whose first cell holds the words ``after``;
   ``cells`` are the new row's texts from the left (at most as many as the row has).
+* ``set {cell, value, sheet?, why?}``, in a workbook only: the cell (``B2``) of the sheet (named when the workbook has
+  more than one) gets the plain value. A value is never a formula, and the cell must not hold one.
 
 Each ``find``, ``after`` and ``on`` quotes words that must be in the document exactly once. A step that does not match,
 or whose effect cannot be read back, is reported as not applied, with the reason, never guessed at: the document is put
@@ -29,7 +31,16 @@ the image ships is pinned, and ``tests/test_coedit.py`` runs the whole scene aga
 changes this protocol fails there. Every step is read back from the socket's replies (``statechanged``, ``searchresultselection``,
 ``comment``, ``textselectioncontent``, ``unocommandresult``), never assumed.
 
-**Track changes** are a setting of the whole document. Their state is read when the agent joins (``statechanged:
+**Workbooks.** Calc over this socket has no change tracking (``.uno:TrackChanges`` is accepted and does nothing: no state is
+told, and the saved file holds no revisions: ``docs/plans/coedit-workbooks.md``). So a cell the agent sets carries a
+comment instead, which Nova writes itself, in the agent's name: what the cell held, what it holds now and the step's
+``why``. The comment is made first, so a cell that already has one is reported as not applied with nothing changed; the
+cell is then reached (``.uno:GoToCell``, with a hop to another cell first so that the editor always answers), its old
+content read from ``cellformula:``, the value entered (``.uno:EnterString``) and read back from ``cellformula:``. A value
+the editor took as something else (a date, the number 7 for 007) is taken back, comment and all. People accept or undo a
+change by reading the comment, or in the revision history.
+
+**Track changes** (Writer) are a setting of the whole document. Their state is read when the agent joins (``statechanged:
 .uno:TrackChanges``); they are turned on if they were off, and put back as they were before the agent saves.
 
 **Saving.** The agent always saves explicitly, and waits for the save to reach ``Wopi.commit`` (``Wopi.saves``) before it
@@ -67,14 +78,21 @@ CELL_SECONDS = 2.0       # the editor says which cell the search selected (it sa
 STEP_SECONDS = 15.0      # one command's reply
 SAVE_SECONDS = 30.0      # the save, answered by Collabora and by Nova
 UNDO_SECONDS = 10.0      # taking the steps back after a stop
-TEXT_KINDS = {"docx", "doc", "odt", "rtf"}  # what Writer opens: a spreadsheet's set step is a later phase
+TEXT_KINDS = {"docx", "doc", "odt", "rtf"}  # what Writer opens
+SHEET_KINDS = {"xlsx", "ods"}               # what Calc opens: edited with set steps, a comment on each cell changed
+CELL_REPLY = 5.0         # the editor says which cell it went to
 MAX_TEXT_READ = 4 * 1024 * 1024  # the words of a document read back for a check
 
 PLAN_EXAMPLE = ('{"steps": [{"op": "replace", "find": "words as written", "with": "new words"}, '
                 '{"op": "insert", "after": "words as written", "text": "added words"}, '
                 '{"op": "comment", "on": "words as written", "text": "why"}, '
-                '{"op": "add_row", "after": "first cell of a row", "cells": ["first cell", "second cell"]}]}')
-OPS = {"replace": ("find", "with"), "insert": ("after", "text"), "comment": ("on", "text"), "add_row": ("after", "cells")}
+                '{"op": "add_row", "after": "first cell of a row", "cells": ["first cell", "second cell"]}, '
+                '{"op": "set", "cell": "B2", "value": "99", "sheet": "Sheet name", "why": "reason"}]}')
+OPS = {"replace": ("find", "with"), "insert": ("after", "text"), "comment": ("on", "text"), "add_row": ("after", "cells"),
+       "set": ("cell", "value")}
+OPTIONAL = {"set": {"sheet", "why"}}     # what else a step may carry
+CELL = re.compile(r"[A-Z]{1,3}[1-9][0-9]{0,6}")
+NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
 ZWJ = "\u200d"           # what Collabora shows in the empty first cell of a row it has just added as a tracked change
 
 
@@ -92,7 +110,28 @@ def _added_comment(message: str, text: str) -> bool:
         c = json.loads(message[len("comment:"):]).get("comment") or {}
     except ValueError:
         return False
-    return c.get("action") == "Add" and text in re.sub(r"<[^>]+>", "", str(c.get("html") or "")).replace("&amp;", "&")
+    return c.get("action") == "Add" and text in re.sub(r"<[^>]+>", "", str(c.get("html") or c.get("text") or "")).replace("&amp;", "&")
+
+
+def _cell_at(ref: str) -> tuple[int, int]:
+    """The zero-based column and row of a cell address (``B2`` is 1, 1)."""
+    letters = re.match(r"[A-Z]+", ref).group(0)
+    col = 0
+    for ch in letters:
+        col = col * 26 + ord(ch) - 64
+    return col - 1, int(ref[len(letters):]) - 1
+
+
+def _added_cell_comment(message: str, text: str, tab: int, ref: str) -> bool:
+    """Whether ``message`` from Collabora says a comment holding ``text`` was added on the cell ``ref`` of sheet number ``tab``."""
+    if not _added_comment(message, text):
+        return False
+    try:
+        c = json.loads(message[len("comment:"):]).get("comment") or {}
+        col, row = _cell_at(ref)
+        return c.get("tab") == tab and str(c.get("cellRange") or "").split()[:2] == [str(col), str(row)]
+    except (ValueError, AttributeError):
+        return False
 
 class EditRefused(Denied):
     """The edit may not start: the mention is not the agent's to act on, or its writer may not edit this document."""
@@ -168,14 +207,50 @@ def _check_cells(n: int, v) -> list[str]:
     return []
 
 
+def _check_set(n: int, st: dict) -> tuple[list[str], dict]:
+    """The problems of a ``set`` step, and its normalised form: the cell is an address (``B2``, upper case), the value plain
+    text or a number (as text: a formula, which starts with ``=``, or a sign that does not make a number, is not entered: put
+    an apostrophe first to enter such words), ``sheet`` and ``why`` one line each when given."""
+    bad, out = [], {"op": "set"}
+    cell = st.get("cell")
+    if not isinstance(cell, str) or not CELL.fullmatch(cell.strip().upper()):
+        bad.append(f"step {n}: cell is the address of one cell, such as B2")
+    else:
+        out["cell"] = cell.strip().upper()
+    v = st.get("value")
+    if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+        bad.append(f"step {n}: value is the text or the number to put in the cell")
+    elif isinstance(v, float) and v != v or v in (float("inf"), float("-inf")):
+        bad.append(f"step {n}: value is not a number")
+    else:
+        v = v if isinstance(v, str) else repr(v)
+        if not v.strip() or "\n" in v or "\r" in v or any(ord(c) < 32 for c in v):
+            bad.append(f"step {n}: value is plain text of one line, not empty")
+        elif len(v) > MAX_TEXT:
+            bad.append(f"step {n}: value is longer than {MAX_TEXT} characters")
+        elif v.startswith("=") or (v[0] in "+-" and not NUMBER.fullmatch(v)):
+            bad.append(f"step {n}: value starts like a formula, and the agent enters no formulas (start it with an apostrophe to enter the words)")
+        else:
+            out["value"] = v
+    for key in ("sheet", "why"):
+        if key in st:
+            found = _check_quote(n, key, st[key]) if key == "sheet" else (
+                [] if isinstance(st[key], str) and st[key].strip() and "\n" not in st[key] and len(st[key]) <= MAX_TEXT and
+                not any(ord(c) < 32 for c in st[key]) else [f"step {n}: why is one line of at most {MAX_TEXT} characters"])
+            bad.extend(found)
+            if not found:
+                out[key] = st[key]
+    return bad, out
+
+
 def check_plan(plan) -> list[dict]:
-    """The plan's steps, each ``{op, <its quote>, <its words>}`` (``add_row``'s words are its list of cells), when the plan fits the schema; else :class:`Invalid` with every
+    """The plan's steps, each ``{op, <its quote>, <its words>}`` (``add_row``'s words are its list of cells; ``set`` may carry ``sheet`` and ``why``), when the plan fits the schema; else :class:`Invalid` with every
     problem in words. ``plan`` is ``{"steps": [...]}`` or the list itself. At most ``MAX_STEPS`` steps; a quoted passage is
     one line of at most ``MAX_QUOTE`` characters, new text and a comment at most ``MAX_TEXT``; nothing else is allowed in a
     step, so a model cannot slip in a command."""
     steps = plan.get("steps") if isinstance(plan, dict) and set(plan) <= {"steps", "reason"} else plan
     if not isinstance(steps, list):
-        raise Invalid('an edit plan is {"steps": [...]}: a list of replace, insert, comment and add_row steps')
+        raise Invalid('an edit plan is {"steps": [...]}: a list of replace, insert, comment, add_row and set steps')
     if not steps:
         raise Invalid("the edit plan has no steps")
     if len(steps) > MAX_STEPS:
@@ -187,9 +262,15 @@ def check_plan(plan) -> list[dict]:
             problems.append(f"step {n}: op is one of {', '.join(OPS)}")
             continue
         quote, words = OPS[op]
-        extra = set(st) - {"op", quote, words}
+        extra = set(st) - {"op", quote, words} - OPTIONAL.get(op, set())
         if extra:
             problems.append(f"step {n}: {', '.join(sorted(map(str, extra)))} is not part of a {op} step")
+            continue
+        if op == "set":
+            found, step = _check_set(n, st)
+            problems.extend(found)
+            if not found:
+                out.append(step)
             continue
         found = _check_quote(n, quote, st.get(quote)) + (_check_cells(n, st.get(words)) if op == "add_row"
                                                           else _check_text(n, op, words, st.get(words)))
@@ -213,14 +294,18 @@ def report_words(steps: list[dict], result: dict) -> str:
         what = (f"replace {q(st['find'])} with {q(st['with'])}" if op == "replace" else
                 f"insert {q(st['text'])} after {q(st['after'])}" if op == "insert" else
                 f"add a row after {q(st['after'])} with the cells {', '.join(q(c) for c in st['cells'])}" if op == "add_row" else
+                f"set {st['cell']}" + (f" of {q(st['sheet'])}" if st.get("sheet") else "") + f" to {q(st['value'])}" if op == "set" else
                 f"comment {q(st['text'])} on {q(st['on'])}")
         lines.append(f"Step {got['n']}, {what}: " + ("applied." if got["applied"] else f"not applied: {got['why']}"))
     n, total = result["applied"], len(steps)
     if result["stopped"]:
         head = f"The edit stopped before it was saved, so nothing was changed in the document: {result['stopped']}."
     elif result["saved"]:
-        head = (f"I made {n} of {total} step{'s' if total != 1 else ''} as tracked changes and saved them"
-                + (f" as version {result['version']}" if result.get("version") else "") + ". Accept or reject each change in the document.")
+        book = all(st["op"] == "set" for st in steps)
+        head = (f"I made {n} of {total} step{'s' if total != 1 else ''} as " + ("changes, each with a comment on its cell," if book else "tracked changes")
+                + " and saved them" + (f" as version {result['version']}" if result.get("version") else "")
+                + (". Each comment says what the cell held; put that back to undo a change." if book
+                   else ". Accept or reject each change in the document."))
     else:
         head = f"I changed nothing: none of the {total} step{'s' if total != 1 else ''} could be applied."
     return "\n".join([head, *lines])
@@ -236,6 +321,7 @@ class CoolSocket:
         self.base, self.origin, self.deadline = base.rstrip("/"), origin, deadline
         self.sock: coolws.Socket | None = None
         self.log: list[str] = []
+        self.kind = ""     # what Collabora opened the document as: "text", "spreadsheet", ...
 
     def _left(self, cap: float) -> float:
         left = self.deadline - time.monotonic()
@@ -255,10 +341,15 @@ class CoolSocket:
             self.sock.send(f"load url={docurl} accessibilitystate=false lang=en timezone=UTC deviceFormFactor=desktop")
         except (OSError, coolws.Closed) as exc:
             raise Stopped("socket", f"Collabora could not be joined: {exc}") from exc
-        self.wait(lambda m: m.startswith("status:"), JOIN_SECONDS, "the document to load")
-        # the state the document is in (whether track changes are on) is told after the first status, among the rest
-        self.wait(lambda m: m.startswith("statechanged: .uno:TrackChanges="), STEP_SECONDS, "the state of track changes",
-                  required=False)
+        first = self.wait(lambda m: m.startswith("status:"), JOIN_SECONDS, "the document to load")
+        try:
+            self.kind = str(json.loads(first[len("status:"):]).get("type") or "")
+        except ValueError:
+            self.kind = ""
+        if self.kind == "text":   # (Calc tells no such state)
+            # the state the document is in (whether track changes are on) is told after the first status, among the rest
+            self.wait(lambda m: m.startswith("statechanged: .uno:TrackChanges="), STEP_SECONDS, "the state of track changes",
+                      required=False)
 
     def mark(self) -> int:
         return len(self.log)
@@ -412,8 +503,8 @@ class Coedit:
             rec = hub.read_record(writer, ref)
             fld, att = self._file_of(row, rec, rtype)
             ext = cool.extension(att.get("name") or "", att.get("contentType") or "")
-            if ext not in TEXT_KINDS:
-                refuse(f"{att.get('name') or 'this file'} is not a text document: the agent edits Word and text documents")
+            if ext not in TEXT_KINDS | SHEET_KINDS:
+                refuse(f"{att.get('name') or 'this file'} is not a text document or a workbook: the agent edits Word and Excel files")
             if w.only_in_force(writer, ref):
                 refuse("the revision in force is not edited: this document is being revised, and its draft is not "
                        f"{writer['name']}'s to edit")
@@ -475,13 +566,15 @@ class Coedit:
         try:
             sock.join(docurl)
             state = self._read_state(sock)
-            if not state["text"]:
-                raise Stopped("kind", "Collabora did not open this as a text document, which is all the agent edits")
-            track_was = state["track"]
-            if track_was is None:
-                raise Stopped("lost", "Collabora did not say whether track changes are on, so nothing is changed")
-            if not track_was:
-                self._set_track(sock, True)
+            book = state["kind"] == "spreadsheet"
+            if not state["text"] and not book:
+                raise Stopped("kind", "Collabora did not open this as a text document or a workbook, which is all the agent edits")
+            if not book:   # (a workbook has no change tracking: its cells carry a comment each)
+                track_was = state["track"]
+                if track_was is None:
+                    raise Stopped("lost", "Collabora did not say whether track changes are on, so nothing is changed")
+                if not track_was:
+                    self._set_track(sock, True)
             for n, st in enumerate(steps, 1):
                 self._alive(ed, sock)
                 out = {"n": n, "op": st["op"]}
@@ -496,7 +589,7 @@ class Coedit:
                                  data={**base, "n": n, "op": st["op"], "applied": out["applied"], "why": out["why"][:300]})
             result["applied"] = sum(1 for s in result["steps"] if s["applied"])
             self._alive(ed, sock)
-            if not track_was:
+            if track_was is False:
                 self._set_track(sock, False)
                 track_was = None  # put back
             if result["applied"]:
@@ -527,16 +620,17 @@ class Coedit:
     @staticmethod
     def _read_state(sock) -> dict:
         """What Collabora said as the agent joined: whether it is a text document, and whether track changes are on."""
-        text, track = False, None
+        text, track, kind = False, None, ""
         for m in sock.log:
             if m.startswith("status:"):
                 try:
-                    text = json.loads(m[len("status:"):]).get("type") == "text"
+                    kind = str(json.loads(m[len("status:"):]).get("type") or "")
+                    text = kind == "text"
                 except ValueError:
                     pass
             elif m.startswith("statechanged: .uno:TrackChanges="):
                 track = m.rsplit("=", 1)[1].strip() == "true"
-        return {"text": text, "track": track}
+        return {"text": text, "track": track, "kind": kind}
 
     def _set_track(self, sock, on: bool) -> None:
         """Turn track changes on or off (the command toggles) and read the state back."""
@@ -565,6 +659,11 @@ class Coedit:
         """Make one step in the session and read its effect back; the number of undo steps it added. :class:`StepNotApplied`
         (the document as it was) when the passage is not there exactly once, or the effect is not the one asked."""
         op = st["op"]
+        if (op == "set") != (sock.kind == "spreadsheet"):
+            raise StepNotApplied("a set step is for a workbook: this document takes replace, insert, comment and add_row steps"
+                                 if op == "set" else "this is a workbook: it takes set steps (a cell and its value)")
+        if op == "set":
+            return self._set(sock, st)
         quote, words = OPS[op]
         passage, new = st[quote], st[words]
         before = self._words(sock)
@@ -605,6 +704,122 @@ class Coedit:
             self._undo(sock, 1)
             raise StepNotApplied("the editor did not make the change that was asked, so it was taken back")
         return 1
+
+    # -------------------------------------------------------------------------------------------- a cell of a workbook
+    @staticmethod
+    def _sheets(sock) -> tuple[list[str], int | None]:
+        """The names of the sheets and the number of the one in view, as the last ``status`` says."""
+        for m in reversed(sock.log):
+            if m.startswith("status:"):
+                try:
+                    st = json.loads(m[len("status:"):])
+                    return [str(p.get("name")) for p in st.get("parts") or []], int(st.get("selectedpart"))
+                except (ValueError, TypeError):
+                    return [], None
+        return [], None
+
+    @staticmethod
+    def _formula(sock, upto: int | None = None) -> str:
+        """The content the editor last told of the cell it is in (``cellformula:``; it says nothing again when the next cell holds
+        the same)."""
+        for m in reversed(sock.log[:upto]):
+            if m.startswith("cellformula:"):
+                return m[len("cellformula:"):].removeprefix(" ")
+        return ""
+
+    def _reach(self, sock, names: list[str], sheet: str, cell: str) -> str:
+        """Go to the cell and read what it holds. The editor answers a move only when it changes the cell, so the cursor is
+        first sent to another cell of the sheet and then to this one, which it must say it reached (``celladdress:``): else
+        :class:`StepNotApplied`. The cell's content comes with it (``cellformula:``)."""
+        idx = names.index(sheet)
+        quoted = "$'" + sheet + "'."
+        at = sock.send_uno(".uno:GoToCell", {"ToPoint": _s(quoted + ("B1" if cell == "A1" else "A1"))})
+        if self._sheets(sock)[1] != idx:
+            sock.wait(lambda m: m.startswith("status:") and self._part_of(m) == idx, CELL_REPLY, "the sheet to be in view",
+                      since=at, required=False)
+        sock.settle(SETTLE_SECONDS)
+        at = sock.send_uno(".uno:GoToCell", {"ToPoint": _s(quoted + cell)})
+        got = sock.wait(lambda m: m == f"celladdress: {cell}", CELL_REPLY, "the cell to be reached", since=at, required=False)
+        if got is None:
+            raise self._missing(sock, "the editor did not go to the cell (is it on the sheet?)")
+        if self._sheets(sock)[1] != idx:
+            sock.wait(lambda m: m.startswith("status:") and self._part_of(m) == idx, CELL_REPLY, "the sheet to be in view",
+                      since=at, required=False)
+        if self._sheets(sock)[1] != idx:
+            raise self._missing(sock, "the editor did not open the sheet")
+        end = next(i for i in range(len(sock.log) - 1, at - 1, -1) if sock.log[i] == f"celladdress: {cell}")
+        return self._formula(sock, end)
+
+    @staticmethod
+    def _missing(sock, why: str) -> Exception:
+        """What a reply that did not come is: the end of the edit when its time has run out (a step is not guessed at, and the
+        edit is not saved), else the step that was not applied."""
+        if time.monotonic() >= sock.deadline:
+            return Stopped("time", "the time allowed for this edit ran out")
+        return StepNotApplied(why)
+
+    @staticmethod
+    def _part_of(message: str) -> int | None:
+        try:
+            return int(json.loads(message[len("status:"):]).get("selectedpart"))
+        except (ValueError, TypeError):
+            return None
+
+    @staticmethod
+    def _same_value(got: str, asked: str) -> bool:
+        """Whether the cell holds what was asked: the same words, or the same number written another way (12.50 is 12.5; 007 is
+        not 7, which is a number the model did not ask for)."""
+        if got == asked:
+            return True
+        plain = re.fullmatch(r"[+-]?(0|[1-9]\d*)?(\.\d+)?([eE][+-]?\d+)?", asked) and NUMBER.fullmatch(asked)
+        try:
+            return bool(plain) and bool(NUMBER.fullmatch(got)) and float(got) == float(asked)
+        except ValueError:
+            return False
+
+    def _set(self, sock, st: dict) -> int:
+        """Put a plain value in a cell of the workbook and a comment on it that says what it held and why; both read back.
+        The number of undo steps it added (2). :class:`StepNotApplied`, the document as it was, when the sheet or the cell is
+        not there, the cell holds a formula or already has a comment, or the editor did not keep the value asked."""
+        names, _ = self._sheets(sock)
+        sheet, cell, new = st.get("sheet"), st["cell"], st["value"]
+        if sheet is None:
+            if len(names) != 1:
+                raise StepNotApplied("the workbook has several sheets: name the sheet (" + ", ".join(names) + ")")
+            sheet = names[0]
+        if sheet not in names or "'" in sheet:
+            raise StepNotApplied(f"there is no sheet {sheet!r} that can be reached in this workbook (it has: {', '.join(names)})")
+        old = self._reach(sock, names, sheet, cell)
+        if old.startswith("="):
+            raise StepNotApplied(f"{cell} holds a formula ({old[:80]}), which the agent does not overwrite")
+        if self._same_value(old, new):
+            raise StepNotApplied(f"{cell} already holds {old!r}")
+        note = (f"Was \u201c{old[:200]}\u201d" if old else "Was empty") + f", now \u201c{new[:200]}\u201d." + (f" {st['why']}" if st.get("why") else "")
+        tab = names.index(sheet)
+        at = sock.send_uno(".uno:InsertAnnotation", {"Text": _s(note)})
+        if sock.wait(lambda m: _added_cell_comment(m, note, tab, cell), STEP_SECONDS, "the comment was added", since=at,
+                     required=False) is None:
+            raise self._missing(sock, f"the editor did not take a comment on {cell} (it may have one already), so the cell was not changed")
+        at = sock.send_uno(".uno:EnterString", {"StringName": _s(new)})
+        got = sock.wait(lambda m: m.startswith("cellformula:"), STEP_SECONDS, "the cell to hold the value", since=at, required=False)
+        said = got[len("cellformula:"):].removeprefix(" ") if got else None
+        if said is not None and self._same_value(said, new):
+            return 2
+        if got is None and time.monotonic() >= sock.deadline:
+            raise Stopped("time", "the time allowed for this edit ran out")
+        # not the value asked for (or none told): the entry, when it was made, and the comment are taken back
+        made = said is not None
+        undone = sock.mark()
+        self._undo(sock, 2 if made else 1)
+        removed = sock.wait(lambda m: m.startswith("comment:") and '"Remove"' in m, STEP_SECONDS, "the comment was taken back",
+                            since=undone, required=False)
+        back = sock.wait(lambda m: m.startswith("cellformula:"), STEP_SECONDS if made else 0.5, "the cell to hold what it held",
+                         since=undone, required=False)
+        if removed is None or (made and (back is None or back[len("cellformula:"):].removeprefix(" ") != old)):
+            raise Stopped("lost", f"{cell} could not be put back as it was, so the edit stopped")
+        raise StepNotApplied((f"the editor took {new!r} as {said!r}, so it was taken back" + (
+            ": start it with an apostrophe to enter it as words" if new.lstrip("+-").isdigit() or "/" in new else ""))
+                             if made else "the editor did not say the cell held the value, so it was taken back")
 
     @staticmethod
     def _find(sock, passage: str, *, settle: bool = False) -> None:
@@ -694,6 +909,8 @@ class Coedit:
         """Save explicitly and wait for it to be a version of the record: Collabora's own answer, then Nova's (the count of
         saves it has answered, ``Wopi.saves``, and how the last went)."""
         w, hub = self.wopi, self.hub
+        if time.monotonic() >= sock.deadline:
+            raise Stopped("time", "the time allowed for this edit ran out")
         sess = w.db.get(ed.sess["_id"])
         counted = int(sess.get("saves") or 0)
         was = self._version(ed)
