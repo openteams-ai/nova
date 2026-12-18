@@ -76,8 +76,9 @@ UNREAD = {"openteams.sbir-write-draft": {
               "params": ["fields", "gaps", "agent", "by_kind", "outside"],
               "words": "writes the fields the analyst agent answered, as it answered them, into the one draft document of the submission "
                        "its chunk is of, while the submission is drafting (each field it left empty marked {REQUIRES INPUT} in red, "
-                       "the document's history saying the analyst agent filled them), and what it could not establish as a comment on "
-                       "the submission, for the SME to read, finish and send to management"}}
+                       "the document's history saying the analyst agent filled them and, beside each field, which of the documents it was shown the "
+                       "answer cited, the citations taken out of the words), and what it could not establish, and any document it cited "
+                       "that it was not shown, as a comment on the submission, for the SME to read, finish and send to management"}}
 
 
 # ------------------------------------------------------------------------------------------------------------ guards

@@ -89,10 +89,22 @@ def _pages(ctx) -> list[dict]:
     submission's step was given (by its batch's key and title)."""
     got = ((ctx or {}).get("context") or {}).get("provider:openteams-sbir-kept-review") or {}
     read = [d for d in (((ctx or {}).get("sources") or {}).get("read") or []) if isinstance(d, dict)]
-    docs = [{"key": d.get("key") or d.get("number") or "", "title": d.get("title") or ""} for d in read]
-    docs += [{"key": d["number"]} for d in read if d.get("number")]
-    docs += [{"key": got.get("key") or "", "title": got.get("title") or ""}] if got.get("found") else []
+    own = [d.get("key") or d.get("number") or "" for d in read]   # "as": how the document itself is named, whichever name cited it
+    docs = [{"key": own[i], "title": d.get("title") or "", "as": own[i]} for i, d in enumerate(read)]
+    docs += [{"key": d["number"], "as": own[i]} for i, d in enumerate(read) if d.get("number")]
+    docs += [{"key": got.get("key") or "", "title": got.get("title") or "", "as": got.get("key") or ""}] if got.get("found") else []
     return [d for d in docs if d["key"]]
+
+
+def shown_names(ctx) -> dict[str, str]:
+    """Every name a draft may cite a document by (its key, its number or its title, folded for comparing) and the key the document
+    itself goes by: what :func:`_pages` allows, as ``{name: key}``."""
+    out: dict[str, str] = {}
+    for p in _pages(ctx):
+        for name in (p.get("key"), p.get("title")):
+            if name:
+                out.setdefault(str(name).casefold(), p["as"])
+    return out
 
 
 # ------------------------------------------------------------------------------------------------------------ review

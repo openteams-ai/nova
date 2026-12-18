@@ -147,11 +147,20 @@ def field_title(tag: str) -> str:
     return (words[:1].upper() + words[1:])[:200]
 
 
+def _filled_by(src: str | None, who: str | None) -> str:
+    """What the fill-in form says beside a field Nova filled: where its words came from, and who wrote them when a member did."""
+    if who:
+        return (f"Filled by {who} from {src}" if src else f"Written by {who}, no document named") + ": change it here if it is not right."
+    return f"Filled from {src}: change it here if it is not right." if src else "Filled when the document was made: change it here if it is not right."
+
+
 def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None = None) -> list[dict]:
     """The form a person fills (``fields_from`` of the step that asks): a field for each fill-in field, labelled by its
     title in Word (its tag in words when it has none), what it holds or shows now and the words it takes as the field's
     help, said in plain words and never as the tag. A field Nova filled when the document was made (``prefilled``: tag ->
-    ``{"from", "words"}``) holds those words and says where they came from (``Filled from DOC-12``). Words for a text
+    ``{"from", "words"}``) holds those words and says where they came from (``Filled from DOC-12``); one a member wrote from
+    what it read adds ``"by"``, the member's name, and says who and from which documents (``Filled by Ana from DOC-12 and
+    DOC-31``), or that it named none (``Written by Ana, no document named``). Words for a text
     field (a line break or a new paragraph kept), a line for a choice or a date; none is required (left empty, a field
     stays as it is, still to fill)."""
     out = []
@@ -160,8 +169,7 @@ def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None =
         pre = (prefilled or {}).get(f["tag"])
         said = []
         if pre:
-            said.append(f"Filled from {pre['from']}: change it here if it is not right." if pre.get("from")
-                        else "Filled when the document was made: change it here if it is not right.")
+            said.append(_filled_by(pre.get("from"), pre.get("by")))
         elif lib.word_controls.MARK in (f.get("guidance") or ""):   # noqa: F821 - nobody could answer it: it needs a person's words
             said.append(f"Marked {lib.word_controls.MARK}: it needs your input.")   # noqa: F821
         elif f.get("guidance"):   # the template's own words, closed with a full stop so the next sentence is one
@@ -178,13 +186,14 @@ def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None =
     return out
 
 
-def read_fields(data: bytes, ext: str = "docx", prefilled: dict | None = None) -> dict:
+def read_fields(data: bytes, ext: str = "docx", prefilled: dict | None = None, by: dict | None = None) -> dict:
     """What a doer is told of a template (a ``.docx``, or a ``.dotx``, read as the document it makes): ``fields`` (one per
     tag: ``tag``, ``name``: what the form asks it as (:func:`form_names`), ``alias``, ``kind``, ``times`` it appears,
     ``guidance``: the placeholder text the template shows in it, ``around``: the template's own words by it), ``form``:
     the field specs a person fills, one for each (:func:`_form`), ``skipped`` (what is left alone, in words) and ``text``:
     the template's words, cut at :data:`MAX_TEXT`. A new line in a value is a line break; in a field that sits on a line
-    of its own it starts a new paragraph (its ``kind`` says so). Raises the Collabora error, in words."""
+    of its own it starts a new paragraph (its ``kind`` says so). ``prefilled``: tag -> where the words came from; ``by``: tag ->
+    the member who wrote them from what it read. Raises the Collabora error, in words."""
     cool = _cool()
     data, _ = lib.office_flip.template_to_document(data, ext)   # noqa: F821 - Collabora is never asked about a template type
     controls = cool.structure(data, "docx")
@@ -221,7 +230,8 @@ def read_fields(data: bytes, ext: str = "docx", prefilled: dict | None = None) -
     for f, name in zip(found, form_names([f["tag"] for f in found])):
         f["name"] = name
     now = _held_words(data) if prefilled else {}
-    known = {t: {"from": src, "words": now[t]} for t, src in (prefilled or {}).items() if now.get(t)}
+    known = {t: {"from": src, "words": now[t], **({"by": by[t]} if (by or {}).get(t) else {})}
+             for t, src in (prefilled or {}).items() if now.get(t)}
     return {"fields": found, "form": _form(found, kinds, known), "skipped": list(dict.fromkeys(skipped)),
             "text": words[:MAX_TEXT] + (" ..." if len(words) > MAX_TEXT else "")}
 
@@ -229,13 +239,13 @@ def read_fields(data: bytes, ext: str = "docx", prefilled: dict | None = None) -
 SHEET_TAKES = {"text": "text", "number": "a number", "date": "a date (like 2026-12-31)"}
 
 
-def read_sheet_fields(data: bytes, prefilled: dict | None = None) -> dict:
+def read_sheet_fields(data: bytes, prefilled: dict | None = None, by: dict | None = None) -> dict:
     """What a doer is told of a workbook, in the shape :func:`read_fields` gives for a Word document, so one form and one check
     serve both: a field for each ``fill_`` name of one cell (its ``tag`` is the name without ``fill_``; ``takes`` says whether
     its cell takes text, a number or a date), labelled by the name in words, with where the cell is (``Inputs!B2``), the words
     beside it, what the sheet's own input message says and what it holds or is marked as now, below it. A name that is a table
     is ``skipped`` in words: it is written in the office editor. A field Nova filled when the document was made says where
-    the words came from, as a Word field does. No call is made to Collabora."""
+    the words came from (and who wrote them, from ``by``), as a Word field does. No call is made to Collabora."""
     xf = lib.xlsx_fill   # noqa: F821
     flat = lib.office_flip   # noqa: F821
     data, _ = flat.template_to_document(data, "xltx")
@@ -257,8 +267,7 @@ def read_sheet_fields(data: bytes, prefilled: dict | None = None) -> dict:
         pre = tag in (prefilled or {}) and bool(held.get(tag))
         src = (prefilled or {}).get(tag)
         if pre:
-            said.append(f"Filled from {src}: change it here if it is not right." if src else
-                        "Filled when the document was made: change it here if it is not right.")
+            said.append(_filled_by(src, (by or {}).get(tag)))
         elif states.get(tag) == "marked":
             said.append(f"Marked {lib.package_fields.MARK}: it needs your input.")   # noqa: F821
         elif held.get(tag):
@@ -587,9 +596,9 @@ def act_document_fields(engine, run, step, params, actor):
     """``dms.document-fields``: the draft's own fields and its words, for whoever supplies the values."""
     doc, data = _own(engine.hub, params.get("document") or run.get("record"))
     if _ext(doc["file"]) == "xlsx":
-        got = read_sheet_fields(data, lib.package_fields.prefilled_of(doc))   # noqa: F821
+        got = read_sheet_fields(data, lib.package_fields.prefilled_of(doc), lib.package_fields.prefilled_by(doc))   # noqa: F821
     else:
-        got = read_fields(data, "docx", lib.package_fields.still_prefilled(doc, data))   # noqa: F821
+        got = read_fields(data, "docx", lib.package_fields.still_prefilled(doc, data), lib.package_fields.prefilled_by(doc))   # noqa: F821
     got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
                       + (f" and {len(got['skipped'])} it leaves alone." if got["skipped"] else "."))
     return got

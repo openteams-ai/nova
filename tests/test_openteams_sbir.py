@@ -479,7 +479,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=60"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=63"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
@@ -1597,7 +1597,7 @@ def test_a_submission_has_what_nova_knows_filled_when_made_and_the_analyst_s_ans
         assert red_cell(data, c) and (REQUIRES in cell(data, S1, c) or REQUIRES in part(data, "xl/sharedStrings.xml")), c
     assert not red_cell(data, "B2")
     said = " ".join(str(e.get("data")) for e in firm.db.events.find({"subject": cover}))
-    assert "Filled by the analyst agent" in said and f"Marked {REQUIRES} in red" in said
+    assert f"Written by {firm.member(AGENT)['name']}, no document named" in said and f"Marked {REQUIRES} in red" in said
     # the SME may not send it to management while a field is unanswered: each document by its key and title, each field by its title
     with pytest.raises(Invalid) as e:
         decide(firm, "ethan", sref, WF, "finish", "to-management", assign={f"{WF}/manage": "daniel"})
