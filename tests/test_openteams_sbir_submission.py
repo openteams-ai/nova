@@ -588,7 +588,7 @@ def test_the_sme_who_took_the_escalated_step_fills_the_chunk_and_the_documents_s
     doc = shown["document"]
     states = {f["key"]: f["state"] for f in pf(firm).document_fields(firm, read(firm, doc))}
     assert all(states[t] == "filled" for t in shown["tags"])
-    assert any(f"Written by {firm.member('chloe')['name']}, no document named" in c for c in history_comments(firm, doc, "priya"))
+    assert any(f"Filled by {firm.member('chloe')['name']}" in c for c in history_comments(firm, doc, "priya"))
     assert not any(f"by {firm.member(AGENT)['name']}" in c for c in history_comments(firm, doc, "priya") if "Chloe" in c)
     fill_loop(firm, ref)                                                  # the rest goes on, to the SME's finish task
     assert stage(firm, ref) == "drafting" and left_of(firm, ref) == {}
