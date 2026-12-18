@@ -131,9 +131,10 @@
     "requires_core": "1.62",
     "id": "dms",
     "name": "Document control",
-    "version": "61",
+    "version": "62",
     "replaces": ["dms-review"],
     "changes": [
+      "62: the digest of what a package says so far, given to a model that fills it a chunk at a time, starts with the document being filled (its own answers, each up to 2,000 characters or a quarter of the room if that is less, in up to half the room), then says once what the documents say alike, then the other documents in the package's order; a detail whose words differ between documents is flagged under each (differs from DOC-n); when it is cut, a last line says how many fields of which documents were left out. No stored data changes.",
       "61: the provider dms-next-to-fill says its answer is new at each visit of a step (per_visit), so the prompt of a loop that fills a package a chunk at a time keeps what stays the same from one round to the next first, and a hosted model reads it back from its cache. Needs core 1.62. No stored data changes.",
       "60: the size in a package's limits.format is the smallest size, not the only one: a document at that size or larger passes, and one set smaller (its default size or any run of text) is refused as smaller than the minimum. New: limits.format.size_max, the largest size (a document set larger is refused as larger than the most); a size_max below size is refused in words when the package is made. Sizes are compared in half-points. A package whose limits ask for one size keeps passing at that size; one that was refused for being larger now passes. No stored data changes.",
       "59: A kind of Template that another module or an overlay defines is checked as a template is: it can be sent for review once it holds something (dms.template-ready went by the name Template, so no kind of it could ever be sent). No stored data changes.",

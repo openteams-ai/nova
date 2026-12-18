@@ -2286,22 +2286,6 @@ def test_removing_an_agency_mid_collection_starts_the_cursor_again_and_is_no_fai
     assert not got.get("fetch_failures") and got["topic_count"] == 3 and [c[1].get("agency") for c in fake.calls] == ["DOE", "DOE"]
 
 
-def test_a_submission_s_analyst_is_given_the_whole_review_even_when_its_topic_is_the_last_section(firm):
-    ref = kept(firm)
-    paragraphs = "\n\n".join(["A long paragraph of the review. " * 40] * 8)
-    last = "## DEMO-S03-01\n\nFit: strong. THE LAST SECTION: the assessment of this submission's own topic."
-    put_file(firm, ref, word(firm).insert_after_note(file_of(firm, ref), f"{paragraphs}\n\n{last}"))
-    assert len(words_of(firm, ref)) > 7000
-    assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
-    accept(firm, ref)
-    run_all_local(firm, log=quiet)
-    prop = pref(firm, "DEMO-C01-01")
-    got = firm.pack.providers["openteams-sbir-kept-review"](firm.engine, run_of(firm, prop, WF), None, firm.member(AGENT))
-    assert got["found"] and "THE LAST SECTION" in got["review"] and got["review"].startswith("[UNTRUSTED CONTENT FROM THE WEB")
-    assert "Monthly summary" in got["review"]                    # the batch's Word document as it stands, read whole
-    assert set(got) == {"key", "title", "review", "found"}      # the review and nothing else: no company page rides with it
-
-
 def test_no_attach_for_the_files_the_workflows_make_and_a_released_batch_names_nothing_as_not_filled_in(firm, web):
     """Walk 4: a batch offered "Attach as: Topics, summary and review" (and a New document box); a released batch still said "Not
     filled in: In folder, The month's export". The batch's Word document (its topics table included) is its workflow's

@@ -453,7 +453,8 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     document, document_key, form, tags, digest, left}``. ``form`` is plain text: a header naming the document by its key and
     title, then one line for each field, ``- <tag>: <title> (<empty | shows the template's guidance>) \u2014 near: "<words>"``, and,
     for a field whose guidance can be read, `` \u2014 guidance: "<its guidance words>"`` after it;
-    ``tags`` are the fields' tags in order; ``digest`` the values filled so far, by document (cut at 12,000 characters);
+    ``tags`` are the fields' tags in order; ``digest`` the values filled so far (cut at 12,000 characters): the document being
+    filled first, then what the documents say alike, then the others (see :func:`package_digest`);
     ``left`` the fields still to fill in the whole package. ``found`` is False, and ``form`` says every field is filled, when
     none is left, and False for a record that is not a document package.
 
@@ -479,7 +480,9 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
         lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])}){near}{guide}")
     return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
             "form": "\n".join(lines), "tags": [f["key"] for f in got["fields"]],
-            "digest": lib.package_fields.package_digest(hub, ref), "left": got["left"]}   # noqa: F821
+            "digest": lib.package_fields.package_digest(   # noqa: F821
+                hub, ref, cap=lib.package_fields.DIGEST_CHARS, current=got["document"]),   # noqa: F821
+            "left": got["left"]}
 
 
 provide_next_to_fill.per_visit = True
