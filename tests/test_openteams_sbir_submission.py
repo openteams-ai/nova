@@ -281,16 +281,20 @@ def test_the_analyst_is_shown_the_topic_in_full_the_batch_s_kept_review_and_the_
     assert set(step_context) == {"provider:dms-next-to-fill", "provider:openteams-sbir-topic", "provider:openteams-sbir-kept-review"}
 
 
-def own_review(h, markdown, numbers=("DEMO-C01-01",)):
+def own_review(h, markdown, numbers=("DEMO-C01-01",), bare=False):
     """A batch kept, the topics ``numbers`` assigned, its Word document's words replaced by ``markdown`` (an invented review; its table of
     topics, which the accept step reads, stays at its end), as a person editing it would, and the batch accepted: what the provider of the
-    kept review gives the submission made for each topic, ``{number: its answer}``."""
+    kept review gives the submission made for each topic, ``{number: its answer}``. ``bare``: the review was kept with no assessment line, so
+    no topic's row holds a fit."""
     import io
     import zipfile
     standin_analyst(h)
     fielded_submission_template(h)
     ref = kept(h)
     assign_topics(h, ref, {n: SMES[n] for n in numbers})
+    if bare:
+        rows = [{k: v for k, v in r.items() if k not in ("fit", "pursue", "reason")} for r in read(h, ref)["topics"]]
+        h.db.records.update({"_id": ref}, {"$set": {"data.topics": rows}})    # the topics are Nova's own, written by workflows only: a review kept with none assessed
     table = re.search(r"<w:tbl>.*</w:tbl>", zipfile.ZipFile(io.BytesIO(file_of(h, ref))).read("word/document.xml").decode("utf-8"), re.S).group(0)
     new = zipfile.ZipFile(io.BytesIO(word(h).document(markdown, title="SBIR topics: December 2026")))
     out = io.BytesIO()
@@ -346,7 +350,7 @@ def test_a_submission_is_given_the_month_s_summary_its_own_topic_s_section_and_i
         assert "otter" not in answer["section"]                                  # the recommendation after the topics is not the topic's
     assert "## DEMO-C01-01: Lantern tools" in first["section"] and "heron" in first["section"]
     assert "## DEMO-N02-01: Barge pipelines" in last["section"] and "pelican" in last["section"]
-    # the summary is what comes before the first topic's heading, which includes the note Nova stamps when it accepts the batch (it names the topics assigned)
+    # the summary is the words under the heading above the first topic's heading, in a plain document (see the template test for one made from the template)
     for answer, other in ((first, "DEMO-N02-01"), (last, "DEMO-C01-01")):
         seen = json.dumps({k: v for k, v in answer.items() if k != "summary"})   # the section and the assessment hold no other topic's number
         assert other not in seen and "DEMO-C01-02" not in seen
@@ -374,6 +378,12 @@ def test_a_review_with_no_section_for_the_topic_is_given_whole_with_a_note_that_
     assert got["review"].startswith("[UNTRUSTED CONTENT FROM THE WEB")
     assert all(w in got["review"] for w in ("heron", "walrus", "pelican", "otter"))     # the whole review, every topic's section in it
     assert "Fit: strong. Recommended: yes. Reason: " in got["assessment"]
+
+
+def test_a_review_kept_with_no_assessment_line_is_still_given_without_an_assessment(firm):
+    got = own_review(firm, REVIEW.format(pad=""), bare=True)["DEMO-C01-01"]
+    assert got["found"] and "whole" not in got and "assessment" not in got and set(got) == ANSWER - {"assessment"}
+    assert "heron" in got["section"] and "walrus" not in got["section"] and "quiet month" in got["summary"]
 
 
 def test_a_batch_whose_review_was_dropped_gives_nothing(firm):

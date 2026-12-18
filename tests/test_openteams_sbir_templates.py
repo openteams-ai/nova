@@ -12,7 +12,7 @@ from nova import filetext
 from builders import openteams as ob
 from conftest import openteams_org
 from test_dms_templates import fake  # noqa: F401  (a fake Collabora: dms's own check of a template reads its fields through it)
-from test_openteams_sbir import (FakeSbir, NOON, accept, assign_topics, batches, company_documents, decide, file_of, history_comments,
+from test_openteams_sbir import (AGENT, FakeSbir, NOON, accept, assign_topics, batches, company_documents, decide, file_of, history_comments,
                                  kept, note_of, opened, read, ref_of, release, released_submission_template, reviewed, run_of, said_by,
                                  sbir_gov, signed_meanings, words_of, word)  # noqa: F401  (firm: the overlay on its own)
 from test_openteams_sbir import firm  # noqa: F401
@@ -377,3 +377,24 @@ def test_a_batch_kept_before_with_words_only_in_its_body_is_still_read_for_a_rev
     review = firm._lib.providers._review_text
     assert "Old review words." in review(firm, {"resourceType": "SbirBatch", "id": "x", "body": "Old review words."})
     assert review(firm, {"resourceType": "SbirBatch", "id": "x"}) == ""
+
+
+def test_a_submission_of_a_batch_made_from_the_summary_template_is_given_the_review_s_own_summary_and_its_topic_s_section_not_the_table(templated):
+    h = templated
+    ref = reviewed(h)
+    draft_review(h, ref, title="Lanterns and kettles", body=(
+        "A quiet month: lanterns, kettles and one barge.\n\n### DEMO-C01-01: Lantern tools\n\nThe lantern section says heron.\n\n"
+        "### DEMO-C01-02: Kettle sensors\n\nThe kettle section says walrus.\n\n### DEMO-N02-01: Barge pipelines\n\nThe barge section says pelican."))
+    decide(h, "priya", ref, "openteams-sbir-batch", "look", "keep")
+    assign_topics(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
+    accept(h, ref)
+    words = words_of(h, ref)
+    assert "SBIR monthly summary" in words and "Machine learning for noisy sensor data in energy systems" in words    # made from the template: the table of every topic is in it
+    assert "assigned 2 topics" in words                                                                           # and the accept note names the topics assigned
+    sub = next(p for p in h.records.search("SbirPackage", limit=None) if p["topic_number"] == "DEMO-C01-01")
+    got = h.pack.providers["openteams-sbir-kept-review"](h.engine, run_of(h, f"SbirPackage/{sub['id']}", "openteams-sbir-submission", status="running"),
+                                                         None, h.member(AGENT))
+    assert got["found"] and "whole" not in got and "heron" in got["section"] and "walrus" not in got["section"] and "pelican" not in got["section"]
+    assert "A quiet month: lanterns, kettles and one barge." in got["summary"] and "Lanterns and kettles" in got["summary"]   # the review's own words of the month
+    for other in ("DEMO-C01-02", "DEMO-N02-01", "Machine learning for noisy sensor data", "Research data pipelines", "assigned 2 topics", "Chloe"):
+        assert other not in got["summary"] and other not in got["section"]           # no other topic's number or title, no table row, no accept note

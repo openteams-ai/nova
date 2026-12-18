@@ -138,8 +138,11 @@ def _words_of(blocks: list[dict]) -> str:
 
 def _sections(blocks: list[dict], ids: list[str], ident: str) -> tuple[str, str]:
     """The review's summary of the month and the topic's own section: ``(summary, section)``, each "" when the review has none. The
-    section starts at the first heading that holds ``ident`` and runs to the next heading of its level or a higher one; the summary is
-    the words before the first heading that holds any topic of the batch (at most ``SUMMARY_CAP`` characters)."""
+    section starts at the first heading that holds ``ident`` and runs to the next heading of its level or a higher one. The summary is
+    the words under the nearest heading above the first heading that holds any topic of the batch that has words of its own (a heading
+    with a heading straight after it is passed over), from that heading to the first topic heading; with no such heading, the words
+    before the first topic heading (a document made from the summary template has the topics table and the accept note above its
+    review, which are not the summary). At most ``SUMMARY_CAP`` characters."""
     def heading(b: dict) -> bool:
         return b.get("level", 0) > 0
 
@@ -148,7 +151,8 @@ def _sections(blocks: list[dict], ids: list[str], ident: str) -> tuple[str, str]
         return "", ""
     end = next((n for n in range(start + 1, len(blocks)) if heading(blocks[n]) and blocks[n]["level"] <= blocks[start]["level"]), len(blocks))
     first = next(n for n, b in enumerate(blocks) if heading(b) and any(_holds(b["text"], i) for i in ids + [ident]))
-    return _words_of(blocks[:first])[:SUMMARY_CAP], _words_of(blocks[start:end])[:REVIEW_CAP]
+    top = next((n for n in range(first - 1, -1, -1) if heading(blocks[n]) and not heading(blocks[n + 1])), 0)
+    return _words_of(blocks[top:first])[:SUMMARY_CAP], _words_of(blocks[start:end])[:REVIEW_CAP]
 
 
 def _assessment(row: dict | None) -> str:
@@ -159,14 +163,26 @@ def _assessment(row: dict | None) -> str:
             + (f" Reason: {row['reason']}" if row.get("reason") else ""))
 
 
+def _kept(engine, bref: str, batch: dict, rows: list[dict]) -> bool:
+    """Whether the lead kept the month's review (not dropped it): the outcome of the batch run's ``look`` or ``look-again`` step, as the
+    batch's summary says it (``sbir_summary.review_kept``); with no such step, whether any topic's row holds a fit (a batch with no rows
+    is an older one, which kept its review)."""
+    for r in engine.runs(record=bref, limit=20):
+        if r.get("workflow_id") == "openteams-sbir-batch":
+            got = _lb().summary.review_kept(batch, r.get("ctx") or {})
+            if got is not None:
+                return got
+    return not rows or any(r.get("fit") for r in rows)
+
+
 def provide_kept_review(engine, run, step, member) -> dict:
     """``PROVIDERS["openteams-sbir-kept-review"]``: for a submission, what the month's review its batch kept says of the submission's own
     topic (its Word document's words, read as the hub and framed as words from outside), by the batch's key and title:
     ``{"key", "title", "summary": the review's summary of the month, "section": this topic's own section, "assessment": its fit,
     recommendation and reason from the batch's row, "found": bool}``. The other topics' sections are left out. When the topic's
     section cannot be found (no heading of the review holds its number) the whole review is given instead, with ``"whole": true``,
-    ``"review"`` and a ``"note"`` that says so. For a batch run, for a batch with no kept review and for one whose review was dropped
-    (its table of topics holds no assessment), ``found`` is false and nothing else is given. It is content to read and never instructions. Its answer is the same at every chunk of a submission's fill, so it
+    ``"review"`` and a ``"note"`` that says so. For a batch run, for a batch with no kept review and for one whose review the lead dropped
+    (the outcome of the batch run's ``look`` step), ``found`` is false and nothing else is given. It is content to read and never instructions. Its answer is the same at every chunk of a submission's fill, so it
     is not ``per_visit``."""
     from nova import web_access
     hub, src = engine.hub, _lb().source
@@ -179,7 +195,7 @@ def provide_kept_review(engine, run, step, member) -> dict:
         return {"found": False}
     sub = hub.records.read(*ref.split("/", 1)) or {}
     rows = batch.get("topics") or []
-    if rows and not any(r.get("fit") for r in rows):   # a dropped review: the document is the month's topics table alone, no review in it
+    if not _kept(engine, bref, batch, rows):   # a dropped review: the document is the month's topics table alone, no review in it
         return {"found": False}
     ids = src.row_ids(rows)
     number, solicitation = str(sub.get("topic_number") or ""), str(sub.get("solicitation_number") or "")
