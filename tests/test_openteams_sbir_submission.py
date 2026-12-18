@@ -1401,3 +1401,126 @@ def test_a_field_nova_filled_loses_its_filled_from_mark_once_a_person_writes_dif
     text = pf_.unmark_written(doc, data, {"topic_number": "DEMO-OTHER-1"})                    # different words: it is the person's now
     assert text is not None and "topic_number" not in pf_.prefilled_of({"prefilled": text}) and "agency" in pf_.prefilled_of({"prefilled": text})
     assert "topic_number" in pf_.still_prefilled(doc, data)                                   # words unchanged in the file: still marked
+
+
+# =========================================================================================== a template that defines its fields (dms 66)
+DEF_HEAD = ["Tag", "Title", "What goes in it", "Example", "Kind", "Limit", "Choices", "Required", "Answered by", "Source"]
+DEFINITIONS = [   # an invented template's definitions: every field has a row; the principal investigator, the eligibility claim and the signer are a person's
+    ["topic_number", "Topic number", "The solicitation's number for the topic.", "N261-001", "short text", "20 characters", None, "yes", "agent", "the topic"],
+    ["topic_title", "Topic title", "The topic's own title.", "A plain title", "short text", "120 characters", None, "yes", "agent", "the topic"],
+    ["agency", "Agency", "The agency that issued the topic.", "Energy", "short text", "60 characters", None, "yes", "agent", "the topic"],
+    ["sme", "Subject matter expert", "The person who answers for the submission.", "A Name", "short text", None, None, "yes", "agent", None],
+    ["abstract", "Technical abstract", "What the work is and why it matters, in plain words.", "A short plain paragraph.", "narrative", "12 words", None,
+     "yes", "agent", "company documents"],
+    ["pi_name", "Principal investigator", "The person who leads the work.", "A Name", "short text", None, None, "yes", "person", None],
+    ["proposal_key", "Proposal key", "The submission's own key.", "DOC-1", "short text", None, None, "yes", "agent", None],
+    ["fill_rate", "Rate", "The hourly rate in dollars.", "120", "number", "0 to 500", None, "yes", "agent", "company documents"],
+    ["fill_start", "Start", "The day the work starts.", "2027-02-01", "date", None, None, "yes", "agent", None],
+    ["eligibility", "Eligibility claim", "Whether the company is eligible.", "Yes", "choice", None, "yes; no", "yes", "person", None],
+    ["signer", "Signer", "Who signs for the company.", "A Name", "short text", None, None, "yes", "person", None],
+    ["budget_note", "Budget note", "What the money is for, in a sentence.", "Mostly staff time.", "narrative", "10 words", None, "yes", "agent", None],
+    ["approval", "Approval", "Who approved the budget.", "A Name", "short text", None, None, "yes", "person", None],
+]
+
+
+def _defined_documents(h, ref):
+    """The fielded template's documents (a cover sheet and a cost workbook), a "Certifications" page of two fields only a person answers (a
+    document no chunk is ever of), and the definitions workbook, kept on the template before it is released."""
+    from dmstree import doc
+    from test_dms_templates import dotx, para, sdt
+    from conftest import M
+    from test_openteams_sbir import _fielded_documents
+    _fielded_documents(h, ref)
+    doc(h, "priya", "Certifications", ref, ("Certifications.dotx", dotx(
+        para("Eligible: ", sdt(11, "eligibility", "Eligibility claim")), para("Signed: ", sdt(12, "signer", "Signer")))))
+    doc(h, "priya", "Budget note", ref, ("Budget note.dotx", dotx(     # made last, so it is the first chunk: a person's field in a chunk that is not the last
+        para("Note: ", sdt(13, "budget_note", "Budget note")), para("Approved by: ", sdt(14, "approval", "Approval")))))
+    lib = next(m for m in h.pack.modules if m.id == "dms").module.lib
+    priya = M(h, "priya")
+    sheet = lib.xlsx_write.workbook([{"header": c} for c in DEF_HEAD], DEFINITIONS)
+    h.update_record(priya, ref, {"field_definitions": h.add_file(
+        priya, "Template", sheet, "definitions.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+
+
+def accepted_defined(h, numbers=("DEMO-C01-01",), build=None):
+    """``accepted`` with a released template whose fields are defined (``DEFINITIONS``): each topic's submission, made and waiting for the
+    analyst agent. ``build``: makes the template's documents instead. ``{number: the submission's ref}``."""
+    from test_openteams_sbir import agency_templates
+    standin_analyst(h)
+    agency_templates(h, fielded=True, build=build or _defined_documents)
+    batch = kept(h)
+    assign_topics(h, batch, {n: SMES[n] for n in numbers})
+    accept(h, batch)
+    subs = {p["topic_number"]: f"SbirPackage/{p['id']}" for p in h.records.search("SbirPackage", limit=None)}
+    assert set(subs) == set(numbers)
+    return subs
+
+
+PERSONS = {"pi_name", "eligibility", "signer", "approval"}
+
+
+def test_a_submission_of_a_template_that_defines_its_fields_ends_the_loop_with_a_person_s_fields_marked_in_every_document_and_named(firm):
+    """The analyst fills every field the template says it answers; the four a person answers (one in the cover sheet, one in the first chunk's own document, two in a page no chunk is ever of) are marked {REQUIRES INPUT} in red in their documents once nothing is left for the analyst, and the comment on the submission
+    says, by document, which they are. Undo: leave the final marking pass out of ``act_fill_document`` (or name none in the comment) and the
+    page's two fields are never marked, nor named."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    fill_loop(firm, ref)
+    states = states_of(firm, ref)
+    assert {k[1] for k, v in states.items() if v == "marked"} == PERSONS                     # a person's, and no more
+    assert {k[1] for k, v in states.items() if v != "marked"} == {"topic_number", "topic_title", "agency", "sme", "abstract", "proposal_key", "rate", "start", "budget_note"}
+    assert all(v == "filled" for k, v in states.items() if k[1] not in PERSONS)
+    docs = package_docs(firm, ref)
+    for title, tag in (("Cover sheet", "pi_name"), ("Certifications", "eligibility"), ("Certifications", "signer"), ("Budget note", "approval")):
+        shown = word_field(firm, docs[title], tag)
+        assert REQUIRES in shown and "FF0000" in shown.upper() and "Click to enter" not in shown
+    said = [c["body"] for c in comments_on(firm, ref) if "for a person to answer" in c["body"]]
+    assert len(said) == 2 and said[0].endswith(f"for a person to answer: {firm.key_of(docs['Budget note'])}: Approval.") and "Principal" not in said[0]   # the first chunk's own, then the end of the loop
+    assert f"{firm.key_of(docs['Certifications'])}: Eligibility claim, Signer" in said[-1] and f"{firm.key_of(docs['Cover sheet'])}: Principal investigator" in said[-1]
+    assert f"{firm.key_of(docs['Budget note'])}: Approval" in said[-1]                          # all of them, by document
+    assert any("The template says a person answers" in c for c in history_comments(firm, docs["Certifications"], "priya"))
+
+
+def test_a_submission_with_only_a_person_s_fields_left_cannot_be_sent_until_a_person_fills_them(firm):
+    """The SME's send to management is refused while a field a person answers is marked, and goes once the person has written each. Undo:
+    leave the person's fields unmarked, or count them filled, and the send is not refused."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    fill_loop(firm, ref)
+    said = " ".join(refused(lambda: to_review(firm, ref)))
+    assert "Principal investigator" in said and "Eligibility claim" in said and "Signer" in said and "Approval" in said
+    assert f"Signer (marked {REQUIRES})" in said and {k[1] for k, v in states_of(firm, ref).items() if v == "marked"} == PERSONS   # all four marked, none left showing guidance
+    assert read(firm, ref)["status"] == "drafting" and stage(firm, ref) == "drafting"
+    fill_by_hand(firm, ref, {"pi_name": "Ethan Bouchard", "eligibility": "yes", "signer": "Priya Shah", "approval": "Daniel Roy"})
+    assert left_of(firm, ref) == {}
+    to_review(firm, ref)
+    assert read(firm, ref)["status"] == "review" and stage(firm, ref) == "review"
+
+
+def chunks_of(h, ref, rounds=10):
+    """The analyst's chunks of a submission one after the other, as the loop gives them: for each, ``(shown, ctx, the stand-in's answer)``,
+    and then the action writes that answer (so the next chunk is the next one). Bounded."""
+    act = h.pack.actions["openteams.sbir-fill-document"]
+    for _ in range(rounds):
+        run = running(h, ref)
+        shown = h.pack.providers["dms-next-to-fill"](h.engine, run, None, h.member(AGENT))
+        if not shown["found"]:
+            return
+        ctx = {"context": {"provider:dms-next-to-fill": shown, "provider:openteams-sbir-topic": h.pack.providers["openteams-sbir-topic"](
+            h.engine, run, None, h.member(AGENT))}}
+        out = h.pack.standins["openteams-sbir-fill"](ctx)["answer"]
+        yield shown, ctx, out
+        act(h.engine, run, None, {"fields": out["fields"], "gaps": ""}, h.engine.automation_actor(run))
+
+
+def test_the_stand_in_analyst_answers_what_its_form_says_each_field_takes(firm):
+    """The stand-in's answer to every field of every chunk passes the guard when the form states a kind and limit: a number within its
+    range and a date for the cost workbook, the abstract cut to its twelve words. Undo: give the stand-in's answers no regard for the
+    form's line (the old sentence for every field) and the guard refuses the rate, the start and the abstract."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    guard = firm.pack.guards["openteams-sbir-fill"]
+    seen = {}
+    for shown, ctx, out in chunks_of(firm, ref):
+        assert guard(out, ctx, firm) == []
+        answered = dict(line.split(" | ", 1) for line in out["fields"])
+        assert set(answered) == set(shown["tags"]) and not PERSONS & set(answered)
+        seen.update(answered)
+    assert 0 <= float(seen["rate"]) <= 500 and seen["start"] == "2027-02-01" and 0 < len(seen["abstract"].split()) <= 12
