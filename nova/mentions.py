@@ -519,9 +519,9 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         """One call of ``mention_search`` or ``mention_read`` by the agent a mention is for: ``{"body", "error"}`` (``refused`` and
         ``spent`` as :meth:`Engine.sources` says them). Only the mentioned agent, only while the mention is open, and only where
         it may still read (the checks of :meth:`context`, asked again). What is found is the record the mention is on (its
-        text and every file it holds) that the agent may read AND the person who made the mention may (an active person:
-        else nothing is read), framed as content. At most ``sources.MENTION_CALLS`` calls, counted on the mention. Each is
-        ``agent.sources`` on the track, the record its subject: the query or document, how many passages, which documents,
+        text and every file it holds), and what the agent's reviewed profile names besides (``answer_sources``), that the
+        agent may read AND the person who made the mention may (an active person: else nothing is read), framed as
+        content. At most ``sources.MENTION_CALLS`` calls, counted on the mention. Each is ``agent.sources`` on the track, the record its subject: the query or document, how many passages, which documents,
         never a passage. A web agent may call it only while answering a person's open mention of it."""
         from . import mcp
         hub = self.hub
@@ -569,17 +569,18 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             return refuse(f"you have made {srcs.MENTION_CALLS} calls to this record's documents for this mention, which is "
                           f"all it has", spent=True)
         base["person"] = person["id"]
-        specs = [{"kind": "record", "ref": ref}]
+        specs = [{"kind": "record", "ref": ref}, *self._answer_sources(member)]
         if name == "mention_read":
             # a model may copy more than the key (", passage 0 of 1"): the key is what leads, up to a space or comma. It is
-            # still looked up among this record's documents only (``specs``), so nothing else is ever read.
+            # still looked up among the documents of ``specs`` only (the record and what the profile names), so nothing
+            # else is ever read.
             args = {**args, "ref": (str(args["ref"]).split() or [""])[0].split(",")[0]}
             got = srcs.step_read(hub, person, member, specs, str(args["ref"]), int(args["part"]))
             read = got["got"] if got else None
             tracked({"status": "ok" if read else ("withheld" if got else "empty"), "ref": str(args["ref"])[:200],
                      "found": bool(read), "refs": [read["ref"]] if read else []})
             if got is None:
-                return {"body": "there is no such document on this record that you may read for this person", "error": True}
+                return {"body": "there is no such document among those you may read here for this person", "error": True}
             if read is not None:
                 self._keep_read(mid, [read["doc"]])
             return {"body": got["body"], "error": False}
@@ -591,6 +592,17 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                  "refs": sorted({h["ref"] for h in got["hits"]}), "passages": sorted({h["doc"] for h in got["hits"]})})
         self._keep_read(mid, sorted({h["doc"] for h in got["hits"]}))
         return {"body": got["body"], "error": False}
+
+    def _answer_sources(self, member: dict) -> list[dict]:
+        """What the agent's profile in force lets it read beyond the record it was asked on (``answer_sources``), as sources.
+        Every passage found in them is still checked against the agent and the person who asked (``read_tool``)."""
+        out = []
+        for raw in (self.hub.member(member["id"]).get("profile") or {}).get("answer_sources") or ():
+            try:
+                out.append(srcs.parse_source(raw))
+            except srcs.SourceError:
+                continue  # a source that no longer parses reads nothing
+        return out
 
     def _edit_file(self, member: dict, row: dict, args: dict, tracked, refuse) -> dict:
         """``edit_file``: the agent's plan, checked by ``coedit.check_plan`` (a plan that does not fit comes back in words,
@@ -640,7 +652,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             return []
         memo: dict = {}
         out = []
-        for d in srcs.resolve(self.hub, [{"kind": "record", "ref": row["ref"]}], memo):
+        for d in srcs.resolve(self.hub, [{"kind": "record", "ref": row["ref"]}, *self._answer_sources(member)], memo):
             if d["key"] in keys and srcs.readable(self.hub, member, d, memo, self.hub.reach(member)):
                 srcs.index_doc(self.hub, d)
                 out += [p["text"] for p in self.hub.db.source_passages.find({"doc": d["key"]}, sort=[("n", 1)])]

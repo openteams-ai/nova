@@ -33,6 +33,7 @@ import re
 import urllib.parse
 import zipfile
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from xml.sax.saxutils import escape as _xml_escape
 
 from . import office_write, schema, visibility
@@ -567,6 +568,32 @@ def trace(hub, member, ref: str, graph: str, way: str) -> Export:
     _log(hub, member, refs, "csv", what=ref, data={"trace": graph, "way": way, "left_out": got["hidden"]})
     name = safe_filename(f"{rtype}-{rid}-{group[way]}", FORMATS["csv"][2])
     return Export(csv_bytes(header, rows), "csv", name, len(refs), got["hidden"])
+
+
+HISTORY_COLUMNS = ["Date", "Actor", "Actor kind", "Kind", "Change", "Initial value", "End value", "Group", "Note"]
+
+
+def history(hub, member, ref: str, query: dict | None = None) -> Export:
+    """One record's history as CSV, the rows its History tab tells (``Hub.history_rows``: so only what the member may read, a
+    field they may not as "Hidden") with the tab's filters (``actor``, ``kind``, ``from``, ``to``, ``order``) and its order,
+    each row's whole values (no short form, no difference). The record is out of reach as it is when it is opened. Each
+    export is on the track, as a read of the record and an event of its own."""
+    from . import history as hist
+    rtype, _, rid = ref.partition("/")
+    rows = hub.history_rows(member, ref)  # refused when it is out of their reach, or the type is not theirs to read
+    zone = hub.engine.zone()
+    asked = {k: str((query or {}).get(k) or "").strip() for k in hist.FILTERS}
+
+    def when(at: str) -> str:
+        t = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+        return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(zone).replace(microsecond=0).isoformat()
+
+    def whole(r: dict, side: str) -> str:
+        return r[f"full_{side}"] or ("" if r[side] == hist.NONE else r[side])
+    out = [[when(r["at"]), r["actor"]["name"], r["actor"]["kind"], r["kind"], r["change"], whole(r, "before"), whole(r, "after"),
+            r["group"], r["note"]] for g in hist.arrange(rows, asked, zone) for r in g]
+    _log(hub, member, [ref], "csv", what=ref, data={"history": True, "rows": len(out), **{k: v for k, v in asked.items() if v}})
+    return Export(csv_bytes(HISTORY_COLUMNS, out), "csv", safe_filename(f"{rtype}-{rid}-history", FORMATS["csv"][2]), 1, 0)
 
 
 def a_label(rt) -> str:

@@ -5296,7 +5296,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # under the same change control as a definition: proposed, approved by a second person who is a policy owner,
     # then in force. Nothing changes an agent's behaviour at once, and every version is kept.
     PROFILE_KEYS = ("model", "vision_model", "reading_model", "max_risk", "skills", "direct_writes",
-                    "thinking", "settle")
+                    "thinking", "settle", "answer_sources")
 
     def hosted_models(self, mid: str) -> dict:
         """``{spec: {provider, region}}``: the models off the premises the organization's pack lets this agent use
@@ -5411,6 +5411,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.pop("settle", None)
         elif out.get("settle") is not True:
             raise Invalid("settle is true, or left out")
+        # answer_sources: what an agent answering a mention may read beyond the record it was asked on, in the step form
+        # (``record:``, ``files:``, ``tree:``, ``type:``, each may end ``@in_use``), kept as the text form of each, once each
+        if "answer_sources" in out:
+            out["answer_sources"] = self._check_answer_sources(out["answer_sources"])
+            if not out["answer_sources"]:
+                out.pop("answer_sources")
         # vision_model: the model a step carrying a picture is answered by; reading_model: the model a picture is read
         # with first (its words, and the fields its skill's ``[reading]`` names), the step then answered from that
         for k in ("model", "vision_model", "reading_model"):
@@ -5458,9 +5464,30 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               f"list it for {mid or 'this agent'} among its hosted models{how}")
         return out
 
+    @staticmethod
+    def _check_answer_sources(raw) -> list[str]:
+        """The sources an agent answers a mention from beyond its record, as a list of their text forms
+        (``sources.parse_source``), without repeats. A string is read a source to a line."""
+        from . import sources as srcs
+        if raw in (None, ""):
+            return []
+        if isinstance(raw, str):
+            raw = [x for x in raw.splitlines() if x.strip()]
+        if not isinstance(raw, list):
+            raise Invalid("answer_sources is a list of sources, as record:Type/id, files:Type/id, tree:Type/id or type:Type")
+        out = []
+        for x in raw:
+            try:
+                out.append(srcs.source_id(srcs.parse_source(x)))
+            except srcs.SourceError as exc:
+                raise Invalid(f"answer_sources: {exc}") from exc
+        if len(out) > srcs.MAX_SOURCES:
+            raise Invalid(f"answer_sources names at most {srcs.MAX_SOURCES} sources")
+        return list(dict.fromkeys(out))
+
     def profile_reduction(self, profile: dict, current: dict) -> bool:
         """Whether a profile only ever lets the agent do less than ``current`` (a lower ``max_risk``, skills taken away,
-        direct writes taken away, ``thinking`` as it is, the models as they are or the answering model moved from one off the
+        direct writes taken away, sources it answers a mention from taken away, ``thinking`` as it is, the models as they are or the answering model moved from one off the
         premises to one here, which sends less outside): such a change is in force at once."""
         return (self._model_not_wider(profile.get("model"), current.get("model"))
                 and profile.get("vision_model") in (None, current.get("vision_model"))
@@ -5469,6 +5496,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 and set(profile["skills"]) <= set(current["skills"])
                 and (current.get("direct_writes") or not profile.get("direct_writes"))
                 and (current.get("settle") or not profile.get("settle"))
+                and set(profile.get("answer_sources") or ()) <= set(current.get("answer_sources") or ())
                 and profile.get("thinking") == current.get("thinking"))
 
     def _model_not_wider(self, new, current) -> bool:
