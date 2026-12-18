@@ -24,6 +24,7 @@ from . import actions as actionsmod
 from . import blocks as blockmod
 from . import clock
 from . import filetext
+from . import keylinks
 from . import markup
 from . import definitions, hooks, remarks
 from . import schema
@@ -8522,8 +8523,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return member.get("kind") == "automation" or run_id is not None
 
     def _write_version(self, rt: schema.RecordType, rec: dict, member: dict, run_id: str | None, *,
-                       comment: str | None = None, authors: list[str] | None = None, commented: bool = False) -> None:
-        """A version of the record. ``comment``: what the change was, in words; ``authors``: everyone who wrote it,
+                       comment: str | None = None, authors: list[str] | None = None, commented: bool = False,
+                       comment_links: list[dict] | None = None) -> None:
+        """A version of the record. ``comment``: what the change was, in words (``comment_links``: the keys in it that the history
+        links, as ``keylinks.clean`` keeps them for the words as stored); ``authors``: everyone who wrote it,
         when several people wrote it together (a live editing session), besides the member who saved it.
         ``commented``: the save only added comments in its file (``may_comment``): its member wrote none of the
         record (``Owners.writers_of``), so a review that is "not by the record's editors" still lets them approve it."""
@@ -8533,6 +8536,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                "refs": _refs_in(rec), "actor": member.get("id", ""), "run_id": run_id, "at": utcnow()}
         if comment and comment.strip():
             row["comment"] = comment.strip()[:500]
+            if links := keylinks.clean(row["comment"], keylinks.shift(comment_links, -(len(comment) - len(comment.lstrip())))):
+                row["comment_links"] = links
         if authors:
             row["authors"] = list(dict.fromkeys(authors))
         if commented:
@@ -8971,8 +8976,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       _files: tuple = (), _repin: dict | None = None, _mover: dict | None = None,
                       _stamp_at: datetime | None = None, imported: dict | None = None,
                       placed: bool = False, _moved: bool = False, _commented: str | None = None,
-                      _reply: bool = False) -> dict:
-        """``comment``: why, kept on the version (and on the move, if the record moves). ``authors``: who wrote the
+                      _reply: bool = False, comment_links: list[dict] | None = None) -> dict:
+        """``comment``: why, kept on the version (and on the move, if the record moves). ``comment_links``: where the comment
+        names a record by its key (``nova/keylinks.py``), for the history to link for a reader who may open it; those that do not
+        match the comment's own words are dropped. ``authors``: who wrote the
         change, when several people did (each must be a member who may write the record). ``_files``: files the hub
         itself vouches for in this change (``_check_files_named``).
 
@@ -9191,7 +9198,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             for blob in named:
                 self.db.note_file(blob, records=ref)
             note = comment.strip()[:500] if comment and comment.strip() else None
-            self._write_version(rt, rec, member, run_id, comment=comment, authors=authors, commented=_commented is not None)
+            self._write_version(rt, rec, member, run_id, comment=comment, authors=authors, commented=_commented is not None,
+                                comment_links=comment_links)
             changed = sorted(k for k in set(before) | set(rec) if k != "meta" and before.get(k) != rec.get(k))
             ev = self.track.append(member, "record.updated", ref, cause=cause, run_id=run_id,
                                    data={"changed": changed, **({"comment": note} if note and not moved else {}),

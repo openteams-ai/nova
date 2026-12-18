@@ -4,7 +4,10 @@
 the record's versions, its track events and its comments once each, and gives plain dicts, oldest first::
 
     {"seq", "group", "at", "actor": {"id", "name", "kind", "via", "authors"}, "kind", "field", "version", "change",
-     "before", "after", "full_before", "full_after", "hidden", "links", "note", ...}
+     "before", "after", "full_before", "full_after", "hidden", "links", "note", "note_links", ...}
+
+``note_links`` says where the note names a record by its key (``{"at", "key"}``: ``nova/keylinks.py``), put there by the code that wrote
+the note, never read out of its words; the page links each for a reader who may open the record.
 
 ``kind`` is created, field, move, signature, file or comment. ``group`` is the write the row belongs to (the seq of its
 track event): a move's values, the signature that made it and what its edge ran share the move's group; a comment, or a
@@ -28,7 +31,7 @@ from __future__ import annotations
 
 import re
 
-from . import decimals, keep, schema, visibility
+from . import decimals, keep, keylinks, schema, visibility
 from .store import ASC
 
 NONE = "—"
@@ -287,10 +290,11 @@ class HistoryMixin:
             group = seq if seq >= 0 else -v["version"]
             actor = b.actor(c["actor"], run=v.get("run_id") or c.get("run"), via=v.get("via"), authors=v.get("authors"))
             note = c.get("comment") or ""
-            base = dict(seq=seq, group=group, at=v["at"], actor=actor, version=v["version"], note=note, run=v.get("run_id"))
+            base = dict(seq=seq, group=group, at=v["at"], actor=actor, version=v["version"], note=note, run=v.get("run_id"),
+                        note_links=keylinks.clean(note, c.get("comment_links")))   # the keys Nova itself named in it, for the page to link
             kind = c["kind"]
             if kept and kept.get("whole"):  # it says nothing of the record: not its states, values or notes
-                out.append(b.row(**{**base, "note": ""}, sub=0, kind="field", change=WITHHELD, before=HIDDEN, after=HIDDEN, hidden=True))
+                out.append(b.row(**{**base, "note": "", "note_links": []}, sub=0, kind="field", change=WITHHELD, before=HIDDEN, after=HIDDEN, hidden=True))
                 continue
             if kind in ("filed", "created"):
                 after = rt.state_label(c.get("state")) if lc and c.get("state") else ""

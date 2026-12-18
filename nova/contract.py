@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.65"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.69"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -111,6 +111,7 @@ CORE_CONTRACT = "1.65"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.63: a step that names ``sources`` gives its agent a third tool, ``sources_list`` (the documents the person the step is for and the agent may both read: key, title, folder, type, length in words; optional ``folder`` and ``page``), ``sources_read`` takes an optional ``count`` of passages (as many as fit 20,000 characters, and the answer says which parts it gave), ``sources_search`` takes an optional ``in`` (a folder or one document, by the key the list gave), and the step's view says how many documents there are (``sources.documents``); a listed document is not a document read
 # 1.64: an agent profile's ``answer_sources`` (sources in a step's form: ``record:``, ``files:``, ``tree:``, ``type:``, each may end ``@in_use``): besides the record it was asked on, what an agent answering a mention may search and read with ``mention_search`` and ``mention_read``, each passage still read only as the agent AND the person who asked may; proposed and approved like the rest of a profile, taking a source away is a reduction
 # 1.65: the mention an agent is given (``context``) says ``follow_up`` when a person's reply in a thread it is in gave it (not an @ to it); in the thread, each of its own earlier replies is marked ``yours``, the replies are the latest 20 within 12000 characters (the first comment always), and ``left_out`` counts those not given; ``mention_search`` answers also say ``searched`` (documents looked in), ``found`` (passages) and ``withheld`` (files kept from its model), counts only.
+# 1.69: words Nova wrote may name records by key apart from the words (``nova/keylinks.py``): a field spec's ``help_links`` and ``Hub.update_record``'s ``comment_links`` (kept on the version, given to the history as a row's ``note_links``) are ``[{"at": offset, "key": "DOC-12"}]``, kept only where the words hold that whole key; the web page links each key for a reader who may open the record and leaves it as text for anyone else, and a key that appears in the words without being listed is never linked
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
