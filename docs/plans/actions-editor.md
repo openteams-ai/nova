@@ -1,8 +1,38 @@
 # Plan: drafting actions in an editor in Nova, and over MCP from Tapas
 
-Status: planned 2026-12-09, not started. Written for whoever implements it; read `AGENTS.md` first.
+Status: **built 2026-12-14 to 2026-12-18 as issue #28's amended plan, which supersedes this document where they differ.** Read "What was built" first; the sections after it are the original plan of 2026-12-09, kept for the reasons behind the design. Written for whoever implements it; read `AGENTS.md` first.
 
-Line numbers below are from 2026-12-09 (branch `tapas` at 4af0665c, since merged into main). Find code by name if the lines have moved.
+## What was built
+
+Issue #28 split the work into small PRs, and the owner narrowed the editor on 2026-12-15 ("a basic editor with auto complete and text editing providing a basic skeleton on new script creation. no debugging, no tapas integration"). All of it is on main:
+
+| Phase | What | PR |
+|---|---|---|
+| A1 | Declared parameters for every action: `CORE_ACTION_PARAMS` and `CORE_ACTION_WORDS`, `ACTION_PARAMS` in module and connector packs (read with `ast`), `fields.check_param_spec`, `Pack._param_problems`, the reserved word `own` | #135 |
+| A2 | A typed form for an action's settings in the workflow editor (catalog, "Insert from the run", "Edit as JSON" that keeps unknown keys) | #137 |
+| B1 | The `action` kind (`own.<id>`) under change control: a person proposes, a different policy owner approves, what is signed names the version, `code_sha256` and the declared writes; `nova/actions.py` `check_definition` and the access-scheme flow check | #136 |
+| B2 | Running own actions in a workflow step: `actions.run_sandboxed` (the seam, runner `local`), `actions.check_writes`, writes applied as the automation inside the step's savepoint, the version pinned in `ctx.run.actions`, `on_fail` on a refusal | #146 |
+| C1 | CodeMirror 6 vendored as one bundle in `nova/web/vendor/` (built by `scripts/codemirror/`, sha256 in its README), loaded only by the action pages | #134 |
+| C2 | The action pages under the admin area: list, create form with a skeleton, the editor (autocomplete from `/api/actions/words`, "Check" through `/api/actions/check`, with a textarea when there is no script), and the review page | #143 |
+| D | The JSON Schema of an action, `docs/schema/action.json`, made by `_action()` in `nova/schema_export.py` and held to the code by `tests/test_definitions_json.py`; this note | this PR |
+
+### Where the build differs from the plan below
+
+- **No "Try it", no debugging tools, no MCP or Tapas tools, no `config_chat` rule.** The owner removed them on 2026-12-15 (and the chat was removed before). The `action_*` and `workflow_*` MCP tools, `Hub.try_action`, `action.tried` and the Phase C "Try it" panel below were not built. "Check" runs nothing: it shows syntax errors and undeclared reads or writes as line marks.
+- **Sandboxing is deferred** (owner, 2026-12-15). Code runs in a fresh child process with time, CPU, memory and size limits and the audit hook, with no environment from Nova, and with the OS boundary (`unshare`) wherever the host gives it. Under Tapas with no boundary it runs without it instead of being refused, and the self-check reports `sandbox: boundary no` (`sandbox.boundary_fact()`). The limits catch runaway code, not hostile code. A runner pod and brokered reads belong to #27.
+- **The seam is `actions.run_sandboxed`.** The only runner is `local`. The returned writes are a closed set of keys, `set`, `create`, `comment` and `output`, which `check_writes` enforces, so a later runner or key (#27) adds to the set and widens nothing by accident.
+- **Ids and shape.** The definition's `id` is the bare slug (`flag-overdue`); a workflow step names it `own.flag-overdue`. A definition is JSON with `remark`, and `code` may be a list of lines. The harbourview overlay of the examples is gone, `CORE_ACTION_PARAMS` covers `notice.send` and `record.child`, and `booking.book` is gone.
+- **Data classes** are access schemes. A value read in one scheme and written outside it is refused; the one flow allowed (into a field the type keeps in a scheme of its own) is listed on the approval and signed.
+- **Phase E's docs** are partly done: the schema is `docs/schema/action.json`, and `AGENTS.md` has the rows for own actions and for declared parameters. The "Own actions" section of `docs/workflows.md` the plan lists below is not written yet.
+
+### Deferred
+
+- **Sandboxing** and moving overlay `scripts/` onto the same path: #27 (owner, until tenancy and production hosting).
+- **Running a Tapas job (a notebook or script) as an action:** #132, with no plan yet.
+- **MCP tools for actions, Try it and debugging:** not wanted for now (owner, 2026-12-15).
+- **`for_each` and `on_cancel` steps that use an own action:** refused by `check_workflow`.
+- **Modules shipping own actions, retiring an action that active workflows use, and outside calls from an action.**
+
 
 ## Why
 
