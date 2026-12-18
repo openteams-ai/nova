@@ -135,7 +135,7 @@ and `x.toml`, the load is refused with a message. `[practice]` written in an old
 both formats.
 
 **The JSON Schemas.** `nova schema export [--out docs/schema]` writes a JSON Schema of each kind of definition (type,
-workflow, view, skill, block, pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
+workflow, view, skill, block, action (one written in Nova), pack for an overlay, module, connector, base) into `docs/schema/*.json`, with `remark`
 allowed everywhere. Point an editor at one from the top of a definition: `"$schema": "../../docs/schema/type.json"`, with the
 path relative to the file.
 

@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "action.json",
+  "type": "object",
+  "properties": {
+    "code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,47}$"
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "active": {},
+          "agents": {},
+          "choices": {
+            "type": "array"
+          },
+          "choices_from": {},
+          "default": {},
+          "empty": {},
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "hidden": {},
+          "label": {
+            "type": "string"
+          },
+          "labels": {},
+          "makes": {},
+          "max": {},
+          "max_length": {},
+          "min": {},
+          "name": {
+            "type": "string"
+          },
+          "of_record": {},
+          "outcomes": {},
+          "required": {
+            "type": "boolean"
+          },
+          "roles": {},
+          "same": {},
+          "scale": {},
+          "target": {},
+          "type": {
+            "enum": [
+              "boolean",
+              "choice",
+              "date",
+              "datetime",
+              "decimal",
+              "list",
+              "member",
+              "number",
+              "reference",
+              "string",
+              "text"
+            ]
+          },
+          "unit": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "params": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "active": {},
+          "agents": {},
+          "choices": {
+            "type": "array"
+          },
+          "choices_from": {},
+          "default": {},
+          "empty": {},
+          "help": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "hidden": {},
+          "label": {
+            "type": "string"
+          },
+          "labels": {},
+          "makes": {},
+          "max": {},
+          "max_length": {},
+          "min": {},
+          "name": {
+            "type": "string"
+          },
+          "of_record": {},
+          "outcomes": {},
+          "required": {
+            "type": "boolean"
+          },
+          "roles": {},
+          "same": {},
+          "scale": {},
+          "target": {},
+          "type": {
+            "enum": [
+              "boolean",
+              "choice",
+              "date",
+              "datetime",
+              "decimal",
+              "list",
+              "member",
+              "number",
+              "reference",
+              "string",
+              "text"
+            ]
+          },
+          "unit": {},
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "reads": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "record": {
+      "type": "string"
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "writes": {
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "boolean"
+        },
+        "create": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "set": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remark": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "title": "What the action may write",
+      "additionalProperties": false
+    },
+    "remark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "title": "A Nova own action",
+  "required": [
+    "id",
+    "title",
+    "record"
+  ]
+}

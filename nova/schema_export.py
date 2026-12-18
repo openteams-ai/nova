@@ -1,7 +1,7 @@
 """JSON Schemas of the definitions, for an editor to complete and check them as they are written.
 
 ``nova schema export`` writes one schema for each kind of definition (a record type, a workflow, a view, a skill, a block,
-an overlay's ``pack.json``, a module's ``module.json``, a connector's ``connector.json``, the base organization's
+an own action, an overlay's ``pack.json``, a module's ``module.json``, a connector's ``connector.json``, the base organization's
 ``base.json``, and what a module adds to another's definition) into ``docs/schema/``. A file points at one with
 ``"$schema": "<relative path>"``; that key is dropped where a definition is read, as ``remark`` is.
 
@@ -14,10 +14,11 @@ a schema as made here (the subset of JSON Schema these use), for the test that h
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from . import pack as packmod
-from . import blocks, schema, states, views
+from . import actions, blocks, fields, schema, states, views
 
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
 TEXT = {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}   # text, or its lines
@@ -120,6 +121,30 @@ def _block() -> dict:
     return out
 
 
+def _action() -> dict:
+    """An own action (``nova/actions.py``): written in Nova's editor, kept as a definition of the ``action`` kind (not as a
+    file of a unit). ``actions.parse`` refuses a key in ``writes`` it does not know and ignores one at the top, so the top
+    is left open and ``writes`` is closed."""
+    names = _list({"type": "string"})
+    spec = _table(SPEC_KEYS, {"name": {"type": "string"}, "label": {"type": "string"},
+                              "type": {"enum": sorted(fields.TYPES)}, "required": {"type": "boolean"},
+                              "help": TEXT, "choices": {"type": "array"}}, closed=False)
+    writes = _table(actions.WRITE_KEYS, {"set": names, "create": names, "comment": {"type": "boolean"}}, closed=True,
+                    title="What the action may write")
+    out = _table({"id", "title", "record", "summary", "params", "reads", "writes", "output", "code"},
+                 {**_prose("summary", "code"), "id": {"type": "string", "pattern": f"^{actions.ID.pattern}$"},
+                  "title": {"type": "string"}, "record": {"type": "string"}, "params": _list(spec), "reads": names,
+                  "writes": writes, "output": _list(spec)}, closed=False, top=True, title="A Nova own action")
+    out["required"] = ["id", "title", "record"]
+    return out
+
+
+# What a declared parameter or output field takes: ``fields.normalize`` keeps these (and it passes any other key by).
+SPEC_KEYS = {"name", "label", "type", "required", "help", "choices", "choices_from", "labels", "default", "max_length", "min",
+             "max", "target", "of_record", "active", "hidden", "scale", "unit", "roles", "agents", "outcomes", "empty",
+             "same", "makes"}
+
+
 # --------------------------------------------------------------------------------------- the files of a unit itself
 COMMON = {"groups", "schemes", "events", "portal", "calendar", "members", "models", "internet", "shortcuts"}
 
@@ -177,7 +202,7 @@ def _extension() -> dict:
 def schemas() -> dict[str, dict]:
     """``{file name: schema}`` for every kind of definition."""
     out = {"type": _type(), "workflow": _workflow(), "view": _view(), "skill": _skill(), "block": _block(),
-           "pack": _pack(), "module": _module(), "connector": _connector(), "base": _base(), "extension": _extension()}
+           "action": _action(), "pack": _pack(), "module": _module(), "connector": _connector(), "base": _base(), "extension": _extension()}
     return {f"{name}.json": {"$schema": DRAFT, "$id": f"{name}.json", **body} for name, body in out.items()}
 
 
@@ -210,7 +235,7 @@ def schema_for(path: Path) -> str | None:
 
 def validate(sch: dict, data, where: str = "") -> list[str]:
     """What is wrong with ``data`` against a schema made here (``type``, ``properties``, ``additionalProperties``,
-    ``items``, ``required``, ``enum``, ``anyOf``): a list of sentences, empty when it fits."""
+    ``items``, ``required``, ``enum``, ``pattern``, ``anyOf``): a list of sentences, empty when it fits."""
     out: list[str] = []
     at = where or "the file"
     if "anyOf" in sch and not any(not validate(s, data, where) for s in sch["anyOf"]):
@@ -221,6 +246,8 @@ def validate(sch: dict, data, where: str = "") -> list[str]:
     if kinds and not any(isinstance(data, names[k]) and not (k in ("number", "integer") and isinstance(data, bool))
                          for k in kinds):
         return [f"{at}: should be {' or '.join(kinds)}"]
+    if "pattern" in sch and isinstance(data, str) and not re.search(sch["pattern"], data):
+        out.append(f"{at}: should match {sch['pattern']}")
     if "enum" in sch and data not in sch["enum"]:
         out.append(f"{at}: should be one of {', '.join(map(str, sch['enum']))}")
     if isinstance(data, dict):
