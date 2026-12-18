@@ -1,7 +1,7 @@
 {
-  "version": "30",
+  "version": "32",
   "base": "base",
-  "requires": ["dms>=63"],
+  "requires": ["dms>=66"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -39,6 +39,8 @@
     "escalation_role": "director",
     "requires_core": "1.63",
     "changes": [
+      "32: a topic's words are never cut without saying so. A description kept at collection is held to 20,000 characters (was 8,000), a subtopic's to 2,000; and wherever the analyst is shown a topic and a part of it does not fit (a description, a subtopic's description in 300 characters, the subtopics in a third of the topic's share), that part ends with the mark \"(cut: the first N of M characters)\", counted within the room. Text that fits is as it was. A snapshot kept before is read as it is. No stored data changes.",
+      "31: the analyst's fill uses the template's field definitions (dms 66). The fill skill points the analyst to each field's definition (what goes in it, an example, its kind, limit, choices and source) and says to leave alone the fields the template says a person answers; its prose list of what the organization reserves to its people stays for a template with no definitions. The fill's guard holds each answer to its field's kind, limit and choices, refusing in words that name the tag, and tells an analyst that answers a person's field that a person answers it; a package whose template has no definitions is checked as before. The fill marks a person's fields {REQUIRES INPUT} in red and names them in its comment (\"for a person to answer\"), and when only a person's fields are left it marks them in every document of the submission, those the loop never reached too, so the SME cannot send it to management until they are written. The stand-in analyst answers a date, a number within its range, a choice or a text within its limit when the form's line says so. Refresh the field list (the workflow dms-template-definitions) is started by document-author. Needs dms 66. No stored data changes.",
       "30: the analyst's review and fill skills name the tools over the company's documents: sources_list (what there is: key, title, folder, length), sources_search with in (one folder or one document, by a key the list gave) and sources_read with count (that many passages at once, a short document whole), and say a document only listed is not read, so it is cited only after a search or a read showed it. The analyst agent may read document spaces (View of the document-spaces scheme; nothing else of it changes), so the list names the space a document is kept in directly, and in and folder may name a space (the person its step is for must reach the space too). Needs core 1.63. No stored data changes.",
       "29: a field the analyst agent filled says which documents it came from. The fill skill says to name each document it used in double brackets after the value's words, as [[DOC-12]], never inside a sentence (it said to cite none), and that the only square brackets a value may hold are those citations: Nova takes the citations out of the words (none ever reaches a Word file), keeps those of the documents the visit was shown (the company's documents it read a passage of, and the month's kept review) and the fill-in form and the document's history say beside each field \"Filled by <the agent> from DOC-12 and DOC-31\", or \"Written by <the agent>, no document named\"; a document it cites that it was not shown is dropped and named in the comment on the submission, not refused. A source is not required. A person's hand-in is said as before (\"Filled by <person>\"), with no sources. Needs dms 63. No stored data changes; a field filled before reads as it did.",
       "28: a submission's fill reads its own topic's section of the month's review, not the whole review. The kept-review provider (openteams-sbir-kept-review) gives a submission the review's summary of the month (the words under the nearest heading above the first topic heading that has words of its own, up to that topic heading, so the table of topics and the accept note of a batch made from the summary template are not in it; at most 4,000 characters), the topic's own section (from the heading that holds its number to the next heading of the same or a higher level) and the topic's fit, recommendation and reason from the batch's row; the other topics' sections are left out. When no heading holds the topic's number it gives the whole review, with a note that says so (whole), as before. A batch whose review the lead dropped (the outcome of its look step) gives nothing. The review skill asks each topic's section to begin with a heading \"number: title\"; the fill skill says the other topics' sections are not shown. No stored data changes.",
@@ -263,6 +265,9 @@
           "approve": ["document-controller"],
           "return": ["document-controller"]
         }
+      },
+      "dms-template-definitions": {
+        "start": ["document-author"]
       },
       "dms-template": {
         "exits": {

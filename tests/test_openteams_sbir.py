@@ -479,7 +479,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=63"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=66"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
@@ -971,6 +971,70 @@ def test_the_export_parser_and_filters_clean_what_a_stranger_wrote(firm):
     with pytest.raises(ValueError, match="not text"):
         src.parse_export(b"\xff\xfe\x00")
 
+
+def _topic_of(description, subtopics=()):
+    s = {"solicitation_number": "DEMO-C-1", "solicitation_title": "Cut", "program": "SBIR", "phase": "Phase I", "agency": "Department of Energy",
+         "close_date": "2027-03-01"}
+    t = {"topic_number": "DEMO-C-001", "topic_title": "Python tools", "topic_description": description, "sbir_topic_link": "https://topics.example/c/1",
+         "subtopics": [{"subtopic_number": f"DEMO-C-001-{i}", "subtopic_title": "Part", "subtopic_description": d} for i, d in enumerate(subtopics)]}
+    return s, t
+
+
+def test_a_description_that_does_not_fit_is_cut_and_says_how_much_of_how_many(firm):
+    import re
+    text = firm._lib.providers._topic_text
+    s, t = _topic_of("python " * 3000)               # 21,000 characters
+    got = text(s, t, 2000)
+    assert len(got) == 2000                                            # the mark is counted within the room, and the room is all used
+    found = re.search(r"\n\(cut: the first (\d+) of (\d+) characters\)\n$", got)
+    assert found and int(found.group(2)) == 21000
+    kept = got.split("Description: ", 1)[1][:int(found.group(1))]
+    assert kept == ("python " * 3000)[:int(found.group(1))]            # N is what is kept of it, from its start
+
+
+def test_a_description_that_fits_is_shown_as_it_was_with_no_mark(firm):
+    text = firm._lib.providers._topic_text
+    s, t = _topic_of("A short description of a Python tool.", ["A subtopic."])
+    got = text(s, t, 2000)
+    assert "Description: A short description of a Python tool.\n" in got and "Subtopic DEMO-C-001-0: Part. A subtopic.\n" in got
+    assert "(cut:" not in got
+    s, t = _topic_of("x" * 1000)
+    bare = len(text(s, {**t, "topic_description": ""}, 5000))          # the header and the frame, with no description
+    assert text(s, t, bare + 1000).endswith("x" * 1000 + "\n")        # a room of exactly its length: whole, no mark
+    assert "(cut: the first" in text(s, t, bare + 999)                 # one less: cut
+
+
+def test_a_subtopic_description_and_the_subtopics_are_marked_when_they_are_cut(firm):
+    text = firm._lib.providers._topic_text
+    s, t = _topic_of("A short description.", ["word " * 100])        # 500 characters, 300 shown
+    got = text(s, t, 3000)
+    assert "of 500 characters)" in got and "(cut: the first" in got and "A short description.\n" in got
+    lines = [f"  Subtopic DEMO-C-001-{i}: Part. {'word ' * 20}\n" for i in range(10)]
+    s, t = _topic_of("A short description.", ["word " * 20] * 10)       # ten subtopics, more than the third of 600 that they may take
+    got = text(s, t, 600)
+    assert got.endswith(f"of {len(''.join(lines))} characters)") and len(got) <= 600
+    assert "Subtopic DEMO-C-001-0:" in got and "Subtopic DEMO-C-001-9:" not in got
+
+
+def test_a_description_cut_at_collection_and_again_when_shown_keeps_one_mark_naming_its_full_length(firm):
+    cf, text = firm._lib.config, firm._lib.providers._topic_text
+    collected = cf.cut_marked("python " * 4000, 20000)                  # 28,000 characters, cut at collection
+    s, t = _topic_of(collected)
+    got = text(s, t, 2000)
+    assert len(got) == 2000 and got.count("(cut:") == 1 and got.endswith("of 28000 characters)\n")
+
+
+def test_a_description_between_the_old_cap_and_twenty_thousand_is_kept_whole_at_collection(firm):
+    src = firm._lib.source
+    cfg = {**firm._lib.config.settings(firm), "keywords": []}
+    def kept(description):
+        sols = [{"solicitation_number": "X-1", "program": "SBIR", "agency": "Department of Energy", "close_date": "2027-01-14",
+                 "solicitation_topics": [{"topic_number": "T1", "topic_title": "Python tools", "topic_description": description}]}]
+        return src.narrow(cfg, sols, by_agency=True)[0]["solicitation_topics"][0]["topic_description"]
+    middle = "python " * 2000                                          # 14,000 characters: over the old 8,000, under 20,000
+    assert src.DESCRIPTION_CAP == 20000 and kept(middle) == middle
+    over = kept("python " * 4000)                                      # 28,000 characters: cut, and it says so
+    assert len(over) <= 20000 and over.endswith("of 28000 characters)") and "(cut: the first " in over
 
 # ----------------------------------------------------------------------------------------------------- the review
 def review_ctx(h, ref, step="review", read=None):

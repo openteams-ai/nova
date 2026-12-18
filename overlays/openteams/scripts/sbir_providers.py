@@ -44,10 +44,12 @@ def _topic_text(s: dict, t: dict, cap: int, ident: str | None = None) -> str:
             f"{s.get('phase', '')}), {s.get('agency', '')}, {t.get('branch') or s.get('branch', '')}\n"
             f"Closes: {s.get('close_date', '') or s.get('application_due_date', '')}\n"
             f"Link: {t.get('sbir_topic_link') or s.get('solicitation_agency_url', '')}\n")
-    subs = "".join(f"  Subtopic {x['subtopic_number']}: {x['subtopic_title']}. {x['subtopic_description'][:300]}\n"
-                   for x in t.get("subtopics") or [])[:max(0, cap // 3)]
+    cf = _lb().config
+    subs = "".join(f"  Subtopic {x['subtopic_number']}: {x['subtopic_title']}. {cf.cut_marked(x['subtopic_description'], 300)}\n"
+                   for x in t.get("subtopics") or [])
+    subs = cf.cut_marked(subs, max(0, cap // 3))
     room = max(0, cap - len(head) - len(subs) - len("Description: \n"))
-    return head + "Description: " + (t.get("topic_description") or "")[:room] + "\n" + subs
+    return head + "Description: " + cf.cut_marked(t.get("topic_description") or "", room) + "\n" + subs
 
 
 def provide_batch(engine, run, step, member) -> dict:
