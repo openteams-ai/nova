@@ -423,7 +423,8 @@ def _said_once(context: dict) -> dict:
 # The entries a runner adds to a step's context after the work's own: what its search stage read (the sources', the
 # web's) and the line saying what was left out to make the prompt fit. They follow the part of a prompt that stays
 # the same between visits of a step (``Prompt.held``), so what is fitted to the window never changes that part.
-AFTER_HELD = ("sources:results", "web:results")
+LEFT_OUT = "prompt:left_out"
+AFTER_HELD = ("sources:results", "web:results", LEFT_OUT)
 CHARS_PER_TOKEN = 3  # what a prompt is measured by: three characters to a token, cautious, no tokenizer (a backend that counts differently is still held to its window)
 
 
@@ -1551,6 +1552,14 @@ class ModelGateway:
                                             for v in read.values()])
         return SimpleNamespace(unread=[], read=read, spec=spec, ctx=ctx, system=system, prompt=prompt, shown=shown,
                                words=words, given=given)
+
+    def prompt_size(self, agent: dict, ctx: dict, organization: str = "the organization", pictures=()) -> tuple[int, int]:
+        """``(size, room)``: the characters the prompt of ``ctx`` has (the system prompt and the prompt, as :meth:`answer` would send
+        them) and the characters the agent's model allows (:meth:`prompt_room`). Calls no model."""
+        step = self._prepare(agent, ctx, organization, pictures)
+        if step.unread:
+            return 0, self.prompt_room(self.spec_of(agent))
+        return len(step.system) + len(step.prompt), self.prompt_room(step.spec)
 
     def answer(self, agent: dict, ctx: dict, organization: str = "the organization", pictures=(), thinking=None,
                audit=None) -> dict:
