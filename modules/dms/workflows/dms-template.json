@@ -50,7 +50,8 @@
         {
           "remark": [
             "assign_to: the template's keeper builds it; anyone with the role when it has none",
-            "moves: sent for review on its page (that does this task), or proposed for withdrawal"
+            "moves: sent for review on its page (that does this task), or proposed for withdrawal",
+            "warn: the field list's problems (fields with no definition, rows no document uses, conflicting kinds), said in the dialog that sends it; it warns and never refuses, so a template is reviewed while its definitions are still being written (a warn is on a person's step, not on an edge: this is the step Send for review does)"
           ],
           "id": "revise",
           "title": "Build the template and send it for review",
@@ -58,6 +59,7 @@
           "assign_to": "{{record.keeper}}",
           "when": "record.status == 'draft'",
           "moves": ["review", "retiring"],
+          "warn": "dms-template-undefined",
           "due": "14d",
           "escalate_to": "document-controller",
           "context": ["record:documents"],

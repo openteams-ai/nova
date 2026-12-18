@@ -2,12 +2,14 @@
 (``modules/dms/lib/field_definitions.py``). A package reads the definitions of the revision it was made from, an answer is
 checked against its kind, limit and choices, and the workbook is locked once the template is sent for review. Everything here is
 invented; the workbooks are generated in the tests."""
+import re
 from pathlib import Path
 
 import pytest
 
 from conftest import M, tree_org
-from dmstree import decide, package, proposal_template, read, ref, release, use
+from dmstree import decide, doc, office, output_of, package, proposal_template, read, ref, release, space, template, use
+from test_dms_templates import dotx, para, sdt
 from nova import pack as packmod
 from nova.hub import Invalid
 
@@ -199,6 +201,21 @@ def test_a_workbook_is_read_once_for_all_the_fields_of_a_package(dms, lib, monke
     assert mod.of_package(h, made["package"])[0]["only_in_this_test_9"]["title"] == "Read once"
 
 
+def test_the_cache_keeps_at_most_its_size_and_lets_go_of_the_oldest(dms, lib):
+    h = dms
+    t = proposal_template(h)
+    file_defs(h, lib, [["only_in_this_test_7", "Cache bound", None, None, "date"]], t["template"])
+    release(h, t["template"])
+    _, made = use(h, t["template"], "Bounded")
+    mod = fd(h)
+    mod._CACHE.clear()
+    for i in range(mod.CACHE_SIZE):
+        mod._CACHE[f"old-{i}"] = ({}, [])
+    assert list(mod.of_package(h, made["package"])[0]) == ["only_in_this_test_7"]
+    assert len(mod._CACHE) == mod.CACHE_SIZE and "old-0" not in mod._CACHE and "old-1" in mod._CACHE
+    assert any(k for k in mod._CACHE if not k.startswith("old-"))
+
+
 # ------------------------------------------------------------------------------------------------ on the template
 def test_the_field_is_an_office_workbook_on_the_template(dms):
     f = dms.record_type("Template").field("field_definitions")
@@ -222,3 +239,152 @@ def test_the_workbook_is_locked_once_the_template_is_sent_for_review(dms, lib):
     revise(h, t["template"])                                       # revised, it is a draft again and takes a new one
     h.update_record(M(h, "sam"), t["template"], {"field_definitions": third})
     assert read(h, t["template"])["field_definitions"]["blob"] == third["blob"]
+
+
+# ------------------------------------------------------------------------------------------------ refresh and check
+def word(*controls: str) -> bytes:
+    """A Word template whose paragraphs hold these controls."""
+    return dotx(*[para(c) for c in controls])
+
+
+def goal(i=1, shown="What the work is for"):
+    return sdt(i, "intro__goal", "Goal", "rich", shown)
+
+
+def name(i=2):
+    return sdt(i, "intro__name", "Name", "text", "The project's name")
+
+
+def when(i=3):
+    return sdt(i, "intro__start", "Start", "date", "The day work starts")
+
+
+def template_of(h, **files):
+    """A draft template holding one Word template for each ``title=controls``: ``(its ref, {title: the document's ref})``."""
+    t = template(h, "sam", "Fields template", space(h))
+    docs = {title: ref(doc(h, "sam", title, t, (f"{title}.dotx", word(*controls)))) for title, controls in files.items()}
+    return ref(t), docs
+
+
+def mod(h):
+    """The dms module's lib as it runs in this hub."""
+    return next(m for m in h.pack.modules if m.id == "dms").module.lib
+
+
+def refresh(h, tref, who="sam"):
+    """Refresh the field list as ``who``: ``(what the action answered, the rows of the new list by tag)``."""
+    run = h.engine.start(M(h, who), "dms-template-definitions", record=tref)
+    return output_of(h, run, "refresh"), rows_of(h, tref)
+
+
+def rows_of(h, tref):
+    """The field list's rows as people read them: ``{tag: {header: text}}``."""
+    att = read(h, tref).get("field_definitions")
+    if not att:
+        return {}
+    _, rows = mod(h).xlsx_write.read_rows(h.db.get_file(att["blob"])[0])
+    return {c["Tag"]: c for _, c in rows}
+
+
+def edit_list(h, tref, edits, who="sam"):
+    """A person edits cells of the field list (``{(row, header): value}``) and saves it as a new version."""
+    att = read(h, tref)["field_definitions"]
+    new = h.add_file(M(h, who), "Template", mod(h).xlsx_write.set_cells(h.db.get_file(att["blob"])[0], edits), att["name"], XLSX)
+    h.update_record(M(h, who), tref, {"field_definitions": new})
+
+
+def reword(h, dref, *controls):
+    """Save a document of the template with other controls in it."""
+    new = h.add_file(M(h, "sam"), "Document", word(*controls), "again.dotx",
+                     "application/vnd.openxmlformats-officedocument.wordprocessingml.template")
+    h.update_record(M(h, "sam"), dref, {"file": new})
+
+
+def comments_of(h, tref):
+    """The words of the comments on the template, oldest first."""
+    from nova.live import live_of
+    return [t["comments"][0]["body"] if "comments" in t else t.get("body", "") for t in live_of(h).comments(M(h, "sam"), tref)]
+
+
+def test_refresh_adds_a_row_for_each_new_tag_and_keeps_edited_rows_as_they_are(dms):
+    h = dms
+    tref, docs = template_of(h, Cover=[goal(), name()], Plan=[name(4), when()])
+    out, rows = refresh(h, tref)                     # no list yet: a new workbook, a row for each tag
+    assert list(rows) == ["intro__goal", "intro__name", "intro__start"] and out["added"] == 3 and out["changed"] is True
+    g = rows["intro__goal"]
+    assert (g["Title"], g["Kind"], g["What goes in it"], g["Required"], g["Answered by"]) == (
+        "Goal", "narrative", "What the work is for", "yes", "agent")
+    assert (rows["intro__name"]["Kind"], rows["intro__start"]["Kind"]) == ("short text", "date")
+    defined, problems = mod(h).field_definitions.read(h.db.get_file(read(h, tref)["field_definitions"]["blob"])[0])
+    assert problems == [] and defined["intro__start"]["kind"] == "date"      # what it writes, it reads back
+    # a person writes in it, then a document gains a field and loses none
+    edit_list(h, tref, {(2, "Title"): "The goal", (2, "What goes in it"): "Two sentences.", (2, "Kind"): "narrative",
+                        (2, "Required"): "no", (2, "Answered by"): "person", (2, "Source"): "the brief", (2, "Remark"): "keep me"})
+    before = rows_of(h, tref)
+    reword(h, docs["Plan"], name(4), when(), sdt(5, "plan__budget", "Budget", "text", "Dollars"))
+    out, rows = refresh(h, tref)
+    assert out["added"] == 1 and list(rows) == ["intro__goal", "intro__name", "intro__start", "plan__budget"]
+    assert rows["intro__goal"] == before["intro__goal"] and rows["intro__goal"]["Remark"] == "keep me"   # every edited cell
+    assert rows["plan__budget"]["Title"] == "Budget" and rows["plan__budget"]["What goes in it"] == "Dollars"
+    assert comments_of(h, tref)[-1] == out["summary"] and "1 row added" in out["summary"]   # said as a comment on the template
+    out, again = refresh(h, tref)                    # nothing changed: nothing is written
+    assert out["changed"] is False and out["added"] == 0 and again == rows
+
+
+def test_used_in_names_each_document_of_the_template(dms):
+    h = dms
+    tref, docs = template_of(h, Cover=[goal(), name()], Plan=[name(4)], Annex=[when()])
+    _, rows = refresh(h, tref)
+    key = lambda title: h.key_of(docs[title])  # noqa: E731
+    assert set(rows["intro__name"]["Used in"].split("; ")) == {key("Cover"), key("Plan")}
+    assert rows["intro__goal"]["Used in"] == key("Cover") and rows["intro__start"]["Used in"] == key("Annex")
+    reword(h, docs["Plan"], when(5))                 # the Plan stops holding the name and holds the date
+    _, rows = refresh(h, tref)
+    assert rows["intro__name"]["Used in"] == key("Cover")
+    assert set(rows["intro__start"]["Used in"].split("; ")) == {key("Annex"), key("Plan")}
+
+
+def test_a_tag_no_document_holds_any_more_is_marked_unused_and_unmarked_when_it_comes_back(dms):
+    h = dms
+    tref, docs = template_of(h, Cover=[goal(), name()])
+    refresh(h, tref)
+    edit_list(h, tref, {(3, "Remark"): "asked by the brief"})
+    reword(h, docs["Cover"], goal())                 # the name is gone
+    out, rows = refresh(h, tref)
+    gone = rows["intro__name"]
+    assert out["unused"] == 1 and gone["Used in"] == "" and gone["Remark"] == f"{mod(h).field_definitions.UNUSED} asked by the brief"
+    assert rows["intro__goal"]["Remark"] == ""       # a row still used is not marked
+    out, rows = refresh(h, tref)                     # marked once, not twice
+    assert rows["intro__name"]["Remark"] == gone["Remark"] and out["changed"] is False
+    reword(h, docs["Cover"], goal(), name())         # it comes back: the mark goes, the person's words stay
+    out, rows = refresh(h, tref)
+    assert out["unused"] == 0 and rows["intro__name"]["Remark"] == "asked by the brief" and rows["intro__name"]["Used in"]
+
+
+def test_a_tag_that_is_two_kinds_of_field_or_defined_as_a_kind_its_field_cannot_take_is_a_conflict(dms):
+    h = dms
+    tref, docs = template_of(h, Cover=[sdt(1, "intro__start", "Start", "text", "when")], Plan=[when()], Annex=[goal(4), name(5)])
+    out, rows = refresh(h, tref)                     # a plain text field in one and a date field in another
+    assert out["conflicts"] == 1 and re.search(
+        r"intro__start is a plain text field in DOC-\d+ Cover and a date field in DOC-\d+ Plan", out["summary"])
+    reword(h, docs["Plan"], sdt(1, "intro__start", "Start", "text", "when"))
+    assert refresh(h, tref)[0]["conflicts"] == 0
+    edit_list(h, tref, {(4, "Kind"): "choice", (4, "Choices"): "a; b"})   # a choice in a plain text field
+    out, _ = refresh(h, tref)
+    assert out["conflicts"] == 1 and re.search(
+        r"intro__name is defined as choice, which a plain text field in DOC-\d+ Annex cannot take", out["summary"])
+
+
+def test_only_a_draft_templates_field_list_is_refreshed_and_a_row_with_nothing_in_it_lacks_a_definition(dms):
+    h = dms
+    tref, docs = template_of(h, Cover=[goal(), name()])
+    refresh(h, tref)
+    edit_list(h, tref, {(2, "What goes in it"): ""})           # a row that says nothing of what goes in it
+    assert mod(h).field_definitions.report(h, tref)["undefined"] == ["intro__goal"]
+    release(h, tref)
+    with pytest.raises(Exception, match="The field list is refreshed while the template is a draft"):   # no run is started
+        h.engine.start(M(h, "sam"), "dms-template-definitions", record=tref)
+    with pytest.raises(ValueError, match="is not a draft, so its field list is not changed"):          # and the action says it too
+        mod(h).field_definitions.act_refresh(h.engine, {"record": tref}, None, {}, M(h, "sam"))
+    with pytest.raises(ValueError, match="Only a template has a field list"):
+        mod(h).field_definitions.act_refresh(h.engine, {"record": docs["Cover"]}, None, {}, M(h, "sam"))

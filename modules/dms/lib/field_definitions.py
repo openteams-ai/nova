@@ -24,12 +24,17 @@ Remark                    a note for the people who keep the template
 words (an unknown kind, a limit that is not a number, a tag given twice) while keeping the good ones. :func:`of_package` is the
 definitions a document package reads: those of the template **at the revision the package was made from**, never a later one,
 read once for each file (the cache is the file's hash). :func:`value_problems` says in words why an answer does not fit its
-definition. Standard library only."""
+definition. Standard library only.
+
+:func:`refresh` keeps the workbook in step with the template's documents (the action ``dms.template-definitions``, Refresh the field
+list, on a draft template), and :func:`report` and :func:`warning` say what is wrong with it (the provider
+``dms-template-undefined``, which Send for review shows as a warning and never refuses on)."""
 
 import copy
 import datetime
 import re
 import zipfile
+from html import unescape
 
 from nova import schema
 from nova.store import DESC
@@ -224,14 +229,16 @@ def of_package(hub, pkg) -> tuple[dict[str, dict], list[str]]:
     blob = att.get("blob") if isinstance(att, dict) else None
     if not blob:
         return {}, []
-    if blob not in _CACHE:
-        got = hub.db.get_file(blob)
-        if got is None:
+    got = _CACHE.get(blob)
+    if got is None:
+        file = hub.db.get_file(blob)
+        if file is None:
             return {}, ["The template's definitions file is not there."]
+        got = read(file[0])
         while len(_CACHE) >= CACHE_SIZE:
-            del _CACHE[next(iter(_CACHE))]
-        _CACHE[blob] = read(got[0])
-    return copy.deepcopy(_CACHE[blob])
+            _CACHE.pop(next(iter(_CACHE), None), None)   # another thread may have taken it out already
+        _CACHE[blob] = got
+    return copy.deepcopy(got)
 
 
 # ------------------------------------------------------------------------------------------------ an answer, against it
@@ -276,3 +283,258 @@ def value_problems(definition: dict, words) -> list[str]:
     if "words" in limit and len(text.split()) > limit["words"]:
         return [f"{tag} takes at most {limit['words']} words, and this is {len(text.split())}."]
     return []
+
+
+# ------------------------------------------------------------------------------------------------ the template's own fields
+# what a control is, in words, the kind its tag is guessed to be, and the kinds it can take (what is written into it is text)
+CONTROLS = {
+    "plain-text": ("a plain text field", "text", {"text", "narrative", "number", "date"}),
+    "rich-text": ("a rich text field", "narrative", {"text", "narrative", "number", "date"}),
+    "date": ("a date field", "date", {"date"}),
+    "drop-down-list": ("a drop-down list", "choice", {"choice"}),
+    "combo-box": ("a combo box", "choice", {"choice", "text"}),
+    "text cell": ("a text cell", "text", {"text", "narrative", "number", "date", "choice"}),
+    "number cell": ("a number cell", "number", {"number"}),
+    "date cell": ("a date cell", "date", {"date"}),
+    "cell range": ("a table of cells", "narrative", {"text", "narrative"}),
+}
+SHOWN_KINDS = {"text": "short text", "narrative": "narrative", "number": "number", "date": "date", "choice": "choice"}
+UNUSED = "Unused: no document of the template holds this field."
+FILE_NAME = "Field definitions.xlsx"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+LISTED = 30   # problems a warning lists before it says how many more there are
+_ITEM = re.compile(r'<w:listItem\b[^>]*?w:(?:displayText|value)="([^"]*)"')
+_COLUMNS = [("tag", "Tag", 22), ("title", "Title", 26), ("what", "What goes in it", 50), ("example", "Example", 30),
+            ("kind", "Kind", 14), ("limit", "Limit", 14), ("choices", "Choices", 24), ("required", "Required", 11),
+            ("by", "Answered by", 14), ("source", "Source", 24), ("used_in", "Used in", 30), ("remark", "Remark", 34)]
+
+
+def _scan(data: bytes, ext: str) -> list[dict]:
+    """The fill-in fields of one file, in order: ``{tag, title, kind (a key of CONTROLS), guidance, choices}``."""
+    flat, wc = lib.office_flip, lib.word_controls   # noqa: F821
+    out = []
+    if ext in ("docx", "dotx"):
+        zf = flat.open_zip(data)
+        for part in lib.package_fields._word_parts(zf):   # noqa: F821
+            xml = flat.xml_text(zf, part) or ""
+            for c in wc.scan(xml):
+                if wc.is_field(c):
+                    out.append({"tag": c.tag, "title": (c.alias or c.tag).strip(), "kind": c.kind,
+                                "guidance": lib.package_fields.trimmed(unescape(c.shown)) if wc.state(c) == "guidance" else "",   # noqa: F821
+                                "choices": [unescape(i).strip() for i in _ITEM.findall(c.props)
+                                            if i.strip() and i != "Choose an item."]})
+    else:
+        for fd, _ in lib.xlsx_fill.field_states(data):   # noqa: F821
+            out.append({"tag": fd.alias, "title": fd.title, "kind": "cell range" if fd.is_range else f"{fd.kind} cell",
+                        "guidance": lib.package_fields.trimmed(fd.guidance), "choices": []})   # noqa: F821
+    return out
+
+
+def template_fields(hub, tpl: str) -> tuple[dict[str, dict], list[str]]:
+    """The fill-in fields of every document of the template ``tpl`` as it stands now, by tag, in the order the documents hold them:
+    ``{tag: {title, guidance, choices, docs: [name], keys: [key], seen: [(control, name)]}}``, and the notes for a file that
+    could not be read. A Word field is a content control with a tag, a workbook's a ``fill_`` name; a tag that is in several
+    documents is one field."""
+    out, notes = {}, []
+    for ref, doc in lib.package_fields.package_documents(hub, tpl):   # noqa: F821
+        att = doc.get("file") if isinstance(doc.get("file"), dict) else None
+        ext = lib.templates._ext(att) if att else ""   # noqa: F821
+        if ext not in ("docx", "dotx", "xlsx", "xltx") or not att.get("blob"):
+            continue
+        name, key = lib.package_fields._named(hub, ref, doc), hub.key_of(ref) or ref   # noqa: F821
+        got = hub.db.get_file(att["blob"])
+        try:
+            found = _scan(got[0], ext) if got else None
+        except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):   # noqa: F821
+            found = None
+        if found is None:
+            notes.append(f"{name} could not be read, so its fields are not listed.")
+            continue
+        for f in found:
+            one = out.setdefault(f["tag"], {"title": f["title"], "guidance": "", "choices": [], "docs": [], "keys": [], "seen": []})
+            one["guidance"] = one["guidance"] or f["guidance"]
+            one["choices"] = one["choices"] or f["choices"]
+            if name not in one["docs"]:
+                one["docs"].append(name)
+                one["keys"].append(key)
+            if (f["kind"], name) not in one["seen"]:
+                one["seen"].append((f["kind"], name))
+    return out, notes
+
+
+def _raw(data: bytes | None) -> tuple[dict[str, str], dict[str, tuple[int, dict]]]:
+    """The workbook's headers (``{column key: header as written}``) and its rows by tag (the first of a tag): ``{tag: (row,
+    {column key: text})}``, bad rows too. Nothing for a file with no Tag in its first row."""
+    if not data:
+        return {}, {}
+    try:
+        headers, rows = lib.xlsx_write.read_rows(data)   # noqa: F821
+    except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):   # noqa: F821
+        return {}, {}
+    keys = {h: HEADERS[_words(h)] for h in headers if _words(h) in HEADERS}
+    if "tag" not in keys.values():
+        return {}, {}
+    out = {}
+    for n, cells in rows:
+        row = {keys[h]: v for h, v in cells.items() if h in keys}
+        if row.get("tag") and row["tag"] not in out:
+            out[row["tag"]] = (n, row)
+    return {k: h for h, k in keys.items()}, out
+
+
+def _definitions_file(hub, rec: dict) -> bytes | None:
+    att = rec.get("field_definitions") if isinstance(rec.get("field_definitions"), dict) else None
+    got = hub.db.get_file(att["blob"]) if att and att.get("blob") else None
+    return got[0] if got else None
+
+
+def report(hub, tpl: str, data: bytes | None = None) -> dict:
+    """What is wrong with a template's field list now. ``data``: the workbook to read (the template's own as it stands when none).
+    ``{fields, notes, undefined, unused, conflicts, bad, rows}``: ``fields`` the template's fields (:func:`template_fields`),
+    ``undefined`` the tags with no row or a row that says nothing of what goes in it, ``unused`` the rows no document holds,
+    ``conflicts`` each in words (a tag that is a different kind of field in different documents, or defined as a kind a field
+    of it cannot take), ``bad`` the rows :func:`read` refused, in words."""
+    fields, notes = template_fields(hub, tpl)
+    if data is None:
+        data = _definitions_file(hub, hub.records.read(*tpl.split("/", 1)) or {})
+    defined, bad = read(data) if data else ({}, [])
+    _, rows = _raw(data)
+    undefined = [t for t in fields if t not in rows or not rows[t][1].get("what")]
+    unused = [t for t in rows if t not in fields]
+    conflicts = []
+    for tag, f in fields.items():
+        kinds = list(dict.fromkeys(k for k, _ in f["seen"]))
+        if len(kinds) > 1:
+            says = " and ".join(f"{CONTROLS[k][0]} in {', '.join(n for kk, n in f['seen'] if kk == k)}" for k in kinds)
+            conflicts.append(f"{tag} is {says}: one tag is one kind of field, so give each its own tag.")
+        want = (defined.get(tag) or {}).get("kind") if len(kinds) == 1 else None   # said once: a tag of two kinds is that conflict
+        cannot = [(k, n) for k, n in f["seen"] if want and want not in CONTROLS[k][2]]
+        if cannot:
+            conflicts.append(f"{tag} is defined as {SHOWN_KINDS[want]}, which {CONTROLS[cannot[0][0]][0]} in "
+                             f"{', '.join(dict.fromkeys(n for _, n in cannot))} cannot take.")
+    return {"fields": fields, "notes": notes, "undefined": undefined, "unused": unused, "conflicts": conflicts, "bad": bad,
+            "rows": rows, "has_file": data is not None}
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def counts(rep: dict) -> str:
+    """A report as one sentence: how many fields, and how many of them lack a definition, are unused or conflict."""
+    return (f"{_plural(len(rep['fields']), 'field')}; {len(rep['undefined'])} without a definition, "
+            f"{len(rep['unused'])} unused, {_plural(len(rep['conflicts']), 'conflict')}"
+            + (f", {_plural(len(rep['bad']), 'row')} that could not be read" if rep["bad"] else ""))
+
+
+def warning(hub, tpl: str) -> list[str]:
+    """The lines the work of sending a template for review warns with (the provider ``dms-template-undefined``): a first line
+    saying what is wrong, then each problem, at most :data:`LISTED` (then how many more). It refuses nothing: a template is
+    reviewed while its definitions are still being written. Nothing when every field is defined, used and agrees."""
+    rep = report(hub, tpl)
+    if not (rep["undefined"] or rep["unused"] or rep["conflicts"] or rep["bad"] or rep["notes"]):
+        return []
+    lines = [f"The template's field list: {counts(rep)}. Refresh the field list (on the template's page) adds a row for each "
+             f"new field and marks the unused ones; sending it for review goes on either way."]
+    lines += [f"{t} has no definition (in {', '.join(rep['fields'][t]['docs'])})." for t in rep["undefined"]]
+    lines += [f"{t} is in the field list, but no document holds it." for t in rep["unused"]]
+    lines += rep["conflicts"] + rep["bad"] + rep["notes"]
+    return lines[:LISTED + 1] + ([f"and {len(lines) - LISTED - 1} more."] if len(lines) > LISTED + 1 else [])
+
+
+def _row_for(tag: str, f: dict) -> dict:
+    kind = CONTROLS[f["seen"][0][0]][1]
+    return {"tag": tag, "title": f["title"], "what": f["guidance"], "kind": SHOWN_KINDS[kind],
+            "choices": "; ".join(f["choices"]) if kind == "choice" else "", "required": "yes", "by": "agent",
+            "used_in": "; ".join(f["keys"])}
+
+
+def refresh(hub, tpl: str) -> tuple[bytes | None, dict, int]:
+    """The template's field list brought in step with its documents: ``(workbook, report, rows added)``; the workbook is None when
+    it needs no change. A row that is there is kept as it is, every cell a person wrote, except Used in (written from the documents) and
+    the mark in Remark that says a row is unused; a tag no row has gets one, with its title, a kind guessed from its control, the
+    guidance it shows as what goes in it, and it required and answered by the agent. A template with no list gets a new
+    workbook of these rows (Kind, Required and Answered by are drop-downs). A ValueError in words for a list whose first row
+    does not name its columns."""
+    rec = hub.records.read(*tpl.split("/", 1)) or {}
+    data = _definitions_file(hub, rec)
+    fields, _ = template_fields(hub, tpl)
+    if data is None:
+        rows = [_row_for(t, f) for t, f in fields.items()]
+        made = lib.xlsx_write.workbook(   # noqa: F821
+            [{"header": h, "width": w, "wrap": k in ("what", "example", "remark", "source", "used_in"),
+              **({"choices": {"kind": list(SHOWN_KINDS.values()), "required": ["yes", "no"], "by": ["agent", "person"]}[k]}
+                 if k in ("kind", "required", "by") else {})} for k, h, w in _COLUMNS],
+            [[r.get(k, "") for k, _, _ in _COLUMNS] for r in rows])
+        return made, report(hub, tpl, made), len(rows)
+    headers, rows = _raw(data)
+    if "tag" not in headers:
+        raise ValueError("The field list's first row does not name its columns (Tag, Title, What goes in it, ...): put them back "
+                         "there, then refresh it.")
+    edits, first = {}, max([n for n, _ in rows.values()] + [1]) + 1
+    nxt = first
+
+    def put(row: int, key: str, value: str) -> None:
+        if key in headers:
+            edits[(row, headers[key])] = value
+    for tag, (n, cells) in rows.items():
+        if tag in fields:
+            if "used_in" in headers and cells.get("used_in", "") != "; ".join(fields[tag]["keys"]):
+                put(n, "used_in", "; ".join(fields[tag]["keys"]))
+            if cells.get("remark", "").startswith(UNUSED):
+                put(n, "remark", cells["remark"][len(UNUSED):].strip())
+        else:
+            if cells.get("used_in"):
+                put(n, "used_in", "")
+            if "remark" in headers and not cells.get("remark", "").startswith(UNUSED):
+                put(n, "remark", f"{UNUSED} {cells.get('remark', '')}".strip())
+    for tag, f in fields.items():
+        if tag not in rows:
+            for key, value in _row_for(tag, f).items():
+                put(nxt, key, value)
+            nxt += 1
+    made = lib.xlsx_write.set_cells(data, edits) if edits else None   # noqa: F821
+    return made, report(hub, tpl, made or data), nxt - first
+
+
+def act_refresh(engine, run, step, params, actor):
+    """``dms.template-definitions``: bring the field list of a draft template (the run's record, or ``template``) in step with its
+    documents (:func:`refresh`), keeping it as a new version of its Field definitions file, and leave a comment that says how many
+    fields there are, how many lack a definition, are unused or conflict. A template that is not a draft is refused in words."""
+    hub = engine.hub
+    ref = lib.folders._ref(params.get("template") or run.get("record"))   # noqa: F821
+    rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
+    if rec is None or not hub.is_a(ref.split("/", 1)[0], "Template"):
+        raise ValueError("Only a template has a field list.")
+    name = hub.short_title(rec)
+    if rec.get("status") != "draft":
+        raise ValueError(f"{name} is not a draft, so its field list is not changed: revise it first.")
+    made, rep, added = refresh(hub, ref)
+    if made is not None:
+        att = (rec.get("field_definitions") or {}).get("name") or FILE_NAME
+        new = hub.add_file(actor, rec["resourceType"], made, att, XLSX)
+        hub.update_record(actor, ref, {"field_definitions": new}, run_id=run.get("id"), comment="Refreshed the field list")
+    said = (f"Refreshed the field list of {name}: {counts(rep)}" + (f"; {_plural(added, 'row')} added" if added else "") + "."
+            if made is not None else f"The field list of {name} is up to date: {counts(rep)}.")
+    for line in rep["conflicts"] + rep["bad"] + rep["notes"]:
+        said += f" {line}"
+    try:
+        from nova.live import live_of
+        live_of(hub).comment(actor, ref, said, run=run.get("id") or "")
+    except Exception:   # noqa: BLE001 - a comment is a note, never what stops the refresh
+        pass
+    return {"reference": ref, "summary": said, "fields": len(rep["fields"]), "added": added, "undefined": len(rep["undefined"]),
+            "unused": len(rep["unused"]), "conflicts": len(rep["conflicts"]), "changed": made is not None}
+
+
+def provide_undefined(engine, run, step, member) -> list[str]:
+    """``dms-template-undefined``: the warn of the work of sending a template for review, for whoever sends it (:func:`warning`).
+    The template is the run's record. Nothing for a record that is no template."""
+    ref = str(run.get("record") or "")
+    if "/" not in ref or not engine.hub.is_a(ref.split("/", 1)[0], "Template") or engine.hub.records.read(*ref.split("/", 1)) is None:
+        return []
+    return warning(engine.hub, ref)
+
+
+ACTIONS = {"dms.template-definitions": act_refresh}
+PROVIDERS = {"dms-template-undefined": provide_undefined}
