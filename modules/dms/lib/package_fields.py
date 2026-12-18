@@ -720,10 +720,11 @@ def _short(words: str, limit: int) -> str:
     return words[:limit] + ("…" if len(words) > limit else "")
 
 
-def _digest_entries(hub, pkg: str, current: str | None) -> tuple[list[tuple[int, str | None, str, str]], dict[str, str]]:
+def _digest_entries(hub, pkg: str, current: str | None, own_limit: int = DIGEST_OWN) -> tuple[list[tuple[int, str | None, str, str]], dict[str, str]]:
     """The lines of the package's digest in order, each ``(part, heading, line, ref of the document it is counted under)`` (part 0
     is the document being filled, 1 what the documents say alike, 2 the other documents; a heading is given once, before the
-    first of its lines that is kept), and the key of each document that holds a filled field."""
+    first of its lines that is kept), and the key of each document that holds a filled field. A value of the document being
+    filled is cut at ``own_limit`` characters."""
     docs = _held_by_document(hub, pkg)
     key = {ref: hub.key_of(ref) or ref for ref, _, _ in docs}
     holders: dict[str, list[tuple[str, str]]] = {}
@@ -741,7 +742,7 @@ def _digest_entries(hub, pkg: str, current: str | None) -> tuple[list[tuple[int,
         if ref == current:
             mine = set(held)
             heading = f"## {_named(hub, ref, doc)} (the document being filled)"
-            out += [(0, heading, line(ref, t, w, DIGEST_OWN), ref) for t, w in held.items()]
+            out += [(0, heading, line(ref, t, w, own_limit), ref) for t, w in held.items()]
     out += [(1, "## Said the same in more than one document", f"{t}: {_short(got[0][1], DIGEST_VALUE)}", got[0][0])
             for t, got in holders.items() if t in alike and t not in mine]
     for ref, doc, held in docs:
@@ -776,7 +777,8 @@ def package_digest(hub, pkg: str, cap: int = DIGEST_CHARS, current: str | None =
     guidance or is marked is left out. In this order, as far as ``cap`` characters allow (cut at the end of a line):
 
     1. the document being filled, ``current`` (a document's ref): a line ``tag: value`` for each field it holds, each value up
-       to :data:`DIGEST_OWN` characters, in up to half of ``cap``;
+       to :data:`DIGEST_OWN` characters (at most a quarter of ``cap``, and never under :data:`DIGEST_VALUE`, so that a small
+       ``cap`` still holds some), in up to half of ``cap``;
     2. what the documents say alike: a tag that every document holding it gives the same words, said once (a tag that
        ``current`` holds is said in its own part);
     3. each other document that holds a filled field, in the package's order: a line with its key and title, then a line
@@ -785,7 +787,7 @@ def package_digest(hub, pkg: str, cap: int = DIGEST_CHARS, current: str | None =
     A tag whose words differ between documents is given under each of them, with ``(differs from DOC-n)`` after it, naming the
     first other document that holds other words. When the digest is cut, its last line says what was left out: ``(left out: N
     fields of DOC-a, M fields of DOC-b)``. With no ``current`` the first part is empty. The same package gives the same digest."""
-    entries, key = _digest_entries(hub, pkg, current)
+    entries, key = _digest_entries(hub, pkg, current, min(DIGEST_OWN, max(DIGEST_VALUE, cap // 4)))
     reserve = 0
     while True:
         kept = _digest_pick(entries, cap - reserve)
