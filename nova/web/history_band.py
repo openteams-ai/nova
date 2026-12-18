@@ -38,7 +38,7 @@ def _widths(spans: list[float], room: float) -> list[float]:
     n = len(spans)
     if not n:
         return []
-    if room <= n * MIN_SEG or not any(spans):
+    if room <= n * MIN_SEG:
         return [room / n] * n
     held: set[int] = set()
     while True:
