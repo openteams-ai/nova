@@ -48,7 +48,7 @@
     "the field is then marked for a person to write, which is what should happen when you do not know. When the form shows no",
     "field at all (the package has none left to fill), answer with no lines and leave gaps empty. Never guess, and never",
     "invent a figure, a name, a date or an award number. Never write a placeholder or a promise to fill it later: not TBD, TODO,",
-    "to be confirmed, {REQUIRES INPUT}, nor any brackets: the only brackets a value may hold are its citations at its end. A value is plain words on one line, in the form's own",
+    "to be confirmed, {REQUIRES INPUT}, nor anything in square brackets: the only square brackets a value may hold are its citations at its end. A value is plain words on one line, in the form's own",
     "voice (a sentence or a short passage for a narrative field, the thing itself for a name, a title or a number).",
     "",
     "A field of the cost workbook, named fill_ and a name, is a number or a date: write a number as digits only (150000, 0.45,",

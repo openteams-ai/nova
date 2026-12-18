@@ -38,7 +38,7 @@ def test_the_fill_skill_says_to_cite_each_document_in_double_brackets_and_that_n
     text = _instructions()
     assert "After a value's words, name each document you used in double brackets, as TAG | The words. [[DOC-12]] [[DOC-31]]" in text
     assert "never make a citation part of a sentence" in text and "shows them beside the field" in text
-    assert "the only brackets a value may hold are its citations at its end" in text and "nor anything in square brackets" not in text
+    assert "nor anything in square brackets: the only square brackets a value may hold are its citations at its end" in text and "nor any brackets" not in text
     assert "Cite no document" not in text
 
 
