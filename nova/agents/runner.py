@@ -864,6 +864,19 @@ class AgentRunner:
         else:
             state["kept"], state["dropped"], state["cut"] = [], len(results), 0
             state["chars"] = _wide(results)
+        gap = over()
+        if gap > 0:                               # the results are gone and the context alone passes the room
+            movable = {k: v for k, v in base.items() if k != "web:results"}
+            cap, before = len(_json(movable)), len(_json(movable))
+            for _ in range(8):
+                cap = max(0, cap - gap - 8)
+                fitted = fit_context(movable, cap)
+                state["base"] = {k: fitted.get(k, v) for k, v in base.items()}
+                state["ctx_cut"] = sum(1 for k in movable if fitted[k] != movable[k])
+                state["chars"] = (_wide(results) if results else 0) + before - len(_json(fitted))
+                gap = over()
+                if gap <= 0 or not cap:
+                    break
         out = shaped()
         self.log(f"[{me['id']}] fitted the prompt to the model's window: "
                  f"{(out['context'].get(LEFT_OUT) or 'nothing could be left out')}")

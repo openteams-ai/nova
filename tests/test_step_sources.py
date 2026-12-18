@@ -770,6 +770,26 @@ def test_a_prompt_that_fits_is_sent_as_it_is_and_one_with_too_many_results_is_cu
     assert runner._fit_prompt(ME, ctx, []) == got                               # deterministic
 
 
+def test_a_context_that_alone_passes_the_room_is_cut_by_its_shares_with_a_note_and_a_short_one_is_not(monkeypatch):
+    window(monkeypatch, 4096)
+    runner, room = fitter(), 9216
+    big = {"chunk": {"form": words("f", 2500)}, "topic": {"text": words("t", 2500)}, "note": "Short note.", "tags": ["a", "b"]}
+    rs = [search_result(hit("DOC-1", 1, "result " * 100))]
+    ctx = prompt_ctx({**big, "sources:results": rs})
+    got = runner._fit_prompt(ME, ctx, [])
+    context = got["context"]
+    assert "sources:results" not in context and "1 search result left out" in context[models.LEFT_OUT]   # results go first
+    assert "2 entries of what the step is given cut short" in context[models.LEFT_OUT]
+    assert context["note"] == "Short note." and context["tags"] == ["a", "b"]  # short ones whole
+    for entry, key in (("chunk", "form"), ("topic", "text")):
+        assert context[entry][key].startswith(big[entry][key][:500]) and "(cut: the first" in context[entry][key]
+    system, prompt = models.build_prompt(ME, got, 'Org')
+    assert len(system) + len(prompt) <= room < len(models.build_prompt(ME, ctx, 'Org')[1])
+    assert runner._fit_prompt(ME, ctx, []) == got                               # the same inputs, the same cut
+    small = prompt_ctx({"chunk": {"form": "short"}, "note": "Short note."})
+    assert runner._fit_prompt(ME, small, []) is small                           # a short context is untouched
+
+
 def test_what_is_fitted_comes_after_the_part_of_the_prompt_that_stays_the_same_between_visits(monkeypatch):
     window(monkeypatch, 4096)
     runner = fitter()
