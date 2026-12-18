@@ -349,6 +349,12 @@ def test_a_person_who_may_not_read_a_document_is_shown_none_of_it_and_nor_is_an_
         step.sources_for = old
 
 
+def found_hits(h, query):
+    """The hits of the sources of the analyst's step for ``query``, as the index gives them now (to compare with the track)."""
+    specs = h.workflow("openteams-sbir-batch")[0].step("review").sources
+    return sources.search_specs(h, h.member("priya"), specs, query, 10, also=h.member(AGENT))["hits"]
+
+
 def test_the_track_names_what_was_searched_and_read_and_holds_no_passage(firm):
     h = firm
     refs = library(h)
@@ -373,6 +379,25 @@ def test_the_track_names_what_was_searched_and_read_and_holds_no_passage(firm):
     blob = json.dumps([e["data"] for e in ev])
     for words in ("Phase I toolkit", "lidar and radar", "Lessons learned", "budget a test range"):
         assert words not in blob
+    # each search hit and each read keeps the version of the record read, the passage and its place, and a file its blob
+    v = h.record_version(refs["past"])
+    assert v >= 1
+    assert s["hits"] and all(set(x) <= {"doc", "ref", "version", "n", "where", "blob"} for x in s["hits"])
+    hit = next(x for x in s["hits"] if x["ref"] == refs["past"])
+    got_hit = next(x for x in found_hits(h, "sensor fusion toolkit lidar") if x["ref"] == refs["past"])
+    assert hit["version"] == v and hit["n"] == got_hit["n"] and hit["where"] == got_hit["where"] and len(hit["where"]) <= 200
+    assert hit["doc"] == doc["doc"] and hit["blob"] == h.db.source_docs.get(doc["doc"])["blob"] and len(hit["blob"]) == 64
+    assert doc["doc"].endswith("#file:" + hit["blob"][:16])
+    assert r["read"] == {"doc": doc["doc"], "ref": refs["past"], "version": v, "n": 0,
+                         "where": r["read"]["where"], "blob": hit["blob"]}
+    assert len(r["read"]["where"]) <= 200 and "hits" not in n and "read" not in n and "read" not in s
+    assert not any("blob" in x and len(x["blob"]) != 64 for x in s["hits"])
+    # a later revision of the document does not change the version the event keeps: it is the version that was read
+    h.update_record(h.member("priya"), refs["past"], {"status": "draft", "revision_reason": "Revised"})
+    assert h.record_version(refs["past"]) > v
+    again = events(h)[before:]
+    assert next(x for x in again[0]["data"]["hits"] if x["ref"] == refs["past"])["version"] == v
+    assert again[1]["data"]["read"]["version"] == v
     # the hub counts the calls of the visit, atomically, and says when they are spent
     got = h.engine.context(h.member(AGENT), item)["sources"]
     assert got["calls"] == 3
@@ -380,6 +405,15 @@ def test_the_track_names_what_was_searched_and_read_and_holds_no_passage(firm):
     spent = ask(h, item, "sensor fusion")
     assert spent["error"] and spent["spent"] and "which is all it has" in spent["body"]
     assert events(h)[-1]["data"]["status"] == "refused"
+
+
+def test_the_track_keeps_a_place_of_at_most_200_characters_and_no_passage_text():
+    hit = {"doc": "Document/x#file:abcd", "ref": "Document/x", "version": 3, "where": "p. 4, " + "Scope > " * 60, "blob": "f" * 64,
+           "text": "a passage that must not be kept", "title": "T"}
+    kept = sources.track_hit(hit, 2)
+    assert kept == {"doc": hit["doc"], "ref": hit["ref"], "version": 3, "n": 2, "where": hit["where"][:200], "blob": "f" * 64}
+    assert len(kept["where"]) == 200
+    assert "blob" not in sources.track_hit({k: v for k, v in hit.items() if k != "blob"}, 0)   # a field's text has none
 
 
 def test_only_the_agent_holding_a_step_that_names_sources_reads_them(firm):
