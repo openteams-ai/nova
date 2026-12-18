@@ -697,8 +697,8 @@ def test_new_document_offers_what_the_organization_ticked_that_the_field_accepts
     assert _new_document_kinds(_page(app, path)[2].decode()) == ["odt", "ods", "odp"]
     local = hub.db.get_setting("organization_local", {})   # an organization from before the setting: no key, so office_format
     hub.db.set_setting("organization_local", {k: v for k, v in local.items() if k != "blank_kinds"})
-    assert "blank_kinds" not in hub.organization and hub.blank_kinds() == ["docx", "xlsx", "pptx", "odp"]
-    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "xlsx", "pptx", "odp"]
+    assert "blank_kinds" not in hub.organization and hub.blank_kinds() == ["docx", "xlsx", "pptx"]
+    assert _new_document_kinds(_page(app, path)[2].decode()) == ["docx", "xlsx", "pptx"]
     hub.set_organization(rana, {"office_format": "opendocument"})
     assert hub.blank_kinds() == ["odt", "ods", "odp"]
     assert _new_document_kinds(_page(app, path)[2].decode()) == ["odt", "ods", "odp"]
@@ -1116,14 +1116,14 @@ def test_saving_a_new_export_format_keeps_the_blank_files_of_an_organization_tha
     app = App(hub, dev=True)
     local = hub.db.get_setting("organization_local", {})   # an organization from before the setting
     hub.db.set_setting("organization_local", {k: v for k, v in local.items() if k != "blank_kinds"})
-    assert hub.blank_kinds() == ["docx", "xlsx", "pptx", "odp"]
+    assert hub.blank_kinds() == ["docx", "xlsx", "pptx"]
     page = _page(app, "/settings/organization", "rana")[2].decode()
     shown = re.findall(r'name="blank_kinds" value="(\w+)" checked', page)
-    assert shown == ["docx", "xlsx", "pptx", "odp"]
+    assert shown == ["docx", "xlsx", "pptx"]
     body = ("name=Test&escalation_role=document-controller&timezone=America%2FHalifax&office_format=opendocument&_blank_kinds=1"
             + "".join(f"&blank_kinds={k}" for k in shown)).encode()
     assert _page(app, "/settings/organization", "rana", "POST", body)[0] == 200
-    assert hub.office_format() == "opendocument" and hub.blank_kinds() == ["docx", "xlsx", "pptx", "odp"]   # the blanks did not move
+    assert hub.office_format() == "opendocument" and hub.blank_kinds() == ["docx", "xlsx", "pptx"]   # the blanks did not move
 
 
 def test_a_blank_kind_the_field_does_not_accept_is_refused_on_post(docs, mock_cool, monkeypatch):

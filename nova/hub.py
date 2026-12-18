@@ -3286,7 +3286,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return v if v in self.OFFICE_FORMATS else "word"
 
     # what a blank file is offered as when the organization has not chosen: by its ``office_format``
-    BLANK_DEFAULTS = {"word": ("docx", "xlsx", "pptx", "odp"), "opendocument": ("odt", "ods", "odp")}
+    BLANK_DEFAULTS = {"word": ("docx", "xlsx", "pptx"), "opendocument": ("odt", "ods", "odp")}
 
     def blank_kinds(self) -> list[str]:
         """The kinds of blank file this organization offers (extensions, in the order of ``collabora.BLANK_KINDS``): its
