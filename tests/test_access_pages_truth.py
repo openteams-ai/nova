@@ -146,11 +146,13 @@ def test_a_members_page_and_their_groups_pages_agree_in_the_workshop(hub):
 
 def test_everyone_never_covers_a_group_of_agents(firm):  # noqa: F811
     assert [m["kind"] for m in firm.group_members("sbir-analyst")] == ["agent"]
-    lists = firm.scheme_lists(firm.record_type("DocumentSpace").data_class)
-    assert "everyone" in lists["view"]                 # the lists give View to everyone, every person
+    lists = firm.scheme_lists(firm.record_type("UserGroup").data_class)
+    assert lists["view"] == ["everyone"]               # the list gives View to everyone, every person, and names no agent group
     group = {t["id"]: t["can"] for t in firm.access_of_group("sbir-analyst")["types"]}
     agent = {t["id"]: t["can"] for t in firm.access_of_member(M(firm, "sbir-analyst"))["types"]}
-    assert not group["DocumentSpace"]["view"] and group["DocumentSpace"] == agent["DocumentSpace"]
+    assert not group["UserGroup"]["view"] and group["UserGroup"] == agent["UserGroup"]
+    # the analyst reads the document spaces because the overlay names its group there, not because everyone does
+    assert group["DocumentSpace"]["view"] and "sbir-analyst" in firm.scheme_lists(firm.record_type("DocumentSpace").data_class)["view"]
     person = {t["id"]: t["can"] for t in firm.access_of_group("document-author")["types"]}
     assert person["DocumentSpace"]["view"]             # for a group of people it still counts
 
