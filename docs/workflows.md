@@ -1004,22 +1004,28 @@ with a button per edge (unsigned).
 
 #### Sources on a step
 
-A step that names `sources` gives the agent doing it two tools, `sources_search` (a query: the best-ranked passages, each with
-the document's key, title and where in it) and `sources_read` (one passage and its neighbours, by the ref a search gave). They
-rank passages by BM25, over passages indexed by content hash (the first search of a visit reads what is not
-indexed yet), and they work for any agent, with or without the web: an agent without internet access is given these two tools and
-no internet tool, and a step that names no sources gives none.
+A step that names `sources` gives the agent doing it three tools: `sources_search` (a query: the best-ranked passages, each with
+the document's key, title and where in it; `in` keeps it to one folder, and what is below it, or one document, by the key the
+list gave), `sources_read` (one passage and its neighbours, by the ref a search gave; `count` instead reads that many passages
+from `part` on, as many as fit 20,000 characters, and says which parts came and where the next begins, so a short document is
+read in one call) and `sources_list` (the documents there are: key, title, the folder each is kept in, its type and its length
+in words, 100 to a page, optionally within a folder; listing a document does not read it, and only a document a passage of
+which was shown may be cited). They rank passages by BM25, over passages indexed by content hash (the first search of a visit
+reads what is not indexed yet), and they work for any agent, with or without the web: an agent without internet access is
+given these three tools and no internet tool, and a step that names no sources gives none. The agent's view of the step also
+says how many documents it may read.
 
 - **In force only.** A source may end `@in_use` (`"in_use": true` in the object form): only records in the state their type's
   lifecycle calls `in_use` (the released revision) are sources. A draft, a document in review, one proposed for retirement and a
   superseded one are not, wherever they sit in a tree; a type with no `in_use` state has none in force, and a workflow that asks
   for it is refused when loaded. A document being revised leaves the sources until its new revision is released.
-- **Whose access.** Each passage is shown only if the person the step is for may read its document now (`sources.readable`: the
-  type, reach, directives, scheme) and the agent may too. The person is `sources_for`, else the run's starter; with none,
+- **Whose access.** Each passage, and each row of the list, is shown only if the person the step is for may read its document
+  now (`sources.readable`: the type, reach, directives, scheme) and the agent may too; a folder is named, or searched in, only
+  when both may read it. The person is `sources_for`, else the run's starter; with none,
   nothing is read.
 - **What the model is given.** Each result is framed as content to read (`sources.framed`). A step is allowed 60 calls.
 - **On the track.** Every call is `agent.sources` on the item (the agent, the person, the tool, the query, how many passages
-  and the records they came from), never a passage. The documents shown a passage are kept on the item for the visit and a
+  and the records they came from; for a list, the folder and page asked for and how many rows came back), never a passage or a row. The documents shown a passage are kept on the item for the visit and a
   guard may read them from the step's context (`sources.read`), to hold a draft to citing only what it was shown.
 
 ### gate

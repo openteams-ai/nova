@@ -6015,14 +6015,15 @@ class Engine:
             self._sources_keep(item, [read], state)
             return {"body": got["body"], "error": False}
         got = srcs.step_search(hub, person, member, step.sources, str(args["query"]), args.get("limit"),
-                               warmed=state["warmed"])
+                               warmed=state["warmed"], within=args.get("in"))
         hub.track.append(member, srcs.TALK, subject, run_id=run["id"], cause=item.get("cause"), data={
             **base, "status": "ok" if got["hits"] else "empty", "query": str(args["query"])[:300],
+            **({"in": str(args["in"])[:200]} if args.get("in") else {}),
             "found": len(got["hits"]), "documents": got["documents"],
             **({"files_withheld": got["files_withheld"]} if got.get("files_withheld") else {}),
             "refs": sorted({h["ref"] for h in got["hits"]}), "passages": sorted({h["doc"] for h in got["hits"]})})
         self._sources_keep(item, got["hits"], state, warmed=True)
-        return {"body": got["body"], "error": False}
+        return {"body": got["body"], "error": bool(got.get("unknown"))}
 
     def _sources_keep(self, item: dict, hits: list[dict], state: dict, warmed: bool = False) -> None:
         """Keep, for the visit, the documents a passage of which the agent was shown (at most ``srcs.MAX_SEEN``), by key

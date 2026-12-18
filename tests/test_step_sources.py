@@ -523,7 +523,7 @@ def test_an_agent_with_no_internet_access_reads_the_documents_in_force_for_the_p
     item = item_for(h, run, "read")
     h.engine.claim(bot, item)
     view = h.engine.context(bot, item)
-    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read"] and "internet" not in view
+    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read", "sources_list"] and "internet" not in view
     got = h.engine.sources(bot, item, "sources_search", {"query": "sensor fusion toolkit lidar"})
     assert not got["error"] and "Phase I toolkit" in got["body"] and h.key_of(refs["past"]) in got["body"]
     assert "zeppelin" not in h.engine.sources(bot, item, "sources_search", {"query": "zeppelin telemetry"})["body"]
@@ -535,7 +535,7 @@ def test_an_agent_with_no_internet_access_reads_the_documents_in_force_for_the_p
     assert h.engine.sources(bot, item, "web_search", {"query": "x"})["refused"]
 
 
-def test_an_agent_with_no_internet_access_walks_the_step_with_the_two_tools_and_its_answer_goes_to_a_person(desk):
+def test_an_agent_with_no_internet_access_walks_the_step_with_the_three_tools_and_its_answer_goes_to_a_person(desk):
     from nova.models import ModelGateway
     h = desk
     refs = library(h, "lena", "omar")
@@ -556,7 +556,7 @@ def test_an_agent_with_no_internet_access_walks_the_step_with_the_two_tools_and_
     run = run_of(h, f"Question/{q['id']}", "docdesk-digest", status="running")
     item = item_for(h, run, "read")
     assert run_all_local(h, gateway=gateway, log=quiet) >= 1
-    assert seen and set(seen[0]) == {"sources_search", "sources_read"}            # these two, and no internet tool
+    assert seen and set(seen[0]) == {"sources_search", "sources_read", "sources_list"}   # these three, and no internet tool
     row = h.db.items.get(item)
     assert row["step_id"] == "look" and row["status"] == "open" and h.key_of(refs["past"]) in row["output"]["summary"]
     assert [e["data"]["tool"] for e in events(h, "bot")] == ["sources_search"]
@@ -920,3 +920,64 @@ def test_a_document_indexed_before_lengths_were_kept_is_read_again_and_listed_wi
     assert sources._fresh(h, next(d for d in sources.resolve(h, [sources.parse_source(DOC)]) if d["key"] == key)) is None
     row = next(r for r in listed(h, item)[1] if r[0] == key)
     assert row[4] == "14 words" and h.db.source_docs.get(key)["words"] == 14
+
+
+# --------------------------------------------------------------------------------------- a search within a folder or a document (#270)
+def found_in(h, item, query="harbour", **more):
+    """The record of each passage a search came back with, by the document's key: (the call's answer, {key})."""
+    got = ask(h, item, query, **more)
+    return got, set(re.findall(r"ref: (\S+)", got["body"])) | {m for m in re.findall(r"for sources_read: ref (\S+),", got["body"])}
+
+
+def test_a_search_within_a_folder_returns_nothing_from_outside_it_and_one_within_a_document_nothing_from_another(firm):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    everywhere = found_in(h, item)[1]
+    assert everywhere == {ks["annual"], ks["welcome"], ks["bid"]}               # three documents say "harbour"
+    got, inside = found_in(h, item, **{"in": refs["reports"]})
+    assert not got["error"] and inside == {ks["annual"]} and "Revenue grew" in got["body"] and "Welcome to the company" not in got["body"]
+    assert found_in(h, item, **{"in": refs["root"]})[1] == {ks["annual"], ks["welcome"]}      # a folder takes in what is below it
+    assert found_in(h, item, **{"in": refs["capture"]})[1] == {ks["bid"]}
+    assert found_in(h, item, **{"in": refs["policies"]})[0]["body"].startswith("No passage in these documents matches")   # nothing there says it
+    # one document: only it, though others say the same
+    got, only = found_in(h, item, **{"in": ks["welcome"]})
+    assert only == {ks["welcome"]} and "Revenue grew" not in got["body"] and "harbour bid" not in got["body"]
+    assert found_in(h, item, **{"in": ks["annual"]})[1] == {ks["annual"]}
+    # the same answers by the function the tool calls, whoever asks
+    spec = [sources.parse_source(DOC)]
+    priya = h.member("priya")
+    assert {hit["doc"] for hit in sources.search_specs(h, priya, spec, "harbour", within=refs["reports"])["hits"]} == {ks["annual"]}
+    assert {hit["doc"] for hit in sources.search_specs(h, priya, spec, "harbour", within=ks["welcome"])["hits"]} == {ks["welcome"]}
+    assert {hit["doc"] for hit in sources.search_specs(h, priya, spec, "harbour")["hits"]} == everywhere
+
+
+def test_a_search_within_a_place_or_document_the_person_or_the_agent_may_not_read_is_said_as_one_that_is_not_there(firm):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    _, item = analyst_item(h)
+    claimed(h, item)
+    nothing, found = found_in(h, item, **{"in": "DocumentFolder/nosuchfolder"})
+    assert nothing["error"] and found == set() and "there is no such folder or document" in nothing["body"]
+    undo = for_person(h, "jacob")
+    try:
+        for key in (refs["capture"], ks["bid"]):                  # the private folder, and the document in it
+            said, seen = found_in(h, item, **{"in": key})
+            assert said["error"] and seen == set() and said["body"] == nothing["body"] and "harbour bid" not in said["body"]
+        assert found_in(h, item)[1] == {ks["annual"], ks["welcome"]}      # and unnarrowed, the private one is not there either
+    finally:
+        undo()
+    priya = h.member("priya")
+    h._create_member(priya, {"id": "other-agent", "kind": "agent", "name": "Other agent", "sponsor": "priya", "roles": ["document-author"],
+                             "profile": {"model": "standin", "max_risk": "low", "skills": []}})
+    spec = [sources.parse_source(DOC)]
+    for within in (refs["capture"], ks["bid"]):
+        assert sources.search_specs(h, priya, spec, "harbour", also=h.member("other-agent"), within=within)["unknown"]
+        assert sources.search_specs(h, priya, spec, "harbour", also=h.member(AGENT), within=within)["hits"]
+    ev = [e["data"] for e in events(h) if e["data"]["tool"] == "sources_search"]
+    assert ev[0]["in"] == "DocumentFolder/nosuchfolder" and ev[0]["status"] == "empty" and ev[0]["found"] == 0
+    bad = h.engine.sources(h.member(AGENT), item, "sources_search", {"query": "harbour", "in": "x" * 300})
+    assert bad["error"] and "arguments have problems" in bad["body"]

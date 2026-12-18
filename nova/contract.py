@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.62"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.63"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -108,6 +108,7 @@ CORE_CONTRACT = "1.62"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.60: ``Hub.read_page(url, *, actor)``: one outside web page read as readable text through the web agents' checked fetch (https only, public addresses, redirects checked), with a fingerprint of its text, each read on the track as ``outside.called`` for the service ``page``; and ``nova.pagewatch`` (``readable_fingerprint``, ``diff``).
 # 1.61: a record type's ``offered_in`` (a condition over the root owner of a place: the type is offered by a "+" or New only in the places whose root owner it holds for; it offers, it does not refuse)
 # 1.62: a provider (a module's ``PROVIDERS`` function) may say its answer is new at each visit of a step, the next piece of a loop, with a function attribute ``per_visit = True``; a step's context view then lists those keys under ``per_visit``, and the model's prompt keeps what stays the same between visits first (``models.Prompt.held``), which Anthropic's cache reuses
+# 1.63: a step that names ``sources`` gives its agent a third tool, ``sources_list`` (the documents the person the step is for and the agent may both read: key, title, folder, type, length in words; optional ``folder`` and ``page``), ``sources_read`` takes an optional ``count`` of passages (as many as fit 20,000 characters, and the answer says which parts it gave), ``sources_search`` takes an optional ``in`` (a folder or one document, by the key the list gave), and the step's view says how many documents there are (``sources.documents``); a listed document is not a document read
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
