@@ -128,12 +128,13 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.60",
+    "requires_core": "1.62",
     "id": "dms",
     "name": "Document control",
-    "version": "60",
+    "version": "61",
     "replaces": ["dms-review"],
     "changes": [
+      "61: the provider dms-next-to-fill says its answer is new at each visit of a step (per_visit), so the prompt of a loop that fills a package a chunk at a time keeps what stays the same from one round to the next first, and a hosted model reads it back from its cache. Needs core 1.62. No stored data changes.",
       "60: the size in a package's limits.format is the smallest size, not the only one: a document at that size or larger passes, and one set smaller (its default size or any run of text) is refused as smaller than the minimum. New: limits.format.size_max, the largest size (a document set larger is refused as larger than the most); a size_max below size is refused in words when the package is made. Sizes are compared in half-points. A package whose limits ask for one size keeps passing at that size; one that was refused for being larger now passes. No stored data changes.",
       "59: A kind of Template that another module or an overlay defines is checked as a template is: it can be sent for review once it holds something (dms.template-ready went by the name Template, so no kind of it could ever be sent). No stored data changes.",
       "58: a document package may have limits (the limits param of dms.make-package and dms.use-template, kept on the package): the most words in a field (by tag) or under a heading of a Word document, the most pages of a document (counted from the PDF the office editor makes of it) and the font, its size and the narrowest margin of every Word document (read from the saved file). A package over a limit is not sent for review, approved or released (the check dms.package-filled); the refusal names each document by key and title and each field or heading, and its approval dialog says so first. When the office editor cannot make the PDF, the pages are noted as not checked and nothing is refused for them. A limits that is not in the shape is refused in words when the package is made. New field limits on a package. A package without limits works as before. No stored data changes.",

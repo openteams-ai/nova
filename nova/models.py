@@ -418,9 +418,15 @@ def _said_once(context: dict) -> dict:
     return out
 
 
+class Prompt(str):
+    """A step prompt: the text, and ``held``, the number of characters at its start that stay the same from one visit
+    of the step to the next (a loop's later rounds), which a backend may cache. 0: none."""
+    held = 0
+
+
 def build_prompt(agent: dict, ctx: dict, organization: str = "the organization", rules=(), shown=(),
-                 unseen=(), read=()) -> tuple[str, str]:
-    """The system prompt and the step prompt. ``rules`` are the organization's own (its pack's ``agent_rules``): what an
+                 unseen=(), read=()) -> tuple[str, "Prompt"]:
+    """The system prompt and the step prompt (a :class:`Prompt`). ``rules`` are the organization's own (its pack's ``agent_rules``): what an
     agent of this kind of organization must never do, in its words; the core knows no profession. ``shown``: the
     pictures the model is shown with the step ({name, contentType}); ``unseen``: those it carries but the model
     is not shown; ``read``: those read for it (:meth:`ModelGateway.read`), what was read in their file's
@@ -449,8 +455,18 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
                    if back.get("agent_note") else "")
         parts.append(f"{back.get('by') or 'A person'} sent this work back to you.{earlier} They said: "
                      f"{json.dumps(back['note'], ensure_ascii=False)}. Try again with that in mind.")
-    parts.append("<context>\n" + json.dumps(_said_once(ctx.get("context") or {}), indent=1, default=str)
-                 + "\n</context>")
+    got = _said_once(ctx.get("context") or {})
+    moving_keys = [k for k in ctx.get("per_visit") or () if k in got]
+    held = 0
+    if moving_keys:  # a loop's next piece: what stays the same between visits comes first, so a backend may reuse it
+        moving_keys += [k for k in ("sources:results", "web:results") if k in got and k not in moving_keys]
+        kept = {k: v for k, v in got.items() if k not in moving_keys}
+        parts.append("<context>\n" + json.dumps(kept, indent=1, default=str) + "\n</context>")
+        held = len("\n\n".join(parts))
+        parts.append("<context>\n" + json.dumps({k: got[k] for k in moving_keys}, indent=1, default=str)
+                     + "\n</context>")
+    else:
+        parts.append("<context>\n" + json.dumps(got, indent=1, default=str) + "\n</context>")
     if ctx.get("draft") is not None:
         parts.append("<draft>\n" + json.dumps(ctx["draft"], indent=1, default=str) + "\n</draft>")
     names = lambda ps: ", ".join(f"{p.get('name') or 'a file'} ({p.get('contentType')})" for p in ps)
@@ -469,7 +485,9 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
                      f"missing: not read). Answer from them, copying each value exactly; what they do not say was "
                      f"not read: leave it empty, or escalate if the step needs it. A field the reading gives the "
                      f"answer as read is not in your list: it is filled for you.")
-    return system, "\n\n".join(parts)
+    prompt = Prompt("\n\n".join(parts))
+    prompt.held = held
+    return system, prompt
 
 
 def parse_answer(text: str) -> dict:
@@ -1129,9 +1147,17 @@ class Anthropic:
         if pictures:
             raise NotAllowed("a file is not sent off the premises: it is read here, and Claude given what was read")
         model = model or DEFAULT_ANTHROPIC_MODEL
+        held = getattr(prompt, "held", 0)
+        # a loop step's prompt starts with what stays the same from one round to the next: that part is marked for
+        # the cache, so each later round reads it back cheaply. A one-off step has none, and pays no write premium.
+        if 0 < held < len(prompt):
+            content = [{"type": "text", "text": prompt[:held], "cache_control": {"type": "ephemeral"}},
+                       {"type": "text", "text": prompt[held:].lstrip("\n")}]
+        else:
+            content = [{"type": "text", "text": prompt}]
         body = {"model": model, "max_tokens": ANSWER_TOKENS,
                 "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-                "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+                "messages": [{"role": "user", "content": content}],
                 "output_config": {"effort": level or self.effort_for(model),
                                   "format": {"type": "json_schema", "schema": anthropic_schema(schema)}}}
         if self.thinking_for(model):

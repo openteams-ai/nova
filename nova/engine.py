@@ -5687,6 +5687,7 @@ class Engine:
         builds what a guard on the answer is given from it."""
         hub = self.hub
         data: dict = {}
+        per_visit: list[str] = []  # the providers whose answer is new at each visit of the step (a loop's next piece)
         for c in step.context:
             if c.startswith("record:"):
                 dc = c[7:]
@@ -5716,6 +5717,8 @@ class Engine:
                     from .hub import ProviderMissing
                     raise ProviderMissing(hub.provider_missing(name))
                 data[c] = fn(self, run, step, member)
+                if getattr(fn, "per_visit", False):
+                    per_visit.append(c)
             else:
                 data[c] = expr.lookup(run["ctx"], c)
         for c, recs in list(data.items()):  # what the member is shown is a view of each record in it
@@ -5783,6 +5786,8 @@ class Engine:
             "schema": json_schema(fields, self._choice_ctx(fields, data, run)),
             "choices": {f["name"]: self._choices(f, data, run) for f in fields if f["type"] == "choice" or f.get("choices_from")},
         }
+        if per_visit:
+            out["per_visit"] = per_visit
         kept = item.get("agent_draft")
         if isinstance(kept, dict) and kept.get("step") == item["step_id"]:  # what an agent had when it passed this up
             out["agent_draft"] = {"by": kept.get("by"), "answer": kept.get("answer")}

@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.61"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.62"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -107,6 +107,7 @@ CORE_CONTRACT = "1.61"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.59: a module's pack.py may bring four more tables (``nova/hooks.py``): ``ROUTES`` (an address it answers: a prefix with an access of its own, a pass-through prefix that may take a websocket, or a segment under a record; any may also be served on the extra ``--route-host`` addresses), ``VIEWERS`` (how a kind of file, by extension, is shown, embedded, committed before a move in a record's page), ``SELFCHECKS`` (checks ``nova selfcheck`` runs) and ``ENV`` (``NOVA_`` variables listed in ``nova --help``); a prefix is none of the core's own nor a subject's path, a segment none of the reserved ones nor a part type's slug, and no two parts claim the same prefix, segment or extension; a segment under a record is asked only for a person who may read the record; no id starts with ``core.``; ``nova serve --route-host`` (``--wopi-host`` is kept as the same flag)
 # 1.60: ``Hub.read_page(url, *, actor)``: one outside web page read as readable text through the web agents' checked fetch (https only, public addresses, redirects checked), with a fingerprint of its text, each read on the track as ``outside.called`` for the service ``page``; and ``nova.pagewatch`` (``readable_fingerprint``, ``diff``).
 # 1.61: a record type's ``offered_in`` (a condition over the root owner of a place: the type is offered by a "+" or New only in the places whose root owner it holds for; it offers, it does not refuse)
+# 1.62: a provider (a module's ``PROVIDERS`` function) may say its answer is new at each visit of a step, the next piece of a loop, with a function attribute ``per_visit = True``; a step's context view then lists those keys under ``per_visit``, and the model's prompt keeps what stays the same between visits first (``models.Prompt.held``), which Anthropic's cache reuses
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

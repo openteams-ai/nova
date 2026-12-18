@@ -458,7 +458,10 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     none is left, and False for a record that is not a document package.
 
     The words in ``form`` and ``digest`` are the organization's own: its template's titles and guidance, and what its documents
-    already hold. They are not words from outside."""
+    already hold. They are not words from outside.
+
+    ``per_visit`` (set below): the answer changes at each visit of the step, being the next piece of a loop, so the model's
+    prompt puts it after what stays the same between visits."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     none = {"found": False, "package": "", "document": "", "document_key": "", "form": "", "tags": [], "digest": "", "left": 0}
@@ -477,6 +480,9 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
             "form": "\n".join(lines), "tags": [f["key"] for f in got["fields"]],
             "digest": lib.package_fields.package_digest(hub, ref), "left": got["left"]}   # noqa: F821
+
+
+provide_next_to_fill.per_visit = True
 
 
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left,
