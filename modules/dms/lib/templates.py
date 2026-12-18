@@ -456,7 +456,7 @@ def guard_values(values, ctx, hub=None) -> list[str]:
     got, problems = answer_values(values, [f["tag"] for f in fields])
     for f in fields if got is not None else []:   # a workbook's cell takes text, a number or a date: said before it is written
         if f.get("definition"):   # dms 66: what the template says the field takes (its kind, limit and choices), naming the tag
-            problems += lib.field_definitions.value_problems(f["definition"], got.get(f["tag"]))   # noqa: F821
+            problems += lib.field_definitions.value_problems({**f["definition"], "tag": f["tag"]}, got.get(f["tag"]))   # noqa: F821 - named by the field's own tag
             if f["definition"].get("kind"):
                 continue
         if f.get("takes") in ("number", "date") and str(got.get(f["tag"]) or "").strip():
