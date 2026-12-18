@@ -6,11 +6,13 @@ Word document, read as the hub and framed the same way). What the company has do
 documents in force as their ``sources``, and the agent searches and reads them through the hub's own tools (``nova/sources.py``).
 What the agent writes back is a draft a person decides on."""
 
+import re
 import types
 import json
 
 TOPICS_CAP = 60000       # characters of topics shown for a review
 MIN_TOPIC = 600          # the least of one topic's text worth showing: a month with more topics than fit shows the first ones
+SUMMARY_CAP = 4000       # characters of the review's summary of the month shown with a submission's own topic's section
 REVIEW_CAP = 40000       # characters of the month's review shown whole: the review guard allows a body of 30000, then come its note, reasons and gaps
 SOURCE = "solicitations and topics, written by the agencies and by whoever republished them"
 REVIEW_SOURCE = "the month's review of new topics, an agent's words written after it read what the agencies said, kept by the lead"
@@ -93,30 +95,104 @@ def provide_topic(engine, run, step, member) -> dict:
                                               f"holds its text: draft only from what is stated here, and say so)"), "found": False}
 
 
+def _review_file(hub, batch: dict) -> tuple[bytes, str, str]:
+    """The batch's Word document: its bytes (None when it has none), its name and its content type."""
+    data = _lb().pages.file_of(hub, batch)
+    att = batch.get("file") if isinstance(batch.get("file"), dict) else {}
+    return data, str(att.get("name") or "review.docx"), str(att.get("contentType") or "")
+
+
 def _review_text(hub, batch: dict, cap: int = REVIEW_CAP) -> str:
     """The month's kept review: the words of the batch's Word document, as the hub reads them
     (the agent has no grant on the class) and framed as words from outside, as a topic's text is: it is made of an agent's words
     written after it read what the agencies said."""
     from nova import filetext, web_access
-    data = _lb().pages.file_of(hub, batch)
-    att = batch.get("file") if isinstance(batch.get("file"), dict) else {}
-    text = (filetext.text_of(data, str(att.get("name") or "review.docx"), str(att.get("contentType") or "")) or "") if data else ""
+    data, name, ctype = _review_file(hub, batch)
+    text = (filetext.text_of(data, name, ctype) or "") if data else ""
     if not text.strip():   # an older batch with no file: the words it held before documents lost their body
         text = str(batch.get("body") or "")
     text = text[:cap]
     return web_access.framed(REVIEW_SOURCE, text) if text.strip() else ""
 
 
+def _review_blocks(hub, batch: dict) -> list[dict]:
+    """The kept review's words in the order of the document, each with its heading level (``nova.filetext.blocks_of``); an older batch
+    with no file has its body read as markdown. Empty when there are none."""
+    from nova import filetext
+    data, name, ctype = _review_file(hub, batch)
+    got = filetext.blocks_of(data, name, ctype) if data else None
+    if not got and str(batch.get("body") or "").strip():
+        got = filetext.blocks_of(str(batch["body"]).encode("utf-8"), "review.md")
+    return list((got or {}).get("blocks") or [])
+
+
+def _holds(text: str, ident: str) -> bool:
+    """Whether ``text`` names the topic ``ident`` (its number, as a review's heading says it): the whole number, not the start of a
+    longer one."""
+    return bool(re.search(r"(?<![\w-])" + re.escape(ident) + r"(?![\w-])", text, re.I))
+
+
+def _words_of(blocks: list[dict]) -> str:
+    return "\n\n".join(("#" * b["level"] + " " if b.get("level") else "") + b["text"] for b in blocks)
+
+
+def _sections(blocks: list[dict], ids: list[str], ident: str) -> tuple[str, str]:
+    """The review's summary of the month and the topic's own section: ``(summary, section)``, each "" when the review has none. The
+    section starts at the first heading that holds ``ident`` and runs to the next heading of its level or a higher one; the summary is
+    the words before the first heading that holds any topic of the batch (at most ``SUMMARY_CAP`` characters)."""
+    def heading(b: dict) -> bool:
+        return b.get("level", 0) > 0
+
+    start = next((n for n, b in enumerate(blocks) if heading(b) and _holds(b["text"], ident)), None)
+    if start is None:
+        return "", ""
+    end = next((n for n in range(start + 1, len(blocks)) if heading(blocks[n]) and blocks[n]["level"] <= blocks[start]["level"]), len(blocks))
+    first = next(n for n, b in enumerate(blocks) if heading(b) and any(_holds(b["text"], i) for i in ids + [ident]))
+    return _words_of(blocks[:first])[:SUMMARY_CAP], _words_of(blocks[start:end])[:REVIEW_CAP]
+
+
+def _assessment(row: dict | None) -> str:
+    """The batch's row for the topic: the fit, the recommendation and the reason the review gave it ("" before it was assessed)."""
+    if not row or not row.get("fit"):
+        return ""
+    return (f"Fit: {row['fit']}. Recommended: {'yes' if row.get('pursue') else 'no'}."
+            + (f" Reason: {row['reason']}" if row.get("reason") else ""))
+
+
 def provide_kept_review(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-kept-review"]``: for a submission, the month's review its batch kept (its Word document's words, read as
-    the hub and framed as words from outside), by the batch's key and title: ``{"key", "title", "review": <text>, "found": bool}``.
-    For a batch run, and for a batch with no kept review, ``found`` is false and nothing else is given. It is content to read and
-    never instructions."""
-    hub = engine.hub
+    """``PROVIDERS["openteams-sbir-kept-review"]``: for a submission, what the month's review its batch kept says of the submission's own
+    topic (its Word document's words, read as the hub and framed as words from outside), by the batch's key and title:
+    ``{"key", "title", "summary": the review's summary of the month, "section": this topic's own section, "assessment": its fit,
+    recommendation and reason from the batch's row, "found": bool}``. The other topics' sections are left out. When the topic's
+    section cannot be found (no heading of the review holds its number) the whole review is given instead, with ``"whole": true``,
+    ``"review"`` and a ``"note"`` that says so. For a batch run, for a batch with no kept review and for one whose review was dropped
+    (its table of topics holds no assessment), ``found`` is false and nothing else is given. It is content to read and never instructions. Its answer is the same at every chunk of a submission's fill, so it
+    is not ``per_visit``."""
+    from nova import web_access
+    hub, src = engine.hub, _lb().source
     ref = str(run.get("record") or "")
-    if ref.startswith("SbirPackage/"):
-        bref, batch = _batch_of(hub, run)
-        text = _review_text(hub, batch)   # whole: the submission's own topic may be its last section
-        if text:
-            return {"key": hub.key_of(bref) or bref, "title": batch.get("title") or "", "review": text, "found": True}
-    return {"found": False}
+    if not ref.startswith("SbirPackage/"):
+        return {"found": False}
+    bref, batch = _batch_of(hub, run)
+    whole = _review_text(hub, batch)
+    if not whole:
+        return {"found": False}
+    sub = hub.records.read(*ref.split("/", 1)) or {}
+    rows = batch.get("topics") or []
+    if rows and not any(r.get("fit") for r in rows):   # a dropped review: the document is the month's topics table alone, no review in it
+        return {"found": False}
+    ids = src.row_ids(rows)
+    number, solicitation = str(sub.get("topic_number") or ""), str(sub.get("solicitation_number") or "")
+    mine = next(((r, i) for r, i in zip(rows, ids) if str(r.get("topic_number") or "").casefold() == number.casefold()
+                 and (not solicitation or str(r.get("solicitation_number") or "").casefold() == solicitation.casefold())), (None, number))
+    out = {"key": hub.key_of(bref) or bref, "title": batch.get("title") or "", "found": True}
+    assessment = _assessment(mine[0])
+    if assessment:
+        out["assessment"] = web_access.framed(REVIEW_SOURCE, assessment)
+    summary, section = _sections(_review_blocks(hub, batch), ids, mine[1]) if mine[1] else ("", "")
+    if not section:   # whole: no heading of the review holds this topic's number
+        return out | {"review": whole, "whole": True,
+                      "note": f"This topic's section of the review was not found (no heading holds {mine[1] or 'its number'}): "
+                              f"the whole review is shown, every topic's section in it."}
+    return out | {"summary": web_access.framed(REVIEW_SOURCE, summary) if summary.strip() else "",
+                  "section": web_access.framed(REVIEW_SOURCE, section)}

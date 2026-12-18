@@ -23,8 +23,9 @@ from nova.agents.runner import run_all_local
 from nova.hub import Denied, member_ref
 from nova.web.server import App
 from test_openteams_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
-    AGENT, NOON, OVERLAY, REQUIRES, accept, assign_topics, company_documents, decide, fielded_submission_template, firm, history_comments,
-    kept, opened, package_docs, read, refused, released_submission_template, run_of, settings_with, signed_meanings, web,
+    AGENT, NOON, OVERLAY, REQUIRES, accept, assign_topics, company_documents, decide, fielded_submission_template, file_of, firm,
+    history_comments, kept, opened, package_docs, pref, put_file, read, refused, released_submission_template, reviewed, run_of,
+    settings_with, signed_meanings, web, word,
 )
 from test_web import call, token
 
@@ -270,13 +271,120 @@ def test_the_analyst_is_shown_the_topic_in_full_the_batch_s_kept_review_and_the_
     assert topic["found"] and topic["topic"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "reproducible" in topic["topic"]
     review = seen["openteams-sbir-kept-review"]
     assert review["found"] and review["title"] == "SBIR topics: December 2026" and review["key"].startswith("SBIRB-")
-    assert review["review"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "Why, topic by topic" in review["review"]   # read as the hub, framed as words from outside
-    assert set(review) == {"key", "title", "review", "found"}
+    assert review["section"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "DEMO-C01-01" in review["section"]   # read as the hub, framed as words from outside
+    assert "Why, topic by topic" not in review["section"] and "DEMO-C01-02" not in review["section"]           # its own section, not the month's whole review
+    assert set(review) == {"key", "title", "summary", "section", "assessment", "found"}
     chunk = seen["dms-next-to-fill"]
     assert chunk["found"] and chunk["package"] == firm.key_of(ref) and chunk["tags"] and chunk["left"] >= len(chunk["tags"])
     assert chunk["document"].startswith("Document/") and chunk["form"]
     step_context = firm.workflow(WF)[0].step("fill").context
     assert set(step_context) == {"provider:dms-next-to-fill", "provider:openteams-sbir-topic", "provider:openteams-sbir-kept-review"}
+
+
+def own_review(h, markdown, numbers=("DEMO-C01-01",)):
+    """A batch kept, the topics ``numbers`` assigned, its Word document's words replaced by ``markdown`` (an invented review; its table of
+    topics, which the accept step reads, stays at its end), as a person editing it would, and the batch accepted: what the provider of the
+    kept review gives the submission made for each topic, ``{number: its answer}``."""
+    import io
+    import zipfile
+    standin_analyst(h)
+    fielded_submission_template(h)
+    ref = kept(h)
+    assign_topics(h, ref, {n: SMES[n] for n in numbers})
+    table = re.search(r"<w:tbl>.*</w:tbl>", zipfile.ZipFile(io.BytesIO(file_of(h, ref))).read("word/document.xml").decode("utf-8"), re.S).group(0)
+    new = zipfile.ZipFile(io.BytesIO(word(h).document(markdown, title="SBIR topics: December 2026")))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        for item in new.infolist():
+            data = new.read(item.filename)
+            if item.filename == "word/document.xml":
+                text = data.decode("utf-8")
+                at = text.rindex("<w:sectPr")
+                data = (text[:at] + table + text[at:]).encode("utf-8")
+            zf.writestr(item, data)
+    put_file(h, ref, out.getvalue())
+    accept(h, ref)
+    subs = {p["topic_number"]: f"SbirPackage/{p['id']}" for p in h.records.search("SbirPackage", limit=None)}
+    assert set(subs) == set(numbers)
+    return {n: h.pack.providers["openteams-sbir-kept-review"](h.engine, running(h, r), None, h.member(AGENT)) for n, r in subs.items()}
+
+
+REVIEW = """# Monthly summary
+
+A quiet month: lanterns, kettles and one barge.
+
+# Topics
+
+## DEMO-C01-01: Lantern tools
+
+The lantern section says heron. {pad}
+
+## DEMO-C01-02: Kettle sensors
+
+The kettle section says walrus. {pad}
+
+## DEMO-N02-01: Barge pipelines
+
+The barge section says pelican. {pad}
+
+# Recommendation
+
+Prepare the lantern topic. The closing words say otter.
+
+# The month's topics
+"""
+ANSWER = {"key", "title", "summary", "section", "assessment", "found"}
+
+
+def test_a_submission_is_given_the_month_s_summary_its_own_topic_s_section_and_its_assessment_and_no_other_topic(firm):
+    got = own_review(firm, REVIEW.format(pad=""), ("DEMO-C01-01", "DEMO-N02-01"))
+    first, last = got["DEMO-C01-01"], got["DEMO-N02-01"]
+    for answer in (first, last):
+        assert answer["found"] and "whole" not in answer and set(answer) == ANSWER and answer["key"].startswith("SBIRB-")
+        assert answer["summary"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "quiet month" in answer["summary"]
+        assert "Fit: strong. Recommended: yes. Reason: " in answer["assessment"]
+        assert "otter" not in answer["section"]                                  # the recommendation after the topics is not the topic's
+    assert "## DEMO-C01-01: Lantern tools" in first["section"] and "heron" in first["section"]
+    assert "## DEMO-N02-01: Barge pipelines" in last["section"] and "pelican" in last["section"]
+    # the summary is what comes before the first topic's heading, which includes the note Nova stamps when it accepts the batch (it names the topics assigned)
+    for answer, other in ((first, "DEMO-N02-01"), (last, "DEMO-C01-01")):
+        seen = json.dumps({k: v for k, v in answer.items() if k != "summary"})   # the section and the assessment hold no other topic's number
+        assert other not in seen and "DEMO-C01-02" not in seen
+    for answer in (first, last):
+        assert "DEMO-C01-02" not in json.dumps(answer) and "walrus" not in json.dumps(answer)    # a topic nobody assigned is nowhere in it
+    assert "pelican" not in json.dumps(first) and "heron" not in json.dumps(last)               # nor is another topic's section
+
+
+def test_the_topic_whose_section_is_the_last_one_is_found_past_the_old_whole_review_cap(firm):
+    pad = "Padding words about nothing in particular. " * 600
+    markdown = REVIEW.format(pad=pad)
+    assert len(markdown.split("## DEMO-N02-01")[0]) > 40000      # the last section starts past the old cap of the whole review (40000 characters)
+    got = own_review(firm, markdown, ("DEMO-N02-01",))["DEMO-N02-01"]
+    assert got["found"] and "whole" not in got and set(got) == ANSWER
+    assert "pelican" in got["section"] and "heron" not in got["section"] and "walrus" not in got["section"] and "otter" not in got["section"]
+    assert "quiet month" in got["summary"] and "heron" not in got["summary"] and len(got["summary"]) < 4500
+    assert "Fit: strong. Recommended: yes. Reason: " in got["assessment"]
+
+
+def test_a_review_with_no_section_for_the_topic_is_given_whole_with_a_note_that_says_so(firm):
+    markdown = REVIEW.format(pad="").replace("DEMO-C01-01: Lantern tools", "Lantern tools (no number here)")
+    got = own_review(firm, markdown)["DEMO-C01-01"]
+    assert got["found"] and got["whole"] is True and "section" not in got and "summary" not in got
+    assert got["note"].startswith("This topic's section of the review was not found") and "DEMO-C01-01" in got["note"]
+    assert got["review"].startswith("[UNTRUSTED CONTENT FROM THE WEB")
+    assert all(w in got["review"] for w in ("heron", "walrus", "pelican", "otter"))     # the whole review, every topic's section in it
+    assert "Fit: strong. Recommended: yes. Reason: " in got["assessment"]
+
+
+def test_a_batch_whose_review_was_dropped_gives_nothing(firm):
+    standin_analyst(firm)
+    released_submission_template(firm)
+    ref = reviewed(firm)
+    decide(firm, "priya", ref, "openteams-sbir-batch", "look", "drop")
+    assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
+    accept(firm, ref)
+    run = running(firm, pref(firm, "DEMO-C01-01"))
+    assert firm.pack.providers["openteams-sbir-kept-review"](firm.engine, run, None, firm.member(AGENT)) == {"found": False}
 
 
 def people_comments(h, ref):
