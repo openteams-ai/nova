@@ -19,7 +19,7 @@ import pytest
 import dms_groups
 from conftest import item_for, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
-from nova.agents.runner import SOURCE_TOOLS, run_all_local
+from nova.agents.runner import CONTEXT_CHARS, SOURCE_TOOLS, fit_context, run_all_local
 from nova.hub import Denied, Hub, Invalid
 from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, ref_of, release, released_submission_template, run_of, write_doc  # noqa: F401 - the fixture
 import dms_groups
@@ -614,3 +614,68 @@ def test_a_pattern_field_must_be_a_yes_no_field_of_the_type():
     for bad, says in (("title", "is string"), ("nothing", "there is no field")):
         with pytest.raises(schema.DefinitionError, match=says):
             schema.parse(json.dumps({**base, "pattern_field": bad}))
+
+
+# ------------------------------------------------------------------------------- what the search stage is shown of it
+GIVEN = "What the step is given:\n"
+
+
+def shown_to_search(context):
+    """The step's context as the search stage's first message holds it (parsed), and the whole message."""
+    ctx = _ctx()
+    del ctx["internet"]
+    ctx["sources"] = {"tools": [{"name": n, "description": "d", "schema": {}} for n in SOURCE_TOOLS], "of": [DOC],
+                      "named": "Documents", "calls": 0, "most": 60}
+    ctx["context"] = context
+    runner, client, gateway, sent = _runner([{"text": "", "calls": []}])
+    runner._research({"id": "bot", "name": "Bot"}, "i1", ctx, sent)
+    body = gateway.seen[0][1][0]["body"]
+    given = body.split(GIVEN, 1)[1].rsplit("\n\nFind what it needs", 1)[0]
+    return json.loads(given), given, body
+
+
+def words(prefix, n):
+    return " ".join(f"{prefix}{i}" for i in range(n))
+
+
+def test_the_search_stage_is_shown_every_entry_of_what_the_step_reads_not_only_the_first_12000_characters():
+    form = {"fields": words("field", 200)}
+    digest = words("digest", 1500)                    # past the old cut by itself
+    topic = {"title": "Radar tracking", "text": words("topic", 300)}
+    context = {"form": form, "digest": digest, "topic": topic}
+    assert len(json.dumps(context)) > 12000 and len(json.dumps(context)) < CONTEXT_CHARS
+    got, _, _ = shown_to_search(context)
+    assert list(got) == ["form", "digest", "topic"]
+    assert "field199" in got["form"]["fields"] and "digest1499" in got["digest"] and "topic299" in got["topic"]["text"]
+    assert got == context
+
+
+def test_a_value_that_is_cut_says_how_much_was_kept_and_a_short_entry_and_a_list_of_tags_are_whole():
+    tags = ["radar", "lidar", "fusion"] * 20
+    context = {"chunk": {"form": words("fieldword", 5000), "tags": tags, "id": "c1"}, "note": "Short note.",
+               "topic": {"text": words("topicword", 5000), "tags": ["a", "b"]}, "count": 3}
+    assert len(json.dumps(context)) > 2 * CONTEXT_CHARS
+    got, given, _ = shown_to_search(context)
+    assert list(got) == ["chunk", "note", "topic", "count"]                    # every entry, in its order
+    assert got["note"] == "Short note." and got["count"] == 3                    # short ones whole
+    assert got["chunk"]["tags"] == tags and got["chunk"]["id"] == "c1" and got["topic"]["tags"] == ["a", "b"]
+    for entry, key, prefix in (("chunk", "form", "fieldword"), ("topic", "text", "topicword")):
+        original = context[entry][key]
+        kept, _, note = got[entry][key].partition(" (cut: the first ")
+        assert note == f"{len(kept)} of {len(original)} characters)" and original.startswith(kept)
+        assert 8000 < len(kept) < len(original) and f"{prefix}0" in kept       # an even share, cut inside the text
+    assert len(given) <= CONTEXT_CHARS
+    again, again_given, _ = shown_to_search(context)                            # the same input gives the same
+    assert again_given == given and fit_context(context, CONTEXT_CHARS) == got
+
+
+def test_a_short_entry_leaves_its_room_to_the_longer_ones_and_one_that_fits_is_sent_as_it_is():
+    context = {"small": words("small", 100), "big": words("big", 9000), "bigger": words("bigger", 9000)}
+    cut = fit_context(context, 20000)
+    assert cut["small"] == context["small"] and len(json.dumps(cut, ensure_ascii=False)) <= 20000
+    assert all("(cut: the first" in cut[k] for k in ("big", "bigger"))
+    assert fit_context(context, len(json.dumps(context, ensure_ascii=False))) == context   # fits exactly: unchanged
+    context = {"input": {"q": "a question", "n": 4, "ok": True}, "words": "é and \u2603 are kept as they are"}
+    got, given, body = shown_to_search(context)
+    assert got == context and given == json.dumps(context, default=str, ensure_ascii=False)
+    assert fit_context(context, CONTEXT_CHARS) is context
