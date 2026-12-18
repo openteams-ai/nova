@@ -439,6 +439,33 @@ def test_a_typo_in_a_type_is_what_the_schema_says_it_is():
     assert schema_export.validate(sch, {"id": "T", "field": [{"name": "n", "colour": "x"}]})
 
 
+def test_an_own_action_that_nova_reads_passes_its_schema_and_each_slip_is_named():
+    from nova import actions
+    sch = schema_export.schemas()["action.json"]
+    doc = {"$schema": "../schema/action.json", "remark": ["why"], "id": "tidy-note", "title": "Tidy a note", "record": "Task",
+           "summary": "Sets a priority.", "params": [{"name": "by", "type": "member", "required": True, "help": "who"}],
+           "reads": ["what"], "writes": {"set": ["priority"], "create": ["Task"], "comment": True},
+           "output": [{"name": "n", "type": "number"}],
+           "code": ["def run(input):", "    return {'set': {}, 'comment': None}"]}
+    assert not schema_export.validate(sch, doc)
+    assert actions.parse(json.dumps(doc)).id == "tidy-note"                       # what the schema passes, Nova reads
+    for over, word in (({"id": "Tidy Note"}, "id"), ({"id": "own.x"}, "id"), ({"title": None}, "title is required"),
+                       ({"record": None}, "record is required"), ({"reads": "what"}, "reads"),
+                       ({"writes": {"delete": True}}, "delete is not a key"), ({"writes": {"comment": "yes"}}, "writes.comment"),
+                       ({"params": [{"name": "x", "type": "nonsense"}]}, "params[0].type"),
+                       ({"output": {"name": "n"}}, "output")):
+        got = schema_export.validate(sch, {k: v for k, v in {**doc, **over}.items() if v is not None})
+        assert any(word in p for p in got), (over, got)
+
+
+def test_the_types_an_actions_parameter_takes_are_the_ones_nova_reads():
+    from nova import fields
+    spec = schema_export.schemas()["action.json"]["properties"]["params"]["items"]
+    assert spec["properties"]["type"]["enum"] == sorted(fields.TYPES)
+    kept = fields.normalize({"name": "x", **dict.fromkeys(schema_export.SPEC_KEYS - {"name"}, 1)})
+    assert set(kept) >= schema_export.SPEC_KEYS - {"name"}                         # each listed key is one normalize keeps
+
+
 def test_the_schemas_in_the_docs_are_the_ones_the_code_makes(tmp_path):
     shipped = ROOT / "docs" / "schema"
     made = schema_export.export(tmp_path)
@@ -449,5 +476,5 @@ def test_the_schemas_in_the_docs_are_the_ones_the_code_makes(tmp_path):
 
 def test_the_export_command_writes_them(tmp_path, capsys):
     cli.main(["schema", "export", "--out", str(tmp_path / "s")])
-    assert len(list((tmp_path / "s").glob("*.json"))) == 10 and "type.json" in capsys.readouterr().out
+    assert len(list((tmp_path / "s").glob("*.json"))) == 11 and "type.json" in capsys.readouterr().out
     shutil.rmtree(tmp_path / "s")

@@ -6992,6 +6992,8 @@ ol.timeline li{padding:6px 0;border-bottom:1px solid var(--line)}
 .hist-views{margin:0 0 8px}.hist-filters{margin:0 0 8px}.hist-pages{margin:8px 0}
 table.history-table tbody.hist-group{border-top:2px solid var(--border)}
 table.history-table td{vertical-align:top}table.history-table .hist-kind{white-space:nowrap}
+table.history-table .hist-diff{margin:6px 0 0}table.history-table .hist-diff summary{cursor:pointer}
+table.history-table .hist-diff .diff-text{padding:6px 8px;font-size:13px;line-height:20px;overflow-wrap:anywhere}
 table.history-table .hist-note{margin:2px 0 0}table.history-table .hist-ran{margin:2px 0 0;font-size:.9em}
 .filters.when{display:inline-flex;gap:4px;margin-left:8px}.filters.when .btn.selected{background:var(--selected-bg);color:var(--selected-fg)}
 .rw-activity{border-top:1px solid var(--line);padding-top:12px}

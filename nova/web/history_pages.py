@@ -12,6 +12,7 @@ import html
 import urllib.parse
 
 from .. import clock
+from ..history import row_diff
 from ..schema import human as schema_human
 
 e = html.escape
@@ -171,15 +172,43 @@ class HistoryPages:
         for link in r.get("links") or []:
             if link.get("anchor"):
                 more += f' <a href="#{e(link["anchor"])}">Open the comment</a>'
+        if r.get("compare"):
+            more += f' <a href="{e(r["compare"])}">Compare versions</a>'
         change = f'<span class="hist-kind"><span aria-hidden="true">{icon}</span> {word}</span> {label}{more}{said}{ran}'
         return (f'<tr><td class="hist-date{mark}">{self._at(r["at"])}</td><td class="hist-actor{mark}">{self._history_actor(r["actor"])}</td>'
                 f'<td class="hist-change">{change}</td><td class="hist-before">{self._history_value(r, "before")}</td>'
-                f'<td class="hist-after">{self._history_value(r, "after")}</td></tr>')
+                f'<td class="hist-after">{self._history_value(r, "after")}{self._history_diff(r)}</td></tr>')
+
+    def _history_diff(self, r: dict) -> str:
+        """What a long value changed, opened under its short form: struck through what was taken out and underlined what was put in
+        (with the key, so colour is never the only sign); a table or a list a line to a line."""
+        runs = row_diff(r)
+        if not runs:
+            return ""
+        body = "".join(f"<del>{e(t)}</del>" if k == "del" else f"<ins>{e(t)}</ins>" if k == "ins" else e(t) for k, t in runs) \
+            if not r.get("by_line") else "".join(
+                f'<div class="diff-line">{"<del>" if k == "del" else "<ins>" if k == "ins" else ""}{e(t) or "&nbsp;"}'
+                f'{"</del>" if k == "del" else "</ins>" if k == "ins" else ""}</div>' for k, t in runs)
+        return (f'<details class="diff hist-diff"><summary>Show the difference</summary>'
+                f'<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>'
+                f'<div class="diff-text">{body}</div></details>')
+
+    def _history_files(self, files: list[dict]) -> str:
+        """The files of one side of a file row: each by name and size, a link to open it where the viewer may (none where they
+        may not), else just the words."""
+        out = []
+        for f in files:
+            size = f' <span class="muted">{max(1, round(f["size"] / 1024))} KB</span>' if isinstance(f.get("size"), int) else ""
+            name = e(f["name"])
+            out.append((f'<a href="{e(f["href"])}" download>{name}</a>' if f.get("href") else name) + size)
+        return "<br>".join(out)
 
     def _history_value(self, r: dict, side: str) -> str:
         text = r[side]
         if r["hidden"]:
             return f'<span class="muted">{e(text)}</span>'
+        if r.get(f"{side}_files"):
+            return self._history_files(r[f"{side}_files"])
         lines = text.split("\n")
         cut = [x if len(x) <= CUT_LINE else x[:CUT_LINE - 1] + "…" for x in lines[:CUT_LINES]] + (
             ["…"] if len(lines) > CUT_LINES else [])

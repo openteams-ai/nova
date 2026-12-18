@@ -628,7 +628,11 @@ managers", "Ask an analyst to call the client"):
   fields it wrote), each saying its date and its actor in full. The actor is marked by what it is: a person or an agent
   by avatar and name, a workflow or scheduled work by the gear and the automation badge ("the Review workflow", "after
   Jo's move"). A field the reader may not read is one row of "Hidden" with no name or value, and a record they may not
-  read is "a record you may not read". The form above the table filters by who, what, and the days (in the organization's
+  read is "a record you may not read". A long value (past 120 characters, or on more than one line) shows its first 80
+  characters, and opens under it to its difference (struck through and underlined, word by word, or a row to a line for a
+  table); a file is named with its size and linked where the reader may open it (none where the file would be refused
+  them, as a draft's to a reader given only the version in force); a field row links to Compare, the two versions side
+  by side. The form above the table filters by who, what, and the days (in the organization's
   time zone) and reverses the order, all on the server and in the address; it is paged by fifty saves, with Newer and Older.
   **By stage** (one click away, `?tab=history&hv=stages`) is the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
   the top are the stages it has been in, in order: a stop its own workflow keeps is one, but another workflow's
