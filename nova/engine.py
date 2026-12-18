@@ -41,6 +41,7 @@ from . import expr
 from . import schema
 from . import visibility
 from . import sources as srcs
+from . import scratch as pad
 from . import web_access
 from .visibility import kept_by_reach
 from . import workflows as wfmod
@@ -5818,6 +5819,14 @@ class Engine:
                 **self._sources_count(run, step, member),
                 # the documents the agent was shown a passage of in this visit: what a draft may cite (a guard reads it)
                 **({"read": seen["docs"]} if member.get("kind") in ("agent", "automation") else {})}
+        if step.scratch is not None:  # a scratchpad kept with the item: its tools for an agent, and how far it is for anyone
+            doc = pad.get(hub, item["id"])
+            out["scratch"] = {
+                "tools": [{k: t[k] for k in ("name", "description", "schema")} for t in pad.TOOLS]
+                if member.get("kind") == "agent" else [],
+                **pad.progress(doc, step.scratch.get("expected")),
+                # what is already written, from an earlier visit or an earlier run of the step: names and sizes, never the words
+                "sections": pad.rows(doc)}
         return out
 
     # ------------------------------------------------------------------ what a step reads of the web
@@ -6033,6 +6042,79 @@ class Engine:
             "refs": sorted({h["ref"] for h in got["hits"]}), "passages": sorted({h["doc"] for h in got["hits"]})})
         self._sources_keep(item, got["hits"], state, warmed=True)
         return {"body": got["body"], "error": bool(got.get("unknown"))}
+
+    # ------------------------------------------------------------------ the scratchpad of an item
+    @_as_reader
+    def scratch(self, member: dict, item_id: str, name: str, args) -> dict:
+        """One call of a step's scratchpad tools (``scratch_write``, ``scratch_read``, ``scratch_list``: ``nova/scratch.py``) by the
+        agent holding the item: ``{"body", "error"}`` (``refused`` as :meth:`internet` says it). The step must say ``scratch``;
+        what is kept is kept with the item, and what comes back is framed as content to read. A write is on the track
+        (``agent.scratch``: the section, the part and its size, never the words), made in the same transaction as the
+        write, as is a call the scratchpad refuses (a limit passed, a section that is not there)."""
+        from . import mcp
+        from .hub import Denied
+        hub = self.hub
+        item, run, wf, step = self._opened(member, item_id)
+        if member.get("kind") != "agent" or item["status"] != "claimed" or item.get("claimed_by") != member["id"]:
+            raise Denied("only the agent working on the step uses its scratchpad")
+        if step.scratch is None:
+            raise Denied("this step has no scratchpad")
+        if hub.is_web_agent(member):  # an agent that reads outside words keeps to the steps it may draft
+            why = web_access.work_barred(hub, member, item, wf, step, taking=False)
+            if why:
+                raise Denied(why)
+        subject, name, args = f"item:{item_id}", str(name), args if isinstance(args, dict) else {}
+        base = {"agent": member["id"], "item": item_id, "step": step.id, "tool": name[:60]}
+
+        def refuse(text: str) -> dict:
+            hub.track.append(member, pad.TALK, subject, run_id=run["id"], cause=item.get("cause"),
+                             data={**base, "status": "refused", "reason": text[:300],
+                                   **{k: str(args[k])[:pad.MAX_NAME] for k in ("section", "part") if isinstance(args.get(k), str)}})
+            return {"body": text, "error": True, "refused": True}
+        tool = next((t for t in pad.TOOLS if t["name"] == name), None)
+        if tool is None:
+            return refuse(f"{name[:60]} is not a tool this step gives you: use scratch_write, scratch_read or scratch_list")
+        problems = mcp.check_args(tool["schema"], args)
+        if problems:
+            return {"body": "the arguments have problems: " + "; ".join(problems), "error": True}
+        try:
+            if name == "scratch_write":
+                with hub.db:  # the words and their entry on the track are kept together or not at all
+                    got = pad.write(hub, item_id, run["id"], member, step.id, args["section"], args.get("part"), args["text"])
+                    hub.track.append(member, pad.TALK, subject, run_id=run["id"], cause=item.get("cause"), data={
+                        **base, "status": "ok", "section": got["section"], "part": got["part"], "size": got["size"],
+                        "total": got["total"], "sections": got["sections"], "replaced": got["replaced"]})
+                return {"body": f"Kept: section '{got['section']}', part '{got['part']}', {got['size']:,} characters "
+                                f"({pad.progress_words(pad.get(hub, item_id), step.scratch.get('expected'))}).", "error": False}
+            doc = pad.get(hub, item_id)
+            if name == "scratch_list":
+                return {"body": pad.framed(pad.listing(doc, step.scratch.get("expected"))), "error": False}
+            got = pad.read(doc, args["section"], args.get("part"))
+            return {"body": pad.framed(pad.reading(got)[:pad.LIST_LIMIT]), "error": False}
+        except pad.Refusal as exc:
+            return refuse(str(exc))
+
+    @_as_reader
+    def scratchpad(self, member: dict, item_id: str, *, framed: bool = False) -> dict:
+        """The scratchpad of an item, for a person to read, read only: ``{"item", "step", "count", "expected", "size", "words",
+        "sections": [{name, size, at, by, parts: [{name, size, text}]}]}``. Only a person (or a model acting for one) who may see
+        the item as its page shows it (``visibility.may_see_item``: the step's people, within their reach, and not past a
+        directive on the record); never another agent. ``framed``: each text framed as content to read, for a program or a
+        model to be given it (the page shows the words as they are, with the note ``words`` says)."""
+        from .hub import Denied
+        hub = self.hub
+        item = self.item(item_id)
+        run, wf, step = self.step_of(item)
+        if member.get("kind") == "agent" or not visibility.may_see_item(hub, member, item, run):
+            raise Denied("this item is not yours to open")
+        doc = pad.get(hub, item_id)
+        sections = []
+        for sec in sorted((doc.get("sections") or {}).values(), key=lambda s: (s.get("n") or 0, s.get("name") or "")):
+            parts = [{"name": p["name"], "size": p["size"], "text": pad.framed(p["text"]) if framed else p["text"]}
+                     for p in sorted(sec["parts"].values(), key=lambda p: (p.get("n") or 0, p["name"]))]
+            sections.append({"name": sec["name"], "size": sec["size"], "at": sec.get("at"), "by": sec.get("by"), "parts": parts})
+        return {"item": item_id, "step": step.id, **pad.progress(doc, (step.scratch or {}).get("expected")),
+                "words": pad.progress_words(doc, (step.scratch or {}).get("expected")), "sections": sections}
 
     def _sources_keep(self, item: dict, hits: list[dict], state: dict, warmed: bool = False) -> None:
         """Keep, for the visit, the documents a passage of which the agent was shown (at most ``srcs.MAX_SEEN``), by key

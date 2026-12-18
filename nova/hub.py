@@ -4035,7 +4035,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out |= set(self.roles_of(mid))
         return frozenset(out)
 
-    WEB_ROUTES = re.compile(r"/api/items/[\w-]+/(claim|complete|release|thinking|model|internet|sources)")
+    WEB_ROUTES = re.compile(r"/api/items/[\w-]+/(claim|complete|release|thinking|model|internet|sources|scratch)")
     WEB_COMMENT_ROUTES = re.compile(r"/api/mentions/mn-[0-9a-f]+/(reply|sources)")  # not /suggest: it only comments
     WEB_ACK_ROUTE = re.compile(r"/api/items/([\w-]+)/ack")  # only its own mention notice (``web_route_ok`` checks it)
 
@@ -11590,6 +11590,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if s.internet and (not o or o.internet != s.internet):
                 notes.append(f"'{s.title}' lets an agent read {', '.join(s.internet)}: what it brings back goes to a "
                              f"person to decide on before anything is saved or sent.")
+        for s in new.steps:
+            o = old_steps.get(s.id)
+            if s.scratch is not None and (not o or o.scratch is None):
+                notes.append(f"'{s.title}' gives an agent a scratchpad: the sections it writes there are kept with the work "
+                             f"and the people on it can read them.")
         for s in new.steps:
             o = old_steps.get(s.id)
             if s.sources and (not o or o.sources != s.sources):

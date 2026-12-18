@@ -184,6 +184,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         R("POST", r"/api/items/(?P<iid>[\w-]+)/model", self.api_item_model)
         R("POST", r"/api/items/(?P<iid>[\w-]+)/internet", self.api_item_internet)
         R("POST", r"/api/items/(?P<iid>[\w-]+)/sources", self.api_item_sources)
+        R("POST", r"/api/items/(?P<iid>[\w-]+)/scratch", self.api_item_scratch)
+        R("GET", r"/api/items/(?P<iid>[\w-]+)/scratch", self.api_item_scratchpad)
         R("GET", r"/api/runs", self.api_runs)
         R("POST", r"/api/runs", self.api_start)
         R("GET", r"/api/runs/(?P<rid>[\w-]+)", self.api_run)
@@ -760,6 +762,15 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """One call of the step's sources tools, made by the hub for the agent holding it (Engine.sources)."""
         b = self.body_json(req)
         return self.hub.engine.sources(req["me"], iid, str(b.get("name") or ""), b.get("args"))
+
+    def api_item_scratch(self, req, iid):
+        """One call of the step's scratchpad tools, made by the hub for the agent holding it (Engine.scratch)."""
+        b = self.body_json(req)
+        return self.hub.engine.scratch(req["me"], iid, str(b.get("name") or ""), b.get("args"))
+
+    def api_item_scratchpad(self, req, iid):
+        """What the item's scratchpad holds, read only, framed as content for whoever may see the item (Engine.scratchpad)."""
+        return self.hub.engine.scratchpad(req["me"], iid, framed=True)
 
     def api_item_model(self, req, iid):
         """What the agent's model off the premises was sent for the item it holds (Engine.model_used)."""
