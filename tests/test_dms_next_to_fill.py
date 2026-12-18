@@ -534,7 +534,7 @@ def test_a_package_with_no_workbook_fills_as_before(dms):
 
 def test_a_workbook_fields_definition_comes_with_its_input_message_and_a_field_with_no_row_has_none(dms):
     """Rate is defined (a number from 0 to 500, not required: still asked of a model) and keeps the sheet's own message; Start has no
-    row, so it is given as it always was. Undo: key the definitions by the workbook name with its ``fill_`` and this fails."""
+    row, so it is given as it always was. Undo: find a definition by its tag exactly (case and a leading ``fill_`` counted) and this fails."""
     h = dms
     pkg = made(h, definitions=BID_DEFINITIONS)
     fill(h, pkg, {"client": "Acme (invented)", "theme": "Moving the depot"})

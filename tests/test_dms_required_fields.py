@@ -378,12 +378,13 @@ def test_a_line_with_one_source_and_no_name_still_reads_as_it_did(dms):
 
 # ======================================================================================== the template's field definitions (dms 66)
 # Invented definitions of the bid pack's fields: Client is a short text of at most 20 characters, Theme a narrative of 8 words, Lead
-# is a person's, Rate is a number from 0 to 500 that is not required, and Start has no row at all.
+# is a person's, Rate is a number from 0 to 500 that is not required (its row says its workbook name, fill_ and all, in other
+# letters: a tag is found by its words, not by case or a leading fill_), and Start has no row at all.
 BID_DEFINITIONS = [
     ["client", "Client", "The name of the client.", "Acme (invented)", "short text", "20 characters", None, "yes", "agent", "the brief"],
     ["theme", "Theme", "What the bid is about, in a sentence.", "Moving the depot", "narrative", "8 words", None, "yes", "agent", None],
     ["lead", "Lead", "The person who leads the bid.", "Sam", "short text", None, None, "yes", "person", None],
-    ["rate", "Rate", "The hourly rate in dollars.", "120", "number", "0 to 500", None, "no", "agent", None],
+    ["Fill_Rate", "Rate", "The hourly rate in dollars.", "120", "number", "0 to 500", None, "no", "agent", None],
 ]
 
 
