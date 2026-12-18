@@ -234,10 +234,13 @@ def reply_prompt(agent: dict, ctx: dict, organization: str = "the organization",
     system = REPLY_SYSTEM.format(name=agent.get("name", agent.get("id", "an agent")), organization=organization,
                                  sponsor=agent.get("sponsor") or "a person", rules=extra)
     m = ctx.get("mention") or {}
-    parts = [f"{m.get('by') or 'A member'} mentioned you on the record {m.get('ref') or ''}"
+    follow_up = bool(m.get("follow_up"))  # a person's reply in a thread the agent is in, with no @ to it
+    parts = [f"{m.get('by') or 'A member'} " + ("replied in a thread you are in on" if follow_up else "mentioned you on")
+             + f" the record {m.get('ref') or ''}"
              + (f", on its field {m['field']}" if m.get("field") else "")
              + (f", about its file {m['file']}" if m.get("file") else "") + ".",
-             "The words around your name:\n" + (m.get("around") or "(none)")]
+             ("This is a follow-up in a thread you answered before. Your earlier replies are marked as yours.\n"
+              "Their reply:\n" if follow_up else "The words around your name:\n") + (m.get("around") or "(none)")]
     data = {k: ctx[k] for k in ("mention", "record", "thread", "document", "read") if ctx.get(k) is not None}
     parts.append("<context>\n" + json.dumps(data, indent=1, default=str) + "\n</context>")
     if feedback:
