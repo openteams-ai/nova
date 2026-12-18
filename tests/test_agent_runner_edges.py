@@ -123,3 +123,22 @@ def test_a_scan_the_agent_cannot_read_is_one_picture_it_is_told_it_is_not_shown(
     snap = {"file:file": {**_scan()["file:file"], "pages": None, "picture": "image/jpeg", "name": "t4.jpg"}}
     one = _runner(b"jpeg bytes", logged)._pictures(READS, {"context": snap})
     assert [(p["name"], p["contentType"], p["data"]) for p in one] == [("t4.jpg", "image/jpeg", b"jpeg bytes")]
+
+
+# ------------------------------------------------------------------------------------------ what a model's use says
+def test_a_use_of_a_model_here_that_cannot_be_written_is_only_logged_and_one_off_the_premises_sends_the_work_to_people():
+    from types import SimpleNamespace
+
+    from nova.agents.runner import _Sent
+
+    class Away:
+        def model_used(self, iid, data):
+            raise RuntimeError("the hub is away")
+    said = []
+    runner = SimpleNamespace(client=Away(), log=said.append)
+    here = _Sent(runner, {"id": "bot"}, "i1")
+    here({"spec": "ollama/x", "local": True})
+    assert here.lost is None and "could not write what ollama/x was sent" in said[0]   # nothing left the premises
+    off = _Sent(runner, {"id": "bot"}, "i1")
+    off({"spec": "anthropic/x", "provider": "Anthropic"})
+    assert off.lost == "the hub is away"                                               # that goes to people

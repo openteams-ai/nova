@@ -1,4 +1,6 @@
 """The on-premises model (Ollama): what is sent, and an empty answer is an error that says why, not a JSON error."""
+import json
+
 import pytest
 
 from nova import models
@@ -324,3 +326,69 @@ def test_very_long_thinking_keeps_its_start_and_its_end():
     text, cut = models.kept("a" * 50 + "b" * 100 + "c" * 50, cap=60)
     assert cut == 140 and text == "a" * 10 + "c" * 50
     assert models.kept("short") == ("short", 0)
+
+
+# ------------------------------------------------------------------------------------------ what a prompt is measured by
+CTX = {"run": {"title": "Fill"}, "step": {"id": "fill", "title": "Fill", "kind": "task", "risk": "low",
+                                           "instructions": "Fill every field."},
+       "skill": {"instructions": "Use the documents."}, "fields": [{"name": "a", "type": "text"}],
+       "schema": {"type": "object", "properties": {}}}
+
+
+class Here:
+    """A model on the premises that answers at once; what it was sent is kept."""
+    external, takes = False, frozenset()
+
+    def __init__(self):
+        self.sent = []
+
+    def __call__(self, model, system, prompt, schema, ctx, **kw):
+        self.sent.append((system, prompt))
+        return {"answer": {}, "escalate": False, "reason": "ok", "served_by": model, "usage": {}}
+
+
+def test_a_prompt_has_the_room_of_its_models_window_less_the_answers_in_characters_at_three_to_a_token(monkeypatch):
+    gw = models.ModelGateway(None)
+    monkeypatch.delenv("OLLAMA_NUM_CTX", raising=False)
+    assert gw.prompt_room("ollama/qwen3.5:4b") == (32768 - 8192) * models.CHARS_PER_TOKEN == 73728
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")                # a quarter of a small window is the answer's
+    assert gw.prompt_room("ollama/qwen3.5:4b") == (8192 - 2048) * 3 == 18432
+    assert models.ModelGateway(None, scripted=True).prompt_room("standin") == 18432   # a stand-in has the local window
+    assert gw.prompt_room("anthropic/claude-sonnet-5-5") == (1_000_000 - models.ANSWER_TOKENS) * 3
+    assert gw.prompt_room("anthropic/claude-haiku-4-5") == (200_000 - models.ANSWER_TOKENS) * 3
+
+
+def test_what_a_local_model_was_sent_is_told_with_the_sizes_of_the_parts_of_its_prompt(monkeypatch):
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+    here, told = Here(), []
+    gw = models.ModelGateway(None)
+    gw.backends["ollama"] = here
+    results = [{"tool": "sources_search", "args": {"query": "q"}, "text": "found " * 50}]
+    ctx = {**CTX, "context": {"form": {"text": "x" * 300}, "note": "Short.", "sources:results": results}}
+    gw.answer({"id": "a", "profile": {"model": "ollama/qwen3.5:4b"}}, ctx, audit=told.append)
+    (said,) = told
+    system, prompt = here.sent[0]
+    wide = lambda v: len(json.dumps(v, indent=1))  # noqa: E731 - as the prompt writes a part
+    assert said["local"] is True and said["what"] == "answer" and said["outcome"] == "answered"
+    assert said["sizes"] == {"system": len(system), "instructions": len("Fill every field.") + len("Use the documents."),
+                             "context": {"form": wide({"text": "x" * 300}), "note": wide("Short.")},
+                             "results": wide(results), "total": len(system) + len(prompt), "room": 18432}
+    assert "found found" not in json.dumps(said["sizes"])      # sizes only, never a word of what was sent
+    assert "sources:results" in prompt and wide(results) < said["sizes"]["total"] < said["sizes"]["room"]
+
+
+def test_a_hosted_model_is_told_its_sizes_too_and_a_stand_in_is_told_nothing():
+    told = []
+    gw = models.ModelGateway(None, allow_external=True)
+
+    class Hosted(Here):
+        external = True
+    gw.backends["anthropic"] = Hosted()
+    agent = {"id": "a", "profile": {"model": "anthropic/claude-sonnet-5-5"},
+             "hosted_models": {"anthropic/claude-sonnet-5-5": {"provider": "Anthropic", "region": "outside Canada"}}}
+    gw.answer(agent, {**CTX, "context": {"form": "words"}}, audit=told.append)
+    (said,) = told
+    assert "local" not in said and said["provider"] == "Anthropic" and said["sizes"]["context"] == {"form": len('"words"')}
+    told.clear()
+    models.ModelGateway(None, scripted=True).answer({"id": "a"}, {**CTX, "context": {}}, audit=told.append)
+    assert told == []
