@@ -36,7 +36,9 @@ def test_the_fill_skill_says_to_cite_each_document_in_double_brackets_and_that_n
     """The runner tells every agent with sources to cite in double brackets; the fill skill said the opposite. It now says the same, and
     that Nova takes the citations out of the words. Undo: put "Cite no document in a field's value" back and this fails."""
     text = _instructions()
-    assert "Cite each document you used in double brackets, as [[DOC-12]]" in text and "shows them beside the field" in text
+    assert "After a value's words, name each document you used in double brackets, as TAG | The words. [[DOC-12]] [[DOC-31]]" in text
+    assert "never make a citation part of a sentence" in text and "shows them beside the field" in text
+    assert "the only brackets a value may hold are its citations at its end" in text and "nor anything in square brackets" not in text
     assert "Cite no document" not in text
 
 
@@ -182,6 +184,34 @@ def test_a_key_the_analyst_was_not_shown_is_dropped_and_named_in_the_chunk_s_com
     assert len(said) == 1 and "DOC-99" in said[0] and "SOP-77" in said[0] and "DOC-12" not in said[0]
     assert "[[" not in said[0]                                                                             # not a link to a document it never saw
     assert all(c["outside"] for c in comments_on(firm, ref) if "not shown" in c["body"])                   # the agent's words: marked as from outside
+
+
+def test_a_long_list_of_keys_that_were_not_shown_is_named_up_to_twelve_and_then_counted(firm, monkeypatch):
+    """A model citing twenty invented keys makes a note that names twelve and says how many more, not one as long as it likes. Undo:
+    name every key (take the cut at MAX_LEFT_OUT out) and this fails."""
+    ref, seen = submission_with(firm, monkeypatch, {0: " ".join(f"[[X-{n}]]" for n in range(20))})
+    said = [c["body"] for c in comments_on(firm, ref) if "not shown" in c["body"]]
+    assert len(said) == 1 and "X-0, X-1" in said[0] and "X-11" in said[0] and "X-12" not in said[0] and "and 8 more." in said[0]
+    assert len(said[0]) < 600
+
+
+def test_a_person_s_hand_in_keeps_its_old_words_in_the_history_and_never_says_no_document_was_named(firm):
+    """The SME who takes the escalated step cites a document in their answers: the file holds the words with no brackets, the history
+    says "Filled by <the person>", never "no document named", and no note about documents left out is written for them (a person's
+    visit read none). Undo: pass the sources and the name for a person too and this fails."""
+    ref, iid = _given_up(firm)
+    shown = firm.pack.providers["dms-next-to-fill"](firm.engine, running(firm, ref), None, firm.member("chloe"))
+    answers = firm.pack.standins["openteams-sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
+    firm.engine.complete(firm.member("chloe"), iid, {"fields": [f"{a} [[DOC-12]]" for a in answers], "gaps": ""})
+    doc, name = shown["document"], firm.member("chloe")["name"]
+    said = history_comments(firm, doc, "priya")
+    assert any(f"Filled by {name}:" in c for c in said) and not any("no document named" in c for c in said)
+    assert not [c for c in comments_on(firm, ref) if "not shown" in c["body"]]
+    assert pf(firm).prefilled_by(read(firm, doc)) == {}
+    from io import BytesIO
+    from zipfile import ZipFile
+    with ZipFile(BytesIO(firm.db.get_file(read(firm, doc)["file"]["blob"])[0])) as z:
+        assert not any(b"[[" in z.read(n) for n in z.namelist() if n.endswith(".xml"))
 
 
 def test_no_double_bracket_ever_reaches_a_file_whatever_the_answer_cites(firm, monkeypatch):

@@ -34,6 +34,7 @@ HTML = re.compile(r"</?[A-Za-z!?][^>]*>")
 MAX_FIELD = 4000     # characters of one answer
 MAX_SHEET = 1000     # characters of one answer for a workbook's ``fill_`` name
 MAX_GAPS = 4000
+MAX_LEFT_OUT = 12    # documents named, in the chunk's comment, that the visit was not shown (the rest is a count)
 FILLED_BY = "Filled by the analyst agent"
 PROVIDER = "provider:dms-next-to-fill"
 GUIDANCE = re.compile(r' \u2014 guidance: "(.*)"\s*$')
@@ -266,7 +267,9 @@ FILL_STEP = "fill"   # the submission workflow's step the analyst answers; its i
 
 def _seen_names(engine, run, step) -> dict[str, str]:
     """What the analyst's visit to the fill step was shown, by every name a document may be cited by (``sbir_guards.shown_names``): the
-    company's documents it was shown a passage of (kept by the hub on the step's item, never by the model) and the month's kept review."""
+    company's documents it was shown a passage of (kept by the hub on the step's item, never by the model) and the month's kept review.
+    It reads the engine's own record of the visit (``_sources_state`` of the step's item, found in the run's steps): a public accessor
+    for it is a follow-up."""
     item = ((run.get("steps") or {}).get(FILL_STEP) or {}).get("item")
     read = engine._sources_state(engine.item(item))["docs"] if item else []
     kept = scripts.sbir_providers.provide_kept_review(engine, run, step, None)   # noqa: F821
@@ -332,7 +335,8 @@ def act_fill_document(engine, run, step, params, actor):
         if tag in shown and tag not in given:
             given[tag], cited[tag] = value, named
     values = {t: v for t, v in given.items() if v and not _placeholder(v)}
-    sources, dropped = _sources(engine, run, {t: cited[t] for t in values}, step)
+    by_person = str(params.get("by_kind") or "") == "person"   # a person handed the chunk in: no visit read documents for them
+    sources, dropped = ({}, []) if by_person else _sources(engine, run, {t: cited[t] for t in values}, step)
     empty = set(shown)   # every tag of the chunk still unfilled after the write is marked for a person: one it left out or empty, and one whose answer the document refused (a sentence for a date)
     docref = str(chunk["document"])
     doc = hub.records.read(*docref.split("/", 1))
@@ -341,24 +345,26 @@ def act_fill_document(engine, run, step, params, actor):
     agent = _one(params.get("agent")) or "the analyst agent"
     said = f"Filled by {agent}" if str(params.get("by_kind") or "") == "person" else FILLED_BY
     with hub.db:   # a document that cannot be written leaves the submission as it was
-        got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said, source=sources, by=agent)
+        if by_person:   # their own words: said as they always were ("Filled by <person>"), with no source to name
+            got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said)
+        else:
+            got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said, source=sources, by=agent)
     written, marked = len((got or {}).get("filled") or []), len((got or {}).get("marked") or [])
     if not written and not marked:
         raise ValueError(f"Nothing could be written into {chunk.get('key') or docref}: the analyst's answers changed none of its fields")
     gaps = str(params.get("gaps") or "").strip()
     commented = ""
     left_out = ""
-    if dropped:   # a citation of a document it was not shown: no source, and said once beside the gaps
-        left_out = (f"{agent} named documents it was not shown, so they are left out as sources: " if str(params.get("by_kind") or "") != "person"
-                    else "Documents named that were not shown to the one who wrote the answers are left out as sources: ") + ", ".join(dropped) + "."
+    if dropped:   # a citation of a document it was not shown: no source, and said once beside the gaps (at most MAX_LEFT_OUT names)
+        more = f" and {len(dropped) - MAX_LEFT_OUT} more" if len(dropped) > MAX_LEFT_OUT else ""
+        left_out = f"{agent} named documents it was not shown, so they are left out as sources: " + ", ".join(dropped[:MAX_LEFT_OUT]) + more + "."
     if gaps or left_out:   # the workflow writes it: the analyst agent is a web agent, which writes only the draft of a step a person decides on
         try:
             from nova.hub import Denied, Invalid, NotFound
             from nova.live import live_of
-            by_person = str(params.get("by_kind") or "") == "person"   # a person handed the chunk in: the note does not name the agent
             heading = "what is still not known" if by_person else "what the analyst agent could not establish"
-            body = " ".join(x for x in ((f"{heading}. {gaps}" if gaps else ""), left_out) if x)
-            live_of(hub).comment(engine.automation_actor(run), ref, f"{chunk.get('key') or docref}: {body}"[:MAX_GAPS + 200 + len(left_out)],
+            head = f"{chunk.get('key') or docref}: {heading}. {gaps}"[:MAX_GAPS + 200] if gaps else f"{chunk.get('key') or docref}:"
+            live_of(hub).comment(engine.automation_actor(run), ref, f"{head} {left_out}".strip(),
                                  run=str(run.get("id") or ""), outside=not by_person)
             commented = " Its gaps are a comment on the submission." if gaps else " The documents left out are a comment on the submission."
         except (Denied, Invalid, NotFound):   # the fields are written whatever happens to a note
