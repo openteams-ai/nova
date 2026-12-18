@@ -7,7 +7,8 @@ from datetime import datetime
 from test_dms_templates import document_xml, fake  # noqa: F401 - fake: a Collabora that reads and fills
 from test_openteams_sbir import NOON, OVERLAY, batches, firm, history_comments  # noqa: F401  (the fixture and helpers shared with the batch tests)
 from test_openteams_sbir_submission import (  # noqa: F401
-    _given_up, accepted, analyst_leaving, comments_on, documents_of, fill_loop, pf, read, running,
+    AGENT, PERSONS, _given_up, accepted, accepted_defined, analyst_leaving, chunks_of, comments_on, documents_of, fill_loop, left_of,
+    package_docs, pf, read, running, states_of, word_field,
 )
 
 
@@ -242,3 +243,130 @@ def test_answers_of_lifts_the_citations_out_of_each_value_and_keeps_what_they_na
     spec.loader.exec_module(mod)
     got, bad = mod.answers_of(["- a | Moves the depot [[DOC-12]], and later [[DOC-31]] [[DOC-12]].", "b |", "c | plain words", "no bar"])
     assert got == [("a", "Moves the depot, and later.", ["DOC-12", "DOC-31"]), ("b", "", []), ("c", "plain words", [])] and bad == ["no bar"]
+
+
+# ------------------------------------------------------------------------------------- a template that defines its fields (dms 66)
+GUARD = "openteams-sbir-fill"
+
+
+def test_the_analyst_s_chunk_has_each_field_s_definition_and_leaves_out_the_fields_a_person_answers(firm):
+    """Each field of each chunk is shown with what goes in it, its example, kind, limit and source, before its guidance; the fields the
+    template says a person answers are in no chunk, and the form says how many there are. Undo: leave the definition off the field's
+    line (or the person's fields in the chunk) and this fails."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    forms, tags = [], []
+    for shown, _, _ in chunks_of(firm, ref):
+        forms.append(shown["form"])
+        tags += shown["tags"]
+    assert tags == ["budget_note", "rate", "start", "abstract"] and not PERSONS & set(tags)
+    form = "\n".join(forms)
+    assert ('- rate: Rate (empty) — near: "Rate" — what goes in it: "The hourly rate in dollars." — example: "120" — kind: number — limit: 0 to 500'
+            ' — source: "company documents" — guidance: "Rate: The hourly rate in dollars, numbers only."') in form
+    assert 'what goes in it: "What the money is for, in a sentence." — example: "Mostly staff time." — kind: narrative — limit: 10 words' in form
+    assert '— what goes in it: "What the work is and why it matters, in plain words." — example: "A short plain paragraph." — kind: narrative — limit: 12 words' in form
+    assert "4 more fields of" in forms[0] and "for a person to answer: they are not listed here, and you leave them alone." in forms[0]
+
+
+def test_an_answer_to_a_field_a_person_answers_is_refused_by_the_guard_and_never_written_by_the_action(firm):
+    """An analyst that answers a person's field is told the template says a person answers it; if the answer still reaches the action, it is
+    not written: the field is marked {REQUIRES INPUT} for the person. Undo: let the guard call it only "not shown", or have the action
+    write what it is given for every tag, and this fails."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    guard = firm.pack.guards[GUARD]
+    for shown, ctx, out in chunks_of(firm, ref):
+        if "abstract" not in shown["tags"]:
+            continue                                                                # the cover sheet's chunk: it holds the principal investigator
+        asked = {**out, "fields": [*out["fields"], "pi_name | Dr. Invented Person"]}
+        said = " ".join(guard(asked, ctx, firm))
+        assert "the template says a person answers these fields" in said and "pi_name" in said and "were not shown" not in said
+        run = running(firm, ref)
+        firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": asked["fields"], "gaps": ""},
+                                                          firm.engine.automation_actor(run))
+        assert states_of(firm, ref)[("Cover sheet", "pi_name")] == "marked"
+        shown_in_red = word_field(firm, package_docs(firm, ref)["Cover sheet"], "pi_name")
+        assert "Invented Person" not in shown_in_red and "{REQUIRES INPUT}" in shown_in_red
+        break
+    else:
+        raise AssertionError("the cover sheet was never a chunk")
+
+
+def test_an_answer_against_its_field_s_kind_or_limit_is_refused_naming_the_tag(firm):
+    """An answer is held to the field's definition: a number within its range, a date, a text within its words; the refusal names the tag
+    in words. What fits is let through. Undo: leave ``value_problems`` out of ``guard_fill`` and every refusal here is gone."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    guard = firm.pack.guards[GUARD]
+    checked = set()
+    for shown, ctx, out in chunks_of(firm, ref):
+        answers = dict(line.split(" | ", 1) for line in out["fields"])
+
+        def refused_for(tag, value):
+            lines = [f"{t} | {value if t == tag else v}" for t, v in answers.items()]
+            return " ".join(guard({"fields": lines, "gaps": ""}, ctx, firm))
+        assert guard(out, ctx, firm) == []                                                  # what fits is let through
+        if "rate" in answers:
+            assert "rate takes a number, not '$150,000'" in refused_for("rate", "$150,000")
+            assert "rate takes a number of at most 500, not 900" in refused_for("rate", "900")
+            assert "start takes a date written like 2026-12-31, not 'next spring'" in refused_for("start", "next spring")
+            assert refused_for("rate", "150") == "" or "rate takes" not in refused_for("rate", "150")
+            checked.add("workbook")
+        if "abstract" in answers:
+            long = " ".join(["word"] * 13)
+            assert "abstract takes at most 12 words, and this is 13" in refused_for("abstract", long)
+            assert "abstract takes at most 12 words" not in refused_for("abstract", " ".join(["word"] * 12))
+            checked.add("cover")
+    assert checked == {"workbook", "cover"}
+
+
+def test_a_person_s_fields_are_marked_and_named_in_the_gaps_comment_with_the_analyst_s_own_gaps(firm):
+    """The first chunk's pass names the person's field of its own document ("for a person to answer: DOC-n: Approval") beside the analyst's
+    gaps, and marks it; the documents the loop has not reached are left as they are until it ends. Undo: take ``person`` out of the
+    comment, or mark the other documents' fields at every pass, and this fails."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    run = running(firm, ref)
+    shown = firm.pack.providers["dms-next-to-fill"](firm.engine, run, None, firm.member(AGENT))
+    assert shown["document_key"] and shown["tags"] == ["budget_note"]                  # the budget note first: it has a person's field and more chunks follow
+    ctx = {"context": {"provider:dms-next-to-fill": shown}}
+    out = firm.pack.standins["openteams-sbir-fill"](ctx)["answer"]
+    firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": out["fields"], "gaps": "Nothing was shown of the note."},
+                                                      firm.engine.automation_actor(run))
+    key = shown["document_key"]
+    said = [c["body"] for c in comments_on(firm, ref) if "Nothing was shown of the note." in c["body"]]
+    assert len(said) == 1 and said[0].endswith(f"for a person to answer: {key}: Approval.")
+    states = states_of(firm, ref)
+    assert states[("Budget note", "approval")] == "marked"
+    assert states[("Certifications", "signer")] == "guidance" and states[("Cover sheet", "pi_name")] == "guidance"      # not reached yet
+
+
+def test_a_package_with_no_definitions_is_checked_and_filled_as_before(firm):
+    """A template with no definitions workbook gives no definition and no person's count, the guard asks of an answer only what it always
+    did (a sentence for a rate is no refusal), and the loop ends with no field marked for a person and nothing named. Undo: make the
+    guard or the final pass act with no definitions and this fails."""
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    run = running(firm, ref)
+    shown = firm.pack.providers["dms-next-to-fill"](firm.engine, run, None, firm.member(AGENT))
+    assert "person_left" not in shown and "what goes in it" not in shown["form"] and "for a person" not in shown["form"]
+    ctx = {"context": {"provider:dms-next-to-fill": shown}}
+    guard = firm.pack.guards[GUARD]
+    assert guard({"fields": [f"{t} | $150,000 a year, in sentences." for t in shown["tags"]], "gaps": ""}, ctx, firm) == []
+    fill_loop(firm, ref)
+    assert left_of(firm, ref) == {} and not [c for c in comments_on(firm, ref) if "for a person to answer" in c["body"]]
+
+
+def test_the_fill_skill_points_the_analyst_to_each_field_s_definition_and_keeps_the_prose_list_as_the_fallback():
+    """The skill names what a definition holds (what goes in it, example, kind, limit, choices, source), says to leave alone the fields the
+    template says a person answers, and still lists the judgements reserved to people for a template with no definitions. Undo: take the
+    definition paragraph, or the fallback list, out of the skill and this fails."""
+    text = _instructions()
+    assert "each field's line says so after its title: what goes in it, an example, its kind" in text and "its limit" in text
+    assert "its choices and its source" in text and "Nova refuses an answer that does not fit" in text
+    assert "The fields the template says a person answers are not in your chunk: leave them alone" in text
+    assert "When no definition is shown" in text and "a price to quote, a claim about eligibility, or a legal or security statement" in text
+
+
+def test_the_overlay_names_the_group_that_starts_refreshing_a_template_s_field_list(firm):
+    """The overlay's access settings give the Start of ``dms-template-definitions`` to document-author (who sends a template for review), so
+    a person of that group can start it. Undo: take the Start list out of ``pack.json`` and this fails."""
+    pack = json.loads((OVERLAY / "pack.json").read_text())
+    assert pack["access"]["workflows"]["dms-template-definitions"] == {"start": ["document-author"]}
+    assert pack["access"]["workflows"]["dms-template"]["exits"]["send"] == ["document-author"]
+    assert firm.workflow("dms-template-definitions")[0].id == "dms-template-definitions"
