@@ -318,8 +318,9 @@ answer that becomes a record, an engine calling the API.
                                   #   record as it would be once moved (a move made by hand). Not loaded, it refuses
     # today = ["amended_on"]      # dates it asks for that its screen starts at the organization's today while the
                                   #   record holds none: the mover may change them (one a mover may not: stamp)
-    # only_by = { fields = ["owner"], roles = ["admin"] }   # a person makes it only if named in one of these member
-                                  #   fields (as the record stands before the move) or holding one of these roles; a
+    # only_by = { fields = ["owner"], roles = ["admin"], escalation = true }   # a person makes it only if named in one of
+                                  #   these member fields (as the record stands before the move) or holding one of these
+                                  #   roles (escalation: or the organization's escalation_role group, core 1.70); a
                                   #   workflow's own move and Nova itself are not limited. The refusal names who may
     # by = "workflow"             # not by hand: see below
     # [[lifecycle.transition.check]]   # the move is made only while this holds, whoever makes it (a person, a
@@ -1578,10 +1579,10 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                                 f"fields the move writes, e.g. \"writes\": \"<module>.<writes>\"")
                 writes = None
             only_by = t.get("only_by")
-            if only_by is not None and not _change_by_shape(only_by):
+            if only_by is not None and not _only_by_shape(only_by):
                 problems.append(f"{where}: only_by is an object of who may make the move: "
-                                f"{{ \"fields\": [\"owner\"], \"roles\": [\"admin\"] }} (fields: member fields of the record, "
-                                f"whoever they name; roles: group ids)")
+                                f"{{ \"fields\": [\"owner\"], \"roles\": [\"admin\"], \"escalation\": true }} (fields: member fields of "
+                                f"the record, whoever they name; roles: group ids; escalation: the organization's escalation group)")
                 only_by = None
             trans.append(move_row(frm, to, by=by, label=str(t.get("label") or labels.get(to) or state_words(to)),
                                   asks=asks, requires=requires,
@@ -1593,7 +1594,9 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                                   **({"stamp": list(stamp)} if stamp else {}),
                                   **({"writes": writes.strip()} if writes else {}),
                                   **({"only_by": {"fields": list(only_by.get("fields") or []),
-                                                  "roles": list(only_by.get("roles") or [])}} if only_by else {}),
+                                                  "roles": list(only_by.get("roles") or []),
+                                                  **({"escalation": True} if only_by.get("escalation") else {})}}
+                                     if only_by else {}),
                                   **({"today": list(today)} if today else {})))
         # further states a person may make a new record in, besides the initial one (a record of work already done,
         # filed after the fact), each starting whatever the type's workflow starts for it
@@ -2410,6 +2413,18 @@ def _obsolete(v, states: list, problems: list) -> dict | None:
     if bad:
         return None
     return {"states": list(v["states"]), "on": v.get("on") or "", "by": v.get("by") or ""}
+
+
+def _only_by_shape(v) -> bool:
+    """A move's ``only_by`` (core 1.70): ``fields`` and ``roles`` as ``change_by`` has them, and ``escalation = true``, which
+    adds the organization's escalation group (its ``escalation_role``) to the roles, whatever the organization calls it.
+    At least one of the three."""
+    if not isinstance(v, dict) or not set(v) <= {"fields", "roles", "escalation"}:
+        return False
+    if "escalation" in v and not isinstance(v["escalation"], bool):
+        return False
+    return (any(v.get(k) for k in ("fields", "roles", "escalation"))
+            and all(_strings(v[k]) for k in ("fields", "roles") if k in v))
 
 
 def _change_by_shape(v) -> bool:
