@@ -4,7 +4,7 @@
 
 - ``use``: a template's last released revision, exactly as it was released (read back through the versions its release
   signature pins, ``Hub.package_as_signed``, never as it stands now, which may be a revision being drafted), into a
-  document package or a folder. A ``.dotx`` is made a ``.docx`` draft and a ``.xltx`` an ``.xlsx`` draft, still to be filled.
+  document package or a folder. A ``.dotx`` is made a ``.docx`` draft, a ``.xltx`` an ``.xlsx`` draft and a ``.potx`` a ``.pptx`` draft, still to be filled.
 - ``from-folder``: a folder, as it stands now, whatever the status of the documents in it, into a new draft template. The
   folder is left as it was.
 
@@ -42,12 +42,15 @@ MAX_BYTES = 200 * 1024 * 1024     # of the files they hold
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 # a template file's extension: the extension and content type it is made as, and the main part's content type it has and gets
 FLIPS = {
     "dotx": ("docx", DOCX, "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
              "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"),
     "xltx": ("xlsx", XLSX, "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"),
+    "potx": ("pptx", PPTX, "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml",
+             "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"),
 }
 MODES = ("use", "from-folder")
 
@@ -322,7 +325,7 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                     flat = lib.office_flip   # noqa: F821 - the module's lib/office_flip.py: bounded, as every reader of a part
                     made_bytes, new_ext = flat.template_to_document(bytes_, ext)
                     if made_bytes is bytes_:
-                        raise ValueError("it is not a Word or Excel file that can be read as a template")
+                        raise ValueError("it is not a Word, Excel or PowerPoint file that can be read as a template")
                     ctype = FLIPS[ext][1]
                     att = hub.add_file(actor, kind, made_bytes, att["name"].rsplit(".", 1)[0] + "." + new_ext, ctype)
                     flip = True
@@ -477,7 +480,7 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
     by ``keeper``, from the released template (the run's record, or ``template``): its folders and documents as it was
     last released, made again as new drafts, each said to be made from it. A template with no released revision, or
     one that cannot be read, makes the package empty and says why in its ``gaps``. Filling Word and Excel fields is a
-    later step: the files made from a ``.dotx`` or ``.xltx`` are marked to be filled; ``values`` (an object keyed by a field's
+    later step: the files made from a ``.dotx``, ``.xltx`` or ``.potx`` are marked to be filled; ``values`` (an object keyed by a field's
     tag or ``fill_`` name) fills those a new package's documents already know, ``fields`` (an object keyed by the package's
     own field names) gives the new package those values as it is made (the kind's type checks them), and ``every_field_required`` holds the
     package back until each of its fields is filled (dms 26). ``released``: ``released_revision``'s answer

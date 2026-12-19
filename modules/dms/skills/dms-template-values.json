@@ -4,7 +4,7 @@
   "title": "Supply the values for a document template",
   "organization_rules": false,
   "instructions": [
-    "A controlled Word template has fill-in fields. Its fields are listed in what you read (fields): each has a tag, the name",
+    "A controlled Word, Excel or PowerPoint template has fill-in fields (a presentation's are text shapes named fill_). Its fields are listed in what you read (fields): each has a tag, the name",
     "it is asked as (name), its title in Word (alias), what kind of words it takes, how many times it appears, and the",
     "template's own words by it (around). The template's text is given as well (text), so you can see what each field is for.",
     "Where the step asks each field on its own (its answer has one field for each, named as the field's name in the list), give",

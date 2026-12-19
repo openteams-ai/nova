@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.70"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.75"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -116,6 +116,7 @@ CORE_CONTRACT = "1.70"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.68: ``agent.sources`` on the track also keeps, for each passage a search shows (at most 10, ``hits``) or a read shows (``read``), ``{doc, ref, version, n, where}`` and, for a file, ``blob`` (its full SHA-256): the version of the record read at that call, the passage number and its place (a page and headings, at most 200 characters); still never a passage's text
 # 1.69: words Nova wrote may name records by key apart from the words (``nova/keylinks.py``): a field spec's ``help_links`` and ``Hub.update_record``'s ``comment_links`` (kept on the version, given to the history as a row's ``note_links``) are ``[{"at": offset, "key": "DOC-12"}]``, kept only where the words hold that whole key; the web page links each key for a reader who may open the record and leaves it as text for anyone else, and a key that appears in the words without being listed is never linked
 # 1.70: ``pptx`` (a PowerPoint presentation) is a kind of blank file (``collabora.BLANK_KINDS``) an organization may list in its ``blank_kinds`` setting, made by ``collabora.blank_document("pptx")``; an organization on the Word default (no stored setting) is offered Word, Excel and PowerPoint (PowerPoint in place of the OpenDocument presentation, as #120 S2 says), and nothing stored is changed; ``odp`` is named "Presentation (OpenDocument)"; ``ppt`` has its MIME type
+# 1.75: a ``.potx`` is a template type (``collabora.TEMPLATE_TYPES``: Collabora is asked about the ``.pptx`` it makes, never about the template), like ``.dotx`` and ``.xltx``; nothing stored is changed.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

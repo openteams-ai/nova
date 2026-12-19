@@ -1,6 +1,6 @@
 """Office files as zip packages, read and rewritten with the standard library only: the guarded reading every part goes
 through, the rewrite that copies the parts it does not change byte for byte, and the flip of a template to the document
-it makes (``.dotx`` to ``.docx``, ``.xltx`` to ``.xlsx``).
+it makes (``.dotx`` to ``.docx``, ``.xltx`` to ``.xlsx``, ``.potx`` to ``.pptx``).
 
 Collabora is never asked to read or fill a template type (its fill answers 500 for ``dotx``), so Nova changes the type
 of the main part in ``[Content_Types].xml`` first and asks Collabora about the document that results.
@@ -23,7 +23,10 @@ WORD_TEMPLATE = "application/vnd.openxmlformats-officedocument.wordprocessingml.
 WORD_DOCUMENT = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 SHEET_TEMPLATE = "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"
 SHEET_DOCUMENT = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
-FLIPS = {"dotx": ("docx", WORD_TEMPLATE, WORD_DOCUMENT), "xltx": ("xlsx", SHEET_TEMPLATE, SHEET_DOCUMENT)}
+SLIDES_TEMPLATE = "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml"
+SLIDES_DOCUMENT = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
+FLIPS = {"dotx": ("docx", WORD_TEMPLATE, WORD_DOCUMENT), "xltx": ("xlsx", SHEET_TEMPLATE, SHEET_DOCUMENT),
+         "potx": ("pptx", SLIDES_TEMPLATE, SLIDES_DOCUMENT)}
 
 
 class OfficeError(ValueError):
@@ -141,7 +144,7 @@ def rewrite(data: bytes, replace: dict[str, bytes] | None = None, remove: tuple 
 def template_to_document(data: bytes, ext: str) -> tuple[bytes, str]:
     """``(bytes, extension)`` of the document a template makes: for ``dotx`` the package with its main part's content
     type changed from the template's to the document's (so it is a ``.docx``), for ``xltx`` the same for a workbook
-    (``.xlsx``). Any other extension is returned as it came. The other parts are copied byte for byte. A package that
+    (``.xlsx``) and for ``potx`` for a presentation (``.pptx``). Any other extension is returned as it came. The other parts are copied byte for byte. A package that
     cannot be read, or whose main part is already a document's, is returned unchanged (with the new extension), for
     whoever reads it next to say what is wrong. The caller gives the result to Collabora, which is never asked to
     structure or fill a template type."""
@@ -160,10 +163,10 @@ def template_to_document(data: bytes, ext: str) -> tuple[bytes, str]:
 
 
 def is_template_type(data: bytes) -> bool:
-    """Whether the package's main part still has a template's content type (Word's or Excel's)."""
+    """Whether the package's main part still has a template's content type (Word's, Excel's or PowerPoint's)."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             types = xml_text(zf, "[Content_Types].xml") or ""
     except (zipfile.BadZipFile, OSError, ValueError, OfficeError):
         return False
-    return WORD_TEMPLATE in types or SHEET_TEMPLATE in types
+    return WORD_TEMPLATE in types or SHEET_TEMPLATE in types or SLIDES_TEMPLATE in types

@@ -1,6 +1,6 @@
 {
   "remark": [
-    "Started by hand on a draft document that still has fields to fill (a copy made from a Word template by Use this template or",
+    "Started by hand on a draft document that still has fields to fill (a copy made from a Word, Excel or PowerPoint template by Use this template or",
     "dms.make-package, or a Word file with an empty field attached or saved later): it never moves the document's status. The values are supplied by a person, or an agent that",
     "holds the role; the edge out fills the draft's own file in place through Collabora (dms.fill-document), so the draft is",
     "the same record with a new version, not a new document. Written as states and edges (nova/states.py) whose states are none",
@@ -9,9 +9,9 @@
   "id": "dms-document-fill",
   "title": "Fill in its fields",
   "summary": [
-    "A Word draft's fill-in fields, or a workbook draft's fill_ cells, may be empty, still hold the template's guidance, or be marked {REQUIRES INPUT}. Its owner,",
+    "A Word draft's fill-in fields, a workbook draft's fill_ cells or a presentation draft's fill_ shapes, may be empty, still hold the template's guidance, or be marked {REQUIRES INPUT}. Its owner,",
     "or anyone who may write documents, starts this on it: a person, or an agent in the group, supplies the value of each",
-    "field, Nova has Collabora fill a Word draft's own file (a workbook's named cells Nova writes itself; a table of rows is left to",
+    "field, Nova has Collabora fill a Word draft's own file (a workbook's named cells and a presentation's fill_ shapes Nova writes itself; a table of rows is left to",
     "the office editor), and the document then holds the words and is no longer marked as having",
     "fields to fill, once none is left. Its review and release go on as for any draft."
   ],

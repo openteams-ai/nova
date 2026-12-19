@@ -225,7 +225,7 @@ def _ask(path: str, data: bytes, ext: str, fields: dict | None = None, timeout: 
     raise CollaboraError(why)
 
 
-TEMPLATE_TYPES = {"dotx": "docx", "xltx": "xlsx"}  # Collabora answers 500 for a template type: it is asked about the document it makes
+TEMPLATE_TYPES = {"dotx": "docx", "xltx": "xlsx", "potx": "pptx"}  # Collabora answers 500 for a template type: it is asked about the document it makes
 
 
 def _not_a_template_type(ext: str) -> None:

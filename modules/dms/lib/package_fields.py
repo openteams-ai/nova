@@ -22,6 +22,7 @@ from nova import keylinks, schema
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 MARK = "{REQUIRES INPUT}"
 HOW = {"empty": "empty", "guidance": "still shows the template's guidance", "marked": f"marked {MARK}"}
 
@@ -114,7 +115,7 @@ def described(definition: dict) -> dict:
 
 
 def file_fields(data: bytes, ext: str, context: bool = False, guidance: bool = False) -> list[dict] | None:
-    """Each field of a Word document (``docx``) or a workbook (``xlsx``) once, in order: ``{key, title, state}``, ``key``
+    """Each field of a Word document (``docx``), a workbook (``xlsx``) or a presentation (``pptx``) once, in order: ``{key, title, state}``, ``key``
     the tag (or the ``fill_`` name without ``fill_``), ``state`` filled, empty, guidance or marked (a field that is in more
     than one place is unfilled when any of them is). With ``context``, each also has ``context``: the words around its first
     place (a Word field's label or the paragraph above it; the label cell beside a workbook name, else the one above it).
@@ -122,7 +123,9 @@ def file_fields(data: bytes, ext: str, context: bool = False, guidance: bool = F
     and at most :data:`GUIDANCE_CHARS` characters (see :func:`trimmed`). A Word field's guidance is its placeholder, which is
     in the file only while the field shows it (state ``guidance``): once a field is empty, holds an answer or is marked, the
     placeholder is gone from the file and the key is left out. A workbook name's guidance is the input message of the data
-    validation over its cells, so it is read in any state, when the cells have one. None when the file is neither, or cannot be
+    validation over its cells, so it is read in any state, when the cells have one. A presentation's ``fill_`` shape is a field
+    (its key the name without ``fill_``; ``guidance`` is its alt text, or the placeholder it shows in square brackets; its context
+    is its slide). None when the file is neither, or cannot be
     read."""
     flat = lib.office_flip   # noqa: F821
     rank = {"filled": 0, "empty": 1, "marked": 2, "guidance": 3}
@@ -149,6 +152,11 @@ def file_fields(data: bytes, ext: str, context: bool = False, guidance: bool = F
                 out.setdefault(fd.alias, {"key": fd.alias, "title": fd.title, "state": st,
                                           **({"context": fd.labels.get("left") or fd.labels.get("above") or ""} if context else {}),
                                           **({"guidance": words} if guidance and (words := trimmed(fd.guidance)) else {})})
+        elif ext == "pptx":
+            for fd, st in lib.pptx_fill.field_states(data):   # noqa: F821
+                out.setdefault(fd["key"], {"key": fd["key"], "title": fd["key"].replace("_", " ").strip() or fd["key"], "state": st,
+                                           **({"context": f"Slide {fd['slide']}"} if context else {}),
+                                           **({"guidance": words} if guidance and (words := trimmed(fd["guidance"])) else {})})
         else:
             return None
     except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):
@@ -161,7 +169,7 @@ def _file(hub, doc: dict) -> tuple[bytes, str] | None:
     if not att or not att.get("blob"):
         return None
     ext = _ext(att)
-    if ext not in ("docx", "xlsx"):
+    if ext not in ("docx", "xlsx", "pptx"):
         return None
     got = hub.db.get_file(att["blob"])
     return (got[0], ext) if got is not None else None
@@ -324,6 +332,9 @@ def _field_texts(data: bytes, ext: str) -> dict[str, tuple[str, str]]:
             titles = {fd.alias: fd.title for fd, st in lib.xlsx_fill.field_states(data) if st == "filled"}   # noqa: F821
             for alias, words in lib.xlsx_fill.field_words(data).items():   # noqa: F821
                 out[alias] = (titles.get(alias, alias), words)
+        elif ext == "pptx":
+            for key, words in lib.pptx_fill.field_words(data).items():   # noqa: F821
+                out[key] = (key.replace("_", " ").strip() or key, words)
     except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):
         return {}
     return out
@@ -574,6 +585,22 @@ def _sheet_values(data: bytes, values: dict, states: list) -> tuple[dict, list[s
     return good, left
 
 
+def _slide_values(values: dict, states: list) -> tuple[dict, list[str]]:
+    """The values a presentation can take, of those given for its unfilled fields (by the name without ``fill_``, or the full
+    name), and the fields still unfilled after."""
+    folded = {str(k).casefold(): v for k, v in (values or {}).items()}
+    good, left = {}, []
+    for f in states:
+        if f["state"] == "filled":
+            continue
+        v = folded.get(f["key"].casefold(), folded.get(f"fill_{f['key']}".casefold()))
+        if isinstance(v, str) and v.strip() and v.strip() != MARK:
+            good[f["key"]] = v
+        else:
+            left.append(f["key"])
+    return good, left
+
+
 def _chosen(mark, key: str) -> bool:
     """Whether ``mark`` (True, or a set of tags) says the field ``key`` is marked when it is left unfilled (a workbook's
     name may be given with or without ``fill_``)."""
@@ -609,6 +636,13 @@ def fill_file(data: bytes, ext: str, values: dict, mark=False) -> tuple[bytes, l
         if not good and not marks:
             return data, [], []
         return lib.xlsx_fill.fill(data, good, mark=marks), list(good), marks   # noqa: F821
+    if ext == "pptx":
+        states = file_fields(data, "pptx") or []
+        good, left = _slide_values(values, states)
+        marks = [k for k in left if _chosen(mark, k) and next(f["state"] for f in states if f["key"] == k) != "marked"]
+        if not good and not marks:
+            return data, [], []
+        return lib.pptx_fill.fill(data, good, mark=marks), list(good), marks   # noqa: F821
     return data, [], []
 
 
@@ -719,7 +753,7 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
         return None
     att = doc["file"]
     new = hub.add_file(actor, "Document", made, att.get("name") or f"{hub.short_title(doc)}.{ext}",
-                       DOCX if ext == "docx" else XLSX)
+                       {"docx": DOCX, "xlsx": XLSX, "pptx": PPTX}[ext])
     left = [f for f in file_fields(made, ext) or [] if f["state"] != "filled"]
 
     def titles(keys) -> str:
@@ -847,9 +881,11 @@ def person_left(hub, pkg: str) -> int:
 
 
 def _held(data: bytes, ext: str) -> dict[str, str]:
-    """What each field of a Word document or workbook holds now, by key: only what has words of its own."""
+    """What each field of a Word document, workbook or presentation holds now, by key: only what has words of its own."""
     if ext == "docx":
         return lib.templates._held_words(data)   # noqa: F821
+    if ext == "pptx":
+        return lib.pptx_fill.field_words(data)   # noqa: F821
     return lib.xlsx_fill.field_words(data)   # noqa: F821
 
 
