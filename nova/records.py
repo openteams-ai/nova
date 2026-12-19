@@ -14,6 +14,8 @@ import re
 import unicodedata
 from typing import Protocol
 
+from pymongo.errors import ExecutionTimeout
+
 from . import acting
 from .db import Database, utcnow
 from . import clock, decimals
@@ -347,17 +349,9 @@ class LocalRecordStore:
                                              **self._indexed(rec)})
             return rec
 
-    def search(self, rtype=None, *, subject=None, limit=200, text=None, field=None, since=None, until=None,
-               offset=0, visible=None, plain=None, match=None, order=None, reach=None):
-        """``reach``: a database condition (``Reach.filter``) every record must meet, ANDed into the query itself, so
-        a record out of the reader's reach is never read and offsets, limits and counts leave it out.
-        ``visible`` (with ``plain``): the reader may not read some fields' data classes. Each word must then be
-        in a part of the record they may read: one with a data class in ``visible``, or a record of a type in
-        ``plain`` (whose fields have no classes of their own). A hidden field's value never matches. ``offset``:
-        skip that many (a page further on), counted in the database. ``match``: a database condition (an aggregation
-        expression over the stored document, ``nova/listing.py``) every record must meet; ``order``: ``{"_k": the
-        sort key's expression, "dir": 1 or -1, "text": true when the key is text, which then sorts with the numbers in it by
-        value}``, in place of newest first (records with no key last either way)."""
+    def _filter(self, rtype, subject, text, field, since, until, visible, plain, match, reach, joins) -> tuple[dict, dict | None]:
+        """The database filter of a search or a count and, when it joins other records (``joins``), the condition to
+        meet after the joins (``match``, which reads what they bring); else ``match`` is in the filter itself."""
         flt: dict = {}
         if rtype:  # a type, or several (a type and those under it)
             flt["type"] = rtype if isinstance(rtype, str) else rtype[0] if len(rtype) == 1 else {"$in": list(rtype)}
@@ -382,34 +376,78 @@ class LocalRecordStore:
             if until:
                 rng["$lt"] = until
             flt[f"data.{field}"] = rng
+        after = None
         if match is not None:
-            flt["$expr"] = match
+            if joins:
+                after = match
+            else:
+                flt["$expr"] = match
         if reach:
             flt = {"$and": [flt, reach]} if flt else dict(reach)
-        if order is not None:
-            stages = [{"$match": flt}, {"$set": {"_k": order["_k"]}}, {"$set": {"_n": {"$cond": [{"$eq": ["$_k", None]}, 1, 0]}}},
-                      {"$sort": {"_n": 1, "_k": order["dir"], "updated_at": -1, "_id": 1}}]
-            if offset:
-                stages.append({"$skip": offset})
-            if limit:
-                stages.append({"$limit": limit})
-            return [r["data"] for r in self.db.records.aggregate(stages + [{"$project": {"data": 1}}],
-                                                                 collation=COLLATION if order.get("text") else None)]
-        return [r["data"] for r in self.db.records.find(flt, sort=[("updated_at", -1)], limit=limit,
-                                                         skip=offset or 0, fields=["data"])]
+        return flt, after
+
+    def search(self, rtype=None, *, subject=None, limit=200, text=None, field=None, since=None, until=None,
+               offset=0, visible=None, plain=None, match=None, order=None, reach=None, joins=None, max_ms=None):
+        """``reach``: a database condition (``Reach.filter``) every record must meet, ANDed into the query itself, so
+        a record out of the reader's reach is never read and offsets, limits and counts leave it out.
+        ``visible`` (with ``plain``): the reader may not read some fields' data classes. Each word must then be
+        in a part of the record they may read: one with a data class in ``visible``, or a record of a type in
+        ``plain`` (whose fields have no classes of their own). A hidden field's value never matches. ``offset``:
+        skip that many (a page further on), counted in the database. ``match``: a database condition (an aggregation
+        expression over the stored document, ``nova/listing.py``) every record must meet; ``order``: ``{"_k": the
+        sort key's expression, "dir": 1 or -1, "text": true when the key is text, which then sorts with the numbers in it by
+        value, "then": [the same, for the keys after it]}``, in place of newest first (records with no key last either
+        way). ``joins``: pipeline stages that bring in records a reference names (``Pipeline._hop``), run before
+        ``match``, which then reads them. ``max_ms``: the longest the database may work on it; past that, ``TooCostly``."""
+        flt, after = self._filter(rtype, subject, text, field, since, until, visible, plain, match, reach, joins)
+        try:
+            if order is not None or joins:
+                stages: list[dict] = [{"$match": flt}, *(joins or [])]
+                if after is not None:
+                    stages.append({"$match": {"$expr": after}})
+                if order is not None:
+                    keys = [order, *(order.get("then") or [])]
+                    stages.append({"$set": {f"_k{i}": k["_k"] for i, k in enumerate(keys)}})
+                    stages.append({"$set": {"_n": {"$cond": [{"$eq": ["$_k0", None]}, 1, 0]}}})
+                    stages.append({"$sort": {"_n": 1, **{f"_k{i}": k["dir"] for i, k in enumerate(keys)},
+                                             "updated_at": -1, "_id": 1}})
+                else:
+                    stages.append({"$sort": {"updated_at": -1, "_id": 1}})
+                if offset:
+                    stages.append({"$skip": offset})
+                if limit:
+                    stages.append({"$limit": limit})
+                text_sort = order is not None and any(k.get("text") for k in [order, *(order.get("then") or [])])
+                return [r["data"] for r in self.db.records.aggregate(stages + [{"$project": {"data": 1}}],
+                                                                     collation=COLLATION if text_sort else None,
+                                                                     max_ms=max_ms)]
+            return [r["data"] for r in self.db.records.find(flt, sort=[("updated_at", -1)], limit=limit,
+                                                             skip=offset or 0, fields=["data"], max_ms=max_ms)]
+        except ExecutionTimeout as exc:
+            raise TooCostly(max_ms) from exc
+
+    def count(self, rtype=None, *, subject=None, reach=None, text=None, visible=None, plain=None, match=None,
+              joins=None, max_ms=None) -> int:
+        """How many records the same query as :meth:`search` finds (a type or several, a subject, ``reach``, and the
+        ``text``, ``match`` and ``joins`` of a search), counted in the database, so a count beside a list is the list's own."""
+        flt, after = self._filter(rtype, subject, text, None, None, None, visible, plain, match, reach, joins)
+        try:
+            if joins:
+                stages = [{"$match": flt}, *joins, *([{"$match": {"$expr": after}}] if after is not None else []),
+                          {"$count": "n"}]
+                got = self.db.records.aggregate(stages, max_ms=max_ms)
+                return got[0]["n"] if got else 0
+            return self.db.records.count(flt, max_ms=max_ms)
+        except ExecutionTimeout as exc:
+            raise TooCostly(max_ms) from exc
 
 
-    def count(self, rtype=None, *, subject=None, reach=None) -> int:
-        """How many records the same query as :meth:`search` finds (a type or several, a subject, ``reach``), counted
-        in the database, so a count beside a list is the list's own."""
-        flt: dict = {}
-        if rtype:
-            flt["type"] = rtype if isinstance(rtype, str) else rtype[0] if len(rtype) == 1 else {"$in": list(rtype)}
-        if subject:
-            flt["subject"] = subject
-        if reach:
-            flt = {"$and": [flt, reach]} if flt else dict(reach)
-        return self.db.records.count(flt)
+class TooCostly(Exception):
+    """A search ran past the time the database was given for it (``max_ms``): the caller says so and keeps what it has."""
+
+    def __init__(self, max_ms: int | None = None):
+        super().__init__(f"the search took longer than {max_ms} ms" if max_ms else "the search took too long")
+        self.max_ms = max_ms
 
 
 FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*")

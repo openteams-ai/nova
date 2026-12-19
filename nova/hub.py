@@ -6111,10 +6111,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.record_type_for_reading(scope_rec.get("resourceType") or "")
         return schema.mid_sentence(rt.label) if rt is not None else "scope"
 
-    def search_records(self, member: dict, rtype: str | None = None, *, text: str | None = None,
+    def search_records(self, member: dict, rtype: str | list[str] | None = None, *, text: str | None = None,
                        limit: int | None = 200, subject: str | None = None, field: str | None = None,
                        since: str | None = None, until: str | None = None, offset: int = 0,
-                       match: dict | None = None, order: dict | None = None) -> list[dict]:
+                       match: dict | None = None, order: dict | None = None, joins: list | None = None,
+                       max_ms: int | None = None) -> list[dict]:
         """Records as the member may see them (the store's search, then ``redact``), a page of them (``limit`` from
         ``offset``), counted in the database. A search by words matches only what the member may read of each
         record: the database looks for each word in the parts of the record whose data classes they read, so a
@@ -6124,22 +6125,28 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
         The member must read the type's data class, as for :meth:`read_record` (a caller that forgets to check
         does not leak a class); across every type (no ``rtype``), records of types they may not read are left out.
+        ``rtype`` may be a list of types (a query over several): the kinds the member may read are worked out first,
+        so the page, its offset and the total are of what they may read. ``joins`` and ``max_ms``: see the store's
+        ``search`` (``TooCostly`` when it takes longer).
         A type takes in every type under it (one data class: a type under another keeps its parent's).
         ``member`` None (a lookup that sees only what every reader does) and the hub's own automation are not
         checked."""
         checked = member is not None and not visibility._sees_all(member)
-        if checked and rtype:
+        if isinstance(rtype, list) and not rtype:
+            return []  # a list of no types: nothing to search (never every type)
+        if checked and rtype and isinstance(rtype, str):
             dc = self.class_or_none(rtype)
             if dc:
                 self.require_allowed(member, "view", ("scheme", dc), f"read {self.records_words(rtype)}")
-        if field and rtype and visibility.hides_path(self, member, rtype, field):
+        if field and rtype and isinstance(rtype, str) and visibility.hides_path(self, member, rtype, field):
             raise Denied(f"{member.get('name', '')} may not search {self.records_words(rtype)} by {field}")
-        kin = self.family(rtype) if rtype else None
+        kin = self._kin_of(member, rtype)
         if checked and kin:
-            kin = self._readable_kin(member, rtype, kin)
+            kin = self._readable_kin(member, rtype if isinstance(rtype, str) else None, kin)
             if not kin:
                 return []
-        listed = {k: v for k, v in (("match", match), ("order", order)) if v is not None}
+        listed = {k: v for k, v in (("match", match), ("order", order), ("joins", joins), ("max_ms", max_ms))
+                  if v is not None}
         if listed and not hasattr(self.records, "reindex"):
             raise Invalid("a list is filtered and sorted in Nova's own record store, and this organization keeps its "
                           "records elsewhere")
@@ -6167,7 +6174,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         words = words_of(text)
         return [r for r in recs if not visibility.withheld(r) or all(w in search_text(r) for w in words)]
 
-    def _readable_kin(self, member: dict, rtype: str, kin: list[str]) -> list[str]:
+    def _kin_of(self, member: dict | None, rtype) -> list[str] | None:
+        """The types a search or count on ``rtype`` takes in: a type and those under it, or the same for each type of a
+        list (each once, in order); None for every type."""
+        if not rtype:
+            return None
+        if isinstance(rtype, str):
+            return self.family(rtype)
+        return list(dict.fromkeys(k for t in rtype for k in self.family(t)))
+
+    def _readable_kin(self, member: dict, rtype: str | None, kin: list[str]) -> list[str]:
         """The types a search or count on ``rtype`` takes in for the member: the kinds they may read. A kind may name a
         scheme of its own (a type under another may say ``scheme``), and a core base type (Page) takes in types of
         several, so each kind is asked for itself: a record is read by its own kind's scheme, never its parent's."""
@@ -6189,17 +6205,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         return self.reach(member).filter(list(types) if types else None)
 
-    def count_records(self, member: dict | None, rtype=None, *, subject: str | None = None) -> int:
-        """How many records :meth:`search_records` would list for the member (a type and those under it, or every
-        type), counted in the database with the same reach condition, so a count never differs from its list."""
-        kin = self.family(rtype) if isinstance(rtype, str) else list(rtype) if rtype else None
-        if kin and isinstance(rtype, str) and member is not None and not visibility._sees_all(member):
-            kin = self._readable_kin(member, rtype, kin)
+    def count_records(self, member: dict | None, rtype=None, *, subject: str | None = None, text: str | None = None,
+                      match: dict | None = None, joins: list | None = None, max_ms: int | None = None) -> int:
+        """How many records :meth:`search_records` would list for the member (a type and those under it, or a list of
+        types, or every type), counted in the database with the same reach condition, so a count never differs from its
+        list. ``text``, ``match`` and ``joins``: a query's (words in what the member may read, a condition, the records
+        it follows); ``max_ms``: ``TooCostly`` past it."""
+        if isinstance(rtype, list) and not rtype:
+            return 0
+        kin = self._kin_of(member, rtype)
+        if kin and member is not None and not visibility._sees_all(member) and isinstance(rtype, (str, list)):
+            kin = self._readable_kin(member, rtype if isinstance(rtype, str) else None, kin)
             if not kin:
                 return 0
         if not hasattr(self.records, "count"):
             return len(self.records.search(kin, subject=subject, limit=None))
-        return self.records.count(kin, subject=subject, reach=self.reach_filter(member, kin))
+        extra: dict = {}
+        if text:
+            types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
+            guarded = {t for t, rt in types.items() if visibility.hidden_fields(self, member, rt)}
+            if guarded:
+                self._search_ready(guarded)
+                classes = {f["data_class"] for rt in types.values() if rt is not None for f in rt.classed_fields}
+                extra = {"visible": {dc for dc in classes if member and self.allowed(member, "view", ("scheme", dc))},
+                         "plain": [t for t, rt in types.items() if rt is None or not rt.classed_fields]}
+            extra["text"] = text
+        for k, v in (("match", match), ("joins", joins), ("max_ms", max_ms)):
+            if v is not None:
+                extra[k] = v
+        return self.records.count(kin, subject=subject, reach=self.reach_filter(member, kin), **extra)
 
     def _reach_arg(self, member: dict | None, types) -> dict:
         """``{"reach": <condition>}`` for a call to the store's search, or nothing: what a member's own listing adds."""
