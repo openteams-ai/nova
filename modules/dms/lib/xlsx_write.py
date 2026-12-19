@@ -12,8 +12,13 @@ The file is the same bytes for the same table.
 left them (shared strings, inline strings, numbers, true and false); :func:`set_cells` writes values into cells found by
 their row and their column's header, keeping every other cell and part as it was (``xlsx_fill.write_cells``). What a person
 typed in a workbook is data: nothing in one is run, and parts are read as ``office_flip`` reads them (a size bound, no DTD,
-no entity)."""
+no entity).
 
+:func:`read_tables` reads every sheet as a table: the header row names the columns and each later row is one record, by
+column, with the sheet's name. It refuses a workbook past its bounds (sheets, rows, columns, cells) in words rather than
+reading part of it. No formula is evaluated: a formula cell is the value Excel last saved in it."""
+
+import datetime
 import io
 import math
 import re
@@ -25,6 +30,10 @@ MAX_ROWS = 10000
 MAX_COLUMNS = 200
 MAX_CHOICES = 2000
 MAX_TEXT = 32000                   # characters of one cell's text (Excel's own limit)
+TABLE_SHEETS = 40                  # sheets of a workbook read as tables
+TABLE_ROWS = 5000                  # rows of one table (its header row not counted)
+TABLE_COLUMNS = 60                 # columns of one table
+TABLE_CELLS = 100000               # cells that hold something, in every table of one workbook
 _BAD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
 _SHEET_BAD = re.compile(r"[\[\]:*?/\\]")
 X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -282,3 +291,58 @@ def set_cells(data: bytes, edits: dict[tuple[int, str], object], sheet: str = ""
             raise ValueError(f"Row {row} is not a row of values (row 1 holds the headers); nothing was written.")
         todo[(row, by[" ".join(str(header).split()).casefold()])] = _value(v) or ("text", "")
     return _x().write_cells(data, book, {sh.part: todo})
+
+
+# ---------------------------------------------------------------------------------------------------- reading as tables
+def _table_text(book, sh, row: int, col: int) -> str:
+    """:func:`_text`, except that a number in a date's format is read as the date, ``2027-01-31``."""
+    got = sh.cells.get((row, col))
+    if got is not None and got[2] is not None and got[1] in ("", "n") and book.kind_of(got[0])[0] == "date":
+        try:
+            n = float(got[2])
+            if math.isfinite(n) and 0 <= n < 3000000:
+                day = datetime.date(1904, 1, 1) if book.date1904 else datetime.date(1899, 12, 30)
+                return (day + datetime.timedelta(days=int(n))).isoformat()
+        except (ValueError, OverflowError):
+            pass
+    return _text(book, sh, row, col)
+
+
+def read_tables(data: bytes, *, sheets: int = TABLE_SHEETS, rows: int = TABLE_ROWS, columns: int = TABLE_COLUMNS,
+                cells: int = TABLE_CELLS) -> list[dict]:
+    """Every sheet of a workbook as a table, in the workbook's order: ``{"sheet": its name, "headers": [the words of its first
+    row, in column order, a header repeated read once at its first column], "rows": [{header: the cell's text}, ...]}``. A row
+    is one record for each later row that has any text under a header, in order (a row with none is skipped); a cell's text is
+    as :func:`read_rows` gives it, except that a number in a date's format is the date, ``2027-01-31``. A sheet with a header row
+    and no more has no rows; a sheet with nothing in it has no headers. Formulas are not evaluated.
+
+    A workbook past ``sheets``, ``rows`` (under the header row), ``columns`` or ``cells`` (every cell that holds something) is
+    refused in words, never read in part. A ValueError in words (an :class:`office_flip.OfficeError` for a file that is no
+    workbook)."""
+    cf = _x()
+    book = cf.Book(data)
+    if len(book.sheets) > sheets:
+        raise ValueError(f"The workbook has {len(book.sheets)} sheets, and at most {sheets} are read as tables.")
+    out, total = [], 0
+    for name, part in book.sheets:
+        sh = book.sheet(part, (rows + 2, columns + 1))   # one row and one column more than are allowed, to tell it is too big
+        full = {k: v for k, v in sh.cells.items() if v[2] not in (None, "")}
+        if any(r > rows + 1 for r, _ in full):
+            raise ValueError(f"The sheet {name} has more than {rows} rows under its headers, which is more than is read as a table.")
+        if any(c > columns for _, c in full):
+            raise ValueError(f"The sheet {name} has more than {columns} columns, which is more than is read as a table.")
+        total += len(full)
+        if total > cells:
+            raise ValueError(f"The workbook holds more than {cells} cells, which is more than is read as tables.")
+        heads: dict[int, str] = {}
+        for c in sorted(c for r, c in full if r == 1):
+            h = " ".join(_table_text(book, sh, 1, c).split())
+            if h and h.casefold() not in {x.casefold() for x in heads.values()}:
+                heads[c] = h
+        records = []
+        for r in sorted({r for r, _ in full if r > 1}):
+            record = {h: _table_text(book, sh, r, c) for c, h in heads.items()}
+            if any(record.values()):
+                records.append(record)
+        out.append({"sheet": name, "headers": list(heads.values()), "rows": records})
+    return out

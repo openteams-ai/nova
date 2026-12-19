@@ -61,6 +61,8 @@ READ_LIMIT = 4500
 WIDE_LIMIT = 20000       # characters of a read that asks for a count of passages (a whole short document), with its frame
 READ_FRAME = 1200        # of those, kept for the frame and the heading: the passages themselves fill the rest
 TALK = "agent.sources"  # the track's word for one use of the sources
+TRACK_HITS = 10   # the hits of one search the track keeps, each as :func:`track_hit` says
+TRACK_WHERE = 200  # the longest place (page and headings) the track keeps for a passage
 
 STOP = frozenset("""a about above after again all also am an and any are as at be because been before being below
 between both but by can could did do does doing down during each few for from further had has have having he her here
@@ -550,7 +552,7 @@ def search_specs(hub, person: dict, specs: list[dict], query: str, limit: int = 
     are left out of this answer and counted in ``late``. ``cut``: as for :func:`resolve`. ``within``: only the documents in
     that folder (or place), or that one document, by its key (:func:`_within`; ``unknown`` in the answer when it names nothing
     both may read, and then nothing is searched). Each hit also says how it is cited (``cite``: the record's
-    key and its identifier, as they stand now)."""
+    key and its identifier, as they stand now) and which version of the record it was read from (:func:`_pinned`)."""
     import time
     stop = time.monotonic() + budget if budget else None
     memo: dict = {}
@@ -570,13 +572,33 @@ def search_specs(hub, person: dict, specs: list[dict], query: str, limit: int = 
     qterms = list(dict.fromkeys(tokens(query)))
     if not qterms or not rows:
         return {"hits": [], "documents": len(mine), "late": late, **({"files_withheld": kept} if kept else {})}
-    hits = []
+    hits, versions = [], {}
     for score, p in _rank(hub, list(rows.values()), qterms)[:max(1, min(int(limit or 6), 10))]:
         r = rows[p["doc"]]
         hits.append({"doc": p["doc"], "ref": p["ref"], "title": r["title"], "where": p["where"], "n": p["n"],
                      "text": p["text"], "score": round(score, 3), "of": r["n"], "name": r.get("name"),
-                     "cite": cite_of(hub, p["ref"], memo)})
+                     "cite": cite_of(hub, p["ref"], memo), **_pinned(hub, r, versions)})
     return {"hits": hits, "documents": len(mine), "late": late, **({"files_withheld": kept} if kept else {})}
+
+
+def _pinned(hub, row: dict, versions: dict | None = None) -> dict:
+    """What a passage of the document ``row`` was read from, for the track to keep: ``version``, the record's version at
+    this call (:meth:`Hub.record_version`), and for a file ``blob``, the attachment's full SHA-256. A later revision
+    changes neither, once they are written. ``versions`` memoizes the version by record for one search."""
+    ref = row["ref"]
+    if versions is None:
+        versions = {}
+    if ref not in versions:
+        versions[ref] = hub.record_version(ref)
+    return {"version": versions[ref], **({"blob": row["blob"]} if row.get("kind") == "file" and row.get("blob") else {})}
+
+
+def track_hit(hit: dict, n: int) -> dict:
+    """What ``agent.sources`` keeps of one passage shown: the document (``doc``, ``ref``), the ``version`` of the record
+    it was read from, the passage number ``n`` and its ``where`` (a page and headings, at most :data:`TRACK_WHERE`
+    characters), and for a file its ``blob``. Never the passage."""
+    return {"doc": hit["doc"], "ref": hit["ref"], "version": hit["version"], "n": int(n),
+            "where": str(hit.get("where") or "")[:TRACK_WHERE], **({"blob": hit["blob"]} if hit.get("blob") else {})}
 
 
 def _shown_docs(hub, person: dict, also: dict | None, specs: list[dict], memo: dict, cut: list | None = None):
@@ -648,7 +670,7 @@ def read_specs(hub, person: dict, specs: list[dict], key: str, part: int, *, als
         return None
     return {"doc": key, "ref": d["ref"], "title": row["title"], "part": part, "parts": row["n"], "cut": row["cut"],
             "where": next((p["where"] for p in near if p["n"] == part), ""), "cite": cite_of(hub, d["ref"], memo),
-            "first": near[0]["n"], "last": near[-1]["n"], "text": "\n\n".join(p["text"] for p in near)}
+            **_pinned(hub, row), "first": near[0]["n"], "last": near[-1]["n"], "text": "\n\n".join(p["text"] for p in near)}
 
 
 def kept_doc(hub, person: dict, agent: dict, specs: list[dict], key: str) -> bool:

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
-from . import decimals
+from . import decimals, keylinks
 from .expr import lookup
 
 TYPES = {"text", "string", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member", "reference"}
@@ -43,6 +43,10 @@ def normalize(spec: dict) -> dict:
               "active", "hidden", "scale", "unit", "roles", "agents", "outcomes", "empty", "same", "makes"):
         if k in spec:
             f[k] = spec[k]
+    # ``help_links``: where a record's key stands in the help (``nova/keylinks.py``), kept by the code that wrote those words, so
+    # the form can link them for a reader who may open the record; only those that match the help's own text are kept
+    if links := keylinks.clean(f["help"], spec.get("help_links")):
+        f["help_links"] = links
     return f
 
 

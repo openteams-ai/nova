@@ -402,6 +402,8 @@ class RecordWork:
                                      + (f'<div class="rw-verbs">{verbs}</div>' if verbs else "") + form + "</div>")
                 elif visible and item["kind"] == "hold":
                     steps.append(f'<p><a class="btn secondary" href="/items/{e(item["id"])}">Open the approval</a></p>')
+                if visible and item["kind"] == "task" and (panel := self._scratch_html(me, item, step)):
+                    steps.append(panel)  # what the agent has written so far, read only, with how far it is
             if item and (kids := self._child_work_html(me, run, wf, item, again, back)):
                 steps.append(kids)  # work side by side (or once per person): each piece, who holds it, its button
             # the work as a whole: cancelling it, or why not
@@ -516,6 +518,35 @@ class RecordWork:
             return ""
         return (f'<div class="rw-step rw-kids"><h3>Work going on side by side</h3>'
                 f'<ul class="plain">{"".join(lines)}</ul></div>')
+
+    # ------------------------------------------------------------------------------- an agent's scratchpad
+    SCRATCH_NOTE = ("An agent wrote this while it worked, after reading words written outside the organization: read it, "
+                    "check it before you rely on it, and know that no person has. You can read it here, not change it.")
+
+    def _scratch_html(self, me, item: dict, step) -> str:
+        """The scratchpad of the item's step, read only: how far it is ("4 of 30 sections written") and each section with its
+        parts, the words as the agent wrote them (never as markup, and no ``@`` names anyone), under a note that says what they
+        are. Nothing for a step that keeps none and an item that holds none, and nothing for whom the item is not shown to
+        (``Engine.scratchpad`` asks again)."""
+        from ..hub import Denied, NotFound
+        try:
+            view = self.hub.engine.scratchpad(me, item["id"])
+        except (Denied, NotFound):
+            return ""
+        if not view["count"] and step.scratch is None:
+            return ""
+        bar = (f'<progress max="{view["expected"]}" value="{min(view["count"], view["expected"])}"></progress>'
+               if view.get("expected") else "")
+        out = []
+        for sec in view["sections"]:
+            parts = "".join(
+                f'<p class="muted small">{e(p["name"])} ({p["size"]:,} characters)</p>'
+                f'<div class="scratch-text">{e(p["text"]).replace(chr(10), "<br>")}</div>' for p in sec["parts"])
+            out.append(f'<div class="scratch-sec"><h4>{e(sec["name"])}</h4>{parts}</div>')
+        return (f'<details class="rw-step rw-scratch"{" open" if out else ""} id="scratchpad"><summary><b>Scratchpad</b> '
+                f'<span class="muted">{bar}{e(view["words"])}</span></summary>'
+                f'<p class="muted c-outside">{e(self.SCRATCH_NOTE)}</p>'
+                + ("".join(out) if out else '<p class="muted">Nothing is written yet.</p>') + '</details>')
 
     # ------------------------------------------------------------------------------- a draft from outside words
     @staticmethod

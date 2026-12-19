@@ -250,6 +250,26 @@ def _step_sources(raw: dict, kind: str, step, where: str) -> tuple[list[dict], l
     return out, problems
 
 
+def _step_scratch(raw: dict, kind: str, where: str) -> tuple[dict | None, list[str]]:
+    """A step's ``scratch``: ``true``, or ``{"expected": n}`` (how many sections the agent is to write, for the progress the
+    work shows); the agent doing the step is given the scratchpad's three tools (``nova/scratch.py``)."""
+    if "scratch" not in raw:
+        return None, []
+    from . import scratch as pad
+    got = raw["scratch"]
+    if got is True:
+        got = {}
+    ok = isinstance(got, dict) and set(got) <= {"expected"} and (
+        "expected" not in got or (isinstance(got["expected"], int) and not isinstance(got["expected"], bool)
+                                  and 1 <= got["expected"] <= pad.MAX_SECTIONS))
+    if not ok:
+        return None, [f"{where}: scratch is true (the agent keeps a scratchpad for the work), or {{\"expected\": n}} with the "
+                      f"number of sections it will write, 1 to {pad.MAX_SECTIONS}"]
+    if kind != "task" or raw.get("block"):
+        return None, [f"{where}: scratch is for a plain skill task an agent does, never a decision, a block or an automation"]
+    return dict(got), []
+
+
 def _requires_links(raw, where: str) -> tuple[list[dict], list[str]]:
     """``requires_links = ["results", { rel = "encounter", from = "Observation", min = 2 }]``: the run's record must
     have, before the step is done, at least ``min`` (1) links of each rel: from it (a link it allows, or a reference
@@ -355,6 +375,9 @@ class Step:
     # ``{kind, ref | type, in_use?}``), and whom it searches for (``sources_for``: a member, a template as ``assign_to``)
     sources: list = field(default_factory=list)
     sources_for: str | None = None
+    # a scratchpad for the agent doing this step (``nova/scratch.py``): ``{}``, or ``{"expected": n}`` when the number of
+    # sections it will hold is known; None: the step gives none
+    scratch: dict | None = None
     # a task whose answer is asked field by field from a list of field specs the run holds (``fields_from``:
     # ``<work>.<field>``, what an earlier step or action wrote: a document's own fill-in fields), else as written
     fields_from: str | None = None
@@ -613,6 +636,8 @@ def parse(source: str, catalog=None) -> Workflow:
             internet=list(raw.get("internet") or []) if isinstance(raw.get("internet") or [], list) else [None],
             unread=raw.get("unread") is True)
         step.sources, more = _step_sources(raw, kind, step, where)
+        problems += more
+        step.scratch, more = _step_scratch(raw, kind, where)
         problems += more
         if "fields_from" in raw:
             ff = raw["fields_from"]

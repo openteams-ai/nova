@@ -57,7 +57,8 @@ record went (its type's ``contact`` field, as it was when the message was queued
 ``c = "_"``, then with only one class's), so a reader's search looks only where they may read; ``ix`` stamps what
 they were built from (``Hub._search_stamp``).
 ``record_versions.refs`` is every "Type/id" string in that version's data: the access report finds what was ever
-about a subject by it.
+about a subject by it. ``record_versions.comment_links`` is where that version's comment names a record by its key
+(``[{"at", "key"}]``, ``nova/keylinks.py``), kept only when the comment's words hold the key there.
 ``signin_failures`` is keyed by a member's id, and by the portal's own keys ("portal client <address>",
 "portal id <hash>"). ``setup_codes.used_at`` is the time a code was used, or "superseded <time>".
 Files (attachments) are in GridFS (``store.put_file``; the collections ``files.files`` and ``files.chunks``), named
@@ -136,7 +137,7 @@ SHAPES = {
     # records
     "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_roles scope_closed data "
                              "version updated_at words search_parts ix by_model"),
-    "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment authors commented"),
+    "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment comment_links authors commented"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text
     "mention_names": ('"Type/id|key"', "from_ref type key"),   # a title, key or identifier named by [[...]] in it
@@ -179,6 +180,10 @@ SHAPES = {
                     "step_title history parent_id children wave step_started_at waiting resting internet_seen sources_seen "
                     "asked_again agent_draft hands"),
     "events": ("seq", "seq at actor actor_kind action subject run_id cause data prev hash signature mac"),
+    # an agent's scratchpad for one work item (nova/scratch.py): one document for each item, its sections written so far, each
+    # with its parts (name, text, size, at, by, step, n) and counts; ``rev`` is the revision a write is made against, ``writes``
+    # how many were made
+    "scratch": ("the item's id", "item run_id sections count size writes rev"),
     # what an agent's model thought before it answered a step, one attempt each (Engine.think): beside the track
     "thoughts": ('"item:attempt"', "item run_id step_id member attempt claim model text cut started_at at end tick"),
     "outbox": ("id", "id at channel recipient subject body run_id sent_by status classes purpose claimed_by "

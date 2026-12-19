@@ -349,6 +349,12 @@ def test_a_person_who_may_not_read_a_document_is_shown_none_of_it_and_nor_is_an_
         step.sources_for = old
 
 
+def found_hits(h, query):
+    """The hits of the sources of the analyst's step for ``query``, as the index gives them now (to compare with the track)."""
+    specs = h.workflow("openteams-sbir-batch")[0].step("review").sources
+    return sources.search_specs(h, h.member("priya"), specs, query, 10, also=h.member(AGENT))["hits"]
+
+
 def test_the_track_names_what_was_searched_and_read_and_holds_no_passage(firm):
     h = firm
     refs = library(h)
@@ -373,6 +379,25 @@ def test_the_track_names_what_was_searched_and_read_and_holds_no_passage(firm):
     blob = json.dumps([e["data"] for e in ev])
     for words in ("Phase I toolkit", "lidar and radar", "Lessons learned", "budget a test range"):
         assert words not in blob
+    # each search hit and each read keeps the version of the record read, the passage and its place, and a file its blob
+    v = h.record_version(refs["past"])
+    assert v >= 1
+    assert s["hits"] and all(set(x) <= {"doc", "ref", "version", "n", "where", "blob"} for x in s["hits"])
+    hit = next(x for x in s["hits"] if x["ref"] == refs["past"])
+    got_hit = next(x for x in found_hits(h, "sensor fusion toolkit lidar") if x["ref"] == refs["past"])
+    assert hit["version"] == v and hit["n"] == got_hit["n"] and hit["where"] == got_hit["where"] and len(hit["where"]) <= 200
+    assert hit["doc"] == doc["doc"] and hit["blob"] == h.db.source_docs.get(doc["doc"])["blob"] and len(hit["blob"]) == 64
+    assert doc["doc"].endswith("#file:" + hit["blob"][:16])
+    assert r["read"] == {"doc": doc["doc"], "ref": refs["past"], "version": v, "n": 0,
+                         "where": r["read"]["where"], "blob": hit["blob"]}
+    assert len(r["read"]["where"]) <= 200 and "hits" not in n and "read" not in n and "read" not in s
+    assert not any("blob" in x and len(x["blob"]) != 64 for x in s["hits"])
+    # a later revision of the document does not change the version the event keeps: it is the version that was read
+    h.update_record(h.member("priya"), refs["past"], {"status": "draft", "revision_reason": "Revised"})
+    assert h.record_version(refs["past"]) > v
+    again = events(h)[before:]
+    assert next(x for x in again[0]["data"]["hits"] if x["ref"] == refs["past"])["version"] == v
+    assert again[1]["data"]["read"]["version"] == v
     # the hub counts the calls of the visit, atomically, and says when they are spent
     got = h.engine.context(h.member(AGENT), item)["sources"]
     assert got["calls"] == 3
@@ -380,6 +405,15 @@ def test_the_track_names_what_was_searched_and_read_and_holds_no_passage(firm):
     spent = ask(h, item, "sensor fusion")
     assert spent["error"] and spent["spent"] and "which is all it has" in spent["body"]
     assert events(h)[-1]["data"]["status"] == "refused"
+
+
+def test_the_track_keeps_a_place_of_at_most_200_characters_and_no_passage_text():
+    hit = {"doc": "Document/x#file:abcd", "ref": "Document/x", "version": 3, "where": "p. 4, " + "Scope > " * 60, "blob": "f" * 64,
+           "text": "a passage that must not be kept", "title": "T"}
+    kept = sources.track_hit(hit, 2)
+    assert kept == {"doc": hit["doc"], "ref": hit["ref"], "version": 3, "n": 2, "where": hit["where"][:200], "blob": "f" * 64}
+    assert len(kept["where"]) == 200
+    assert "blob" not in sources.track_hit({k: v for k, v in hit.items() if k != "blob"}, 0)   # a field's text has none
 
 
 def test_only_the_agent_holding_a_step_that_names_sources_reads_them(firm):
@@ -840,6 +874,29 @@ def test_a_listed_document_that_was_not_read_cannot_be_cited_until_a_passage_of_
     assert not read["error"] and "Flights are booked" in read["body"]
     assert not cites()                                                   # read, so it may be cited
     assert [d["key"] for d in h.engine.context(h.member(AGENT), item)["sources"]["read"]] == [shown]
+
+
+def test_the_engine_says_which_documents_a_step_s_agent_was_shown_and_gives_a_copy_nobody_can_use_to_change_it(firm, monkeypatch):
+    h = firm
+    refs = places(h)
+    ks = keys(h, refs)
+    run, item = analyst_item(h)
+    claimed(h, item)
+    assert h.engine.sources_shown(run, "review") == []                       # nothing read yet
+    assert h.engine.sources_shown(run, "no-such-step") == []                 # a step with no item says nothing
+    shown = h.key_of(refs["travel"])
+    read = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": ks["travel"], "part": 0})
+    assert not read["error"]
+    got = h.engine.sources_shown(run, "review")
+    assert [d["key"] for d in got] == [shown] and got == h.engine.context(h.member(AGENT), item)["sources"]["read"]
+    got[0]["key"] = "DOC-999"                                                 # a caller's change reaches nothing the engine keeps
+    got.append({"key": "DOC-998"})
+    assert [d["key"] for d in h.engine.sources_shown(run, "review")] == [shown]
+    assert [d["key"] for d in h.engine.context(h.member(AGENT), item)["sources"]["read"]] == [shown]
+    kept = {"calls": 1, "warmed": True, "docs": [{"key": "DOC-12", "title": "Invented guide"}]}   # a state that is the engine's own object
+    monkeypatch.setattr(h.engine, "_sources_state", lambda item: kept)
+    h.engine.sources_shown(run, "review")[0]["key"] = "DOC-999"
+    assert kept["docs"] == [{"key": "DOC-12", "title": "Invented guide"}]
 
 
 def test_a_list_call_is_counted_and_on_the_track_with_what_was_asked_and_how_many_and_never_a_row(firm):
