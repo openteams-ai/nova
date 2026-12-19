@@ -117,7 +117,7 @@ def test_the_multipart_request(fake):
     f = fake({"ods": ODS})
     secret = b"BIFF-bytes-of-an-xls"
     text = filetext.text_of(secret, "Quarterly report 2026.xls")
-    assert text == "Budget\nItem | Cost\nPaint |  |  | 12.50\nNotes\nSecond"
+    assert text == "Budget\n   | A | B | C | D\n1 | Item | Cost\n2 | Paint |  |  | 12.50\nNotes\n   | A\n1 | Second"
     (req,) = f.requests
     assert req["path"] == "/cool/convert-to/ods"
     assert req["type"].startswith("multipart/form-data; boundary=")
@@ -151,12 +151,12 @@ def test_text_documents_and_drawings(fake):
 
 def test_xlsx_goes_to_collabora_and_falls_back_when_it_fails(fake, caplog):
     f = fake({"ods": ODS})
-    assert filetext.text_of(small_xlsx(), "b.xlsx").startswith("Budget\nItem | Cost\nPaint")  # Collabora's reading
+    assert filetext.text_of(small_xlsx(), "b.xlsx").startswith("Budget\n   | A | B | C | D\n1 | Item | Cost\n2 | Paint")  # Collabora's reading
     assert len(f.requests) == 1
     f.status = 500
     with caplog.at_level("WARNING", logger="nova.collabora"):
         native = filetext.text_of(small_xlsx(), "private-name.xlsx")
-    assert native.startswith("Budget\nItem | Total cost")  # Nova's own reader
+    assert native.startswith("Budget\n   | A | B | C | D\n1 | Item | Total cost")  # Nova's own reader
     assert [r.getMessage() for r in caplog.records] == ["Collabora could not convert a .xlsx file (HTTP 500)"]
     assert filetext.text_of(b"old", "a.xls") is None  # no reader of its own for it
     assert filetext.blocks_of(b"old", "a.xls") is None
@@ -184,7 +184,7 @@ def test_unreachable_collabora_is_not_asked_again_for_a_while(monkeypatch, caplo
 def test_no_server_configured_uses_only_the_native_readers(fake, monkeypatch):
     f = fake({"ods": ODS})
     monkeypatch.delenv("NOVA_COLLABORA_CONVERT_URL")
-    assert filetext.text_of(small_xlsx(), "b.xlsx").startswith("Budget\nItem | Total cost")
+    assert filetext.text_of(small_xlsx(), "b.xlsx").startswith("Budget\n   | A | B | C | D\n1 | Item | Total cost")
     assert filetext.text_of(b"x", "a.xls") is None
     assert f.requests == []
 
@@ -226,7 +226,7 @@ def test_a_result_over_the_cap_is_refused(fake, monkeypatch, caplog):
 def test_native_formats_are_never_converted(fake):
     f = fake({"ods": ODS})
     assert filetext.text_of(ODT, "a.odt") == "Letter\nDear all"
-    assert filetext.text_of(ODS, "a.ods").startswith("Budget\nItem | Cost")  # an .ods read here has its headings too
+    assert filetext.text_of(ODS, "a.ods").startswith("Budget\n   | A | B | C | D\n1 | Item | Cost")  # an .ods read here has its headings too
     assert filetext.text_of(b"plain words", "a.txt") == "plain words"
     assert f.requests == []
 
@@ -253,3 +253,12 @@ def test_collabora_still_names_what_convert_holds_and_shares_its_pause(monkeypat
     with pytest.raises(cool.CollaboraError, match="could not be reached a moment ago"):
         cool.structure(b"x", "docx")
     conv.reset_conversion()
+
+
+def test_ods_rows_are_numbered_past_repeated_empty_rows():
+    ods = odf("ods", "<office:spreadsheet>"
+              '<table:table table:name="Rates"><table:table-row>' + cell("Rate") + "</table:table-row>"
+              '<table:table-row table:number-rows-repeated="3"><table:table-cell/></table:table-row>'
+              "<table:table-row>" + cell("", 2) + cell("Fee") + "</table:table-row></table:table>"
+              "</office:spreadsheet>")
+    assert filetext.text_of(ods, "r.ods") == "Rates\n   | A | B | C\n1 | Rate\n5 |  |  | Fee"

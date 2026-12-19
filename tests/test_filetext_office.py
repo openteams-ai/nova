@@ -86,8 +86,8 @@ def small_xlsx() -> bytes:
 def test_xlsx_cells_sheets_and_cached_values():
     text = filetext.text_of(small_xlsx(), "budget.xlsx")
     assert text == "\n".join([
-        "Budget", "Item | Total cost", "Paint | 12.5", "Brushes |  |  | 4", "TRUE | 16.5 | xy",
-        "Notes", "Second sheet"])
+        "Budget", "   | A | B | C | D", "1 | Item | Total cost", "2 | Paint | 12.5", "3 | Brushes |  |  | 4",
+        "5 | TRUE | 16.5 | xy", "Notes", "   | A", "1 | Second sheet"])
     assert "SUM" not in text and "ignored" not in text and "secret" not in text  # no formula, guide or hidden sheet
     assert filetext.text_of(small_xlsx(), "x.bin", XLSX_TYPE) == text  # by content type
     assert filetext.text_of(small_xlsx(), "x.xlsm") == text
@@ -106,24 +106,52 @@ def test_xlsx_row_and_character_caps(monkeypatch):
     data = workbook([("Big", "rId1", "")], {"rId1": ("worksheets/sheet1.xml", sheet(rows))})
     monkeypatch.setattr(filetext, "MAX_SHEET_ROWS", 3)
     text = filetext.text_of(data, "big.xlsx")
-    assert text == "Big\n1\n2\n3\n(sheet cut at 3 rows)"
+    assert text == "Big\n   | A\n1 | 1\n2 | 2\n3 | 3\n(sheet cut at 3 rows)"
     assert filetext.blocks_of(data, "big.xlsx")["cut"] is True
     monkeypatch.setattr(filetext, "MAX_SHEET_ROWS", 5000)
-    monkeypatch.setattr(filetext, "MAX_OFFICE_CHARS", 12)
+    monkeypatch.setattr(filetext, "MAX_OFFICE_CHARS", 30)
     text = filetext.text_of(data, "big.xlsx")
-    assert text.startswith("Big\n1\n2\n3\n4") and "7" not in text.split("\n(cut")[0] and "(cut at 12 characters)" in text
+    assert text.startswith("Big\n   | A\n1 | 1\n2 | 2") and "7 | 7" not in text.split("\n(cut")[0] and "(cut at 30 characters)" in text
     monkeypatch.setattr(filetext, "MAX_SHEETS", 1)
     two = workbook([("One", "rId1", ""), ("Two", "rId2", "")],
                    {"rId1": ("worksheets/a.xml", sheet('<row><c t="inlineStr"><is><t>a</t></is></c></row>')),
                     "rId2": ("worksheets/b.xml", sheet('<row><c t="inlineStr"><is><t>b</t></is></c></row>'))})
     monkeypatch.setattr(filetext, "MAX_OFFICE_CHARS", 1_000_000)
-    assert filetext.text_of(two, "t.xlsx") == "One\na\n(workbook cut at 1 sheets)"
+    assert filetext.text_of(two, "t.xlsx") == "One\n   | A\n1 | a\n(workbook cut at 1 sheets)"
 
 
 def test_xlsx_wide_cell_is_left_out(monkeypatch):
     data = workbook([("W", "rId1", "")], {"rId1": ("worksheets/s.xml", sheet(
         '<row><c r="A1" t="inlineStr"><is><t>a</t></is></c><c r="XFD1" t="inlineStr"><is><t>far</t></is></c></row>'))})
-    assert filetext.text_of(data, "w.xlsx") == "W\na"
+    assert filetext.text_of(data, "w.xlsx") == "W\n   | A\n1 | a"
+
+
+def _cells(*cells: tuple[str, str]) -> str:
+    return "".join(f'<c r="{r}" t="inlineStr"><is><t>{t}</t></is></c>' for r, t in cells)
+
+
+def test_xlsx_rows_carry_their_own_numbers_past_skipped_rows():
+    rows = (f'<row r="1">{_cells(("A1", "Rate"))}</row><row r="2"><c r="A2"/></row>'
+            f'<row r="4">{_cells(("A4", "Fee"), ("B4", "9"))}</row>'
+            f'<row>{_cells(("A5", "after a row with no number"))}</row>')
+    data = workbook([("S", "rId1", "")], {"rId1": ("worksheets/s.xml", sheet(rows))})
+    assert filetext.text_of(data, "s.xlsx") == "\n".join([
+        "S", "   | A | B", "1 | Rate", "4 | Fee | 9", "5 | after a row with no number"])
+
+
+def test_xlsx_columns_past_z_and_a_sparse_row_starting_in_column_c():
+    rows = (f'<row r="3">{_cells(("C3", "late"))}</row>'
+            f'<row r="7">{_cells(("Z7", "z"), ("AA7", "aa"), ("AB7", "ab"))}</row>')
+    data = workbook([("S", "rId1", "")], {"rId1": ("worksheets/s.xml", sheet(rows))})
+    lines = filetext.text_of(data, "s.xlsx").split("\n")
+    assert lines[1] == "   | " + " | ".join(["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P",
+                                             "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "AA", "AB"])
+    assert lines[2] == "3 |  |  | late" and lines[3] == "7 | " + " | ".join([""] * 25 + ["z", "aa", "ab"])
+
+
+def test_xlsx_hidden_sheet_stays_out_and_has_no_letters():
+    text = filetext.text_of(small_xlsx(), "budget.xlsx")
+    assert "secret" not in text and text.count("   | A") == 2  # Budget and Notes only
 
 
 XFRM = '<p:spPr><a:xfrm><a:off x="500000" y="500000"/><a:ext cx="6000000" cy="1000000"/></a:xfrm></p:spPr>'
