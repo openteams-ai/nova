@@ -145,3 +145,34 @@ def test_a_version_that_was_a_draft_is_told_only_to_whoever_is_shown_drafts(firm
     monkeypatch.setattr(h, "sees_draft", lambda m, r: False if (m or {}).get("id") == "daniel" else sees(m, r))
     got = looked(h, "daniel", run["record"])["retrievals"][1]
     assert got["documents"] == [] and got["unseen"] == 1
+
+
+def test_a_version_later_made_obsolete_is_still_told_to_a_reader_of_released_versions(firm, monkeypatch):
+    h = firm
+    refs, run, item, doc = start(h)
+    ref = refs["past"]
+    ts.supersede(h, ref, "priya", "ethan")   # released, then made obsolete: not a draft
+    last = h.record_version(ref)
+    assert h.records.read(*ref.split("/", 1))["status"] == "superseded"
+    (read,) = [e for e in events(h) if e["data"]["tool"] == "sources_read"]
+    h.db.events.update({"_id": read["_id"]}, {"$set": {"data": {**read["data"], "read": {**read["data"]["read"], "version": last}}}})
+    sees = h.sees_draft
+    monkeypatch.setattr(h, "sees_draft", lambda m, r: False if (m or {}).get("id") == "daniel" else sees(m, r))
+    got = looked(h, "daniel", run["record"])["retrievals"][1]
+    assert got["unseen"] == 0 and got["documents"][0]["version"] == last
+
+
+def test_a_title_is_never_made_from_a_field_the_viewer_may_not_read(firm, monkeypatch):
+    from nova import visibility
+    h = firm
+    refs, run, item, doc = start(h)
+    rt = h.record_type("Document")
+    secret = rt.field("title")
+    real = visibility.hidden_fields
+    monkeypatch.setattr(visibility, "hidden_fields", lambda hub, m, t, **k:
+                        [secret] if (m or {}).get("id") == "daniel" and t.id == "Document" else real(hub, m, t, **k))
+    got = looked(h, "daniel", run["record"])["retrievals"]
+    shown = [d for c in got for d in c["documents"] if d["ref"] == refs["past"]]
+    assert shown and all("Past proposal" not in d["title"] for d in shown)
+    assert all(d["title"] for d in shown)   # what the record is called to them, with no word of the hidden field
+    assert any(d["title"] == "Past proposal: sensor fusion" for c in looked(h, "priya", run["record"])["retrievals"] for d in c["documents"])

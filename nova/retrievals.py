@@ -136,8 +136,8 @@ class Lines:
         if row is None:
             return None
         lc = rt.lifecycle if rt else None
-        if lc and lc.get("in_use") and schema.first(row["data"], lc["path"]) != lc["in_use"] and not hub.sees_draft(viewer, ref):
-            return None   # a draft, to someone who is not shown drafts
+        if lc and lc.get("in_use") and self.drafted(lc, row["data"]) and not hub.sees_draft(viewer, ref):
+            return None   # a draft, to someone who is not shown drafts (a released revision later made obsolete is not one)
         face = visibility.redact(hub, viewer, row["data"], reach=self.reach)
         if not face or visibility.withheld(face):
             return None
@@ -155,10 +155,19 @@ class Lines:
             name, ctype = (att or {}).get("name"), (att or {}).get("contentType")
         elif not [v for v in schema.get(face, part) if isinstance(v, str) and v.strip()]:
             return None   # a field their data class hides, or one the version had none of
-        with hub.reading_as(None):
-            title = hub.title(row["data"]) or ref
+        title = hub.title(face, seen=True) or ref   # named as this viewer sees the version, never from its raw data
+        if title == ref or title.startswith("a record you may not"):
+            title = hub.key_of(ref) or ref
         return {"doc": doc, "ref": ref, "key": hub.key_of(ref) or ref, "title": title, "file": name, "version": version,
                 "placed": bool(passages), "href": self.href(ref, rt, rows, version, blob, ctype, passages)}
+
+    @staticmethod
+    def drafted(lc: dict, data: dict) -> bool:
+        """Whether a version was a draft: in the state a revision starts in, one it is revised in, one it is commented on in
+        or one of a discarded draft. A state a released revision later reached (obsolete, proposed for withdrawal) is not."""
+        state = schema.first(data, lc["path"])
+        return state == lc.get("initial") or state in (lc.get("revising") or []) \
+            or state in ((lc.get("comment_by") or {}).get("states") or []) or state in (lc.get("gone") or [])
 
     def rows(self, ref: str) -> list[dict]:
         if ref not in self.versions:
