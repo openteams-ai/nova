@@ -723,7 +723,13 @@ class Coedit:
                 raise Stopped("kind", "Collabora did not open this as a text document")
             parent = self._parent_in(sock, ed, reply["parent"])
             at = sock.send_uno(".uno:ReplyComment", {"Id": _s(str(parent)), "Text": _s(reply["text"])})
-            sock.wait(lambda m: _added_reply(m, reply["text"], parent), STEP_SECONDS, "the reply to be added", since=at)
+            try:
+                sock.wait(lambda m: _added_reply(m, reply["text"], parent), STEP_SECONDS, "the reply to be added", since=at)
+            except Stopped as exc:
+                # no Add was read back, but the command was sent: the reply may be in the session already, and a held copy
+                # written later would be a second one. Asked once more, with a little time past the limit.
+                if exc.kind not in ("time", "lost") or not self._is_there(sock, ed, parent, reply):
+                    raise
             out["live"] = True
             hub.track.append(who, "coedit.replied", ed.ref, run_id=run, data={**base, "parent": reply["parent"]})
             try:
@@ -743,6 +749,20 @@ class Coedit:
             sock.leave()
             w.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})
         return out
+
+    def _is_there(self, sock, ed: Edit, parent: str, reply: dict) -> bool:
+        """Whether the session lists the reply (the agent's, under ``parent``, with its words) now: asked once, past the limit."""
+        grace = time.monotonic() + LIST_SECONDS + STEP_SECONDS
+        sock.deadline = ed.deadline = max(sock.deadline, grace)
+        try:
+            at = sock.send("commandvalues command=.uno:ViewAnnotations")
+            seen = sock.wait(lambda m: m.startswith("commandvalues:") and '"comments"' in m, LIST_SECONDS,
+                             "the list of the comments", since=at, required=False)
+            listed = json.loads(seen[len("commandvalues:"):]).get("comments") or [] if seen else []
+        except (Stopped, ValueError):
+            return False
+        return any(str(c.get("parentId")) == str(parent) and c.get("author") == ed.agent["name"]
+                   and _plain(c.get("html")) == _plain(reply["text"]) for c in listed)
 
     def _parent_in(self, sock, ed: Edit, key: str) -> str:
         """The session's id of the comment ``key`` names (as ``filecomments`` keys it): the comment of that key in the file as

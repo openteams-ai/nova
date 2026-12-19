@@ -157,8 +157,9 @@ class Seats:
     """A stand-in for Collabora's websocket that answers as Collabora does, for the reply seat: the list of the document's
     comments, the Add for a reply (``silent``: none), and a save that reaches Nova's own WOPI endpoint with the seat's token."""
 
-    def __init__(self, w, *, silent=False):
-        self.w, self.silent, self.seats = w, silent, []
+    def __init__(self, w, *, silent=False, late=False):
+        # ``late``: the reply is in the session (the list shows it) but its Add is never said within the limit
+        self.w, self.silent, self.late, self.seats = w, silent, late, []
 
     def __call__(self, base, origin, *, deadline):
         seats = self
@@ -193,8 +194,10 @@ class Seats:
                     parent = rows[int(args["Id"]["value"]) - 1]
                     self.data, _ = filecomments.add_reply(self.data, self.ext, parent["key"], seats.w.hub.member(
                         seats.w.verify(self.token, self.fid)["m"])["name"], "SA", "2026-12-18T10:00:00", args["Text"]["value"])
-                    self.q.append("comment: " + json.dumps({"comment": {"action": "Add", "id": "99", "parentId": args["Id"]["value"],
-                                                                          "html": f"<div>{args['Text']['value']}</div>"}}))
+                    if not seats.late:
+                        self.q.append("comment: " + json.dumps({"comment": {
+                            "action": "Add", "id": "99", "parentId": args["Id"]["value"],
+                            "html": f"<div>{args['Text']['value']}</div>"}}))
                 return at
 
             def save(self):
@@ -373,3 +376,32 @@ def test_a_live_reply_is_seen_in_a_persons_open_view_threaded_under_its_parent(h
     finally:
         del hub.wopi
         gen.close()
+
+
+def test_a_reply_whose_add_is_late_but_is_in_the_session_counts_as_live_and_is_never_held_or_written_twice(ready):
+    hub, ref, blob, w = ready
+    row, after = asked_in_file(hub, w, ref, blob)
+    open_it(w, hub, ref)
+    w.reply_transport = Seats(w, late=True)
+    w.reply_seconds = 0.5
+    got = w.reply_in_file(M(hub, AGENT), row, WORDS)
+    assert got["where"] == "live", got
+    held = hub.db.office_replies.find_one({"ref": ref})
+    assert held["live"] is True and held["applied"] is True
+    w.db.update({"ref": ref}, {"$set": {"lock": None}})
+    w.flush_replies(ref)
+    assert len(agent_replies(hub, ref)[0]) == 1
+
+
+def test_a_held_reply_already_in_the_file_under_its_parent_is_noted_and_not_written_again(ready):
+    hub, ref, blob, w = ready
+    row, after = asked_in_file(hub, w, ref, blob)
+    assert w.reply_in_file(M(hub, AGENT), row, WORDS)["where"] == "file"
+    n = len(versions_of(hub, ref))
+    parent = row["comment"]
+    hub.db.office_replies.insert({"_id": "or-held", "ref": ref, "field": "file", "name": row["file"], "parent": parent,
+                                  "author": AGENT, "mention": row["id"], "text": WORDS, "at": "2026-12-18T10:00:00.000Z",
+                                  "applied": False})
+    w.flush_replies(ref)
+    assert hub.db.office_replies.get("or-held")["applied"] is True and not hub.db.office_replies.get("or-held").get("why")
+    assert len(agent_replies(hub, ref)[0]) == 1 and len(versions_of(hub, ref)) == n

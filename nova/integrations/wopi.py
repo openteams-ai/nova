@@ -698,6 +698,16 @@ class Wopi:
             when = _now().strftime("%Y-%m-%dT%H:%M:%S")
             initials = "".join(w[0] for w in agent["name"].split()[:2]).upper()
             words = reply["text"] + (f"\n\n{OUTSIDE_NOTE}" if web else "")
+            plain = lambda t: " ".join(str(t).split())  # noqa: E731
+            there = next((c for c in filecomments.comments_in(data, ext) if c["author"] == agent["name"]
+                          and c["parent"] == reply["parent"] and plain(c["text"]) == plain(words)), None)
+            if there:  # already in the file (it was sent live, or written before): noted as sent, nothing written
+                if not hub.db.file_comments.get(f"{ref}|{field}|{there['sent_key']}"):
+                    hub.db.file_comments.insert({
+                        "_id": f"{ref}|{field}|{there['sent_key']}", "ref": ref, "field": field, "key": there["key"],
+                        "sent_key": there["sent_key"], "thread": "", "by": agent["id"], "sent_to": [agent["id"]],
+                        "at": _iso(_now())})
+                return ""
             try:
                 new, key = filecomments.add_reply(data, ext, reply["parent"], agent["name"], initials, when, words)
             except ValueError as exc:
