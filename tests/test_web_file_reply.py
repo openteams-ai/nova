@@ -73,8 +73,8 @@ def test_while_the_file_is_open_its_answer_is_held_and_written_when_it_is_closed
     held = hub.db.office_replies.find_one({"ref": ref})
     assert held["applied"] is True and not held["why"]
     assert len(_in_file(hub, ref)[1]) == 1
-    # written once: the same reply again is refused, though its mention and its row are there
-    assert "may not reply in a file" in w._write_reply(held)
+    # written once: the same reply again finds itself in the file and writes nothing more (noted as sent, no error)
+    assert w._write_reply(held) == ""
     assert len(_in_file(hub, ref)[1]) == 1
 
 

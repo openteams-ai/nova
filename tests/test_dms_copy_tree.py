@@ -339,7 +339,7 @@ def test_a_missing_file_an_unreadable_file_and_the_limits_are_gaps_in_words_neve
     run, got = use(h, t["template"])
     said = " ".join(got["gaps"])
     assert "Lost file: its file is not there" in said and "made without one" in said
-    assert "Broken template: its file could not be made a .docx" in said and "not a Word or Excel file" in said
+    assert "Broken template: its file could not be made a .docx" in said and "not a Word, Excel or PowerPoint file" in said
     assert h.engine.run(run["id"])["status"] == "completed"
     made = tree_of(h, got["package"])
     assert "file" not in made[("Volume 2", "Lost file")]
