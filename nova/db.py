@@ -152,8 +152,10 @@ SHAPES = {
     # row per comment text, so a saved file sends each new comment or reply once; ``key``, ``sent_key`` and ``thread``
     # (the first comment's ``key``) are those of nova/filecomments.py, ``sent_to`` the members it was sent to
     # an agent's answer to a comment in an office file, waiting for the file to be closed (``Wopi.reply_in_file``): it is
-    # written into the file's own comment thread when the sitting ends (``applied``), or said not to fit (``why``)
-    "office_replies": ("or-<id>", "ref field name parent author mention text at applied applied_at why"),
+    # written into the file's own comment thread when the sitting ends (``applied``), or said not to fit (``why``); one sent live
+    # through the agent's seat (``Coedit.reply``) is ``live`` (and ``saved`` when it is the agent's version), ``seat`` the
+    # words of why a reply was not sent live (and of why a live one was not saved)
+    "office_replies": ("or-<id>", "ref field name parent author mention text at applied applied_at why live saved seat"),
     "file_comments": ('"Type/id|field|sent_key", or "Type/id|field|*" once the file was first seen', "ref field key sent_key thread by sent_to at baseline"),
     "live_sessions": ('"Type/id#field"', "ref field base_version base_text base_seq text seq members contributors "
                                          "pv started last_op checkpoints saved_at saved_reason outside_at ended"),

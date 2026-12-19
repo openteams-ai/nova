@@ -49,6 +49,14 @@ in the mention's run, and its comment names it. Each step is on the track as ``c
 ``coedit.saved``, each with the mention's id; ``coedit.stopped`` says why an edit ended unsaved (the agent switched off,
 the time limit, the socket closed, a save Nova refused).
 
+**A reply in a comment thread** (:meth:`Coedit.reply`, phase P6) is the one other thing the seat does, and Nova makes it itself from
+the agent's answer text; it is never a step of a model's plan. When an agent's answer to a comment inside the file is due and
+people have the file open, the seat joins, finds the parent comment in the list Collabora gives (``commandvalues
+.uno:ViewAnnotations``, matched to the mention's comment as ``filecomments`` keys it: author, date and words), sends
+``.uno:ReplyComment`` with the parent's ``Id`` and the words, reads back the ``comment`` Add that names the parent, and saves.
+The authority is the comment writer's right to comment (``Wopi.may_reply``), not to edit: a document in review takes a reply,
+track changes are left alone, and the save is the agent's comments-only version (``Wopi.commit(..., reply=True)``).
+
 **Stopping.** Each check between steps asks ``Wopi.verify`` again: a switched-off agent's token fails, the steps made so far
 are undone in the session, and the socket closes. An edit has a time limit (``EDIT_SECONDS``); past it the same happens.
 """
@@ -60,7 +68,9 @@ import re
 import time
 import urllib.parse
 from dataclasses import dataclass, field
+from html import unescape
 
+from .. import filecomments
 from .. import ids as newid
 from ..hub import Denied, HubError, Invalid, NotFound
 from . import collabora as cool
@@ -81,6 +91,8 @@ UNDO_SECONDS = 10.0      # taking the steps back after a stop
 TEXT_KINDS = {"docx", "doc", "odt", "rtf"}  # what Writer opens
 SHEET_KINDS = {"xlsx", "ods"}               # what Calc opens: edited with set steps, a comment on each cell changed
 CELL_REPLY = 5.0         # the editor says which cell it went to
+LIST_SECONDS = 10.0      # the editor's list of the comments of the document
+REPLY_SECONDS = 60.0     # a reply, from the first join to the leave
 MAX_TEXT_READ = 4 * 1024 * 1024  # the words of a document read back for a check
 
 PLAN_EXAMPLE = ('{"steps": [{"op": "replace", "find": "words as written", "with": "new words"}, '
@@ -111,6 +123,28 @@ def _added_comment(message: str, text: str) -> bool:
     except ValueError:
         return False
     return c.get("action") == "Add" and text in re.sub(r"<[^>]+>", "", str(c.get("html") or c.get("text") or "")).replace("&amp;", "&")
+
+
+def _plain(html: str) -> str:
+    """The words of a comment's html, as one line of single spaces."""
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", str(html or ""))).split())
+
+
+def _comment_of(message: str) -> dict:
+    """The ``comment`` of a ``comment:`` message from Collabora ({} when it is not one, or cannot be read)."""
+    if not message.startswith("comment:"):
+        return {}
+    try:
+        c = json.loads(message[len("comment:"):]).get("comment")
+    except ValueError:
+        return {}
+    return c if isinstance(c, dict) else {}
+
+
+def _added_reply(message: str, text: str, parent: str) -> bool:
+    """Whether ``message`` says a comment of ``text`` was added as a reply to the comment whose session id is ``parent``."""
+    c = _comment_of(message)
+    return c.get("action") == "Add" and str(c.get("parentId")) == str(parent) and _plain(c.get("html") or c.get("text")) == _plain(text)
 
 
 def _cell_at(ref: str) -> tuple[int, int]:
@@ -605,6 +639,176 @@ class Coedit:
             sock.leave()
             w.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})
         return result
+
+    # -------------------------------------------------------------------------------------------- a reply in a comment thread
+    def allow_reply(self, reply: dict) -> Edit:
+        """Whether the agent may answer now in the session, and what that is: the agent's answer ``reply`` (a row of
+        ``office_replies``) to the comment that mentioned it. :class:`EditRefused` in words when not: the mention is not open,
+        the agent is not an active agent that does not read the web, the comment's writer is not an active person who may
+        comment in this file (``Wopi.may_reply``), the revision in force is not replied in, or the agent may not read the
+        record or change what its grant says."""
+        hub, w = self.hub, self.wopi
+        row = hub.db.mentions.get(reply.get("mention") or "")
+        if not row:
+            raise EditRefused("the comment that this answers is not there")
+        try:
+            agent = hub.member(row["member"])
+        except HubError:
+            agent = None
+        if not agent or agent.get("kind") != "agent" or agent.get("status") != "active" or agent["id"] != reply.get("author"):
+            raise EditRefused("the agent this comment mentions is not active")
+        if row.get("declined") or row.get("deleted"):
+            raise EditRefused("this mention is closed, so it asks nothing more of the agent")
+        if hub.is_web_agent(agent):
+            raise EditRefused(f"{agent['name']} reads outside words: its reply is written into the file, not into the session")
+        try:
+            writer = hub.member(row.get("writer") or row["by"])
+        except HubError:
+            writer = None
+        if not writer or writer.get("kind") != "person" or writer.get("status") != "active":
+            raise EditRefused("only a person's comment is answered in the session, and the person who wrote this one is not here")
+        ref = row["ref"]
+        rtype = ref.split("/", 1)[0]
+        try:
+            rec = hub.read_record(writer, ref)
+            fld, att = self._file_of(row, rec, rtype)
+            ext = cool.extension(att.get("name") or "", att.get("contentType") or "")
+            if ext not in TEXT_KINDS:
+                raise EditRefused(f"{att.get('name') or 'this file'} is not a text document: a reply is sent live in Word and text documents")
+            if w.only_in_force(writer, ref):
+                raise EditRefused("the revision in force takes no reply")
+            if not w.may_reply(writer, rec, fld, name=att.get("name") or "", ctype=att.get("contentType") or ""):
+                raise EditRefused(f"{writer['name']} may not comment in this document now, so it takes no reply")
+            hub.require_allowed(agent, "view", ("type", rtype), "read this record")
+            hub.read_record(agent, ref)
+            hub.require_allowed(agent, "edit", ("type", rtype), f"reply in a comment of {hub.records_words(rtype)}")
+            from ..mentions import mentions_of
+            mentions_of(hub)._reach_checks(agent, ref)
+        except EditRefused:
+            raise
+        except HubError as exc:
+            raise EditRefused(str(exc)) from exc
+        sess = w.open(writer, ref, fld, att["blob"])
+        if sess.get("in_force") or sess.get("past") is not None:
+            raise EditRefused("the revision in force takes no reply")
+        return Edit(id=newid.new("ce-"), mention=row, agent=agent, writer=writer, ref=ref, field=fld, sess=sess,
+                    deadline=time.monotonic() + self.edit_seconds)
+
+    def reply(self, reply: dict) -> dict:
+        """Send the agent's answer ``reply`` (``{mention, author, ref, field, name, parent, text}``, as ``office_replies`` holds
+        it) into the open session as a reply under its parent comment, save, and leave. Returns ``{live, saved, why}``:
+        ``live``: the reply was added in the session and read back (people in the session have it); ``saved``: it is also
+        the agent's comments-only version of the record; ``why``: in words, when either did not happen. Nothing is joined
+        when the agent may not answer: ``why`` says so."""
+        out = {"live": False, "saved": False, "why": "", "edit": ""}
+        try:
+            ed = self.allow_reply(reply)
+        except HubError as exc:
+            out["why"] = str(exc) or "the agent may not reply here"
+            return out
+        hub, w = self.hub, self.wopi
+        out["edit"] = ed.id
+        who, run = ed.agent, ed.mention.get("run")
+        base = {"mention": ed.mention["id"], "edit": ed.id}
+        w.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}": {"mention": ed.mention["id"], "by": who["id"], "reply": True}}})
+        ed.token, ed.ttl = w.issue(who, ed.sess["_id"], write=True, origin=w.cool.origin, ttl=int(self.edit_seconds) + 120,
+                                   mention=ed.mention["id"], edit=ed.id)
+        docurl = (f"{w.cool.wopi_base}/wopi/files/{ed.sess['_id']}?access_token={urllib.parse.quote(ed.token)}"
+                  f"&access_token_ttl={ed.ttl}")
+        sock = self.transport(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=ed.deadline)
+        try:
+            sock.join(docurl)
+            state = self._read_state(sock)
+            if not state["text"]:
+                raise Stopped("kind", "Collabora did not open this as a text document")
+            parent = self._parent_in(sock, ed, reply["parent"])
+            at = sock.send_uno(".uno:ReplyComment", {"Id": _s(str(parent)), "Text": _s(reply["text"])})
+            try:
+                sock.wait(lambda m: _added_reply(m, reply["text"], parent), STEP_SECONDS, "the reply to be added", since=at)
+            except Stopped as exc:
+                # no Add was read back, but the command was sent: the reply may be in the session already, and a held copy
+                # written later would be a second one. Asked once more, with a little time past the limit.
+                if exc.kind not in ("time", "lost") or not self._is_there(sock, ed, parent, reply):
+                    raise
+            out["live"] = True
+            hub.track.append(who, "coedit.replied", ed.ref, run_id=run, data={**base, "parent": reply["parent"]})
+            try:
+                self._alive(ed, sock)
+                self._save(ed, sock, {"applied": 1})
+                out["saved"] = True
+                self._noted(ed, reply)
+            except Stopped as exc:   # it is in the session, and a person's next save carries it: said, not repeated
+                out["why"] = exc.why
+                hub.db.surviving(lambda: hub.track.append(who, "coedit.stopped", ed.ref, run_id=run, data={
+                    **base, "kind": exc.kind, "why": exc.why[:300], "applied": 1}))
+        except Stopped as exc:
+            out["why"] = exc.why
+            hub.db.surviving(lambda: hub.track.append(who, "coedit.stopped", ed.ref, run_id=run, data={
+                **base, "kind": exc.kind, "why": exc.why[:300], "applied": 0}))
+        finally:
+            sock.leave()
+            w.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})
+        return out
+
+    def _is_there(self, sock, ed: Edit, parent: str, reply: dict) -> bool:
+        """Whether the session lists the reply (the agent's, under ``parent``, with its words) now: asked once, past the limit."""
+        grace = time.monotonic() + LIST_SECONDS + STEP_SECONDS
+        sock.deadline = ed.deadline = max(sock.deadline, grace)
+        try:
+            at = sock.send("commandvalues command=.uno:ViewAnnotations")
+            seen = sock.wait(lambda m: m.startswith("commandvalues:") and '"comments"' in m, LIST_SECONDS,
+                             "the list of the comments", since=at, required=False)
+            listed = json.loads(seen[len("commandvalues:"):]).get("comments") or [] if seen else []
+        except (Stopped, ValueError):
+            return False
+        return any(str(c.get("parentId")) == str(parent) and c.get("author") == ed.agent["name"]
+                   and _plain(c.get("html")) == _plain(reply["text"]) for c in listed)
+
+    def _parent_in(self, sock, ed: Edit, key: str) -> str:
+        """The session's id of the comment ``key`` names (as ``filecomments`` keys it): the comment of that key in the file as
+        the session holds it now, found in the list the editor gives by its author, date and words. :class:`Stopped` when
+        it is not in the file, or the editor's list does not tell it apart."""
+        w = self.wopi
+        got = self.hub.db.get_file(w.current_blob(w.db.get(ed.sess["_id"])))
+        ext = cool.extension(ed.sess["name"], ed.sess.get("contentType") or "")
+        mine = next((c for c in filecomments.comments_in(got[0], ext) if c["key"] == key), None) if got else None
+        if not mine:
+            raise Stopped("gone", "the comment this answers is not in the document now")
+        listed: list[dict] = []
+        for _ in range(3):   # the editor lists them once it has the document: asked again if it answered before that
+            at = sock.send("commandvalues command=.uno:ViewAnnotations")
+            seen = sock.wait(lambda m: m.startswith("commandvalues:") and '"comments"' in m, LIST_SECONDS,
+                             "the list of the comments", since=at, required=False)
+            try:
+                listed = json.loads(seen[len("commandvalues:"):]).get("comments") or [] if seen else []
+            except ValueError:
+                listed = []
+            if listed:
+                break
+            sock.settle(SETTLE_SECONDS)
+        words, when = _plain(mine["text"]), str(mine["date"])[:19]
+        found = [c for c in listed if c.get("author") == mine["author"] and _plain(c.get("html")) == words
+                 and str(c.get("dateTime") or "")[:19] == when]
+        if len(found) != 1:
+            raise Stopped("gone", "the comment this answers is not in the editor's list" if not found
+                          else "the editor's list does not tell this comment from another")
+        return str(found[0]["id"])
+
+    def _noted(self, ed: Edit, reply: dict) -> None:
+        """The reply, as the saved file holds it, is noted as sent (to its own author only), so no later save of the file
+        sends its words on to anyone: as ``Wopi._write_reply`` does."""
+        from . import wopi as wopi_mod
+        w, hub = self.wopi, self.hub
+        sess = w.db.get(ed.sess["_id"])
+        got = hub.db.get_file(w.current_blob(sess))
+        ext = cool.extension(sess["name"], sess.get("contentType") or "")
+        for c in filecomments.comments_in(got[0], ext) if got else []:
+            if c["author"] == ed.agent["name"] and c["parent"] == reply["parent"] and _plain(c["text"]) == _plain(reply["text"]):
+                hub.db.file_comments.insert({
+                    "_id": f"{ed.ref}|{ed.field}|{c['sent_key']}", "ref": ed.ref, "field": ed.field, "key": c["key"],
+                    "sent_key": c["sent_key"], "thread": "", "by": ed.agent["id"], "sent_to": [ed.agent["id"]],
+                    "at": wopi_mod._iso(wopi_mod._now())})
+                return
 
     def _alive(self, ed: Edit, sock) -> None:
         """Between steps: the time, and the token (a switched-off agent's fails here, as it would at Collabora's next call)."""

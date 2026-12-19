@@ -331,8 +331,9 @@ class LivePages:
         out = []
         for r in rows:
             who = e(self._member_name(r["author"]))
+            sent = (f"it could not be sent into the open file ({e(r['seat'])}), so " if r.get("seat") else "")
             when = (f"it could not be written into the file: {e(r['why'])}" if r.get("why")
-                    else "it goes into the file's comment thread when the file is closed")
+                    else sent + "it goes into the file's comment thread when the file is closed")
             out.append(f'<li class="c-held"><p><strong>{who}</strong> <span class="badge agent">agent</span> answered a comment '
                        f'in {e(r["name"])}</p><p>{e(r["text"])}</p><p class="muted">{when}.</p></li>')
         return '<ul class="plain held-replies">' + "".join(out) + "</ul>" if out else ""
