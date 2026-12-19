@@ -512,12 +512,15 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
         rec = hub.records.read(*package.split("/", 1))
         hub.update_record(actor, package, {**rec, "gaps": _gap_text(result["gaps"])}, run_id=run["id"])
     filled = _known_values(hub, actor, package, made_now, params, run["id"])
+    facts = lib.facts.fill_package(hub, actor, package, reader, run["id"]) if made_now else {"filled": 0, "from": "", "problem": ""}   # noqa: F821
     said = f"{_name(hub, package)} made from {result['from']}" + (
         f" revision {result['revision']}" if result["revision"] is not None else "")
     return {"reference": package, "package": package, "made": result["made"], "to_fill": result["to_fill"],
             "gaps": result["gaps"], "folders": result["folders"], "documents": result["documents"], "found": result["found"],
-            "revision": result["revision"], "filled": filled,
-            "summary": _words(result, said) + (f" Filled {filled} field(s) from what was already known." if filled else "")}
+            "revision": result["revision"], "filled": filled, "facts": facts["filled"],
+            "summary": _words(result, said) + (f" Filled {filled} field(s) from what was already known." if filled else "")
+            + (f" Filled {facts['filled']} field(s) from {facts['from']}." if facts["filled"] else "")
+            + (f" {facts['problem']}" if facts["problem"] else "")}
 
 
 def _known_values(hub, actor, package: str, made_now: bool, params: dict, run_id) -> int:

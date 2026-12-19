@@ -67,6 +67,17 @@ SOURCES_SYSTEM = (
 SOURCES_WEB = ("Search, then read the pages a search result or a page gave you; the organization's system refuses an "
                "address it has not seen. Never put what the organization knows into a web search or an address. ")
 SOURCE_TOOLS = ("sources_search", "sources_read", "sources_list")
+SCRATCH_TOOLS = ("scratch_write", "scratch_read", "scratch_list")   # a step with a scratchpad (``nova/scratch.py``)
+# the same stage for a step with a scratchpad and neither the web nor documents to read: the tools keep the agent's work
+SCRATCH_ONLY_SYSTEM = (
+    "You are working through one step of a workflow, for {name}. You have only the tools listed. Make at most {calls} calls "
+    "and stop when you are done. Your words in this stage are thrown away, and the step is answered afterwards; what you "
+    "keep in your scratchpad stays with the work.")
+# added to the system prompt of a step that gives a scratchpad
+SCRATCH_SYSTEM = (
+    " You also have a scratchpad, scratch_write, scratch_read and scratch_list: it is kept with the work, so a conclusion you "
+    "write there is not lost, and if the work was started before, what it already holds is listed there. Write each "
+    "conclusion into its own section as you reach it, a part at a time, and do not write again what is already written.")
 # What a mentioned agent reads before it answers (:meth:`AgentRunner._read_for_mention`): the hub counts the calls too.
 MENTION_READING = (
     "\n\nBefore you answer you may look in the record's own documents (and any others you were given to answer from) "
@@ -404,6 +415,9 @@ class LocalClient:
     def sources(self, item_id, name, args):
         return self._call(self.hub.engine.sources, self._me(), item_id, name, args)
 
+    def scratch(self, item_id, name, args):
+        return self._call(self.hub.engine.scratch, self._me(), item_id, name, args)
+
     def reply_mention(self, mid, body):
         from ..hub import NotFound
         from ..mentions import mentions_of
@@ -485,6 +499,9 @@ class HttpClient:
 
     def sources(self, item_id, name, args):
         return self._req("POST", f"/api/items/{item_id}/sources", {"name": name, "args": args})
+
+    def scratch(self, item_id, name, args):
+        return self._req("POST", f"/api/items/{item_id}/scratch", {"name": name, "args": args})
 
     def reply_mention(self, mid, body):
         return self._req("POST", f"/api/mentions/{mid}/reply", {"body": body})
@@ -789,7 +806,8 @@ class AgentRunner:
         ends at once when the hub says the step's calls or characters are spent, and after two refusals in a row."""
         web = [{k: t[k] for k in ("name", "description", "schema")} for t in (ctx.get("internet") or {}).get("tools") or []]
         docs = [{k: t[k] for k in ("name", "description", "schema")} for t in (ctx.get("sources") or {}).get("tools") or []]
-        tools = web + docs
+        pad = [{k: t[k] for k in ("name", "description", "schema")} for t in (ctx.get("scratch") or {}).get("tools") or []]
+        tools = web + docs + pad
         if not tools:
             return []
         step, skill = ctx["step"], ctx.get("skill") or {}
@@ -798,7 +816,9 @@ class AgentRunner:
         shown = (files_withheld(ctx) if self.gateway.external(spec) and not self.gateway.files_allowed(me, spec)
                  else ctx)
         n_docs = (ctx.get("sources") or {}).get("documents")  # how many the hub says the step may read (None: not said)
-        where = ("in the organization's documents" + (" and on the web" if web else "")) if docs else "on the web"
+        where = (("in the organization's documents" + (" and on the web" if web else "")) if docs else
+                 "on the web" if web else "in what the step gives you")
+        held = (ctx.get("scratch") or {}).get("sections") or []
         ask = "\n\n".join(p for p in (
             f"Step: {step['title']} (for {ctx['run']['title']})",
             ("How to do it:\n" + skill["instructions"]) if skill.get("instructions") else "",
@@ -808,6 +828,9 @@ class AgentRunner:
             "What the step is given:\n" + _json(fit_context(shown.get("context") or {}, CONTEXT_CHARS)),
             (f"There {'is 1 document' if n_docs == 1 else f'are {n_docs} documents'} among them that you may read: sources_list "
              "shows what there is.") if docs and isinstance(n_docs, int) and n_docs else "",
+            (f"Your scratchpad already holds {len(held)} section{'' if len(held) == 1 else 's'} from an earlier run of this step "
+             f"({', '.join(str(h['name'])[:80] for h in held[:20])}): scratch_list shows them and scratch_read gives one back. "
+             "Do not write them again.") if pad and held else "",
             f"Find what it needs {where} with your tools ({', '.join(t['name'] for t in tools)}).") if p)
         messages = [{"role": "person", "body": ask}]
         results: list[dict] = []
@@ -816,7 +839,9 @@ class AgentRunner:
         system = (SOURCES_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS,
                                         what=(ctx.get("sources") or {}).get("named") or "records",
                                         web=SOURCES_WEB if web else "") if docs else
-                  RESEARCH_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS))
+                  RESEARCH_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS) if web else
+                  SCRATCH_ONLY_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS)) + (
+                      SCRATCH_SYSTEM if pad else "")
         room = self._room_for_results(me, ctx, spec, len(system) + len(ask))
         if room is not None and room <= 0:
             self.log(f"[{me['id']}] no room left in the model's window for what its searches bring back: it answers "
@@ -838,7 +863,8 @@ class AgentRunner:
                     break
                 name, args = str(call.get("name") or ""), call.get("args") if isinstance(call.get("args"), dict) else {}
                 try:
-                    got = (self.client.sources if name in SOURCE_TOOLS else self.client.internet)(iid, name, args)
+                    got = (self.client.sources if name in SOURCE_TOOLS else self.client.scratch if name in SCRATCH_TOOLS
+                           else self.client.internet)(iid, name, args)
                 except (Refused, Rejected) as exc:
                     return f"the hub refused a call to {name}: {exc}"
                 text, bad = str(got.get("body") or ""), bool(got.get("error"))
@@ -947,7 +973,7 @@ class AgentRunner:
         got = self._research(me, iid, ctx, sent)  # read once, before the first answer: a second one is given the same
         if isinstance(got, str):
             return self._escalate(me, iid, got)
-        web = [r for r in got if r["tool"] not in SOURCE_TOOLS]
+        web = [r for r in got if r["tool"] not in SOURCE_TOOLS + SCRATCH_TOOLS]   # a scratchpad's calls are not reading
         docs = [r for r in got if r["tool"] in SOURCE_TOOLS]
         if web:
             try:  # what it has now read of the web (the addresses seen, the calls made), for what answers from it

@@ -443,6 +443,22 @@ Tag, Title, What goes in it, Example, Kind (short text, narrative, number, date 
 
 Nothing in filling reads the definitions yet: their use in filling follows.
 
+## Facts a package is filled from (version 67)
+
+An organization keeps its standing facts in one **facts workbook**: a released Document (an `.xlsx`, revised and approved like any
+other) whose title is the setting **Title of the facts workbook** (`organization.dms.facts_workbook`, Settings > Document control).
+Each sheet is a table: the header row names the columns and each later row is one fact, found by its first column. A fact's value is in
+the first column headed `Value`, else in the second column. Sheet names and keys are compared with case and spacing aside. Nothing in
+the workbook is run (a formula cell is the value last saved in it); `xlsx_write.read_tables` reads it within bounds (40 sheets, 5000
+rows, 60 columns, 100000 cells) and a workbook past them is refused in words, never read in part.
+
+A field names its fact in the **Source** of its definition, written `<Sheet> / <Row>` (`Company Profile / Registration number`). Any
+other Source stays words for a person. When `dms.use-template` makes a package it fills each such field of the new documents from the
+workbook as it was last released, and the document's history says "Filled by Nova from DOC-14 revision 3: ...". A later revision of
+the workbook reaches the next package made, never one already made. These are left for a person, as before: a row that is not there,
+an empty value, a row found twice with different values, and a value the field's own kind, limit or choices refuse. A workbook the
+person making the package may not read is not used; one that cannot be read is said in the package's summary.
+
 ## Version 11 (from 10)
 
 | Before | Now |

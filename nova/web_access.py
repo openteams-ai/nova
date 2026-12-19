@@ -92,7 +92,7 @@ ALLOWED_ACTIONS = frozenset({
 # ``item.held``, ``gate.decided``, ``hold.decided``, ``item.taken_over``, ``item.passed_on``, a notice, a mention, the
 # outbox, a record, a link, a comment, a signature, a configuration change or a workflow started.
 WORK_ACTIONS = frozenset({"item.claimed", "item.completed", "item.released", "item.escalated", "item.answer_refused",
-                          "item.model_used", "agent.internet", "agent.sources"})
+                          "item.model_used", "agent.internet", "agent.sources", "agent.scratch"})
 # what a web agent the pack lets comment (``[internet.comments]``) may also write on the track, and only while it answers
 # a mention a person made of it (``Hub.web_barred``, ``Mentions.answering``): its comment or reply in that thread, the
 # mention done, and the notice that tells the people following the page there is a comment (words of theirs, not the

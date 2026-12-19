@@ -6982,6 +6982,9 @@ RECWORK_CSS = r"""
 .rw-acts,.rw-starts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .rw-step{border-top:1px solid var(--line);padding-top:12px}.rw-step>h3{margin:0 0 8px}.rec-work>.rw-step:first-child{border-top:0;padding-top:0}
 .rw-verbs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.rw-scratch>summary{cursor:pointer}.rw-scratch progress{width:12em;vertical-align:middle;margin-right:8px}
+.rw-scratch .scratch-sec{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}.rw-scratch .scratch-sec>h4{margin:0 0 4px}
+.rw-scratch .scratch-text{border-left:3px solid var(--line-2);padding-left:12px;margin:4px 0 8px;overflow-wrap:anywhere}
 .rw-not>summary,.cancel-work>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .rw-not ul{margin:8px 0 0}
 .sign-move{border-left:3px solid var(--line-2);padding-left:12px}

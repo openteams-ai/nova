@@ -331,11 +331,9 @@ FILL_STEP = "fill"   # the submission workflow's step the analyst answers; its i
 
 def _seen_names(engine, run, step) -> dict[str, str]:
     """What the analyst's visit to the fill step was shown, by every name a document may be cited by (``sbir_guards.shown_names``): the
-    company's documents it was shown a passage of (kept by the hub on the step's item, never by the model) and the month's kept review.
-    It reads the engine's own record of the visit (``_sources_state`` of the step's item, found in the run's steps): a public accessor
-    for it is a follow-up."""
-    item = ((run.get("steps") or {}).get(FILL_STEP) or {}).get("item")
-    read = engine._sources_state(engine.item(item))["docs"] if item else []
+    company's documents it was shown a passage of (``engine.sources_shown``: kept by the hub on the step's item, never by the model) and
+    the month's kept review."""
+    read = engine.sources_shown(run, FILL_STEP)
     kept = scripts.sbir_providers.provide_kept_review(engine, run, step, None)   # noqa: F821
     return scripts.sbir_guards.shown_names({"sources": {"read": read}, "context": {"provider:openteams-sbir-kept-review": kept}})   # noqa: F821
 
