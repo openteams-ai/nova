@@ -189,6 +189,7 @@
                 "for": {},
                 "for_each": {},
                 "id": {},
+                "in_parts": {},
                 "instructions": {
                   "anyOf": [
                     {
