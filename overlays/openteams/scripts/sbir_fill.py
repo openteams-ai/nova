@@ -481,7 +481,8 @@ def act_fill_document(engine, run, step, params, actor):
             f"{name}: {'what is still not known' if by_person else 'what the analyst agent could not establish'}. {gaps}"[:MAX_GAPS + 200] if gaps else f"{name}:",
             left_out, for_person, refused) if x), by_person=by_person or not (gaps or left_out),
             says=" Its gaps are a comment on the submission." if gaps else " The documents left out are a comment on the submission."
-            if left_out else " The fields for a person to answer are a comment on the submission.")
+            if left_out else " The fields for a person to answer are a comment on the submission." if for_person
+            else " The figures left for a person are a comment on the submission.")
     unanswered = marked - len(person) if person else marked
     return {"written": written, "marked": marked, "document": docref,
             "summary": f"Wrote {written} field(s) of {name} in {key}" + (f", and {drew}" if drew else "")

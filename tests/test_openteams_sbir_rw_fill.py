@@ -431,3 +431,7 @@ def test_a_refused_figure_leaves_the_words_written_and_is_named_in_a_comment_for
     doc = read(firm, docref)
     assert not doc.get("figures") and any(v for v in words_of(firm, docref).values())   # the words are there, no figure is
     assert any("Its figures were not drawn, for a person to make: Figure fig_plan:" in c.get("body", c.get("text", str(c))) for c in comments_on(firm, ref))
+    # the step's summary says what the comment holds: the figures, not fields for a person (there are none here)
+    said = json.dumps(list(firm.db.events.find({})), default=str)
+    assert "The figures left for a person are a comment on the submission." in said
+    assert "The fields for a person to answer are a comment" not in said
