@@ -346,9 +346,28 @@ def _cell_text(c, shared: list[str]) -> str:
     return re.sub(r"\s*[\r\n]+\s*", " ", v).strip()
 
 
+def _col_letters(i: int) -> str:
+    """The letters of a column from 0 (``0`` is A, ``26`` is AA)."""
+    out = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
+def _sheet_lines(rows: list[tuple[int, list[str]]]) -> list[str]:
+    """A sheet's kept rows as lines: first the column letters (a blank where a row's number goes), as wide as the widest
+    row, then each row led by its real 1-based row number, so a skipped empty row never shifts the numbers."""
+    width = max(len(cells) for _, cells in rows)
+    return ["   | " + " | ".join(_col_letters(i) for i in range(width))] + [
+        f"{num} | " + " | ".join(cells) for num, cells in rows]
+
+
 def _xlsx_marks(zf: zipfile.ZipFile) -> _Budget | None:
     """The sheets of a workbook in its order, each a heading (level 1) of its name and its non-empty rows (level 0), a
-    row's cells separated by `` | `` with the empty ones kept so that the columns line up. A hidden sheet is not read."""
+    row's cells separated by `` | `` with the empty ones kept so that the columns line up. A line of column letters
+    leads each sheet's rows and each row starts with its own number (:func:`_sheet_lines`). A hidden sheet is not read."""
     S = "{%s}" % _S
     book = _xml(zf, "xl/workbook.xml")
     if book is None:
@@ -368,8 +387,12 @@ def _xlsx_marks(zf: zipfile.ZipFile) -> _Budget | None:
             continue
         if not out.add(1, sheet.get("name") or f"Sheet {n + 1}"):
             break
-        rows = 0
+        kept: list[tuple[int, list[str]]] = []
+        cut = False
+        number = 0  # the row's own number; a row with no ``r`` is the one after the last
         for row in root.iter(S + "row"):
+            r = row.get("r") or ""
+            number = int(r) if r.isdigit() and int(r) > 0 else number + 1
             cells: dict[int, str] = {}
             nxt = 0  # the column of a cell with no reference: the one after the last
             for c in row.iter(S + "c"):
@@ -381,12 +404,14 @@ def _xlsx_marks(zf: zipfile.ZipFile) -> _Budget | None:
                     cells[col] = text
             if not cells:
                 continue
-            if rows >= MAX_SHEET_ROWS:
-                out.note(f"(sheet cut at {MAX_SHEET_ROWS} rows)")
+            if len(kept) >= MAX_SHEET_ROWS:
+                cut = True
                 break
-            rows += 1
-            if not out.add(0, " | ".join(cells.get(i, "") for i in range(max(cells) + 1))):
-                return out
+            kept.append((number, [cells.get(i, "") for i in range(max(cells) + 1)]))
+        if kept and not all(out.add(0, line) for line in _sheet_lines(kept)):
+            return out
+        if cut:
+            out.note(f"(sheet cut at {MAX_SHEET_ROWS} rows)")
     return out if out.content else None
 
 
@@ -571,7 +596,7 @@ def _odp_page(page) -> tuple[str, list[str], list[str]]:
 
 def _odf_office(body) -> "_Budget | None":
     """A spreadsheet or a presentation, as :func:`_xlsx_marks` and :func:`_pptx_marks` write theirs: a heading for each
-    sheet (its name) or slide (``Slide N``, and its title), the sheet's non-empty rows with `` | `` between cells,
+    sheet (its name) or slide (``Slide N``, and its title), the sheet's non-empty rows with `` | `` between cells (column letters above them, each row's number first),
     the slide's paragraphs, its notes under ``Notes``. A hidden sheet is read like another. None for any other
     OpenDocument body, or one with no words in it."""
     T = "{%s}" % _ODF_TABLE
@@ -587,17 +612,25 @@ def _odf_office(body) -> "_Budget | None":
                 break
             if not out.add(1, table.get(T + "name") or f"Sheet {n + 1}"):
                 break
-            rows = 0
+            kept: list[tuple[int, list[str]]] = []
+            cut = False
+            number = 0
             for row in _odf_rows(table):
+                number += 1
+                again = row.get(T + "number-rows-repeated") or "1"
                 cells = _odf_row_cells(row)
+                first = number
+                number += (int(again) - 1) if again.isdigit() and int(again) > 0 else 0
                 if not any(cells):
                     continue
-                if rows >= MAX_SHEET_ROWS:
-                    out.note(f"(sheet cut at {MAX_SHEET_ROWS} rows)")
+                if len(kept) >= MAX_SHEET_ROWS:
+                    cut = True
                     break
-                rows += 1
-                if not out.add(0, " | ".join(cells)):
-                    return out
+                kept.append((first, cells))
+            if kept and not all(out.add(0, line) for line in _sheet_lines(kept)):
+                return out
+            if cut:
+                out.note(f"(sheet cut at {MAX_SHEET_ROWS} rows)")
     else:
         pages = [p for p in deck if p.tag == "{%s}page" % _ODF_DRAW]
         for n, page in enumerate(pages, 1):
