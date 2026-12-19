@@ -16,7 +16,7 @@ import re
 import zipfile
 from html import unescape
 
-from nova import filetext, schema
+from nova import filetext, keylinks, schema
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -147,11 +147,23 @@ def field_title(tag: str) -> str:
     return (words[:1].upper() + words[1:])[:200]
 
 
-def _filled_by(src: str | None, who: str | None) -> str:
-    """What the fill-in form says beside a field Nova filled: where its words came from, and who wrote them when a member did."""
+def _filled_by(src: str | None, who: str | None) -> tuple[str, list[dict]]:
+    """What the fill-in form says beside a field Nova filled: where its words came from, and who wrote them when a member did; and
+    where in those words the documents' keys stand (``nova/keylinks.py``), for the page to link where the reader may open the
+    document. ``src`` is what Nova kept of the sources (``package_fields``: the keys it checked, joined as ``DOC-12 and DOC-31``);
+    only a member's line (``who``) has keys, and only a part of it that is a key is marked, so nothing else is ever a link."""
     if who:
-        return (f"Filled by {who} from {src}" if src else f"Written by {who}, no document named") + ": change it here if it is not right."
-    return f"Filled from {src}: change it here if it is not right." if src else "Filled when the document was made: change it here if it is not right."
+        if not src:
+            return f"Written by {who}, no document named: change it here if it is not right.", []
+        return keylinks.join([f"Filled by {who} from ", _keys_said(src), ": change it here if it is not right."], "")
+    return (f"Filled from {src}: change it here if it is not right." if src else
+            "Filled when the document was made: change it here if it is not right."), []
+
+
+def _keys_said(src: str) -> tuple[str, list[dict]]:
+    """The sources of a field as ``package_fields`` kept them (``DOC-12, DOC-31 and DOC-40``), each part that is a key marked."""
+    parts = re.split(r"(, | and )", src)
+    return keylinks.join([(p, [{"at": 0, "key": p}]) if keylinks.KEY.fullmatch(p) else p for p in parts], "")
 
 
 def definition_help(d: dict | None) -> str:
@@ -204,8 +216,9 @@ def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None =
         label = (f.get("alias") or field_title(f["tag"]))[:200]
         if (f.get("definition") or {}).get("required"):
             label = label[:190] + " (required)"
+        help_, links = keylinks.join(said)
         spec = {"name": f["name"], "label": label, "type": "text" if multi else "string",
-                "help": " ".join(said), "max_length": MAX_FIELD if multi else 500}
+                "help": help_, "max_length": MAX_FIELD if multi else 500, **({"help_links": links} if links else {})}
         if pre and pre.get("words"):
             spec["default"] = pre["words"][:MAX_FIELD if multi else 500]
         out.append(spec)
@@ -313,8 +326,9 @@ def read_sheet_fields(data: bytes, prefilled: dict | None = None, by: dict | Non
         elif f["guidance"]:
             said.append(f"The sheet says: {f['guidance'].rstrip('.')}.")
         said.append(f"It is {f['cells']} and takes {SHEET_TAKES.get(kind, kind)}.")
+        help_, links = keylinks.join(said)
         spec = {"name": name, "label": xf.human(tag)[:190] + (" (required)" if (defined or {}).get("required") else ""),
-                "type": "string", "help": " ".join(said), "max_length": 500}
+                "type": "string", "help": help_, "max_length": 500, **({"help_links": links} if links else {})}
         if pre:
             spec["default"] = held[tag][:500]
         form.append(spec)

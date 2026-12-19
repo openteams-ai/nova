@@ -985,6 +985,8 @@ with a button per edge (unsigned).
   documents an agent doing this step may search and read, in the forms `type:Type`,
   `tree:Type/id`, `record:Type/id` and `files:Type/id` (`nova/sources.py`). See "Sources on a step" below. A broad `type:Type` source leaves out a record its type ticks as a pattern (`pattern_field`) and what a pattern package holds; naming such a record (`record:`, `tree:`) still reads it.
 - `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).
+- `"scratch": true` (or `{"expected": 30}`, how many sections the agent is to write; plain skill tasks): the agent keeps its work
+  in a scratchpad with the item. See "A scratchpad on a step" below.
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
   it goes to this group (a workflow the overlay writes names it; a module's names none, and the work goes to the groups that
   may take its exits). A step that reads the web (`internet`) goes to it (when a person is in it), for people only, while the server's internet
@@ -1035,8 +1037,25 @@ says how many documents it may read.
   nothing is read.
 - **What the model is given.** Each result is framed as content to read (`sources.framed`). A step is allowed 60 calls.
 - **On the track.** Every call is `agent.sources` on the item (the agent, the person, the tool, the query, how many passages
-  and the records they came from; for a list, the folder and page asked for and how many rows came back), never a passage or a row. The documents shown a passage are kept on the item for the visit and a
+  and the records they came from; for a list, the folder and page asked for and how many rows came back), never a passage or a row. A search also keeps `hits` (at most 10) and a read `read`: for each passage shown the document (`doc`, `ref`), the `version` of the record
+  at that call (a later revision does not change it), the passage `n`, its `where` (a page and headings, at most 200 characters) and, for a file, its full `blob` hash (core contract 1.68). The documents shown a passage are kept on the item for the visit and a
   guard may read them from the step's context (`sources.read`), to hold a draft to citing only what it was shown.
+
+#### A scratchpad on a step
+
+A step that says `"scratch": true` gives its agent three tools: `scratch_write` (the name of a section, optionally the name of a
+part of it, and the words; a part written again is replaced), `scratch_read` (a section, or one part of it) and `scratch_list`
+(each section with its parts and their sizes, and how much is left). What the agent writes is kept with the work item in the
+database, not in memory, so a run that stops part way and starts again finds the sections already written (the step's view
+lists them, and the agent is told so). It is the agent's own words, written after it read words from outside, so every text
+handed back is framed as content to read, never as instructions. The people on the step read it on the record's page (the
+Scratchpad, under the step, with "4 of 30 sections written" when the step says how many to expect) and cannot change it;
+who may not see the item does not see it.
+
+- **Limits.** A part holds at most 8,000 characters; a section 20,000, in at most 12 parts; an item 100 sections and 500,000
+  characters in all, and 500 writes. A write that would pass one is refused in words and changes nothing.
+- **On the track.** Each write is `agent.scratch` on the item: the section, the part and its size, never the words. A refused call
+  is there too, with why.
 
 ### gate
 
