@@ -32,7 +32,7 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timezone
 
-from . import clock
+from . import clock, retrievals
 from . import schema, visibility
 from .activity import _action, _has, laps_of, said_of
 from .states import ARRIVE, FAILED, moved_by
@@ -84,7 +84,7 @@ class JourneyMixin:
                      "seconds", "now", "entered": {"how", "by", "label", "from"} | None, "by", "lines", "moves"}
             line  = {"kind": "work", "what": "task" | "decision" | "wait" | "automatic", "title", "status", "by",
                      "for", "at", "done_at", "seconds", "since", "chose", "signed", "approved_by", "via_move",
-                     "error", "thoughts"}
+                     "error", "thoughts", "retrievals"}
                   | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many)}
                   | {"kind": "relocated", "at", "by", "from", "to"} (moved to another place: no version)
                   | {"kind": "signature", "at", "by", "meaning"}
@@ -117,7 +117,15 @@ class JourneyMixin:
         "model", "text", "cut", "end", "going", "refused", "at", "seconds", "words"}``. ``end``: answered,
         escalated, failed, looped (stopped going round in a loop), stopped (whatever ran it stopped) or None while it
         is still coming (``going``); ``refused``: its answer was not taken, and another attempt followed; ``cut``:
-        characters left out of the middle of very long thinking."""
+        characters left out of the middle of very long thinking.
+
+        ``retrievals`` (an agent's work, never for a run withheld from the viewer): what it looked up, call by call, oldest
+        first (``nova/retrievals.py``): ``{"at", "by", "for", "tool" (sources_search, sources_read, web_search, web_fetch),
+        "status", "found", "query" (None when the viewer may not read every document that came back: ``query_hidden``),
+        "documents": [{"doc", "ref", "key", "title", "file", "version", "where", "passages": [{"n", "where"}], "placed"
+        (false: a call written before places were kept), "href"}], "unseen" (documents they may not read: counted, never
+        named), "outside": {"kind", "query", "url", "href", "at", "version": None} | None}``; each document as it was in the
+        version read."""
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         self.require_allowed(viewer, "view", ("type", rtype), f"read {self.records_words(rtype)}")
@@ -207,6 +215,8 @@ class _Journey:
             sid = (e.get("data") or {}).get("step")
             if isinstance(sid, str):
                 self.by_step.setdefault((e["run_id"], sid), []).append(e)
+        self.looked = retrievals.read(hub, ids, before, self.lap_of)   # what agents looked up, by (run, step)
+        self.lookups = retrievals.Lines(hub, self.viewer, self.who)
         self.thoughts: dict = {}
         # thinking and open items are the run's as it is now, so a reader cut at a draft (``before``) is told neither (a
         # thought or an item kept on a step they are told of may be the draft's; the events above are what is theirs)
@@ -713,6 +723,7 @@ class _Journey:
                     line["level"] = int(data.get("level") or 1)
                 where_said["_lines"].append((ev["seq"], line))
         thoughts = [] if withheld else self.thought_lines(self.thoughts.get((run["id"], sid)) or [])
+        looked = [] if withheld else self.lookups.lines(self.looked.get((run["id"], sid)) or [])
         opened = next((e for e in evs if e["action"] in ("step.activated", "step.waiting", "step.queued")), first)
         claimed = next((e for e in reversed(evs) if e["action"] == "item.claimed"), None)
         item = self.items.get(st.get("item")) if st.get("item") else None
@@ -720,6 +731,7 @@ class _Journey:
                 "done_at": None, "seconds": None, "by": None, "for": None, "assigned": None, "people_only": False,
                 "passed": None, "since": None, "chose": None,
                 "signed": False, "approved_by": None, "via_move": via_move, "error": None, "thoughts": thoughts,
+                "retrievals": looked,
                 "what": {"task": "task", "gate": "decision", "wait": "wait"}.get(step.kind, "automatic"),
                 # an agent's answers the hub refused (``Engine._answer_refused``), each with the hub's reasons
                 "refusals": [] if withheld else [
