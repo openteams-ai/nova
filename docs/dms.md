@@ -459,6 +459,22 @@ the workbook reaches the next package made, never one already made. These are le
 an empty value, a row found twice with different values, and a value the field's own kind, limit or choices refuse. A workbook the
 person making the package may not read is not used; one that cannot be read is said in the package's summary.
 
+## PowerPoint templates (version 70)
+
+A `.potx` is a template like a `.dotx` or `.xltx`. Its fields are **text shapes whose name starts with `fill_`** (PowerPoint's
+Selection Pane, Impress's Name dialog), the key being the name without `fill_`; `lib/pptx_fill.py` reads and fills them with the
+standard library alone (Collabora has no way to fill a presentation). The alt text of a shape is its guidance (CODE drops the alt
+text of a title or body placeholder when it saves a .pptx); a shape whose text is in square brackets (`[Project title]`) is
+showing its placeholder and is still to fill. A value goes in the shape's own first run, one paragraph for each line, and nothing
+else in the file changes; a blank value leaves the shape. Tables, charts and pictures are not filled.
+
+- **Upload check.** The save of a `.potx` is refused in words for a name used twice, a `fill_` shape with no text body, macros
+  (`.potm`), Strict Open XML, or an encrypted or unreadable file; a template with no `fill_` shape is told to be uploaded as a plain `.pptx`.
+- **Use this template** makes a `.pptx` draft from a `.potx`, marked to fill. **Fill a document template**, **Fill in its
+  fields** (`dms.fill-document`) and the agent's package fill (`package_fields`) fill it as they do a Word file; the agent's
+  `{REQUIRES INPUT}` marks, in red, a shape it cannot fill.
+- The templates' text says "Word, Excel or PowerPoint template" where it names the kinds.
+
 ## Version 11 (from 10)
 
 | Before | Now |

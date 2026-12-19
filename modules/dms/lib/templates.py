@@ -20,6 +20,7 @@ from nova import filetext, keylinks, schema
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 KINDS = {"plain-text": "text", "rich-text": "text (its words only, no formatting)", "drop-down-list": "one of its choices",
          "combo-box": "one of its choices, or other words", "date": "a date as it should read in the document"}
 MAX_TEXT = 6000  # characters of the template's words handed to whoever fills it
@@ -43,7 +44,7 @@ def _ref(v) -> str:
 def template_problems(hub, doc: dict | None) -> list[str]:
     """Why ``doc`` (a Document record) is not one that can be filled now, in words; [] when it can. Only a document in
     force that its author marked as a template, with a Word file, is filled: a draft or a superseded template is not,
-    and nothing is filled where Collabora is not set up."""
+    and a Word template is not filled where Collabora is not set up (a PowerPoint template is filled by Nova itself)."""
     if doc is None:
         return ["There is no such document."]
     name = hub.short_title(doc)
@@ -54,10 +55,13 @@ def template_problems(hub, doc: dict | None) -> list[str]:
                 f"template is filled."]
     att = doc.get("file") if isinstance(doc.get("file"), dict) else None
     if not att or not att.get("blob"):
-        return [f"{name} has no file: a template is a Word file (.docx) with fill-in fields."]
-    if _ext(att) not in ("docx", "dotx"):
-        return [f"{name}'s file is not a Word document (.docx or .dotx): only a Word template is filled."]
-    if not _cool().convert_url():
+        return [f"{name} has no file: a template is a Word file (.docx) or a PowerPoint file (.pptx) with fill-in fields."]
+    ext = _ext(att)
+    if ext not in ("docx", "dotx", "pptx", "potx"):
+        return [f"{name}'s file is not a Word document (.docx or .dotx) or a PowerPoint presentation (.pptx or .potx): only a "
+                f"Word or PowerPoint template is filled here (a Word, Excel or PowerPoint template is made into documents by Use "
+                f"this template)."]
+    if ext in ("docx", "dotx") and not _cool().convert_url():
         return [_cool().NOT_CONFIGURED]
     return []
 
@@ -85,7 +89,7 @@ def _document(hub, ref: str) -> dict | None:
 
 
 def _template(hub, ref: str) -> tuple[dict, bytes, str]:
-    """The released template, its file's bytes and the file's extension (``docx`` or ``dotx``), or a ValueError in words."""
+    """The released template, its file's bytes and the file's extension (``docx``, ``dotx``, ``pptx`` or ``potx``), or a ValueError in words."""
     ref = _ref(ref)
     doc = _document(hub, ref)
     problems = template_problems(hub, doc)
@@ -348,6 +352,71 @@ def fill_sheet(data: bytes, values: dict) -> bytes:
     return xf.fill(data, todo) if todo else data
 
 
+def read_slide_fields(data: bytes, prefilled: dict | None = None, by: dict | None = None, definitions: dict | None = None) -> dict:
+    """What a doer is told of a presentation (a ``.pptx``, or a ``.potx`` read as the presentation it makes), in the shape
+    :func:`read_fields` gives for a Word document, so one form and one check serve all: a field for each ``fill_`` shape (its
+    ``tag`` is the name without ``fill_``; ``slide`` is where it is, ``guidance`` the shape's alt text or the placeholder it
+    shows), labelled by the name in words, with what it holds or is marked as now, below it. A shape that is not a text shape is
+    ``skipped`` in words. ``prefilled``, ``by`` and ``definitions`` are as :func:`read_sheet_fields` has them. No call is made to
+    Collabora."""
+    pf = lib.pptx_fill   # noqa: F821
+    flat = lib.office_flip   # noqa: F821
+    data, _ = flat.template_to_document(data, "potx")
+    shapes = pf.shapes(data)
+    held = pf.field_words(data)
+    unique, skipped = {}, []
+    for s in shapes:
+        if not s.has_text:
+            skipped.append(f"{s.name} on slide {s.slide} is not a text shape: it stays as the template has it.")
+        else:
+            unique.setdefault(s.key.casefold(), []).append(s)
+    names = form_names([v[0].key for v in unique.values()])
+    fields, form = [], []
+    for group, name in zip(unique.values(), names):
+        s = group[0]
+        tag = s.key
+        defined = lib.package_fields.definition_of(definitions, tag)   # noqa: F821
+        fields.append({"tag": tag, "name": name, "alias": field_title(tag), "kind": "text (a new line starts a new paragraph)",
+                       "takes": "text", "times": len(group), "guidance": s.guidance, "around": [f"slide {s.slide}"],
+                       "slide": s.slide, **({"definition": defined} if defined else {})})
+        said = []
+        pre = tag in (prefilled or {}) and bool(held.get(tag))
+        if pre:
+            said.append(_filled_by((prefilled or {})[tag], (by or {}).get(tag)))
+        elif s.state == "marked":
+            said.append(f"Marked {lib.package_fields.MARK}: it needs your input.")   # noqa: F821
+        elif held.get(tag):
+            said.append(f"The shape holds: {held[tag][:200]}.")
+        if (shown := definition_help(defined)):
+            said.append(shown)
+        elif s.guidance:
+            said.append(f"The template shows: {s.guidance.rstrip('.')}.")
+        if len(group) > 1:
+            said.append(f"It appears {len(group)} times; each gets these words.")
+        said.append(f"It is on slide {s.slide} and takes text.")
+        help_, links = keylinks.join(said)
+        spec = {"name": name, "label": field_title(tag)[:190] + (" (required)" if (defined or {}).get("required") else ""),
+                "type": "text", "help": help_, "max_length": MAX_FIELD, **({"help_links": links} if links else {})}
+        if pre:
+            spec["default"] = held[tag][:MAX_FIELD]
+        form.append(spec)
+    words = pf.text_of(data)
+    return {"fields": fields, "form": form, "skipped": list(dict.fromkeys(skipped)),
+            "text": words[:MAX_TEXT] + (" ..." if len(words) > MAX_TEXT else "")}
+
+
+def fill_slides(data: bytes, values: dict) -> bytes:
+    """The presentation with ``values`` (``{tag: text}``, the tag the name without ``fill_``) written into its shapes: a blank
+    text leaves its shape as it is, and so does a text the shape already holds. A shape that was marked {REQUIRES INPUT} given
+    words has its red taken off. A ValueError in words, before anything is written, when nothing is given."""
+    pf = lib.pptx_fill   # noqa: F821
+    held = pf.field_words(data)
+    todo = {k: v for k, v in values.items() if str(v).strip() and " ".join(str(v).split()) != held.get(k)}
+    if not any(str(v).strip() for v in values.values()):
+        raise ValueError("There is nothing to put in the presentation: every field was left empty.")
+    return pf.fill(data, todo) if todo else data
+
+
 def fill_template(data: bytes, ext: str, values: dict) -> bytes:
     """The ``.docx`` a Word template makes once filled: ``values`` is ``{tag: text}`` (a tag that is not the template's, or
     a template with nothing to write, is a ValueError in words; a blank text leaves its field as it is). ``ext``: ``docx``
@@ -500,7 +569,7 @@ def _figure_words(figures: list[dict]) -> str:
 def act_fields(engine, run, step, params, actor):
     """``dms.template-fields``: the released template's fields and its words, for whoever supplies the values."""
     doc, data, ext = _template(engine.hub, params.get("template") or run.get("record"))
-    got = read_fields(data, ext)
+    got = read_slide_fields(data) if ext in ("pptx", "potx") else read_fields(data, ext)
     got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
                       + (f" and {len(got['skipped'])} it leaves alone." if got["skipped"] else "."))
     return got
@@ -597,21 +666,32 @@ def act_fill(engine, run, step, params, actor):
     if not title:
         raise ValueError("Give the new document a title.")
     flipped, _ = lib.office_flip.template_to_document(data, ext)   # noqa: F821
-    controls = cool.structure(flipped, "docx")
-    tags = list(dict.fromkeys(c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE))
+    slides = ext in ("pptx", "potx")   # a presentation is filled by Nova itself, a Word document through Collabora
+    if slides:
+        controls = None
+        tags = [fd["key"] for fd, _ in lib.pptx_fill.field_states(flipped)]   # noqa: F821
+    else:
+        controls = cool.structure(flipped, "docx")
+        tags = list(dict.fromkeys(c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE))
     figures, fig_problems = parse_figures(_figures_given(params)) if _figures_given(params) is not None else ([], [])
     if fig_problems:
         raise ValueError(" ".join(fig_problems))
+    if figures and slides:
+        raise ValueError("Figures are drawn into Word documents; a presentation template takes only its fields' words.")
     if figures and params.get("answer") is None and params.get("values") in (None, "", {}):
         values, problems = {t: "" for t in tags}, []   # only figures are given: no field's words are asked for
     else:
         values, problems = _given(params, tags, partial=False)
     if problems:
         raise ValueError(" ".join(problems))
-    made = _fill_controls(flipped, controls, values) if not figures or any(str(v).strip() for v in values.values()) else flipped
-    if figures:
-        made = place_figures(made, figures)
-    att = hub.add_file(actor, doc["resourceType"], made, f"{title}.docx", DOCX)   # what is made is the template's own kind of document
+    if slides:
+        made = fill_slides(flipped, values)
+    else:
+        made = _fill_controls(flipped, controls, values) if not figures or any(str(v).strip() for v in values.values()) else flipped
+        if figures:
+            made = place_figures(made, figures)
+    att = hub.add_file(actor, doc["resourceType"], made, f"{title}.{'pptx' if slides else 'docx'}",
+                       PPTX if slides else DOCX)   # what is made is the template's own kind of document
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
     new = hub.create_record(actor, doc["resourceType"], {
         **where, "title": title, "keeper": params.get("keeper"), "file": att,
@@ -628,9 +708,9 @@ def act_fill(engine, run, step, params, actor):
 # ------------------------------------------------------------------------------------------ a draft's own fields
 def document_problems(hub, doc: dict | None) -> list[str]:
     """Why ``doc`` (a Document record) is not a draft whose own fields can be filled in place now, in words; [] when it can.
-    Only a draft is changed (a document in review or in force is what was approved), only a Word document (.docx) or a
-    workbook (.xlsx), and never a template (a template is filled into a new document, and keeps its fields); a Word document
-    is not filled where Collabora is not set up (a workbook's cells are written by Nova itself)."""
+    Only a draft is changed (a document in review or in force is what was approved), only a Word document (.docx), a
+    workbook (.xlsx) or a presentation (.pptx), and never a template (a template is filled into a new document, and keeps its fields); a Word document
+    is not filled where Collabora is not set up (a workbook's cells and a presentation's shapes are written by Nova itself)."""
     if doc is None:
         return ["There is no such document."]
     name = hub.short_title(doc)
@@ -640,12 +720,12 @@ def document_problems(hub, doc: dict | None) -> list[str]:
         return [f"{name} is a template: it is filled into a new document (Fill a document template), and keeps its fields."]
     att = doc.get("file") if isinstance(doc.get("file"), dict) else None
     if not att or not att.get("blob"):
-        return [f"{name} has no file: a Word document (.docx) with fill-in fields, or a workbook (.xlsx) with fill_ names, is "
-                f"filled."]
+        return [f"{name} has no file: a Word document (.docx) with fill-in fields, a workbook (.xlsx) with fill_ names or a "
+                f"presentation (.pptx) with fill_ shapes is filled."]
     ext = _ext(att)
-    if ext not in ("docx", "xlsx"):
-        return [f"{name}'s file is not a Word document (.docx) or a workbook (.xlsx): only these have their fields filled in "
-                f"place."]
+    if ext not in ("docx", "xlsx", "pptx"):
+        return [f"{name}'s file is not a Word document (.docx), a workbook (.xlsx) or a presentation (.pptx): only these have "
+                f"their fields filled in place."]
     if ext == "docx" and not _cool().convert_url():
         return [_cool().NOT_CONFIGURED]
     return []
@@ -670,6 +750,15 @@ def _sheet_fields(data: bytes) -> list[tuple]:
     office editor. Empty when the file cannot be read."""
     try:
         return [(fd, st) for fd, st in lib.xlsx_fill.field_states(data) if not fd.is_range]   # noqa: F821
+    except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):   # noqa: F821
+        return []
+
+
+def _slide_fields(data: bytes) -> list[tuple]:
+    """The ``fill_`` shapes of a presentation a form can ask, each once, with what it holds (``(field, state)``): a text
+    shape each. Empty when the file cannot be read."""
+    try:
+        return lib.pptx_fill.field_states(data)   # noqa: F821
     except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):   # noqa: F821
         return []
 
@@ -706,6 +795,9 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
         if _ext(doc["file"]) == "xlsx":
             return [f"{name} has no fill_ name of a single cell in its workbook, so there is nothing to ask: write in it on "
                     f"its page (Edit in Collabora). Its author names the cells to fill, fill_ and a word (Formulas, Name Manager)."]
+        if _ext(doc["file"]) == "pptx":
+            return [f"{name} has no fill_ shape in its presentation, so there is nothing to ask: write in it on its page "
+                    f"(Edit in Collabora). Its author names the text shapes to fill, fill_ and a word (Selection Pane)."]
         return [f"{name} has no fill-in fields (content controls with a tag) in its Word file, so there is nothing to fill "
                 f"in: write in it on its page (Edit in Collabora). Its author gives a template's fields a tag in Word "
                 f"(Developer, Properties)."]
@@ -727,6 +819,8 @@ def _has_fields(hub, doc: dict) -> bool:
         return True
     if _ext(doc["file"]) == "xlsx":
         return bool(_sheet_fields(got[0]))
+    if _ext(doc["file"]) == "pptx":
+        return bool(_slide_fields(got[0]))
     try:
         flat = lib.office_flip   # noqa: F821
         zf = flat.open_zip(got[0])
@@ -756,6 +850,8 @@ def act_document_fields(engine, run, step, params, actor):
     defs = lib.package_fields.definitions_of_document(engine.hub, doc)   # noqa: F821 - dms 66: the package's template defines its fields
     if _ext(doc["file"]) == "xlsx":
         got = read_sheet_fields(data, lib.package_fields.prefilled_of(doc), lib.package_fields.prefilled_by(doc), defs)   # noqa: F821
+    elif _ext(doc["file"]) == "pptx":
+        got = read_slide_fields(data, lib.package_fields.prefilled_of(doc), lib.package_fields.prefilled_by(doc), defs)   # noqa: F821
     else:
         got = read_fields(data, "docx", lib.package_fields.still_prefilled(doc, data), lib.package_fields.prefilled_by(doc), defs)   # noqa: F821
     got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
@@ -763,13 +859,14 @@ def act_document_fields(engine, run, step, params, actor):
     return got
 
 
-def _unmark_sheet(doc: dict, data: bytes, values: dict) -> str | None:
-    """``prefilled`` once a person has written ``values`` into a workbook: each field they gave words different from what its
+def _unmark_sheet(doc: dict, data: bytes, values: dict, words=None) -> str | None:
+    """``prefilled`` once a person has written ``values`` into a workbook (or, with ``words``, the function that reads what a
+    presentation's shapes hold): each field they gave words different from what its
     cell held (what Nova filled) loses its mark, as :func:`lib.package_fields.unmark_written` does for a Word document.
     None when no mark is lost."""
     pf = lib.package_fields   # noqa: F821
     held = pf._prefilled_lines(doc)
-    now = lib.xlsx_fill.field_words(data)   # noqa: F821
+    now = (words or lib.xlsx_fill.field_words)(data)   # noqa: F821
     lost = [k for k in held if k in values and " ".join(str(values[k] or "").split())
             and " ".join(str(values[k]).split()) != now.get(k)]
     return pf._prefilled_text({k: v for k, v in held.items() if k not in lost}) if lost else None
@@ -778,15 +875,18 @@ def _unmark_sheet(doc: dict, data: bytes, values: dict) -> str | None:
 def act_fill_document(engine, run, step, params, actor):
     """``dms.fill-document``: fill the fields of a draft Document's own file (``document``, the run's record when not given) with
     ``values`` (a JSON object keyed by tag; a tag left out, or given as ``""``, stays as it is), or ``answer`` (a task's answer
-    that asked each field on its own, ``{{supply}}``), through Collabora, replace
+    that asked each field on its own, ``{{supply}}``), through Collabora (a workbook and a presentation are written by Nova itself), replace
     the draft's file with the filled one (a new version of the document, as a saved edit is) and clear ``to_fill`` once no
     fill-in field is left showing its placeholder. A document that is not a draft is refused in words."""
     hub = engine.hub
     cool = _cool()
     doc, data = _own(hub, params.get("document") or run.get("record"))
     sheet = _ext(doc["file"]) == "xlsx"
+    slides = _ext(doc["file"]) == "pptx"
     if sheet:
         tags = [fd.alias for fd, _ in _sheet_fields(data)]
+    elif slides:
+        tags = [fd["key"] for fd, _ in _slide_fields(data)]
     else:
         controls = cool.structure(data, "docx")
         tags = list(dict.fromkeys(c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE))
@@ -805,6 +905,10 @@ def act_fill_document(engine, run, step, params, actor):
         made = fill_sheet(data, values)
         left = [f["key"] for f in lib.package_fields.file_fields(made, "xlsx") or [] if f["state"] != "filled"]   # noqa: F821
         lost = _unmark_sheet(doc, data, values)
+    elif slides:   # a presentation's shapes are written by Nova itself; the file stays a presentation
+        made = fill_slides(data, values)
+        left = [f["key"] for f in lib.package_fields.file_fields(made, "pptx") or [] if f["state"] != "filled"]   # noqa: F821
+        lost = _unmark_sheet(doc, data, values, lib.pptx_fill.field_words)   # noqa: F821
     else:
         made = _fill_controls(data, controls, values) if not figures or any(str(v).strip() for v in values.values()) else data
         made = _unmarked(made, [t for t, v in values.items() if str(v).strip()])
@@ -813,8 +917,9 @@ def act_fill_document(engine, run, step, params, actor):
         left = fields_left(made)
         lost = lib.package_fields.unmark_written(doc, data, values)   # noqa: F821 - a field a person changed is no longer Nova's
     att = doc["file"]
-    new = hub.add_file(actor, doc["resourceType"], made, att.get("name") or f"{hub.short_title(doc)}.{'xlsx' if sheet else 'docx'}",
-                       XLSX if sheet else DOCX)
+    kind = "xlsx" if sheet else "pptx" if slides else "docx"
+    new = hub.add_file(actor, doc["resourceType"], made, att.get("name") or f"{hub.short_title(doc)}.{kind}",
+                       {"xlsx": XLSX, "pptx": PPTX, "docx": DOCX}[kind])
     ref = f"{doc['resourceType']}/{doc['id']}"
     hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **({"prefilled": lost} if lost is not None else {}),
                                    **({"figures": kept_figures(doc.get("figures"), figures)} if figures else {})},

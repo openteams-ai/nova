@@ -1051,3 +1051,153 @@ def test_the_fill_in_waits_for_the_person_who_started_it_by_name(tree, fake):
     run = hub.engine.start(M(hub, "sam"), "dms-document-fill", record=made_from_template(hub))
     item = hub.db.items.get(item_for(hub, run, "supply"))
     assert item["assignee"] == "sam" and item["role"] == "document-author"
+
+
+# ------------------------------------------------------------------------------------------- a PowerPoint template (dms 70)
+def slides_template() -> bytes:
+    """A good PowerPoint template (``.potx``): six ``fill_`` shapes' worth of the presentation tests' deck, invented words."""
+    from test_dms_pptx_fill import good
+    return good(template=True)
+
+
+def slide_words(hub, ref: str) -> dict:
+    """What each ``fill_`` shape of the document's file holds now, by key (only a shape with words of its own)."""
+    rec = hub.records.read(*ref.split("/", 1))
+    data, _ = hub.read_file(M(hub, "sam"), ref, rec["file"]["blob"])
+    return dms_lib(hub).pptx_fill.field_words(data)
+
+
+def pptx_made_from_template(hub) -> str:
+    """A released template "Deck pack" holding a .potx, used by sam: the package's copy of the deck (a .pptx draft marked to fill)."""
+    from dmstree import doc, release as release_template, space, template, use
+    t = template(hub, "sam", "Deck pack", space(hub, "Templates"))
+    doc(hub, "sam", "Project deck", t, ("Deck.potx", slides_template()))
+    tref = f"Template/{t['id']}"
+    release_template(hub, tref)
+    _, got = use(hub, tref, "Move the workshop", where=space(hub, "Work"), keeper="sam", who="sam")
+    (ref,) = [r for r in got["to_fill"]]
+    return ref
+
+
+def test_a_released_potx_used_in_a_folder_becomes_a_pptx_draft_marked_to_fill(tree):
+    hub = tree
+    ref = pptx_made_from_template(hub)
+    rec = hub.records.read(*ref.split("/", 1))
+    assert rec["to_fill"] is True and rec["status"] == "draft" and rec["file"]["name"] == "Deck.pptx"
+    assert rec["file"]["contentType"] == "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    data, _ = hub.read_file(M(hub, "sam"), ref, rec["file"]["blob"])
+    types = zipfile.ZipFile(io.BytesIO(data)).read("[Content_Types].xml").decode()
+    assert "presentationml.presentation.main+xml" in types and "presentationml.template.main+xml" not in types   # no longer a template
+    assert [f["key"] for f in dms_lib(hub).pptx_fill.fields(data)] == ["title", "owner", "summary", "Budget"]   # its fields are there to fill
+    assert dms_lib(hub).package_fields.has_unfilled(hub, rec)
+
+
+def test_the_fill_workflow_fills_a_pptx_draft_in_place_and_clears_the_mark_once_every_shape_has_words(tree):
+    hub = tree
+    sam = M(hub, "sam")
+    ref = pptx_made_from_template(hub)
+    before = hub.records.read(*ref.split("/", 1))
+    run = hub.engine.start(sam, "dms-document-fill", record=ref)
+    shown = hub.engine.run(run["id"])["ctx"]["fields"]
+    assert [x["tag"] for x in shown["fields"]] == ["title", "owner", "summary", "Budget"] and shown["fields"][0]["slide"] == 1
+    assert [f["label"] for f in shown["form"]][:2] == ["Title", "Owner"]
+    assert "The name of the project" in shown["form"][0]["help"] and "slide 1" in shown["form"][0]["help"]
+    i = item_for(hub, run, "supply")
+    hub.engine.claim(sam, i)
+    hub.engine.complete(sam, i, {"title": "Moving the workshop", "owner": "Rana", "summary": "", "budget": "Forty (invented)"})
+    assert hub.engine.run(run["id"])["status"] == "completed"
+    mid = hub.records.read(*ref.split("/", 1))
+    assert mid["id"] == before["id"] and mid["file"]["name"] == "Deck.pptx" and mid["to_fill"] is False   # "Already written" is words of its own
+    assert slide_words(hub, ref) == {"title": "Moving the workshop", "owner": "Rana", "summary": "Already written", "Budget": "Forty (invented)"}
+    assert not dms_lib(hub).package_fields.has_unfilled(hub, mid)
+
+
+def test_a_field_left_blank_in_a_presentation_keeps_the_mark_and_the_start_is_refused_when_it_has_no_fill_shape(tree):
+    from dmstree import doc, package, ref as refof, space
+    from test_dms_pptx_fill import deck, para, shape
+    hub = tree
+    sam = M(hub, "sam")
+    ref = pptx_made_from_template(hub)
+    run = hub.engine.start(sam, "dms-document-fill", record=ref)
+    i = item_for(hub, run, "supply")
+    hub.engine.claim(sam, i)
+    hub.engine.complete(sam, i, {"title": "Only the title", "owner": "", "budget": ""})
+    left = hub.records.read(*ref.split("/", 1))
+    assert left["to_fill"] is True and slide_words(hub, ref)["title"] == "Only the title"
+    plain = doc(hub, "sam", "Plain deck", package(hub, "Plain pack", space(hub, "Work")), ("Plain.pptx", deck([shape("Footer", para("x"))])))
+    problems = dms_lib(hub).templates.fill_start_guard({}, {"run": {"record": refof(plain)}, "by": {"id": "sam"}}, hub)
+    assert problems and "no fields still to fill" in problems[0]
+    edge = {"id": "run-plain", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": refof(plain), "started_by": "sam"}
+    hub.update_record(hub.engine.automation_actor(edge), refof(plain), {"to_fill": True}, run_id=edge["id"])   # marked to fill, as a workflow does
+    problems = dms_lib(hub).templates.fill_start_guard({}, {"run": {"record": refof(plain)}, "by": {"id": "sam"}}, hub)
+    assert problems and "no fill_ shape in its presentation" in problems[0]
+
+
+def test_a_released_potx_is_filled_by_the_values_given_into_a_new_pptx_draft(dms):
+    hub = dms
+    rana = M(hub, "rana")
+    ref = release(hub, "Project deck", slides_template(), name="Deck.potx")
+    before = ids(hub)
+    run = hub.engine.start(rana, "dms-template-fill", record=ref, inputs={"title": "Deck for the move"})
+    assert hub.engine.run(run["id"])["status"] == "running"
+    fields = hub.engine.run(run["id"])["ctx"]["fields"]
+    assert [(x["tag"], x["takes"]) for x in fields["fields"]] == [("title", "text"), ("owner", "text"), ("summary", "text"), ("Budget", "text")]
+    assert "Already written" in fields["text"] and fields["summary"]
+    i = item_for(hub, run, "supply")
+    hub.engine.claim(rana, i)
+    hub.engine.complete(rana, i, {"title": "Moving the workshop", "owner": "Rana", "summary": "", "budget": "Forty (invented)"})
+    assert hub.engine.run(run["id"])["status"] == "completed"
+    (made,) = new_documents(hub, before)
+    assert made["file"]["name"] == "Deck for the move.pptx" and made["status"] == "draft" and made["made_from"] == {"reference": ref}
+    assert made["file"]["contentType"].endswith("presentationml.presentation")
+    mref = f"Document/{made['id']}"
+    assert slide_words(hub, mref) == {"title": "Moving the workshop", "owner": "Rana", "summary": "Already written", "Budget": "Forty (invented)"}
+    assert hub.records.read("Document", ref.split("/")[1])["status"] == "released"   # the template is not changed
+
+
+def test_a_potx_start_is_refused_in_words_only_when_it_is_not_a_template_a_released_one_or_a_word_or_powerpoint_file(dms):
+    hub = dms
+    rana = M(hub, "rana")
+    lib = dms_lib(hub)
+    ref = release(hub, "Plain deck", slides_template(), template=False, name="Deck.potx")
+    got = lib.templates.start_guard({"title": "x"}, {"run": {"record": ref}}, hub)
+    assert got and "not a template" in got[0]
+    sheet = release(hub, "Costs sheet", worksheet(), name="Costs.xlsx")
+    got = lib.templates.start_guard({"title": "x"}, {"run": {"record": sheet}}, hub)
+    assert got and "Word document (.docx or .dotx) or a PowerPoint presentation (.pptx or .potx)" in got[0] and "Word, Excel or PowerPoint template" in got[0]
+    ok = release(hub, "Deck", slides_template(), name="Deck.potx")
+    assert lib.templates.start_guard({"title": "x"}, {"run": {"record": ok}}, hub) == []   # Collabora is not asked for a presentation
+
+
+def test_the_agents_package_fill_fills_a_presentation_a_chunk_at_a_time_and_marks_the_shapes_it_cannot_fill(tree):
+    hub = tree
+    sam = M(hub, "sam")
+    ref = pptx_made_from_template(hub)
+    pf = dms_lib(hub).package_fields
+    pkg = hub.records.read(*ref.split("/", 1))["owned_by"]["reference"] if isinstance(hub.records.read(*ref.split("/", 1)).get("owned_by"), dict) else None
+    assert pkg and pkg.startswith("DocumentPackage/")
+    run = {"id": "run-chunk", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": pkg, "started_by": "sam"}
+    actor = hub.engine.automation_actor(run)
+    first = pf.next_to_fill(hub, pkg, limit=2)
+    assert first["document"] == ref and [f["key"] for f in first["fields"]] == ["title", "owner"] and first["left"] == 3
+    assert first["fields"][0]["context"] == "Slide 1" and first["fields"][0]["guidance"] == "The name of the project"
+    assert first["fields"][1]["state"] == "guidance" and first["fields"][1]["guidance"] == "Owner"
+    chunks = 0
+    while (chunk := pf.next_to_fill(hub, pkg, limit=2)) is not None:   # the stand-in model writes a line for each field, but cannot answer Budget
+        chunks += 1
+        assert chunks < 5
+        values = {f["key"]: f"{f['title']} (to be written)" for f in chunk["fields"] if f["key"] != "Budget"}
+        cant = {f["key"] for f in chunk["fields"] if f["key"] == "Budget"}
+        got = pf.fill_package(hub, actor, pkg, values, mark=cant, run_id=run["id"], said="Filled by a model")
+        assert got
+    assert chunks == 2
+    words = slide_words(hub, ref)
+    assert words["title"] == "title (to be written)" and words["owner"] == "owner (to be written)" and "Budget" not in words
+    data, _ = hub.read_file(sam, ref, hub.records.read(*ref.split("/", 1))["file"]["blob"])
+    assert {f["key"]: f["state"] for f in dms_lib(hub).pptx_fill.fields(data)} == {
+        "title": "filled", "owner": "filled", "summary": "filled", "Budget": "marked"}
+    shape = re.search(r'<p:sp>(?:(?!</p:sp>).)*name="FILL_Budget".*?</p:sp>', zipfile.ZipFile(io.BytesIO(data)).read("ppt/slides/slide2.xml").decode(), re.S).group(0)
+    assert "{REQUIRES INPUT}" in shape and 'val="FF0000"' in shape   # red, for a person to write
+    left = hub.records.read(*ref.split("/", 1))
+    assert left["to_fill"] is True   # a marked shape is still to fill
+    assert pf.next_to_fill(hub, pkg) is None   # and the agent is not offered it again

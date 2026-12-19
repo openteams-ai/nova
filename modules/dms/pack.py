@@ -829,7 +829,7 @@ def check_template_ready(record: dict, hub, before=None) -> list[str]:
 
 CHECKS = {"dms.folder-tree": check_folder_tree, "dms.template-ready": check_template_ready,
           "dms.never-released": check_never_released, "dms.page-address": check_page_address,
-          "dms.template-file": lib.template_check.check_template_file,   # noqa: F821 - lib/template_check.py: a .dotx or .xltx upload
+          "dms.template-file": lib.template_check.check_template_file,   # noqa: F821 - lib/template_check.py: a .dotx, .xltx or .potx upload
           "dms.package-filled": lib.package_fields.check_package_filled}   # noqa: F821 - lib/package_fields.py: every field filled
 
 SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for documents that had no space

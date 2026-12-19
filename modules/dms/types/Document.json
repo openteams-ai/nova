@@ -349,7 +349,7 @@
       "code": "dms.never-released"
     },
     {
-      "remark": "code: when the file of a .dotx or .xltx changes, each problem that would make the template misfill or be unsafe to read refuses the save (lib/template_check.py)",
+      "remark": "code: when the file of a .dotx, .xltx or .potx changes, each problem that would make the template misfill or be unsafe to read refuses the save (lib/template_check.py)",
       "code": "dms.template-file"
     }
   ],
