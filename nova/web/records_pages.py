@@ -16,7 +16,7 @@ import urllib.parse
 from .. import definitions, hooks, markup
 from .. import pack as packmod
 from .. import export as exportmod
-from .. import defaults, keep, listing, schema, visibility
+from .. import defaults, keep, keylinks, listing, schema, visibility
 from ..natural import natural_key
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
@@ -562,15 +562,37 @@ class RecordPages:
             return self.who(rid) if self.hub.db.members.exists({"_id": rid}) else e(ref)
         me = self.reader()
         rt = self.hub.record_type(t)
-        if rt and (me is None or not self.hub.may_read(me, t)):  # its title is what it holds: not for this reader
-            return f'<span class="muted">{e(rt.label)} you may not open</span>'
-        if rt and me is not None and self.reach_of(me).keeps_from(ref):  # out of their reach: no title, no link
+        if rt and self._record_closed(me, ref):  # its title is what it holds, and out of their reach there is no title and no link
             return f'<span class="muted">{e(rt.label)} you may not open</span>'
         rec = (read(ref) if read else self.hub.records.read(t, rid)) if self.hub.record_type(t) else None
         if rec:  # named by its title; the field's label says what it is
             name = self.hub.short_title(rec)
             return f'{self.key_tag_of(rec, name)}<a href="{e(self.record_href(ref))}">{e(name)}</a>'
         return f'<a href="{e(self.record_href(ref))}">{e(rt.label if rt else ref)}</a>'
+
+    def _record_closed(self, me, ref: str) -> bool:
+        """Whether a record of a kind this organization has is not for this reader to open: their groups may not read its kind, or
+        it is out of their reach under scopes. (``record_link`` and ``linked_words`` both ask it, so they never differ.)"""
+        return me is None or not self.hub.may_read(me, ref.partition("/")[0]) or self.reach_of(me).keeps_from(ref)
+
+    def linked_words(self, text: str, links) -> str:
+        """Words as HTML, with each record key Nova itself named in them (``links``, from the code that wrote the words:
+        ``nova/keylinks.py``) a link to that record, for a reader who may open it. Any other key in the words, one that was
+        not named in ``links``, one whose record this reader may not open, and one that names no record, is plain text like the rest
+        (never a link, and never a title or other word of a record they may not read). The words and each key are escaped."""
+        text = str(text or "")
+        me = self.reader()
+        out, at = [], 0
+        for link in keylinks.clean(text, links):
+            start, key = link["at"], link["key"]
+            out.append(e(text[at:start]))
+            at = start + len(key)
+            found = self.hub.find_key(None, key)   # which record the key names: who may open it is asked below, as ``record_link`` asks
+            ref = (found or {}).get("ref")
+            rt = self.hub.record_type(ref.partition("/")[0]) if ref else None
+            out.append(f'<a href="{e(self.record_href(ref))}">{e(key)}</a>' if rt and not self._record_closed(me, ref) else e(key))
+        out.append(e(text[at:]))
+        return "".join(out)
 
     def _ref_text_html(self, ref: str) -> str:
         """A record a text field holds as its reference (the record a workflow wrote in as what posted this one):
@@ -602,8 +624,11 @@ class RecordPages:
         """A control in its label; its help below the label, read with the control (``aria-describedby``)."""
         if not helps:
             return f"<label>{self._label_words(f)}{ctl}</label>"
+        # a field's own help may carry keys its writer named (``help_links``), linked where the reader may open the record
+        said = " · ".join(self.linked_words(h, f.get("help_links")) if n == 0 and h == f.get("help") else e(h)
+                          for n, h in enumerate(helps))
         return (f'<div class="field"><label>{self._label_words(f)}{ctl}</label>'
-                f'<small id="{cid}-help" class="help">{" · ".join(e(h) for h in helps)}</small></div>')
+                f'<small id="{cid}-help" class="help">{said}</small></div>')
 
     CARDS = 5   # a single choice of this many or fewer is a row of option cards, not a drop-down
     CHIPS = 12  # a choice of several, of this many or fewer, is a row of chips to tick

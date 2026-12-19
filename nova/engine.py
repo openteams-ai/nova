@@ -5999,7 +5999,8 @@ class Engine:
         ``{"body", "error"}`` (``refused`` and ``spent`` as :meth:`internet` says them). The step must name sources; what is
         found is what the person the step is for (:meth:`sources_person`) may read now AND the agent may (``sources.readable``),
         and comes back framed as content. Each call is ``agent.sources`` on the track, the
-        item as its subject: the query, how many passages came back and which documents they were from, never a passage. The
+        item as its subject: the query, how many passages came back and which documents they were from and, for each (at most
+        ``srcs.TRACK_HITS``), the version of the record read, the passage and its place (``hits`` or ``read``), never a passage. The
         documents a passage of which was shown are kept on the item for the visit, for the checks on a draft."""
         from . import mcp
         from .hub import Denied
@@ -6048,6 +6049,7 @@ class Engine:
             hub.track.append(member, srcs.TALK, subject, run_id=run["id"], cause=item.get("cause"), data={
                 **base, "status": "ok" if read else ("withheld" if got else "empty"), "ref": str(args["ref"])[:200],
                 "found": bool(read), "refs": [read["ref"]] if read else [],
+                **({"read": srcs.track_hit(read, read["part"])} if read else {}),
                 **({"count": count} if count else {}),
                 **({"first": read["first"], "last": read["last"]} if read and count else {})})
             if got is None:
@@ -6064,7 +6066,8 @@ class Engine:
             **({"in": str(args["in"])[:200]} if args.get("in") else {}),
             "found": len(got["hits"]), "documents": got["documents"],
             **({"files_withheld": got["files_withheld"]} if got.get("files_withheld") else {}),
-            "refs": sorted({h["ref"] for h in got["hits"]}), "passages": sorted({h["doc"] for h in got["hits"]})})
+            "refs": sorted({h["ref"] for h in got["hits"]}), "passages": sorted({h["doc"] for h in got["hits"]}),
+            **({"hits": [srcs.track_hit(h, h["n"]) for h in got["hits"][:srcs.TRACK_HITS]]} if got["hits"] else {})})
         self._sources_keep(item, got["hits"], state, warmed=True)
         return {"body": got["body"], "error": bool(got.get("unknown"))}
 

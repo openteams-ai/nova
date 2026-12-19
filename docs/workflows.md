@@ -1040,7 +1040,8 @@ says how many documents it may read.
   nothing is read.
 - **What the model is given.** Each result is framed as content to read (`sources.framed`). A step is allowed 60 calls.
 - **On the track.** Every call is `agent.sources` on the item (the agent, the person, the tool, the query, how many passages
-  and the records they came from; for a list, the folder and page asked for and how many rows came back), never a passage or a row. The documents shown a passage are kept on the item for the visit and a
+  and the records they came from; for a list, the folder and page asked for and how many rows came back), never a passage or a row. A search also keeps `hits` (at most 10) and a read `read`: for each passage shown the document (`doc`, `ref`), the `version` of the record
+  at that call (a later revision does not change it), the passage `n`, its `where` (a page and headings, at most 200 characters) and, for a file, its full `blob` hash (core contract 1.68). The documents shown a passage are kept on the item for the visit and a
   guard may read them from the step's context (`sources.read`), to hold a draft to citing only what it was shown.
 
 #### A scratchpad on a step

@@ -18,7 +18,7 @@ import re
 import zipfile
 from html import unescape
 
-from nova import schema
+from nova import keylinks, schema
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -731,7 +731,8 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     if filled and by_field:   # fields written from the same documents are said together, in the order they were filled
         for keys in dict.fromkeys(tuple(named[k]) for k in filled):
             group = titles([k for k in filled if tuple(named[k]) == keys])
-            words.append(f"Filled by {who} from {_and(list(keys))}: {group}." if keys else f"Written by {who}, no document named: {group}.")
+            words.append(keylinks.join([f"Filled by {who} from ", keylinks.keyed(list(keys)), f": {group}."], "") if keys
+                         else f"Written by {who}, no document named: {group}.")   # the keys are the ones named for the fields, marked as such
     elif filled:
         words.append(f"{said}: {titles(filled)}.")
     if marked:
@@ -746,7 +747,9 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
         held.update({k: ((_and(named[k]) if by_field else source), _digest(written[k]) if k in written else "", who if by_field else "")
                      for k in filled})
         more = {"prefilled": _prefilled_text(held)}
-    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **more}, run_id=run_id, comment=" ".join(words))
+    comment, comment_links = keylinks.join(words)
+    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **more}, run_id=run_id, comment=comment,
+                      comment_links=comment_links)
     return {"reference": ref, "filled": [before[k]["title"] if k in before else k for k in filled],
             "marked": [before[k]["title"] if k in before else k for k in marked], "left": len(left),
             **({"person": [before[k]["title"] for k in for_person]} if for_person else {})}
