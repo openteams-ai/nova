@@ -987,6 +987,9 @@ with a button per edge (unsigned).
 - `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).
 - `"scratch": true` (or `{"expected": 30}`, how many sections the agent is to write; plain skill tasks): the agent keeps its work
   in a scratchpad with the item. See "A scratchpad on a step" below.
+- `"in_parts": {"over": "provider:topics", "key": "topic", "notes": [...], "calls": 12, "prompts": 3, "chars": 20000, "max": 50}`
+  (plain skill tasks, never with `for_each`): the agent works through a list the step reads one element at a time. See "Working
+  through a list in parts" below.
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
   it goes to this group (a workflow the overlay writes names it; a module's names none, and the work goes to the groups that
   may take its exits). A step that reads the web (`internet`) goes to it (when a person is in it), for people only, while the server's internet
@@ -1056,6 +1059,35 @@ who may not see the item does not see it.
   characters in all, and 500 writes. A write that would pass one is refused in words and changes nothing.
 - **On the track.** Each write is `agent.scratch` on the item: the section, the part and its size, never the words. A refused call
   is there too, with why.
+
+#### Working through a list in parts
+
+A step that says `in_parts` works through a list one element at a time, so each gets the whole of the agent's attention instead of a
+share of one prompt. It gives the step the scratchpad too (it turns `scratch` on if the step does not say it), and each element's
+conclusions are kept there.
+
+- `over`: the step's context entry that holds the list (`"record:Topic"`, `"provider:topics"`, `"input.items"`), or an entry and one
+  field of it when the entry is a table that holds the list. The runner refuses the step, in words, if it is not a list.
+  Each element is a table; `key` is its field that names it (a text or a number), and the name of its scratchpad section.
+- `notes`: the parts each element's section is to hold, written by the agent as parts named exactly so (1 to 12, one line each).
+- Budgets for each element, all with defaults: `calls` (reading calls on the web or the documents, 12; the scratchpad's calls come
+  on top, a few more than one for each note), `prompts` (3), `chars` (20,000: the element is given whole up to this, a longer
+  text in it cut and marked "(cut: the first N of M characters)") and `max` (50 elements a step; the rest are listed as not
+  assessed). The web's and the documents' per-step limits count afresh for each element, but the hub bounds that: a visit to the
+  step gives a fresh count to at most `max` + 2 starts (the 2 for an element started again after a crash; a release and
+  re-claim inside the visit is the same visit), so a step's reading is at most (`max` + 2) times what one element may read.
+  An element that starts past that is not assessed, with why.
+- After each prompt the runner checks which notes of the element's section are still missing and asks for them, up to `prompts`
+  prompts. An element still missing notes then is **not assessed**, with why, as is each element past `max`, one without a `key`,
+  with a key a section cannot be named by, or whose key an earlier element has. A run that starts again does not work an element
+  whose section already holds every note.
+- Then one last prompt reads every section, as the agent wrote it and framed as content to read (`parts:sections`), with the
+  elements not assessed and why (`parts:not_assessed`), and writes the step's answer. The list is given to it by keys only.
+- The workflow is refused, when it is read, if `over` is not an entry the step reads (or a field of one), `key` or `notes` is
+  missing or a note is not a name a part can have, a budget is not a whole number in range (`calls` 1 to 100, `prompts` 1 to 10,
+  `chars` 500 to 100,000, `max` 1 to 100), the step is not a plain skill task an agent does, or it has `for_each`.
+- On the track each element is `agent.parts`: its number, how many calls and prompts it took and how many notes were missing, and
+  for one not assessed a reason word; never a key or a word of the work. The scratchpad's progress is "n of the elements".
 
 ### gate
 

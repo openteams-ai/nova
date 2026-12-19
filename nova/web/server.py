@@ -186,6 +186,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         R("POST", r"/api/items/(?P<iid>[\w-]+)/sources", self.api_item_sources)
         R("POST", r"/api/items/(?P<iid>[\w-]+)/scratch", self.api_item_scratch)
         R("GET", r"/api/items/(?P<iid>[\w-]+)/scratch", self.api_item_scratchpad)
+        R("POST", r"/api/items/(?P<iid>[\w-]+)/parts", self.api_item_parts)
         R("GET", r"/api/runs", self.api_runs)
         R("POST", r"/api/runs", self.api_start)
         R("GET", r"/api/runs/(?P<rid>[\w-]+)", self.api_run)
@@ -767,6 +768,10 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """One call of the step's scratchpad tools, made by the hub for the agent holding it (Engine.scratch)."""
         b = self.body_json(req)
         return self.hub.engine.scratch(req["me"], iid, str(b.get("name") or ""), b.get("args"))
+
+    def api_item_parts(self, req, iid):
+        """What the runner says of an agent working a step through its list in parts (Engine.parts)."""
+        return self.hub.engine.parts(req["me"], iid, self.body_json(req))
 
     def api_item_scratchpad(self, req, iid):
         """What the item's scratchpad holds, read only, framed as content for whoever may see the item (Engine.scratchpad)."""

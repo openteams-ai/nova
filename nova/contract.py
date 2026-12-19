@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.70"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.71"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -116,6 +116,7 @@ CORE_CONTRACT = "1.70"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.68: ``agent.sources`` on the track also keeps, for each passage a search shows (at most 10, ``hits``) or a read shows (``read``), ``{doc, ref, version, n, where}`` and, for a file, ``blob`` (its full SHA-256): the version of the record read at that call, the passage number and its place (a page and headings, at most 200 characters); still never a passage's text
 # 1.69: words Nova wrote may name records by key apart from the words (``nova/keylinks.py``): a field spec's ``help_links`` and ``Hub.update_record``'s ``comment_links`` (kept on the version, given to the history as a row's ``note_links``) are ``[{"at": offset, "key": "DOC-12"}]``, kept only where the words hold that whole key; the web page links each key for a reader who may open the record and leaves it as text for anyone else, and a key that appears in the words without being listed is never linked
 # 1.70: ``pptx`` (a PowerPoint presentation) is a kind of blank file (``collabora.BLANK_KINDS``) an organization may list in its ``blank_kinds`` setting, made by ``collabora.blank_document("pptx")``; an organization on the Word default (no stored setting) is offered Word, Excel and PowerPoint (PowerPoint in place of the OpenDocument presentation, as #120 S2 says), and nothing stored is changed; ``odp`` is named "Presentation (OpenDocument)"; ``ppt`` has its MIME type
+# 1.71: a workflow step's ``in_parts`` (``{"over", "key", "notes", "calls", "prompts", "chars", "max"}``, for a plain skill task an agent does, with no ``for_each``; it gives the step the scratchpad too): the agent works through the list the step reads one element at a time, each in its own conversation with its own budgets (reading calls, prompts, characters given, elements at most), each element given whole up to its own limit with a cut text marked, the notes its scratchpad section still lacks asked for again up to ``prompts`` prompts and then the element listed as not assessed with why, elements past ``max`` the same, a section written in full by an earlier run not worked again, the web's and the documents' call counts fresh for each element (the hub gives at most ``max`` + 2 fresh counts in a visit, so a step's reading is bounded by (``max`` + 2) times one element's, and refuses an element number outside 1 to ``max``), and one last prompt that reads every section; ``POST /api/items/<id>/parts`` and ``Engine.parts``, ``agent.parts`` on the track (numbers and a reason word, never a key or text)
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

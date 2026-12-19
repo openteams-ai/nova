@@ -270,6 +270,83 @@ def _step_scratch(raw: dict, kind: str, where: str) -> tuple[dict | None, list[s
     return dict(got), []
 
 
+PARTS_DEFAULTS = {"calls": 12, "prompts": 3, "chars": 20000, "max": 50}
+PARTS_CAPS = {"calls": (1, 100), "prompts": (1, 10), "chars": (500, 100000), "max": (1, 100)}   # each budget: its least and most
+
+
+def parts_entry(over: str, context) -> tuple[str, str | None] | None:
+    """``in_parts.over`` as ``(the context entry, the field of it that holds the list or None)``: the entry is the longest one the
+    step reads that ``over`` is, or is that and one field after a dot. None when it is neither."""
+    for c in sorted(context, key=len, reverse=True):
+        if over == c:
+            return c, None
+        if over.startswith(c + ".") and over[len(c) + 1:] and "." not in over[len(c) + 1:]:
+            return c, over[len(c) + 1:]
+    return None
+
+
+def parts_list(data: dict, in_parts: dict):
+    """The list ``in_parts.over`` names, in what a step reads (``data``: its context entries by name): the entry's value, or its field's.
+    A list as the step reads it, or None when it is not there or is not a list."""
+    at = parts_entry(in_parts["over"], list(data))
+    if at is None:
+        return None
+    value = data[at[0]]
+    if at[1] is not None:
+        value = value.get(at[1]) if isinstance(value, dict) else None
+    return value if isinstance(value, list) else None
+
+
+def _step_in_parts(raw: dict, kind: str, step, where: str) -> tuple[dict | None, list[str]]:
+    """A step's ``in_parts`` (``nova/agents/runner.py``, ``AgentRunner._parts``): the agent works through a list the step reads one
+    element at a time. ``over`` names a context entry holding the list (or ``<entry>.<field>`` when the entry is a table holding it);
+    ``key`` is the field of each element that names it (the name of its scratchpad section); ``notes`` are the parts of that section
+    each element is to get; ``calls`` (reading calls), ``prompts``, ``chars`` (the element's own limit) and ``max`` (elements worked
+    at most) are the budgets for each element, with their defaults. Returns the step's setting with every default filled in."""
+    if "in_parts" not in raw:
+        return None, []
+    from . import scratch as pad
+    got = raw["in_parts"]
+    allowed = {"over", "key", "notes", *PARTS_DEFAULTS}
+    if not isinstance(got, dict) or set(got) - allowed:
+        return None, [f"{where}: in_parts is a table of over, key, notes and the budgets calls, prompts, chars and max"]
+    problems = []
+    over, key = got.get("over"), got.get("key")
+    if kind != "task" or raw.get("block"):
+        problems.append(f"{where}: in_parts is for a plain skill task an agent does, never a decision, a block or an automation")
+    if raw.get("for_each"):
+        problems.append(f"{where}: in_parts works through a list inside one visit, and for_each makes one visit for each: use one of them")
+    if not isinstance(over, str) or not over.strip():
+        problems.append(f"{where}: in_parts.over names the context entry that holds the list")
+    else:
+        if parts_entry(over, step.context) is None:
+            problems.append(f"{where}: in_parts.over {over!r} is not one of the step's context entries "
+                            f"({', '.join(step.context) or 'it has none'}), nor one field of one")
+    if not isinstance(key, str) or not key.strip():
+        problems.append(f"{where}: in_parts.key names the field of each element that names it")
+    notes = got.get("notes")
+    if isinstance(notes, str):   # a list of lines under ``notes`` is read as the prose it is, joined by newlines (``remarks.PROSE``)
+        notes = notes.split("\n") if notes else []
+    if not isinstance(notes, list) or not notes:
+        problems.append(f"{where}: in_parts.notes lists the parts each element's section is to hold")
+    else:
+        bad = [pad.name_problem(n, "note", pad.MAX_PART_NAME) for n in notes]
+        if any(bad):
+            problems.append(f"{where}: in_parts.notes: {next(b for b in bad if b)}")
+        elif len(set(notes)) != len(notes):
+            problems.append(f"{where}: in_parts.notes names a part twice")
+        elif len(notes) > pad.MAX_PARTS:
+            problems.append(f"{where}: in_parts.notes names {len(notes)} parts and a section holds at most {pad.MAX_PARTS}")
+    out = {"over": over, "key": key, "notes": list(notes) if isinstance(notes, list) else []}
+    for name, default in PARTS_DEFAULTS.items():
+        v = got.get(name, default)
+        low, high = PARTS_CAPS[name]
+        if not isinstance(v, int) or isinstance(v, bool) or not low <= v <= high:
+            problems.append(f"{where}: in_parts.{name} is a whole number from {low} to {high}")
+        out[name] = v
+    return (None if problems else out), problems
+
+
 def _requires_links(raw, where: str) -> tuple[list[dict], list[str]]:
     """``requires_links = ["results", { rel = "encounter", from = "Observation", min = 2 }]``: the run's record must
     have, before the step is done, at least ``min`` (1) links of each rel: from it (a link it allows, or a reference
@@ -378,6 +455,8 @@ class Step:
     # a scratchpad for the agent doing this step (``nova/scratch.py``): ``{}``, or ``{"expected": n}`` when the number of
     # sections it will hold is known; None: the step gives none
     scratch: dict | None = None
+    # the agent works through a list the step reads one element at a time, with budgets for each (``_step_in_parts``); None: it does not
+    in_parts: dict | None = None
     # a task whose answer is asked field by field from a list of field specs the run holds (``fields_from``:
     # ``<work>.<field>``, what an earlier step or action wrote: a document's own fill-in fields), else as written
     fields_from: str | None = None
@@ -639,6 +718,10 @@ def parse(source: str, catalog=None) -> Workflow:
         problems += more
         step.scratch, more = _step_scratch(raw, kind, where)
         problems += more
+        step.in_parts, more = _step_in_parts(raw, kind, step, where)
+        problems += more
+        if step.in_parts and step.scratch is None:   # working in parts keeps each element's conclusions in the scratchpad
+            step.scratch = {}
         if "fields_from" in raw:
             ff = raw["fields_from"]
             if not (isinstance(ff, str) and FIELDS_FROM.fullmatch(ff.strip())):

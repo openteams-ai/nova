@@ -4036,7 +4036,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out |= set(self.roles_of(mid))
         return frozenset(out)
 
-    WEB_ROUTES = re.compile(r"/api/items/[\w-]+/(claim|complete|release|thinking|model|internet|sources|scratch)")
+    WEB_ROUTES = re.compile(r"/api/items/[\w-]+/(claim|complete|release|thinking|model|internet|sources|scratch|parts)")
     WEB_COMMENT_ROUTES = re.compile(r"/api/mentions/mn-[0-9a-f]+/(reply|sources)")  # not /suggest: it only comments
     WEB_ACK_ROUTE = re.compile(r"/api/items/([\w-]+)/ack")  # only its own mention notice (``web_route_ok`` checks it)
 
@@ -11603,6 +11603,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if s.scratch is not None and (not o or o.scratch is None):
                 notes.append(f"'{s.title}' gives an agent a scratchpad: the sections it writes there are kept with the work "
                              f"and the people on it can read them.")
+        for s in new.steps:
+            o = old_steps.get(s.id)
+            if s.in_parts and (not o or o.in_parts != s.in_parts):
+                notes.append(f"'{s.title}' has an agent work through {s.in_parts['over']} one element at a time, at most "
+                             f"{s.in_parts['max']}, each with its own reading calls and prompts: an element it cannot finish is "
+                             f"listed as not assessed.")
         for s in new.steps:
             o = old_steps.get(s.id)
             if s.sources and (not o or o.sources != s.sources):
