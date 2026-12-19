@@ -1,7 +1,7 @@
 {
-  "version": "33",
+  "version": "35",
   "base": "base",
-  "requires": ["dms>=66"],
+  "requires": ["dms>=71"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -37,8 +37,9 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.66",
+    "requires_core": "1.70",
     "changes": [
+      "35: directors may put records aside. The group director is in the Delete list of the schemes documents, document-spaces and sbir (the agencies), in the Move list of documents (putting a draft aside is a move into Discarded, which needs Move as well as Delete) and in the View list of sbir, and Discard draft is open to the escalation group (dms 71, core 1.70), which this organization names director. The rules stay: only a draft that was never released is discarded (a released document is superseded: propose it, a document controller decides and signs) and a reason is asked for; a group outside the lists is still refused. A folder or a space has no state to be put aside in yet. Needs dms 71. No stored data changes.",
       "33: the fill's check of the documents an answer cites reads what the visit was shown through the core's public engine.sources_shown (core 1.66), no longer the engine's private state; nothing a person sees changes.",
       "32: a topic's words are never cut without saying so. A description kept at collection is held to 20,000 characters (was 8,000), a subtopic's to 2,000; and wherever the analyst is shown a topic and a part of it does not fit (a description, a subtopic's description in 300 characters, the subtopics in a third of the topic's share), that part ends with the mark \"(cut: the first N of M characters)\", counted within the room. Text that fits is as it was. A snapshot kept before is read as it is. No stored data changes.",
       "31: the analyst's fill uses the template's field definitions (dms 66). The fill skill points the analyst to each field's definition (what goes in it, an example, its kind, limit, choices and source) and says to leave alone the fields the template says a person answers; its prose list of what the organization reserves to its people stays for a template with no definitions. The fill's guard holds each answer to its field's kind, limit and choices, refusing in words that name the tag, and tells an analyst that answers a person's field that a person answers it; a package whose template has no definitions is checked as before. The fill marks a person's fields {REQUIRES INPUT} in red and names them in its comment (\"for a person to answer\"), and when only a person's fields are left it marks them in every document of the submission, those the loop never reached too, so the SME cannot send it to management until they are written. The stand-in analyst answers a date, a number within its range, a choice or a text within its limit when the form's line says so. Refresh the field list (the workflow dms-template-definitions) is started by document-author. Needs dms 66. No stored data changes.",
@@ -206,21 +207,21 @@
         "view": ["everyone", "sbir-analyst", "document-controller"],
         "create": ["document-controller"],
         "edit": ["document-controller"],
-        "delete": ["document-controller"],
+        "delete": ["document-controller", "director"],
         "move": ["document-controller"]
       },
       "documents": {
         "view": ["everyone", "sbir-analyst", "document-controller", "document-author"],
         "create": ["document-controller", "document-author"],
         "edit": ["document-controller", "document-author"],
-        "delete": ["document-controller", "document-author"],
-        "move": ["document-controller", "document-author"]
+        "delete": ["document-controller", "document-author", "director"],
+        "move": ["document-controller", "document-author", "director"]
       },
       "sbir": {
-        "view": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "view": ["sbir-lead", "sbir-manager", "sbir-sme", "director"],
         "create": ["sbir-lead", "sbir-manager", "sbir-sme"],
         "edit": ["sbir-lead", "sbir-manager", "sbir-sme"],
-        "delete": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "delete": ["sbir-lead", "sbir-manager", "sbir-sme", "director"],
         "move": ["sbir-lead", "sbir-manager", "sbir-sme"]
       }
     },
