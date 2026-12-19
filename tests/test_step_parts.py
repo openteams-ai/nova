@@ -442,6 +442,7 @@ def test_only_the_agent_holding_a_step_that_works_in_parts_says_where_it_stands(
     h = desk
     ITEMS[:] = [{"name": "e1"}]
     item = started(h)
+    settings(h, item, max=1)
     with pytest.raises(Denied):
         h.engine.parts(h.member(BOT), item, {"status": "start", "index": 1, "total": 1})      # not claimed yet
     h.engine.claim(h.member(BOT), item)
@@ -455,7 +456,8 @@ def test_only_the_agent_holding_a_step_that_works_in_parts_says_where_it_stands(
     said = h.engine.parts(h.member(BOT), item, {"status": "sideways", "index": 1})
     assert said["error"] and not events(h)
     assert h.engine.parts(h.member(BOT), item, {"status": "start", "index": 1, "total": 3})["error"] is False
-    assert h.db.items.get(item)["parts_seen"] == {"step": "read", "total": 3}
+    seen = h.db.items.get(item)["parts_seen"]
+    assert (seen["step"], seen["total"], seen["starts"]) == ("read", 1, 1)       # the total is held to the step's max (1 here)
     from nova.hub import Hub
     assert Hub.WEB_ROUTES.fullmatch("/api/items/i1/parts") and "agent.parts" in web_access.WORK_ACTIONS
 
@@ -469,3 +471,78 @@ def test_a_list_that_is_not_one_goes_to_a_person_in_words(desk):
     row = h.db.items.get(item)
     assert row["status"] in ("open", "escalated") and "not a list" in json.dumps(row, default=str)
     assert not model.convos and not model.final
+
+
+def read_one(h, item):
+    """One reading call (the documents' ``sources_list``) by the agent: whether the hub took it (not refused)."""
+    return not h.engine.sources(h.member(BOT), item, "sources_list", {}).get("refused")
+
+
+def start(h, item, index=1, total=2):
+    return h.engine.parts(h.member(BOT), item, {"status": "start", "index": index, "total": total})
+
+
+def test_an_agent_that_starts_elements_again_and_again_gets_no_more_fresh_counts_than_max_plus_two_in_a_visit(desk, monkeypatch):
+    h = desk
+    ITEMS[:] = [{"name": "e1"}, {"name": "e2"}]
+    item = started(h)
+    settings(h, item, max=2)
+    monkeypatch.setattr(srcs, "MAX_STEP_CALLS", 1)
+    h.engine.claim(h.member(BOT), item)
+    for _ in range(4):                                       # max + 2 starts, each with a count of its own
+        assert not start(h, item).get("spent") and read_one(h, item) and not read_one(h, item)
+    again = start(h, item)                                    # past them: tracked, resets nothing, says so
+    assert again["spent"] and "spent" in again["body"] and not again["error"]
+    assert not read_one(h, item)                              # the call is refused: the step's bound holds
+    assert start(h, item).get("spent") and not read_one(h, item)
+    assert [e["status"] for e in events(h)].count("start") == 6 and h.db.items.get(item)["parts_seen"]["starts"] == 4
+
+
+def test_an_element_number_outside_one_to_max_is_refused_in_words_and_changes_nothing(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1"}]
+    item = started(h)
+    settings(h, item, max=3)
+    h.engine.claim(h.member(BOT), item)
+    for bad in (0, 4, -1, 100000):
+        said = start(h, item, index=bad)
+        assert said["error"] and "1 to 3" in said["body"]
+    assert not events(h) and "parts_seen" not in h.db.items.get(item)
+    assert not start(h, item, index=3)["error"] and not start(h, item, index=1, total=99)["error"]
+    assert h.db.items.get(item)["parts_seen"]["total"] == 3          # the agent's number is held to max
+
+
+def test_a_new_visit_gives_fresh_starts_again_and_a_release_and_re_claim_in_the_same_visit_does_not(desk, monkeypatch):
+    h = desk
+    ITEMS[:] = [{"name": "e1"}]
+    item = started(h)
+    settings(h, item, max=1)
+    monkeypatch.setattr(srcs, "MAX_STEP_CALLS", 1)
+    h.engine.claim(h.member(BOT), item)
+    for _ in range(3):
+        assert not start(h, item, total=1).get("spent")
+    assert read_one(h, item)                                  # the last fresh count's one call, used
+    assert start(h, item, total=1)["spent"]
+    h.engine.release(h.member(BOT), item, "stopped")           # the same visit: nothing is given back
+    h.engine.claim(h.member(BOT), item)
+    assert start(h, item, total=1)["spent"] and not read_one(h, item)
+    h.db.items.update({"_id": item}, {"$set": {"step_started_at": "2099-01-01T00:00:00+00:00"}})   # the step is visited anew
+    assert not start(h, item, total=1).get("spent") and read_one(h, item)
+    assert h.db.items.get(item)["parts_seen"]["starts"] == 1
+
+
+def test_an_element_started_past_the_bound_is_not_assessed_with_the_reason_budget(desk, monkeypatch):
+    h = desk
+    ITEMS[:] = [{"name": "e1"}, {"name": "e2"}]
+    item = started(h)
+    settings(h, item, max=2)
+    h.engine.claim(h.member(BOT), item)
+    for _ in range(4):
+        start(h, item)
+    h.engine.release(h.member(BOT), item, "stopped")          # the visit has no fresh counts left
+    model = Model(lambda part, ctx: write_all(part))
+    walk(h, model)
+    assert not model.convos
+    lost = model.final[0]["context"]["parts:not_assessed"]
+    assert [x["key"] for x in lost] == ["e1", "e2"] and all("reading for its elements was spent" in x["why"] for x in lost)
+    assert [e["why"] for e in events(h) if e["status"] == "not_assessed"] == ["budget", "budget"]

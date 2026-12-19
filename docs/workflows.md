@@ -1073,7 +1073,10 @@ conclusions are kept there.
 - Budgets for each element, all with defaults: `calls` (reading calls on the web or the documents, 12; the scratchpad's calls come
   on top, a few more than one for each note), `prompts` (3), `chars` (20,000: the element is given whole up to this, a longer
   text in it cut and marked "(cut: the first N of M characters)") and `max` (50 elements a step; the rest are listed as not
-  assessed). The web's and the documents' per-step limits count afresh for each element.
+  assessed). The web's and the documents' per-step limits count afresh for each element, but the hub bounds that: a visit to the
+  step gives a fresh count to at most `max` + 2 starts (the 2 for an element started again after a crash; a release and
+  re-claim inside the visit is the same visit), so a step's reading is at most (`max` + 2) times what one element may read.
+  An element that starts past that is not assessed, with why.
 - After each prompt the runner checks which notes of the element's section are still missing and asks for them, up to `prompts`
   prompts. An element still missing notes then is **not assessed**, with why, as is each element past `max`, one without a `key`,
   with a key a section cannot be named by, or whose key an earlier element has. A run that starts again does not work an element

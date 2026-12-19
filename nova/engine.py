@@ -5843,7 +5843,8 @@ class Engine:
             if isinstance(got, list):
                 return min(len(got), step.in_parts["max"]) or None
         seen = item.get("parts_seen") if isinstance(item.get("parts_seen"), dict) else {}
-        return int(seen["total"]) if seen.get("step") == item.get("step_id") and seen.get("total") else None
+        return (int(seen["total"]) if seen.get("step") == item.get("step_id") and seen.get("since") == item.get("step_started_at")
+                and seen.get("total") else None)
 
     # ------------------------------------------------------------------ what a step reads of the web
     def _internet_state(self, item: dict, data: dict | None = None) -> dict:
@@ -6147,16 +6148,22 @@ class Engine:
 
     # ------------------------------------------------------------------ an agent working through a list in parts
     PARTS_STATUS = {"start", "assessed", "not_assessed"}
-    PARTS_WHY = {"past_max", "missing_notes", "no_key", "duplicate_key", "bad_key", "too_long"}
+    PARTS_WHY = {"past_max", "missing_notes", "no_key", "duplicate_key", "bad_key", "too_long", "budget"}
 
     @_as_reader
     def parts(self, member: dict, item_id: str, args) -> dict:
         """What the runner says of an agent working a step through its list in parts (``in_parts``), one call for each element
         it starts and each it ends: ``{"status": "start", "index", "total"}`` gives the element a fresh count of its reading calls and
         characters (the web's and the documents'; what was seen, the addresses and documents the answer may cite, is kept), and
-        keeps ``total`` for the scratchpad's progress; ``"assessed"`` and ``"not_assessed"`` (with a ``why`` of
+        keeps ``total`` (at most ``in_parts.max``) for the scratchpad's progress; ``"assessed"`` and ``"not_assessed"`` (with a ``why`` of
         :attr:`PARTS_WHY`) end it, with the calls and prompts it took and the notes still missing. Each is on the track
-        (``agent.parts``): numbers and a reason word, never a key or a word of the work. ``{"body", "error"}``."""
+        (``agent.parts``): numbers and a reason word, never a key or a word of the work. ``{"body", "error"}``.
+
+        The agent calls this itself, so the fresh counts are bounded where the hub keeps them: ``index`` is 1 to ``in_parts.max``
+        (refused in words otherwise), and a visit to the step (``step_started_at``; a release and a re-claim inside it are the
+        same visit) gives a fresh count for at most ``max + 2`` starts (the 2 for an element started again after a crash). A start
+        past that is on the track and resets nothing, and the answer says ``spent``: the step's reading is at most ``(max + 2)``
+        times the limits one element has (``MAX_CALLS``, ``MAX_TOTAL``, ``MAX_STEP_CALLS``)."""
         from .hub import Denied
         hub = self.hub
         item, run, wf, step = self._opened(member, item_id)
@@ -6174,23 +6181,38 @@ class Engine:
         def whole(name: str, low: int = 0, high: int = 1000000):
             v = args.get(name)
             return v if isinstance(v, int) and not isinstance(v, bool) and low <= v <= high else None
-        data = {"agent": member["id"], "item": item_id, "step": step.id, "status": status, "index": whole("index", 1, 100000),
+        data = {"agent": member["id"], "item": item_id, "step": step.id, "status": status, "index": whole("index", -10**9, 10**9),
                 "total": whole("total", 0, 100000)}
         if status not in self.PARTS_STATUS or data["index"] is None:
             return {"body": "parts: a status (start, assessed or not_assessed) and the element's number", "error": True}
+        most = step.in_parts["max"]
+        if not 1 <= data["index"] <= most:
+            return {"body": f"parts: the element's number is 1 to {most}, the most this step works through", "error": True}
+        spent = False
         if status == "start":
             items, since, sid = hub.db.items, item.get("step_started_at"), item["step_id"]
-            for seen in ("internet_seen", "sources_seen"):   # a fresh count for the element; what was seen stays
-                items.update({"_id": item_id, f"{seen}.since": since, f"{seen}.step": sid},
-                             {"$set": {f"{seen}.calls": 0, **({f"{seen}.chars": 0} if seen == "internet_seen" else {})}})
+            items.update({"_id": item_id, "$or": [{"parts_seen": {"$exists": False}}, {"parts_seen.since": {"$ne": since}},
+                                                  {"parts_seen.step": {"$ne": sid}}]},
+                         {"$set": {"parts_seen": {"step": sid, "since": since, "total": 0, "starts": 0}}})   # a new visit begins at 0
             if data["total"] is not None:
-                items.update({"_id": item_id}, {"$set": {"parts_seen": {"step": sid, "total": data["total"]}}})
+                items.update({"_id": item_id, "parts_seen.since": since}, {"$set": {"parts_seen.total": min(data["total"], most)}})
+            fresh = items.find_one_and_update(    # counted before it is given, so starts that arrive together cannot pass the bound
+                {"_id": item_id, "parts_seen.since": since, "parts_seen.step": sid, "parts_seen.starts": {"$lt": most + 2}},
+                {"$inc": {"parts_seen.starts": 1}}) is not None
+            if fresh:
+                for seen in ("internet_seen", "sources_seen"):   # a fresh count for the element; what was seen stays
+                    items.update({"_id": item_id, f"{seen}.since": since, f"{seen}.step": sid},
+                                 {"$set": {f"{seen}.calls": 0, **({f"{seen}.chars": 0} if seen == "internet_seen" else {})}})
+            spent = not fresh
         else:
             data.update({k: whole(k, 0, 100000) for k in ("calls", "prompts", "missing")})
             if status == "not_assessed":
                 data["why"] = args.get("why") if args.get("why") in self.PARTS_WHY else "missing_notes"
         hub.track.append(member, "agent.parts", f"item:{item_id}", run_id=run["id"], cause=item.get("cause"),
                          data={k: v for k, v in data.items() if v is not None})
+        if spent:
+            return {"body": f"the step's reading for its elements is spent: it gives {most + 2} elements a count of their own and "
+                            f"this is past them, so nothing is reset", "error": False, "spent": True}
         return {"body": "Kept.", "error": False}
 
     def _sources_keep(self, item: dict, hits: list[dict], state: dict, warmed: bool = False) -> None:

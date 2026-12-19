@@ -97,6 +97,7 @@ PARTS_WHY_WORDS = {
     "duplicate_key": "an earlier element has the same {key}",
     "bad_key": "its {key} cannot name a section ({said})",
     "too_long": "{said}",
+    "budget": "the step's reading for its elements was spent before this one",
 }
 # What a mentioned agent reads before it answers (:meth:`AgentRunner._read_for_mention`): the hub counts the calls too.
 MENTION_READING = (
@@ -950,8 +951,10 @@ class AgentRunner:
             if isinstance(got, str):
                 return got
             if got["missing"]:
-                words = PARTS_WHY_WORDS["missing_notes"].format(missing=", ".join(got["missing"]), prompts=got["prompts"])
-                not_assessed.append({"key": key, "why": words, "code": "missing_notes", "index": i})
+                code = got.get("why") or "missing_notes"
+                words = (PARTS_WHY_WORDS["budget"] if code == "budget" else
+                         PARTS_WHY_WORDS["missing_notes"].format(missing=", ".join(got["missing"]), prompts=got["prompts"]))
+                not_assessed.append({"key": key, "why": words, "code": code, "index": i})
             else:
                 done += 1
         sections = []
@@ -1003,12 +1006,13 @@ class AgentRunner:
                 out.append(key)
         return out
 
-    def _said_part(self, iid: str, data: dict) -> None:
+    def _said_part(self, iid: str, data: dict) -> dict:
         """Tell the hub where the element stands (numbers and a reason word, never its text); the track keeps it."""
         try:
-            self.client.parts(iid, data)
+            return self.client.parts(iid, data) or {}
         except (Refused, Rejected) as exc:
             self.log(f"[parts] the hub did not take the note on element {data.get('index')}: {exc}")
+            return {}
 
     def _element(self, me: dict, iid: str, ctx: dict, sent: "_Sent", cfg: dict, el: dict, key: str, n: int, total: int,
                  held: set) -> dict | str:
@@ -1053,7 +1057,9 @@ class AgentRunner:
                 SCRATCH_ONLY_SYSTEM.format(name=me.get("name") or me["id"], calls=cfg["calls"]))
         system = base + SCRATCH_SYSTEM + PARTS_SYSTEM.format(n=n, total=total, key=json.dumps(key, ensure_ascii=False),
                                                               notes=", ".join(json.dumps(x) for x in notes), calls=cfg["calls"])
-        self._said_part(iid, {"status": "start", "index": n, "total": total})
+        if self._said_part(iid, {"status": "start", "index": n, "total": total}).get("spent"):   # the hub's bound on fresh counts
+            self._said_part(iid, {"status": "not_assessed", "index": n, "calls": 0, "prompts": 0, "missing": len(notes), "why": "budget"})
+            return {"missing": [x for x in notes if x not in held], "prompts": 0, "calls": 0, "why": "budget"}
         cap = len(notes) + SCRATCH_SLACK
         used = {"reading": 0, "scratch": 0}
         allowed = lambda: ((reading if used["reading"] < cfg["calls"] else []) +   # noqa: E731
