@@ -123,6 +123,8 @@ FUNCTIONS = {
                                          "for the member (reach and redact applied); nothing is shown from it",
     ("nova/web/records_pages.py", "_back_adders"): "reads the record the page was opened on (through read_record) only "
                                                    "to know whether it takes new records; a yes or no, never shown",
+    ("nova/web/records_pages.py", "record_link"): "reads the record only after _record_closed has asked may_read and reach "
+                                                  "(the same check linked_words asks); one out of reach gets no title and no link",
     ("nova/web/records_pages.py", "read"): "the page's read memo (_page_reader): what comes of it is named by "
                                            "record_link, which asks may_read and reach first, or redacted",
     ("nova/web/server.py", "post_retry"): "reads the record of the run only to read the stuck box's form values as "
