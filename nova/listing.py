@@ -21,7 +21,8 @@ Each filter is a condition ``views_query.Where`` turns into a database expressio
 values as data, never text to parse): the database finds the records, nothing is filtered in Python. A reader never
 filters or sorts on a field they may not read (its data class), and a value a restriction withholds from them is null
 to the filter as it is to a view; a filter on such a field is left out, and the list says so. This is not a query
-language: one filter is one field, one test.
+language: one filter is one field, one test (a query over several fields and types is ``nova/query.py``'s, which
+reads fields through :class:`Columns` as this does).
 
 A member keeps at most ``MAX_SAVED`` saved filters (``members.prefs.filters``): a name, a record type they may read,
 and the address's filters and sort. Nothing else of the list is kept, and the track says which filter, never its
@@ -370,6 +371,53 @@ def reference_words(hub, member, ref: str) -> str:
     return f"{name} ({key})" if key and key not in name else name
 
 
+class Columns:
+    """How a field of ``rt``'s records is read in the database for ``member``, shared by a list's filters and a search's
+    query so both resolve a field the same way: a field they may not read is hidden (:meth:`hidden`), the status of a
+    record being revised is the state in force, a reference is the record it names, and a value a restriction
+    withholds is null (``Pipeline.masked``)."""
+
+    def __init__(self, hub, member, rt):
+        self.hub, self.member, self.rt = hub, member, rt
+        self.pipe = vq.Pipeline(hub, member, rt, today="")
+        self._held: list = []  # the records being revised, with the state each is in force in: read once, when first asked
+
+    def hidden(self, f: dict) -> bool:
+        return _hidden(self.hub, self.member, self.rt, f)
+
+    def revised(self) -> dict[str, str]:
+        if not self._held:
+            self._held.append(self.hub.in_force_refs(self.rt.id))
+        return self._held[0]
+
+    def status(self, path: str):
+        """The value at ``path``: for the status of a record being revised, the state in use, as its page and board
+        say, not the draft's. That swap is made before the mask, so what a directive withholds stays null."""
+        rt = self.rt
+        v = vq._walk("$data", path, index=False)
+        if rt.lifecycle and path == rt.lifecycle["path"] and rt.lifecycle.get("in_use"):
+            by_state: dict[str, list[str]] = {}
+            for ref, st in self.revised().items():
+                by_state.setdefault(st, []).append(ref)
+            for st, refs in by_state.items():
+                v = {"$cond": [{"$in": ["$_id", sorted(refs)]}, st, v]}
+        return self.pipe.masked(v, rt, path, "$subject", "$_id")
+
+    def column(self, f: dict):
+        """The function a ``Where`` reads ``record.<path>`` through, for the field ``f``."""
+        def col(path: str):
+            if path == REVISING:  # being revised, to a reader of the draft: never of a record whose status is withheld
+                shown = self.status(self.rt.lifecycle["path"])
+                return {"$and": [{"$ne": [shown, None]},
+                                 {"$in": ["$_id", self.hub.revising_refs(self.member, self.rt.id, self.revised())]}]}
+            v = self.status(path)
+            return vq._ref(v) if f["type"] == "reference" else v
+        return col
+
+    def order(self, f: dict, desc: bool) -> dict:
+        return _order(self.pipe, self.rt, f, desc)
+
+
 # ------------------------------------------------------------------------------------------------ the address
 def parse(hub, member, rt, query: dict, *, strict: bool = False) -> Listing:
     """The filters and sort of ``query`` (an address's parameters) over ``rt``'s records, for ``member``. A value
@@ -379,7 +427,7 @@ def parse(hub, member, rt, query: dict, *, strict: bool = False) -> Listing:
     first is refused, in words (``hub.Invalid``)."""
     from .hub import Invalid
     out = Listing()
-    pipe = vq.Pipeline(hub, member, rt, today="")
+    cols = Columns(hub, member, rt)
     today = hub.engine.now().date().isoformat()
     conds = []
 
@@ -388,33 +436,7 @@ def parse(hub, member, rt, query: dict, *, strict: bool = False) -> Listing:
             raise Invalid(why)
         out.problems.append(why)
 
-    held: list = []  # the records being revised, with the state each is in force in: read once, when it is first asked
-
-    def revised() -> dict[str, str]:
-        if not held:
-            held.append(hub.in_force_refs(rt.id))
-        return held[0]
-
-    def status(path: str):
-        """The value at ``path``: for the status of a record being revised, the state in use, as its page and board
-        say, not the draft's. That swap is made before the mask, so what a directive withholds stays null."""
-        v = vq._walk("$data", path, index=False)
-        if rt.lifecycle and path == rt.lifecycle["path"] and rt.lifecycle.get("in_use"):
-            by_state: dict[str, list[str]] = {}
-            for ref, st in revised().items():
-                by_state.setdefault(st, []).append(ref)
-            for st, refs in by_state.items():
-                v = {"$cond": [{"$in": ["$_id", sorted(refs)]}, st, v]}
-        return pipe.masked(v, rt, path, "$subject", "$_id")
-
-    def column(f: dict):
-        def col(path: str):
-            if path == REVISING:  # being revised, to a reader of the draft: never of a record whose status is withheld
-                shown = status(rt.lifecycle["path"])
-                return {"$and": [{"$ne": [shown, None]}, {"$in": ["$_id", hub.revising_refs(member, rt.id, revised())]}]}
-            v = status(path)
-            return vq._ref(v) if f["type"] == "reference" else v
-        return col
+    column = cols.column
 
     for key, text in query.items():
         if not key.startswith(PREFIX):
@@ -425,7 +447,7 @@ def parse(hub, member, rt, query: dict, *, strict: bool = False) -> Listing:
             near = ", ".join(x["name"] for x in rt.fields if x["type"] in FILTER_TYPES and "*" not in x["path"])
             skip(f"{rt.plural} have no field {name!r} to filter by" + (f" (its fields: {near})" if near else ""))
             continue
-        if _hidden(hub, member, rt, f):
+        if cols.hidden(f):
             skip(f"You may not read {f['label']}, so the list is not filtered by it.")
             continue
         rd = _Reader(hub, member, rt, f, today)
@@ -449,11 +471,11 @@ def parse(hub, member, rt, query: dict, *, strict: bool = False) -> Listing:
         f = _find(rt, raw.lstrip("-+ "))
         if f is None or f["type"] not in SORT_TYPES or f.get("list") or "*" in f["path"]:
             skip(f"{rt.plural} cannot be sorted by {raw.lstrip('-+ ')!r}")
-        elif _hidden(hub, member, rt, f):
+        elif cols.hidden(f):
             skip(f"You may not read {f['label']}, so the list is not sorted by it.")
         else:
             out.sort = (f, desc)
-            out.order = _order(pipe, rt, f, desc)
+            out.order = cols.order(f, desc)
     return out
 
 

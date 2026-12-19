@@ -265,10 +265,11 @@ class Collection:
 
     @_guarded
     def find(self, flt: dict | None = None, *, sort=None, limit: int | None = None, skip: int = 0,
-             fields: list[str] | None = None) -> list[dict]:
+             fields: list[str] | None = None, max_ms: int | None = None) -> list[dict]:
+        """``max_ms``: the longest the database may work on it (``pymongo.errors.ExecutionTimeout`` past that)."""
         if limit == 0:
             return []
-        key = ("find", repr(flt), repr(sort), limit, skip, tuple(fields) if fields else None)
+        key = ("find", repr(flt), repr(sort), limit, skip, tuple(fields) if fields else None, max_ms)
 
         def load():
             cur = self.c.find(flt or {}, {f: 1 for f in fields} if fields else None, session=self.store.session())
@@ -280,6 +281,8 @@ class Collection:
                 cur = cur.skip(skip)
             if limit is not None:
                 cur = cur.limit(limit)
+            if max_ms:
+                cur = cur.max_time_ms(max_ms)
             return list(cur)
         with self.store.lock:
             self.store._flush(self.name)
@@ -353,10 +356,11 @@ class Collection:
         return self.find_one(flt, fields=["_id"]) is not None
 
     @_guarded
-    def count(self, flt: dict | None = None) -> int:
+    def count(self, flt: dict | None = None, *, max_ms: int | None = None) -> int:
         with self.store.lock:
             self.store._flush(self.name)
-            return self._read(("count", repr(flt)), lambda: self.c.count_documents(flt or {}, session=self.store.session()))
+            return self._read(("count", repr(flt), max_ms), lambda: self.c.count_documents(
+                flt or {}, session=self.store.session(), **({"maxTimeMS": max_ms} if max_ms else {})))
 
     @_guarded
     def distinct(self, field: str, flt: dict | None = None) -> list:
@@ -371,12 +375,14 @@ class Collection:
         return _get(row, field) if row else default
 
     @_guarded
-    def aggregate(self, pipeline: list[dict], collation: dict | None = None) -> list[dict]:
-        """``collation``: how the database compares text in a sort (``nova.natural.COLLATION``)."""
+    def aggregate(self, pipeline: list[dict], collation: dict | None = None, max_ms: int | None = None) -> list[dict]:
+        """``collation``: how the database compares text in a sort (``nova.natural.COLLATION``); ``max_ms``: the longest
+        the database may work on it."""
         with self.store.lock:
             self.store._flush_all()  # a pipeline may read other collections too
-            return list(self.c.aggregate(pipeline, session=self.store.session(), **({"collation": collation}
-                                                                                   if collation else {})))
+            return list(self.c.aggregate(pipeline, session=self.store.session(),
+                                         **({"collation": collation} if collation else {}),
+                                         **({"maxTimeMS": max_ms} if max_ms else {})))
 
     # writes --------------------------------------------------------------------------------------------------------
     @_bumping
