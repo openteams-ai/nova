@@ -370,3 +370,68 @@ def test_the_overlay_names_the_group_that_starts_refreshing_a_template_s_field_l
     assert pack["access"]["workflows"]["dms-template-definitions"] == {"start": ["document-author"]}
     assert pack["access"]["workflows"]["dms-template"]["exits"]["send"] == ["document-author"]
     assert firm.workflow("dms-template-definitions")[0].id == "dms-template-definitions"
+
+
+# ------------------------------------------------------------------------------------------------ figures the analyst draws (dms 69)
+PLAN = {"kind": "chart", "source": {"type": "gantt", "title": "Work plan (invented)", "tasks": [{"name": "Survey", "start": 1, "end": 3}]}}
+
+
+def drawing(firm, monkeypatch, figures: dict, docref: str):
+    """The stand-in analyst that also hands in ``figures`` when the chunk is of the document ``docref``."""
+    real = firm.pack.standins["openteams-sbir-fill"]
+
+    def standin(ctx):
+        out = real(ctx)
+        if ctx["context"]["provider:dms-next-to-fill"].get("document") == docref:
+            out = {**out, "answer": {**out["answer"], "figures": json.dumps(figures)}}
+        return out
+    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", standin)
+
+
+def picture_template(firm, ref):
+    """Give the submission's first Word document a picture field (fig_plan) beside its fields; returns the document's ref."""
+    from test_dms_templates import docx, para, sdt
+    docref = next(r for r in documents_of(firm, ref) if (read(firm, r).get("file") or {}).get("name", "").endswith(".docx"))
+    doc = read(firm, docref)
+    old = firm.db.get_file(doc["file"]["blob"])[0]
+    xml = document_xml(old)
+    new = xml.replace("</w:body>", para(sdt(99, "fig_plan", "Plan", "picture", "Insert the plan")) + "</w:body>", 1) if "</w:body>" in xml else xml
+    import io, zipfile
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(old)) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for n in zin.namelist():
+            z.writestr(n, new if n == "word/document.xml" else zin.read(n))
+    att = firm.add_file(firm.member("priya"), "Document", out.getvalue(), doc["file"]["name"], doc["file"].get("type") or "application/octet-stream")
+    firm.update_record(firm.member("priya"), docref, {"file": att})
+    return docref
+
+
+def test_a_figure_the_analyst_hands_in_is_drawn_into_the_documents_picture_field_beside_its_words(firm, monkeypatch, fake):
+    """Undo: leave ``figures`` out of the write step's params, or out of act_fill_document, and the field stays empty and this fails."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = picture_template(firm, ref)
+    drawing(firm, monkeypatch, {"fig_plan": PLAN}, docref)
+    fill_loop(firm, ref)
+    doc = read(firm, docref)
+    assert [f["tag"] for f in json.loads(doc["figures"])] == ["fig_plan"]
+    data = firm.db.get_file(doc["file"]["blob"])[0]
+    import io, zipfile
+    z = zipfile.ZipFile(io.BytesIO(data))
+    assert any("Work plan (invented)" in z.read(n).decode() for n in z.namelist() if n.endswith(".svg"))
+    assert words_of(firm, docref)                                           # and the words were written too
+
+
+def test_a_refused_figure_leaves_the_words_written_and_is_named_in_a_comment_for_a_person(firm, monkeypatch, fake):
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = picture_template(firm, ref)
+    drawing(firm, monkeypatch, {"fig_plan": {"kind": "photo", "source": "x"}}, docref)
+    fill_loop(firm, ref)
+    doc = read(firm, docref)
+    assert not doc.get("figures") and any(v for v in words_of(firm, docref).values())   # the words are there, no figure is
+    assert any("Its figures were not drawn, for a person to make: Figure fig_plan:" in c.get("body", c.get("text", str(c))) for c in comments_on(firm, ref))
+    # the step's summary says what the comment holds: the figures, not fields for a person (there are none here)
+    said = json.dumps(list(firm.db.events.find({})), default=str)
+    assert "The figures left for a person are a comment on the submission." in said
+    assert "The fields for a person to answer are a comment" not in said

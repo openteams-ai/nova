@@ -73,12 +73,14 @@ UNREAD = {"openteams.sbir-write-draft": {
               "words": "writes the analyst agent's review, as it wrote it, into the batch's own Word document while the batch is a draft, "
                        "under a note that no person has checked it, for the lead to keep, send back or drop"},
           "openteams.sbir-fill-document": {
-              "params": ["fields", "gaps", "agent", "by_kind", "outside"],
+              "params": ["fields", "gaps", "figures", "agent", "by_kind", "outside"],
               "words": "writes the fields the analyst agent answered, as it answered them, into the one draft document of the submission "
                        "its chunk is of, while the submission is drafting (each field it left empty marked {REQUIRES INPUT} in red, "
                        "the document's history saying the analyst agent filled them and, beside each field, which of the documents it was shown the "
                        "answer cited, the citations taken out of the words), and what it could not establish, and any document it cited "
-                       "that it was not shown, as a comment on the submission, for the SME to read, finish and send to management"}}
+                       "that it was not shown, as a comment on the submission, for the SME to read, finish and send to management; and the figures it "
+                       "gave (a source in DOT, a chart spec or SVG for each picture field), drawn into that document's picture fields by document "
+                       "control after its checks, a refused one left for a person and named in the comment"}}
 
 
 # ------------------------------------------------------------------------------------------------------------ guards

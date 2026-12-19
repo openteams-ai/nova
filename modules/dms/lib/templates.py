@@ -405,6 +405,98 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
     return out
 
 
+# ------------------------------------------------------------------------------------------------------------ figures
+MAX_FIGURES = 12      # figures one fill may draw
+MAX_CAPTION = 300     # characters of a figure's caption
+_FIGURE_KEYS = {"kind", "source", "caption"}
+
+
+def _figures_given(params: dict):
+    """The ``figures`` a fill action is given: its own param, else the ``figures`` of a task's answer; None when it has none."""
+    got = params.get("figures")
+    if got is None and isinstance(params.get("answer"), dict):
+        got = params["answer"].get("figures")
+    return got if got not in (None, "", {}) else None
+
+
+def parse_figures(raw) -> tuple[list[dict] | None, list[str]]:
+    """The figures a fill is given, ``{tag: {kind, source, caption?}}`` (one JSON object, as text or already one), drawn:
+    ``(figures, problems)``; each figure is ``{tag, kind, source, caption, svg, png, note}``. Every source goes through
+    ``lib.figures.draw`` (its limits and its cleaning as they are), and what it refuses is said in words that name the
+    figure's tag; nothing is placed here, so a refused figure leaves the document as it was."""
+    fig = lib.figures   # noqa: F821
+    if isinstance(raw, (str, bytes)):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw.strip()).strip()
+        try:
+            raw = json.loads(text)
+        except ValueError:
+            return None, ['The figures are a JSON object keyed by each picture field\'s tag, e.g. {"fig_plan": {"kind": "dot", "source": "digraph { a -> b }"}}.']
+    if not isinstance(raw, dict):
+        return None, ["The figures are a JSON object keyed by each picture field's tag, not a list or a single value."]
+    if len(raw) > MAX_FIGURES:
+        return None, [f"A fill may draw at most {MAX_FIGURES} figures; it was given {len(raw)}."]
+    out, problems = [], []
+    for tag, spec in raw.items():
+        where = f"Figure {tag}"
+        if not isinstance(spec, dict):
+            problems.append(f"{where}: give {{kind, source, caption}}, with the kind one of {', '.join(fig.KINDS)}.")
+            continue
+        extra = sorted(set(spec) - _FIGURE_KEYS)
+        if extra:
+            problems.append(f"{where}: {', '.join(map(str, extra))} is not part of a figure (it has kind, source and caption).")
+            continue
+        caption = spec.get("caption")
+        if caption is not None and (not isinstance(caption, str) or len(caption) > MAX_CAPTION):
+            problems.append(f"{where}: the caption is text of at most {MAX_CAPTION} characters.")
+            continue
+        try:
+            drawn = fig.draw(spec.get("kind"), spec.get("source"))
+        except fig.FigureError as e:
+            problems.append(f"{where}: {e}")
+            continue
+        kind = str(spec["kind"]).strip().lower()
+        source = spec["source"]
+        if isinstance(source, dict):
+            source = json.dumps(source, ensure_ascii=False, sort_keys=True)
+        out.append({"tag": str(tag), "kind": kind, "source": source.decode("utf-8", "replace") if isinstance(source, bytes) else source,
+                    "caption": (caption or "").strip(), **drawn})
+    return (None, problems) if problems else (out, [])
+
+
+def place_figures(docx: bytes, figures: list[dict]) -> bytes:
+    """``docx`` with each drawn figure (:func:`parse_figures`) in the picture control with its tag, at the control's size,
+    with the PNG as the picture Word falls back to when there is one. A tag that is not a picture control of the document is a
+    ValueError in words that name the figure."""
+    wc = lib.word_controls   # noqa: F821
+    for f in figures:
+        try:
+            if f["png"]:
+                docx = wc.set_picture(docx, f["tag"], f["svg"], "image/svg+xml", fallback_png=f["png"])
+            else:
+                docx = wc.set_picture(docx, f["tag"], f["svg"], "image/svg+xml")
+        except wc.PictureError as e:
+            raise ValueError(f"Figure {f['tag']}: {e}.") from e
+    return docx
+
+
+def kept_figures(held: str | None, figures: list[dict]) -> str:
+    """The ``figures`` field of a Document once ``figures`` are drawn: what it held (a JSON list) with each tag's source
+    replaced by the new one, so a revision redraws from the latest source and a figure given before stays as it was."""
+    try:
+        have = json.loads(held) if held else []
+    except ValueError:
+        have = []
+    by_tag = {h["tag"]: h for h in have if isinstance(h, dict) and h.get("tag")}
+    for f in figures:
+        by_tag[f["tag"]] = {"tag": f["tag"], "kind": f["kind"], "source": f["source"], **({"caption": f["caption"]} if f["caption"] else {})}
+    return json.dumps(list(by_tag.values()), ensure_ascii=False)
+
+
+def _figure_words(figures: list[dict]) -> str:
+    notes = list(dict.fromkeys(f["note"] for f in figures if f["note"]))
+    return f"drew {'figure' if len(figures) == 1 else 'figures'} {', '.join(f['tag'] for f in figures)}" + (f" ({' '.join(notes)})" if notes else "")
+
+
 def act_fields(engine, run, step, params, actor):
     """``dms.template-fields``: the released template's fields and its words, for whoever supplies the values."""
     doc, data, ext = _template(engine.hub, params.get("template") or run.get("record"))
@@ -507,10 +599,18 @@ def act_fill(engine, run, step, params, actor):
     flipped, _ = lib.office_flip.template_to_document(data, ext)   # noqa: F821
     controls = cool.structure(flipped, "docx")
     tags = list(dict.fromkeys(c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE))
-    values, problems = _given(params, tags, partial=False)
+    figures, fig_problems = parse_figures(_figures_given(params)) if _figures_given(params) is not None else ([], [])
+    if fig_problems:
+        raise ValueError(" ".join(fig_problems))
+    if figures and params.get("answer") is None and params.get("values") in (None, "", {}):
+        values, problems = {t: "" for t in tags}, []   # only figures are given: no field's words are asked for
+    else:
+        values, problems = _given(params, tags, partial=False)
     if problems:
         raise ValueError(" ".join(problems))
-    made = _fill_controls(flipped, controls, values)
+    made = _fill_controls(flipped, controls, values) if not figures or any(str(v).strip() for v in values.values()) else flipped
+    if figures:
+        made = place_figures(made, figures)
     att = hub.add_file(actor, doc["resourceType"], made, f"{title}.docx", DOCX)   # what is made is the template's own kind of document
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
     new = hub.create_record(actor, doc["resourceType"], {
@@ -518,10 +618,11 @@ def act_fill(engine, run, step, params, actor):
         "made_from": {"reference": f"{doc['resourceType']}/{doc['id']}"},   # the exact release it was filled from (it is in force, so its last version is it)
         "made_from_version": hub.record_version(f"{doc['resourceType']}/{doc['id']}"),
         **({"made_from_revision": doc["revision"]} if doc.get("revision") is not None else {}),
+        **({"figures": kept_figures(None, figures)} if figures else {}),   # the sources, kept with the document: a revision redraws from them
     }, run_id=run["id"])
     ref = f"{doc['resourceType']}/{new['id']}"
     return {"reference": ref, "id": new["id"], "blob": att["blob"],
-            "summary": f"Filled {hub.short_title(doc)} and filed {ref} as a draft."}
+            "summary": f"Filled {hub.short_title(doc)} and filed {ref} as a draft" + (f"; {_figure_words(figures)}." if figures else ".")}
 
 
 # ------------------------------------------------------------------------------------------ a draft's own fields
@@ -689,7 +790,15 @@ def act_fill_document(engine, run, step, params, actor):
     else:
         controls = cool.structure(data, "docx")
         tags = list(dict.fromkeys(c["tag"] for c in controls if c["tag"] and c["type"] in cool.FILLABLE))
-    values, problems = _given(params, tags, partial=True)
+    figures, fig_problems = parse_figures(_figures_given(params)) if _figures_given(params) is not None else ([], [])
+    if fig_problems:
+        raise ValueError(" ".join(fig_problems))
+    if figures and sheet:
+        raise ValueError(f"{hub.short_title(doc)} is a workbook: it has no picture fields to draw a figure in.")
+    if figures and params.get("answer") is None and params.get("values") in (None, "", {}):
+        values, problems = {}, []   # only figures are given: no field's words
+    else:
+        values, problems = _given(params, tags, partial=True)
     if problems:
         raise ValueError(" ".join(problems))
     if sheet:   # a workbook's cells are written by Nova itself; the file stays a workbook
@@ -697,19 +806,24 @@ def act_fill_document(engine, run, step, params, actor):
         left = [f["key"] for f in lib.package_fields.file_fields(made, "xlsx") or [] if f["state"] != "filled"]   # noqa: F821
         lost = _unmark_sheet(doc, data, values)
     else:
-        made = _fill_controls(data, controls, values)
+        made = _fill_controls(data, controls, values) if not figures or any(str(v).strip() for v in values.values()) else data
         made = _unmarked(made, [t for t, v in values.items() if str(v).strip()])
+        if figures:
+            made = place_figures(made, figures)
         left = fields_left(made)
         lost = lib.package_fields.unmark_written(doc, data, values)   # noqa: F821 - a field a person changed is no longer Nova's
     att = doc["file"]
     new = hub.add_file(actor, doc["resourceType"], made, att.get("name") or f"{hub.short_title(doc)}.{'xlsx' if sheet else 'docx'}",
                        XLSX if sheet else DOCX)
     ref = f"{doc['resourceType']}/{doc['id']}"
-    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **({"prefilled": lost} if lost is not None else {})},
+    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **({"prefilled": lost} if lost is not None else {}),
+                                   **({"figures": kept_figures(doc.get("figures"), figures)} if figures else {})},
                       run_id=run.get("id"),
-                      comment="Filled in its fields" + (f"; still to fill: {', '.join(left)}." if left else "."))
+                      comment=("Filled in its fields" if values or not figures else "Drew its figures")
+                      + (f"; {_figure_words(figures)}" if figures and values else "")
+                      + (f"; still to fill: {', '.join(left)}." if left else "."))
     return {"reference": ref, "blob": new["blob"], "left": left,
-            "summary": f"Filled in {hub.short_title(doc)}"
+            "summary": f"Filled in {hub.short_title(doc)}" + (f" ({_figure_words(figures)})" if figures else "")
                        + (f"; {len(left)} field(s) are still to fill ({', '.join(left)})." if left else ": no field is left to fill.")}
 
 

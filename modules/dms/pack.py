@@ -1088,6 +1088,8 @@ ACTION_PARAMS = {
          "help": "a JSON object keyed by each fill-in field's tag, with the words to write (a tag left out, or \"\", stays as it is); or {{step.values}} of a step that supplied them so"},
         {"name": "answer", "label": "Answer", "type": "string",
          "help": "instead of values: {{step}}, the answer of a task that asked each of the document's fields on its own (fields_from: fields.form of dms.document-fields)"},
+        {"name": "figures", "label": "Figures", "type": "object",
+         "help": "a JSON object keyed by the tag of each picture field, {kind, source, caption}: kind is dot (Graphviz), chart (a bar, line or gantt spec) or svg; the figure is drawn and put in the field, its source kept with the document so a revision redraws it; a source that cannot be drawn is refused, naming the tag"},
     ],
 }
 

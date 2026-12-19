@@ -131,6 +131,12 @@
               "label": "What could not be established",
               "type": "text",
               "help": "what was not established or not shown, in a few sentences; empty only if nothing was missing"
+            },
+            {
+              "name": "figures",
+              "label": "Figures of the chunk",
+              "type": "text",
+              "help": "one JSON object keyed by the tag of each picture field of the document, {kind: dot, chart or svg, source, caption}; empty when there is none"
             }
           ],
           "instructions": [
@@ -503,6 +509,7 @@
           "params": {
             "fields": "{{fill.fields}}",
             "gaps": "{{fill.gaps}}",
+            "figures": "{{fill.figures}}",
             "agent": "{{fill.by_name}}",
             "by_kind": "{{fill.by_kind}}",
             "outside": "{{fill.outside}}"

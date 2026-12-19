@@ -459,6 +459,9 @@ def act_fill_document(engine, run, step, params, actor):
             raise ValueError(f"Nothing could be written into {chunk.get('key') or docref}: the analyst's answers changed none of its fields")
         person = list((got or {}).get("person") or [])   # this document's fields the template says a person answers: marked, never written
         left = _mark_persons(hub, engine, run, actor, ref)   # the last chunk: a person's fields in every document are marked too
+    drew, refused = "", ""
+    if str(params.get("figures") or "").strip() and not by_person:   # figures the analyst drew: data, checked by document control
+        drew, refused = _draw_figures(engine, run, step, actor, docref, params.get("figures"))
     gaps = str(params.get("gaps") or "").strip()
     left_out = ""
     if dropped:   # a citation of a document it was not shown: no source, and said once beside the gaps (at most MAX_LEFT_OUT names)
@@ -471,17 +474,30 @@ def act_fill_document(engine, run, step, params, actor):
     elif person:
         for_person = f"for a person to answer: {_named([(name, t) for t in person])}."
     commented = ""
-    if gaps or left_out or for_person:
+    if gaps or left_out or for_person or refused:
         commented = _comment(engine, run, ref, " ".join(x for x in (
             f"{name}: {'what is still not known' if by_person else 'what the analyst agent could not establish'}. {gaps}"[:MAX_GAPS + 200] if gaps else f"{name}:",
-            left_out, for_person) if x), by_person=by_person or not (gaps or left_out),
+            left_out, for_person, refused) if x), by_person=by_person or not (gaps or left_out),
             says=" Its gaps are a comment on the submission." if gaps else " The documents left out are a comment on the submission."
-            if left_out else " The fields for a person to answer are a comment on the submission.")
+            if left_out else " The fields for a person to answer are a comment on the submission." if for_person
+            else " The figures left for a person are a comment on the submission.")
     unanswered = marked - len(person) if person else marked
     return {"written": written, "marked": marked, "document": docref,
-            "summary": f"Wrote {written} field(s) of {name} in {key}"
+            "summary": f"Wrote {written} field(s) of {name} in {key}" + (f", and {drew}" if drew else "")
                        + (f", and marked {unanswered} the analyst could not answer {MARK} in red for a person" if unanswered else "")
                        + (f", and marked {len(person)} the template says a person answers" if person else "") + "." + commented}
+
+
+def _draw_figures(engine, run, step, actor, docref: str, figures) -> tuple[str, str]:
+    """The figures the analyst gave (``{tag: {kind, source, caption}}``, as text) drawn into the picture fields of the chunk's document
+    by document control's ``dms.fill-document``, which checks every source and refuses the lot in words that name each figure. A figure
+    that is refused never stops the fields' words, already written: it is left for a person and named. ``(what was drawn, what was
+    refused)``, one of them empty."""
+    try:
+        got = next(m.module for m in engine.hub.pack.modules if m.id == "dms").lib.templates.act_fill_document(engine, run, step, {"document": docref, "figures": figures}, actor)
+    except ValueError as e:
+        return "", f"Its figures were not drawn, for a person to make: {str(e)[:600]}"
+    return "drew its figures" if got else "", ""
 
 
 def _comment(engine, run, ref: str, words: str, by_person: bool, says: str) -> str:
