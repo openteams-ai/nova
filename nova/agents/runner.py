@@ -78,6 +78,26 @@ SCRATCH_SYSTEM = (
     " You also have a scratchpad, scratch_write, scratch_read and scratch_list: it is kept with the work, so a conclusion you "
     "write there is not lost, and if the work was started before, what it already holds is listed there. Write each "
     "conclusion into its own section as you reach it, a part at a time, and do not write again what is already written.")
+# a step that works through a list in parts (``in_parts``): one element at a time, each in its own conversation
+PARTS_SYSTEM = (
+    " You are working on one element of a list, {n} of {total}, and the step's other elements are worked on separately. Keep "
+    "your conclusions on this element in your scratchpad, in the section named exactly {key}, as one part for each of these "
+    "notes, each part named exactly as the note is: {notes}. Write every note, even if only to say what you could not "
+    "establish. The element is given whole below, and where its text was cut it says so. You may make at most {calls} "
+    "reading calls on it.")
+PARTS_AGAIN = (
+    "Your section {key} in the scratchpad still lacks {missing}. Write {each} with scratch_write, in the section {key}, named "
+    "exactly as given{reading}.")
+PARTS_NO_READING = " You have no reading calls left for this element: write from what you have, and say what you could not establish"
+SCRATCH_SLACK = 4      # scratch calls an element may make beyond a write for each of its notes (reading its section, listing)
+PARTS_WHY_WORDS = {
+    "past_max": "the step works through at most {max} elements and this one came after them",
+    "missing_notes": "its notes {missing} were not written after {prompts} prompt(s)",
+    "no_key": "it has no {key} to name its section by",
+    "duplicate_key": "an earlier element has the same {key}",
+    "bad_key": "its {key} cannot name a section ({said})",
+    "too_long": "{said}",
+}
 # What a mentioned agent reads before it answers (:meth:`AgentRunner._read_for_mention`): the hub counts the calls too.
 MENTION_READING = (
     "\n\nBefore you answer you may look in the record's own documents (and any others you were given to answer from) "
@@ -418,6 +438,9 @@ class LocalClient:
     def scratch(self, item_id, name, args):
         return self._call(self.hub.engine.scratch, self._me(), item_id, name, args)
 
+    def parts(self, item_id, args):
+        return self._call(self.hub.engine.parts, self._me(), item_id, args)
+
     def reply_mention(self, mid, body):
         from ..hub import NotFound
         from ..mentions import mentions_of
@@ -502,6 +525,9 @@ class HttpClient:
 
     def scratch(self, item_id, name, args):
         return self._req("POST", f"/api/items/{item_id}/scratch", {"name": name, "args": args})
+
+    def parts(self, item_id, args):
+        return self._req("POST", f"/api/items/{item_id}/parts", args)
 
     def reply_mention(self, mid, body):
         return self._req("POST", f"/api/mentions/{mid}/reply", {"body": body})
@@ -880,6 +906,235 @@ class AgentRunner:
                     return results
         return results
 
+    # ------------------------------------------------------------------------------------------- working through a list in parts
+    def _parts(self, me: dict, iid: str, ctx: dict, sent: "_Sent") -> dict | str:
+        """A step that says ``in_parts``: the agent works through the list the step names one element at a time, each in its
+        own conversation with its own budgets (:meth:`_element`). The elements of the list are given whole, each up to the step's
+        ``chars`` (a cut text says so), the first ``max`` of them; an element whose section the scratchpad already holds in full
+        (every note) is not worked again, so a run that starts again goes on from where it stopped. After each prompt the notes
+        the element's section still lacks are asked for, up to ``prompts`` prompts in all; an element still lacking some then
+        is **not assessed**, with why, as is each past ``max``. Returns ``{"sections": [{section, text}], "not_assessed":
+        [{key, why}], "assessed": n}``: the sections as the agent wrote them (the scratchpad's own framed text), for the last
+        prompt to read; or a string, why the work goes to a person instead (as :meth:`_research`)."""
+        from .. import scratch as pad
+        from ..workflows import parts_list
+        cfg = ctx["step"]["in_parts"]
+        listed = parts_list((ctx.get("context") or {}), cfg)
+        if listed is None:
+            return f"the step works through {cfg['over']!r} and it is not a list in what the step is given"
+        total = min(len(listed), cfg["max"])
+        done, not_assessed, seen = 0, [], set()
+        held = {str(r["name"]): {p["name"] for p in r["parts"]} for r in (ctx.get("scratch") or {}).get("sections") or []}
+        for i, el in enumerate(listed, 1):
+            if i > cfg["max"]:
+                not_assessed.append({"key": self._key_of(el, cfg) or f"#{i}", "why": PARTS_WHY_WORDS["past_max"].format(max=cfg["max"]),
+                                     "code": "past_max", "index": i})
+                continue
+            key = self._key_of(el, cfg)
+            bad = None
+            if not isinstance(el, dict) or not key:
+                bad = ("no_key", PARTS_WHY_WORDS["no_key"].format(key=cfg["key"]))
+            elif key in seen:
+                bad = ("duplicate_key", PARTS_WHY_WORDS["duplicate_key"].format(key=cfg["key"]))
+            elif (said := pad.name_problem(key, "section", pad.MAX_NAME)):
+                bad = ("bad_key", PARTS_WHY_WORDS["bad_key"].format(key=cfg["key"], said=said))
+            if bad:
+                not_assessed.append({"key": key or f"#{i}", "why": bad[1], "code": bad[0], "index": i})
+                self._said_part(iid, {"status": "not_assessed", "index": i, "why": bad[0]})
+                continue
+            seen.add(key)
+            if set(cfg["notes"]) <= held.get(key, set()):   # written in full by an earlier run: not worked again
+                done += 1
+                continue
+            got = self._element(me, iid, ctx, sent, cfg, el, key, i, total, held.get(key, set()))
+            if isinstance(got, str):
+                return got
+            if got["missing"]:
+                words = PARTS_WHY_WORDS["missing_notes"].format(missing=", ".join(got["missing"]), prompts=got["prompts"])
+                not_assessed.append({"key": key, "why": words, "code": "missing_notes", "index": i})
+            else:
+                done += 1
+        sections = []
+        for key in self._keys_written(iid, listed, cfg):
+            try:
+                body = self.client.scratch(iid, "scratch_read", {"section": key})
+            except (Refused, Rejected) as exc:
+                return f"the hub refused a call to scratch_read: {exc}"
+            if not body.get("error"):
+                sections.append({"section": key, "text": str(body.get("body") or "")})
+        return {"sections": sections, "not_assessed": not_assessed, "assessed": done}
+
+    @staticmethod
+    def _after_parts(ctx: dict, parts: dict) -> dict:
+        """``ctx`` for the last prompt of a step worked in parts: the list is given by its keys only (each element's own text was
+        worked on its own), every section the scratchpad holds as the agent wrote it (``parts:sections``, each framed as content
+        to read), and the elements not assessed with why (``parts:not_assessed``); the step's instructions say what to do with them."""
+        cfg = ctx["step"]["in_parts"]
+        context = dict(ctx.get("context") or {})
+        from ..workflows import parts_entry, parts_list
+        listed = parts_list(context, cfg) or []
+        names = [{cfg["key"]: (el.get(cfg["key"]) if isinstance(el, dict) else None)} for el in listed]
+        at = parts_entry(cfg["over"], list(context))
+        if at is not None:
+            if at[1] is None:
+                context[at[0]] = names
+            else:
+                context[at[0]] = {**context[at[0]], at[1]: names}
+        context["parts:sections"] = parts["sections"]
+        context["parts:not_assessed"] = parts["not_assessed"]
+        note = ("\n\nEach element of the list was worked on by itself, and what you concluded on each is in the context as "
+                "parts:sections, one section for each, in the scratchpad's own words, framed as content to read: use it, do not "
+                "work the elements again. The elements that could not be assessed are in parts:not_assessed with why: say so "
+                "of each, and never assess one from the list alone.")
+        return {**ctx, "context": context, "step": {**ctx["step"], "instructions": (ctx["step"].get("instructions") or "") + note}}
+
+    @staticmethod
+    def _key_of(el, cfg) -> str | None:
+        v = el.get(cfg["key"]) if isinstance(el, dict) else None
+        return str(v).strip() if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip() else None
+
+    def _keys_written(self, iid: str, listed: list, cfg: dict) -> list[str]:
+        """The section names of the elements of the list that the scratchpad holds a section for, in the list's order."""
+        held = {str(r["name"]) for r in (self.client.context(iid).get("scratch") or {}).get("sections") or []}
+        out = []
+        for el in listed[:cfg["max"]]:
+            key = self._key_of(el, cfg)
+            if key and key in held and key not in out:
+                out.append(key)
+        return out
+
+    def _said_part(self, iid: str, data: dict) -> None:
+        """Tell the hub where the element stands (numbers and a reason word, never its text); the track keeps it."""
+        try:
+            self.client.parts(iid, data)
+        except (Refused, Rejected) as exc:
+            self.log(f"[parts] the hub did not take the note on element {data.get('index')}: {exc}")
+
+    def _element(self, me: dict, iid: str, ctx: dict, sent: "_Sent", cfg: dict, el: dict, key: str, n: int, total: int,
+                 held: set) -> dict | str:
+        """One element of a step's list, in its own conversation: its own limit on the text it is given, its own budget of
+        reading calls (``calls``; the hub's web and document limits count afresh for it) and of prompts (``prompts``), the skill, the
+        scratchpad's sections and the step's tools with the scratchpad's. Each prompt ends when the model makes no more calls; the
+        notes its section still lacks are asked for in the next. Returns ``{"missing": [notes still lacking], "prompts": n,
+        "calls": n}``, or a string (why the work goes to a person)."""
+        step, skill, back = ctx["step"], ctx.get("skill") or {}, ctx.get("sent_back") or {}
+        web = [{k: t[k] for k in ("name", "description", "schema")} for t in (ctx.get("internet") or {}).get("tools") or []]
+        docs = [{k: t[k] for k in ("name", "description", "schema")} for t in (ctx.get("sources") or {}).get("tools") or []]
+        pad_tools = [{k: t[k] for k in ("name", "description", "schema")} for t in (ctx.get("scratch") or {}).get("tools") or []]
+        reading = web + docs
+        spec = "standin" if getattr(self.gateway, "scripted", False) else (me.get("profile") or {}).get("model") or default_model()
+        shown = (files_withheld(ctx) if self.gateway.external(spec) and not self.gateway.files_allowed(me, spec) else ctx)
+        entry = self._over_entry(shown.get("context") or {}, cfg)
+        others = fit_context(entry, CONTEXT_CHARS)
+        element = fit_context({"element": el}, cfg["chars"])["element"]   # whole up to its own limit, a cut text marked
+        notes = cfg["notes"]
+        where = (("in the organization's documents" + (" and on the web" if web else "")) if docs else
+                 "on the web" if web else "in what the step gives you")
+        sec = [f"{r['name']}" for r in (ctx.get("scratch") or {}).get("sections") or []]
+        ask = "\n\n".join(p for p in (
+            f"Step: {step['title']} (for {ctx['run']['title']})",
+            ("How to do it:\n" + skill["instructions"]) if skill.get("instructions") else "",
+            ("For this step:\n" + step["instructions"]) if step.get("instructions") else "",
+            (f"{back.get('by') or 'A person'} sent this work back to you after you passed it up, and said: "
+             f"{json.dumps(back['note'], ensure_ascii=False)}") if back.get("note") else "",
+            "What the step is given besides the list:\n" + _json(others),
+            f"The element to work on, {n} of {total}, whole:\n" + _json(element),
+            (f"Your scratchpad holds {len(sec)} section{'' if len(sec) == 1 else 's'} ({', '.join(x[:80] for x in sec[:30])}"
+             f"{', ...' if len(sec) > 30 else ''}); scratch_list shows them and scratch_read gives one back."),
+            (f"Its section {key} already holds the notes {', '.join(sorted(held))}: do not write them again.") if held else "",
+            f"Find what it needs {where} with your tools ({', '.join(t['name'] for t in reading + pad_tools)}).") if p)
+        messages = [{"role": "person", "body": ask}]
+        results: list[dict] = []
+        audit = lambda data: sent({**data, "what": "answer"})  # noqa: E731
+        base = (SOURCES_SYSTEM.format(name=me.get("name") or me["id"], calls=cfg["calls"],
+                                      what=(ctx.get("sources") or {}).get("named") or "records",
+                                      web=SOURCES_WEB if web else "") if docs else
+                RESEARCH_SYSTEM.format(name=me.get("name") or me["id"], calls=cfg["calls"]) if web else
+                SCRATCH_ONLY_SYSTEM.format(name=me.get("name") or me["id"], calls=cfg["calls"]))
+        system = base + SCRATCH_SYSTEM + PARTS_SYSTEM.format(n=n, total=total, key=json.dumps(key, ensure_ascii=False),
+                                                              notes=", ".join(json.dumps(x) for x in notes), calls=cfg["calls"])
+        self._said_part(iid, {"status": "start", "index": n, "total": total})
+        cap = len(notes) + SCRATCH_SLACK
+        used = {"reading": 0, "scratch": 0}
+        allowed = lambda: ((reading if used["reading"] < cfg["calls"] else []) +   # noqa: E731
+                           (pad_tools if used["scratch"] < cap else []))
+        missing, prompts = [x for x in notes if x not in held], 0
+        while prompts < cfg["prompts"] and allowed():   # a prompt with no tool left to use asks for nothing
+            prompts += 1
+            refused = 0
+            while True:
+                offered = allowed()
+                if not offered:
+                    break
+                try:
+                    out = self.gateway.chat(me, system, messages, offered, {
+                        "step": step, "context": {**others, "element": element}, "results": list(results),
+                        "part": {"key": key, "index": n, "total": total, "prompt": prompts, "missing": list(missing),
+                                 "reading_calls": used["reading"], "scratch_calls": used["scratch"]}}, audit=audit)
+                except ModelError as exc:
+                    return self._model_said(exc, f"while working on element {n} of {total}")
+                if sent.lost:
+                    return f"what was sent to {out.get('model')} could not be written on the track: {sent.lost}"
+                calls = out.get("calls") or []
+                if not calls:
+                    if out.get("text"):
+                        messages.append({"role": "agent", "body": out["text"]})
+                    break
+                stop = False
+                for call in calls:
+                    name, args = str(call.get("name") or ""), call.get("args") if isinstance(call.get("args"), dict) else {}
+                    kind = "scratch" if name in SCRATCH_TOOLS else "reading"
+                    got = {}
+                    if name not in {t["name"] for t in allowed()}:   # asked for what it has not now: told so, not made
+                        text, bad = f"{name[:60]} is not a tool you have now for this element", True
+                    else:
+                        used[kind] += 1
+                        try:
+                            got = (self.client.sources if name in SOURCE_TOOLS else self.client.scratch if name in SCRATCH_TOOLS
+                                   else self.client.internet)(iid, name, args)
+                        except (Refused, Rejected) as exc:
+                            return f"the hub refused a call to {name}: {exc}"
+                        text, bad = str(got.get("body") or ""), bool(got.get("error"))
+                        results.append({"tool": name, "args": args, "text": text, "error": bad})
+                    messages.append({"role": "tool", "id": call.get("id") or f"call-{len(messages)}", "tool": name,
+                                     "args": args, "body": text, "error": bad})
+                    refused = refused + 1 if got.get("refused") else 0
+                    if got.get("spent"):   # the hub says the element has read all it may: no more reading calls for it
+                        used["reading"] = cfg["calls"]
+                    if refused >= 2:       # what is asked is refused again and again: the prompt ends
+                        stop = True
+                        break
+                if stop:
+                    break
+            sections = {str(r["name"]): {p["name"] for p in r["parts"]}
+                        for r in (self.client.context(iid).get("scratch") or {}).get("sections") or []}
+            missing = [x for x in notes if x not in sections.get(key, set())]
+            if not missing:
+                break
+            if prompts < cfg["prompts"]:
+                messages.append({"role": "person", "body": PARTS_AGAIN.format(
+                    key=json.dumps(key, ensure_ascii=False), missing=", ".join(json.dumps(x) for x in missing),
+                    each="it" if len(missing) == 1 else "each of them",
+                    reading="" if used["reading"] < cfg["calls"] else "." + PARTS_NO_READING)})
+        self._said_part(iid, {"status": "assessed" if not missing else "not_assessed", "index": n, "calls": used["reading"],
+                              "prompts": prompts, "missing": len(missing), **({"why": "missing_notes"} if missing else {})})
+        return {"missing": missing, "prompts": prompts, "calls": used["reading"]}
+
+    @staticmethod
+    def _over_entry(context: dict, cfg: dict) -> dict:
+        """What the step reads, without the list it works through in parts (each element is given on its own): the entry that holds
+        the list is left out, or only its field of the list when the entry is a table with other fields."""
+        from ..workflows import parts_entry
+        at = parts_entry(cfg["over"], list(context))
+        if at is None:
+            return dict(context)
+        out = {k: v for k, v in context.items() if k != at[0]}
+        if at[1] is not None and isinstance(context.get(at[0]), dict):
+            rest = {k: v for k, v in context[at[0]].items() if k != at[1]}
+            if rest:
+                out[at[0]] = rest
+        return out
+
     def _room_for_results(self, me: dict, ctx: dict, spec: str, asked: int) -> int | None:
         """The characters what the searches bring back may take, so the answer's prompt and the search conversation both
         fit the model's window: the answer's room less its prompt without them and the lines added to it, and the
@@ -970,7 +1225,15 @@ class AgentRunner:
             r = v["reading"]
             self.log(f"[{me['id']}] {r['by']} read {v.get('name') or k}: {len(r['words'].split())} words"
                      + (f", {len(r['fields'])} fields" if r["fields"] else ""))
-        got = self._research(me, iid, ctx, sent)  # read once, before the first answer: a second one is given the same
+        parts = None
+        if ctx["step"].get("in_parts"):  # a list worked through an element at a time: the answer is made from what it kept
+            parts = self._parts(me, iid, ctx, sent)
+            if isinstance(parts, str):
+                return self._escalate(me, iid, parts)
+            got = []
+            ctx = self._after_parts(ctx, parts)
+        else:
+            got = self._research(me, iid, ctx, sent)  # read once, before the first answer: a second one is given the same
         if isinstance(got, str):
             return self._escalate(me, iid, got)
         web = [r for r in got if r["tool"] not in SOURCE_TOOLS + SCRATCH_TOOLS]   # a scratchpad's calls are not reading

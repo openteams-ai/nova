@@ -5798,6 +5798,8 @@ class Engine:
         }
         if per_visit:
             out["per_visit"] = per_visit
+        if step.in_parts:  # the agent works through a list one element at a time (``AgentRunner._parts``)
+            out["step"]["in_parts"] = dict(step.in_parts)
         kept = item.get("agent_draft")
         if isinstance(kept, dict) and kept.get("step") == item["step_id"]:  # what an agent had when it passed this up
             out["agent_draft"] = {"by": kept.get("by"), "answer": kept.get("answer")}
@@ -5824,10 +5826,24 @@ class Engine:
             out["scratch"] = {
                 "tools": [{k: t[k] for k in ("name", "description", "schema")} for t in pad.TOOLS]
                 if member.get("kind") == "agent" else [],
-                **pad.progress(doc, step.scratch.get("expected")),
+                **pad.progress(doc, self._expected(step, item, data)),
                 # what is already written, from an earlier visit or an earlier run of the step: names and sizes, never the words
                 "sections": pad.rows(doc)}
         return out
+
+    def _expected(self, step, item: dict, data: dict | None = None) -> int | None:
+        """How many sections a step's scratchpad is expected to hold: what the step says, or for one that works in parts, the elements
+        of its list it will go through (the list itself when the view is built, the count the runner told the hub after)."""
+        if step.scratch.get("expected"):
+            return step.scratch["expected"]
+        if not step.in_parts:
+            return None
+        if data is not None:
+            got = wfmod.parts_list(data, step.in_parts)
+            if isinstance(got, list):
+                return min(len(got), step.in_parts["max"]) or None
+        seen = item.get("parts_seen") if isinstance(item.get("parts_seen"), dict) else {}
+        return int(seen["total"]) if seen.get("step") == item.get("step_id") and seen.get("total") else None
 
     # ------------------------------------------------------------------ what a step reads of the web
     def _internet_state(self, item: dict, data: dict | None = None) -> dict:
@@ -6094,10 +6110,10 @@ class Engine:
                         **base, "status": "ok", "section": got["section"], "part": got["part"], "size": got["size"],
                         "total": got["total"], "sections": got["sections"], "replaced": got["replaced"]})
                 return {"body": f"Kept: section '{got['section']}', part '{got['part']}', {got['size']:,} characters "
-                                f"({pad.progress_words(pad.get(hub, item_id), step.scratch.get('expected'))}).", "error": False}
+                                f"({pad.progress_words(pad.get(hub, item_id), self._expected(step, item))}).", "error": False}
             doc = pad.get(hub, item_id)
             if name == "scratch_list":
-                return {"body": pad.framed(pad.listing(doc, step.scratch.get("expected"))), "error": False}
+                return {"body": pad.framed(pad.listing(doc, self._expected(step, item))), "error": False}
             got = pad.read(doc, args["section"], args.get("part"))
             return {"body": pad.framed(pad.reading(got)[:pad.LIST_LIMIT]), "error": False}
         except pad.Refusal as exc:
@@ -6122,8 +6138,57 @@ class Engine:
             parts = [{"name": p["name"], "size": p["size"], "text": pad.framed(p["text"]) if framed else p["text"]}
                      for p in sorted(sec["parts"].values(), key=lambda p: (p.get("n") or 0, p["name"]))]
             sections.append({"name": sec["name"], "size": sec["size"], "at": sec.get("at"), "by": sec.get("by"), "parts": parts})
-        return {"item": item_id, "step": step.id, **pad.progress(doc, (step.scratch or {}).get("expected")),
-                "words": pad.progress_words(doc, (step.scratch or {}).get("expected")), "sections": sections}
+        expected = self._expected(step, item) if step.scratch is not None else None
+        return {"item": item_id, "step": step.id, **pad.progress(doc, expected),
+                "words": pad.progress_words(doc, expected), "sections": sections}
+
+    # ------------------------------------------------------------------ an agent working through a list in parts
+    PARTS_STATUS = {"start", "assessed", "not_assessed"}
+    PARTS_WHY = {"past_max", "missing_notes", "no_key", "duplicate_key", "bad_key", "too_long"}
+
+    @_as_reader
+    def parts(self, member: dict, item_id: str, args) -> dict:
+        """What the runner says of an agent working a step through its list in parts (``in_parts``), one call for each element
+        it starts and each it ends: ``{"status": "start", "index", "total"}`` gives the element a fresh count of its reading calls and
+        characters (the web's and the documents'; what was seen, the addresses and documents the answer may cite, is kept), and
+        keeps ``total`` for the scratchpad's progress; ``"assessed"`` and ``"not_assessed"`` (with a ``why`` of
+        :attr:`PARTS_WHY`) end it, with the calls and prompts it took and the notes still missing. Each is on the track
+        (``agent.parts``): numbers and a reason word, never a key or a word of the work. ``{"body", "error"}``."""
+        from .hub import Denied
+        hub = self.hub
+        item, run, wf, step = self._opened(member, item_id)
+        if member.get("kind") != "agent" or item["status"] != "claimed" or item.get("claimed_by") != member["id"]:
+            raise Denied("only the agent working on the step reports its parts")
+        if not step.in_parts:
+            raise Denied("this step does not work in parts")
+        if hub.is_web_agent(member):
+            why = web_access.work_barred(hub, member, item, wf, step, taking=False)
+            if why:
+                raise Denied(why)
+        args = args if isinstance(args, dict) else {}
+        status = args.get("status")
+
+        def whole(name: str, low: int = 0, high: int = 1000000):
+            v = args.get(name)
+            return v if isinstance(v, int) and not isinstance(v, bool) and low <= v <= high else None
+        data = {"agent": member["id"], "item": item_id, "step": step.id, "status": status, "index": whole("index", 1, 100000),
+                "total": whole("total", 0, 100000)}
+        if status not in self.PARTS_STATUS or data["index"] is None:
+            return {"body": "parts: a status (start, assessed or not_assessed) and the element's number", "error": True}
+        if status == "start":
+            items, since, sid = hub.db.items, item.get("step_started_at"), item["step_id"]
+            for seen in ("internet_seen", "sources_seen"):   # a fresh count for the element; what was seen stays
+                items.update({"_id": item_id, f"{seen}.since": since, f"{seen}.step": sid},
+                             {"$set": {f"{seen}.calls": 0, **({f"{seen}.chars": 0} if seen == "internet_seen" else {})}})
+            if data["total"] is not None:
+                items.update({"_id": item_id}, {"$set": {"parts_seen": {"step": sid, "total": data["total"]}}})
+        else:
+            data.update({k: whole(k, 0, 100000) for k in ("calls", "prompts", "missing")})
+            if status == "not_assessed":
+                data["why"] = args.get("why") if args.get("why") in self.PARTS_WHY else "missing_notes"
+        hub.track.append(member, "agent.parts", f"item:{item_id}", run_id=run["id"], cause=item.get("cause"),
+                         data={k: v for k, v in data.items() if v is not None})
+        return {"body": "Kept.", "error": False}
 
     def _sources_keep(self, item: dict, hits: list[dict], state: dict, warmed: bool = False) -> None:
         """Keep, for the visit, the documents a passage of which the agent was shown (at most ``srcs.MAX_SEEN``), by key
