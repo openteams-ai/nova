@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.67"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.69"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -113,6 +113,8 @@ CORE_CONTRACT = "1.67"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.65: the mention an agent is given (``context``) says ``follow_up`` when a person's reply in a thread it is in gave it (not an @ to it); in the thread, each of its own earlier replies is marked ``yours``, the replies are the latest 20 within 12000 characters (the first comment always), and ``left_out`` counts those not given; ``mention_search`` answers also say ``searched`` (documents looked in), ``found`` (passages) and ``withheld`` (files kept from its model), counts only.
 # 1.66: ``Engine.sources_shown(run, step_id)``: the documents the agent working a step was shown a passage of in the visit (a copy of what the hub kept; ``{doc, ref, key, number, title}``), for a script or guard that holds what an agent cites to what it was shown
 # 1.67: a workflow step's ``scratch`` (``true``, or ``{"expected": n}``, for a plain skill task an agent does): the agent is given three tools, ``scratch_write`` (a section, a part of it and its words), ``scratch_read`` and ``scratch_list``, over a scratchpad kept with the work item in the database (``scratch``, ``nova/scratch.py``), so a run that starts again finds the sections already written; limits on a part, a section, the sections of an item, its characters in all and its writes; every text given back is framed as an agent's words written after reading outside words; the step's view (``context``) says ``scratch``: the tools, the sections written (names and sizes) and how many of those expected; people who may see the item read it, read only (``GET /api/items/<id>/scratch``, the record page's Scratchpad); each write is ``agent.scratch`` on the track by section, part and size, never the words
+# 1.68: ``agent.sources`` on the track also keeps, for each passage a search shows (at most 10, ``hits``) or a read shows (``read``), ``{doc, ref, version, n, where}`` and, for a file, ``blob`` (its full SHA-256): the version of the record read at that call, the passage number and its place (a page and headings, at most 200 characters); still never a passage's text
+# 1.69: words Nova wrote may name records by key apart from the words (``nova/keylinks.py``): a field spec's ``help_links`` and ``Hub.update_record``'s ``comment_links`` (kept on the version, given to the history as a row's ``note_links``) are ``[{"at": offset, "key": "DOC-12"}]``, kept only where the words hold that whole key; the web page links each key for a reader who may open the record and leaves it as text for anyone else, and a key that appears in the words without being listed is never linked
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

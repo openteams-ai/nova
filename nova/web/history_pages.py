@@ -175,7 +175,8 @@ class HistoryPages:
         mark = " hist-repeat muted" if repeat else ""
         note = r.get("note") if note is None else note
         icon, word = next(((i, w) for k, i, w in KINDS if k == r["kind"]), ("•", e(schema_human(r["kind"]))))
-        said = f'<p class="muted hist-note">“{e(note)}”</p>' if note else ""
+        # the keys the writer of the note named in it are links for a reader who may open the record (never any other key in it)
+        said = f'<p class="muted hist-note">“{self.linked_words(note, r.get("note_links"))}”</p>' if note else ""
         ran = "".join(f"<li>{e(x['said'] or x['title'] or '')}</li>" for x in r.get("ran") or [] if x.get("said") or x.get("title"))
         ran = f'<ul class="plain muted hist-ran">{ran}</ul>' if ran else ""
         label = f'<span class="muted">{e(r["change"])}</span>' if r["hidden"] else f"<b>{e(r['change'])}</b>"
