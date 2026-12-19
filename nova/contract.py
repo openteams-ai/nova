@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.69"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.77"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -115,6 +115,7 @@ CORE_CONTRACT = "1.69"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.67: a workflow step's ``scratch`` (``true``, or ``{"expected": n}``, for a plain skill task an agent does): the agent is given three tools, ``scratch_write`` (a section, a part of it and its words), ``scratch_read`` and ``scratch_list``, over a scratchpad kept with the work item in the database (``scratch``, ``nova/scratch.py``), so a run that starts again finds the sections already written; limits on a part, a section, the sections of an item, its characters in all and its writes; every text given back is framed as an agent's words written after reading outside words; the step's view (``context``) says ``scratch``: the tools, the sections written (names and sizes) and how many of those expected; people who may see the item read it, read only (``GET /api/items/<id>/scratch``, the record page's Scratchpad); each write is ``agent.scratch`` on the track by section, part and size, never the words
 # 1.68: ``agent.sources`` on the track also keeps, for each passage a search shows (at most 10, ``hits``) or a read shows (``read``), ``{doc, ref, version, n, where}`` and, for a file, ``blob`` (its full SHA-256): the version of the record read at that call, the passage number and its place (a page and headings, at most 200 characters); still never a passage's text
 # 1.69: words Nova wrote may name records by key apart from the words (``nova/keylinks.py``): a field spec's ``help_links`` and ``Hub.update_record``'s ``comment_links`` (kept on the version, given to the history as a row's ``note_links``) are ``[{"at": offset, "key": "DOC-12"}]``, kept only where the words hold that whole key; the web page links each key for a reader who may open the record and leaves it as text for anyone else, and a key that appears in the words without being listed is never linked
+# 1.77: an agent's answer to a comment inside an office file goes into the session people have open (``Coedit.reply``): the seat sends it as a reply under the comment (``.uno:ReplyComment``), made by Nova from the answer's words and never a step of a model's plan, and saves it as the agent's comments-only version (``Wopi.commit(..., reply=True)``). The authority is the comment writer's right to comment (``Wopi.may_reply``), so a document in review takes a reply. ``Wopi.reply_in_file`` answers ``{"where": "live"}`` then; when the seat cannot, the reply is held in ``office_replies`` with ``seat`` saying why (the record page says it). No stored data changes.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

@@ -728,7 +728,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             if got["where"] != "record":
                 with self.db:
                     self.answered(member, ref, anchor, only=row["id"])
-                return {"id": got["id"], "body": body, "in_file": got["where"] == "file", "held": got["where"] == "held"}
+                return {"id": got["id"], "body": body, "in_file": got["where"] in ("file", "live"), "held": got["where"] == "held"}
             body += (f"\n\n(This answers a comment in {row.get('file') or 'the file'}. It could not be written into the "
                      f"file: {got['why']}.)")
         with self.db:  # the thread and the mark that it is answered stand or fall together

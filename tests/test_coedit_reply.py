@@ -1,11 +1,19 @@
-"""An agent's reply to a comment inside a file, sent live through the seat (issue #193, phase P6a: the spike).
+"""An agent's reply to a comment inside a file, sent live through the seat (issue #193, phase P6).
 
-Against the test Collabora: the seat joins a document that already holds comments, sends ``.uno:ReplyComment`` with the
-parent's ``Id`` and the words, reads back the ``comment:`` Add that names the parent, saves, and the saved file's comments
-(``filecomments.comments_in``) show the reply threaded under the parent. For Word and OpenDocument text."""
+``test_a_reply_sent_over_the_seat...`` is the spike (P6a): against the test Collabora, the seat joins a document that already
+holds comments, sends ``.uno:ReplyComment`` with the parent's ``Id`` and the words, reads back the ``comment:`` Add that names
+the parent, saves, and the saved file's comments (``filecomments.comments_in``) show the reply threaded under the parent, for
+Word and OpenDocument text.
+
+The rest is Nova's side (P6b): ``Wopi.reply_in_file`` routes a reply through the seat when people have the file open
+(``Coedit.reply``), and holds it when the seat cannot send it. Where a test needs Collabora's word it runs against the test
+Collabora (a person's view is a second socket); the others drive the seat with a stand-in transport that answers as
+Collabora does (the list of comments, the Add, the save, which reaches Nova's own WOPI endpoint with the seat's token)."""
 
 import json
 import pathlib
+import time
+import urllib.parse
 
 import pytest
 
@@ -14,11 +22,15 @@ from nova import filecomments
 from nova.hub import member_ref
 from nova.integrations import collabora as cool
 from nova.integrations import coedit as ce
-from nova.integrations.wopi import Wopi
+from nova.integrations.wopi import Wopi, REPLIED_BY
 from nova.live import Live
+from nova.mentions import mentions_of
 
 import coedit_host as H
 from test_coedit import AGENT, PERSON, asked
+from test_file_comment_store import _first, _thread
+from test_office import _call, docs, mock_cool  # noqa: F401 - fixtures
+from test_office_comments import _kept
 
 FIXTURES = pathlib.Path(__file__).parent / "data" / "file-comments"
 KINDS = {"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -107,4 +119,257 @@ def test_a_reply_sent_over_the_seat_is_threaded_under_its_parent_and_survives_th
         assert len(mine) == 1 and mine[0]["parent"] == parent["key"]
         assert hub.member(AGENT)["name"] == mine[0]["author"]
     finally:
+        gen.close()
+
+
+# ------------------------------------------------------------------------------------------------ the reply, from the answer on
+LONG_AGO = "2999-01-01T00:00:00.000Z"
+PEOPLE = {"rana": "Rana Haddad", "amara": "Amara Okafor", "liam": "Liam Fraser", "jo": "Jo Tremblay"}
+
+
+def file_mention(hub, ref, name, key, writer):
+    """The mention Nova makes of a comment inside the file that names the agent (written by ``writer``, saved by them)."""
+    mentions_of(hub).mention(M(hub, writer), ref, f"@{AGENT} please check", anchor=f"file:file:{key}", quote="please check",
+                             field="file", file=name, comment=key, thread=key, writer=writer)
+    return hub.db.mentions.find_one({"member": AGENT, "comment": key})
+
+
+def open_it(w, hub, ref, who="rana"):
+    """Someone has the file open: the session holds a live lock."""
+    rec = hub.read_record(M(hub, who), ref)
+    sess = w.open(M(hub, who), ref, "file", rec["file"]["blob"])
+    w.db.update({"_id": sess["_id"]}, {"$set": {"lock": {"id": "L1", "exp": LONG_AGO, "by": who}}})
+    return w.db.get(sess["_id"])
+
+
+def versions_of(hub, ref):
+    rtype, rid = ref.split("/", 1)
+    return list(hub.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", 1)]))
+
+
+def words_of(hub, ref):
+    rec = hub.read_record(M(hub, "rana"), ref)
+    data, _ = hub.read_file(M(hub, "rana"), ref, rec["file"]["blob"])
+    return data
+
+
+class Seats:
+    """A stand-in for Collabora's websocket that answers as Collabora does, for the reply seat: the list of the document's
+    comments, the Add for a reply (``silent``: none), and a save that reaches Nova's own WOPI endpoint with the seat's token."""
+
+    def __init__(self, w, *, silent=False):
+        self.w, self.silent, self.seats = w, silent, []
+
+    def __call__(self, base, origin, *, deadline):
+        seats = self
+
+        class Seat(ce.CoolSocket):
+            def join(self, docurl):
+                seats.seats.append(self)
+                url = urllib.parse.urlsplit(docurl)
+                self.fid = url.path.rsplit("/", 1)[1]
+                self.token = dict(urllib.parse.parse_qsl(url.query))["access_token"]
+                self.q: list[str] = []
+                self.kind = "text"
+                self.log = ['status: {"type": "text"}']
+                code, _, self.data = seats.wopi("GET", self.fid, self.token, contents=True)
+                assert code == 200, code
+                self.ext = cool.extension(seats.w.db.get(self.fid)["name"])
+
+            def send(self, line):
+                at = self.mark()
+                if "ViewAnnotations" in line:
+                    rows = filecomments.comments_in(self.data, self.ext)
+                    ids = {c["key"]: n for n, c in enumerate(rows, 1)}
+                    self.q.append("commandvalues: " + json.dumps({"comments": [
+                        {"id": ids[c["key"]], "parentId": ids.get(c["parent"], 0), "author": c["author"],
+                         "html": f"<div>{c['text']}</div>", "dateTime": str(c["date"])[:19]} for c in rows]}))
+                return at
+
+            def send_uno(self, command, args=None):
+                at = self.mark()
+                if command == ".uno:ReplyComment" and not seats.silent:
+                    rows = filecomments.comments_in(self.data, self.ext)
+                    parent = rows[int(args["Id"]["value"]) - 1]
+                    self.data, _ = filecomments.add_reply(self.data, self.ext, parent["key"], seats.w.hub.member(
+                        seats.w.verify(self.token, self.fid)["m"])["name"], "SA", "2026-12-18T10:00:00", args["Text"]["value"])
+                    self.q.append("comment: " + json.dumps({"comment": {"action": "Add", "id": "99", "parentId": args["Id"]["value"],
+                                                                          "html": f"<div>{args['Text']['value']}</div>"}}))
+                return at
+
+            def save(self):
+                at = self.mark()
+                sess = seats.w.db.get(self.fid)
+                lock = (sess.get("lock") or {}).get("id", "")
+                code, _, _ = seats.wopi("POST", self.fid, self.token, body=self.data, contents=True,
+                                        headers={"x-cool-wopi-timestamp": sess["modified"], **({"x-wopi-lock": lock} if lock else {})})
+                self.q.append("unocommandresult: " + json.dumps({"commandName": ".uno:Save", "success": code == 200}))
+                return at
+
+            def pump(self, seconds):
+                if self.q:
+                    self.log.append(self.q.pop(0))
+                    return self.log[-1]
+                return None
+
+            def leave(self):
+                self.left = True
+        return Seat(base, origin, deadline=deadline)
+
+    def wopi(self, method, fid, token, *, body=b"", contents=False, headers=None):
+        path = f"/wopi/files/{fid}" + ("/contents" if contents else "")
+        return self.w.handle(method, path, {"access_token": token}, headers or {}, body,
+                             f"{path}?access_token={urllib.parse.quote(token)}")
+
+
+@pytest.fixture
+def ready(docs, mock_cool):
+    """A draft document of rana's, a Wopi with a stand-in socket, and the agent let change documents (its grant)."""
+    hub, ref, blob = docs
+    hub.authz.write([("scheme:documents", "editor", member_ref(AGENT))])
+    w = Wopi(hub, cool.Collabora(mock_cool, "http://hub.test"))
+    hub.wopi = w
+    w.reply_transport = Seats(w)
+    yield hub, ref, blob, w
+    del hub.wopi
+
+
+def thread_by(who: str) -> bytes:
+    return _thread(("a", "", PEOPLE[who], "2026-12-15T09:00:00", "Is the time right?", [AGENT]))
+
+
+def asked_in_file(hub, w, ref, blob, who="rana"):
+    """``who`` saved the file with a comment in it that mentions the agent: its mention row, and the file."""
+    after = _kept(w, hub, ref, blob, "rana", thread_by(who))
+    return hub.db.mentions.find_one({"member": AGENT}), after
+
+
+def agent_replies(hub, ref):
+    got = filecomments.comments_in(words_of(hub, ref), "odt")
+    return [c for c in got if c["text"] == WORDS], got
+
+
+def test_a_reply_goes_into_the_open_session_and_is_the_agents_comments_only_version(ready):
+    hub, ref, blob, w = ready
+    row, after = asked_in_file(hub, w, ref, blob)
+    open_it(w, hub, ref)
+    seats = w.reply_transport
+    before = len(versions_of(hub, ref))
+    got = w.reply_in_file(M(hub, AGENT), row, WORDS)
+    assert (got["where"], got["saved"]) == ("live", True), got
+    mine, rows = agent_replies(hub, ref)
+    assert len(mine) == 1 and mine[0]["parent"] == rows[0]["key"] and mine[0]["author"] == hub.member(AGENT)["name"]
+    last = versions_of(hub, ref)[-1]
+    assert len(versions_of(hub, ref)) == before + 1 and last["actor"] == AGENT and last.get("commented") is True
+    assert REPLIED_BY in (last.get("comment") or "")
+    assert hub.db.office_replies.find_one({"ref": ref})["live"] is True and hub.db.office_replies.find_one({"ref": ref})["applied"] is True
+    assert hub.db.file_comments.get(f"{ref}|file|{mine[0]['sent_key']}")["sent_to"] == [AGENT]   # its words are sent to no one
+    assert not (w.db.find_one({"ref": ref}).get("coedit") or {}) and seats.seats[0].left        # the seat's token is spent
+
+
+def test_a_document_in_review_takes_a_reply_from_the_one_whose_review_it_is(ready):
+    from test_dms_control import approval
+    hub, ref, blob, w = ready
+    row, after = asked_in_file(hub, w, ref, blob, who="amara")
+    hub.update_record(M(hub, "rana"), ref, {"status": "review"})
+    hub.engine.claim(M(hub, "amara"), approval(hub, ref)["id"])
+    open_it(w, hub, ref, "amara")
+    assert w.locked(hub.read_record(M(hub, "rana"), ref))
+    got = w.reply_in_file(M(hub, AGENT), row, WORDS)
+    assert (got["where"], got["saved"]) == ("live", True), got
+    mine, rows = agent_replies(hub, ref)
+    assert len(mine) == 1 and mine[0]["parent"] == rows[0]["key"]
+    last = versions_of(hub, ref)[-1]
+    assert last["actor"] == AGENT and last.get("commented") is True
+    assert hub.records.read(*ref.split("/", 1))["status"] == "review"      # the document is where it was
+
+
+def test_someone_who_may_not_comment_in_the_file_gets_no_seat_and_the_reply_waits(ready):
+    hub, ref, blob, w = ready
+    row, after = asked_in_file(hub, w, ref, blob, who="jo")      # jo may read the draft and comment on its page, not in the file
+    open_it(w, hub, ref)
+    got = w.reply_in_file(M(hub, AGENT), row, WORDS)
+    assert got["where"] == "held" and "may not comment in this document" in got["why"], got
+    assert w.reply_transport.seats == [] and agent_replies(hub, ref)[0] == []
+    held = hub.db.office_replies.find_one({"ref": ref})
+    assert held["applied"] is False and "may not comment" in held["seat"]
+    page = type("P", (), {"hub": hub, "_member_name": lambda s, m: m})()
+    from nova.web.live_pages import LivePages
+    assert "may not comment" in LivePages.__dict__["_held_replies_html"](page, ref)       # the record page says why
+
+
+def test_a_seat_that_runs_out_of_time_holds_the_reply_with_the_reason(ready):
+    hub, ref, blob, w = ready
+    row, after = asked_in_file(hub, w, ref, blob)
+    open_it(w, hub, ref)
+    w.reply_transport = Seats(w, silent=True)       # Collabora never says the reply was added
+    w.reply_seconds = 0.5
+    got = w.reply_in_file(M(hub, AGENT), row, WORDS)
+    assert got["where"] == "held" and "time allowed" in got["why"], got
+    held = hub.db.office_replies.find_one({"ref": ref})
+    assert held["applied"] is False and "time allowed" in held["seat"] and agent_replies(hub, ref)[0] == []
+    assert w.reply_transport.seats[0].left and not (w.db.find_one({"ref": ref}).get("coedit") or {})
+    # and it is written when the sitting ends, as a held reply always was
+    w.db.update({"ref": ref}, {"$set": {"lock": None}})
+    w.flush_replies(ref)
+    assert len(agent_replies(hub, ref)[0]) == 1 and hub.db.office_replies.find_one({"ref": ref})["applied"] is True
+
+
+def test_a_parent_comment_that_is_gone_holds_the_reply(ready):
+    hub, ref, blob, w = ready
+    row, after = asked_in_file(hub, w, ref, blob)
+    open_it(w, hub, ref)
+    hub.db.mentions.set(row["id"], {"comment": "gone", "thread": "gone"})
+    got = w.reply_in_file(M(hub, AGENT), hub.db.mentions.get(row["id"]), WORDS)
+    assert got["where"] == "held" and "not in the document" in got["why"], got
+
+
+def test_a_file_nobody_has_open_is_written_as_before_and_no_seat_is_made(ready):
+    hub, ref, blob, w = ready
+    row, after = asked_in_file(hub, w, ref, blob)
+    got = w.reply_in_file(M(hub, AGENT), row, WORDS)
+    assert got["where"] == "file" and w.reply_transport.seats == []
+    mine, rows = agent_replies(hub, ref)
+    assert len(mine) == 1 and mine[0]["parent"] == rows[0]["key"]
+
+
+# ------------------------------------------------------------------------------------------------ with Collabora
+def listed(sock) -> list[dict]:
+    at = sock.send("commandvalues command=.uno:ViewAnnotations")
+    got = sock.wait(lambda m: m.startswith("commandvalues:") and '"comments"' in m, 10, "the comments", since=at)
+    return json.loads(got[len("commandvalues:"):])["comments"]
+
+
+def test_a_live_reply_is_seen_in_a_persons_open_view_threaded_under_its_parent(hub):
+    gen = stage_file(hub, "docx")
+    hub, w, ref, _ = next(gen)
+    try:
+        hub.wopi = w
+        w.reply_seconds = 90.0
+        data = words_of(hub, ref)
+        rows = filecomments.comments_in(data, "docx")
+        row = file_mention(hub, ref, "Threads.docx", rows[0]["key"], "rana")
+        rana = M(hub, "rana")
+        sess = w.open(rana, ref, "file", hub.read_record(rana, ref)["file"]["blob"])
+        token, ttl = w.issue(rana, sess["_id"], write=True, origin=w.cool.origin)
+        docurl = (f"{w.cool.wopi_base}/wopi/files/{sess['_id']}?access_token={urllib.parse.quote(token)}&access_token_ttl={ttl}")
+        person = ce.CoolSocket(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=time.monotonic() + 120)
+        person.join(docurl)
+        try:
+            person.wait(lambda m: False, 3.0, "the lock", required=False)          # the view takes its lock
+            assert w._open_now(w.db.get(sess["_id"]))
+            parent = next(c for c in listed(person) if "Please check the rate" in str(c["html"]))
+            at = person.mark()
+            got = w.reply_in_file(M(hub, AGENT), row, WORDS)
+            assert (got["where"], got["saved"]) == ("live", True), got
+            seen = person.wait(lambda m: ce._added_reply(m, WORDS, parent["id"]), 15, "the reply in the person's view", since=at)
+            assert ce._comment_of(seen)["author"] == hub.member(AGENT)["name"]
+        finally:
+            person.leave()
+        mine = [c for c in filecomments.comments_in(words_of(hub, ref), "docx") if c["text"] == WORDS]
+        assert len(mine) == 1 and mine[0]["parent"] == rows[0]["key"]
+        last = versions_of(hub, ref)[-1]
+        assert last["actor"] == AGENT and last.get("commented") is True
+    finally:
+        del hub.wopi
         gen.close()
