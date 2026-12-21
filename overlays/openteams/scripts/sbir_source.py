@@ -30,6 +30,36 @@ def connect(hub, cfg: dict, actor: dict | None = None):
     return hub.outside("sbir-gov", base=cfg["api"], public=True, actor=actor)
 
 
+SITE = "https://www.sbir.gov"        # the website whose topic search has the Download button
+TOPICS_PAGE = "/topics"              # the page holding that search form; the form posts to itself
+
+
+def connect_site(hub, cfg: dict, actor: dict | None = None):
+    """The hub's outside client for SBIR.gov's website: public, and allowed to submit the one form on its topic search page (the
+    search whose Download button gives the CSV). Nothing else is ever posted."""
+    return hub.outside("sbir-gov-site", base=cfg.get("site") or SITE, public=True, forms=(TOPICS_PAGE,), actor=actor)
+
+
+def export_fields(cfg: dict) -> dict:
+    """What the topic search is asked: the open topics, of the agencies the organization follows (a checkbox each), and of its
+    program when it follows exactly one (the form's choice is one of SBIR or STTR). Words are matched after, here, not asked."""
+    fields = {"status": "Open"}
+    for code in cfg.get("agencies") or []:
+        fields[f"agency[{code}]"] = code
+    if len(cfg.get("programs") or []) == 1:
+        fields["program"] = cfg["programs"][0]
+    return fields
+
+
+def fetch_export(client, cfg: dict) -> list[dict]:
+    """The open topics from SBIR.gov's website: the topic search's Download button pressed (``submit_form``), its CSV read by
+    ``parse_export``. Anything but a 200 is a failure, said in words."""
+    status, _headers, raw = client.submit_form(TOPICS_PAGE, fields=export_fields(cfg), button=("op", "Download"))
+    if status != 200:
+        raise RuntimeError(f"SBIR.gov's topic search answered {status} to the download")
+    return parse_export(raw, "topics.csv")
+
+
 def fetch_page(client, agency: str, start: int, rows: int) -> list[dict]:
     """One page of open solicitations: ``rows`` of them from ``start``, for ``agency`` (all, when it is empty). The
     answer is a list of solicitations in the API's own shape; anything else is a failure, said in words."""

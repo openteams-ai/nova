@@ -398,11 +398,31 @@ class FakeSbir:
         return 200, {}, self.by_agency.get(agency, [])[start:start + rows]
 
 
-def sbir_gov(h, monkeypatch, fake=None, **settings):
-    """The firm reading the real way (no stand-in), through ``fake`` in place of SBIR.gov. Nothing reaches the network."""
+class FakeSite:
+    """SBIR.gov's website as the hub's outside client sees it (``submit_form``): the topic search's Download button, answered
+    with ``csv`` (bytes recorded in the website's own header style), or refused (a 403) when ``csv`` is None. It records every
+    call."""
+
+    def __init__(self, csv=None):
+        self.csv = csv
+        self.calls = []
+
+    def submit_form(self, page, *, fields=None, button=None, max_bytes=None):
+        from nova import outside
+        self.calls.append((page, dict(fields or {}), button))
+        if self.csv is None:
+            raise outside.Refused(403, "Forbidden")
+        return 200, {"content-type": "text/csv; charset=utf-8"}, self.csv
+
+
+def sbir_gov(h, monkeypatch, fake=None, site=None, **settings):
+    """The firm reading the real way (no stand-in), through ``fake`` in place of SBIR.gov's API and ``site`` in place of its
+    website (which refuses unless given a CSV, so the API is the way unless a test says otherwise). Nothing reaches the network."""
     fake = fake or FakeSbir()
     settings_with(h, stand_in=False, **settings)
     monkeypatch.setattr(h._lib.source, "connect", lambda hub, cfg, actor=None: fake)
+    fake.site = site or FakeSite()
+    monkeypatch.setattr(h._lib.source, "connect_site", lambda hub, cfg, actor=None: fake.site)
     return fake
 
 
@@ -756,6 +776,79 @@ def test_it_pages_through_the_public_api_one_page_a_tick_and_asks_for_open_solic
     assert got["snapshot"]["blob"] and got["fetch_failures"] == 0 and not firm.db.get_setting("contracts_collect")   # the cursor is cleared
     firm._lib.collect.collect(firm, NOON)
     assert len(fake.calls) == 5                                                       # nothing waiting: nothing asked
+
+
+# A recorded answer of the website's Download button: the header row it gives, and invented topics (no agency code asked
+# for in the file is an agency's name: the website's own file names the agency by its code).
+RECORDED_CSV = (
+    '"Topic Title","Topic Description","Topic Number",Phase,Program,Agency,Branch,"Close Date","Release Date","Open Date",'
+    '"Solicitation Agency URL","Solicitation Status","Solicitation Year",SBIRTopicLink\n'
+    '"Python sensor toolkit","Open-source python tools for field sensors.",X1,BOTH,BOTH,DOE,,"July 7, 2027","May 22, 2026",'
+    '"May 22, 2026",https://example.gov/doe,Open,2026,https://www.sbir.gov/topics/9000001\n'
+    '"Cloud simulation service","A cloud service for scientific simulation.",X2,BOTH,BOTH,DOE,,"July 7, 2027","May 22, 2026",'
+    '"May 22, 2026",https://example.gov/doe,Open,2026,https://www.sbir.gov/topics/9000002\n'
+    '"Harbour dredging","Dredging of a harbour.",X3,BOTH,BOTH,DOE,,"July 7, 2027","May 22, 2026",'
+    '"May 22, 2026",https://example.gov/doe,Open,2026,https://www.sbir.gov/topics/9000003\n'
+    '"Python tools elsewhere","Python for another agency.",Y1,BOTH,BOTH,NASA,,"July 7, 2027","May 22, 2026",'
+    '"May 22, 2026",https://example.gov/nasa,Open,2026,https://www.sbir.gov/topics/9000004\n').encode()
+
+
+def test_it_reads_the_websites_csv_first_in_one_read_and_asks_the_api_nothing(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, FakeSbir(), site=FakeSite(RECORDED_CSV), agencies=["DOE"])
+    firm.engine._now = NOON
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    (b,) = batches(firm)
+    ref = ref_of("SbirBatch", b)
+    out = firm._lib.collect.collect(firm, NOON)
+    assert out["source"] == "csv" and fake.calls == []                                   # the API was never asked
+    assert fake.site.calls == [("/topics", {"status": "Open", "agency[DOE]": "DOE"}, ("op", "Download"))]   # the form it presses
+    got = read(firm, ref)
+    assert sorted(r["topic_number"] for r in got["topics"]) == ["X1", "X2"]              # DOE's, the words the organization follows
+    assert got["snapshot"]["blob"] and got["fetch_failures"] == 0 and not firm.db.get_setting("sbir_collect").get(b["id"])
+    firm._lib.collect.collect(firm, NOON)
+    assert len(fake.site.calls) == 1                                                     # nothing waiting: nothing asked
+
+
+def test_the_search_asks_for_one_program_only_when_the_organization_follows_exactly_one(firm):
+    src = firm._lib.source
+    assert src.export_fields({"agencies": ["DOE", "NSF"], "programs": ["SBIR"]}) == {
+        "status": "Open", "agency[DOE]": "DOE", "agency[NSF]": "NSF", "program": "SBIR"}
+    assert src.export_fields({"agencies": [], "programs": ["SBIR", "STTR"]}) == {"status": "Open"}
+
+
+def test_the_website_refusing_sends_the_batch_to_the_api_and_the_csv_is_not_asked_again(firm, monkeypatch):
+    sols = standin_solicitations(firm)
+    fake = sbir_gov(firm, monkeypatch, FakeSbir({"DOE": [sols[0], sols[2]]}), agencies=["DOE"])   # the website refuses (no CSV)
+    monkeypatch.setattr(firm._lib.config, "PAGE_ROWS", 1)
+    firm.engine._now = NOON
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    (b,) = batches(firm)
+    ref = ref_of("SbirBatch", b)
+    out = firm._lib.collect.collect(firm, NOON)
+    assert len(fake.site.calls) == 1 and [c[0] for c in fake.calls] == ["/solicitations"] and "source" not in out   # the API, in the same tick
+    firm._lib.collect.collect(firm, NOON)
+    firm._lib.collect.collect(firm, NOON)
+    assert len(fake.site.calls) == 1 and len(fake.calls) == 3                          # the website is not asked again for this batch
+    assert read(firm, ref)["snapshot"]["blob"] and read(firm, ref)["topics"]
+
+
+def test_a_csv_that_is_not_a_topic_export_is_a_failed_route_not_a_batch(firm, monkeypatch):
+    sols = standin_solicitations(firm)
+    fake = sbir_gov(firm, monkeypatch, FakeSbir({"DOE": sols[:1]}), site=FakeSite(b"<html>maintenance</html>"), agencies=["DOE"])
+    firm.engine._now = NOON
+    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    firm._lib.collect.collect(firm, NOON)
+    assert len(fake.calls) == 1 and len(fake.site.calls) == 1                           # tried, refused in words, then the API
+
+
+def test_the_website_client_may_submit_the_topic_search_form_and_nothing_else(firm):
+    from nova import outside
+    cfg = firm._lib.config.settings(firm)
+    client = firm._lib.source.connect_site(firm, cfg)
+    with pytest.raises(outside.Blocked, match="not one whose form the service declared"):
+        client.submit_form("/somewhere-else")                                           # refused before anything is sent
+    with pytest.raises(outside.Blocked, match="read only"):
+        client.post("/topics", {"a": 1})
 
 
 def test_a_page_that_is_too_large_is_asked_again_smaller_and_is_not_a_failure(firm, monkeypatch):
