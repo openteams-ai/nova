@@ -873,6 +873,9 @@ changes hands afterwards.
   any other version opens the comparison with the latest. A call from before versions were kept links the version
   current at the time and says "place not recorded". A document the reader may not read is counted ("1 document you may
   not read"), never named or linked, and then the query is not shown either.
+  A web agent's search and fetch on the step are in the same list, marked **Outside page**: the search words or the
+  address, the time, and that no version is kept (Nova keeps no copy of a page). An address is a link only when it is
+  http or https, opened in a new tab (`rel="noopener noreferrer nofollow"`); anything else is shown as words.
 
 **Where work opens.** Every link to a piece of work (a board card, a row in Your work, a row of the Work tab, an
 Urgent row, "in the work" beside a signature) opens its record's page on the **Work** tab with that work expanded
