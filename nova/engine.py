@@ -3343,7 +3343,7 @@ class Engine:
         named by hand is refused in words (``pick_problems``). None when no one is left: it waits for its role, and
         says so. ``deciding``: ``mover`` ended a decision, not made a move (``default_to``'s "mover" is the one who makes
         a move: a decision judges what others wrote)."""
-        if s.kind not in ("task", "gate") or not s.role or s.assign_to or s.for_each:
+        if s.kind not in ("task", "gate") or not (s.role or self.hub.everyone_alone_takes(s)) or s.assign_to or s.for_each:
             return None
         holders = self.hub.step_holders(s)
         if not holders or (s.agents_may and any(m["kind"] != "person" for m in holders)):
@@ -3478,7 +3478,7 @@ class Engine:
                 continue
             if who not in {m["id"] for m in n["people"]}:
                 named = (self.hub.db.members.get(who) or {}).get("name") or who  # people, not ids
-                problems.append(f"“{n['title']}” is done by someone who is in the {self.hub.role_name(n['role'])}: "
+                problems.append(f"“{n['title']}” is done by {'someone who is in the ' + self.hub.role_name(n['role']) if n['role'] else 'a person who takes it'}: "
                                 f"{named} does not")
                 continue
             picks.update(dict.fromkeys(keys, who))

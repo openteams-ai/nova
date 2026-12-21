@@ -242,3 +242,27 @@ def test_an_exit_taken_by_everyone_alone_is_offered_to_any_member_who_may_act_on
     assert not hub.engine.agents_that_could(step)   # everyone is every person, never an agent
     hub.engine.complete(M(hub, "bo"), item["id"], {"hours": 3, "summary": "Two days on the hard"})   # a shipwright takes it
     assert open_item()["step_id"] != "estimate"
+
+
+def test_a_move_to_a_step_everyone_alone_takes_offers_every_person_and_requires_a_pick(tmp_path, monkeypatch):
+    """The decision after the estimate is taken by everyone alone: finishing the estimate asks who does it, and the pick is required."""
+    from nova.hub import Invalid
+
+    def by_everyone(doc):
+        doc["access"]["workflows"]["yard-job"]["exits"] = {"go-ahead": ["everyone"], "drop": ["everyone"]}
+    hub, _ = a_yard(tmp_path, monkeypatch, by_everyone)
+    run, open_item = at_the_gate(hub)
+    item = open_item()
+    bo = M(hub, "bo")
+    wf = hub.workflow("yard-job")[0]
+    agree = wf.step("agree")
+    assert agree.role is None and hub.everyone_alone_takes(agree)
+    people = {m["id"] for m in hub.members("person") if m.get("status") == "active"}
+    needed = hub.engine.assignments_needed(hub.engine.run(run["id"]), wf.step("estimate"), "estimated", bo)
+    assert [n["key"] for n in needed] == ["yard-job/agree"]
+    assert {p["id"] for p in needed[0]["people"]} == people and all(p["kind"] == "person" for p in needed[0]["people"])
+    with pytest.raises(Invalid):   # no pick, where one is required
+        hub.engine.complete(bo, item["id"], {"hours": 3, "summary": "Two days on the hard"}, assign={}, assign_required=True)
+    hub.engine.complete(bo, item["id"], {"hours": 3, "summary": "Two days on the hard"},
+                        assign={"yard-job/agree": "una"}, assign_required=True)
+    assert open_item()["step_id"] == "agree" and open_item()["assignee"] == "una"
