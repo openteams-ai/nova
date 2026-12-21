@@ -424,6 +424,9 @@ _PART_PATH = re.compile(r"word/(?:document|header\d*|footer\d*)\.xml")
 _DRAWING = re.compile(r"<w:drawing\b.*?</w:drawing>", re.S)
 _EXTENT = re.compile(r'<wp:extent\s+cx="(\d+)"\s+cy="(\d+)"')
 _REL_ID = re.compile(r'\bId="([^"]*)"')
+_REL_TAG = re.compile(r"<Relationship\b[^>]*?/>")
+_REL_ATTR = re.compile(r'\b(Id|Type|Target|TargetMode)="([^"]*)"')
+_USES_REL = r'\br:(?:embed|link|id|pict|href)="{}"'
 
 
 class PictureError(ValueError):
@@ -467,6 +470,26 @@ def _text_width_emu(xml: str) -> int:
         if width > 0:
             return width * _EMU_PER_TWIP
     return _TEXT_WIDTH_TWIPS * _EMU_PER_TWIP
+
+
+def _rel_attrs(tag: str) -> dict:
+    return dict(_REL_ATTR.findall(tag))
+
+
+def _target_path(rels_name: str, target: str) -> str:
+    """The part a relationship in ``rels_name`` points at (``word/media/image1.png``), for an internal ``target``."""
+    if target.startswith("/"):
+        return target[1:]
+    base = rels_name.rsplit("/_rels/", 1)[0] if "/_rels/" in rels_name else ""
+    parts = ([base] if base else []) + target.split("/")
+    out: list[str] = []
+    for seg in "/".join(parts).split("/"):
+        if seg == "..":
+            if out:
+                out.pop()
+        elif seg and seg != ".":
+            out.append(seg)
+    return "/".join(out)
 
 
 def _unique(taken: set[str], make) -> str:
@@ -573,6 +596,25 @@ def set_picture(docx: bytes, tag: str, image: bytes, content_type: str = "image/
             content = f"<w:r>{drawing}</w:r>" if in_paragraph else f"<w:p><w:r>{drawing}</w:r></w:p>"
         props = xml[c.open_end:c.open_end + len(c.props)].replace("<w:showingPlcHdr/>", "")
         new_xml = xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
+        gone: set[str] = set()      # the picture the control held, when nothing else in the part uses it any more: its relationship and part go
+        if old:
+            for rid in set(re.findall(r'\br:(?:embed|link)="([^"]+)"', old.group(0))):
+                if re.search(_USES_REL.format(re.escape(rid)), new_xml):
+                    continue
+                for tag in _REL_TAG.findall(rels):
+                    at = _rel_attrs(tag)
+                    if at.get("Id") == rid and at.get("Type") == _IMAGE_REL and at.get("TargetMode") != "External":
+                        rels = rels.replace(tag, "", 1)
+                        gone.add(_target_path(rels_name, at.get("Target", "")))
+        for other in (n for n in names if n.endswith(".rels") and n != rels_name):       # a picture another part still uses stays
+            for tag in _REL_TAG.findall(zin.read(other).decode("utf-8", "replace")):
+                at = _rel_attrs(tag)
+                if at.get("TargetMode") != "External":
+                    gone.discard(_target_path(other, at.get("Target", "")))
+        for tag in _REL_TAG.findall(rels):      # and one this part's other relationships point at
+            at = _rel_attrs(tag)
+            if at.get("TargetMode") != "External":
+                gone.discard(_target_path(rels_name, at.get("Target", "")))
         rels = rels.replace("</Relationships>", "".join(
             f'<Relationship Id="{rid}" Type="{_IMAGE_REL}" Target="{path[len("word/"):]}"/>' for _, path, _, rid, _ in files) + "</Relationships>")
         types = zin.read("[Content_Types].xml").decode("utf-8")
@@ -583,6 +625,8 @@ def set_picture(docx: bytes, tag: str, image: bytes, content_type: str = "image/
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
             for item in zin.infolist():
+                if item.filename in gone:
+                    continue
                 data = zin.read(item.filename)
                 if item.filename == part:
                     data = new_xml.encode("utf-8")

@@ -104,12 +104,54 @@ def test_the_relationship_id_and_the_part_are_new_when_the_document_has_images(w
     rels_extra = '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
     out = wc.set_picture(docx(TEMPLATE, images=three, rels_extra=rels_extra), "fig_architecture", png())
     ids = re.findall(r'\bId="([^"]+)"', read(out, "word/_rels/document.xml.rels"))
-    assert len(ids) == len(set(ids)) == 5 and "rId10" not in ids and "rId4" in ids
+    assert len(ids) == len(set(ids)) == 4 and "rId10" not in ids and "rId4" in ids and "rId1" not in ids   # the placeholder's rId1 is dropped
     names = zipfile.ZipFile(io.BytesIO(out)).namelist()
     assert len(names) == len(set(names))
-    assert sorted(n for n in names if n.startswith("word/media/")) == [f"word/media/image{i}.png" for i in (1, 2, 3, 4)]
+    assert sorted(n for n in names if n.startswith("word/media/")) == [f"word/media/image{i}.png" for i in (2, 3, 4)]   # and its image with it
     again = wc.set_picture(out, "fig_architecture", png(6, 6))          # a second fill adds, and breaks nothing
-    assert len(set(re.findall(r'\bId="([^"]+)"', read(again, "word/_rels/document.xml.rels")))) == 6
+    assert len(set(re.findall(r'\bId="([^"]+)"', read(again, "word/_rels/document.xml.rels")))) == 4
+
+
+def media(data: bytes) -> list[str]:
+    return sorted(n for n in zipfile.ZipFile(io.BytesIO(data)).namelist() if n.startswith("word/media/"))
+
+
+def test_a_redraw_leaves_one_picture_in_the_file_not_the_old_one_as_well(wc):
+    """A figure drawn again replaces the first: its image part and relationship go. Undo: leave the old picture's relationship and
+    part in (drop the pruning in set_picture) and this fails."""
+    once = wc.set_picture(docx(TEMPLATE), "fig_architecture", png(10, 10))
+    twice = wc.set_picture(once, "fig_architecture", png(30, 10))
+    assert len(media(once)) == 1 and len(media(twice)) == 1
+    only = zipfile.ZipFile(io.BytesIO(twice)).read(media(twice)[0])
+    assert only == png(30, 10)
+    assert len(re.findall(r"<Relationship ", read(twice, "word/_rels/document.xml.rels"))) == 1
+    assert read(twice, "word/document.xml").count("r:embed=") == 1
+
+
+def test_the_svg_and_its_png_both_go_when_the_figure_is_redrawn(wc):
+    both = wc.set_picture(docx(TEMPLATE), "fig_architecture", SVG, "image/svg+xml", fallback_png=png(40, 20))
+    assert len(media(both)) == 2
+    again = wc.set_picture(both, "fig_architecture", png(8, 8))
+    assert len(media(again)) == 1 and read(again, "word/document.xml").count("r:embed=") == 1
+
+
+def test_a_picture_another_place_still_uses_is_kept(wc):
+    """The placeholder's image is also used by a second drawing in the document, and image2 by a header: neither is dropped. Undo: prune
+    without looking at the other uses and this fails."""
+    other = f'<w:p><w:r>{placeholder("rId1", doc_id=2)}</w:r></w:p>'
+    out = wc.set_picture(docx(TEMPLATE + other, images=[png(8, 8)]), "fig_architecture", png(40, 20))
+    assert "word/media/image1.png" in media(out) and 'Id="rId1"' in read(out, "word/_rels/document.xml.rels")
+    # a header's own relationship to the same file keeps the part, though the document's goes
+    header_rels = ('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>')
+    base = docx(TEMPLATE, images=[png(8, 8)])
+    z = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(base)) as zin, zipfile.ZipFile(z, "w") as zout:
+        for item in zin.infolist():
+            zout.writestr(item, zin.read(item.filename))
+        zout.writestr("word/_rels/header1.xml.rels", header_rels)
+    kept = wc.set_picture(z.getvalue(), "fig_architecture", png(40, 20))
+    assert "word/media/image1.png" in media(kept) and 'Id="rId1"' not in read(kept, "word/_rels/document.xml.rels")
 
 
 def test_the_content_types_are_there_once(wc):
