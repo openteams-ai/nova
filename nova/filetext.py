@@ -649,18 +649,22 @@ def _odf_office(body) -> "_Budget | None":
     return out if out.content else None
 
 
-def _pdf_text(data: bytes) -> str | None:
-    """The text layer of the first :data:`MAX_PAGES` pages, page after page; None for a scan or a file pypdf cannot
-    read (a password, a broken file)."""
+def _pdf_text(data: bytes, max_pages: int | None = MAX_PAGES, page_breaks: bool = False) -> str | None:
+    """The text layer of the first ``max_pages`` pages (None: every page), page after page; None for a scan or a file pypdf
+    cannot read (a password, a broken file). ``page_breaks``: every page, a blank one too, is followed by the next after a
+    form feed, so that a place in the text can be told by its page."""
     reader = _pdf(data)  # a malformed file is "no text", not a log of warnings
     if reader is None:
         return None
     try:
-        pages = [p.extract_text() or "" for p in reader.pages[:MAX_PAGES]]
+        pages = [p.extract_text() or "" for p in reader.pages[:max_pages]]
     except Exception:  # pypdf raises many kinds for a file it cannot read: each is "this file has no text here"
         return None
-    text = "\n\n".join(p.strip() for p in pages if p.strip())
-    return text or None
+    if page_breaks:
+        text = "\n\f\n".join(p.replace("\f", " ").strip() for p in pages)
+    else:
+        text = "\n\n".join(p.strip() for p in pages if p.strip())
+    return text if text.strip() else None
 
 
 CSV = "text/csv"
@@ -977,14 +981,16 @@ def page_pictures(data: bytes) -> tuple[list[dict], list[int]]:
     return pictures, unread
 
 
-def text_of(data: bytes, name: str = "", content_type: str = "") -> str | None:
-    """The file's words, or None when this kind of file has no text here (or it cannot be read)."""
+def text_of(data: bytes, name: str = "", content_type: str = "", *, max_chars: int | None = MAX_TEXT,
+            max_pages: int | None = MAX_PAGES, page_breaks: bool = False) -> str | None:
+    """The file's words, or None when this kind of file has no text here (or it cannot be read). Words past ``max_chars``
+    are cut, and said to be (None: nothing is cut). ``max_pages`` and ``page_breaks`` are for a PDF (:func:`_pdf_text`)."""
     ext = extension(name)
     ctype = (content_type or "").split(";", 1)[0].strip().lower()
     text = None
     conv = _converted(data, ext, ctype)
     if conv is not None:
-        text = text_of(conv[0], "converted." + conv[1])
+        text = text_of(conv[0], "converted." + conv[1], max_chars=max_chars, max_pages=max_pages, page_breaks=page_breaks)
         if text is not None:
             return text
     office = _is_xlsx(ext, ctype) or _is_pptx(ext, ctype)
@@ -1006,16 +1012,16 @@ def text_of(data: bytes, name: str = "", content_type: str = "") -> str | None:
                 body = root.find("{urn:oasis:names:tc:opendocument:xmlns:office:1.0}body") if root is not None else None
                 text = _odf_text(body) if body is not None else None
     elif data[:5] == b"%PDF-":  # by its first bytes, whatever it is called
-        text = _pdf_text(data)
+        text = _pdf_text(data, max_pages, page_breaks)
     elif ext in PLAIN or ext in ("ofx", "qfx") or ctype.startswith("text/") or ctype == OFX:
         if b"\x00" in data[:8192]:
             return None
         text = data.decode("utf-8-sig", errors="replace")
     if text is None:
         return None
-    text = re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n")).strip()
-    if len(text) > MAX_TEXT:
-        text = text[:MAX_TEXT] + "\n[the rest of the file is not shown]"
+    text = re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n")).strip(" \t\n\r" if page_breaks else None)
+    if max_chars is not None and len(text) > max_chars:
+        text = text[:max_chars] + "\n[the rest of the file is not shown]"
     return text
 
 

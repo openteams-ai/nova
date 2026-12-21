@@ -392,3 +392,13 @@ def test_a_hosted_model_is_told_its_sizes_too_and_a_stand_in_is_told_nothing():
     told.clear()
     models.ModelGateway(None, scripted=True).answer({"id": "a"}, {**CTX, "context": {}}, audit=told.append)
     assert told == []
+
+
+def test_text_room_follows_the_window_and_is_never_negative(monkeypatch):
+    gateway = models.ModelGateway()
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "65536")
+    assert gateway.text_room("standin") == (65536 - 8192) * 3 * 9 // 10
+    assert gateway.text_room("standin", 1000) == gateway.text_room("standin") - 1000
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "4096")
+    assert gateway.text_room("standin") == (4096 - 1024) * 3 * 9 // 10
+    assert gateway.text_room("standin", 10 ** 9) == 0
