@@ -401,18 +401,19 @@ def test_the_checks_run_again_every_hour_with_the_same_lines(live):
 # ------------------------------------------------------------------------------------------------ Collabora in the pod
 _DISCOVERY = """<?xml version="1.0"?><wopi-discovery><net-zone name="external-http">
 <app name="writer"><action ext="docx" name="edit" urlsrc="http://127.0.0.1:9982/u/o/nova/cool/browser/x/cool.html?"/></app>
-<app name="calc">{xlsx}</app></net-zone><proof-key modulus="AQAB" exponent="AQAB"/></wopi-discovery>"""
+<app name="calc">{xlsx}</app><app name="impress">{pptx}</app></net-zone><proof-key modulus="AQAB" exponent="AQAB"/></wopi-discovery>"""
 
 
 @pytest.fixture
 def cool_server():
-    """A stand-in for coolwsd's discovery on a loopback port; ``served["xlsx"]`` is the calc app's actions."""
+    """A stand-in for coolwsd's discovery on a loopback port; ``served["xlsx"]`` and ``served["pptx"]`` are the calc and impress apps' actions."""
     served = {"xlsx": '<action ext="xlsx" name="view" urlsrc="http://127.0.0.1:9982/u/o/nova/cool/browser/x/cool.html?"/>',
+              "pptx": '<action ext="pptx" name="view" urlsrc="http://127.0.0.1:9982/u/o/nova/cool/browser/x/cool.html?"/>',
               "code": 200}
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            body = _DISCOVERY.replace("{xlsx}", served["xlsx"]).encode()
+            body = _DISCOVERY.replace("{xlsx}", served["xlsx"]).replace("{pptx}", served["pptx"]).encode()
             ok = self.path == "/u/o/nova/cool/hosting/discovery" and served["code"] == 200
             self.send_response(200 if ok else 404)
             self.send_header("Content-Length", str(len(body) if ok else 0))
@@ -436,13 +437,13 @@ def _with_cool(env, port):
             "NOVA_COLLABORA_DISCOVERY_URL": f"http://{local}/u/o/nova/cool"}
 
 
-def test_collabora_in_the_pod_is_checked_for_docx_and_xlsx_viewing(sound, cool_server):
+def test_collabora_in_the_pod_is_checked_for_docx_xlsx_and_pptx_viewing(sound, cool_server):
     env, port = sound
     served, cport = cool_server
     code, text = run(_with_cool(env, cport), port)
     assert code == 0, text
     assert "nova selfcheck: note: collabora: coolwsd answers on 127.0.0.1:" in text
-    assert ".docx and .xlsx" in text
+    assert ".docx, .xlsx and .pptx" in text
     assert "AQAB" not in text and "https://apps.example.org" not in text  # it prints no key and no address of the app
 
 
@@ -458,6 +459,17 @@ def test_collabora_that_does_not_answer_or_cannot_view_is_named(sound, cool_serv
     bad = {**_with_cool(env, cport), "NOVA_COLLABORA_LOCAL": "10.0.0.5:9982"}
     code, text = run(bad, port)
     assert code == 1 and "is not a loopback address" in text
+
+
+def test_collabora_whose_discovery_lacks_pptx_is_named_as_lacking_it(sound, cool_server):
+    env, port = sound
+    served, cport = cool_server
+    served["pptx"] = ""
+    code, text = run(_with_cool(env, cport), port)
+    assert code == 1 and "  collabora: coolwsd's discovery does not offer to view .pptx\n" in text
+    served["xlsx"] = ""
+    code, text = run(_with_cool(env, cport), port)
+    assert code == 1 and "does not offer to view .xlsx and .pptx" in text
 
 
 def test_without_collabora_nothing_is_said_unless_the_start_turned_it_off(sound):
