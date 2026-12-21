@@ -28,6 +28,7 @@ from .. import markup
 from .. import remarks
 from .. import filetext
 from .. import hooks
+from .. import actions as actionsmod
 from .. import blocks as blockmod
 from .. import expr
 from .. import defaults
@@ -4177,7 +4178,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def _actions(self):
         from ..engine import CORE_ACTIONS
-        return set(CORE_ACTIONS) | set(self.hub.pack.actions if self.hub.pack else {})
+        return set(CORE_ACTIONS) | set(self.hub.pack.actions if self.hub.pack else {}) | self.hub.own_action_keys()
 
     def _action_catalog(self) -> list[dict]:
         """Every action a step may name, for the editor: ``{id, title, source, params, open}``. ``source`` says where it comes
@@ -4187,7 +4188,16 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         from ..engine import CORE_ACTION_OPEN, CORE_ACTION_WORDS
         pack = self.hub.pack
         out = []
+        own = self.hub.own_action_keys()
         for aid in sorted(self._actions()):
+            if aid in own:  # written in the web: its title and declared parameters are its own
+                try:
+                    a = self.hub.action(aid[len(actionsmod.PREFIX):])[0]
+                except NotFound:
+                    continue
+                out.append({"id": aid, "title": a.title, "source": "own", "open": False,
+                            "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in a.params] or None})
+                continue
             specs, is_open = pack.action_param_specs(aid) if pack else (None, False)
             out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid,
                         "source": "core" if aid in CORE_ACTION_WORDS else "module",

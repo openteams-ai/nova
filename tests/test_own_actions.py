@@ -311,7 +311,7 @@ def test_a_run_sets_a_field_makes_a_record_and_comments_as_the_automation(hub):
 
 
 def test_an_undeclared_write_fails_the_step_keeps_nothing_and_goes_to_on_fail(hub):
-    code = "def run(input):\n    print('about to')\n    return {'set': {'active': False, 'gender': 'other'}, 'comment': 'x'}\n"
+    code = "def run(input):\n    print('about to')\n    return dict(set={'active': False, 'gender': 'other'}, comment='x')\n"
     approved(hub, customer_action(code))
     before = len(hub.records.search("Customer", limit=None))
     ref, run = live(hub)
@@ -328,8 +328,8 @@ def test_an_undeclared_write_fails_the_step_keeps_nothing_and_goes_to_on_fail(hu
 
 
 @pytest.mark.parametrize("answer, word", [
-    ("{'delete': True}", "wrote delete"), ("{'create': [{'type': 'Task', 'data': {}}]}", "did not declare"),
-    ("{'set': {'active': 'maybe-not-a-bool', 'gender': 'x'}}", "did not declare"),
+    ("{'delete': True}", "wrote delete"), ("dict(create=[dict(type='Task', data={})])", "did not declare"),
+    ("dict(set={'active': 'maybe-not-a-bool', 'gender': 'x'})", "did not declare"),
     ("{'comment': 5}", "comment: text"), ("{'create': [{'type': 'Customer', 'data': {}}] * 21}", "at most 20"),
     ("{'comment': 'x' * 4001}", "longer than 4000"), ("{'output': {'seen': 'x', 'extra': 1}, 'set': 1}", "set: a table"),
     ("['not', 'an object']", "run() returned")])
@@ -421,7 +421,7 @@ def test_an_action_a_workflow_in_force_uses_is_not_retired_from_under_it(hub):
 
 
 def test_an_action_may_comment_only_if_it_declared_it(hub):
-    quiet = customer_action("def run(input):\n    return {'comment': 'unasked'}\n", writes={"set": ["active"]})
+    quiet = customer_action("def run(input):\n    return dict(comment='unasked')\n", writes={"set": ["active"]})
     approved(hub, quiet)
     ref, run = live(hub)
     assert run["steps"]["tidy"]["state"] == "failed" and "did not declare" in run["steps"]["tidy"]["error"]
@@ -586,3 +586,32 @@ def test_an_action_runs_only_on_the_record_type_it_works_on(hub, monkeypatch):
     monkeypatch.setattr(hub.engine, "_own_block", other)
     run = hub.engine.run(hub.engine.start(M(hub, "jo"), "own-run", record=a_customer(hub))["id"])
     assert run["steps"]["tidy"]["state"] == "failed" and "works on Task, not on Customer" in run["steps"]["tidy"]["error"]
+
+
+# ------------------------------------------------------------------------- Check says what the code reads and writes undeclared
+def _code(*lines):
+    return "\n".join(lines) + "\n"
+
+
+def test_check_says_a_field_the_code_reads_and_did_not_declare_with_its_line(hub):
+    code = _code("def run(input):", "    f = input['record']['fields']", "    why = f['priority']",
+                 "    other = input['record']['fields'].get('what')", "    return {}")
+    found = problems(hub, action(code=code, reads=["what"], writes={}, params=[]))
+    assert found == ["code: line 3: it reads priority, which is not in reads (add it to reads)"]
+    assert hub.check_action(action(code=code, reads=["what", "priority"], writes={}, params=[])).id == "tidy-note"
+
+
+def test_check_says_a_set_a_create_and_a_comment_the_code_returns_and_did_not_declare_with_their_lines(hub):
+    code = _code("def run(input):", "    return {'set': {'review_by': '2027-01-01', 'priority': 'high'},",
+                 "            'create': [{'type': 'Task', 'data': {}}],", "            'comment': 'hello'}")
+    found = problems(hub, action(code=code, reads=[], writes={"set": ["priority"]}, params=[]))
+    assert sorted(found) == sorted([
+        "code: line 2: it sets review_by, which is not in writes.set (add it to writes.set)",
+        "code: line 3: it creates Task, which is not in writes.create (add it to writes.create)",
+        "code: line 4: it writes a comment, which writes.comment does not allow (set it to true)"])
+    ok = action(code=code, reads=[], params=[{"name": "by", "type": "member"}],
+                writes={"set": ["priority", "review_by"], "create": ["Task"], "comment": True})
+    a_problem(problems(hub, ok), "review_by")   # declared, but not a field of the type: the type's own check speaks
+    # no comment, or one that is None, is not a write
+    quiet = _code("def run(input):", "    return {'set': {}, 'comment': None}")
+    assert hub.check_action(action(code=quiet, reads=[], writes={}, params=[])).id == "tidy-note"

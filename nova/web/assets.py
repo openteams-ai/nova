@@ -1071,6 +1071,7 @@ margin-bottom:-2px;box-shadow:inset 0 -2px 0 transparent}
 .ed-fields input,.ed-fields select{margin:0;font-size:14px}
 .ed-bar{position:sticky;bottom:0;margin-top:16px;background:var(--overlay);border-radius:var(--radius);padding:12px 16px;display:flex;
 flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
+.ed-bar:has(.ed-problems){position:static}
 .ed-bar .status{flex:1;min-width:min(220px,100%)}.ed-bar input{width:auto;flex:1;min-width:min(200px,100%);margin:0}
 .ed-problems{margin:4px 0 0;padding-left:16px;color:var(--danger-fg)}
 .bad-json{border-color:var(--danger)!important}
