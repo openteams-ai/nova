@@ -303,3 +303,81 @@ def test_an_agent_never_saves_signs_or_approves_the_document(doc):
     for meaning in ("I have read and understood this document", "Approved for use"):
         with pytest.raises((Denied, Invalid)):
             hub.sign_record(agent, ref, meaning)
+
+
+# ------------------------------------------------------------------ the thread of a comment written in the file (#75 D6)
+FIXTURES = __import__("pathlib").Path(__file__).parent / "data" / "file-comments"
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+ROOT_TEXT = "Please check the rate @Analyst agent"
+
+
+def _threaded(hub, name="agent-reply-to-reply-saved-by-code.docx"):
+    """A document whose file is a Word file with threads in it (an invented set: tests/data/file-comments), the agent's
+    display name the one the file's reply carries, and a mention made in the file's first thread."""
+    dms_org(hub)
+    rana = M(hub, "rana")
+    hub.db.members.set(AGENT, {"name": "Analyst agent"})
+    att = hub.add_file(rana, "Document", (FIXTURES / name).read_bytes(), "Rates.docx", DOCX)
+    rec = make_doc(hub, rana, {"title": "Rates", "number": "SOP-022", "status": "draft", "file": att})
+    ref = f"Document/{rec['id']}"
+    hub._live = Live(hub)
+    _let_read(hub)
+    from nova import filecomments
+    comments = filecomments.comments_in((FIXTURES / name).read_bytes(), "docx")
+    top = filecomments.threads(comments)[0]
+    mentions_of(hub).mention(M(hub, "jo"), ref, f"@{AGENT} " + ROOT_TEXT.replace("@", ""), anchor=f"file:file:{top['key']}",
+                             quote=ROOT_TEXT, field="file", file="Rates.docx", comment=top["comments"][-1]["key"],
+                             thread=top["key"], passage="The pump")
+    return ref, top
+
+
+def test_a_file_comment_mention_gives_the_thread_in_the_file(hub):
+    ref, top = _threaded(hub)
+    ctx = mentions_of(hub).context(M(hub, AGENT), _mention_item(hub, AGENT)["output"]["mention"])
+    t = ctx["thread"]
+    assert t["id"] == top["key"] and t["body"] == ROOT_TEXT and t["by"] == "Avery Tremblay" and t["quote"] == "The pump"
+    assert t["at"] == "2026-12-15T18:59:21Z" and t["resolved"] is False and t["file"] == "Rates.docx" and "yours" not in t
+    assert [(r["by"], r["body"]) for r in t["replies"]] == [
+        ("Jordan Leblanc", "Reply from Jordan"), ("Avery Tremblay", "Reply to the reply from Avery"),
+        (AGENT, "Answer from the agent to Reply to the reply")]   # in order, the agent's own by its member id
+    assert [r.get("yours") for r in t["replies"]] == [None, None, True]
+    assert t["replies"][0]["at"] == "2026-12-15T18:59:29Z" and "left_out" not in t
+    assert "A point comment, edited" not in str(t)   # another thread of the file is not this one
+
+
+def test_the_file_thread_is_the_file_as_it_is_now_and_is_cut_like_a_record_thread(hub, monkeypatch):
+    ref, top = _threaded(hub, "code-threads.docx")   # the file now holds no reply of the agent's
+    ctx = mentions_of(hub).context(M(hub, AGENT), _mention_item(hub, AGENT)["output"]["mention"])
+    assert [r.get("yours") for r in ctx["thread"]["replies"]] == [None, None]
+    from nova import mentions
+    monkeypatch.setattr(mentions, "THREAD_REPLIES", 2)
+    ctx = mentions_of(hub).context(M(hub, AGENT), _mention_item(hub, AGENT)["output"]["mention"])
+    t = ctx["thread"]
+    assert t["body"] == ROOT_TEXT and len(t["replies"]) == 2 and "left_out" not in t
+    monkeypatch.setattr(mentions, "THREAD_REPLIES", 1)
+    t = mentions_of(hub).context(M(hub, AGENT), _mention_item(hub, AGENT)["output"]["mention"])["thread"]
+    assert [r["body"] for r in t["replies"]] == ["Reply to the reply from Avery"] and t["left_out"] == 1
+    # a file that no longer holds the thread, or is not held now, gives none (the passage and quote still come)
+    blank = hub.add_file(M(hub, "rana"), "Document", _odt("nothing"), "Rates.docx", DOCX)
+    hub.update_record(M(hub, "rana"), ref, {"file": blank})
+    ctx = mentions_of(hub).context(M(hub, AGENT), _mention_item(hub, AGENT)["output"]["mention"])
+    assert ctx["thread"] is None and ctx["mention"]["passage"] == "The pump"
+
+
+def test_the_file_thread_is_not_given_when_the_files_words_stay_on_the_premises(hub, monkeypatch):
+    _threaded(hub)
+    monkeypatch.setattr(hub, "kept_from_files", lambda m: True)
+    ctx = mentions_of(hub).context(M(hub, AGENT), _mention_item(hub, AGENT)["output"]["mention"])
+    assert ctx["thread"] is None
+
+
+def test_a_mention_in_another_thread_of_the_file_gives_that_thread_only(hub):
+    ref, top = _threaded(hub, "code-threads.docx")
+    from nova import filecomments
+    point = filecomments.threads(filecomments.comments_in((FIXTURES / "code-threads.docx").read_bytes(), "docx"))[1]
+    mentions_of(hub).mention(M(hub, "jo"), ref, f"@{AGENT} and this", anchor=f"file:file:{point['key']}",
+                             quote="A point comment, edited", field="file", file="Rates.docx", comment=point["key"],
+                             thread=point["key"])
+    mid = hub.db.mentions.find_one({"thread": point["key"]})["id"]
+    t = mentions_of(hub).context(M(hub, AGENT), mid)["thread"]
+    assert t["id"] == point["key"] and t["body"] == "A point comment, edited" and t["replies"] == []
