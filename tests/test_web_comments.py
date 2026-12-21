@@ -1002,3 +1002,18 @@ def test_a_web_agent_reads_the_page_it_was_asked_on_with_the_two_tools_and_may_q
     assert h.db.mentions.get(row["id"])["answered"] and h.db.mentions.get(row["id"])["tool_calls"] == 1
     assert KNOWN in h.db.live_comments.get(c["id"])["replies"][-1]["body"]
     assert len(events(h, "agent.sources")) == 1
+
+
+def test_its_answer_to_a_follow_up_leaves_its_put_aside_first_mention_declined_and_unanswered(team):
+    h, ref = team, page(team)
+    c, row = ask(h, ref)
+    h.engine.acknowledge(M(h, ANALYST), h.db.mentions.get(row["id"])["item"])  # it puts the first notice aside
+    assert h.db.mentions.get(row["id"])["declined"] is True
+    live_of(h).reply(M(h, "sophie"), ref, c["id"], "And the next call?")
+    follow = next(r for r in h.db.mentions.find({"anchor": c["id"], "member": ANALYST}) if r.get("follow_up"))
+    mark = head(h)
+    answer(h, follow["id"], "It is on the calendar.")
+    assert h.db.mentions.get(follow["id"])["answered"] is True
+    first = h.db.mentions.get(row["id"])
+    assert first["declined"] is True and not first["answered"]
+    assert [e["data"]["mention"] for e in events(h, "mention.answered", mark)] == [follow["id"]]
