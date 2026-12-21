@@ -334,14 +334,30 @@ class JourneyPages:
         words = e(f'{d["key"]} {d["title"]}' + (f' ({d["file"]})' if d.get("file") else ""))
         return f'<a href="{e(d["href"])}">{words}</a>' if d.get("href") else words
 
+    @staticmethod
+    def _outside_look(o: dict) -> str:
+        """A page of the web an agent searched or fetched: marked as outside, with no version (Nova keeps no copy). The
+        address is a link only when it is http or https, opened in a new tab."""
+        mark = '<span class="loz default">Outside page</span> '
+        if o["kind"] == "search":
+            return f'{mark}Searched the web for “{e(o["query"] or "")}”; no version is kept'
+        url = e(o["url"] or "")
+        link = (f'<a href="{e(o["href"])}" target="_blank" rel="noopener noreferrer nofollow">{url}'
+                f'<span aria-hidden="true"> ↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>'
+                if o.get("href") else url)
+        return f'{mark}Read {link}; no version is kept'
+
     def _looked_html(self, calls: list[dict], day=None) -> str:
         """What an agent looked up in the step, folded under the line: each search or read in words, each document a link
         to the version read. Documents the viewer may not read are counted, never named."""
-        calls = [c for c in calls if not c.get("outside")]
         if not calls:
             return ""
         items = []
         for c in calls:
+            if c.get("outside"):
+                items.append(f'<li>{self._outside_look(c["outside"])} '
+                             f'<span class="jr-at muted small">{self._clock(c["at"], day)}</span></li>')
+                continue
             docs = c.get("documents") or []
             n, unseen = len(docs), int(c.get("unseen") or 0)
             parts = []
