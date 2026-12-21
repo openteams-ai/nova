@@ -189,9 +189,14 @@ def kept(h):
     return ref
 
 
+def word_lib(h):
+    """The document control module's lib (the Word reading and writing, the office editor's save)."""
+    return next(m.module for m in h.pack.modules if m.id == "dms").lib
+
+
 def word(h):
     """The document control module's Word writer (``modules/dms/lib/word_write.py``)."""
-    return next(m.module for m in h.pack.modules if m.id == "dms").lib.word_write
+    return word_lib(h).word_write
 
 
 def table_rows(h, ref, data=None) -> tuple[list[str], dict[str, dict]]:
@@ -213,7 +218,7 @@ def sheet_of(h, ref, data=None):
 
 def drop_downs(h, ref, data=None) -> dict[str, dict]:
     """The Assignee drop-downs of the batch's Word file by the topic's id: {id: {"items", "value", "words"}}."""
-    return {f["tag"].split(":", 1)[1]: f for f in word(h).fields(data or file_of(h, ref)) if f["tag"].startswith("assignee:")}
+    return {f["tag"].split(":", 1)[1]: f for f in h.pack.scripts.sbir_tables.fields(word_lib(h), data or file_of(h, ref)) if f["tag"].startswith("assignee:")}
 
 
 def edit_table(h, ref, cells, by="priya", save=True):
@@ -224,7 +229,7 @@ def edit_table(h, ref, cells, by="priya", save=True):
     ids = list(drop_downs(h, ref, data))
     for (topic, head), who in cells.items():
         assert head == "Assignee"
-        data = word(h).choose(data, "assignee:" + (topic if topic in ids else next(i for i in ids if i.endswith("/" + topic))), who)
+        data = h.pack.scripts.sbir_tables.choose(word_lib(h), data, "assignee:" + (topic if topic in ids else next(i for i in ids if i.endswith("/" + topic))), who)
     if save:
         att = h.add_file(h.member(by), "SbirBatch", data, read(h, ref)["file"]["name"], word(h).DOCX)   # the editor keeps its name
         h.update_record(h.member(by), ref, {"file": att})
@@ -441,7 +446,8 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     sbir = {a for a in m.actions if a.startswith("openteams.sbir-")}
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
                     "openteams.sbir-accept-batch", "openteams.sbir-use-template", "openteams.sbir-new-template", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
-                    "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-supersede-profile"}
+                    "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-supersede-profile",
+                    "openteams.sbir-write-table", "openteams.sbir-read-assignees"}
     assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile"}   # the review and the filled chunk, written unread into the record's own files
     assert {"openteams-sbir-review", "openteams-sbir-fill", "openteams.sbir-start"} <= set(m.guards) and "openteams.sbir-withdraw-start" not in m.guards
     assert {"openteams-sbir-review", "openteams-sbir-fill"} <= set(m.standins)
