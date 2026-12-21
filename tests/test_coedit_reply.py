@@ -405,3 +405,72 @@ def test_a_held_reply_already_in_the_file_under_its_parent_is_noted_and_not_writ
     w.flush_replies(ref)
     assert hub.db.office_replies.get("or-held")["applied"] is True and not hub.db.office_replies.get("or-held").get("why")
     assert len(agent_replies(hub, ref)[0]) == 1 and len(versions_of(hub, ref)) == n
+
+
+def person_view(hub, w, ref, who="rana", seconds=120):
+    """``who``'s own view of the file in the real Collabora, joined with their token (as the editor page opens it)."""
+    m = M(hub, who)
+    sess = w.open(m, ref, "file", hub.read_record(m, ref)["file"]["blob"])
+    token, ttl = w.issue(m, sess["_id"], write=True, origin=w.cool.origin)
+    docurl = f"{w.cool.wopi_base}/wopi/files/{sess['_id']}?access_token={urllib.parse.quote(token)}&access_token_ttl={ttl}"
+    sock = ce.CoolSocket(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=time.monotonic() + seconds)
+    sock.join(docurl)
+    return sock, sess["_id"]
+
+
+def person_saves(w, sock, sid):
+    """The person's explicit save, taken in once Nova has answered it (``Wopi.saves`` counts the saves it has answered)."""
+    counted = int(w.db.get(sid).get("saves") or 0)
+    at = sock.save()
+    sock.wait(lambda m: m.startswith("unocommandresult:") and '".uno:Save"' in m and '"success":true' in m, 30, "the save", since=at)
+    while int(w.db.get(sid).get("saves") or 0) <= counted:
+        sock.pump(0.05)
+    assert w.db.get(sid)["save_result"]["ok"]
+
+
+def test_a_comment_saved_by_collabora_that_picks_the_agent_is_answered_in_the_file_and_seen_threaded_on_reopening(hub):
+    gen = stage_file(hub, "docx")
+    hub, w, ref, _ = next(gen)
+    try:
+        hub.wopi = w
+        link = f"{w.cool.wopi_base}/team/{AGENT}"       # what Action_Mention gives a picked name: a link to the member's page
+        sock, sid = person_view(hub, w, ref)
+        try:
+            sock.settle(2.0)
+            sock.send_uno(".uno:InsertAnnotation", {"Author": ce._s(hub.member("rana")["name"]),
+                                                    "Html": ce._s(f'<a href="{link}">@{AGENT}</a> please check the flow rate')})
+            sock.wait(lambda m: m.startswith("comment:") and "please check the flow rate" in m, 15, "the comment to be added")
+            person_saves(w, sock, sid)
+            # Collabora saved it, Nova read the link in the saved file and told the agent, once, in that comment's own thread
+            rows = list(hub.db.mentions.find({"member": AGENT, "field": "file"}))
+            assert len(rows) == 1 and rows[0]["file"] == "Threads.docx" and rows[0]["by"] == "rana", rows
+            row = rows[0]
+            assert row["comment"] == row["thread"] and row["anchor"] == f"file:file:{row['thread']}"
+            assert w._open_now(w.db.get(sid))                            # the person still has the file open
+        finally:
+            sock.leave()
+        deadline = time.monotonic() + 90
+        while w._open_now(w.db.get(sid)):                               # the session closes: Collabora unlocks the file
+            assert time.monotonic() < deadline, "Collabora never unlocked the file"
+            time.sleep(0.25)
+        assert not hub.db.office_replies.find_one({"ref": ref})
+        got = mentions_of(hub).reply(M(hub, AGENT), row["id"], WORDS)   # the stand-in's answer
+        assert got.get("in_file") is True, got
+        mine = [c for c in filecomments.comments_in(words_of(hub, ref), "docx") if c["text"] == WORDS]
+        assert len(mine) == 1 and mine[0]["parent"] == row["comment"] and mine[0]["author"] == hub.member(AGENT)["name"]
+        held = hub.db.office_replies.find_one({"ref": ref})
+        assert held is None or held["applied"] is True
+        assert hub.db.events.find_one({"action": "mention.answered", "data.mention": row["id"]})
+        # opened again in Collabora, the reply sits under the person's comment, written by the agent
+        again, _ = person_view(hub, w, ref)
+        try:
+            again.settle(2.0)
+            seen = listed(again)
+            parent = next(c for c in seen if "please check the flow rate" in str(c["html"]))
+            reply = next(c for c in seen if WORDS in str(c["html"]))
+            assert str(reply["parentId"]) == str(parent["id"]) and reply["author"] == hub.member(AGENT)["name"], seen
+        finally:
+            again.leave()
+    finally:
+        del hub.wopi
+        gen.close()
