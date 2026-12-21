@@ -33,6 +33,7 @@ import xml.etree.ElementTree as ET
 MAX_XML = 20 * 1024 * 1024  # bytes of XML inflated from one archive
 MAX_TEXT = 200_000  # characters handed on; the rest is cut, and said to be
 MAX_PAGES = 50  # pages of a PDF read for their words
+_DEFAULT = object()  # a limit the caller did not pass: the module's value when the call is made
 MAX_PICTURE = 10 * 1024 * 1024  # bytes of a picture shown to a model
 MAX_PIXELS = 40_000_000  # pixels of one page's picture made into a PNG here (a page scanned at 600 dpi is 34 million)
 PDF = "application/pdf"
@@ -649,10 +650,12 @@ def _odf_office(body) -> "_Budget | None":
     return out if out.content else None
 
 
-def _pdf_text(data: bytes, max_pages: int | None = MAX_PAGES, page_breaks: bool = False) -> str | None:
+def _pdf_text(data: bytes, max_pages: int | None = _DEFAULT, page_breaks: bool = False) -> str | None:
     """The text layer of the first ``max_pages`` pages (None: every page), page after page; None for a scan or a file pypdf
     cannot read (a password, a broken file). ``page_breaks``: every page, a blank one too, is followed by the next after a
-    form feed, so that a place in the text can be told by its page."""
+    form feed, so that a place in the text can be told by its page. ``max_pages`` not passed: :data:`MAX_PAGES`."""
+    if max_pages is _DEFAULT:
+        max_pages = MAX_PAGES
     reader = _pdf(data)  # a malformed file is "no text", not a log of warnings
     if reader is None:
         return None
@@ -981,10 +984,13 @@ def page_pictures(data: bytes) -> tuple[list[dict], list[int]]:
     return pictures, unread
 
 
-def text_of(data: bytes, name: str = "", content_type: str = "", *, max_chars: int | None = MAX_TEXT,
-            max_pages: int | None = MAX_PAGES, page_breaks: bool = False) -> str | None:
+def text_of(data: bytes, name: str = "", content_type: str = "", *, max_chars: int | None = _DEFAULT,
+            max_pages: int | None = _DEFAULT, page_breaks: bool = False) -> str | None:
     """The file's words, or None when this kind of file has no text here (or it cannot be read). Words past ``max_chars``
-    are cut, and said to be (None: nothing is cut). ``max_pages`` and ``page_breaks`` are for a PDF (:func:`_pdf_text`)."""
+    are cut, and said to be (None: nothing is cut). ``max_pages`` and ``page_breaks`` are for a PDF (:func:`_pdf_text`).
+    A limit not passed is :data:`MAX_TEXT` or :data:`MAX_PAGES` as it is when the call is made."""
+    if max_chars is _DEFAULT:
+        max_chars = MAX_TEXT
     ext = extension(name)
     ctype = (content_type or "").split(";", 1)[0].strip().lower()
     text = None
