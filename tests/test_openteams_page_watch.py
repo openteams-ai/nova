@@ -141,3 +141,20 @@ def test_the_definitions_are_web_editable_json():
     for f in (root / "types" / "SolicitationPage.json", root / "workflows" / "dms-page-changed.json", root / "pack.json"):
         json.loads(f.read_text())
     assert int(json.loads((root / "pack.json").read_text())["version"]) >= 24   # solicitation pages came in 24
+
+
+def test_the_new_form_lists_a_released_template_to_keep_in_step(firm, site):
+    """The picker was empty once: a reference whose only target is a kind of folder was taken for a place."""
+    from nova.web.server import App
+    import re
+    h = firm
+    t = template(h)
+    cookie = {"cookie": "nova_as=priya", "sec-fetch-site": "same-origin"}
+    code, _, body = App(h, dev=True).handle("GET", "/records/SolicitationPage/new", cookie, b"")
+    assert code == 200
+    sel = body.decode().split('<select name="about"', 1)[1].split("</select>", 1)[0]
+    assert t in re.findall(r'<option value="([^"]+)"', sel) and "SBIR submission template" in sel
+    rid = page(h, site)
+    code, _, body = App(h, dev=True).handle("GET", f"/records/{rid}?edit=1", cookie, b"")
+    sel = body.decode().split('<select name="about"', 1)[1].split("</select>", 1)[0]
+    assert t in re.findall(r'<option value="([^"]+)"', sel)

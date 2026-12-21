@@ -1291,7 +1291,7 @@ class RecordPages:
     def _is_place_field(self, f: dict) -> bool:
         """Whether a reference field names a place: only spaces and folders (a document control space, a folder, a
         template or a package, which are kinds of folder), one value."""
-        if f.get("list") or f["path"].endswith(".*"):
+        if f.get("list") or f["path"].endswith(".*") or f.get("_plain"):
             return False
         kinds = self.hub.concrete(f["target"]) if "*" not in f["target"] else []
         spaces = set(self.hub.space_types())
@@ -1708,6 +1708,8 @@ class RecordPages:
             return ""   # a record already made is moved, not edited: dragging it, "Move to…" or ``Hub.place`` (no new version)
         if rt.owner and f["path"] == rt.owner["path"] and self._folder_tree(rt) and not (rec or {}).get("resourceType"):
             f = {**f, "makes": rt.id}   # a form that has no record yet: the type its place is for
+        elif f["type"] == "reference" and f["path"] not in ((rt.owner or {}).get("path"), rt.parent):
+            f = {**f, "_plain": True}   # a link to a folder or template, not where this record is kept: a plain reference
         return self._input(f, rec, me)
 
     @staticmethod
