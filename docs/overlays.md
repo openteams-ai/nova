@@ -440,6 +440,8 @@ start with the overlay's name (`openteams.sync`, `openteams-guard`; a `STANDINS`
 may be declared too, but only as literal tables written out in the file, as a module's pack.py does: they are read from the
 bytes that are hashed, without running them, so a review says what they are before any script runs, and an `UNREAD` may name
 only an action the scripts give themselves (`openteams.sbir-*` in `scripts/sbir_hooks.py` is the example).
+`ACTION_PARAMS = {"<overlay>.<verb>": [field specs]}` is read the same way (a literal, never run) and declares the parameters of the
+scripts' own actions (`[]` for one that takes none), so the workflow editor draws a typed form for each and a step is checked against it.
 
 - **`scripts/demo.py`** defines `demo(hub)`, run by `nova init --overlay <name> --demo` after the modules' own demos, and
   `DEMO_REPLACES = ["dms", ...]`: modules whose generic demos are not run, because this organization makes their records

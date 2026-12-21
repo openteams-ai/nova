@@ -39,6 +39,63 @@ ACTIONS = {"openteams.sbir-open-batch": _act("collect", "act_open_batch"), "open
            "openteams.sbir-new-template": _act("assign", "act_new_template"), "openteams.sbir-tell": _act("tell", "act_tell"),
            "openteams.sbir-write-summary": _act("summary", "act_write_summary")}
 
+# What each action's params are, as a literal (read with ``ast`` from the bytes that are hashed, never run: nova/overlay_scripts.py
+# ``declared_params``): the field specs of nova/fields.py that the workflow editor draws a typed form from and that a workflow's step is
+# checked against. Read from what the action reads of its params. An action that takes none is ``[]``, so a step may not give it any.
+ACTION_PARAMS = {
+    "openteams.sbir-open-batch": [],
+    "openteams.sbir-load-export": [],
+    "openteams.sbir-stop-collecting": [],
+    "openteams.sbir-write-draft": [
+        {"name": "title", "label": "Headline", "type": "string", "help": "a headline for the review, {{<step>.title}}"},
+        {"name": "body", "label": "Review", "type": "text", "required": True, "help": "the analyst's review in words, {{<step>.body}}; nothing is written when it is empty"},
+        {"name": "assessments", "label": "Assessments", "type": "json", "help": "one line for each topic, TOPIC | strong, possible or weak | yes or no | reason; text or a list of lines, {{<step>.assessments}}"},
+        {"name": "gaps", "label": "What it could not establish", "type": "text", "help": "what the analyst could not establish, {{<step>.gaps}}; written under the review"},
+        {"name": "agent", "label": "Written by", "type": "string", "help": "the analyst agent's name, normally {{<step>.by_name}}; said in the note on its draft (\"the analyst agent\" when not given)"},
+        {"name": "by_kind", "label": "Written by (kind)", "type": "string", "help": "{{<step>.by_kind}}: \"person\" when a person did the step (no note that nobody has checked it), otherwise an agent"},
+        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the draft when its agent read words from outside (kind web or words)"},
+    ],
+    "openteams.sbir-keep-review": [
+        {"name": "title", "label": "Headline", "type": "string", "help": "a headline for the review, {{<step>.title}}"},
+        {"name": "body", "label": "Review", "type": "text", "help": "the analyst's review in words, {{<step>.body}}; not needed with blank"},
+        {"name": "assessments", "label": "Assessments", "type": "json", "help": "one line for each topic, TOPIC | strong, possible or weak | yes or no | reason; text or a list of lines, {{<step>.assessments}}"},
+        {"name": "gaps", "label": "What it could not establish", "type": "text", "help": "what the analyst could not establish, {{<step>.gaps}}; written under the review"},
+        {"name": "agent", "label": "Written by", "type": "string", "help": "the analyst agent's name, normally {{<step>.by_name}}; said in the note on its draft (\"the analyst agent\" when not given)"},
+        {"name": "person", "label": "Kept by", "type": "string", "help": "the person who keeps it, normally {{<step>.by_name}} (\"a person\" when not given)"},
+        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the draft when its agent read words from outside (kind web or words)"},
+        {"name": "blank", "label": "Drop the draft", "type": "boolean", "help": "true: the batch's draft is dropped and its document says the month's topics alone"},
+    ],
+    "openteams.sbir-fill-document": [
+        {"name": "fields", "label": "Answers", "type": "json", "help": "the analyst's answers, one line each, TAG | value, with [[DOC-12]] citations; text or a list of lines, {{<step>.fields}}"},
+        {"name": "gaps", "label": "What it could not establish", "type": "text", "help": "what the analyst could not establish, {{<step>.gaps}}; kept as a comment on the submission"},
+        {"name": "figures", "label": "Figures", "type": "json", "help": "figures the analyst drew, as data, {{<step>.figures}}; checked by document control and ignored when a person did the step"},
+        {"name": "agent", "label": "Written by", "type": "string", "help": "the analyst agent's name, normally {{<step>.by_name}}; said in the note on its draft (\"the analyst agent\" when not given)"},
+        {"name": "by_kind", "label": "Written by (kind)", "type": "string", "help": "{{<step>.by_kind}}: \"person\" when a person did the step (no note that nobody has checked it), otherwise an agent"},
+        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the draft when its agent read words from outside (kind web or words)"},
+    ],
+    "openteams.sbir-accept-batch": [
+        {"name": "by", "label": "Accepted by", "type": "member", "help": "the member who accepts the batch, normally {{<step>.by}}; the person who moved it when not given"},
+    ],
+    "openteams.sbir-use-template": [
+        {"name": "template", "label": "Template", "type": "ref", "help": "Template/<id> to make the submission's documents from, or {{<step>.template}}; when not given, the released template for the submission's agency and phase"},
+        {"name": "strict", "label": "Refuse when none", "type": "boolean", "help": "true: with no released template the step fails in words instead of leaving the submission waiting in Template missing"},
+    ],
+    "openteams.sbir-new-template": [
+        {"name": "start_from", "label": "Start from", "type": "ref", "help": "Template/<id> the new draft template is copied from, or {{<step>.start_from}}; the organization's generic template when not given"},
+    ],
+    "openteams.sbir-tell": [
+        {"name": "ref", "label": "Submission", "type": "ref", "help": "Type/id of the submission it tells of; this run's record when not given, normally {{run.record}}"},
+        {"name": "managers", "label": "Tell the managers too", "type": "boolean", "help": "true: each active manager is told as well as the SBIR lead"},
+        {"name": "reason", "label": "Reason", "type": "text", "help": "why it was withdrawn, in the person's own words; the submission's own withdrawn reason when not given"},
+        {"name": "answer", "label": "Agency's answer", "type": "text", "help": "what the agency said, in words; with it the notice tells of the answer, not a withdrawal"},
+    ],
+    "openteams.sbir-write-summary": [
+        {"name": "how", "label": "How it closed", "type": "choice", "help": "accepted, rejected, nothing or closed (accepted when not given)", "choices": ["accepted", "rejected", "nothing", "closed"]},
+        {"name": "by", "label": "Closed by", "type": "string", "help": "the name of the person who closed it, normally {{<step>.by_name}} (\"The lead\" when not given)"},
+        {"name": "reason", "label": "Reason", "type": "text", "help": "the reason given for rejecting or closing the batch, normally {{<step>.comment}}"},
+    ],
+}
+
 
 # --------------------------------------------------------------------------------------------------------- providers
 def _provide_batch(engine, run, step, member):

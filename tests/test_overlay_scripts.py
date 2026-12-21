@@ -291,3 +291,46 @@ def test_the_owner_upgrades_the_overlay_alone_on_their_own_review(tmp_path):
     ev = again.track.trusted({"action": "organization.upgraded"})[-1]
     assert ev["data"]["alone"] == "owner" and "approved alone" in ev["data"]["signed"]["meaning"]
     assert Hub(state).pack_problem is None
+
+
+SAY_WITH_PARAMS = '''
+def act_say(engine, run, step, params, actor):
+    return {}
+
+
+def act_quiet(engine, run, step, params, actor):
+    return {}
+
+
+ACTIONS = {"harbour.say": act_say, "harbour.quiet": act_quiet}
+ACTION_PARAMS = {
+    "harbour.say": [{"name": "text", "label": "Words", "type": "text", "required": True}],
+    "harbour.quiet": [],
+}
+'''
+
+
+def test_a_script_declares_action_params_as_a_literal_read_from_its_bytes(tmp_path):
+    d = _overlay(tmp_path, {"say.py": SAY_WITH_PARAMS})
+    read = packmod.load(str(d), run_code=False)       # not run: read from the bytes that are hashed
+    assert [p["name"] for p in read.action_param_specs("harbour.say")[0]] == ["text"]
+    assert read.action_param_specs("harbour.quiet") == ([], False)   # declared as taking none, not undeclared
+    ran = packmod.load(str(d))
+    assert ran.action_params == read.action_params and "harbour.say" in ran.actions
+
+
+def test_what_a_script_declares_as_action_params_must_be_a_literal_of_its_own_actions_that_reads(tmp_path):
+    d = _overlay(tmp_path, {"say.py": SAY_WITH_PARAMS})
+
+    def refused(src, why):
+        (d / "scripts" / "say.py").write_text(src)
+        with pytest.raises(ValueError, match=why):
+            packmod.load(str(d))
+    refused(SAY_WITH_PARAMS.replace("ACTION_PARAMS = {", "ACTION_PARAMS = dict(x=1) or {"), "ACTION_PARAMS is a table written out")
+    refused(SAY_WITH_PARAMS.replace('"harbour.quiet": [],', '"harbour.other": [],'), "ACTION_PARAMS names harbour.other")
+    refused(SAY_WITH_PARAMS.replace('"harbour.quiet": [],', '"message.send": [],'), "ACTION_PARAMS names message.send")
+    refused(SAY_WITH_PARAMS.replace('"type": "text"', '"type": "nonsense"'), "ACTION_PARAMS harbour.say")
+    (d / "scripts" / "say.py").write_text(SAY_WITH_PARAMS)
+    (d / "scripts" / "more.py").write_text('ACTION_PARAMS = {"harbour.say": []}\n')
+    with pytest.raises(ValueError, match="ACTION_PARAMS harbour.say is declared by more than one script"):
+        packmod.load(str(d))

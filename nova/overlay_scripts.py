@@ -21,7 +21,10 @@ so none runs twice, and an overlay installed afresh has none to run). The functi
 the rest of the scripts. ``OUTSIDE`` and ``UNREAD`` (they change what an agent may read unread) may be declared too, but
 only as literal tables, as a module's pack.py declares them: they are read from the bytes that are hashed, without running
 them, so the review (``nova overlay review``) and the checks on the overlay's workflows say what they are before any script
-runs; an ``UNREAD`` may name only an action the scripts give themselves. A script may define ``summarize(rec)`` (a
+runs; an ``UNREAD`` may name only an action the scripts give themselves. ``ACTION_PARAMS`` (action id -> its parameters, a
+list of field specs as a module's pack.py declares them, ``[]`` for an action that takes none) is read the same way, from
+the bytes and never run, and names only an action the scripts give themselves: it is what the workflow editor draws a typed
+form from and what a workflow's step is checked against. A script may define ``summarize(rec)`` (a
 record's name, for a type that has no ``title``) and ``facts(rec)`` (a subject's headline facts), as a module's pack.py
 does. ``scripts/demo.py`` may define ``demo(hub)``, run by
 ``Hub.install(..., demo=True)`` after the base's and the modules' demos, and ``DEMO_REPLACES`` (module ids whose own
@@ -141,6 +144,25 @@ def declared(scripts: dict[str, bytes] | None) -> tuple[dict, list, set | None]:
         elif own is not None:
             own |= got
     return out, built, own
+
+
+def declared_params(scripts: dict[str, bytes] | None, where: str) -> dict:
+    """The ``ACTION_PARAMS`` the scripts declare, as literals read from the bytes that are hashed with ``ast`` and never
+    run (action id -> its parameters, field specs). A table that is not written out is refused in words, as is an action
+    declared by two scripts, one the scripts do not give, or a parameter that does not read."""
+    from .web_access import check_action_params, read_action_params
+    out: dict = {}
+    for path in sorted(scripts or {}):
+        part, built = read_action_params({"pack.py": scripts[path]})
+        if built:
+            raise ValueError(f"{where}: {path}: ACTION_PARAMS is a table written out (a dict of literals), so what the editor "
+                             f"shows and the checks read is what runs")
+        dup = sorted(set(part) & set(out))
+        if dup:
+            raise ValueError(f"{where}: ACTION_PARAMS {', '.join(dup)} is declared by more than one script")
+        out.update(part)
+    check_action_params(out, declared(scripts)[2], where)
+    return out
 
 
 def merge(pack, ns: types.SimpleNamespace, overlay_id: str, where: str, read: dict | None = None,
