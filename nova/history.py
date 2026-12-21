@@ -336,7 +336,8 @@ class HistoryMixin:
                                      compare=f"/records/{ref}/compare?a={prev['version']}&b={v['version']}" if prev else None, **extra))
                     n += 1
                 if c.get("unread") or c.get("hide"):
-                    classes = f" ({c['hide']})" if c.get("hide") else ""
+                    named = c.get("hide") or c.get("unread_classes")   # (the classes of what the viewer may not read, whether a write held other fields or not)
+                    classes = f" ({named})" if named else ""
                     # (a field its scheme hides is hidden by its scheme, not withheld at a request)
                     out.append(b.row(**base, sub=n, kind="field", change=WITHHELD if kept and b.scheme_hides <= set(kept.get("fields") or ()) else HIDDEN_CHANGE + classes,
                                      before=HIDDEN, after=HIDDEN, hidden=True))

@@ -388,3 +388,27 @@ def test_a_hidden_row_has_no_compare_link_and_no_difference(yard, web):
     page = history(web, hub, "vic", ref)
     assert "Compare versions" not in table(page) and "<details" not in table(page) and "1234" not in page
     assert "Compare versions" in table(history(web, hub, "eli", ref)) and "<details" in table(history(web, hub, "eli", ref))
+
+
+def test_the_compare_page_names_a_workflows_version_by_its_title_and_falls_back_to_its_id(yard, web):
+    from nova.mentions import MENTION_WORKFLOW as wid   # (a workflow of the hub's own: always there)
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"log": "Gate sticks"})
+    title = hub.workflow(wid, 0)[0].title
+    assert title and title != wid
+    hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"actor": f"workflow:{wid}@v0"}})
+    hub.db.record_versions.update({"_id": f"{ref}@1"}, {"$set": {"actor": "workflow:gone-away@v3"}})
+    body = call(web, "GET", f"/records/{ref}/compare?a=1&b=2", token(hub, "ann"))[1]
+    assert f"· {html.escape(title)}</option>" in body and f"workflow:{wid}@v0" not in body
+    assert "workflow:gone-away@v3" in body   # (a workflow since removed: its id)
+
+
+def test_a_created_row_of_a_type_with_no_lifecycle_has_no_stage_in_either_cell(yard, web):
+    hub = yard
+    vessel = f"Vessel/{hub.create_record(M(hub, 'una'), 'Vessel', {'name': 'Wren', 'hull': 'H-7'})['id']}"
+    assert hub.record_type("Vessel").lifecycle is None
+    (row,) = [c for c in cells(history(web, hub, "una", vessel)) if "Created" in c[2]]
+    assert (row[3], row[4]) == ("", "")
+    staged = [c for c in cells(history(web, hub, "ann", made(hub))) if "Created" in c[2]]
+    assert staged[0][4] == "Open"   # a type with a lifecycle still says its first stage

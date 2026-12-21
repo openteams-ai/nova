@@ -673,7 +673,8 @@ class MovesMixin:
                        and not same(schema.first(data, f["path"]), schema.first(prev, f["path"]))]
             seen_ = [f for f in changed if top(f) not in gone]
             row = {"seq": e["seq"], "at": v["at"], "actor": v["actor"], "cause": e.get("cause"), "version": v["version"],
-                   "unread": len(seen_) < len(changed), "hide": None, "comment": v.get("comment") or None,
+                   "unread": len(seen_) < len(changed), "hide": None,
+                   "unread_classes": self._classes_of(rt, [f for f in changed if top(f) in gone]) if len(seen_) < len(changed) else "", "comment": v.get("comment") or None,
                    "comment_links": v.get("comment_links") or None}
             if e["action"] == "record.converted":  # its kind changed: said first, then any field it changed with it
                 was = self.record_type_for_reading(str((e.get("data") or {}).get("from") or "").split("/", 1)[0])

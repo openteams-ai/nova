@@ -488,3 +488,13 @@ def test_a_reader_given_only_the_files_in_force_is_linked_to_no_file_of_a_draft(
     for f in [f for r in h.history_rows(liam, d) for f in r.get("before_files", []) + r.get("after_files", []) if not f["href"]]:
         with pytest.raises(Exception):
             h.read_file(liam, d, f["blob"])               # and the one left out would be refused
+
+
+def test_a_write_of_hidden_fields_among_others_names_the_same_classes_as_one_of_hidden_fields_alone(yard):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"code": "4417", "weather": "fair"})   # (a field of its own scheme, saved with a shown one)
+    hub.update_record(ann(hub), ref, {"code": "9902"})
+    first, later = rows(hub, "vic", ref, hidden=True)
+    assert first["change"] == later["change"] and first["change"].startswith("A field you may not read changed (")
+    assert "9902" not in str(rows(hub, "vic", ref)) and "4417" not in str(rows(hub, "vic", ref))
