@@ -9,7 +9,7 @@
 # live pid's are never dropped.
 # The shards (and every other run on the machine) share one MongoDB, nova-test-mongo-shared; every test process
 # has databases of its own inside it.
-# The hubs the tests start from (an organization installed, its demo loaded...) are built once and kept as files, shared
+# The hubs the tests start from (an organization installed, its test data loaded...) are built once and kept as files, shared
 # by the shards and, by default, by later runs: ${XDG_CACHE_HOME:-$HOME/.cache}/nova/test-hubs, files older than two
 # days removed at the start of each run. A file's name carries a fingerprint (a hash of nova/, modules/, overlays/,
 # connectors/, base/, tests/packs/, the tests' helper files, pyproject.toml and the lock files, the Python version, the

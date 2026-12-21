@@ -389,7 +389,7 @@ def test_the_app_s_own_database_user_exports_as_a_tapas_app(tmp_path, monkeypatc
         monkeypatch.setenv("NOVA_DATABASE_NAME", "novaexport")
         state = tmp_path / "state"
         hub = Hub(state, pack=workshop_overlay())
-        hub.install(workshop_overlay(), demo=True)  # the picker under test is a demo's
+        hub.install(workshop_overlay())
         monkeypatch.setenv("NOVA_AUTH", "tapas")
         monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org" + PREFIX)
         path, _ = exported(App(hub), {**tapas_person(hub, "rana"), pfx.HEADER: PREFIX}, tmp_path)

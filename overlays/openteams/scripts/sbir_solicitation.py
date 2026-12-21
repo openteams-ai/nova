@@ -142,7 +142,7 @@ def guard(values, ctx, hub=None):
 
 def standin(ctx):
     """``STANDINS["openteams-sbir-solicitation"]``: the model-free analyst, a small fixed profile."""
-    prof = {"agency": "Demo Agency (invented)", "max_proposals": 2, "font": "Times New Roman", "font_size": 11, "margins_in": 1,
+    prof = {"agency": "Example Agency (invented)", "max_proposals": 2, "font": "Times New Roman", "font_size": 11, "margins_in": 1,
             "header": "Company name and solicitation number on every page",
             "sections": [{"phase": "I", "order": 1, "heading": "Identification and Significance", "guidance": "State the problem and why it matters.", "max_words": 800},
                          {"phase": "I", "order": 2, "heading": "Technical Objectives", "guidance": "List the objectives.", "max_words": 600},

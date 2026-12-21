@@ -12,7 +12,7 @@ the base organization (``base/``) and on the modules it ``requires``. It is a di
     blocks/*.json      reusable, parameterised steps: python code, injected prompts, external engine calls
     views/*.json       screens and dashboards (``nova/views.py``)
     scripts/*.py       its own code (``nova/overlay_scripts.py``): actions, providers, stand-ins, guards, checks, ticks,
-                       ``UPGRADES``, ``OUTSIDE`` and ``UNREAD`` (literal tables) and ``scripts/demo.py``; ids start with
+                       ``UPGRADES``, ``OUTSIDE`` and ``UNREAD`` (literal tables); ids start with
                        the overlay's name. It has no pack.py or lib/
 
 It gets the base organization's roles, views and skills and each required module's definitions, and replaces what it
@@ -61,7 +61,7 @@ from . import overlay_scripts
 from .fields import check_spec, normalize
 
 # Overlays (an organization's own choices on the base organization) are normally in the client's own tree, found through
-# NOVA_OVERLAYS (a path list, os.pathsep) or passed by path. The directory beside the source holds the examples and demos.
+# NOVA_OVERLAYS (a path list, os.pathsep) or passed by path. The directory beside the source holds the examples.
 OVERLAYS_DIRS: list[Path] = ([Path(d) for d in os.environ["NOVA_OVERLAYS"].split(os.pathsep) if d]
                              if os.environ.get("NOVA_OVERLAYS")
                              else [Path(__file__).resolve().parent.parent / "overlays"])

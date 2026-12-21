@@ -584,7 +584,7 @@ def _end_carried(hub) -> dict:
 def link_owner(hub, said: str, tapas_name: str) -> str:
     """Link ``tapas_name`` to the member ``said`` names and take every other member's Tapas name (and the hash kept of
     it) away: the names a seed carries are the old host's. The owner's own old hash goes too, and so does every
-    credential, demo pick and access request the seed carried (``_end_carried``), the owner's among them. Recorded as
+    credential, picker choice and access request the seed carried (``_end_carried``), the owner's among them. Recorded as
     one ``member.linked_at_seed`` event; returns what happened in words."""
     member = owner_member(hub, said)
     mid = member["id"]

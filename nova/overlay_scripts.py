@@ -1,4 +1,4 @@
-"""An overlay's ``scripts/``: Python automation scripts and a demo script, reviewed by digest like a module's code.
+"""An overlay's ``scripts/``: Python automation scripts, reviewed by digest like a module's code.
 
 ``scripts/<name>.py`` files (a Python name, not starting with ``_``) belong to a custom overlay. They are code, so they
 are held to the same review as ``pack.py``: their bytes are folded into the overlay's code hash (``module_sha256``, in
@@ -23,9 +23,7 @@ only as literal tables, as a module's pack.py declares them: they are read from 
 them, so the review (``nova overlay review``) and the checks on the overlay's workflows say what they are before any script
 runs; an ``UNREAD`` may name only an action the scripts give themselves. A script may define ``summarize(rec)`` (a
 record's name, for a type that has no ``title``) and ``facts(rec)`` (a subject's headline facts), as a module's pack.py
-does. ``scripts/demo.py`` may define ``demo(hub)``, run by
-``Hub.install(..., demo=True)`` after the base's and the modules' demos, and ``DEMO_REPLACES`` (module ids whose own
-demos it replaces). A script that defines none of these simply has helpers.
+does. A script that defines none of these simply has helpers.
 """
 
 from __future__ import annotations
@@ -75,7 +73,7 @@ def sha256(base_sha: str, scripts: dict[str, bytes] | None) -> str:
 
 def run(overlay_dir: Path, overlay_id: str, scripts: dict[str, bytes], base_module=None) -> types.SimpleNamespace:
     """Run the scripts (the bytes that were hashed), each as a module of its own, in name order. Returns a namespace
-    of them by name (``ns.demo`` is scripts/demo.py)."""
+    of them by name (``ns.sbir`` is scripts/sbir.py)."""
     ns = types.SimpleNamespace()
     prefix = f"nova_overlay_{overlay_id.replace('-', '_')}"
     for path in sorted(scripts):
@@ -160,33 +158,10 @@ def merge(pack, ns: types.SimpleNamespace, overlay_id: str, where: str, read: di
         getattr(pack, what).update(table)
 
 
-def demo_of(pack):
-    """The demo(hub) function of scripts/demo.py, or None."""
-    ns = getattr(pack, "scripts", None)
-    fn = getattr(getattr(ns, "demo", None), "demo", None)
-    return fn if callable(fn) else None
-
-
-def demo_replaces(pack) -> set[str]:
-    """Modules whose own demos scripts/demo.py replaces (its ``DEMO_REPLACES``)."""
-    ns = getattr(pack, "scripts", None)
-    return set(getattr(getattr(ns, "demo", None), "DEMO_REPLACES", ()) or ())
-
-
-def run_demo(pack, hub) -> bool:
-    """Run the overlay's demo script on the hub; whether there was one."""
-    fn = demo_of(pack)
-    if fn is None:
-        return False
-    fn(hub)
-    return True
-
-
 def status(overlay_dir: Path, in_force_sha: str | None = None) -> dict:
     """For ``nova overlay status``: the scripts on disk (``files``: path -> sha256 of its bytes), the one hash over
     them (``sha256``), the hash in force if given, and whether the scripts wait for review."""
     scripts = files(overlay_dir) or {}
     now = sha256("", scripts)
     return {"files": {p: hashlib.sha256(b).hexdigest() for p, b in scripts.items()}, "sha256": now,
-            "demo": "scripts/demo.py" in scripts,
             "in_force": in_force_sha, "changed": in_force_sha is not None and in_force_sha != now}

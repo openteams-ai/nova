@@ -13,8 +13,7 @@ The submission template (the package of documents each accepted topic becomes) i
 batch's accept step names it.
 
 A place is a field on a line of its own that takes a body: headings, paragraphs and tables (document control's
-``word_write.fill_place``). It is made here in code (invented words, no file kept in the repository), by the demo (released by
-two different people) and by an overlay upgrade (as drafts, for a person to release).
+``word_write.fill_place``). It is made here in code (invented words, no file kept in the repository), by an overlay upgrade (as drafts, for a person to release).
 
 ``compose`` makes a document from the latest *released* revision of a template, never a draft one: a new revision applies to the
 next document made. With no released template it says so in words and the caller writes the plain document it always did. Nothing
@@ -308,44 +307,4 @@ def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> lis
         doc = hub.create_record(by, "Document", {"title": title, "owned_by": where, "template": True, "file": att,
                                                  **({"keeper": keeper["id"]} if keeper else {})})
         made.append({"kind": kind[0], "ref": f"Document/{doc['id']}", "title": title})
-    return made
-
-
-def _release(hub, ref: str, keeper: dict, releaser: dict) -> bool:
-    """From a draft to released by document control's own path: sent for review by its keeper, approved and signed by the other
-    person. Whether it is released."""
-    rtype, rid = ref.split("/", 1)
-    run = next((r for r in hub.db.runs.find({"workflow_id": "dms-document", "record": ref, "status": "running"})), None)
-    hub.update_record(keeper, ref, {"status": "review"})
-    item = run and hub.db.items.find_one({"run_id": run["id"], "step_id": "approve", "kind": {"$ne": "notice"},
-                                          "status": {"$in": ["open", "claimed"]}}, sort="n")
-    if item is None:
-        return False
-    hub.engine.claim(releaser, item["id"])
-    hub.engine.decide(releaser, item["id"], "approve", "Released for the demo.")
-    return hub.records.read(rtype, rid)["status"] == "released"
-
-
-def make_demo(hub, cfg: dict) -> list[dict]:
-    """The demo's: the template made and released by two different invented people who may do so (an author keeps it, a
-    document controller who did not write it releases it), so a batch is made from it at once. The people are
-    those of the organization who reach the SBIR space (hold an SBIR role) and hold ``document-author`` (to keep one) or
-    ``document-controller`` (to release one), the lead first; each template has another keeper and another releaser when there
-    are two to be had. A template made with nobody to release it is left a draft. Returns what was made, each with ``released``."""
-    people = [m for m in hub.members("person") if m.get("status") == "active" and set(m.get("roles") or []) & set(_lb().config.SBIR_ROLES)]
-    order = lambda m: (m["id"] != cfg.get("lead"), "document-controller" not in (m.get("roles") or []), m["id"])   # noqa: E731
-    authors = sorted((m for m in people if "document-author" in (m.get("roles") or [])), key=order)
-    controllers = sorted((m for m in people if "document-controller" in (m.get("roles") or [])), key=order)
-    if not authors:
-        return []
-    keepers, releasers = {}, {}
-    for kind in KINDS:
-        keeper = next((m for m in authors if m not in keepers.values()), authors[0])
-        others = [m for m in controllers if m["id"] != keeper["id"]]
-        keepers[kind[0]] = keeper
-        releasers[kind[0]] = next((m for m in others if m not in releasers.values()), others[0] if others else None)
-    made = make_drafts(hub, authors[0], cfg, keepers)
-    for m in made:
-        who = releasers[m["kind"]]
-        m["released"] = bool(who) and _release(hub, m["ref"], keepers[m["kind"]], who)
     return made

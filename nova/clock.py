@@ -68,7 +68,7 @@ def instant() -> datetime:
 @contextmanager
 def back_dated(then: datetime):
     """Within, the clock reads ``then`` (an aware instant, in the past) and goes on from there: what is written (a
-    version, a track event, a work item) is dated then, in the order it is written. For setting up demo data whose
+    version, a track event, a work item) is dated then, in the order it is written. For setting up data whose
     history is real, and shows on the charts that read it; the track still chains and verifies."""
     if then.tzinfo is None:
         raise ValueError("back_dated: a time with its zone")

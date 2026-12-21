@@ -189,11 +189,11 @@ def test_the_badge_is_the_measure_on_the_last_day_and_the_guide_starts_from_what
     assert h["guide"]["values"] == sorted(h["guide"]["values"], reverse=True) and h["guide"]["values"][0] > 0
 
 
-def test_a_demo_can_write_records_dated_in_the_past_and_the_track_still_verifies(hub):
+def test_records_can_be_written_dated_in_the_past_and_the_track_still_verifies(hub):
     from datetime import datetime, timedelta
     _type(hub, SHIPMENT, "Shipment")
     amara = M(hub, "amara")
-    with hub.as_of(5, "10:00"):
+    with clock.back_dated(clock.real() - timedelta(days=5)):
         old = hub.create_record(amara, "Shipment", {"name": "Old"})
         hub.update_record(amara, f"Shipment/{old['id']}", {"name": "Older"})
     new = hub.create_record(amara, "Shipment", {"name": "New"})

@@ -13,7 +13,7 @@ view, create, edit, delete and move the records of the types that name it; a ``w
 each ``exit`` (an edge out of a state, ``exit:<workflow>/<edge>``) who may take it; the ``organization`` lists who holds
 each of its powers. What an older Nova stored as ``role:<id>#assignee`` and ``data_class:<id>`` is the same tuple under
 the new names (``OLDER_NAMES``): a hub renames what it holds when it opens, and what still writes or asks under the old
-names (a module's demo, an overlay's script) is read as the new.
+names (a module's code, an overlay's script) is read as the new.
 """
 
 from __future__ import annotations

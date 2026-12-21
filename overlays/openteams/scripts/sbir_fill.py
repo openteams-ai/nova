@@ -7,7 +7,7 @@ review and a digest of what the package already says, and answers each field it 
 ``TAG |`` with nothing after the bar says it cannot answer that field from what it was shown.
 
 What it holds: ``guard_fill`` (``GUARDS["openteams-sbir-fill"]``: the hard rules on what the analyst hands in), ``fill_standin``
-(``STANDINS["openteams-sbir-fill"]``: the model-free analyst, so the tests and a demo run with no model) and ``act_fill_document``
+(``STANDINS["openteams-sbir-fill"]``: the model-free analyst, so the tests run with no model) and ``act_fill_document``
 (``openteams.sbir-fill-document``: the unread automation of the edge out of the analyst's step, ``UNREAD`` in ``sbir_hooks.py``).
 
 A value may cite the documents it was written from in double brackets, as ``[[DOC-12]]``: ``answers_of`` takes the citations out of the
@@ -271,7 +271,7 @@ def _answer(tag: str, facts: dict) -> str:
         return "2027-02-01"
     name = " ".join(words) or "this field"
     topic = f" for topic {facts['number']}" if facts.get("number") else ""
-    return f"This is the company's plain statement of its {name}{topic}, written by the demo's stand-in analyst."
+    return f"This is the company's plain statement of its {name}{topic}, written by the stand-in analyst."
 
 
 KIND_LINE = re.compile(r' \u2014 kind: ([a-z ]+?)(?= \u2014 |$)')

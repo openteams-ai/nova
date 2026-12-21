@@ -23,7 +23,7 @@ def loader():
 
 @pytest.fixture
 def organization(tmp_path, monkeypatch):
-    """An organization that is not a demo: set up by ``nova init --owner``, with two people added who may write."""
+    """An organization set up by ``nova init --owner``, with two people added who may write."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
     state = tmp_path / "state"
@@ -31,7 +31,6 @@ def organization(tmp_path, monkeypatch):
     hub = Hub(state)
     for mid, groups in (("kay", ["document-author"]), ("ced", ["document-controller"]), ("ruth", ["sbir-sme"])):
         hub._create_member({"id": "test", "kind": "installer"}, {"id": mid, "kind": "person", "name": mid.title(), "roles": groups})
-    assert hub.is_demo() is False
     return state, hub
 
 

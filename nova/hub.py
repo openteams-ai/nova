@@ -1932,7 +1932,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.records.reindex(t, stamp)
                 self._indexed_types[t] = stamp
 
-    def install(self, pack_name: str, *, demo: bool = False) -> None:
+    def install(self, pack_name: str) -> None:
         """Install an organization pack into an empty hub: roles, data classes, grants, members, and the first version of
         every definition (record types, views, skills, blocks, workflows), its own and its modules'."""
         if self.db.get_setting("pack"):
@@ -1953,7 +1953,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                      data={"pack": p.id, "name": p.organization.get("name"), "version": p.version,
                                            "pack_py_sha256": p.module_sha256, "digest": p.digest,
                                            "unread": web_access.unread_list(p),
-                                           "modules": [m.id for m in p.modules], **({"demo": True} if demo else {})})
+                                           "modules": [m.id for m in p.modules]})
             self.db.set_setting("modules", [m.id for m in p.modules])  # installed with the organization: they are its
             self.db.set_setting("connectors", [c.id for c in p.connectors])  # attached by the overlay, from outside
             # an organization that starts on this version has nothing an older one left: its upgrades are done
@@ -2003,36 +2003,6 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._modules_changed()
         self._modules_noted()
         self.keep_groups()   # one record for each group the organization and its modules define
-        if demo and p.module is not None and hasattr(p.module, "demo"):
-            p.module.demo(self)
-        # an organization whose demo makes the records of modules it runs says so (``DEMO_REPLACES`` in its pack.py): their
-        # own demos, written for any organization, are not run beside it
-        # (an overlay's scripts/demo.py says so too, and runs last: ``nova/overlay_scripts.py``)
-        replaced = set(getattr(p.module, "DEMO_REPLACES", ()) or ()) | overlay_scripts.demo_replaces(p)
-        for m in p.modules:
-            if demo and m.id not in replaced and m.module is not None and hasattr(m.module, "demo"):
-                m.module.demo(self)
-        for c in p.connectors:
-            if demo and c.module is not None and hasattr(c.module, "demo"):
-                c.module.demo(self)
-        if demo:
-            overlay_scripts.run_demo(p, self)
-
-    def as_of(self, days_ago: int, at: str = "09:00"):
-        """For a demo's setup: within ``with hub.as_of(12, "14:30"):`` the clock reads that time on the day ``days_ago``
-        days before today (the organization's own day and clock), so what is written there has the history an organization
-        that had used it for a while would. It goes on from there; the track chains and verifies as ever."""
-        from datetime import datetime, time, timedelta
-        hour, minute = (int(x) for x in at.split(":"))
-        zone, real = self.engine.zone(), clock.real()   # the real clock, though one is set back already
-        day = real.astimezone(zone).date() - timedelta(days=days_ago)
-        return clock.back_dated(min(clock.utc(datetime.combine(day, time(hour, minute)), zone), real))
-
-    def is_demo(self) -> bool:
-        """Whether this hub was set up as a demo (``init --demo``), as its signed track says. A hub set up for use
-        never is, and nothing makes it one later."""
-        rows = self.track.trusted({"action": {"$in": with_older("organization.installed")}}, limit=1)
-        return bool(rows) and rows[0]["data"].get("demo") is True
 
     def approve_module_code(self, actor: dict, name: str) -> dict:
         """A policy owner signs that they reviewed a module as it is on disk: its code (pack.py runs in the hub, with
@@ -8284,8 +8254,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def move_not_open_yet(self, rt, t: dict, rec: dict, member: dict | None, run_id: str | None) -> str | None:
         """Why a person may not make a move yet, or None: a move with ``opens`` waits for a time the record keeps (a
-        visit's check-in from two hours before it is booked for, a no-show only once that time has come). A workflow,
-        an import or a module's demo moves it whenever it must."""
+        visit's check-in from two hours before it is booked for, a no-show only once that time has come). A workflow or
+        an import moves it whenever it must."""
         if not t.get("opens") or (member is not None and self._by_workflow(member, run_id)):
             return None
         at = schema.opens_at(rt, t, rec)
@@ -8656,7 +8626,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _made_by_its_workflow(self, member: dict, rt, run_id: str | None) -> bool:
         """Whether a record of a type that names its ``made_by`` workflow may be made now: by a step of a run of that
         workflow, not of any other (a template's copy, a ``record.create`` of another workflow), or by the organization's
-        own automation outside any run (an import, a demo)."""
+        own automation outside any run (an import)."""
         if run_id:
             row = self.db.runs.get(run_id)
             return bool(row) and row.get("workflow_id") == rt.made_by["workflow"]
@@ -8700,7 +8670,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             elif st is not None and lc.get("initial") and st != lc["initial"] and member.get("kind") != "automation" \
                     and st not in lc.get("starts", []):
                 # people start a record where its lifecycle starts; an automation (a workflow step, an import, a
-                # module's demo) may write one in any of its states
+                # module's own code) may write one in any of its states
                 t = rt.transition(None, st)
                 if t is None:
                     raise Invalid(f"a new {schema.mid_sentence(rt.label)} starts as {schema.mid_sentence(rt.state_label(lc['initial']))}, "

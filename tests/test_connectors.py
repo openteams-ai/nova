@@ -467,18 +467,6 @@ def test_a_connector_is_read_as_a_connector_with_its_settings_without_running_an
     assert conn.settings(p, "beacon")["stand_in"] is True and conn.settings(p, "beacon")["site"] == "north"
 
 
-@pytest.mark.parametrize("demo, ran", [(False, None), (True, ["kit"])])
-def test_a_connector_that_has_a_demo_runs_it_only_when_the_organization_is_installed_with_its_demo(tmp_path, demo, ran):
-    """The demo of what is attached is part of the organization's demo: a connector's own ``demo(hub)`` makes its records
-    after the modules' demos (here it finds the module in), and is not run for an installation without one."""
-    mark = "\n\ndef demo(hub):\n    hub.db.set_setting('beacon_demo_ran', hub.db.get_setting('modules'))\n"
-    _connector(tmp_path, lambda c: (c / "pack.py").write_text((c / "pack.py").read_text() + mark))
-    root = _overlay(tmp_path)
-    hub = Hub(tmp_path / "state", pack=str(root))
-    hub.install(str(root), demo=demo)
-    assert hub.db.get_setting("beacon_demo_ran") == ran
-
-
 # --------------------------------------------------------------------------------- declared parameters and the own. name
 def _append(d: Path, text: str) -> None:
     (d / "pack.py").write_text((d / "pack.py").read_text() + text)

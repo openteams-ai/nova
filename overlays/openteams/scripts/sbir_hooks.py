@@ -11,7 +11,7 @@ or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a submission's kept review), ``GUARDS`` (the hard
 rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
 ``TICKS`` (the collection, every 60 seconds, one page at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
-hold what these call; ``sbir_demo.py`` is the demo.
+hold what these call.
 
 The agent only drafts. What it reads of a stranger's words reaches it through ``OUTSIDE`` (below), so the core checks that every
 step of it leads to a person's own decision (``nova/web_access.py``), and nothing is made or moved before that. The writes before

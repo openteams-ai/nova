@@ -1567,7 +1567,7 @@ def test_a_module_an_organization_installs_with_adds_to_what_others_own_as_when_
     bundled = Hub(None, pack=str(d))
     bundled.install(str(d))
     alone = Hub(None, pack=workshop_overlay())  # the same modules, one by one
-    alone.install(workshop_overlay(), demo=False)
+    alone.install(workshop_overlay())
     install(alone, "dms")
     install(alone, "dms-site")
     for h in (bundled, alone):
@@ -2414,20 +2414,6 @@ def test_an_organization_that_builds_on_modules_is_installed_with_them_and_none_
     with pytest.raises(Invalid, match="the organization \\(Northwind Consulting\\) builds on dms: it is not removed"):
         hub.uninstall_module(M(hub, "lee"), "dms")
     assert "dms" in hub.installed_modules()
-
-
-def test_an_organization_whose_demo_makes_a_modules_records_itself_does_not_run_that_modules_demo(tmp_path, monkeypatch):
-    """Rule: a module's demo is written for any organization; an organization whose own demo makes that module's records as it
-    keeps them says so (``DEMO_REPLACES`` in its pack.py), and the module's demo is not run beside it."""
-    from nova.hub import Hub
-    copy = _building_on(tmp_path, monkeypatch, '["dms"]', 'DEMO_REPLACES = ["dms"]\n\n\ndef demo(hub):\n'
-                        '    me = {"id": "import:test", "kind": "automation", "name": "Import", "status": "active"}\n'
-                        '    space = hub.create_record(me, "DocumentSpace", {"name": "Letters"})\n'
-                        '    hub.create_record(me, "Document", {"title": "Engagement letter", "status": "draft", '
-                        '"owned_by": {"reference": "DocumentSpace/" + space["id"]}})')
-    state = tmp_path / "state"
-    Hub(state, pack=str(copy)).install(str(copy), demo=True)
-    assert [d["title"] for d in Hub(state).records.search("Document")] == ["Engagement letter"]
 
 
 def test_a_reviewed_pack_upgrade_takes_break_glass_away(tmp_path, monkeypatch):
@@ -3542,7 +3528,7 @@ def test_a_backup_restores_and_the_loss_is_recorded_not_hidden(tmp_path, monkeyp
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
     state, dest = tmp_path / "state", tmp_path / "backup"
     hub = Hub(state, pack=workshop_overlay())
-    hub.install(workshop_overlay(), demo=False)
+    hub.install(workshop_overlay())
     hub.track.anchor()
     cli.main(["--state", str(state), "backup", str(dest)])
     # the database is copied out of MongoDB into the backup directory, beside the anchors and backup.json
@@ -7299,20 +7285,6 @@ def test_the_member_command_approves_a_waiting_change_of_groups(hub, monkeypatch
     assert "workshop-director" not in hub.member("dr-chen")["roles"]   # waits for a second policy owner
     cli.main(["member", "approve-groups", "dr-chen", "--as", "amara"])
     assert "workshop-director" in hub.member("dr-chen")["roles"] and "is in: " in capsys.readouterr().out
-
-
-def test_writing_demo_into_an_install_event_does_not_make_a_hub_a_demo(tmp_path, monkeypatch):
-    """Only what the signed track says counts: ``demo`` written into the install event by someone without the secret
-    does not make a hub a demo."""
-    from nova.hub import Hub
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    state = tmp_path / "state"
-    Hub(state, pack=workshop_overlay()).install(workshop_overlay())
-    hub = Hub(state)
-    assert not hub.is_demo()
-    first = hub.track.trusted({"action": "organization.installed"}, limit=1)[0]
-    _raw_db().events.update({"seq": first["seq"]}, {"$set": {"data.demo": True}})  # by someone without the secret
-    assert not Hub(state).is_demo()
 
 
 def test_a_field_with_roles_names_only_a_member_holding_one(hub):
