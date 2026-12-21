@@ -489,12 +489,20 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
                           for k, label in (("what", "what goes in it"), ("example", "example"), ("kind", "kind"), ("limit", "limit"),
                                            ("choices", "choices"), ("source", "source")) if d.get(k))
         lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])}){near}{defined}{guide}")
+    figures = got.get("figures") or []
+    if figures:
+        lines += ["", "Figures: picture fields to answer with a figure, in the figures output (not as TAG | value):"]
+        for f in figures:
+            near = f' \u2014 near: "{f["context"]}"' if f.get("context") else ""
+            guide = f' \u2014 guidance: "{f["guidance"]}"' if f.get("guidance") else ""
+            lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])}){near}{guide}")
     person = got.get("person_left") or 0
     if person:
         lines.append(f"{person} more field{'' if person == 1 else 's'} of {name} {'is' if person == 1 else 'are'} for a person to answer: "
                      f"they are not listed here, and you leave them alone.")
     return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
             "form": "\n".join(lines), "tags": [f["key"] for f in got["fields"]],
+            **({"figure_tags": [f["key"] for f in figures]} if figures else {}),
             "digest": lib.package_fields.package_digest(   # noqa: F821
                 hub, ref, cap=lib.package_fields.DIGEST_CHARS, current=got["document"]),   # noqa: F821
             "left": got["left"], **({"person_left": got["person_left"]} if "person_left" in got else {})}

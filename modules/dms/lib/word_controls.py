@@ -198,6 +198,24 @@ def is_field(c: Control) -> bool:
     return bool(c.tag) and c.kind in FILL_IN and not c.kids
 
 
+FIGURE_PREFIX = "fig_"   # a picture field whose tag begins so is one for a drawn figure; any other picture (a logo) is a person's
+
+
+def is_figure_field(c: Control) -> bool:
+    """A picture field for a drawn figure: a tagged picture control, its tag beginning :data:`FIGURE_PREFIX`, with no control inside it."""
+    return c.kind == "picture" and c.tag.startswith(FIGURE_PREFIX) and not c.kids
+
+
+def picture_state(xml: str, c: Control) -> str:
+    """What a picture control holds: ``guidance`` (it shows its placeholder), ``marked`` (it holds :data:`MARK`), ``filled`` (a
+    picture is in it) or ``empty``. ``xml`` is the part ``c`` was scanned from."""
+    if re.search(r"<w:showingPlcHdr\b", c.props):
+        return "guidance"
+    if MARK in unescape(c.shown):
+        return "marked"
+    return "filled" if re.search(r"<w:(?:drawing|pict)\b", xml[c.inner[0]:c.inner[1]]) else "empty"
+
+
 def unfilled(c: Control) -> bool:
     """The field still asks for words: it shows its placeholder (the template's guidance), holds none, or holds :data:`MARK`."""
     words = unescape(c.shown).strip()

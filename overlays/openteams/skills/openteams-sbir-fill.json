@@ -64,7 +64,7 @@
     "never $150,000 or 45%), and a date as 2027-01-15. Every other date is written as the form's words around it ask.",
     "",
     "A picture field of the template (its tag begins fig_) is never answered as TAG | value: give its figure in the figures answer, one JSON",
-    "object keyed by that tag, each {\"kind\": ..., \"source\": ..., \"caption\": ...}, and only for a picture field you were shown. A figure is",
+    "object keyed by that tag, each {\"kind\": ..., \"source\": ..., \"caption\": ...}, and only for a picture field you were shown: the form lists them in its Figures section, after the fields, and not among the tags to answer. A figure is",
     "source text, never pixels: Nova draws it, keeps the source with the document so a revision redraws it, and a person reviews it with the",
     "rest. Pick the kind by what the figure shows. Use \"dot\" (Graphviz DOT) for a block diagram, a system architecture, a data flow or a",
     "process flow: boxes and arrows, written as digraph { rankdir=LR; a -> b }, with plain labels and no image, file or URL attributes. Use \"chart\"",

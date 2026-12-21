@@ -1,5 +1,5 @@
 {
-  "version": "34",
+  "version": "35",
   "base": "base",
   "requires": ["dms>=66"],
   "leave_out": {
@@ -39,6 +39,7 @@
     "escalation_role": "director",
     "requires_core": "1.66",
     "changes": [
+      "35: the analyst is shown a submission's picture fields (part of #210, dms 71): the form of a chunk has a Figures section naming each picture field (tag begins fig_) still to fill in the chunk's document, and the fill skill points the analyst to it. Works best with dms 71 (the Figures section is its). No stored data changes.",
       "34: the analyst's fill skill says when to draw a figure and how (part of #210, dms 69): a picture field (tag begins fig_) is answered in the new optional figures output, one JSON object keyed by its tag with kind and source and caption; dot (Graphviz) for block diagrams, architecture and flows, chart (a bar, line or gantt spec) for numbers and schedules, svg only when neither fits, and never invented data. The submission's fill step has the figures field, and openteams.sbir-fill-document draws them (dms.fill-document) into the picture fields of the chunk's document, after the fields' words are written: a refused figure never stops the words and is named in the comment on the submission, for a person to make. No stored data changes.",
       "33: the fill's check of the documents an answer cites reads what the visit was shown through the core's public engine.sources_shown (core 1.66), no longer the engine's private state; nothing a person sees changes.",
       "32: a topic's words are never cut without saying so. A description kept at collection is held to 20,000 characters (was 8,000), a subtopic's to 2,000; and wherever the analyst is shown a topic and a part of it does not fit (a description, a subtopic's description in 300 characters, the subtopics in a third of the topic's share), that part ends with the mark \"(cut: the first N of M characters)\", counted within the room. Text that fits is as it was. A snapshot kept before is read as it is. No stored data changes.",

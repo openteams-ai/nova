@@ -543,3 +543,47 @@ def test_a_workbook_fields_definition_comes_with_its_input_message_and_a_field_w
     assert got["title"] == "Costs" and list(by) == ["rate", "start"] and got["person_left"] == 1
     assert by["rate"]["definition"] == {"what": "The hourly rate in dollars.", "example": "120", "kind": "number", "limit": "0 to 500"}
     assert by["rate"]["guidance"].startswith("Rate:") and "definition" not in by["start"]
+
+
+# ------------------------------------------------------------------------------------------------ figures (picture fields)
+def figure_package(h, drawn: bool = False) -> str:
+    """A package "Figure pack" holding "Plan form": a text field, a picture field fig_plan (a place for a drawn figure) and a
+    picture field logo (a person's, it does not begin fig_). ``drawn``: fig_plan already holds a picture."""
+    from test_dms_word_picture import png
+    pkg = package(h, "Figure pack", space(h, "Work"))
+    data = docx(para("Name: ", sdt(1, "name", "Name")), para("Plan"), para(sdt(2, "fig_plan", "Plan figure", "picture", "Insert the plan")),
+                para(sdt(3, "logo", "Logo", "picture")))
+    if drawn:
+        data = dlib(h).word_controls.set_picture(data, "fig_plan", png())
+    doc(h, "sam", "Plan form", pkg, ("Plan.docx", data))
+    return ref(pkg)
+
+
+def test_a_chunk_lists_the_unfilled_figure_fields_apart_from_the_text_fields_and_leaves_a_persons_picture_out(dms):
+    """next_to_fill gives the picture fields whose tag begins fig_ in ``figures``, not among ``fields``; the logo (a person's) is in
+    neither. Undo: leave ``figures`` out of the chunk, or let a picture field into ``fields``, and this fails."""
+    h = dms
+    pkg = figure_package(h)
+    got = pf(h).next_to_fill(h, pkg)
+    assert [f["key"] for f in got["fields"]] == ["name"]
+    assert got["figures"] == [{"key": "fig_plan", "title": "Plan figure", "state": "guidance", "context": "Plan",
+                               "guidance": "Insert the plan"}]
+
+
+def test_a_figure_field_that_holds_a_picture_is_no_longer_offered(dms):
+    """Undo: list a picture field whatever it holds and this fails."""
+    h = dms
+    got = pf(h).next_to_fill(h, figure_package(h, drawn=True))
+    assert [f["key"] for f in got["fields"]] == ["name"] and "figures" not in got
+
+
+def test_the_form_has_a_figures_section_that_says_how_to_answer_and_the_tags_stay_the_text_fields(dms):
+    """Undo: leave the Figures section out of the form, or put fig_plan among ``tags``, and this fails."""
+    h = dms
+    got = h.pack.providers["dms-next-to-fill"](h.engine, run_on(figure_package(h)), None, M(h, "sam"))
+    assert got["tags"] == ["name"] and got["figure_tags"] == ["fig_plan"]
+    head, field, blank, title, fig = got["form"].splitlines()
+    assert field.startswith("- name: Name") and "fig_plan" not in field
+    assert title == "Figures: picture fields to answer with a figure, in the figures output (not as TAG | value):"
+    assert fig == '- fig_plan: Plan figure (shows the template\'s guidance) — near: "Plan" — guidance: "Insert the plan"'
+    assert "logo" not in got["form"]

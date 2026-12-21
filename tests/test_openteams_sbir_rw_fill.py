@@ -435,3 +435,24 @@ def test_a_refused_figure_leaves_the_words_written_and_is_named_in_a_comment_for
     said = json.dumps(list(firm.db.events.find({})), default=str)
     assert "The figures left for a person are a comment on the submission." in said
     assert "The fields for a person to answer are a comment" not in said
+
+
+def test_the_analyst_is_shown_the_picture_field_in_a_figures_section_of_the_form_not_among_its_tags(firm, monkeypatch, fake):
+    """The chunk of the document with a picture field lists it under Figures, which the skill points to. Undo: leave the Figures section
+    out of the provider's form and this fails."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = picture_template(firm, ref)
+    real = firm.pack.standins["openteams-sbir-fill"]
+    shown = []
+
+    def standin(ctx):
+        got = ctx["context"]["provider:dms-next-to-fill"]
+        if got.get("document") == docref:
+            shown.append(got)
+        return real(ctx)
+    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", standin)
+    fill_loop(firm, ref)
+    assert shown and shown[0]["figure_tags"] == ["fig_plan"] and "fig_plan" not in shown[0]["tags"]
+    assert "Figures: picture fields" in shown[0]["form"] and "- fig_plan: Plan (shows the template's guidance)" in shown[0]["form"]
+    assert "Figures section" in _instructions()

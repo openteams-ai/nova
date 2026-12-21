@@ -164,6 +164,34 @@ def file_fields(data: bytes, ext: str, context: bool = False, guidance: bool = F
     return list(out.values())
 
 
+def file_figures(data: bytes, ext: str, context: bool = False, guidance: bool = False) -> list[dict]:
+    """Each picture field for a drawn figure of a Word document (a tagged picture control whose tag begins ``fig_``) once, in order:
+    ``{key, title, state}``, ``state`` filled (a picture is in it), empty, guidance (it shows its placeholder) or marked; ``context``
+    and ``guidance`` as :func:`file_fields` has them. Empty for any other file, or one that cannot be read. They are kept apart
+    from :func:`file_fields`, whose fields are answered in words."""
+    if ext != "docx":
+        return []
+    flat, wc = lib.office_flip, lib.word_controls   # noqa: F821
+    rank = {"filled": 0, "empty": 1, "marked": 2, "guidance": 3}
+    out: dict[str, dict] = {}
+    try:
+        zf = flat.open_zip(data)
+        for part in _word_parts(zf):
+            xml = flat.xml_text(zf, part) or ""
+            for c in wc.scan(xml):
+                if wc.is_figure_field(c):
+                    st = wc.picture_state(xml, c)
+                    got = out.setdefault(c.tag, {"key": c.tag, "title": (c.alias or c.tag).strip(), "state": st,
+                                                 **({"context": wc.context_before(xml, c)} if context else {})})
+                    if rank[st] > rank[got["state"]]:
+                        got["state"] = st
+                    if guidance and st == "guidance" and "guidance" not in got and (words := trimmed(unescape(c.shown))):
+                        got["guidance"] = words
+    except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):
+        return []
+    return list(out.values())
+
+
 def _file(hub, doc: dict) -> tuple[bytes, str] | None:
     att = doc.get("file") if isinstance(doc.get("file"), dict) else None
     if not att or not att.get("blob"):
@@ -812,6 +840,7 @@ def unfilled_fields(hub, pkg: str, required_only: bool = False) -> list[dict]:
 
 # ------------------------------------------------------------------------------------------------------------- a chunk at a time
 CHUNK_FIELDS = 30        # fields in one chunk
+CHUNK_FIGURES = 12       # picture fields (for figures) in one chunk
 CHUNK_CHARS = 24000      # characters of titles, context and guidance in one chunk
 DIGEST_CHARS = 12000     # characters of the digest of what is filled
 DIGEST_VALUE = 300       # characters of one value in the digest
@@ -827,7 +856,10 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
     definition}], left, documents_left}``; ``context`` is the words around the field in the document; ``guidance`` is the
     text the field shows while unfilled, its placeholder (at most :data:`GUIDANCE_CHARS` characters, on one line), and is left
     out of a field that shows none, such as one that is empty (see :func:`file_fields`); ``left`` the fields to fill in the
-    whole package and ``documents_left`` the documents that have any.
+    whole package and ``documents_left`` the documents that have any. The chunk's document also gives ``figures`` (at most
+    :data:`CHUNK_FIGURES`), its picture fields for drawn figures that are empty or show their placeholder (:func:`file_figures`:
+    ``{key, title, state, context, guidance}``), only when it has any. They are not among ``fields`` and not in ``left``: a figure
+    is answered in a figure, not in words, and a document with no field of words left is not given for its figures alone.
 
     **Definitions (dms 66).** When the template the package was made from holds a definitions workbook, a field it defines carries
     ``definition`` (:func:`described`: what goes in it, an example, its kind, limit, choices and source, each when given), which stays
@@ -860,6 +892,8 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
                 fields.append({"key": f["key"], "title": f["title"], "state": f["state"], "context": f.get("context") or "",
                                **({"guidance": f["guidance"]} if f.get("guidance") else {}), **({"definition": said} if said else {})})
             chunk = {"document": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": fields}
+            if figs := [f for f in file_figures(*got, context=True, guidance=True) if f["state"] in ("empty", "guidance")][:CHUNK_FIGURES]:
+                chunk["figures"] = figs
     if chunk is None:
         return None
     return {**chunk, "left": left, "documents_left": documents, **({"person_left": person} if defs else {})}
