@@ -876,6 +876,8 @@ changes hands afterwards.
   A web agent's search and fetch on the step are in the same list, marked **Outside page**: the search words or the
   address, the time, and that no version is kept (Nova keeps no copy of a page). An address is a link only when it is
   http or https, opened in a new tab (`rel="noopener noreferrer nofollow"`); anything else is shown as words.
+  A document the step's answer cites (`[[KEY]]` or `[[NUMBER]]` anywhere in what the work was completed with) is marked
+  **cited**, so a reviewer can tell what the answer rested on from what was only looked at (core contract 1.77).
 
 **Where work opens.** Every link to a piece of work (a board card, a row in Your work, a row of the Work tab, an
 Urgent row, "in the work" beside a signature) opens its record's page on the **Work** tab with that work expanded
