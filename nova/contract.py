@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.76"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.77"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -122,6 +122,7 @@ CORE_CONTRACT = "1.76"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.74: a ``.potx`` is a template type (``collabora.TEMPLATE_TYPES``: Collabora is asked about the ``.pptx`` it makes, never about the template), like ``.dotx`` and ``.xltx``; nothing stored is changed.
 # 1.75: an agent's answer to a comment inside an office file goes into the session people have open (``Coedit.reply``): the seat sends it as a reply under the comment (``.uno:ReplyComment``), made by Nova from the answer's words and never a step of a model's plan, and saves it as the agent's comments-only version (``Wopi.commit(..., reply=True)``). The authority is the comment writer's right to comment (``Wopi.may_reply``), so a document in review takes a reply. ``Wopi.reply_in_file`` answers ``{"where": "live"}`` then; when the seat cannot, the reply is held in ``office_replies`` with ``seat`` saying why (the record page says it). No stored data changes.
 # 1.76: a workbook's text, as a model reads it (``nova/filetext.py``), names its cells: each sheet's rows start with a line of column letters (``   | A | B``) and each row with its own 1-based number (``3 | Rate | 120``); empty rows are still left out, hidden sheets still unread, so a number never shifts. Indexed text of workbooks changes; see AGENTS.md
+# 1.77: a document in a work line's ``retrievals`` says whether the step's answer cites it (``cited``): a ``[[KEY]]`` or ``[[NUMBER]]`` in any words of what the step's work was completed with (``nova/retrievals.py`` ``cited``); read from the track, nothing stored
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

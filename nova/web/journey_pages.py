@@ -332,7 +332,8 @@ class JourneyPages:
     def _doc_link(self, d: dict) -> str:
         """A document as the version read: its key and title, a link only where the viewer was given one."""
         words = e(f'{d["key"]} {d["title"]}' + (f' ({d["file"]})' if d.get("file") else ""))
-        return f'<a href="{e(d["href"])}">{words}</a>' if d.get("href") else words
+        out = f'<a href="{e(d["href"])}">{words}</a>' if d.get("href") else words
+        return out + (' <span class="loz ok">cited</span>' if d.get("cited") else "")
 
     @staticmethod
     def _outside_look(o: dict) -> str:
