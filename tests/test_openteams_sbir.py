@@ -1193,7 +1193,7 @@ def test_writing_the_table_again_updates_it_in_place_and_keeps_the_lead_s_choice
     ref = kept(firm)
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     run = run_of(firm, ref, "openteams-sbir-batch")
-    out = firm.pack.actions["dms.write-table"](firm.engine, run, None, {"field": "topics", "place": "topics", "key": "topic_number",
+    out = firm.pack.actions["openteams.sbir-write-table"](firm.engine, run, None, {"field": "topics", "place": "topics", "key": "topic_number",
                                                                          "key_extra": "solicitation_number", "columns": [
         {"label": "Topic", "field": "topic_number"}, {"label": "Assignee", "field": "assignee", "role": "sbir-sme"}]},
                                                firm.engine.automation_actor(run))

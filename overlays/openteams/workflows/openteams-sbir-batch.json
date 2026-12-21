@@ -419,7 +419,7 @@
         {
           "id": "file-table",
           "title": "Write the month's topics as a table in the batch's Word document, with the analyst's fit, recommendation and reason",
-          "action": "dms.write-table",
+          "action": "openteams.sbir-write-table",
           "after": ["file"],
           "params": {
             "field": "topics",
@@ -511,7 +511,7 @@
         {
           "id": "topics-table",
           "title": "Write the month's topics as a table in the batch's Word document",
-          "action": "dms.write-table",
+          "action": "openteams.sbir-write-table",
           "after": ["table"],
           "params": {
             "field": "topics",
@@ -626,7 +626,7 @@
         {
           "id": "file-again-table",
           "title": "Write the month's topics as a table in the batch's Word document, with the analyst's fit, recommendation and reason",
-          "action": "dms.write-table",
+          "action": "openteams.sbir-write-table",
           "after": ["file-again"],
           "params": {
             "field": "topics",
@@ -712,7 +712,7 @@
         {
           "id": "topics-again-table",
           "title": "Write the month's topics as a table in the batch's Word document",
-          "action": "dms.write-table",
+          "action": "openteams.sbir-write-table",
           "after": ["table-again"],
           "params": {
             "field": "topics",
@@ -789,7 +789,7 @@
         {
           "id": "read-choices",
           "title": "Read who each topic is assigned to from the table in the batch's Word document",
-          "action": "dms.read-table-choices",
+          "action": "openteams.sbir-read-assignees",
           "on_fail": "under-review",
           "params": {
             "field": "topics",
@@ -816,7 +816,7 @@
         {
           "id": "keys-table",
           "title": "Write each submission's key into the table",
-          "action": "dms.write-table",
+          "action": "openteams.sbir-write-table",
           "after": ["make"],
           "params": {
             "field": "topics",

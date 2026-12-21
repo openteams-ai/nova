@@ -173,7 +173,7 @@ def review_draft(values, ctx, hub) -> list[str]:
 def decision(values, ctx, hub) -> list[str]:
     """The person's answer on a batch: what must hold before it is taken, in words (the edge they chose is ``outcome``): the export
     is readable and holds new topics (``loaded``), and accepting the batch has the topics assigned in the Assignee drop-downs of its Word
-    document: the very rules the accept edge's ``dms.read-table-choices`` applies (its params, in the workflow), said before the
+    document: the very rules the accept edge's ``openteams.sbir-read-assignees`` applies (its params, in the workflow), said before the
     lead's decision is taken. So are two released templates for one agency and phase, in words and with nothing decided. A topic with no
     template is not refused: its submission waits in Template missing."""
     step, outcome = _step(ctx), str(values.get("outcome") or "")
@@ -189,11 +189,10 @@ def decision(values, ctx, hub) -> list[str]:
             return [str(exc)]
         return []
     wf, _ = hub.workflow("openteams-sbir-batch")
-    read = next((s for s in wf.steps if s.action == "dms.read-table-choices"), None)
+    read = next((s for s in wf.steps if s.action == "openteams.sbir-read-assignees"), None)
     if read is None:
         return []
-    dms = next(m.module for m in hub.pack.modules if m.id == "dms").lib
-    wt = dms.word_tables
+    wt = _lb().tables
     spec, _ = wt.table_of(hub, batch, read.params.get("field"))
     data = wt.current_file(hub, ref, batch, read.params.get("file") or "file")
     rows, _, said = wt.check_choices(hub, batch, data, spec, read.params)

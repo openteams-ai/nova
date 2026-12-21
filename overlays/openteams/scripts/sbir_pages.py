@@ -421,7 +421,7 @@ def act_keep_review(engine, run, step, params, actor):
     """``openteams.sbir-keep-review``: the keep edges (and, with ``blank``, the drop edges) of the batch. Keeping stamps the note of
     the batch's Word document (the analyst's review, written there when it was drafted) with who kept it; what the lead changed in
     it meanwhile stays. Each topic's row of Nova's own copy of the topics gets the analyst's fit, its reason and whether it
-    recommends the topic (the edge's ``dms.write-table`` then writes them into the table of the Word document). Dropping makes the
+    recommends the topic (the edge's ``openteams.sbir-write-table`` then writes them into the table of the Word document). Dropping makes the
     document the month's topics alone. The analyst's words stay marked as an agent's words written after it read outside ones."""
     hub = engine.hub
     ref, batch = _read(hub, run, "SbirBatch", "openteams.sbir-keep-review")

@@ -367,29 +367,6 @@ def list_items(c: Control) -> list[tuple[str, str]]:
     return out
 
 
-def dropdown(c: Control) -> dict:
-    """What a drop-down list control holds: ``{tag, alias, items, shown, value}``. ``value`` is the value of the choice whose words it
-    shows (two choices that show the same words are told apart by the ``lastValue`` Word keeps); ``None`` when it cannot be told."""
-    items = list_items(c)
-    shown = " ".join(unescape(c.shown).split())
-    head = _LIST_TAG.search(c.props)
-    last = _ATTR_LAST.search(head.group(0)) if head else None
-    last = unescape(last.group(1)) if last else None
-    same = [v for words, v in items if " ".join(words.split()) == shown]
-    if len(same) == 1:
-        value = same[0]
-    elif same:
-        value = last if last in same else None
-    else:
-        value = last if last is not None and last in [v for _, v in items] and not shown else None
-    return {"tag": c.tag, "alias": c.alias, "items": items, "shown": shown, "value": value}
-
-
-def dropdowns(xml: str) -> list[dict]:
-    """Every tagged drop-down list of ``xml``, in order (:func:`dropdown` of each)."""
-    return [dropdown(c) for c in scan(xml) if c.kind == "drop-down-list" and c.tag]
-
-
 def choose(xml: str, c: Control, value: str) -> str | None:
     """``xml`` with the drop-down list ``c`` (found by :func:`scan` of this same text) showing the choice whose value is ``value``
     (its words, and Word's ``lastValue``), the look of the words it held kept and its placeholder's left off; None when it has
