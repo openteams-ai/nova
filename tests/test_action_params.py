@@ -2,6 +2,7 @@
 a literal ``ACTION_PARAMS`` in its pack.py (read with ``ast``, never run), and a workflow is checked against them when it
 is written: an unknown or missing parameter, or a literal of the wrong type, is refused; a ``{{...}}`` passes."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -113,6 +114,19 @@ def test_dms_declares_its_actions_and_they_are_merged(hub):
     assert [s["name"] for s in specs][:2] == ["to", "text"] and not is_open
     packmod.remove_module(mine, dms)
     assert "dms.notify" not in mine.action_params
+
+
+def test_every_action_a_shipped_module_offers_declares_its_parameters_so_the_editor_shows_a_form():
+    """#28: an action with no declaration falls back to a JSON box in the workflow editor. An action that takes nothing
+    declares an empty list (that is "none", unlike a missing entry)."""
+    root = Path(packmod.__file__).resolve().parent.parent
+    folders = sorted(p for p in (root / "modules").iterdir() if (p / "pack.py").is_file())
+    assert folders, "no shipped module found"
+    for folder in folders:
+        part = packmod.load_module(folder.name)
+        undeclared = sorted(set(part.actions) - set(part.action_params))
+        assert undeclared == [], f"{folder.name}: no declared parameters for {', '.join(undeclared)}"
+        assert all(isinstance(v, list) for v in part.action_params.values())
 
 
 def test_a_module_may_declare_only_its_own_actions(hub):
