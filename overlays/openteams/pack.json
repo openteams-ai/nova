@@ -1,5 +1,5 @@
 {
-  "version": "34",
+  "version": "35",
   "base": "base",
   "requires": ["dms>=66"],
   "leave_out": {
@@ -37,8 +37,9 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.66",
+    "requires_core": "1.71",
     "changes": [
+      "35: the analyst reviews each of a month's topics on its own (part of #273; the review step says in_parts over the topics, core 1.71). Each topic is given whole, with its own searches of the company's documents and its own prompts, and the analyst keeps nine parts for it in its scratchpad: what it asks for, the past work that matches (by document key), the angle, what is missing, what could rule the company out, the award and the time left, the fit, whether to pursue it and why. Nova writes each topic's section into the batch's Word document from them, exactly as the analyst wrote them, and the analyst writes only the headline, the summary and the ranking. Keeping the review fills each topic's row with the fit, the recommendation and the reason as before and with the other parts in six new columns (asks, matches, angle, missing, rules_out, award). A topic the analyst could not finish is listed as not assessed. A redraft works every topic again (the work item keeps one scratchpad through its steps, so the redraft's sections are named \"redo: \" and the topic's number). The review's assessments field is only for a person who writes the review by hand. The analyst is no longer shown the month's topics as one text of at most 60,000 characters: the topics each get up to 30,000. The fit scoring of #272 is not in this version. No stored data changes.",
       "34: the analyst's fill skill says when to draw a figure and how (part of #210, dms 69): a picture field (tag begins fig_) is answered in the new optional figures output, one JSON object keyed by its tag with kind and source and caption; dot (Graphviz) for block diagrams, architecture and flows, chart (a bar, line or gantt spec) for numbers and schedules, svg only when neither fits, and never invented data. The submission's fill step has the figures field, and openteams.sbir-fill-document draws them (dms.fill-document) into the picture fields of the chunk's document, after the fields' words are written: a refused figure never stops the words and is named in the comment on the submission, for a person to make. No stored data changes.",
       "33: the fill's check of the documents an answer cites reads what the visit was shown through the core's public engine.sources_shown (core 1.66), no longer the engine's private state; nothing a person sees changes.",
       "32: a topic's words are never cut without saying so. A description kept at collection is held to 20,000 characters (was 8,000), a subtopic's to 2,000; and wherever the analyst is shown a topic and a part of it does not fit (a description, a subtopic's description in 300 characters, the subtopics in a third of the topic's share), that part ends with the mark \"(cut: the first N of M characters)\", counted within the room. Text that fits is as it was. A snapshot kept before is read as it is. No stored data changes.",

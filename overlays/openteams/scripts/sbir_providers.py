@@ -10,8 +10,8 @@ import re
 import types
 import json
 
-TOPICS_CAP = 60000       # characters of topics shown for a review
-MIN_TOPIC = 600          # the least of one topic's text worth showing: a month with more topics than fit shows the first ones
+TOPIC_CAP = 30000        # characters of one topic shown whole to the review (the step's own limit, in_parts.chars, is above it: the runner cuts nothing more)
+REDO = "redo: "          # what the redraft's section names start with (``section_name``)
 SUMMARY_CAP = 4000       # characters of the review's summary of the month shown with a submission's own topic's section
 REVIEW_CAP = 40000       # characters of the month's review shown whole: the review guard allows a body of 30000, then come its note, reasons and gaps
 SOURCE = "solicitations and topics, written by the agencies and by whoever republished them"
@@ -52,30 +52,33 @@ def _topic_text(s: dict, t: dict, cap: int, ident: str | None = None) -> str:
     return head + "Description: " + cf.cut_marked(t.get("topic_description") or "", room) + "\n" + subs
 
 
+def section_name(ident: str, again: bool = False) -> str:
+    """The name of a topic's section in the analyst's scratchpad: the topic's own name, and for the redraft (which works every topic again, in
+    the scratchpad the first review used: a section written in full is not worked twice) ``redo: `` before it."""
+    return f"{REDO}{ident}" if again else ident
+
+
 def provide_batch(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-batch"]``: the topics of the run's batch as the review agent reads them, framed as untrusted words from
-    outside: ``{"topics": <text>, "count": n, "shown": [the names of the topics in the text], "truncated": bool}``. Each topic's
-    whole text (header, subtopics and description) is held to its share of ``TOPICS_CAP``, and a topic that still does not fit is
-    left out and not named in ``shown``: the review is asked to assess only what it was shown (``guards.review_draft``). Nothing
-    else of the batch is given."""
+    """``PROVIDERS["openteams-sbir-batch"]``: the topics of the run's batch as the review agent works through them, one element for each
+    (the review step says ``in_parts`` over ``topics``, keyed by ``topic``), each element's text framed as untrusted words from outside:
+    ``{"topics": [{"topic": <the name the review calls it by>, "section": <the name of its section of the scratchpad>, "text": <its header,
+    subtopics and description>}], "count": n,
+    "shown": [the names of the topics], "truncated": False}``. A topic is given whole, with no share of a month's cap: a part of it that
+    does not fit its own ``TOPIC_CAP`` ends with the mark that says how much was cut (``config.cut_marked``). Nothing else of the batch
+    is given."""
     from nova import web_access
     hub, src = engine.hub, _lb().source
     ref, batch = _batch_of(hub, run)
     rows = batch.get("topics") or []
     ids = dict(zip(((str(r.get("solicitation_number") or ""), str(r.get("topic_number") or "")) for r in rows), src.row_ids(rows)))
     topics = [(s, t) for s in _lb().collect.snapshot_of(hub, batch) for t in s.get("solicitation_topics") or []]
-    per = TOPICS_CAP // max(1, len(topics)) - 1
-    texts, shown, used = [], [], 0
+    again = getattr(step, "id", None) == "redo"   # the work item walks from the first review to the redraft and keeps one scratchpad: the redraft's sections have names of their own
+    shown, out = [], []
     for s, t in topics:
         ident = ids.get(src.topic_key(s, t), t["topic_number"])
-        text = _topic_text(s, t, max(per, MIN_TOPIC), ident)
-        if used + len(text) + 1 > TOPICS_CAP:
-            continue
-        texts.append(text)
+        out.append({"topic": ident, "section": section_name(ident, again), "text": web_access.framed(SOURCE, _topic_text(s, t, TOPIC_CAP, ident))})
         shown.append(ident)
-        used += len(text) + 1
-    return {"topics": web_access.framed(SOURCE, "\n".join(texts)), "count": len(topics), "shown": shown,
-            "truncated": len(shown) < len(topics)}
+    return {"topics": out, "count": len(topics), "shown": shown, "truncated": False}
 
 
 def provide_topic(engine, run, step, member) -> dict:

@@ -136,7 +136,11 @@ def review_draft(values, ctx, hub) -> list[str]:
     shown = (((ctx.get("context") or {}).get("provider:openteams-sbir-batch") or {}).get("shown"))
     wanted = [i for i in ids if shown is None or i in shown]   # what the agent was shown: it assesses these, and no others
     seen: dict = {}
-    for line in assessment_lines(values.get("assessments")):
+    # an agent that worked through the topics in parts kept each topic's assessment in its scratchpad (the runner asked for every part
+    # of it, and Nova writes the sections and fills the rows from them): its answer is the headline, the summary and the ranking alone; a
+    # person who does the step writes the lines
+    in_parts = bool((ctx.get("step") or {}).get("in_parts")) and (ctx.get("by") or {}).get("kind") == "agent"
+    for line in ([] if in_parts else assessment_lines(values.get("assessments"))):
         parts = [p.strip() for p in line.split("|")]
         if len(parts) < 4:
             problems.append(f"the assessment {line[:60]!r} is not TOPIC | strong, possible or weak | yes or no | the reason")
@@ -161,7 +165,7 @@ def review_draft(values, ctx, hub) -> list[str]:
         if match in seen:
             problems.append(f"{match} is assessed twice: once each")
         seen[match] = True
-    for w in wanted:
+    for w in ([] if in_parts else wanted):
         if w not in seen:
             problems.append(f"{w} has no assessment: assess every topic you were shown, once")
     problems += _text_problems("\n".join([body, gaps, *assessment_lines(values.get("assessments"))]),

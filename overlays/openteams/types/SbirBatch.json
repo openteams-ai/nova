@@ -260,6 +260,48 @@
           "by": "workflow"
         },
         {
+          "name": "asks",
+          "label": "What it asks for",
+          "type": "text",
+          "by": "workflow",
+          "help": "what the topic asks for, as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "matches",
+          "label": "Past work that matches",
+          "type": "text",
+          "by": "workflow",
+          "help": "the past work of the company that matches the topic, by document key, as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "angle",
+          "label": "The angle",
+          "type": "text",
+          "by": "workflow",
+          "help": "the angle the company could take, as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "missing",
+          "label": "What is missing",
+          "type": "text",
+          "by": "workflow",
+          "help": "what the company's documents or the topic's text do not show, as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "rules_out",
+          "label": "What could rule us out",
+          "type": "text",
+          "by": "workflow",
+          "help": "what the topic itself says could rule a company out (a research partner, a clearance, restricted data), as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "award",
+          "label": "Award and time left",
+          "type": "text",
+          "by": "workflow",
+          "help": "the award's size and the time left, where the topic gives them, as the analyst assessed it, once its review is kept"
+        },
+        {
           "name": "assignee",
           "label": "Assignee",
           "type": "member",

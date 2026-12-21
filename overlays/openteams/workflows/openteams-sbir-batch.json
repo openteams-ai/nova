@@ -80,6 +80,15 @@
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.keeper}}",
           "context": ["provider:openteams-sbir-batch"],
+          "in_parts": {
+            "over": "provider:openteams-sbir-batch.topics",
+            "key": "section",
+            "notes": ["asks", "matches", "angle", "missing", "rules_out", "award", "fit", "recommend", "reason"],
+            "calls": 12,
+            "prompts": 3,
+            "chars": 40000,
+            "max": 50
+          },
           "due": "2h",
           "escalate_to": "sbir-lead",
           "people_role": "sbir-lead",
@@ -96,14 +105,13 @@
               "label": "Review",
               "type": "text",
               "required": true,
-              "help": "the review, which Nova writes into the batch's Word document for the lead to read and edit there (a # heading, - list items and **bold** become Word formatting): a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a submission"
+              "help": "the month's summary and the ranking of the topics worth a submission, best first (a # heading, - list items and **bold** become Word formatting). Nova writes each topic's own section into the batch's Word document from the analyst's scratchpad, exactly as the analyst wrote it, after this; a person writing the review by hand writes the section of each topic here too"
             },
             {
               "name": "assessments",
               "label": "Topic by topic",
               "type": "list",
-              "required": true,
-              "help": "one line for each topic, once each: the topic's number, a bar, strong, possible or weak, a bar, yes or no (worth a submission), a bar, then the reason (TOPIC-NUMBER | strong | yes | the reason)"
+              "help": "only when a person writes the review by hand (the analyst agent's topics are kept in its scratchpad, and Nova writes each topic's section from them): one line for each topic, once each: the topic's number, a bar, strong, possible or weak, a bar, yes or no (worth a submission), a bar, then the reason (TOPIC-NUMBER | strong | yes | the reason)"
             },
             {
               "name": "gaps",
@@ -113,10 +121,25 @@
             }
           ],
           "instructions": [
-            "Measure each topic against what the company's own controlled documents say it has done (its capability statements, past",
-            "performance, past proposals): search them for each topic, cite each document you rely on, and say plainly when they hold",
-            "nothing that fits. Then say which topics are worth a submission. Your review goes into the batch's Word document as you wrote",
-            "it, under a note that says who drafted it, and the lead reads it there and keeps it, asks for another, or drops it."
+            "You work through the month's topics one at a time: each is given to you whole, with its own searches of the company's",
+            "controlled documents (its capability statements, past performance, past proposals). For the topic you are given, keep these",
+            "parts in your scratchpad, in the section named for the topic, each part named exactly so, and say plainly when the documents",
+            "hold nothing that fits:",
+            "asks: what the topic asks for;",
+            "matches: the past work that matches it, each document you rely on cited by its key in double brackets as the tool gave it, or",
+            "that none was found;",
+            "angle: the angle the company could take;",
+            "missing: what is missing, in what the company's documents show or in the topic's own text (say so when its text was cut);",
+            "rules_out: what the topic itself says could rule a company out (a research partner, a clearance, restricted data), or that it",
+            "says nothing;",
+            "award: the award's size and the time left, where the topic gives them, or that it does not;",
+            "fit: one word, strong, possible or weak;",
+            "recommend: one word, yes or no (worth a submission);",
+            "reason: the reason in a sentence or two, naming a document by its title (no double brackets).",
+            "When every topic is worked through you write the headline, the month's summary and the ranking of the topics worth a",
+            "submission, from what you kept. Nova writes each topic's own section into the batch's Word document from your scratchpad,",
+            "exactly as you wrote it, under a note that says who drafted it, and the lead reads it there and keeps it, asks for another,",
+            "or drops it."
           ]
         }
       ]
@@ -176,6 +199,15 @@
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.keeper}}",
           "context": ["provider:openteams-sbir-batch", "look.changes"],
+          "in_parts": {
+            "over": "provider:openteams-sbir-batch.topics",
+            "key": "section",
+            "notes": ["asks", "matches", "angle", "missing", "rules_out", "award", "fit", "recommend", "reason"],
+            "calls": 12,
+            "prompts": 3,
+            "chars": 40000,
+            "max": 50
+          },
           "due": "2h",
           "escalate_to": "sbir-lead",
           "people_role": "sbir-lead",
@@ -192,14 +224,13 @@
               "label": "Review",
               "type": "text",
               "required": true,
-              "help": "the review, which Nova writes into the batch's Word document for the lead to read and edit there (a # heading, - list items and **bold** become Word formatting): a summary of the month, a section for each topic (what it asks for, how well the company's documents show it can do the work, what is missing) and a recommendation of the few worth a submission"
+              "help": "the month's summary and the ranking of the topics worth a submission, best first (a # heading, - list items and **bold** become Word formatting). Nova writes each topic's own section into the batch's Word document from the analyst's scratchpad, exactly as the analyst wrote it, after this; a person writing the review by hand writes the section of each topic here too"
             },
             {
               "name": "assessments",
               "label": "Topic by topic",
               "type": "list",
-              "required": true,
-              "help": "one line for each topic, once each: the topic's number, a bar, strong, possible or weak, a bar, yes or no (worth a submission), a bar, then the reason (TOPIC-NUMBER | strong | yes | the reason)"
+              "help": "only when a person writes the review by hand (the analyst agent's topics are kept in its scratchpad, and Nova writes each topic's section from them): one line for each topic, once each: the topic's number, a bar, strong, possible or weak, a bar, yes or no (worth a submission), a bar, then the reason (TOPIC-NUMBER | strong | yes | the reason)"
             },
             {
               "name": "gaps",
@@ -210,7 +241,14 @@
           ],
           "instructions": [
             "The lead read a first review and asked for another. What they asked to change is under What this step reads (changes):",
-            "write the review again with it in mind. The first draft is not shown with this work."
+            "work every topic again with it in mind, and write the headline, the summary and the ranking again. The first draft is not",
+            "shown with this work. For each topic, keep these parts in your scratchpad, in the section named for the topic, each part",
+            "named exactly so: asks (what the topic asks for), matches (the past work that matches it, each document cited by its key in",
+            "double brackets as the tool gave it, or that none was found), angle (the angle the company could take), missing (what is",
+            "missing, and that its text was cut when it was), rules_out (what the topic itself says could rule a company out, or that it",
+            "says nothing), award (the award's size and the time left, or that the topic does not give them), fit (one word: strong,",
+            "possible or weak), recommend (one word: yes or no) and reason (a sentence or two, naming a document by its title, with no",
+            "double brackets). Nova writes each topic's section from them, exactly as you wrote them."
           ]
         }
       ]

@@ -198,8 +198,10 @@ def test_a_fresh_demo_has_no_documents_and_the_analyst_says_so_and_cites_nothing
     run, item = analyst_item(h)
     run_all_local(h, log=quiet)
     answer = h.db.items.get(item)["output"]
-    assert "[[DOC" not in json.dumps(answer) and all("| weak |" in ln for ln in answer["assessments"])
-    assert "No controlled document in force was found" in answer["gaps"] and "None in force was found" in answer["body"]
+    kept = h.db.scratch.get(item)["sections"].values()           # what it kept for each topic, in its scratchpad
+    assert len(kept) == 10 and "[[DOC" not in json.dumps(answer) and all(s["parts"]["fit"]["text"] == "weak" for s in kept)
+    assert all("[[" not in p["text"] for s in kept for p in s["parts"].values())
+    assert "No controlled document in force was found" in answer["gaps"] and "No controlled document in force was found" in answer["body"]
     ev = [e["data"] for e in events(h)]
     assert ev and all(e["status"] == "empty" for e in ev if e["tool"] == "sources_search")   # it searched, and the documents held nothing
 
@@ -462,9 +464,10 @@ def test_the_stand_in_analyst_searches_the_documents_in_a_walk_and_its_draft_cit
     answer = row["output"]
     ev = [e["data"] for e in events(h)]
     assert ev and ev[0]["tool"] == "sources_search" and ev[0]["person"] == "priya" and ev[0]["step"] == "review"
-    cited = set(re.findall(r"\[\[(DOC-\d+)\]\]", answer["body"]))
+    kept = json.dumps([{p["name"]: p["text"] for p in s["parts"].values()} for s in h.db.scratch.get(item)["sections"].values()])   # what it kept for each topic
+    cited = set(re.findall(r"\[\[(DOC-\d+)\]\]", kept))
     assert cited and cited <= {h.key_of(refs["past"]), h.key_of(refs["guide"])}      # what it found, in force, and no other
-    assert not {h.key_of(refs["draft"]), h.key_of(refs["old"]), h.key_of(refs["review"])} & set(re.findall(r"DOC-\d+", json.dumps(answer)))
+    assert not {h.key_of(refs["draft"]), h.key_of(refs["old"]), h.key_of(refs["review"])} & set(re.findall(r"DOC-\d+", json.dumps(answer) + kept))
     assert not [e for e in h.db.events.find({"actor": AGENT}) if e["action"] == "agent.internet"]   # no web call at all
 
 
