@@ -334,3 +334,48 @@ def test_a_notice_the_agent_has_claimed_is_still_open_so_a_reply_adds_no_second_
     hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
     assert len(_rows(hub, AGENT, c["id"])) == 1
 
+
+
+def _answering(hub, during=None, body="Yes, it is right."):
+    """One round of the agent with a scripted model; ``during`` runs between the agent being given the thread and its answer."""
+    from conftest import quiet
+    from nova.agents.runner import AgentRunner, LocalClient
+    from nova.models import ModelGateway
+
+    def mention(ctx):
+        if during:
+            during()
+        return {"body": body}
+    return AgentRunner(LocalClient(hub, AGENT), ModelGateway(hub, standins={"mention": mention}, scripted=True), quiet).work_once()
+
+
+def _open_notices(hub, anchor):
+    return [r for r in _rows(hub, AGENT, anchor) if hub.db.items.get(r["item"])["status"] in ("open", "claimed")]
+
+
+def test_a_reply_posted_while_the_agent_answers_is_told_to_it_again_and_answered_next_round(notes):
+    hub, jo = notes, M(notes, "jo")
+    _let_read(hub)
+    ref, _ = _page(hub, "On-call guide")
+    c = hub._live.comment(jo, ref, f"@{AGENT} is this still right?")
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")  # a notice is open: no second one
+    assert len(_rows(hub, AGENT, c["id"])) == 1
+    _answering(hub, during=lambda: hub._live.reply(jo, ref, c["id"], "Also, who covers Friday?"))
+    left = _open_notices(hub, c["id"])
+    assert len(left) == 1 and left[0]["follow_up"] and "Friday" in left[0]["around"]
+    assert [r["body"] for r in hub.db.live_comments.get(c["id"])["replies"]][-2:] == ["Also, who covers Friday?", "Yes, it is right."]
+    assert _answering(hub, body="Dana does.") == 1  # the second round answers it
+    assert not _open_notices(hub, c["id"])
+    assert hub.db.live_comments.get(c["id"])["replies"][-1]["body"] == "Dana does."
+
+
+def test_nothing_is_told_again_when_nothing_new_came_in_or_only_a_colleague_was_named(notes):
+    hub, jo = notes, M(notes, "jo")
+    _let_read(hub)
+    ref, _ = _page(hub, "On-call guide")
+    c = hub._live.comment(jo, ref, f"@{AGENT} is this still right?")
+    _answering(hub)  # its own reply is not a person's: nothing to answer again
+    assert not _open_notices(hub, c["id"]) and len(_rows(hub, AGENT, c["id"])) == 1
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    _answering(hub, during=lambda: hub._live.reply(jo, ref, c["id"], "@noor can you check?"))  # for a colleague, not for it
+    assert not _open_notices(hub, c["id"])

@@ -1017,3 +1017,36 @@ def test_its_answer_to_a_follow_up_leaves_its_put_aside_first_mention_declined_a
     first = h.db.mentions.get(row["id"])
     assert first["declined"] is True and not first["answered"]
     assert [e["data"]["mention"] for e in events(h, "mention.answered", mark)] == [follow["id"]]
+
+
+LEAKS = [  # what a small model wrote into the body: the answer's own envelope, at its end (invented words)
+    ("The rota is on the shared calendar.\n\nReason: Answered from Document DOC-12\nEscalate: false",
+     "The rota is on the shared calendar."),
+    ("The rota is on the shared calendar.\nReason: Answered from Document DOC-12\nEscalate: false\n}\n\n",
+     "The rota is on the shared calendar."),
+    ("The rota is on the shared calendar.\n\nEscalate: false\nReason: from the page\n  }",
+     "The rota is on the shared calendar."),
+    ("Reason: the rule is the rule.", "Reason: the rule is the rule."),  # no envelope: its own words stay
+]
+
+
+@pytest.mark.parametrize("leaked,kept", LEAKS)
+def test_the_answers_own_envelope_is_never_posted_in_the_reply(team, leaked, kept):
+    h, ref = team, page(team)
+    c, row = ask(h, ref)
+    gateway = ModelGateway(h, standins={"mention": lambda ctx: {"body": leaked}}, scripted=True)
+    assert AgentRunner(LocalClient(h, ANALYST), gateway, quiet).work_once() >= 1
+    assert h.db.live_comments.get(c["id"])["replies"][-1]["body"] == kept
+
+
+def test_a_document_named_by_its_key_and_file_is_a_link_to_its_record_for_who_may_read_it(team):
+    h, ref = team, page(team)
+    app = App(h)
+    app._local.me = M(h, "sophie")
+    key = h.key_of(ref)  # its key, as a search names it
+    assert key
+    for cited in (f"{ref}#file:0123456789abcdef", f"Document {ref}#file:0123456789abcdef",
+                  f"Document {key}#file:0123456789abcdef"):
+        out = app.mention_text(f"See {cited} for it.")
+        assert f'<a class="mention" href="/records/{ref}">' in out and "#file:" not in out
+    assert "#file:" in app.mention_text("See Document NOPE-1#file:0123456789abcdef.")  # no such record: as written

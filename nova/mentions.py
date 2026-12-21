@@ -240,12 +240,13 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                                   writer=writer if writer and writer != author["id"] else "", passage=passage))
         return out
 
-    def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None) -> list[dict]:
+    def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None,
+                  only: str = "") -> list[dict]:
         """A person's ``reply`` in the thread ``c`` reaches the agents already in it (one mentioned there, or one that
         wrote there), though it names none of them. Only a person's words do: an agent's reply tells no one. An ``@``
         in the reply names who it is for, so then nobody else is told. An agent with a notice still open in this thread
         gets no second one (it reads the whole thread when it answers); one that may no longer read the record, or that
-        only answers and is not let comment, is not told (the first on the track)."""
+        only answers and is not let comment, is not told (the first on the track). ``only``: tell just that agent."""
         if author.get("kind") != "person" or reply.get("mentions"):
             return []
         cid = c["id"]
@@ -254,6 +255,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             + [i for r in c.get("replies") or [] for i in [*(r.get("mentions") or []), *([r["by"]] if r.get("agent") else [])]]))
         told, refused = [], []
         for mid in ids:
+            if only and mid != only:
+                continue
             try:
                 m = self.hub.member(mid)
             except NotFound:
@@ -447,6 +450,10 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         self._reach_checks(member, ref)
         rec = self.hub.read_record(member, ref)  # asks again: a grant taken away since is respected (and redacted)
         thread = self.thread(ref, row["anchor"], member)
+        if member.get("kind") == "agent" and thread and not row.get("answered"):
+            # what the thread held when the agent was given it: a person's reply after this is not what it answered
+            reps = thread["replies"] or []
+            self.db.mentions.set(mid, {"seen": reps[-1]["id"] if reps else ""})
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
         mention["file"] = row.get("file") or ""
         if row.get("follow_up"):  # a person's reply in a thread it is in, not a question that names it
@@ -750,13 +757,39 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         without an answer, and a later answer in the thread is not an answer to it."""
         flt = {"ref": ref, "anchor": anchor, "member": member["id"], "answered": False, "declined": {"$ne": True},
                **({"_id": only} if only else {})}
+        seen: list[str] = []
         for row in self.db.mentions.find(flt):
+            if "seen" in row:
+                seen.append(row["seen"])
             self.db.mentions.set(row["_id"], {"answered": True, "answered_at": utcnow()})
             item = self.db.items.get(row["item"])
             if item and item["status"] in ("open", "claimed"):
                 self.db.items.set(row["item"], {"status": "done", "claimed_by": member["id"], "updated_at": utcnow()})
             self.hub.track.append(member, "mention.answered", ref, cause=cause, run_id=row["run"],
                                   data={"mention": row["_id"], "anchor": anchor})
+        if seen and member.get("kind") == "agent":
+            self._unanswered_reply(member, ref, anchor, seen, cause)
+
+    def _unanswered_reply(self, agent: dict, ref: str, anchor: str, seen: list[str], cause: int | None) -> None:
+        """``agent`` answered from a thread as it stood when it was given it (``seen``: the newest reply then, per
+        notice it closed). A person's reply that came in after that, while it answered, was not what it answered: it is
+        told again, as for any follow-up (so nothing for its own reply, a reply that names someone, or while a notice
+        of its is still open)."""
+        c = self.db.live_comments.get(anchor) if anchor else None
+        if not c or c["ref"] != ref:
+            return
+        replies = list(c.get("replies") or [])
+        ids = [r["id"] for r in replies]
+        cut = max((ids.index(s) + 1 if s in ids else 0 if not s else len(ids)) for s in seen)
+        for r in reversed(replies[cut:]):
+            if r.get("agent") or r.get("mentions") or r.get("deleted"):
+                continue
+            try:
+                author = self.hub.member(r["by"])
+            except NotFound:
+                return
+            self.follow_up(author, ref, c, r, cause=cause, only=agent["id"])
+            return
 
 
 def framed_kept(text: str) -> str:
