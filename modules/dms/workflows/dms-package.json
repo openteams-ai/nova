@@ -93,7 +93,7 @@
           "meaning": "I approve these documents for release",
           "say_why": ["return"],
           "unsigned": ["return"],
-          "context": ["record:documents"],
+          "context": ["record:documents", "provider:dms-figures-drawn"],
           "warn": "dms-still-to-fill",
           "due": "3d",
           "escalate_to": "document-controller",

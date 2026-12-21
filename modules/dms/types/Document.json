@@ -336,6 +336,17 @@
       "type": "text",
       "by": "workflow",
       "show": false
+    },
+    {
+      "remark": [
+        "figures_drawn: the figures drawn into the document since it was last released, a JSON list of {tag, kind, caption}: what the",
+        "approval of this revision lists for the person who decides; written by the fill that drew them, cleared when the document is released"
+      ],
+      "name": "figures_drawn",
+      "label": "Figures drawn in this revision",
+      "type": "text",
+      "by": "workflow",
+      "show": false
     }
   ],
   "check": [

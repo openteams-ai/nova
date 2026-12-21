@@ -561,6 +561,19 @@ def kept_figures(held: str | None, figures: list[dict]) -> str:
     return json.dumps(list(by_tag.values()), ensure_ascii=False)
 
 
+def drawn_figures(held: str | None, figures: list[dict]) -> str:
+    """The ``figures_drawn`` field of a Document once ``figures`` are drawn: what it held (a JSON list of ``{tag, kind, caption?}``,
+    the figures drawn in the revision being written; release clears it) with each tag's entry replaced by the new one."""
+    try:
+        have = json.loads(held) if held else []
+    except ValueError:
+        have = []
+    by_tag = {h["tag"]: h for h in have if isinstance(h, dict) and h.get("tag")}
+    for f in figures:
+        by_tag[f["tag"]] = {"tag": f["tag"], "kind": f["kind"], **({"caption": f["caption"]} if f["caption"] else {})}
+    return json.dumps(list(by_tag.values()), ensure_ascii=False)
+
+
 def _figure_words(figures: list[dict]) -> str:
     notes = list(dict.fromkeys(f["note"] for f in figures if f["note"]))
     return f"drew {'figure' if len(figures) == 1 else 'figures'} {', '.join(f['tag'] for f in figures)}" + (f" ({' '.join(notes)})" if notes else "")
@@ -698,7 +711,7 @@ def act_fill(engine, run, step, params, actor):
         "made_from": {"reference": f"{doc['resourceType']}/{doc['id']}"},   # the exact release it was filled from (it is in force, so its last version is it)
         "made_from_version": hub.record_version(f"{doc['resourceType']}/{doc['id']}"),
         **({"made_from_revision": doc["revision"]} if doc.get("revision") is not None else {}),
-        **({"figures": kept_figures(None, figures)} if figures else {}),   # the sources, kept with the document: a revision redraws from them
+        **({"figures": kept_figures(None, figures), "figures_drawn": drawn_figures(None, figures)} if figures else {}),   # the sources, kept with the document: a revision redraws from them; what was drawn, for the approval
     }, run_id=run["id"])
     ref = f"{doc['resourceType']}/{new['id']}"
     return {"reference": ref, "id": new["id"], "blob": att["blob"],
@@ -922,7 +935,8 @@ def act_fill_document(engine, run, step, params, actor):
                        {"xlsx": XLSX, "pptx": PPTX, "docx": DOCX}[kind])
     ref = f"{doc['resourceType']}/{doc['id']}"
     hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **({"prefilled": lost} if lost is not None else {}),
-                                   **({"figures": kept_figures(doc.get("figures"), figures)} if figures else {})},
+                                   **({"figures": kept_figures(doc.get("figures"), figures),
+                                      "figures_drawn": drawn_figures(doc.get("figures_drawn"), figures)} if figures else {})},
                       run_id=run.get("id"),
                       comment=("Filled in its fields" if values or not figures else "Drew its figures")
                       + (f"; {_figure_words(figures)}" if figures and values else "")
