@@ -131,7 +131,7 @@ def test_a_field_the_reader_may_not_read_says_hidden_and_names_no_label_or_value
     other = history(web, hub, "vic", ref)
     assert "Hidden" in other and "Gate code" not in other and "4417" not in other
     row = next(c for c in cells(other) if "Hidden" in c[3])
-    assert row[2].endswith("A field you may not read changed") and row[3:] == ["Hidden", "Hidden"]
+    assert row[2].endswith("A field you may not read changed (private-logbooks)") and row[3:] == ["Hidden", "Hidden"]
     mine = history(web, hub, "eli", ref)
     assert "Gate code" in mine and "4417" in mine and "Hidden" not in table(mine)
 
