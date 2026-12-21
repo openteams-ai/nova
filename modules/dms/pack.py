@@ -9,6 +9,7 @@ before someone read it withdraws their record; they are asked to read the new re
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta, timezone
 
 from nova import office_write, schema
@@ -303,7 +304,7 @@ def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
     today = _today(engine)
     number = 1 if doc.get("revision") in (None, "") else _revision(doc)   # a first issue is revision 1, as approved by hand
     new = {**doc, "status": "released", "revision": number, "effective": today.isoformat(),
-           "review_by": _a_year_on(today).isoformat(), "returned_because": "", "revise_asked": False}
+           "review_by": _a_year_on(today).isoformat(), "returned_because": "", "revise_asked": False, "figures_drawn": ""}
     hub.update_record(actor, ref, new, run_id=run["id"])
     asked = ask(hub, engine, run, actor, ref, hub.records.read(*ref.split("/", 1)), days)["asked"] if _training_run(hub) else []
     return {"reference": ref, "released": True, "asked": asked}
@@ -418,6 +419,32 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
             *sorted(name(r) for r in left)]
 
 
+def provide_figures_drawn(engine, run, step, member) -> dict:
+    """``dms-figures-drawn``, a context of an approval: the figures drawn into the documents it would release since they were last
+    released (``figures_drawn`` of each Document, kept by the fill that drew them and cleared by the release), each as ``tag (kind): caption``.
+    The run's record is a document (its figures under "Figures drawn in this revision") or a package (each document that has any, under its key and
+    title). Only documents this member may read are named. ``{}`` when none was drawn."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    if "/" not in ref:
+        return {}
+    one = hub.is_a(ref.split("/", 1)[0], "Document")
+    refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
+    docs = [(r, d) for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None]
+    out = {}
+    for r, d in zip((r for r, _ in docs), hub.redact_all(member, [d for _, d in docs])):
+        try:
+            drawn = json.loads(d.get("figures_drawn") or "[]")
+        except ValueError:
+            drawn = []
+        lines = [f"{f['tag']} ({f.get('kind') or 'figure'})" + (f": {f['caption']}" if f.get("caption") else "")
+                 for f in drawn if isinstance(f, dict) and f.get("tag")]
+        if lines:
+            key, title = hub.key_of(r), hub.short_title(d)
+            out["Figures drawn in this revision" if one else (f"{key} {title}" if key and key not in title else title)] = lines
+    return out
+
+
 def provide_package_left(engine, run, step, member) -> list[str]:
     """The ``warn`` of the work of sending a package for review (``dms-package-left``), for whoever sends it: a package that says every
     field is required is not sent on while any field of its documents is still to fill, so the dialog says what is left first. A line
@@ -512,7 +539,7 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
 provide_next_to_fill.per_visit = True
 
 
-PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left,
+PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-figures-drawn": provide_figures_drawn, "dms-package-left": provide_package_left,
              "dms-next-to-fill": provide_next_to_fill,
              **lib.field_definitions.PROVIDERS}   # noqa: F821 - lib/field_definitions.py: the field list of a template
 
