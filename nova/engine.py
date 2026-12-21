@@ -4320,6 +4320,8 @@ class Engine:
         person's own work has none: the organization's), or, when nobody holds that either, with each policy owner on
         duty."""
         hub = self.hub
+        if hub.everyone_alone_takes(step):
+            return  # every person takes it: it waits in each one's inbox, held by no group
         what = "Urgent: " if step.priority == "urgent" else ""
         text = (f"{what}nobody on duty is in the {hub.role_name(step.takers)}: \u201c{step.title}\u201d is waiting ({item_id})"
                 if step.role else  # no group may take its exits
@@ -4585,7 +4587,8 @@ class Engine:
         if item["assignee"] and item["assignee"] != member["id"]:
             yield "it is assigned to someone else"
             return
-        if not item["role"] and item["kind"] in ("task", "gate") and (is_agent or item["assignee"] != member["id"]):
+        if not item["role"] and item["kind"] in ("task", "gate") and (is_agent or item["assignee"] != member["id"]) \
+                and not (not is_agent and not item["assignee"] and hub.everyone_alone_takes(self.step_of(item)[2])):
             # no role: no group may take it, or it is one person's own work (a step with no way out to take), done
             # by them alone; nobody takes it in their place
             yield ("it is one person's own work: only they do it" if item["assignee"]
