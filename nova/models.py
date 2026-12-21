@@ -227,6 +227,24 @@ REPLY_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["b
                 "properties": {"body": {"type": "string", "maxLength": 5000}}}
 
 
+_ENVELOPE_LINE = re.compile(r"""^\s*(?:[{}\]"'`,]*|["'*_`]*(reason|escalate)["'*_`]*\s*[:=].*)$""", re.I)
+_ESCALATE_LINE = re.compile(r"""^\s*["'*_`]*escalate["'*_`]*\s*[:=]\s*["']?(true|false)\b""", re.I)
+
+
+def clean_reply_body(text: str) -> str:
+    """A reply's ``body`` without the answer's own envelope, which a small model sometimes writes into it as lines at
+    its end (``Reason: ...`` and ``Escalate: false``, with a stray brace or blank lines after). The lines are cut
+    only when they include an ``Escalate: true|false`` line, so a reply that merely ends with the word "Reason:" is left
+    as written. Cut, not asked again: what is left is the model's own answer, and a second ask costs a call for nothing."""
+    lines = str(text or "").strip().splitlines()
+    i = len(lines)
+    while i and _ENVELOPE_LINE.match(lines[i - 1]):
+        i -= 1
+    if any(_ESCALATE_LINE.match(ln) for ln in lines[i:]):
+        lines = lines[:i]
+    return "\n".join(lines).strip()
+
+
 def reply_prompt(agent: dict, ctx: dict, organization: str = "the organization", rules=(), feedback=()) -> tuple[str, str]:
     """The system prompt and the prompt for answering a mention: ``ctx`` is what the agent was given
     (:meth:`nova.mentions.Mentions.context`). ``feedback``: why its last reply was not accepted."""
@@ -1636,6 +1654,8 @@ class ModelGateway:
             self._told(audit, sent, "reply", error=exc)
             raise
         self._told(audit, sent, "reply", out)
+        if isinstance(out.get("answer"), dict) and isinstance(out["answer"].get("body"), str):
+            out = {**out, "answer": {**out["answer"], "body": clean_reply_body(out["answer"]["body"])}}
         return {**out, "model": spec}
 
     def chat(self, agent: dict, system: str, messages: list[dict], tools: list[dict], ctx: dict | None = None,

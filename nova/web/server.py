@@ -1861,7 +1861,26 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             mem = cache[mid]
             return m.group(0) if mem is None else self.member_at(mem)
         out = e(text or "").replace("\n", "<br>")
-        return re.sub(r"(?<![\w@/&#;])@([a-z0-9][a-z0-9_.-]*[a-z0-9])", one, out)
+        out = re.sub(r"(?<![\w@/&#;])@([a-z0-9][a-z0-9_.-]*[a-z0-9])", one, out)
+        return self._file_citations(out)
+
+    _FILE_CITE = re.compile(r"(?<![\w/\"=>-])(?:[A-Z][A-Za-z0-9_]* )?([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)#file:[0-9a-f]{8,64}\b")
+
+    def _file_citations(self, html: str) -> str:
+        """A document an agent names as ``Type/id#file:<sha>`` or ``KEY#file:<sha>`` (the key its search gave it, with or
+        without the type before it) is shown as a link to that record, by its title, as a ``[[KEY]]`` is: only to who may
+        read it. One that is no record, or not theirs to read, stays as written."""
+        def one(m):
+            try:
+                ref = self.hub.mention_ref(None, m.group(1))
+                me = self.reader()
+                rec = self.hub.records.read(*ref.split("/", 1)) if ref else None
+                if not rec or self._record_closed(me, ref):
+                    return m.group(0)
+                return f'<a class="mention" href="{e(self.record_href(ref))}">{e(self.hub.title(rec))}</a>'
+            except Exception:  # noqa: BLE001 - not a thing to look up: leave the words as they are
+                return m.group(0)
+        return self._FILE_CITE.sub(one, html) if "#file:" in html else html
 
     def _at(self, ts: str) -> str:
         """A time as pages show it: in the organization's time zone (``clock.shown``; the track keeps instants in UTC)."""
