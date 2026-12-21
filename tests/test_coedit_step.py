@@ -239,6 +239,17 @@ def test_an_agent_that_sends_no_plan_leaves_the_document_and_the_record_says_in_
     assert len(versions(hub, ref)) == 1
 
 
+def test_a_plan_that_never_fit_is_refused_in_words_with_its_reason_not_as_no_plan(ed):
+    hub, w, ref = ed
+    install(hub)
+    move(hub, ref)
+    work(hub, [plan({"op": "delete", "find": "x"})])    # one bad plan, and the model sends no other
+    [(_, words)] = [c for c in said(hub, ref) if c[0] == AGENT]
+    assert words.startswith("I did not change the document: my plan did not fit:") and "no edit plan" not in words
+    assert "the plan has problems" not in words and "Send the whole plan" not in words
+    assert len(versions(hub, ref)) == 1
+
+
 def test_a_step_asks_the_agent_once(ed):
     hub, w, ref = ed
     install(hub)

@@ -277,6 +277,7 @@ def test_a_switched_off_agent_stops_at_the_next_check_and_what_it_made_is_taken_
         assert "switched off" in res["stopped"] and not res["saved"] and [s["applied"] for s in res["steps"]] == [True]
         assert len(versions(hub, ref)) == 1                                  # no version, the agent's or another's
         assert [e["data"]["kind"] for e in events(hub, "coedit.stopped")] == ["switched off"]
+        assert [e["data"]["applied"] for e in events(hub, "coedit.stopped")] == [1] and res["applied"] == 1   # the one step made before it stopped
         assert not events(hub, "coedit.saved")
         text, track = words_now(w, hub, ref)
         assert OLD in text and NEW not in text and track is False            # the person's session holds the words as they were
