@@ -456,3 +456,41 @@ def test_the_analyst_is_shown_the_picture_field_in_a_figures_section_of_the_form
     assert shown and shown[0]["figure_tags"] == ["fig_plan"] and "fig_plan" not in shown[0]["tags"]
     assert "Figures: picture fields" in shown[0]["form"] and "- fig_plan: Plan (shows the template's guidance)" in shown[0]["form"]
     assert "Figures section" in _instructions()
+
+
+def picture_state_of(firm, docref) -> str:
+    lib = next(m for m in firm.pack.modules if m.id == "dms").module.lib
+    return next(f["state"] for f in lib.package_fields.document_fields(firm, read(firm, docref)) if f["key"] == "fig_plan")
+
+
+def test_a_picture_field_the_analyst_gives_no_figure_for_is_marked_for_a_person_and_the_loop_ends(firm, monkeypatch, fake):
+    """The analyst hands in no figure: the picture field is marked {REQUIRES INPUT} (not offered again), so the fill loop ends with the
+    SME's task open. Undo: leave the chunk's figures out of the tags marked in sbir_fill.act_fill_document and the picture field stays as the
+    template's placeholder (a later pass would offer it again)."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = picture_template(firm, ref)
+    assert picture_state_of(firm, docref) == "guidance"
+    fill_loop(firm, ref)
+    assert picture_state_of(firm, docref) == "marked"
+    assert not read(firm, docref).get("figures")
+
+
+def test_a_refused_figure_stays_marked_so_a_person_draws_it(firm, monkeypatch, fake):
+    """Undo: do not mark a figure the document refused and this fails (and the loop would never end)."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = picture_template(firm, ref)
+    drawing(firm, monkeypatch, {"fig_plan": {"kind": "photo", "source": "x"}}, docref)
+    fill_loop(firm, ref)
+    assert picture_state_of(firm, docref) == "marked"
+
+
+def test_a_figure_the_analyst_draws_replaces_the_mark_the_chunk_gave_it(firm, monkeypatch, fake):
+    """Undo: refuse set_picture on a marked control and the figure is never drawn."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = picture_template(firm, ref)
+    drawing(firm, monkeypatch, {"fig_plan": PLAN}, docref)
+    fill_loop(firm, ref)
+    assert picture_state_of(firm, docref) == "filled"

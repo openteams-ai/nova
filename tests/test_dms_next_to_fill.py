@@ -587,3 +587,93 @@ def test_the_form_has_a_figures_section_that_says_how_to_answer_and_the_tags_sta
     assert title == "Figures: picture fields to answer with a figure, in the figures output (not as TAG | value):"
     assert fig == '- fig_plan: Plan figure (shows the template\'s guidance) — near: "Plan" — guidance: "Insert the plan"'
     assert "logo" not in got["form"]
+
+
+# ------------------------------------------------------------------------------------------------ figures left unanswered (dms 73)
+def figure_states(h, pkg: str) -> dict:
+    """{tag: state} of the picture fields for figures (``fig_``) of the package's one document."""
+    return {f["key"]: f["state"] for f in pf(h).document_fields(h, pf(h).package_documents(h, pkg)[0][1]) if f.get("figure")}
+
+
+def only_figures_left(h):
+    """The figure package with its text field filled: only fig_plan is left. Returns the package ref."""
+    pkg = figure_package(h)
+    fillm(h, pkg, {"name": "Acme (invented)"}, set())
+    return pkg
+
+
+def test_a_picture_field_for_a_figure_is_a_field_of_the_file_with_its_state_and_a_persons_picture_is_not(dms):
+    """file_fields lists fig_plan (figure True) with its state (guidance, then empty/marked/filled), and not the logo. Undo: leave the
+    figure fields out of file_fields and this fails."""
+    h = dms
+    pkg = figure_package(h)
+    got = {f["key"]: f for f in pf(h).document_fields(h, pf(h).package_documents(h, pkg)[0][1])}
+    assert list(got) == ["name", "fig_plan"] and got["fig_plan"]["figure"] is True and got["fig_plan"]["state"] == "guidance"
+    assert not got["name"].get("figure")
+    assert figure_states(h, figure_package(h, drawn=True)) == {"fig_plan": "filled"}
+
+
+def test_a_figure_left_without_one_is_marked_when_the_fill_marks_and_a_later_figure_still_replaces_the_mark(dms):
+    """fill_package with mark=True writes {REQUIRES INPUT} in the picture field; a figure drawn after still goes in. Undo: leave the picture
+    fields out of write_fields' marking (or let set_picture refuse a marked one) and this fails."""
+    from test_dms_word_picture import png
+    h = dms
+    pkg = figure_package(h)
+    done = fillm(h, pkg, {"name": "Acme (invented)"}, True)
+    assert done["documents"][0]["marked"] == ["Plan figure"]
+    assert figure_states(h, pkg) == {"fig_plan": "marked"}
+    r = pf(h).package_documents(h, pkg)[0][0]
+    assert MARK in document_xml(file_of(h, r)) and "showingPlcHdr" not in document_xml(file_of(h, r)).split("fig_plan")[1].split("</w:sdt>")[0]
+    again = fillm(h, pkg, {}, True)   # marking twice changes nothing
+    assert not again["documents"]
+    drawn = dlib(h).word_controls.set_picture(file_of(h, r), "fig_plan", png())
+    assert dlib(h).word_controls.picture_state(document_xml(drawn), next(c for c in dlib(h).word_controls.scan(document_xml(drawn)) if c.tag == "fig_plan")) == "filled"
+    assert pf(h).file_fields(drawn, "docx")[1] == {"key": "fig_plan", "title": "Plan figure", "state": "filled", "figure": True}
+
+
+def test_a_figure_is_marked_only_when_asked_by_tag_and_never_given_words(dms):
+    """mark as a set marks just the tags in it, and a value given for a picture field is not written. Undo: drop the tag check, or write a
+    value into a picture field, and this fails."""
+    h = dms
+    pkg = figure_package(h)
+    fillm(h, pkg, {"name": "A (invented)", "fig_plan": "some words"}, {"name"})
+    assert figure_states(h, pkg) == {"fig_plan": "guidance"}
+    fillm(h, pkg, {}, {"fig_plan"})
+    assert figure_states(h, pkg) == {"fig_plan": "marked"}
+
+
+def test_a_package_whose_every_field_is_required_is_held_back_by_a_figure_not_drawn_or_marked_and_goes_on_once_it_is_drawn(dms):
+    """The gate counts a picture field: refused while it shows its placeholder or is marked, not once a picture is in it. Undo: leave the
+    figures out of file_fields and the gate lets the package go and this fails."""
+    from test_dms_word_picture import png
+    h = dms
+    pkg = only_figures_left(h)
+    record = {"id": pkg.split("/", 1)[1], "every_field_required": True}
+    said = pf(h).check_package_filled(record, h)
+    assert said and "Plan figure" in str(said[0])
+    fillm(h, pkg, {}, True)
+    assert "Plan figure" in str(pf(h).check_package_filled(record, h)[0])      # marked is not filled: a person still draws it
+    r = pf(h).package_documents(h, pkg)[0][0]
+    h.update_record(h.member("sam"), r, {"file": h.add_file(h.member("sam"), "Document", dlib(h).word_controls.set_picture(
+        file_of(h, r), "fig_plan", png()), "Plan.docx", dlib(h).package_fields.DOCX)})
+    assert pf(h).check_package_filled(record, h) == []
+
+
+def test_a_document_with_only_a_figure_left_is_offered_for_it_and_one_marked_is_passed_over(dms):
+    """next_to_fill gives a document whose text fields are all filled for its figure (fields empty, counted in left), and gives nothing once
+    the figure is marked, so the loop ends. Undo: skip documents with no field of words, or offer a marked figure, and this fails."""
+    h = dms
+    pkg = only_figures_left(h)
+    got = pf(h).next_to_fill(h, pkg)
+    assert got["fields"] == [] and [f["key"] for f in got["figures"]] == ["fig_plan"] and got["left"] == 1 and got["documents_left"] == 1
+    assert pf(h).act_package_fields(h.engine, run_on(pkg), None, {}, h.engine.automation_actor(run_on(pkg)))["next"] is True
+    fillm(h, pkg, {}, {f["key"] for f in got["figures"]})
+    assert pf(h).next_to_fill(h, pkg) is None
+
+
+def test_the_form_of_a_chunk_with_only_figures_says_so(dms):
+    """Undo: print '0 of its fields to fill' and this fails."""
+    h = dms
+    got = h.pack.providers["dms-next-to-fill"](h.engine, run_on(only_figures_left(h)), None, M(h, "sam"))
+    assert got["found"] and got["tags"] == [] and got["figure_tags"] == ["fig_plan"]
+    assert got["form"].splitlines()[0].endswith("no field of words is left to fill, only its figures.")

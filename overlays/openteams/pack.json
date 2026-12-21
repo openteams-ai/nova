@@ -1,5 +1,5 @@
 {
-  "version": "35",
+  "version": "36",
   "base": "base",
   "requires": ["dms>=66"],
   "leave_out": {
@@ -39,6 +39,7 @@
     "escalation_role": "director",
     "requires_core": "1.66",
     "changes": [
+      "36: a picture field the analyst gives no figure for is marked (part of #210, dms 73): every picture field of the chunk is marked {REQUIRES INPUT} in red when the chunk is written, and a figure drawn after replaces the mark, so a figure that was not given or was refused is left marked for a person and is never offered to the analyst again; a document whose words are all filled is still offered for its figures. Works best with dms 73 (the mark is its). No stored data changes.",
       "35: the analyst is shown a submission's picture fields (part of #210, dms 71): the form of a chunk has a Figures section naming each picture field (tag begins fig_) still to fill in the chunk's document, and the fill skill points the analyst to it. Works best with dms 71 (the Figures section is its). No stored data changes.",
       "34: the analyst's fill skill says when to draw a figure and how (part of #210, dms 69): a picture field (tag begins fig_) is answered in the new optional figures output, one JSON object keyed by its tag with kind and source and caption; dot (Graphviz) for block diagrams, architecture and flows, chart (a bar, line or gantt spec) for numbers and schedules, svg only when neither fits, and never invented data. The submission's fill step has the figures field, and openteams.sbir-fill-document draws them (dms.fill-document) into the picture fields of the chunk's document, after the fields' words are written: a refused figure never stops the words and is named in the comment on the submission, for a person to make. No stored data changes.",
       "33: the fill's check of the documents an answer cites reads what the visit was shown through the core's public engine.sources_shown (core 1.66), no longer the engine's private state; nothing a person sees changes.",

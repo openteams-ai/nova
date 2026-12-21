@@ -125,7 +125,9 @@ def file_fields(data: bytes, ext: str, context: bool = False, guidance: bool = F
     placeholder is gone from the file and the key is left out. A workbook name's guidance is the input message of the data
     validation over its cells, so it is read in any state, when the cells have one. A presentation's ``fill_`` shape is a field
     (its key the name without ``fill_``; ``guidance`` is its alt text, or the placeholder it shows in square brackets; its context
-    is its slide). None when the file is neither, or cannot be
+    is its slide). A Word document's picture field for a drawn figure (a tag beginning ``fig_``, :func:`file_figures`) is one too,
+    after the others, with ``"figure": True``: it is unfilled while it shows its placeholder or holds no picture, and marked
+    when it holds {REQUIRES INPUT}. None when the file is neither, or cannot be
     read."""
     flat = lib.office_flip   # noqa: F821
     rank = {"filled": 0, "empty": 1, "marked": 2, "guidance": 3}
@@ -147,6 +149,8 @@ def file_fields(data: bytes, ext: str, context: bool = False, guidance: bool = F
                             got["state"] = st
                         if guidance and st == "guidance" and "guidance" not in got and (words := trimmed(unescape(c.shown))):
                             got["guidance"] = words
+            for f in file_figures(data, ext, context, guidance):   # a picture field for a figure is a field too ("figure": True)
+                out.setdefault(f["key"], {**f, "figure": True})
         elif ext == "xlsx":
             for fd, st in lib.xlsx_fill.field_states(data):   # noqa: F821
                 out.setdefault(fd.alias, {"key": fd.alias, "title": fd.title, "state": st,
@@ -858,8 +862,11 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
     out of a field that shows none, such as one that is empty (see :func:`file_fields`); ``left`` the fields to fill in the
     whole package and ``documents_left`` the documents that have any. The chunk's document also gives ``figures`` (at most
     :data:`CHUNK_FIGURES`), its picture fields for drawn figures that are empty or show their placeholder (:func:`file_figures`:
-    ``{key, title, state, context, guidance}``), only when it has any. They are not among ``fields`` and not in ``left``: a figure
-    is answered in a figure, not in words, and a document with no field of words left is not given for its figures alone.
+    ``{key, title, state, context, guidance}``), only when it has any. They are not among ``fields``: a figure is answered in a
+    figure, not in words. They count in ``left`` and ``documents_left``, and a document with a figure still to answer and no field of
+    words is given for its figures alone (``fields`` empty). A figure left unanswered is to be marked ``{REQUIRES INPUT}`` by
+    whoever answers the chunk (:func:`fill_document` with the figures' keys in ``mark``), and a marked one is passed over, so a
+    figure is never offered twice.
 
     **Definitions (dms 66).** When the template the package was made from holds a definitions workbook, a field it defines carries
     ``definition`` (:func:`described`: what goes in it, an example, its kind, limit, choices and source, each when given), which stays
@@ -875,12 +882,15 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
             continue
         got = _file(hub, doc)
         every = [f for f in (file_fields(*got, context=True, guidance=True) if got else None) or [] if f["state"] != "filled"]
+        figs = [f for f in every if f.get("figure")]   # picture fields for figures: answered in a figure, never in words
+        every = [f for f in every if not f.get("figure")]
         mine = {f["key"]: d for f in every if (d := definition_of(defs, f["key"])) and d["by"] == "person"}
         person += len(mine)
         todo = [f for f in every if f["state"] in ("empty", "guidance") and f["key"] not in mine]
-        if not todo:
+        figs = [f for f in figs if f["state"] in ("empty", "guidance")]   # one marked is passed over, as a field of words is
+        if not todo and not figs:
             continue
-        left += len(todo)
+        left += len(todo) + len(figs)
         documents += 1
         if chunk is None:
             fields, used = [], 0
@@ -892,8 +902,8 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
                 fields.append({"key": f["key"], "title": f["title"], "state": f["state"], "context": f.get("context") or "",
                                **({"guidance": f["guidance"]} if f.get("guidance") else {}), **({"definition": said} if said else {})})
             chunk = {"document": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": fields}
-            if figs := [f for f in file_figures(*got, context=True, guidance=True) if f["state"] in ("empty", "guidance")][:CHUNK_FIGURES]:
-                chunk["figures"] = figs
+            if figs:
+                chunk["figures"] = [{k: v for k, v in f.items() if k != "figure"} for f in figs[:CHUNK_FIGURES]]
     if chunk is None:
         return None
     return {**chunk, "left": left, "documents_left": documents, **({"person_left": person} if defs else {})}

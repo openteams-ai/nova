@@ -330,12 +330,19 @@ def _chosen(mark, tag: str) -> bool:
 def write_fields(xml: str, values: dict, mark=False) -> tuple[str, list[str], list[str]]:
     """``(xml, filled, marked)``: each field of ``xml`` that is still unfilled (:func:`unfilled`) given a value in ``values``
     (keyed by its tag; a blank value is no value) holds it; with ``mark``, each one still unfilled that was given none holds
-    :data:`MARK` in red. ``mark`` is True (every such field) or a set of tags (only those of them). A field that holds words a
+    :data:`MARK` in red; so does a picture field for a figure (:func:`is_figure_field`) that holds no picture, never given words. ``mark`` is True (every such field) or a set of tags (only those of them). A field that holds words a
     person or an earlier fill wrote is left as it is. ``filled`` and ``marked`` are the tags, each once, in document order."""
     by_tag = {str(k): v for k, v in (values or {}).items()}
     folded = {str(k).casefold(): v for k, v in (values or {}).items()}
     filled, marked = [], []
     for c in sorted(scan(xml), key=lambda c: c.start, reverse=True):   # the last first: what comes before stays where it is
+        if is_figure_field(c):   # a picture field is never written with words: left with no figure, it is marked (a figure drawn later replaces the mark)
+            if _chosen(mark, c.tag) and picture_state(xml, c) in ("empty", "guidance"):
+                new = set_text(xml, c, MARK, red=True)
+                if new is not None:
+                    xml = new
+                    marked.append(c.tag)
+            continue
         if not is_field(c) or not unfilled(c):
             continue
         v = by_tag.get(c.tag, folded.get(c.tag.casefold()))

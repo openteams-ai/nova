@@ -442,7 +442,7 @@ def act_fill_document(engine, run, step, params, actor):
     values = {t: v for t, v in given.items() if v and not _placeholder(v)}
     by_person = str(params.get("by_kind") or "") == "person"   # a person handed the chunk in: no visit read documents for them
     sources, dropped = ({}, []) if by_person else _sources(engine, run, {t: cited[t] for t in values}, step)
-    empty = set(shown)   # every tag of the chunk still unfilled after the write is marked for a person: one it left out or empty, and one whose answer the document refused (a sentence for a date)
+    empty = set(shown) | {str(f["key"]) for f in chunk.get("figures") or []}   # every tag of the chunk still unfilled after the write is marked for a person: one it left out or empty, one whose answer the document refused (a sentence for a date), and a picture field (a figure drawn after replaces its mark; one refused or not given stays marked, so it is never offered again)
     docref = str(chunk["document"])
     doc = hub.records.read(*docref.split("/", 1))
     if doc is None:

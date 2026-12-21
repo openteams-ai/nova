@@ -480,7 +480,8 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
                             f"{'is' if person == 1 else 'are'} for a person to answer."}
         return {**none, "package": name, "form": f"Every field of {name} is filled: there is nothing left to fill."}
     how = {"empty": "empty", "guidance": "shows the template's guidance"}
-    lines = [f"Document {got['key']} {got['title']}".strip() + f": {len(got['fields'])} of its fields to fill."]
+    lines = [f"Document {got['key']} {got['title']}".strip() + (f": {len(got['fields'])} of its fields to fill." if got["fields"]
+                                                                  else ": no field of words is left to fill, only its figures.")]
     for f in got["fields"]:
         near = f' \u2014 near: "{f["context"]}"' if f.get("context") else ""
         guide = f' \u2014 guidance: "{f["guidance"]}"' if f.get("guidance") else ""   # last: a reader finds it at the end of the line
