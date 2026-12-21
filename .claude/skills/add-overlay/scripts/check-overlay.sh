@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Check a custom overlay end to end, without touching any Nova install that is already set up.
 #
-#   .claude/skills/add-overlay/scripts/check-overlay.sh <overlay name or path> [--no-demo]
+#   .claude/skills/add-overlay/scripts/check-overlay.sh <overlay name or path>
 #
 # 1. reads the overlay as Nova would (the modules it requires, the base organization, the overlay) and says what it
 #    adds and replaces;
-# 2. sets up a Nova install from it in a database of its own (a fresh name, never --force), with the demo unless --no-demo;
+# 2. sets up a Nova install from it in a database of its own (a fresh name, never --force), started empty with a first owner named for the check (`--owner`), as an install without Tapas is;
 # 3. lets the agents work their inboxes once, and verifies the track;
 # 4. drops that database and its state directory, whatever happened.
 #
@@ -15,9 +15,7 @@
 # (127.0.0.1:27118). Run it from anywhere in the repository or a worktree of it (with .venv linked).
 set -euo pipefail
 
-overlay="${1:?usage: check-overlay.sh <overlay name or path> [--no-demo]}"
-demo="--demo"
-[[ "${2:-}" == "--no-demo" ]] && demo=""
+overlay="${1:?usage: check-overlay.sh <overlay name or path>}"
 
 root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 py="$root/.venv/bin/python"
@@ -73,10 +71,10 @@ print("scripts: " + (", ".join(scripts) or "none"))
 EOF
 
 echo "== 2. setting up a Nova install from it in the scratch database $NOVA_DATABASE_NAME"
-"$py" -m nova.cli --state "$state" init --overlay "$overlay" $demo
+"$py" -m nova.cli --state "$state" init --overlay "$overlay" --owner "Check Owner"
 
 echo "== 3. agents work their inboxes once; the track is verified"
 "$py" -m nova.cli --state "$state" agents run --once
 "$py" -m nova.cli --state "$state" verify
 
-echo "== the overlay sets up${demo:+, its demo runs} and the track verifies"
+echo "== the overlay sets up empty with its first owner and the track verifies"

@@ -4,7 +4,7 @@ The core knows nothing about any one business. What makes a Nova install a softw
 is a set of **definitions**: JSON that says what you keep records of, how work moves, who may do what, and what
 agents know how to do. You customize Nova by changing definitions, not by changing the core.
 
-If you have not run the demo yet, start with [Getting started](getting-started.md).
+If you have not set up an organization yet, start with [Getting started](getting-started.md).
 
 ## Pick your level
 
@@ -22,8 +22,7 @@ Two things hold at every level:
 - **A change is a proposal.** One policy owner proposes it and a different one approves it, after seeing the diff.
   The organization's owner may approve alone, with a reason, where no second person could: the approval is signed and
   marked "approved alone by the owner" on the track and on the approvals list.
-  That is true in the browser, on the command line and for files on disk. The demo organization has two policy owners,
-  Sophie and Daniel, so you can try both sides. A proposed type, view, skill, workflow or block sends a notice to the
+  That is true in the browser, on the command line and for files on disk. An organization with two policy owners can try both sides. A proposed type, view, skill, workflow or block sends a notice to the
   other policy owners, on their work and in the list of what waits for a second policy owner; it is closed once the
   change is approved, declined or withdrawn. A second change to the record structure is made on top of the first one
   waiting, never from the version in force, so it does not drop it.
@@ -81,8 +80,8 @@ used at all is the server's own switch, which whoever looks after the server tur
   models off the premises may be used at all (`NOVA_ALLOW_EXTERNAL_MODELS`, which Settings says in words but whoever looks
   after the server turns on).
 
-To try it on the demo: sign in as Sophie, open **Workflows**, choose a workflow and **Edit workflow**. Change a step's
-work or add a task, and save. Then sign in as Daniel and approve it. Runs that had already started finish on the
+To try it: sign in as a policy owner, open **Workflows**, choose a workflow and **Edit workflow**. Change a step's
+work or add a task, and save. Then another policy owner approves it (or the organization's owner, alone, with a reason). Runs that had already started finish on the
 version they started with.
 
 The editors check a definition as you type and list every problem in words. [Writing workflows](workflows.md) is the
@@ -95,9 +94,9 @@ document control, the wiki...), the **base organization** every organization sta
 module is an organization by itself, and none is installed unless an organization asks for it.
 
 An **overlay** is one organization. It names the base organization (`"base": "base"`, shipped with Nova, with no types of its
-own) and the modules it requires, and brings its own name, people, agents, settings, portal and demo data. It is how one
-company or one office gets its own name, people and modules. An overlay normally lives in its own repository, not in
-Nova's: `overlays/` here holds examples and demos, which you can read and copy:
+own) and the modules it requires, and brings its own name, groups, agents and settings. It names no people: a new organization starts empty and its people come from Tapas.
+It is how one company or one office gets its own name, groups and modules. An overlay normally lives in its own repository, not in
+Nova's: `overlays/` here holds examples, which you can read and copy:
 
 | Overlay (in `overlays/`) | What it is |
 |---|---|
@@ -126,7 +125,7 @@ runs (id and least version), installed first, and `Client` is a type of its own 
 Set it up like any organization:
 
 ```sh
-nova init --overlay northside --demo
+nova init --overlay northside --owner "Your Name"
 ```
 
 Every definition file is JSON, in one fixed layout (two-space indent, keys in the order written, a trailing newline) that
@@ -159,8 +158,7 @@ What an overlay may say:
   [A kind of another type](#a-kind-of-another-type).
 - **Connectors attach by name.** `"connectors": ["mailbox"]`, with its settings under `connectors.mailbox`: a connector
   comes from outside Nova and is not a module.
-- **Code goes in `scripts/`.** An overlay has no `pack.py` or `lib/`. `scripts/demo.py` (the demo data, `demo(hub)`),
-  `scripts/upgrades.py` (what a new version does to stored records) and any other script are code like a module's,
+- **Code goes in `scripts/`.** An overlay has no `pack.py` or `lib/`. `scripts/upgrades.py` (what a new version does to stored records) and any other script are code like a module's,
   reviewed by digest.
 - **An overlay requires modules; it does not carry their content.** Another organization with its own people and choice of
   modules is another overlay.
@@ -304,7 +302,7 @@ which are reviewed and approved.
 **The `openteams` overlay's model.** The organization decided on hosted Claude for its SBIR analyst agent (`sbir-analyst`),
 listed in the overlay's `models.hosted` table on `anthropic/claude-opus-5-5`, with `"files": true`: by the owner's decision
 of 2026-12-10 it reads the company's released documents through Anthropic, so their words go there; without that line a
-hosted agent is given no file, and says so when its sources hold some. The server must allow it too. The demo builds with
+hosted agent is given no file, and says so when its sources hold some. The server must allow it too. A setup builds with
 no key (it needs no model), but to run the agent,
 start the server with the key in its environment and the flag set, for example
 `set -a; . ~/.config/nova/anthropic.env; set +a; NOVA_ALLOW_EXTERNAL_MODELS=1 nova serve` (the file holds
@@ -933,8 +931,8 @@ its Python lives:
 | `PROVIDERS` | computed context for a piece of work |
 | `GUARDS` | hard rules on an answer, from a person or an agent |
 | `CHECKS` | hard rules on a move a condition cannot say, such as one that reads the organization's settings |
-| `STANDINS` | fixed answers, so demos and tests need no model |
-| `summarize`, `facts`, `register`, `demo` | labels, headline facts, registration and demo records |
+| `STANDINS` | fixed answers, so tests need no model |
+| `summarize`, `facts`, `register` | labels, headline facts and registration |
 
 An overlay's code is `scripts/*.py`, and may declare the same tables (with its own name on every id). Keep code small.
 Most of an organization is JSON, which a manager can read and change under change control. Code runs only as reviewed:
@@ -1056,7 +1054,7 @@ attaches a `mailbox` connector and has a new agent, `mail-reader`, that sorts wh
    workflows and views it lists) before going on.
 3. For each module the overlay names that the hub does not have (`nova module list` shows what is installed), builds-on
    modules first: `nova module review --as <owner> <id>`, then
-   `nova module install --as <another owner> <id>`. Add `--demo` only on a demo hub. An install is refused while a module it
+   `nova module install --as <another owner> <id>`. An install is refused while a module it
    builds on has upgrade changes still waiting, and says which.
    A connector the overlay attaches (`mailbox`) is not a module: after its modules, `nova overlay review --as <owner>` signs
    it (and the overlay), and `nova overlay upgrade --as <another owner>` installs it, with the connector's files held to the
@@ -1137,14 +1135,14 @@ only where it does not, never both. And a condition or a signature is said in wo
 controller signs “I approve this document” while it is in review"); a condition's text as written is behind "For builders" on a
 workflow's page, for a policy owner.
 
-`tests/test_glossary_words.py` draws the main pages of the test-only boatyard and of the OpenTeams demo and fails if one says a word in
+`tests/test_glossary_words.py` draws the main pages of the test-only boatyard and of the OpenTeams overlay and fails if one says a word in
 the "Not" column that cannot mean anything else (it lists the words it leaves out, and why). What it leaves to review: *state*, *step*,
 *stop*, *run*, *work*, *kind*, *page*, *item* and *version*, which are also ordinary words, and the *version* of a workflow or a type.
 
 ## A checklist for a new organization
 
-1. Run the demo (`nova init --overlay openteams --demo`) and find the example closest to your work.
-2. Write an overlay on the base organization with your name, time zone, people and the modules you require.
+1. Set up the example overlay closest to your work (`nova init --overlay openteams --owner "Your Name"`) and look around.
+2. Write an overlay on the base organization with your name, time zone, groups and the modules you require.
 3. Design the schemes, then give each group the narrowest lists that work.
 4. Change the workflows in the browser until they match how you work. Set `risk` and `signer` on each step.
 5. Add agents one at a time: an owner, a group, a skill and a low risk limit. Try each one's work with the

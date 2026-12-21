@@ -1,6 +1,6 @@
 ---
 name: add-overlay
-description: Add a Nova overlay (<name>/pack.json with "base": "base" and "requires": [...]), one client's organization on the base organization and the modules it requires, normally in the client's own repository, or change an existing one such as overlays/openteams. Use it whenever someone wants a new office, studio, firm, company or client org set up on Nova; wants to choose which modules one organization runs; wants to give one organization its own name, time zone, people, agents, portal, record keys or demo data; wants a kind of a module's type for one client (a Farmer under Client); wants to attach a connector (GitHub); or wants one organization's own version of a workflow, skill, view or block. This applies even when they don't say "overlay" ("set up Northside with document control", "a demo firm with dms"). Not for changing a module for every organization, a new module (add-module), or a new connector.
+description: Add a Nova overlay (<name>/pack.json with "base": "base" and "requires": [...]), one client's organization on the base organization and the modules it requires, normally in the client's own repository, or change an existing one such as overlays/openteams. Use it whenever someone wants a new office, studio, firm, company or client org set up on Nova; wants to choose which modules one organization runs; wants to give one organization its own name, time zone, groups, agents, portal or record keys; wants a kind of a module's type for one client (a Farmer under Client); wants to attach a connector (GitHub); or wants one organization's own version of a workflow, skill, view or block. This applies even when they don't say "overlay" ("set up Northside with document control", "a design firm with dms"). Not for changing a module for every organization, a new module (add-module), or a new connector.
 ---
 
 # Add a Nova overlay
@@ -11,7 +11,7 @@ organization (`base/`) and an overlay. There are no packs. An overlay is one org
 control); an organization is the overlay that requires it.
 
 `overlays/openteams` (a software company with its own SBIR work in its types, workflows and scripts; on `dms`) is the shipped example. A client's overlay normally lives in its own repository; `overlays/` in this
-repository holds examples and demos only. Read these before writing anything:
+repository holds examples only. Read these before writing anything:
 
 - `docs/customizing.md` §2 (overlays), "A kind of another type", §8 (upgrades)
 - Definitions are JSON, in the one layout `nova/remarks.py` writes (two-space indent, keys in the order written, a list of
@@ -27,7 +27,7 @@ repository holds examples and demos only. Read these before writing anything:
   `nova/overlay_scripts.py` (what `scripts/` may declare); `nova/connectors.py`; `nova/defaults.py` (what the base
   organization generates)
 - `base/base.json`: what the base organization is (it brings no types, code or subjects)
-- the closest example overlay's `pack.json` and `scripts/demo.py`, top to bottom
+- the closest example overlay's `pack.json` and its `scripts/`, top to bottom
 
 ## 1. Is it an overlay?
 
@@ -38,7 +38,7 @@ repository holds examples and demos only. Read these before writing anything:
 | Every organization to get a change to a module's types, workflows or skills | change the module itself (`modules/<id>`), raising its `version` |
 | A capability or a trade no module has | a module (`docs/customizing.md` §5, §6, or the `add-module` skill), then require it in the overlay |
 | mail, chat, a code host or an outside MCP server | a connector the overlay attaches (`"connectors"`); not a module |
-| Code: a guard, an action, a stand-in, demo data | an overlay's `scripts/`, or a module's `pack.py` when every organization would want it |
+| Code: a guard, an action, a stand-in | an overlay's `scripts/`, or a module's `pack.py` when every organization would want it |
 
 Settle these with the user before writing, and ask only what the request and the examples don't answer: the directory
 name (it becomes the organization's id), the organization's name and time zone, its modules, its people and agents, its
@@ -158,7 +158,7 @@ reviewed overlay upgrade retires it and keeps runs, records and history (`nova o
 
 Say keys and number patterns before the first record: a type keeps the key its records were given. `overlays/openteams`
 (SBIR words for its own `SbirBatch` and `SbirPackage`) shows both; `docs/overlays.md`, "An organization's
-words for a module's type", has the refusals. Words in a module's workflows, demo data and letters are the module's:
+words for a module's type", has the refusals. Words in a module's workflows and letters are the module's:
 tell the user about them rather than changing the module as part of the overlay, because that reaches every organization and
 takes a version of its own.
 
@@ -191,7 +191,7 @@ A **connector** comes from outside Nova and is not in `requires`. Attach it by n
 ```
 
 The connector's code reads these settings. `read_env` and the other `*_env` keys are NAMES of environment variables,
-never a token. `stand_in` is only for a demo: no call is made to the outside service. A connector with no settings of its own may be
+never a token. `stand_in` is only for tests and a temporary stand-in: no call is made to the outside service. A connector with no settings of its own may be
 named in a list instead, `"connectors": ["<id>"]`. No connector ships today; `docs/customizing.md` and `nova/connectors.py` say how one is written.
 
 The overlay must require the modules the connector `needs` (`connectors/<id>/connector.json`). Its token variables, and `NOVA_ALLOW_INTERNET`, must be set for every process that ticks or runs
@@ -213,9 +213,9 @@ Writing `members` writes every member the organization has, so the overlay write
   edges with `grep -h '"id"' modules/<each required module>/workflows/*.json`, and read the warnings Nova prints.
 - **Name the agents the modules expect.** A module's skills name what an agent knows; an overlay's agents
   (`documents-agent`) are in the groups that take that work, with the skills and a low `max_risk`.
-- **Name only members that exist in the demo.** The overlay's `scripts/demo.py` makes records for its own members
-  (`"responsible": "anne"`); a module's generic demo, if not replaced (`DEMO_REPLACES`), may name members the module's own
-  workflows expect, so run the demo (§9).
+- **Name no people.** An overlay makes no members except the agents and services it sponsors by `"first-owner"`: a new
+  organization starts empty, the first owner comes from Tapas (`NOVA_TAPAS_OWNER`) or `nova init --owner "Name"`, and
+  everyone else is admitted by a member admin into the groups the overlay names. Give no record a person's id.
 
 Agents and profiles change afterwards only through reviewed records, never by editing files on a running Nova install.
 An agent that names no `model` is given Nova's default; to run on a hosted model the overlay lists it in
@@ -264,9 +264,8 @@ An overlay's code is `scripts/<name>.py` (a Python name, not starting with `_`),
 a changed script is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it
 (`nova overlay upgrade`).
 
-- **`scripts/demo.py`**: `demo(hub)`, run by `nova init --overlay <name> --demo` after the modules' own demos, and
-  `DEMO_REPLACES = ["dms", ...]`, the modules whose generic demos are not run because this demo makes their records itself
-  with the organization's own data. Demo data is invented, with common Canadian names; mark invented clients "(invented)".
+- **No demo script.** An overlay makes no records at install. To show an organization with data, save one that was
+  prepared and load it (README, "Showing Nova"); its data is invented, with common Canadian names, and invented clients are marked "(invented)".
 - **`scripts/upgrades.py`**: `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, run once each when the overlay is upgraded;
   ids start with the overlay's name; idempotent. A newly installed overlay has nothing an older version left, so none run.
 - **Hooks**: `ACTIONS`, `PROVIDERS`, `STANDINS`, `GUARDS`, `CHECKS`, `WRITES`, `TICKS`, `PANELS`, `PAGES`, with ids that start
@@ -278,7 +277,7 @@ a changed script is not run until a policy owner reviews it (`nova overlay revie
 - Normally in a repository of its own (a client's), set up with `nova init --overlay <path>`, or found by name when the
   directory holding it is in `NOVA_OVERLAYS` (a path list; set, it replaces `overlays/` here). Its modules are found in
   `modules/` (or `NOVA_MODULES`), its connectors in `connectors/` (or `NOVA_CONNECTORS`), the base in `base/`.
-- In this repository, `overlays/<name>/`, only when it is an example or demo that ships. Give a client's overlay a name no
+- In this repository, `overlays/<name>/`, only when it is an example that ships. Give a client's overlay a name no
   shipped example has: a name found in two places is refused.
 - A Nova install records the overlay's absolute directory when it is set up and reads it from there on every start; if
   that directory has gone it looks the overlay up again by name, and runs it only if its files are the ones put into force.
@@ -287,10 +286,10 @@ a changed script is not run until a policy owner reviews it (`nova overlay revie
   `nova overlay status` on a running Nova install, and takes `nova overlay review` by one policy owner and
   `nova overlay upgrade` by another.
 
-## 9. Shipping it here, as an example or demo (`overlays/`)
+## 9. Shipping it here, as an example (`overlays/`)
 
 - Docs: add a row to the overlay table in `docs/customizing.md` §2, and name it on the `overlays/` line under "## Layout" in
-  `README.md`. If it is a demo people should run, add its line to "Try another organization" in `docs/getting-started.md`.
+  `README.md`. If people should set it up to try, add its line to "Set up another organization" in `docs/getting-started.md`.
 - Tests: every file under `overlays/*` is picked up by `tests/test_bpmn.py`, `tests/test_view_editor.py`,
   `tests/test_type_language.py` and the lifecycle test in `tests/test_rules.py`. If a test fails with "no key of its own",
   "extends: ... is neither one of the core's base types", or refuses a module the overlay names, it is reading the overlay
@@ -308,7 +307,7 @@ checkout's). Never bind ports 8080, 9980 or 11434; Nova serves on 8200.
 
 ```sh
 scripts/test-mongo.sh                                              # the test replica set on 127.0.0.1:27118
-.claude/skills/add-overlay/scripts/check-overlay.sh <name or path>    # add --no-demo if the demo cannot run (§5)
+.claude/skills/add-overlay/scripts/check-overlay.sh <name or path>
 ```
 
 The script reads the overlay as Nova will and says what it requires, attaches, adds and replaces. Check that list against

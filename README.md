@@ -43,7 +43,7 @@ docker run -d --name nova-mongo -p 127.0.0.1:27017:27017 mongo:7.0 --replSet rs0
 docker exec nova-mongo mongosh --quiet --eval \
   'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
 
-nova init --overlay openteams --demo   # a demo organization, in ./state, with demo records and open work
+nova init --overlay openteams --owner "Your Name"   # an empty organization, in ./state, with you as its first owner
 nova agents run --once    # the agents work their inboxes, on a local model through Ollama
 nova serve --dev --agents # http://127.0.0.1:8200/  (dev: sign in as anyone, local only;
                                  # --agents: agents take new work as soon as it appears)
@@ -55,9 +55,10 @@ nova verify               # check the track's hash chain and signatures
 its MongoDB together. **[docs/getting-started.md](docs/getting-started.md)** walks through each step, a second
 organization, giving an agent a real model, and running it for real.
 
-The sign-in page lists the demo's members. Sign in as **Rana** or **Dr. Amara Okafor**, its two policy owners, to
-change settings and to approve each other's changes; as Dr. Amara to edit and sign what an agent drafted; or as
-**Jo** to see what a member with narrower access sees.
+A new organization starts empty: its overlay's definitions are in force, and it has no people and no records. Sign in
+as the owner you named. Everyone else comes from Tapas (see [docs/tapas.md](docs/tapas.md): `NOVA_TAPAS_OWNER` names the
+first owner there), asks to be admitted, and a member admin puts them into groups. Then load the documents and templates
+the work needs. To see Nova with data in it, see "Showing Nova" below.
 
 Run an agent as a separate process, with its own token, through the API:
 
@@ -121,7 +122,7 @@ An overlay is a few lines:
 `base` is the base organization every overlay starts from. `requires` is the modules it runs (id and least version).
 
 ```sh
-nova init --overlay northside --demo
+nova init --overlay northside --owner "Your Name"
 ```
 
 An agent that reads the web, or text a stranger wrote, writes no record: in a workflow it only drafts a step that a person
@@ -262,7 +263,7 @@ not yet been run against live servers:
 | Identity | Passphrases for people (scrypt; sessions and setup codes kept as hashes); API tokens (hashed) for agents, services and API clients | **Keycloak**: `nova keycloak realm` exports every member. Each agent is a confidential client with a service account, and tokens are exchanged (RFC 8693) for Nova's audience |
 | Orchestration | The run engine; Python blocks in a sandbox | **Engine blocks** run on Kestra (`KESTRA_URL`) or any JSON webhook (`NOVA_ENGINE_WEBHOOK_URL`: Activepieces, an in-house service); the Kestra adapter is not yet run against a live server. Engines can also call `POST /api/events` and `POST /api/runs` as a `service` member. Either way Nova keeps the gates, eligibility and the track. Where Nova is served, a block runs as a job outside the request that made it ready (queued, running, done), and the record's History shows it as it happens |
 | Agent plumbing | `GET /api/inbox`, `/context`, `/complete` | **agentgateway** in front of the API. A2A Agent Cards per agent are *not built yet* (each agent's profile has what a card needs) |
-| Models | Ollama (a new agent's default, `NOVA_DEFAULT_MODEL`, else `ollama/qwen3.5:4b`); stand-in answers for tests and a demo's past | **LiteLLM** (`litellm/<model>`) in front of Ollama or vLLM, traced in **Langfuse** with the agent, run and item |
+| Models | Ollama (a new agent's default, `NOVA_DEFAULT_MODEL`, else `ollama/qwen3.5:4b`); stand-in answers for tests | **LiteLLM** (`litellm/<model>`) in front of Ollama or vLLM, traced in **Langfuse** with the agent, run and item |
 
 Everything else is Apache-2.0 or similarly permissive. Windmill and n8n are deliberately not used.
 
@@ -302,18 +303,18 @@ sealed marker, and from then on verify holds the track to the anchors again. Not
 
 #### Seeds
 
-A seed is a hub's whole state saved as data, to start a new hub from (a demo, a test, a first install with its
+A seed is a hub's whole state saved as data, to start a new hub from (to show Nova, a test, a first install with its
 templates and people in place). It is the backup's collections and files, without the anchors, and a `manifest.json`:
 the core's data contract, the id, version and digest of each module, connector and the overlay as put into force, when
 it was saved, and a digest of the seed's contents.
 
 ```sh
-nova seed save /seeds/demo                       # a new directory; no secret, no anchors
-nova seed save --hdf5 /seeds/demo.h5             # the same as one HDF5 file (pip install 'nova[hdf5]')
-nova seed check /seeds/demo.h5                   # digest, files, counts and the track's chain; no database
-nova seed convert /seeds/demo.h5 /seeds/demo2    # HDF5 to a directory, or back, with the same digest
-nova seed load /seeds/demo --database demo       # into a new, empty database only (--sha256 pins it)
-nova init --overlay <overlay> --seed /seeds/demo # init and load in one command (--force replaces a hub)
+nova seed save /seeds/prepared                       # a new directory; no secret, no anchors
+nova seed save --hdf5 /seeds/prepared.h5             # the same as one HDF5 file (pip install 'nova[hdf5]')
+nova seed check /seeds/prepared.h5                   # digest, files, counts and the track's chain; no database
+nova seed convert /seeds/prepared.h5 /seeds/prepared2   # HDF5 to a directory, or back, with the same digest
+nova seed load /seeds/prepared --database showing       # into a new, empty database only (--sha256 pins it)
+nova init --overlay <overlay> --seed /seeds/prepared # init and load in one command (--force replaces a hub)
 ```
 
 A seed never carries the hub's secret, and the track is sealed with it, so a load **re-signs the track** under the new
@@ -341,6 +342,24 @@ track: who, when and the file's digest. Unlike `seed save`, which copies every c
 credentials**: API tokens, passphrases, setup codes, sessions, sign-in failure counts, the portal's codes, sessions and
 counts, the hash of each member's Tapas identity, and the code in any sign-in message. Load it as any seed, then issue
 them anew: `nova member passphrase-link <id> --as <id>` for the first person, and new tokens for agents and services.
+
+#### Showing Nova
+
+Nova ships no demo and has no demo command. To show it with data in it, prepare an organization the way you would run
+one, then move it to the machine that shows it:
+
+1. On the prepared organization, a policy owner chooses *Export everything* on the settings page, or on its server run
+   `nova seed save --hdf5 /seeds/showing.h5`. (The download leaves out credentials; `seed save` copies everything, so keep
+   its file as you would a backup.)
+2. Check the file with `nova seed check /seeds/showing.h5`; it prints the sha256.
+3. On the machine that shows it, load it into a new, empty database:
+   `nova seed load /seeds/showing.h5 --database showing --sha256 <sha256> --owner <member> --tapas-name <Tapas name>`
+   (`--owner` links the person who will sign in; without it every member stays as saved). Then `nova serve --agents`
+   on that database (`NOVA_DATABASE_NAME=showing`).
+
+On powershift the start does the same from the app's seed (`NOVA_SEED`, [docs/tapas.md](docs/tapas.md)). Loading from a
+web page is not built: it is this command or the Tapas start. Keep what you show out of the repository: a seed holds the
+organization's real records and files.
 
 A load that was stopped half way leaves a mark on the database: Nova does not serve it, and `seed save` and `backup`
 refuse it, so that half a seed is never saved as a whole one. Empty the database and load again.
@@ -723,7 +742,7 @@ nova/          the core: hub, engine, workflows, blocks, sandbox, backends, trac
   integrations/       Keycloak; Collabora (discovery, proof keys, blank documents) and its WOPI host
 base/                 the base organization: settings, views and skills every overlay starts from
 modules/              dms (document control)
-overlays/             examples and demos of overlays on the base (openteams);
+overlays/             examples of overlays on the base (openteams);
                       a client's own overlay normally lives in its own repository
 connectors/           what comes from outside Nova and an overlay attaches (none ships today)
 tests/                rules, web (real HTTP), an organization of another kind (tests/packs holds the test organizations)
