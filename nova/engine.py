@@ -3343,7 +3343,7 @@ class Engine:
         named by hand is refused in words (``pick_problems``). None when no one is left: it waits for its role, and
         says so. ``deciding``: ``mover`` ended a decision, not made a move (``default_to``'s "mover" is the one who makes
         a move: a decision judges what others wrote)."""
-        if s.kind not in ("task", "gate") or not s.role or s.assign_to or s.for_each:
+        if s.kind not in ("task", "gate") or not (s.role or self.hub.everyone_alone_takes(s)) or s.assign_to or s.for_each:
             return None
         holders = self.hub.step_holders(s)
         if not holders or (s.agents_may and any(m["kind"] != "person" for m in holders)):
@@ -3478,7 +3478,7 @@ class Engine:
                 continue
             if who not in {m["id"] for m in n["people"]}:
                 named = (self.hub.db.members.get(who) or {}).get("name") or who  # people, not ids
-                problems.append(f"“{n['title']}” is done by someone who is in the {self.hub.role_name(n['role'])}: "
+                problems.append(f"“{n['title']}” is done by {'someone who is in the ' + self.hub.role_name(n['role']) if n['role'] else 'a person who takes it'}: "
                                 f"{named} does not")
                 continue
             picks.update(dict.fromkeys(keys, who))
@@ -4320,6 +4320,8 @@ class Engine:
         person's own work has none: the organization's), or, when nobody holds that either, with each policy owner on
         duty."""
         hub = self.hub
+        if hub.everyone_alone_takes(step):
+            return  # every person takes it: it waits in each one's inbox, held by no group
         what = "Urgent: " if step.priority == "urgent" else ""
         text = (f"{what}nobody on duty is in the {hub.role_name(step.takers)}: \u201c{step.title}\u201d is waiting ({item_id})"
                 if step.role else  # no group may take its exits
@@ -4585,7 +4587,8 @@ class Engine:
         if item["assignee"] and item["assignee"] != member["id"]:
             yield "it is assigned to someone else"
             return
-        if not item["role"] and item["kind"] in ("task", "gate") and (is_agent or item["assignee"] != member["id"]):
+        if not item["role"] and item["kind"] in ("task", "gate") and (is_agent or item["assignee"] != member["id"]) \
+                and not (not is_agent and not item["assignee"] and hub.everyone_alone_takes(self.step_of(item)[2])):
             # no role: no group may take it, or it is one person's own work (a step with no way out to take), done
             # by them alone; nobody takes it in their place
             yield ("it is one person's own work: only they do it" if item["assignee"]

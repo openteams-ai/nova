@@ -3935,6 +3935,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         (``work_takers``); None when everyone alone takes it (one person's own work, given by name) or nobody may take it."""
         return next((g for g in self.work_takers(step) if g != EVERYONE), None)
 
+    def everyone_alone_takes(self, step) -> bool:
+        """Whether ``everyone`` is all that takes a step's work: no group holds it, and every person may take it (the
+        record's own access, the step's ``not_by`` and an assignment still apply)."""
+        return not self.work_role(step) and EVERYONE in self.work_takers(step)
+
     def _is_work_role(self, step, role: str | None) -> bool:
         """Whether ``role`` is what the work was given to (None, or one of the groups that take it), not a group that took
         it over (an escalation)."""
