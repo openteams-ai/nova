@@ -125,8 +125,12 @@ def test_the_cli_gives_the_reason_the_team_page_gives(yard, monkeypatch, capsys)
 def test_the_team_page_gives_the_same_reasons_as_the_hub(yard):  # noqa: F811
     hub, _ = yard
     una = M(hub, "una")
-    page = App(hub, dev=True)._role_reasons(una)
-    assert page == hub.role_wait_reasons(una)
+    app = App(hub, dev=True)
+    bo = M(hub, "bo")
+    assert app._role_reasons(bo) == hub.role_wait_reasons(bo)
+    # the organization's owner is told, besides, that they may approve alone
+    assert {r: w.removesuffix(", or you, as the organization's owner, may approve alone")
+            for r, w in app._role_reasons(una).items()} == hub.role_wait_reasons(una)
 
 
 # ---------------------------------------------------------------------------------------------- a refusal names the change
