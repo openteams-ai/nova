@@ -725,13 +725,25 @@ class AgentRunner:
             try:
                 got = self._read_for_mention(me, iid, mid, without_text(ctx))
                 edit = next((r["edit"] for r in got if r.get("edit")), None)
-                say = edit["report"] if edit else "I did not change the document: I made no edit plan."
+                say = edit["report"] if edit else "I did not change the document: " + self._no_plan_why(got)
             except ModelError as exc:
                 self.log(f"[{me['id']}] model failed on the edit for mention {mid}: {exc}")
                 say = "I did not change the document: my model did not answer."
         self.client.reply_mention(mid, say)
         self.log(f"[{me['id']}] answered the step's mention {mid}: {say.splitlines()[0][:80]}")
         return "answered"
+
+    @staticmethod
+    def _no_plan_why(got: list[dict]) -> str:
+        """Why a step's agent made no edit, in Nova's words: what the hub said of the last read or plan it refused (a plan that
+        did not fit says its problems), else that it made no plan. The model's own words are never used."""
+        last = next((r for r in reversed(got) if r.get("error") and str(r.get("text") or "").strip()), None)
+        if last is None:
+            return "I made no edit plan."
+        text = " ".join(str(last["text"]).split()).replace("@", "")
+        if last["tool"] == "edit_file" and text.startswith("the plan has problems:"):
+            text = "my plan did not fit: " + text.removeprefix("the plan has problems:").split(". Send the whole plan")[0].strip()
+        return text[:400].rstrip(".") + "."
 
     def _read_for_mention(self, me: dict, iid: str, mid: str, ctx: dict) -> list[dict]:
         """What the agent reads of the record's documents before it answers a mention: ``[{tool, args, text}]`` in

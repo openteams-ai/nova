@@ -630,6 +630,7 @@ class Coedit:
                 self._save(ed, sock, result)
         except Stopped as exc:
             result["stopped"] = exc.why
+            result["applied"] = sum(1 for s in result["steps"] if s["applied"])   # (a stop in the middle of the steps: those done so far)
             if result["applied"] or done:  # what was made in the session and not saved is taken back
                 self._take_back(sock, done, track_was)
             hub.db.surviving(lambda: hub.track.append(who, "coedit.stopped", ed.ref, run_id=run,
