@@ -866,6 +866,13 @@ changes hands afterwards.
   parties (who gave it, who it was given to, who it was taken from) and by whoever may reassign that work, or a policy
   owner; everyone else reads the line without it. A switch-off line never carries the reason it was made for: that is
   for the person given the work, in their notice.
+  An agent's work line carries a folded **Looked up (n)**: each search and read its step made, in words ("Searched for
+  “…”: 3 passages from DOC-12 Title (p. 4, Scope > Purpose)", "Read DOC-12 Title, passage 5"). Each document is a link,
+  shown by key and title as they were in the version read, so a later revision changes nothing the History says: a
+  version inside a released revision opens that revision, the one in force opens the record, a PDF opens at its page, and
+  any other version opens the comparison with the latest. A call from before versions were kept links the version
+  current at the time and says "place not recorded". A document the reader may not read is counted ("1 document you may
+  not read"), never named or linked, and then the query is not shown either.
 
 **Where work opens.** Every link to a piece of work (a board card, a row in Your work, a row of the Work tab, an
 Urgent row, "in the work" beside a signature) opens its record's page on the **Work** tab with that work expanded

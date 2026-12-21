@@ -318,6 +318,7 @@ class JourneyPages:
                 passed = (f'<span class="jr-passed muted small">{self._by(p["by"])} gave it back'
                           f' at {self._clock(p["at"], day)}{why}</span>')
         thoughts = "".join(self._thought_html(t, len(ln.get("thoughts") or []) > 1) for t in ln.get("thoughts") or [])
+        looked = self._looked_html(ln.get("retrievals") or [], day)
         refused = "".join(self._refusal_html(r, day) for r in ln.get("refusals") or [])
         outside = (f'<span class="jr-outside muted small">'
                    f'{e(self.outside_words(ln["outside"], (ln.get("by") or {}).get("name"), said=True))}</span>'
@@ -326,7 +327,48 @@ class JourneyPages:
             title += ":"  # the work, then where it stands: "Review the draft: to do, for the reviewer role"
         return (f'<li class="jr-line jr-work jr-{cls} jr-{e(status)}{going}">{mark}{title} '
                 f'<span class="jr-said">{said}</span> <span class="jr-who">{who}</span>{at}{passed}{outside}{refused}'
-                f'{thoughts}</li>')
+                f'{thoughts}{looked}</li>')
+
+    def _doc_link(self, d: dict) -> str:
+        """A document as the version read: its key and title, a link only where the viewer was given one."""
+        words = e(f'{d["key"]} {d["title"]}' + (f' ({d["file"]})' if d.get("file") else ""))
+        return f'<a href="{e(d["href"])}">{words}</a>' if d.get("href") else words
+
+    def _looked_html(self, calls: list[dict], day=None) -> str:
+        """What an agent looked up in the step, folded under the line: each search or read in words, each document a link
+        to the version read. Documents the viewer may not read are counted, never named."""
+        calls = [c for c in calls if not c.get("outside")]
+        if not calls:
+            return ""
+        items = []
+        for c in calls:
+            docs = c.get("documents") or []
+            n, unseen = len(docs), int(c.get("unseen") or 0)
+            parts = []
+            for d in docs:
+                ps = [p for p in d.get("passages") or [] if p.get("where")]
+                place = f' ({e("; ".join(dict.fromkeys(p["where"] for p in ps)))})' if ps else (
+                    ' <span class="muted">(place not recorded)</span>' if not d.get("placed") else "")
+                parts.append(self._doc_link(d) + place)
+            more = (f'{unseen} document{"s" if unseen != 1 else ""} you may not read' if unseen else "")
+            if c["tool"] == "sources_read":
+                d = (docs or [None])[0]
+                p = next(iter((d or {}).get("passages") or []), None)
+                said = "Read " + (parts[0] if parts else more)
+                if d and p and p.get("n") is not None:
+                    said += f", passage {int(p['n'])}"
+                elif more and parts:
+                    said += f" and {more}"
+            else:
+                head = (f"Searched for “{e(c['query'])}”" if c.get("query")
+                        else "Searched the documents (query not shown)" if c.get("query_hidden") else "Searched the documents")
+                got = sum(len(d.get("passages") or []) for d in docs)
+                body = ", ".join(parts + ([more] if more else []))
+                said = head + (f": {got or n} passage{'s' if (got or n) != 1 else ''} from {body}" if body
+                               else ": nothing came back")
+            items.append(f'<li>{said} <span class="jr-at muted small">{self._clock(c["at"], day)}</span></li>')
+        return (f'<details class="jr-looked" data-key="looked-{e(str(calls[0]["at"]))}"><summary>Looked up ({len(calls)})'
+                f'</summary><ul class="jr-looked-list">{"".join(items)}</ul></details>')
 
     @staticmethod
     def _names(people: list[dict]) -> str:

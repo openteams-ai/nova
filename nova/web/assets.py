@@ -7081,6 +7081,9 @@ border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;ani
 .jr-think{flex-basis:100%;margin:0 0 2px 32px;min-width:0}
 .jr-think>summary{cursor:pointer;color:var(--subtle);font-size:13px}
 .jr-think.going>summary{color:var(--brand);font-weight:600}.jr-think.looped>summary{color:var(--danger-fg)}
+.jr-looked{flex-basis:100%;margin:0 0 2px 32px;min-width:0}
+.jr-looked>summary{cursor:pointer;color:var(--subtle);font-size:13px}
+.jr-looked-list{margin:4px 0 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
 .jr-think-text{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.45;
 margin:4px 0 0;padding:8px 10px;background:var(--sunken);border:1px solid var(--line);border-radius:var(--radius);color:var(--subtle)}
 """
