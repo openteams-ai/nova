@@ -3,7 +3,7 @@
     "Started by hand on a released template (its page offers it to a document author): it makes a document package in the place",
     "chosen, with the template's folders and documents as the last released revision had them, each a new draft, held by the person",
     "picked. Nothing is changed in the template. A template that has no released revision is refused in words (the start guard).",
-    "The files made from a .dotx, .xltx or .potx (a Word, Excel or PowerPoint template) are marked to fill (to_fill): a Word or PowerPoint one is filled in place by Fill in its fields (dms-document-fill) on its page, or by dms.fill-document from any workflow's edge; an Excel one is not filled yet.",
+    "The files made from a .dotx, .xltx or .potx (a Word, Excel or PowerPoint template) are marked to fill (to_fill): a Word, Excel or PowerPoint one is filled in place by Fill in its fields (dms-document-fill) on its page, or by dms.fill-document from any workflow's edge.",
     "open: the person who started it lands on the new package, not back on the template. Its form is short: the Location (the one thing asked), the package's name (the template's own, to change) and, if not the starter, who holds it."
   ],
   "id": "dms-use-template",

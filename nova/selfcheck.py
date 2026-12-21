@@ -211,7 +211,7 @@ def search_answers(ctx: Context):
 @check("collabora")
 def collabora_answers(ctx: Context):
     """When Collabora runs in the pod (``NOVA_COLLABORA_LOCAL``, set by the start script once coolwsd answered): it answers
-    on this machine's loopback address, and its discovery offers to view .docx and .xlsx. It only reads discovery (a public
+    on this machine's loopback address, and its discovery offers to view .docx, .xlsx and .pptx. It only reads discovery (a public
     list of what it opens, which holds its public proof key) and prints none of it. Without Collabora in the pod there is
     nothing to check, unless the start script turned it off, which is said as a note."""
     local = str(ctx.env.get("NOVA_COLLABORA_LOCAL", "")).strip()
@@ -239,10 +239,10 @@ def collabora_answers(ctx: Context):
         found = cool.parse_discovery(body, str(ctx.env.get("NOVA_COLLABORA_URL", "")).strip() or base)
     except Exception:  # noqa: BLE001 - not XML, or not discovery
         raise CheckFailed(f"coolwsd's discovery on {local} is not readable") from None
-    lacking = [e for e in ("docx", "xlsx") if not found.action(e, "view")]
+    lacking = [e for e in ("docx", "xlsx", "pptx") if not found.action(e, "view")]
     if lacking:
         raise CheckFailed("coolwsd's discovery does not offer to view " + " and ".join("." + e for e in lacking))
-    return f"coolwsd answers on {local}, and its discovery offers to view .docx and .xlsx"
+    return f"coolwsd answers on {local}, and its discovery offers to view .docx, .xlsx and .pptx"
 
 
 @check("outside hosts")
