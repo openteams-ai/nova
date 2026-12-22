@@ -17,6 +17,11 @@ TYPES = {"text", "string", "number", "decimal", "boolean", "choice", "list", "da
 # to fix (the slip is someone else's, or already on file), so an agent's answer refused for it is not asked again,
 # and the work goes to a person at once, with why. A person's own answer is never checked for such things.
 FOR_A_PERSON = "for a person: "
+# A step's guard says a problem is to be fixed if it can be, and is not worth refusing the answer a second time for, by
+# starting it with this (a figure drawn badly beside words that are fine): an agent is refused for it once, in the words
+# without the mark, and its next answer on that take of the work is taken with it, for the step's own action to deal
+# with what is still wrong. Nobody else is refused for it (``Engine._to_refuse``).
+ONCE = "once: "
 REF = re.compile(r"[A-Za-z][A-Za-z0-9_]*/[A-Za-z0-9_.-]+")
 
 
