@@ -10,6 +10,7 @@ from nova import cli
 from nova import seed as seedmod
 from nova.hub import Hub
 from test_seed import SECRET_TWO, seeded  # noqa: F401
+from oldhub import pinned
 
 QUERY = "authSource=admin&replicaSet=rs0&directConnection=true"
 
@@ -44,7 +45,7 @@ def _left(db) -> list:
 
 def _load(how, seeded, state):  # noqa: F811
     if how == "load":
-        cli.main(["--state", str(state), "seed", "load", str(seeded["seed"])])
+        cli.main(["--state", str(state), "seed", "load", str(seeded["seed"]), *pinned(seeded["seed"])])
     else:
         cli.main(["--state", str(state), "init", "--overlay", workshop_overlay(), "--seed", str(seeded["seed"])])
 

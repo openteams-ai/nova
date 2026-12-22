@@ -64,6 +64,10 @@ overlay in a repository of its own therefore lives in a folder of that repositor
 database set up before this whose folder holds one keeps no copy and goes on reading the folder, and says why; taking the
 file out is a change to the overlay, reviewed and upgraded to as any other.
 
+A seed carries the copy, and loading one runs it (`--overlay` names another to run in its place). A seed whose overlay
+has any `.py` in it is loaded only when pinned: `--sha256` or `NOVA_SEED_SHA256`, with the value `nova seed check` prints
+(the README, "Seeds").
+
 A database set up before this keeps its copy the next time Nova opens it, when the folder is there and is what was put into
 force; until then it reads the folder, so keep it in place for that one start.
 

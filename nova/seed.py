@@ -19,6 +19,13 @@ catches damage and careless edits. **Whoever can write a seed can change anythin
 make them agree again**, and a load seals the result as this hub's own. To know a seed is the one that was saved, pin it:
 ``seed save`` and ``seed check`` print its sha256, and ``seed load --sha256`` refuses any other before reading it.
 
+**A seed carries the organization's overlay** (the copy kept in its database, ``nova/overlay_store.py``), and a load runs
+it: no folder of it need be there. A load takes, in this order, the overlay named by ``--overlay``; else the seed's own;
+else (a seed that carries none) the one ``NOVA_OVERLAY`` names, or Nova's own of the same name. **A seed's own overlay
+with code in it (``scripts/``) is loaded only when the seed is pinned** (``--sha256``, ``NOVA_SEED_SHA256``): the code is
+whatever whoever wrote the seed put there, and the pin is what says it is the seed meant. Modules and connectors are
+only ever Nova's own.
+
 The people keep the Tapas names they had. Only where a load names an owner (``--owner``) does that change: the owner's
 Tapas name on this host is linked to that member, who must be a policy owner and a member admin, every other member's
 Tapas name is cleared, and every credential and access request the seed carried is ended (``link_owner``).
@@ -34,9 +41,11 @@ import secrets
 import sys
 import tempfile
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import cli
+from . import connectors
 from . import definitions
 from . import overlay_store
 from . import pack as packmod
@@ -276,9 +285,11 @@ def _manifest(seed, src: Path) -> dict:
     return manifest
 
 
-def read(src: Path, overlay: str | None = None) -> dict:
-    """The seed's manifest, once it is shown fit to load: the right format, contents that are the ones saved, and made
-    by code no newer than this (the core's data contract, each module and the overlay). Refuses, in words, otherwise."""
+def read(src: Path, overlay: str | None = None, pinned: bool = False) -> dict:
+    """The seed's manifest, once it is shown fit to load: the right format, contents that are the ones saved, made by
+    code no newer than this (the core's data contract, each module and the overlay), and an overlay to run it on. All of
+    it before anything is written or dropped, and before any code a seed carries is run. ``overlay``: the one named
+    (``--overlay``); ``pinned``: the seed's sha256 was given and holds. Refuses, in words, otherwise."""
     if src.is_dir():
         cli._refuse_outside(src)
     with source(src) as seed:
@@ -289,9 +300,16 @@ def read(src: Path, overlay: str | None = None) -> dict:
         _not_newer(manifest)
         if problems := _refused_contents(seed, manifest):
             raise SystemExit(f"{said(src)} is not loaded:\n  - " + "\n  - ".join(problems))
-        where = overlay_path(seed, overlay)
+        own = _carried(seed, manifest, src)
+        where = overlay_path(seed, overlay) if overlay or not own else None
+    if own and not overlay:
+        _admit(src, own, pinned)
+        return manifest
+    if where is None:
+        raise SystemExit("this seed carries no overlay and there is none here by the name of the one it was made on: "
+                         "name it with --overlay <path or name> (or NOVA_OVERLAY)")
     ov = manifest.get("overlay") or {}
-    if where is not None and ov.get("version") is not None:
+    if ov.get("version") is not None:
         try:
             disk = packmod.load(where, run_code=False).version
         except (FileNotFoundError, ValueError) as exc:
@@ -299,7 +317,97 @@ def read(src: Path, overlay: str | None = None) -> dict:
         if packmod.version_key(disk) < packmod.version_key(ov["version"]):
             raise SystemExit(f"this seed was made on the overlay {ov.get('id')} at version {ov['version']}; the one "
                              f"at {where} is version {disk}: load it with newer code")
+    if own:  # the overlay named takes the place of the seed's own, and a copy of it is kept
+        try:
+            overlay_store.read_folder(where)
+        except overlay_store.Refused as exc:
+            raise SystemExit(str(exc)) from None
     return manifest
+
+
+# ------------------------------------------------------------------------------------------------ the overlay it carries
+@dataclass
+class _Carried:
+    """The overlay a seed carries: the copy its track says was in force, checked."""
+    folder: str
+    files: list                       # [(path, bytes)]
+    digest: str
+
+    @property
+    def has_code(self) -> bool:
+        return any(path.endswith(".py") for path, _ in self.files)
+
+
+def _kept_overlay(events, setting, find) -> tuple[_Carried | None, str]:
+    """The overlay the newest event that names files says was in force, out of ``events`` (the track's, in any order),
+    the setting ``overlay_in_force`` and ``find(digest)`` (the kept document): ``(it, "")``; ``(None, "")`` where the
+    track names none (saved before the overlay's files were kept); ``(None, what is wrong)`` where the files held are not
+    the ones named. The digest is worked out from the files themselves."""
+    kinds, newest = set(with_older(*Hub.FILES_EVENTS)), None
+    for row in events:
+        if row.get("action") in kinds and (newest is None or row["seq"] > newest["seq"]):
+            newest = row
+    data = (newest or {}).get("data") or {}
+    named = data.get("files")
+    if not named:
+        return None, ""
+    body = {k: newest.get(k) for k in ("at", "actor", "actor_kind", "action", "subject", "run_id", "cause", "data", "prev")}
+    if Track._hash(body) != newest.get("hash"):
+        return None, f"its event {newest['seq']}, which names the overlay, was changed after it was recorded"
+    if setting != named:
+        return None, "its setting overlay_in_force does not name the overlay its track put into force"
+    doc = find(named)
+    if doc is None:
+        return None, f"it does not hold the overlay its track put into force (files {str(named)[:12]})"
+    try:
+        folder, files = overlay_store.contents(doc)
+    except overlay_store.Refused as exc:
+        return None, f"the overlay it holds does not read: {exc}"
+    if overlay_store.digest_of(files) != named or folder != data.get("folder"):
+        return None, "the overlay it holds is not the one its track put into force"
+    return _Carried(folder, files, named), ""
+
+
+def _seed_overlay(seed, manifest: dict) -> tuple[_Carried | None, str]:
+    """``_kept_overlay`` of an open seed, without a database."""
+    counts = manifest.get("collections") or {}
+    if "events" not in counts:
+        return None, ""
+
+    def find(digest):
+        if overlay_store.COLLECTION not in counts:
+            return None
+        return next((d for d in _rows(seed, overlay_store.COLLECTION) if d.get("_id") == digest), None)
+    return _kept_overlay(_rows(seed, "events"), _settings(seed).get(overlay_store.IN_FORCE), find)
+
+
+def _carried(seed, manifest: dict, src: Path) -> _Carried | None:
+    """The overlay the seed carries, or None; a seed whose overlay does not agree with its own track is refused."""
+    own, problem = _seed_overlay(seed, manifest)
+    if problem:
+        raise SystemExit(f"{said(src)} is not loaded: {problem}")
+    return own
+
+
+def _admit(src: Path, own: _Carried, pinned: bool) -> None:
+    """A seed's own overlay, about to be what runs: code in it only from a pinned seed; it reads; and every module and
+    connector it names is Nova's own (a name is never a path to someone else's). Nothing of it is run here."""
+    if own.has_code and not pinned:
+        raise SystemExit(f"{said(src)} carries its own overlay with code in it (scripts/), which a load would run, so it "
+                         f"is loaded only when it is pinned to the seed you mean: `nova seed check {src}` prints its "
+                         f"sha256; give it as --sha256 (or NOVA_SEED_SHA256). Or name an overlay of your own to run in "
+                         f"its place: --overlay <path or name>.")
+    with tempfile.TemporaryDirectory(prefix="nova-seed-overlay-") as tmp:
+        try:
+            where = overlay_store.unpack(Path(tmp), own.folder, own.files)
+            p = packmod.load(str(where), run_code=False, run_modules=False)
+        except (FileNotFoundError, ValueError) as exc:
+            raise SystemExit(f"the overlay {said(src)} carries does not read: {exc}") from None
+        foreign = [f"module {m.id}" for m in p.modules if m.dir.resolve().parent != packmod.MODULES_DIR.resolve()]
+        tops = {d.resolve() for d in connectors.CONNECTORS_DIRS}
+        foreign += [f"connector {c.id}" for c in p.connectors if c.dir.resolve().parent not in tops]
+        if foreign:
+            raise SystemExit(f"{said(src)} is not loaded: its overlay names what is not Nova's own: {', '.join(foreign)}")
 
 
 def _not_newer(manifest: dict) -> None:
@@ -332,14 +440,14 @@ def _settings(seed) -> dict:
 
 
 def overlay_path(seed, overlay: str | None) -> str | None:
-    """The overlay to load the seed on, whose code then runs: the one named (``--overlay``, else ``NOVA_OVERLAY``), else
-    the one in the overlays directories that has the name of the folder the seed's overlay was in. A place the seed
-    states is never used. None where none is found."""
+    """The folder to load the seed on, when not on the overlay it carries, whose code then runs: the one named
+    (``--overlay``, else ``NOVA_OVERLAY``), else the one in the overlays directories that has the name of the folder the
+    seed's overlay was in. A place the seed states is never used. None where none is found."""
     named = overlay or os.environ.get("NOVA_OVERLAY")
     if named:
         return cli._resolve_overlay(named)
     try:
-        name = Path(str(_settings(seed).get("pack") or "")).name
+        name = Path(str(_settings(seed).get("pack") or "").removeprefix(overlay_store.KEPT)).name
     except (OSError, ValueError):
         return None
     if not _PLAIN.fullmatch(name):
@@ -465,6 +573,12 @@ def check(src: Path) -> tuple[dict, list[str]]:
             problems.append(str(exc))
         except Exception as exc:  # noqa: BLE001
             problems.append(f"the list of files does not read ({type(exc).__name__}: {exc})")
+        if not problems:  # parts that read: then whether the overlay it carries is the one its track names
+            try:
+                if problem := _seed_overlay(seed, manifest)[1]:
+                    problems.append(problem)
+            except Exception as exc:  # noqa: BLE001
+                problems.append(f"the overlay it carries does not read ({type(exc).__name__}: {exc})")
     return manifest, problems
 
 
@@ -623,10 +737,17 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
     owner, tapas_name = _owner_asked(args)
     sd = cli.state_dir(args)
     with source(src) as seed:
-        where = overlay_path(seed, overlay)
-    if where is None:
-        raise SystemExit("there is no overlay here by the name of the one this seed was made on: name it with "
-                         "--overlay <path or name> (or NOVA_OVERLAY)")
+        carried = _carried(seed, manifest, src)
+        use_own = carried is not None and not overlay
+        where = None if use_own else overlay_path(seed, overlay)
+    if use_own:
+        _admit(src, carried, pinned)
+        if os.environ.get("NOVA_OVERLAY"):
+            print("NOVA_OVERLAY is not used: the seed carries its own overlay (name one with --overlay to run that "
+                  "instead)")
+    elif where is None:
+        raise SystemExit("this seed carries no overlay and there is none here by the name of the one it was made on: "
+                         "name it with --overlay <path or name> (or NOVA_OVERLAY)")
     sd.mkdir(parents=True, exist_ok=True)
     secret = hub_secret(sd)  # made here (state/.secret) when there is none: the seed never carries one
     # named by whoever must know whether a mark left behind is this load's (scripts/tapas_seed.py)
@@ -651,8 +772,14 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
                 cli._load_from(store, seed, manifest)
             resign(store, secret)
             store.del_setting("track_verified")  # sealed by the old secret: a result this hub did not write
-            store.set_setting("pack", where)
-            store.set_setting("overlay", where)
+            if use_own:
+                folder = _run_own(store, src, pinned)
+                stated = overlay_store.KEPT + folder   # never a path the seed states
+                store.set_setting("pack", stated)
+                store.set_setting("overlay", stated)
+            else:
+                store.set_setting("pack", where)
+                store.set_setting("overlay", where)
             signed = store.db["events"].count_documents({"signature": {"$nin": [None, ""]}})
             Track(store, secret, cli._anchor_store(sd)).append(
                 HUB, "seed.loaded", "track",
@@ -663,7 +790,8 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
                       "loaded_with_core": CORE_CONTRACT, "events": manifest["head"]["seq"],
                       "overlay": manifest.get("overlay"), "modules": manifest.get("modules"),
                       "connectors": manifest.get("connectors")})
-            _keep_named(store, secret, cli._anchor_store(sd), where)
+            if not use_own:
+                _keep_named(store, secret, cli._anchor_store(sd), where)
         hub = cli.build_hub(args)  # the upgrades Nova runs as it opens (names, a pack's UPGRADES, sweeps) run now
         linked = link_owner(hub, owner, tapas_name) if getattr(args, "owner", None) is not None else ""
         hub.track.anchor()
@@ -690,6 +818,24 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
     _say_upgrades(hub, manifest)
     print(f"track verifies: {v['events']} events; head {v['head']['seq']} {v['head']['hash'][:16]}")
     return v
+
+
+def _run_own(store, src: Path, pinned: bool) -> str:
+    """Make the overlay the loaded database holds what runs, checked again as it now is there (the file may have changed
+    since it was read); returns its folder name. From a seed that was not pinned nothing else of an overlay is kept:
+    no reviewed files waiting, and no older copy."""
+    events = store.db["events"].find({"action": {"$in": list(with_older(*Hub.FILES_EVENTS))}})
+    own, problem = _kept_overlay(events, store.get_setting(overlay_store.IN_FORCE),
+                                 lambda digest: overlay_store.find(store, digest))
+    if own is None:
+        raise SystemExit(f"{said(src)} is not loaded: {problem or 'its track names no overlay'}")
+    _admit(src, own, pinned)
+    if not pinned:
+        overlay_store.prune(store, {own.digest})
+        store.del_setting(overlay_store.CANDIDATE)
+    # a folder a seed states a copy was read from is never used
+    store.db[overlay_store.COLLECTION].update_many({}, {"$unset": {"source": ""}})
+    return own.folder
 
 
 def _keep_named(store, secret: str, anchors, where: str) -> None:
@@ -806,12 +952,18 @@ def cmd_seed_convert(args):
     print(f"converted {said(src)} to {said(dest)}: seed {manifest['digest'][:12]}, the same as before.")
 
 
+def pin_asked(args) -> str | None:
+    """The sha256 the seed is pinned to: ``--sha256``, else ``NOVA_SEED_SHA256``."""
+    given = getattr(args, "sha256", None)
+    return given if given is not None else os.environ.get("NOVA_SEED_SHA256") or None
+
+
 def cmd_seed_load(args):
     src = Path(args.src)
-    pin = getattr(args, "sha256", None)
+    pin = pin_asked(args)
     if pin is not None:
         verify_pin(src, pin)
-    manifest = read(src, getattr(args, "overlay", None))
+    manifest = read(src, getattr(args, "overlay", None), pinned=pin is not None)
     previous = os.environ.get("NOVA_DATABASE_NAME")
     if args.database:
         os.environ["NOVA_DATABASE_NAME"] = args.database

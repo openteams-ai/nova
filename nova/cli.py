@@ -158,23 +158,30 @@ def cmd_init(args):
             if _has_hub(store) and not store.load_mark():
                 print(f"the database {store.name} already holds an organization: nothing to set up")
                 return
-    if not overlay:
-        print("name what to set up: --overlay <path or example name>", file=sys.stderr)
+    seed_dir, manifest, path, pin = getattr(args, "seed", None), None, None, None
+    if not overlay and not seed_dir:
+        print("name what to set up: --overlay <path or example name> (or --seed, a seed that carries its own)",
+              file=sys.stderr)
         raise SystemExit(2)
-    path = _resolve_overlay(overlay)
-    try:
-        packmod.load(path, run_code=False)  # refused (not an overlay on the base, unreadable) before anything is dropped
-        overlay_store.read_folder(path)     # and one whose files cannot be kept in the database
-    except (FileNotFoundError, ValueError) as exc:
-        raise SystemExit(str(exc)) from None
-    seed_dir, manifest = getattr(args, "seed", None), None
+    if getattr(args, "sha256", None) and not seed_dir:
+        raise SystemExit("--sha256 pins a seed: it goes with --seed")
+    if overlay:
+        path = _resolve_overlay(overlay)
+        try:
+            packmod.load(path, run_code=False)  # refused (not an overlay on the base, unreadable) before anything is dropped
+            overlay_store.read_folder(path)     # and one whose files cannot be kept in the database
+        except (FileNotFoundError, ValueError) as exc:
+            raise SystemExit(str(exc)) from None
     if seed_dir:
         from . import seed as seedmod
         if args.demo:
             raise SystemExit("a seed holds its own records: pass --seed or --demo, not both")
         if getattr(args, "owner", None):
             raise SystemExit("a seed holds its own people: pass --seed or --owner, not both (`nova seed load --owner` links one)")
-        manifest = seedmod.read(Path(seed_dir), path)  # refused before anything is dropped
+        pin = seedmod.pin_asked(args)
+        if pin is not None:
+            seedmod.verify_pin(Path(seed_dir), pin)
+        manifest = seedmod.read(Path(seed_dir), path, pinned=pin is not None)  # refused before anything is dropped
     with database() as store:
         if store.load_mark() and not args.force:  # half a seed is neither there already nor to be replaced unasked
             raise SystemExit(store.unfinished_load())
@@ -191,7 +198,7 @@ def cmd_init(args):
     if manifest:
         if kept:
             print(f"The anchors of the track it replaced are kept in {kept}.")
-        seedmod.load(args, Path(seed_dir), manifest, path)
+        seedmod.load(args, Path(seed_dir), manifest, path, pinned=pin is not None)
         return
     hub = build_hub(args, pack=path, access_warnings=False)
     hub.install(path, demo=args.demo)
@@ -1473,7 +1480,8 @@ def main(argv=None):
 
     p = sub.add_parser("init", help="set up an organization from an overlay")
     p.add_argument("--overlay", help="the overlay to set up: a directory holding one, or the name of an example "
-                                     "under overlays/ (required)")
+                                     "under overlays/ (required without --seed; with it, run this one in place of the "
+                                     "seed's own)")
     p.add_argument("--demo", action="store_true", help="add the overlay's demo records and start some work")
     p.add_argument("--owner", metavar="NAME",
                    help="the first owner's name, for an install without Tapas (under Tapas the first visit by NOVA_TAPAS_OWNER "
@@ -1482,7 +1490,9 @@ def main(argv=None):
     p.add_argument("--force", action="store_true",
                    help="replace an existing organization: drops its database and sets its track's anchors aside")
     p.add_argument("--seed", help="start from a seed (`nova seed save`) instead of installing the overlay: its records, "
-                                  "files and track, sealed under this hub's secret")
+                                  "files, track and overlay, the track sealed under this hub's secret")
+    p.add_argument("--sha256", help="with --seed: start only from the seed with this sha256 (else NOVA_SEED_SHA256); "
+                                    "needed for a seed whose overlay holds code")
     p.add_argument("--if-new", action="store_true",
                    help="do nothing if the database already holds an organization (for a container's first start)")
     p.set_defaults(fn=cmd_init)
@@ -1670,9 +1680,11 @@ def main(argv=None):
     p = sd_.add_parser("load", help="put a seed into a new, empty database: its track is sealed under this hub's secret")
     p.add_argument("src")
     p.add_argument("--database", help="the database to load into (default NOVA_DATABASE_NAME); it must be empty")
-    p.add_argument("--overlay", help="the overlay to run it on (a directory, or the name of an example); default: "
-                                     "NOVA_OVERLAY, else Nova's own overlay of the same name as the seed's")
-    p.add_argument("--sha256", help="load only the seed with this sha256 (`seed save` and `seed check` print it)")
+    p.add_argument("--overlay", help="the overlay to run it on (a directory, or the name of an example) in place of the "
+                                     "seed's own; default: the seed's own, else NOVA_OVERLAY, else Nova's own overlay of "
+                                     "the same name as the seed's")
+    p.add_argument("--sha256", help="load only the seed with this sha256 (`seed save` and `seed check` print it; else "
+                                    "NOVA_SEED_SHA256); needed for a seed whose overlay holds code")
     p.add_argument("--owner", help="a person of the seed (member id, or name), a policy owner and member admin, to link "
                                    "a Tapas name to; every other member's Tapas name is cleared and every token and "
                                    "sign-in the seed carried is ended. Without it they all stay as they were")
