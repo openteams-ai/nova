@@ -100,11 +100,11 @@ def say_access_warnings(hub: Hub) -> None:
         print(f"warning: access: {why}", file=sys.stderr)
 
 
-def build_hub(args, pack: str | None = None, access_warnings: bool = True, *, keep_overlay: bool = True,
-              overlay_source: str | None = None) -> Hub:
+def build_hub(args, pack: str | None = None, access_warnings: bool = True) -> Hub:
     """The hub on the database. ``access_warnings=False``: the caller says them itself, once it has installed
-    (``nova init``: before the install nothing is in force and every list would be warned of). ``keep_overlay=False``:
-    a command that only reads, so no copy of the overlay is kept for a database that has none yet."""
+    (``nova init``: before the install nothing is in force and every list would be warned of). ``args.reads_only``: a
+    command that only reads, so no copy of the overlay is kept for a database that has none yet. ``args.overlay_source``:
+    the folder about to be reviewed."""
     sd = state_dir(args)
     authorizer = records = None
     if os.environ.get("OPENFGA_URL"):
@@ -115,8 +115,8 @@ def build_hub(args, pack: str | None = None, access_warnings: bool = True, *, ke
             raise SystemExit("OPENFGA_URL is set but this database has no OpenFGA store; run `nova openfga init`")
         authorizer = OpenFGAAuthorizer(os.environ["OPENFGA_URL"], cfg["store_id"], cfg["model_id"],
                                        os.environ.get("OPENFGA_TOKEN"))
-    hub = Hub(sd, pack=pack, authorizer=authorizer, records=records, keep_overlay=keep_overlay,
-              overlay_source=overlay_source)
+    hub = Hub(sd, pack=pack, authorizer=authorizer, records=records,
+              keep_overlay=not getattr(args, "reads_only", False), overlay_source=_source_asked(args))
     if hub.overlay_not_kept:
         print(f"warning: no copy of the overlay is kept in the database, so its folder must stay where it is: "
               f"{hub.overlay_not_kept}", file=sys.stderr)
@@ -579,7 +579,7 @@ def cmd_selfcheck(args):
 
 
 def cmd_verify(args):
-    hub = build_hub(args, keep_overlay=False)
+    hub = build_hub(args)
     v = hub.verify()
     if v["ok"]:
         hub.track.anchor()
@@ -982,7 +982,7 @@ def cmd_owners_approve_switch_off(args):
 
 def cmd_module_list(args):
     from . import pack as packmod
-    hub = build_hub(args, keep_overlay=False)
+    hub = build_hub(args)
     for mid, why in hub.module_problems.items():
         print(f"{mid:12} {'refused':10} {why}")
     for d in sorted(packmod.MODULES_DIR.iterdir()):
@@ -1098,7 +1098,7 @@ def _need_overlay(args) -> None:
 def cmd_overlay_status(args):
     _need_overlay(args)
     cmd_pack_status(args)
-    hub = build_hub(args, keep_overlay=False)
+    hub = build_hub(args)
     for c in hub.connector_status():  # what the overlay attaches from outside: reviewed by digest as a module is
         line = f"connector {c['id']} {c.get('version', '?')}: " + \
             (f"on disk {c['digest'][:12]}, in force {(c.get('in_force') or '?')[:12]}" if c.get("digest") else "")
@@ -1138,7 +1138,7 @@ def cmd_schema_export(args):
 def cmd_overlay_review(args):
     _need_overlay(args)
     cmd_pack_review(args)
-    hub = build_hub(args, overlay_source=_source_asked(args))
+    hub = build_hub(args)
     me = _person(hub, args.as_member)
     for c in hub.connector_status():
         if c["changed"] and c.get("digest"):
@@ -1151,10 +1151,16 @@ def cmd_overlay_upgrade(args):
     _need_overlay(args)
     hub = build_hub(args)
     me = _person(hub, args.as_member)
-    changed = [c for c in hub.connector_status() if c["changed"] and c.get("digest")]
+    status = hub.connector_status()
+    changed = [c for c in status if c["changed"] and c.get("digest") and not c.get("waiting")]
     force = hub._pack_in_force() or {}
-    if not hub._digest_ok(force.get("digest"), hub.overlay_to_review(in_force=True).pack) or not changed:
+    waiting = any(c.get("waiting") for c in status)  # connectors the overlay about to be put into force names
+    if not hub._digest_ok(force.get("digest"), hub.overlay_to_review(in_force=True).pack) or not (changed or waiting):
         cmd_pack_upgrade(args)
+        if waiting:  # the overlay now in force is opened, and attaches them
+            hub = build_hub(args)
+            me = _person(hub, args.as_member)
+            changed = [c for c in hub.connector_status() if c["changed"] and c.get("digest") and not c.get("waiting")]
     for c in changed:
         out = (hub.upgrade_connector(me, c["id"], _alone(hub, args)) if c.get("installed", True)
                else hub.install_connector(me, c["id"], _alone(hub, args)))
@@ -1170,12 +1176,12 @@ def cmd_overlay_upgrade(args):
 
 def _source_asked(args) -> str | None:
     """The folder ``nova overlay review <folder or name>`` names, or None."""
-    what = getattr(args, "source", None)
+    what = getattr(args, "overlay_source", None)
     return _resolve_overlay(what) if what else None
 
 
 def cmd_pack_status(args):
-    hub = build_hub(args, keep_overlay=False)
+    hub = build_hub(args)
     force = hub._pack_in_force() or {}
     state = hub.overlay_state()
     try:
@@ -1237,7 +1243,7 @@ def _say_overlay_state(state: dict) -> None:
 
 def cmd_pack_review(args):
     source = _source_asked(args)
-    hub = build_hub(args, overlay_source=source)
+    hub = build_hub(args)
     me = _person(hub, args.as_member)
     hub.require(me, "policy_owner", "organization:main", "review the organization pack")
     target = hub.overlay_for_review(source)  # one snapshot: what is said here is what is signed for
@@ -1273,7 +1279,7 @@ def cmd_pack_upgrade(args):
 def cmd_overlay_export(args):
     """The copy of the overlay in force, written to a folder (``Hub.export_overlay``)."""
     _need_overlay(args)
-    hub = build_hub(args, keep_overlay=False)
+    hub = build_hub(args)
     out = hub.export_overlay(Path(args.dir))
     print(f"wrote the overlay in force ({out['count']} files, {out['files'][:12]}) to {args.dir}: "
           f"`nova init --overlay {args.dir}` installs it. These are the files as they were reviewed; definitions changed "
@@ -1281,7 +1287,7 @@ def cmd_overlay_export(args):
 
 
 def cmd_module_plan(args):
-    hub = build_hub(args, keep_overlay=False)
+    hub = build_hub(args)
     plan = hub.module_plan(args.name)
     print(f"{plan['module']} {plan['version']}: pack.py {'changed' if plan['code_changed'] else 'unchanged'}; "
           + (f"reviewed by {', '.join(plan['reviewed_by'])}" if plan["reviewed_by"] else
@@ -1415,7 +1421,7 @@ def cmd_openfga_init(args):
 
 def cmd_keycloak_realm(args):
     from .integrations.keycloak import realm_export
-    hub = build_hub(args, keep_overlay=False)
+    hub = build_hub(args)
     print(json.dumps(realm_export(hub, args.realm, args.redirect), indent=2, default=decimals.jsonable))
 
 
@@ -1638,7 +1644,7 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=int(os.environ.get("NOVA_PORT") or 8200), help="Nova's port (default 8200)")
     p.set_defaults(fn=cmd_selfcheck)
     p = sub.add_parser("verify", help="verify the track")
-    p.set_defaults(fn=cmd_verify)
+    p.set_defaults(fn=cmd_verify, reads_only=True)
     tr = sub.add_parser("track", help="the track itself").add_subparsers(dest="sub", required=True)
     p = tr.add_parser("restored", help="after a restore: record that the events after the backup were lost, and "
                                        "anchor again (a policy owner, with the secret)")
@@ -1693,21 +1699,21 @@ def main(argv=None):
 
     pk = sub.add_parser("pack", help="the organization pack: its code and settings, under change control"
                         ).add_subparsers(dest="sub", required=True)
-    p = pk.add_parser("status", help="whether the pack on disk is the one in force")
-    p.set_defaults(fn=cmd_pack_status)
-    p = pk.add_parser("review", help="sign that you reviewed the organization pack on disk: a second policy owner then "
-                                     "upgrades to it")
+    p = pk.add_parser("status", help="which overlay is in force, and whether its folder or a review waiting differs")
+    p.set_defaults(fn=cmd_pack_status, reads_only=True)
+    p = pk.add_parser("review", help="sign that you reviewed the organization's overlay (`overlay review` names a folder): "
+                                     "a second policy owner then upgrades to it")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_pack_review)
-    p = pk.add_parser("upgrade", help="put the reviewed organization pack on disk into force")
+    p = pk.add_parser("upgrade", help="put the reviewed organization pack into force")
     p.add_argument("--as", dest="as_member", required=True)
     p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
                                                       "giving the reason (kept on the track)")
     p.set_defaults(fn=cmd_pack_upgrade)
     ov = sub.add_parser("overlay", help="the installed overlay and its modules: code and settings, under change "
                                         "control").add_subparsers(dest="sub", required=True)
-    p = ov.add_parser("status", help="whether the overlay on disk is the one in force")
-    p.set_defaults(fn=cmd_overlay_status)
+    p = ov.add_parser("status", help="which overlay is in force, and whether its folder or a review waiting differs")
+    p.set_defaults(fn=cmd_overlay_status, reads_only=True)
     p = ov.add_parser("convert", help="turn an overlay's, module's or connector's TOML definitions (and their comments) "
                                       "into JSON (and remarks); the TOML is deleted when every file is checked")
     p.add_argument("dir", help="the overlay, module or connector, or a directory of them (modules/)")
@@ -1717,15 +1723,15 @@ def main(argv=None):
     p.set_defaults(fn=cmd_overlay_convert)
     p = ov.add_parser("review", help="sign that you reviewed an overlay's files: they are kept in the database, and a "
                                      "second policy owner then upgrades to them")
-    p.add_argument("source", nargs="?", help="the folder (or an example's name) holding the files; default: the folder "
-                                             "the overlay came from when it differs from what is in force, else what "
-                                             "is in force")
+    p.add_argument("overlay_source", nargs="?", metavar="folder",
+                   help="the folder (or an example's name) holding the files; default: the folder the overlay came from when "
+                        "it differs from what is in force, else what is in force")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_overlay_review)
     p = ov.add_parser("export", help="write the overlay in force (its files as reviewed, not what was changed in the "
                                      "web since) into a new folder that `nova init --overlay` installs")
     p.add_argument("dir", help="a new or empty folder, named as the overlay's folder is")
-    p.set_defaults(fn=cmd_overlay_export)
+    p.set_defaults(fn=cmd_overlay_export, reads_only=True)
     p = ov.add_parser("upgrade", help="put the reviewed overlay into force")
     p.add_argument("--as", dest="as_member", required=True)
     p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
@@ -1739,7 +1745,7 @@ def main(argv=None):
     mo = sub.add_parser("module", help="modules that add to an organization: list, install, upgrade, remove").add_subparsers(dest="sub",
                                                                                                    required=True)
     p = mo.add_parser("list", help="the modules Nova can install")
-    p.set_defaults(fn=cmd_module_list)
+    p.set_defaults(fn=cmd_module_list, reads_only=True)
     p = mo.add_parser("install", help="install a module; a policy owner does it, and the track records who")
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True, help="the policy owner installing it")
@@ -1754,7 +1760,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_module_review)
     p = mo.add_parser("plan", help="how the module on disk differs from what the organization runs")
     p.add_argument("name")
-    p.set_defaults(fn=cmd_module_plan)
+    p.set_defaults(fn=cmd_module_plan, reads_only=True)
     p = mo.add_parser("upgrade", help="run the module's new code; new definitions arrive, changed ones are proposed")
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True)
@@ -1803,7 +1809,7 @@ def main(argv=None):
     p = kc.add_parser("realm", help="print a realm import with every member")
     p.add_argument("--realm", default="organization")
     p.add_argument("--redirect", default="http://localhost:8200/*")
-    p.set_defaults(fn=cmd_keycloak_realm)
+    p.set_defaults(fn=cmd_keycloak_realm, reads_only=True)
 
     ct = sub.add_parser("contract", help="the data contract between the core and its modules and overlays").add_subparsers(
         dest="sub", required=True)

@@ -655,10 +655,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _target(self, folder: str, files: list, origin: str, source: str | None = None,
                 in_force: bool = False) -> OverlayTarget:
-        want = self._overlay_folder_name()
-        if want and folder != want:
-            raise Invalid(f"an overlay keeps its folder's name, {want}: it is the organization's id and the prefix of its "
-                          f"scripts' ids, and these files are in a folder named {folder}; name the folder {want}")
+        # an overlay keeps its folder's name, whatever folder a new version is read from: it is the organization's default
+        # id and the prefix of its scripts' ids
+        folder = self._overlay_folder_name() or folder
         pack = self._load_staged(self._unpack(folder, files), run_code=False, in_force=in_force)
         return OverlayTarget(folder, files, pack, origin, source)
 
@@ -679,7 +678,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if where:
                 where = str(Path(where).resolve())
                 folder, files = overlay_store.read_folder(where)
-                if kept is None or (folder, files) != kept:
+                if kept is None or files != kept[1]:
                     return self._target(folder, files, "source", where, in_force)
         except overlay_store.Refused as exc:
             raise Invalid(str(exc)) from None
@@ -723,7 +722,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out["source_exists"] = True
         try:
             folder, files = overlay_store.read_folder(where)
-            out["differs"] = (folder, files) != kept
+            out["differs"] = files != kept[1]
             if out["differs"]:
                 cfg, theirs = self.db.get_setting("pack_config") or {}, \
                     self._pack_config(packmod.load(where, run_code=False, in_force=True))
@@ -2420,19 +2419,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         have = set(self.db.get_setting("connectors", []) or [])
         return [cid for cid in self.connector_problems if cid not in have]
 
+    def _named_waiting(self) -> list[str]:
+        """The connectors the overlay reviewed or waiting (``overlay_to_review``) names that the one in force does not:
+        reviewed along with it, and installed once it is in force."""
+        if not isinstance(self.pack, packmod.Pack) or self._files_named() is None:
+            return []
+        try:
+            look = self.overlay_to_review(in_force=True).pack
+        except (ValueError, OSError, HubError):
+            return []
+        have = {c.id for c in self.pack.connectors} | set(self._never_installed()) | \
+            set(self.db.get_setting("connectors", []) or [])
+        return [c.id for c in look.connectors if c.id not in have]
+
     def connector_status(self) -> list[dict]:
         """For ``nova overlay status``: each connector the overlay attaches, as it is on disk against what was put into
         force (version, digests, whether it changed, whether it runs, who reviewed the files on disk)."""
         out = []
-        for cid in sorted(self._never_installed()):  # named by the overlay, nobody put it into force yet
+        waiting = self._named_waiting()
+        for cid in sorted([*self._never_installed(), *waiting]):  # named by the overlay, nobody put it into force yet
             try:
                 disk = connectors.load_connector(cid, run_code=False)
             except (FileNotFoundError, ValueError) as exc:
                 out.append({"id": cid, "problem": str(exc), "changed": True, "running": False, "reviewed_by": [],
-                            "installed": False})
+                            "installed": False, "waiting": cid in waiting})
                 continue
             out.append({"id": cid, "version": disk.version, "digest": disk.digest, "in_force": None, "changed": True,
-                        "running": False, "installed": False, "problem": self.connector_problems.get(cid),
+                        "running": False, "installed": False, "waiting": cid in waiting,
+                        "problem": self.connector_problems.get(cid) or
+                        ("named by the overlay waiting to be put into force" if cid in waiting else None),
                         "reviewed_by": self.connector_code_reviewers(cid, disk)})
         for c in list(self.pack.connectors if self.pack else []):
             force = self._connector_in_force(c.id)
@@ -2456,7 +2471,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("connector code is reviewed by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "review connector code")
         c = next((x for x in (self.pack.connectors if self.pack else []) if x.id == cid), None)
-        if c is None and cid not in self._never_installed():
+        if c is None and cid not in self._never_installed() and cid not in self._named_waiting():
             raise Invalid(f"the overlay does not attach a connector {cid}")
         try:
             disk = connectors.load_connector(c.dir if c is not None else cid, run_code=False)

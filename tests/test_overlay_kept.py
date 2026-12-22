@@ -6,6 +6,7 @@ the workshop (tests/packs/workshop), which needs no module."""
 
 import gc
 import multiprocessing
+import secrets
 import shutil
 from pathlib import Path
 
@@ -306,18 +307,18 @@ def test_reviewed_files_that_were_changed_in_the_database_are_not_upgraded_to(tm
     assert not _events(hub, "organization.upgraded") and "harbour.sneaky" not in Hub(state).pack.actions
 
 
-def test_a_review_of_a_folder_elsewhere_takes_it_as_the_source_and_wants_the_same_folder_name(tmp_path):
+def test_a_review_of_a_folder_elsewhere_takes_it_as_the_source_and_keeps_the_organization_s_folder_name(tmp_path):
     d, state, hub = _installed(tmp_path)
     other = _folder(tmp_path, "client")
     (other / "scripts" / "automate.py").write_text(SNEAKY)
-    renamed = tmp_path / "client" / "quay"
-    shutil.copytree(other, renamed)
-    with pytest.raises(Invalid, match="keeps its folder's name, harbour"):
-        hub.review_pack(M(hub, "lee"), str(renamed))
+    renamed = tmp_path / "client" / "quay"  # a clone under another name
+    shutil.move(other, renamed)
     shutil.rmtree(d)
-    _upgrade(hub, str(other))
+    _upgrade(hub, str(renamed))
     hub = Hub(state)
-    assert "harbour.sneaky" in hub.pack.actions and hub.db.get_setting("pack") == str(other.resolve())
+    assert "harbour.sneaky" in hub.pack.actions and hub.db.get_setting("pack") == str(renamed.resolve())
+    assert hub.pack.name == "harbour" and _doc(hub)["folder"] == "harbour"
+    assert _events(hub, "organization.upgraded")[0]["subject"] == "organization:marina"
 
 
 def test_with_nothing_newer_the_copy_in_force_is_what_is_reviewed_and_no_candidate_waits(tmp_path):
@@ -439,3 +440,33 @@ def test_init_if_new_needs_no_overlay_folder_once_there_is_an_organization(tmp_p
     shutil.rmtree(d)
     cli.main(["--state", str(state), "init", "--if-new", "--overlay", str(d)])
     assert "already holds an organization" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_a_seed_loaded_on_a_folder_runs_that_folder_and_never_the_copy_the_seed_holds(tmp_path, monkeypatch, changed):
+    """The seed holds the copy that was in force; the folder named is what runs, under review when it differs. A copy the
+    seed holds of exactly the folder's files stays as it was kept."""
+    d, state, hub = _installed(tmp_path)
+    was = {**_doc(hub), "kept_by": "lee"}
+    hub.db[overlay_store.COLLECTION].replace(was)
+    seed = tmp_path / "seed"
+    cli.main(["--state", str(state), "seed", "save", str(seed)])
+    if changed:
+        (d / "scripts" / "automate.py").write_text(SNEAKY)
+    monkeypatch.setenv("NOVA_DATABASE_NAME", f"nova_{secrets.token_hex(6)}")
+    cli.main(["--state", str(tmp_path / "loaded"), "seed", "load", str(seed), "--overlay", str(d)])
+    hub = Hub(tmp_path / "loaded")
+    assert _copies(hub) == {overlay_store.digest_of(overlay_store.read_folder(d)[1])} == {_in_force(hub)}
+    if changed:
+        assert hub.pack_problem and "harbour.sneaky" not in hub.pack.actions
+        assert not _events(hub, "organization.files_kept")
+    else:
+        assert hub.pack_problem is None and "harbour.hello" in hub.pack.actions and _doc(hub) == was
+
+
+@pytest.mark.parametrize("command", [["overlay", "status"], ["pack", "status"], ["verify"], ["module", "list"]])
+def test_a_command_that_only_reads_keeps_no_copy(tmp_path, monkeypatch, capsys, command):
+    d, state, hub = _installed(tmp_path, monkeypatch)
+    hub.db.set_setting("overlay", str(d))  # as `nova init` sets it
+    cli.main(["--state", str(state), *command])
+    assert capsys.readouterr().out and not _copies(hub) and not _events(hub, "organization.files_kept")

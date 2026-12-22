@@ -38,8 +38,10 @@ from pathlib import Path
 
 from . import cli
 from . import definitions
+from . import overlay_store
 from . import pack as packmod
 from .contract import CORE_CONTRACT
+from .hub import Hub
 from .integrations import tapas
 from .store import OWN_LOAD
 from .track import GENESIS, Track, hub_secret, with_older
@@ -661,6 +663,7 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
                       "loaded_with_core": CORE_CONTRACT, "events": manifest["head"]["seq"],
                       "overlay": manifest.get("overlay"), "modules": manifest.get("modules"),
                       "connectors": manifest.get("connectors")})
+            _keep_named(store, secret, cli._anchor_store(sd), where)
         hub = cli.build_hub(args)  # the upgrades Nova runs as it opens (names, a pack's UPGRADES, sweeps) run now
         linked = link_owner(hub, owner, tapas_name) if getattr(args, "owner", None) is not None else ""
         hub.track.anchor()
@@ -687,6 +690,47 @@ def load(args, src: Path, manifest: dict, overlay: str | None = None, pinned: bo
     _say_upgrades(hub, manifest)
     print(f"track verifies: {v['events']} events; head {v['head']['seq']} {v['head']['hash'][:16]}")
     return v
+
+
+def _keep_named(store, secret: str, anchors, where: str) -> None:
+    """What a seed is loaded on is the folder at ``where``, never a copy of an overlay the seed holds: those are dropped
+    and, where its track names the files that were in force, a copy of the folder is kept in their place, under the folder
+    name the organization's overlay has. Where that says and runs what was put into force (the signed install or upgrade's
+    digest and code), the track says these are the files in force; anything else waits for review and upgrade, as any
+    change does. A copy the seed holds of exactly those files of the folder stays as it was kept."""
+    store.del_setting(overlay_store.IN_FORCE)
+    store.del_setting(overlay_store.CANDIDATE)
+    track = Track(store, secret, anchors)
+
+    def newest(kinds):
+        rows = track.trusted({"action": {"$in": with_older(*kinds)}}, sort=[("seq", -1)], limit=1)
+        return rows[0]["data"] if rows else {}
+    named, trusted = newest(Hub.FILES_EVENTS), newest(("organization.installed", "organization.upgraded"))
+    if not named.get("files"):
+        overlay_store.prune(store, set())
+        return  # saved before the files were kept: the hub keeps a copy as it opens, when the folder is what is in force
+    try:
+        folder = overlay_store.check_folder(named.get("folder"))
+        files = overlay_store.read_folder(where)[1]
+        with tempfile.TemporaryDirectory(prefix="nova-seed-overlay-") as tmp:
+            p = packmod.load(str(overlay_store.unpack(Path(tmp), folder, files)), run_code=False, run_modules=False,
+                             in_force=True)
+    except overlay_store.Refused as exc:
+        raise SystemExit(str(exc)) from None
+    overlay_store.prune(store, {overlay_store.digest_of(files)})
+    digest = overlay_store.keep(store, folder, files, p.version, "hub")
+    store.set_setting(overlay_store.IN_FORCE, digest)
+    if digest == named["files"]:
+        return
+    aliases = dict(packmod.legacy_digests())
+    for r in track.trusted({"action": {"$regex": r"\.meaning_noted$"}}):
+        d = r["data"] or {}
+        if d.get("digest") and d.get("meaning_digest"):
+            aliases[d["digest"]] = d["meaning_digest"]
+    if packmod.digest_is(trusted.get("digest") or "", p.digest, p.byte_digest, aliases) \
+            and trusted.get("pack_py_sha256") in (None, p.module_sha256):
+        track.append(HUB, "organization.files_kept", f"organization:{p.organization.get('id', p.id)}",
+                     data={"pack": p.id, "version": p.version, "files": digest, "folder": folder})
 
 
 def _empty_again(sd: Path, stale: bool, token: str) -> None:
