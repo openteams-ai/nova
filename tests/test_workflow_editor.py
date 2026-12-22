@@ -248,6 +248,28 @@ def test_the_catalog_lists_each_action_with_its_declared_parameters_and_each_typ
     assert {"name", "label", "type"} == set(cat["record_fields"][main][0])
 
 
+def test_the_editor_offers_an_approved_own_action_with_its_declared_parameters_and_not_one_only_proposed(hub, server):  # noqa: F811
+    import json as _json
+    from conftest import M
+    doc = {"id": "tidy-note", "title": "Tidy a note", "record": "Task", "writes": {"comment": True},
+           "params": [{"name": "by", "type": "member", "required": True, "label": "Who comments"}],
+           "code": "def run(input):\n    return {'comment': 'tidied'}\n"}
+    version = hub.propose_action(M(hub, "jo"), _json.dumps(doc))["version"]
+    assert "own.tidy-note" not in {a["id"] for a in _boot(hub, server)["catalog"]["actions"]}      # only proposed
+    hub.approve_action(M(hub, "rana"), "tidy-note", version)
+    by_id = {a["id"]: a for a in _boot(hub, server)["catalog"]["actions"]}
+    own = by_id["own.tidy-note"]
+    assert own["source"] == "own" and own["title"] == "Tidy a note" and own["open"] is False
+    assert [(p["name"], p["type"]) for p in own["params"]] == [("by", "member")]
+    assert [a["id"] for a in _boot(hub, server)["catalog"]["actions"]] == sorted(by_id)
+
+
+def test_the_bar_with_problems_sits_in_the_page_and_does_not_cover_the_diagram():
+    from nova.web.assets import CSS
+    assert ".ed-bar{position:sticky;bottom:0" in CSS                                  # the bar stays in view when all is well
+    assert ".ed-bar:has(.ed-problems){position:static}" in CSS                      # a list of problems is in the flow
+
+
 def test_a_parameter_the_form_does_not_know_is_kept_on_the_way_through_and_the_check_names_it(hub, server):  # noqa: F811
     model = json.loads(json.dumps(MODEL))
     model["edge"][1]["do"][0]["params"]["future_key"] = {"kept": [1, 2]}
