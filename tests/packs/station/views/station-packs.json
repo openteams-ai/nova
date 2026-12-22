@@ -1,0 +1,21 @@
+{
+  "id": "station-packs",
+  "title": "Packs to send",
+  "summary": "Packs to send, by status.",
+  "roles": ["station-lead", "station-manager", "station-member"],
+  "widget": [
+    {
+      "kind": "board",
+      "title": "By status",
+      "type": "SitePack",
+      "group_by": "status",
+      "columns": ["title", "status"],
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      }
+    }
+  ]
+}

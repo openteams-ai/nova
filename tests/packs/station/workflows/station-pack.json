@@ -1,0 +1,267 @@
+{
+  "id": "station-pack",
+  "title": "Fill a pack and send it out",
+  "record": "SitePack",
+  "summary": "The scout fills the pack's documents, its writer finishes them, management approves, the lead sends it.",
+  "start": {
+    "to": "waiting-writer",
+    "label": "Pack made"
+  },
+  "state": [
+    {
+      "id": "waiting-writer",
+      "label": "Waiting for a writer",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "named",
+          "title": "Wait for the pack to have a writer",
+          "kind": "wait",
+          "until": "record.writer != null",
+          "timeout": "3d"
+        }
+      ]
+    },
+    {
+      "id": "unwritten",
+      "label": "No writer named",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "pick",
+          "title": "Name a writer",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.lead}}",
+          "fields": [
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "filling",
+      "label": "Being filled",
+      "tone": "active",
+      "work": [
+        {
+          "id": "fill",
+          "title": "Fill the next chunk of the pack's documents",
+          "kind": "task",
+          "assign_to": "{{record.writer}}",
+          "skill": "station-fill",
+          "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.writer}}",
+          "context": ["provider:dms-next-to-fill"],
+          "due": "2h",
+          "escalate_to": "station-manager",
+          "people_role": "station-member",
+          "fields": [
+            {
+              "name": "fields",
+              "label": "Fields of the chunk",
+              "type": "list"
+            },
+            {
+              "name": "gaps",
+              "label": "What could not be established",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "with-writer",
+      "label": "With the QA reader",
+      "tone": "active",
+      "work": [
+        {
+          "id": "finish",
+          "title": "Finish the pack's documents, then send them to management",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.writer}}",
+          "context": ["fill"],
+          "due": "7d",
+          "escalate_to": "station-manager",
+          "warn": "dms-package-left",
+          "fields": [
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text",
+              "outcomes": ["to-management"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "label": "Management review",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "manage",
+          "title": "Review the pack, then approve it or send it back",
+          "kind": "gate",
+          "due": "3d",
+          "escalate_to": "station-lead",
+          "signer": "person",
+          "meaning": "I approve this pack",
+          "unsigned": ["send-back"],
+          "say_why": ["send-back"]
+        }
+      ]
+    },
+    {
+      "id": "released",
+      "label": "Released, to send",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "send",
+          "title": "Send it out",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.lead}}",
+          "fields": [
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent",
+      "label": "Sent out",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "answer",
+          "title": "Record the answer",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.lead}}",
+          "fields": [
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "accepted",
+      "label": "Accepted",
+      "tone": "done"
+    },
+    {
+      "id": "declined",
+      "label": "Declined",
+      "tone": "done"
+    },
+    {
+      "id": "withdrawn-after",
+      "label": "Withdrawn after it was released",
+      "tone": "done"
+    },
+    {
+      "id": "withdrawn",
+      "label": "Withdrawn",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "no-writer",
+      "label": "No writer named",
+      "from": "waiting-writer",
+      "to": "unwritten",
+      "when": "named.timed_out"
+    },
+    {
+      "id": "named",
+      "label": "A writer is named",
+      "from": "waiting-writer",
+      "to": "filling"
+    },
+    {
+      "id": "check-again",
+      "label": "Check again",
+      "from": "unwritten",
+      "to": "filling"
+    },
+    {
+      "id": "filled",
+      "label": "Filled",
+      "from": "filling",
+      "to": "with-writer"
+    },
+    {
+      "id": "to-management",
+      "label": "Send to management",
+      "from": "with-writer",
+      "to": "review"
+    },
+    {
+      "id": "withdraw",
+      "label": "Withdraw the pack",
+      "from": "with-writer",
+      "to": "withdrawn"
+    },
+    {
+      "id": "approve",
+      "label": "Approve it",
+      "from": "review",
+      "to": "released"
+    },
+    {
+      "id": "send-back",
+      "label": "Send back to the writer",
+      "from": "review",
+      "to": "with-writer"
+    },
+    {
+      "id": "sent",
+      "label": "Sent",
+      "from": "released",
+      "to": "sent"
+    },
+    {
+      "id": "withdraw-released",
+      "label": "Withdraw the pack",
+      "from": "released",
+      "to": "withdrawn-after"
+    },
+    {
+      "id": "accept",
+      "label": "Accepted",
+      "from": "sent",
+      "to": "accepted"
+    },
+    {
+      "id": "reject",
+      "label": "Declined",
+      "from": "sent",
+      "to": "declined"
+    },
+    {
+      "id": "withdraw-sent",
+      "label": "Withdraw the pack",
+      "from": "sent",
+      "to": "withdrawn-after"
+    }
+  ]
+}
