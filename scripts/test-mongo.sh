@@ -9,6 +9,7 @@ PORT=${NOVA_TEST_MONGO_PORT:-27118}   # "auto": a free port docker picks (printe
 # NOVA_TEST_MONGO_IMAGE: where the image comes from (CI pulls a mirror of Docker Hub's, which needs no sign-in)
 IMAGE=${NOVA_TEST_MONGO_IMAGE:-mongo:7.0}
 CACHE=${NOVA_TEST_MONGO_CACHE_GB:-0.25}   # a test server holds little: keep its cache small, so many can run at once
+new=""
 if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
   docker rm -f -v "$NAME" >/dev/null 2>&1 || true
   # every test makes its own database (dozens of collections and index files): raise the open-file limit,
@@ -28,10 +29,15 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
   # A day outlasts any suspend.
   # --oplogSize 1024 (MB): the default is 5% of the disk, and the oplog of a server that creates and drops thousands of
   # test databases filled to about 12 GB. It sets the size when the replica set is first initiated (a new container).
+  # transactionLifetimeLimitSeconds: the server aborts every transaction older than this by the wall clock, which the
+  # machine's host steps forward after it slept (a minute to hours under WSL): each transaction open at that moment was
+  # lost (error 251, NoSuchTransaction), in a test that had held it a fraction of a second. A day outlasts any suspend;
+  # what a killed test process leaves open is ended by test-mongo-sweep.js (below).
   # shellcheck disable=SC2086
   docker run -d --name "$NAME" -p "$bind" --ulimit nofile=1048576:1048576 --rm $mem \
     "$IMAGE" --replSet rs0 --bind_ip_all --wiredTigerCacheSizeGB "$CACHE" --oplogSize "${NOVA_TEST_MONGO_OPLOG_MB:-1024}" \
-    --setParameter localLogicalSessionTimeoutMinutes=1440 >/dev/null
+    --setParameter localLogicalSessionTimeoutMinutes=1440 --setParameter transactionLifetimeLimitSeconds=86400 >/dev/null
+  new=1
 fi
 PORT=$(docker port "$NAME" 27017/tcp | head -n 1 | sed 's/.*://')
 PY=$(dirname "$0")/../.venv/bin/python
@@ -61,5 +67,11 @@ else
   done
   docker exec "$NAME" mongosh --quiet --eval \
     "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'localhost:27017'}]}).ok }" >/dev/null
+fi
+if [ -n "$new" ]; then
+  idle=${NOVA_TEST_MONGO_ABANDONED_SECONDS:-60}   # a transaction idle this long was left behind
+  every=$idle; [ "$every" -gt 30 ] && every=30
+  docker exec -d "$NAME" sh -c 'while sleep "$1"; do mongosh --quiet --eval "$2" >/dev/null 2>&1; done' sweep "$every" \
+    "const IDLE_SECONDS = $idle; $(cat "$(dirname "$0")/test-mongo-sweep.js")"
 fi
 echo "MongoDB replica set rs0 on 127.0.0.1:$PORT"
