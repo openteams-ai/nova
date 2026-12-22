@@ -40,6 +40,7 @@ earlier pass filled is never written over. When a chunk is shown and it writes a
 workflow's ``on_fail`` takes the run to the SME and it never loops; with no chunk left (a template with no fields) it writes nothing
 and the run goes on to the SME at once."""
 
+import json
 import re
 
 from nova import filecomments
@@ -658,7 +659,7 @@ def act_fill_document(engine, run, step, params, actor):
         unplaced = _unplaced(list((got or {}).get("unplaced") or []))
     drew, refused = "", ""
     if str(params.get("figures") or "").strip() and not by_person:   # figures the analyst drew: data, checked by document control
-        drew, refused = _draw_figures(engine, run, step, actor, docref, params.get("figures"))
+        drew, refused = _draw_figures(engine, run, step, actor, docref, params.get("figures"), shown)
     gaps = str(params.get("gaps") or "").replace("@", "").strip()   # a comment that names nobody
     left_out = ""
     if dropped:   # a citation of a document it was not shown: no source, and said once beside the gaps (at most MAX_LEFT_OUT names)
@@ -683,15 +684,28 @@ def act_fill_document(engine, run, step, params, actor):
                        + (f", and marked {len(person)} the template says a person answers" if person else "") + "." + commented}
 
 
-def _draw_figures(engine, run, step, actor, docref: str, figures) -> tuple[str, str]:
-    """The figures the analyst gave (``{tag: {kind, source, caption}}``, as text) drawn into the picture fields of the chunk's document
+def _nameless(words: str) -> str:
+    """``words`` for a comment that names nobody: what the analyst called a figure is its own text."""
+    return words.replace("@", "")
+
+
+def _draw_figures(engine, run, step, actor, docref: str, figures, shown) -> tuple[str, str]:
+    """The figures the analyst gave (``{tag: {kind, source, caption}}``, as text) drawn just after fields of the chunk's document
     by document control's ``dms.fill-document``, which checks every source and refuses the lot in words that name each figure. A figure
-    that is refused never stops the fields' words, already written: it is left for a person and named. ``(what was drawn, what was
-    refused)``, one of them empty."""
+    that is refused never stops the fields' words, already written: it is left for a person and named. Only a field of the chunk
+    (``shown``) takes one: a figure replaces what a field holds of earlier figures, and other fields are not this step's.
+    ``(what was drawn, what was refused)``, one of them empty."""
+    try:
+        given = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", str(figures).strip()))
+    except ValueError:
+        given = {}   # not JSON: the fill says so
+    other = [str(t) for t in given if str(t) not in {str(s) for s in shown}] if isinstance(given, dict) else []
+    if other:
+        return "", _nameless("Its figures were not drawn, for a person to make: " + " ".join(f"Figure {t}: not a field of this chunk." for t in other[:12]))
     try:
         got = next(m.module for m in engine.hub.pack.modules if m.id == "dms").lib.templates.act_fill_document(engine, run, step, {"document": docref, "figures": figures}, actor)
     except ValueError as e:
-        return "", f"Its figures were not drawn, for a person to make: {str(e)[:600]}"
+        return "", _nameless(f"Its figures were not drawn, for a person to make: {str(e)[:600]}")
     return "drew its figures" if got else "", ""
 
 

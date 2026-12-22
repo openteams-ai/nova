@@ -727,53 +727,149 @@ def drawing(firm, monkeypatch, figures: dict, docref: str):
     monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", standin)
 
 
-def picture_template(firm, ref):
-    """Give the submission's first Word document a picture field (fig_plan) beside its fields; returns the document's ref."""
-    from test_dms_templates import docx, para, sdt
-    docref = next(r for r in documents_of(firm, ref) if (read(firm, r).get("file") or {}).get("name", "").endswith(".docx"))
+def figure_template(firm, ref):
+    """Give the submission's first Word document a rich-text field on lines of its own (work_plan) beside its fields; returns the
+    document's ref."""
+    import io, zipfile
+    docref = next(r for r, d in pf(firm).package_documents(firm, ref) if (d.get("file") or {}).get("name", "").endswith(".docx"))
     doc = read(firm, docref)
     old = firm.db.get_file(doc["file"]["blob"])[0]
+    field = ('<w:sdt><w:sdtPr><w:alias w:val="Work plan"/><w:tag w:val="work_plan"/><w:showingPlcHdr/></w:sdtPr>'
+             '<w:sdtContent><w:p><w:r><w:t>Describe the plan</w:t></w:r></w:p></w:sdtContent></w:sdt>')
     xml = document_xml(old)
-    new = xml.replace("</w:body>", para(sdt(99, "fig_plan", "Plan", "picture", "Insert the plan")) + "</w:body>", 1) if "</w:body>" in xml else xml
-    import io, zipfile
+    at = xml.index("<w:sectPr") if "<w:sectPr" in xml else xml.index("</w:body>")
     out = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(old)) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for n in zin.namelist():
-            z.writestr(n, new if n == "word/document.xml" else zin.read(n))
+            z.writestr(n, xml[:at] + field + xml[at:] if n == "word/document.xml" else zin.read(n))
     att = firm.add_file(firm.member("priya"), "Document", out.getvalue(), doc["file"]["name"], doc["file"].get("type") or "application/octet-stream")
     firm.update_record(firm.member("priya"), docref, {"file": att})
     return docref
 
 
-def test_a_figure_the_analyst_hands_in_is_drawn_into_the_documents_picture_field_beside_its_words(firm, monkeypatch, fake):
-    """Undo: leave ``figures`` out of the write step's params, or out of act_fill_document, and the field stays empty and this fails."""
+def kept_sources(firm, docref) -> list:
+    wf = next(m for m in firm.pack.modules if m.id == "dms").module.lib.word_figures
+    return wf.sources(firm.db.get_file(read(firm, docref)["file"]["blob"])[0])
+
+
+def test_the_chunk_marks_the_fields_that_can_take_a_figure(firm):
+    """Undo: leave the mark off the form's line (dms-next-to-fill) or off the chunk (next_to_fill) and this fails."""
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    got = pf(firm).next_to_fill(firm, ref, limit=1000, max_chars=10**7)
+    while got["document"] != docref:   # what comes before it in the package (the cost workbook) is marked, so the chunk moves on
+        pf(firm).fill_document(firm, firm.member("priya"), got["document"], read(firm, got["document"]), {},
+                               mark={f["key"] for f in got["fields"]})
+        got = pf(firm).next_to_fill(firm, ref, limit=1000, max_chars=10**7)
+    assert {f["key"] for f in got["fields"] if f.get("figure")} == {"abstract", "work_plan"}   # the template's own rich field too
+    form = firm.pack.providers["dms-next-to-fill"](firm.engine, running(firm, ref), None, firm.member(AGENT))["form"]
+    marked = [line for line in form.splitlines() if "figure: allowed" in line]
+    assert sorted(line.split(":")[0] for line in marked) == ["- abstract", "- work_plan"]
+
+
+def test_a_figure_the_analyst_hands_in_is_drawn_under_the_words_of_its_field(firm, monkeypatch, fake):
+    """Undo: leave ``figures`` out of the write step's params, or out of act_fill_document, and no figure is drawn and this fails."""
     fake()
     ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
-    docref = picture_template(firm, ref)
-    drawing(firm, monkeypatch, {"fig_plan": PLAN}, docref)
+    docref = figure_template(firm, ref)
+    drawing(firm, monkeypatch, {"work_plan": PLAN}, docref)
     fill_loop(firm, ref)
-    doc = read(firm, docref)
-    assert [f["tag"] for f in json.loads(doc["figures"])] == ["fig_plan"]
-    data = firm.db.get_file(doc["file"]["blob"])[0]
+    assert [e["tag"] for e in kept_sources(firm, docref)] == ["work_plan"]
+    assert "figures" not in read(firm, docref)
+    data = firm.db.get_file(read(firm, docref)["file"]["blob"])[0]
     import io, zipfile
     z = zipfile.ZipFile(io.BytesIO(data))
     assert any("Work plan (invented)" in z.read(n).decode() for n in z.namelist() if n.endswith(".svg"))
-    assert words_of(firm, docref)                                           # and the words were written too
+    xml = document_xml(data)
+    wc = next(m for m in firm.pack.modules if m.id == "dms").module.lib.word_controls
+    held = next(c for c in wc.scan(xml) if c.tag == "work_plan")
+    said = words_of(firm, docref)["work_plan"]      # the words alone: no caption among them
+    assert said and "Figure" not in said and "<w:drawing" not in xml[held.start:held.end]
+    at = held.start
+    assert xml.index(said[:20], at) < held.end <= xml.index("<w:drawing", at) < xml.index("SEQ Figure", at)
 
 
 def test_a_refused_figure_leaves_the_words_written_and_is_named_in_a_comment_for_a_person(firm, monkeypatch, fake):
     fake()
     ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
-    docref = picture_template(firm, ref)
-    drawing(firm, monkeypatch, {"fig_plan": {"kind": "photo", "source": "x"}}, docref)
+    docref = figure_template(firm, ref)
+    drawing(firm, monkeypatch, {"work_plan": {"kind": "photo", "source": "x"}}, docref)
     fill_loop(firm, ref)
-    doc = read(firm, docref)
-    assert not doc.get("figures") and any(v for v in words_of(firm, docref).values())   # the words are there, no figure is
-    assert any("Its figures were not drawn, for a person to make: Figure fig_plan:" in c.get("body", c.get("text", str(c))) for c in comments_on(firm, ref))
+    assert not kept_sources(firm, docref) and any(v for v in words_of(firm, docref).values())   # the words are there, no figure is
+    assert any("Its figures were not drawn, for a person to make: Figure work_plan:" in c.get("body", c.get("text", str(c))) for c in comments_on(firm, ref))
     # the step's summary says what the comment holds: the figures, not fields for a person (there are none here)
     said = json.dumps(list(firm.db.events.find({})), default=str)
     assert "The figures left for a person are a comment on the submission." in said
     assert "The fields for a person to answer are a comment" not in said
+
+
+def test_a_figure_for_a_field_that_is_not_of_the_chunk_is_not_drawn(firm, monkeypatch, fake):
+    """Undo: hand every figure to the fill whatever the chunk showed and this fails."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    drawing(firm, monkeypatch, {"work_plan": PLAN, "elsewhere": PLAN}, docref)
+    fill_loop(firm, ref)
+    assert not kept_sources(firm, docref)
+    assert any("Figure elsewhere: not a field of this chunk." in c.get("body", "") for c in comments_on(firm, ref))
+
+
+def field_marks(firm, docref) -> list[str]:
+    """The comment ids marked in the field work_plan, each once: a start, an end after it and then its reference."""
+    xml = document_xml(firm.db.get_file(read(firm, docref)["file"]["blob"])[0])
+    body = xml[:xml.index("</w:body>")]
+    wc = next(m for m in firm.pack.modules if m.id == "dms").module.lib.word_controls
+    held = next(c for c in wc.scan(xml) if c.tag == "work_plan")
+    ids = re.findall(r'<w:commentRangeStart w:id="(\d+)"', body[held.inner[0]:held.inner[1]])
+    for cid in ids:
+        marks = [re.findall(rf'<w:comment{kind} w:id="{cid}"', body) for kind in ("RangeStart", "RangeEnd", "Reference")]
+        assert [len(m) for m in marks] == [1, 1, 1], marks
+        assert held.inner[0] < body.index(marks[0][0]) < body.index(marks[1][0]) < body.index(marks[2][0]) < held.inner[1]
+    return ids
+
+
+def test_a_field_given_a_note_and_a_figure_holds_both_and_still_says_who_wrote_it(firm, monkeypatch, fake):
+    """The notes are written with the words, the figure after the field. Undo: put the figure inside its field, and its caption
+    counts as the field's words, so the form stops saying who wrote them."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    answering(firm, monkeypatch, {"work_plan": "Two surveys, then a report."}, ["work_plan | check | The months are assumed."])
+    drawing(firm, monkeypatch, {"work_plan": PLAN}, docref)
+    fill_loop(firm, ref)
+    assert [e["tag"] for e in kept_sources(firm, docref)] == ["work_plan"]
+    assert len(field_marks(firm, docref)) == 1
+    assert ["The months are assumed." in c["text"] for c in file_comments(firm, docref)].count(True) == 1
+    assert words_of(firm, docref)["work_plan"] == "Two surveys, then a report."
+    assert "Written by " in form_helps(firm, docref)["work_plan"]
+    assert "1 to check" in closing_of(firm, ref)[0]["body"]
+
+
+def test_a_field_left_empty_with_a_figure_is_still_counted_as_left_for_a_person(firm, monkeypatch, fake):
+    """A figure is no answer: the field is marked, the figure drawn after it, the note anchored, and the closing count has the
+    field as left. Undo: draw figures only for fields that were given words, and this fails."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    answering(firm, monkeypatch, {"work_plan": ""}, ["work_plan | missing | No plan was shown."])
+    drawing(firm, monkeypatch, {"work_plan": PLAN}, docref)
+    fill_loop(firm, ref)
+    assert [e["tag"] for e in kept_sources(firm, docref)] == ["work_plan"]
+    assert len(field_marks(firm, docref)) == 1
+    assert [s for (title, tag), s in states_of(firm, ref).items() if tag == "work_plan"] == ["marked"]
+    assert "1 field left for a person (1 question with information missing)" in closing_of(firm, ref)[0]["body"]
+
+
+def test_the_comment_on_figures_not_drawn_names_nobody(firm, monkeypatch, fake):
+    """What the analyst calls a figure is its own text, and an @ in a comment tells that person. Undo: write the tag as it was
+    given and this fails."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    drawing(firm, monkeypatch, {"@priya": PLAN}, docref)
+    fill_loop(firm, ref)
+    said = [c["body"] for c in comments_on(firm, ref) if "not a field of this chunk" in c["body"]]
+    assert said and "Figure priya:" in said[0] and "@" not in said[0]
 
 
 # ------------------------------------------------------------------------------------------- the company's bid workbook (#269)

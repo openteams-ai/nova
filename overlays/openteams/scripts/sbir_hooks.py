@@ -190,7 +190,7 @@ UNREAD = {"openteams.sbir-write-draft": {
                        "a whole, any document it cited that it was not shown and any note that could not be placed, as a comment on the "
                        "submission, and, when nothing is left to fill, a count of what is left for a person, for the SME to read, finish "
                        "and send to management; and the figures it "
-                       "gave (a source in DOT, a chart spec or SVG for each picture field), drawn into that document's picture fields by document "
+                       "gave (a source in DOT, a chart spec or SVG for a text field of the chunk), drawn just after that field by document "
                        "control after its checks, a refused one left for a person and named in the comment"}}
 
 
