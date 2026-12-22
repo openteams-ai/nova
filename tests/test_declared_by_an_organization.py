@@ -74,8 +74,10 @@ def test_a_kind_only_one_workflow_makes_is_made_by_no_person_and_no_other_workfl
     except Invalid:
         pass
     assert _counts(hub) == []
-    hub.engine.start(amara, "count-flow", inputs={"title": "By its own workflow"})
+    run = hub.engine.start(amara, "count-flow", inputs={"title": "By its own workflow"})
     assert _counts(hub) == ["By its own workflow"]
+    (count,) = hub.records.search("Count", limit=None)   # who started it goes on to the one record it made
+    assert App(hub, dev=False)._opened_href(amara, hub.workflow("count-flow")[0], run) == f"/records/Count/{count['id']}"
     hub.create_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, "Count", {"title": "Imported"})
     assert sorted(_counts(hub)) == ["By its own workflow", "Imported"]
 

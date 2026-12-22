@@ -326,3 +326,58 @@ def test_a_document_says_where_its_package_is_as_the_package_does_the_stop_after
     assert said_by_page == "In review · Being checked"
     words = h.package_words(sam, p["two"], read(h, p["two"]), doc_rt)
     assert words.startswith(f"Part of {key}, in review · being checked (locked)"), words
+
+
+def test_withdrawing_a_package_stops_other_work_open_on_what_it_holds_and_says_why(dms):
+    """Work a package does not suspend, such as filling one of its documents, is stopped with the package's reason."""
+    h = dms
+    p = a_package(h)
+    send(h, p)
+    from conftest import give_workflow_to
+    h.approve_workflow(M(h, "amara"), "look-over", h.propose_workflow(M(h, "rana"), LOOK_OVER, "a second look")["version"])
+    give_workflow_to(h, "look-over", "document-author")
+    other = h.engine.start(M(h, "sam"), "look-over", record=p["one"])
+    caller = open_run(h, "dms-document", ref(doc(h, "sam", "Elsewhere", space(h, "Plain"), ("Else.pdf", pdf("else")))))
+    out = h.pack.actions["dms.withdraw-package"](h.engine, caller, None, {"package": p["package"], "reason": "Not needed"},
+                                                 h.engine.automation_actor(caller))
+    assert out["withdrawn"] and status(h, p["package"]) == "withdrawn"
+    assert h.engine.run(other["id"] if isinstance(other, dict) else other)["status"] == "cancelled"
+
+
+LOOK_OVER = '''id = "look-over"
+title = "Look a document over"
+record = "Document"
+[[state]]
+id = "looking"
+label = "Looking"
+[[state.work]]
+id = "look"
+title = "Look it over"
+kind = "task"
+[[state.work.fields]]
+name = "note"
+type = "text"
+[[edge]]
+id = "looked"
+from = "looking"
+to = "looked-over"
+[[state]]
+id = "looked-over"
+label = "Looked over"
+tone = "done"
+[start]
+label = "Look it over"
+to = "looking"
+'''
+
+
+def test_the_place_a_record_is_in_stays_among_the_places_offered_though_nothing_new_may_go_there(dms):
+    from nova.web.server import App
+    h = dms
+    p = a_package(h)
+    send(h, p)
+    rt = h.record_type("Document")
+    field = rt.field(rt.owner["path"])
+    offered = lambda refs: [r for r, _ in App(h, dev=False)._place_options(M(h, "sam"), {**field, "makes": "Document"}, refs, None)[0]]
+    assert p["package"] not in offered([]) and p["package"] in offered([p["package"]])
+    assert p["one"] not in offered([]) and p["one"] in offered([p["one"]])   # nor is a kind the field would not take

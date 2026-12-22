@@ -415,3 +415,13 @@ def test_what_is_made_never_says_copy_in_its_words_comments_or_labels(dms, monke
                   for k in ("label", "help")]
     texts.append(h.package_words(M(h, "sam"), t["cover"], read(h, t["cover"]), h.record_type("Document")) or "")
     assert len(texts) > 40 and not [x for x in texts if re.search(r"\bcop(y|ies|ied|ying)\b", x, re.I)]
+
+
+def test_nothing_is_made_from_a_withdrawn_template_though_it_was_released(dms):
+    h = dms
+    t = released(h)
+    assert lib(h).released_revision(h, M(h, "sam"), t["template"])[0]
+    h.update_record(M(h, "sam"), t["template"], {"status": "retiring", "withdrawn_because": "No longer used"})
+    decide(h, t["template"], "withdraw", "amara", step="retire")
+    got, why = lib(h).released_revision(h, M(h, "sam"), t["template"])
+    assert got is None and why.endswith("is withdrawn: nothing is made from it."), why

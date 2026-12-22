@@ -237,3 +237,65 @@ def test_each_requires_input_in_a_body_is_a_red_run_of_its_own_in_the_word_file(
         assert any(t == "The award number is " and red not in rpr for rpr, t in reds(xml))
         assert "<w:b/><w:bCs/>" in next(rpr for rpr, t in marked[4:])                      # the bold one stays bold
     assert "[to be confirmed]" not in md and ww.MARK == "{REQUIRES INPUT}"
+
+
+# ------------------------------------------------------------------------------------------------------ fields, filled
+def _wc():
+    return packmod._load_module(ROOT / "modules" / "dms", "dms").lib.word_controls
+
+
+def _sdt(props: str, inside: str) -> str:
+    return f'<w:sdt><w:sdtPr><w:tag w:val="t"/>{props}<w:showingPlcHdr/></w:sdtPr><w:sdtContent>{inside}</w:sdtContent></w:sdt>'
+
+
+def test_a_date_field_given_a_date_holds_the_date_itself_too():
+    wc = _wc()
+    run = '<w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>Click for a date</w:t></w:r>'
+    for props in ('<w:date><w:dateFormat w:val="yyyy-MM-dd"/></w:date>', '<w:date w:fullDate="2025-01-01T00:00:00Z"><w:lid w:val="en"/></w:date>'):
+        xml = f"<w:p>{_sdt(props, run)}</w:p>"
+        out = wc.set_text(xml, wc.scan(xml)[0], "2026-12-31")
+        assert out.count('w:fullDate="2026-12-31T00:00:00Z"') == 1 and "2025" not in out
+        assert ">2026-12-31</w:t>" in out and "PlaceholderText" not in out and "showingPlcHdr" not in out
+
+
+def test_a_field_of_paragraphs_holds_one_for_each_line_and_a_plain_text_one_keeps_its_one():
+    wc = _wc()
+    held = '<w:p><w:pPr><w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Words go here</w:t></w:r></w:p>'
+    rich = _sdt("", held)
+    out = wc.set_text(rich, wc.scan(rich)[0], "First\nSecond")
+    assert out.count("<w:p>") == 2 and out.count('<w:jc w:val="both"/>') == 2 and out.count("<w:b/>") == 2
+    assert "First</w:t>" in out and "Second</w:t>" in out and "Words go here" not in out
+    plain = _sdt("<w:text/>", held)
+    one = wc.set_text(plain, wc.scan(plain)[0], "First\nSecond")
+    assert one.count("<w:p>") == 1 and "<w:br/>" in one
+
+
+def test_a_plain_text_field_alone_on_its_line_takes_blocks_as_a_rich_text_field_again():
+    wc = _wc()
+    field = _sdt("<w:text/>", "<w:r><w:t>Words go here</w:t></w:r>")
+    block = "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+    xml = f'<w:body><w:p><w:pPr><w:jc w:val="both"/></w:pPr>{field}</w:p></w:body>'
+    out = wc.put_block(xml, wc.scan(xml)[0], block)
+    assert out.startswith("<w:body><w:sdt>") and out.endswith("</w:sdt></w:body>") and block in out
+    assert "<w:text/>" not in out and "showingPlcHdr" not in out and 'w:val="t"' in out
+    shared = f"<w:body><w:p><w:r><w:t>Before </w:t></w:r>{field}</w:p></w:body>"
+    assert wc.put_block(shared, wc.scan(shared)[0], block) is None
+
+
+def test_the_note_is_found_past_another_field_and_a_field_s_words_leave_its_look_out(ww):
+    """A note after a filled field of the body is still the note; and the words around a field (``filetext.docx_controls``)
+    are the text alone, each field written as its tag."""
+    data = ww.document("Body words.", note=["First line."])
+    doc = part(data, "word/document.xml")
+    other = ('<w:p><w:pPr><w:jc w:val="both"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Theme: </w:t></w:r>'
+             '<w:sdt><w:sdtPr><w:tag w:val="theme"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Harbour</w:t></w:r>'
+             '</w:sdtContent></w:sdt></w:p>')
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w") as dst:
+        for info in src.infolist():
+            raw = src.read(info)
+            dst.writestr(info, doc.replace("<w:body>", "<w:body>" + other, 1).encode() if info.filename == "word/document.xml" else raw)
+    edited = out.getvalue()
+    assert ww.note_text(edited) == "First line."
+    field = next(f for f in filetext.docx_controls(edited) if f["tag"] == "theme")
+    assert field["around"] == "Theme: [theme]"
