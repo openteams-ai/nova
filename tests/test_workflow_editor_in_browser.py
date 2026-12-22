@@ -14,6 +14,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+import station
 from chrome_helper import chrome_tab
 from nova import remarks
 from nova.web.server import App, make_handler
@@ -273,6 +274,20 @@ def test_a_new_workflow_is_seen_whole_at_once_at_a_size_that_reads(hub, window):
     with editing(hub, window=window) as page:
         assert all(seen(page, node(n)) for n in ("@start", "s:doing", "s:approving", "s:closed"))
         assert float(view(page).split("scale(")[1].rstrip(")")) >= 0.75
+
+
+# where each way back to a state climbs to it: the x of the wire, in the drawing's own measure, just below its port
+CLIMBS = """[...document.querySelectorAll('#wf-canvas path.ng-edge[data-to="s:form-missing"]')].map((p) => {
+  const end = p.getPointAtLength(p.getTotalLength());
+  for (let at = p.getTotalLength(); at > 0; at -= 2) { const q = p.getPointAtLength(at); if (q.y > end.y + 60) return q.x; }
+  return null; }).filter((x) => x !== null).sort((a, b) => a - b)"""
+
+
+def test_the_ways_back_of_a_large_workflow_stay_apart_where_they_climb_to_one_stage(monkeypatch):
+    with editing(station.org(monkeypatch), "/workflows/station-permit/edit", who="sophie") as page:
+        climbs = page.run(CLIMBS)
+        assert len(climbs) >= 3
+        assert min(b - a for a, b in zip(climbs, climbs[1:])) >= 6, climbs
 
 
 def test_a_way_out_is_drawn_from_a_stage_s_port_onto_a_stage_and_nowhere_else(hub):
