@@ -1034,7 +1034,7 @@ font:700 12px/14px var(--font-sans);text-align:center}
 .ng-head.way path{fill:var(--ki-gate)}.ng-head.auto path{fill:var(--ki-automation)}.ng-head.alt path{fill:var(--ki-notice)}
 .ng-head.fail path{fill:var(--danger)}.ng-head.sel path{fill:var(--brand)}
 /* a way out's name, on its wire */
-.ng .ng-label{position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;height:22px;margin:0;padding:0 8px;display:flex;
+.ng .ng-label{box-sizing:border-box;width:100%;height:22px;margin:0;padding:0 8px;display:flex;
 align-items:center;justify-content:center;gap:5px;background:var(--surface);color:var(--fg);border:1px solid var(--border-bold);
 border-radius:var(--radius-pill);font:600 12px/16px var(--font-sans);white-space:nowrap;pointer-events:all}
 .ng button.ng-label:hover{background:var(--neutral-hover);color:var(--fg)}

@@ -1,7 +1,7 @@
 // The node graph: boxes with ports, wires between them, drawn left to right, to read and to look around in. It knows
 // nothing of what the boxes stand for. It takes plain data and gives back a small handle:
 //
-//   window.NovaNodeGraph.create(el, {nodes, edges, label, selected, onPick, storageKey}) -> {update(props), focus(pick), destroy()}
+//   window.NovaNodeGraph.create(el, {nodes, edges, label, skip, selected, onPick, storageKey}) -> {update(props), focus(pick), destroy()}
 //
 // The shapes of a node and a wire are in nova/web/vendor/README.md. Every text is rendered as text, never as markup.
 // The layout is dagre's (the ways forward), with the ways back in lanes of their own under the graph; the drawing,
@@ -11,8 +11,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
-  Background, ControlButton, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, ViewportPortal,
-  useKeyPress, useReactFlow,
+  Background, ControlButton, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useKeyPress, useReactFlow,
 } from "@xyflow/react";
 import dagre from "@dagrejs/dagre";
 import flowCss from "@xyflow/react/dist/style.css";
@@ -22,14 +21,20 @@ const OWN_CSS = `
 .ng{position:relative;width:100%}
 .ng .react-flow__renderer,.ng .react-flow__pane{touch-action:pan-y}
 .ng-defs{position:absolute;width:0;height:0;overflow:hidden}
+.ng .ng-name>*{pointer-events:all}
+.ng .react-flow__minimap-node.ng-name{display:none}
+.ng .ng-skip{position:absolute;left:8px;top:8px;z-index:50}
+.ng .ng-skip:not(:focus){width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ng-after{position:absolute;left:0;bottom:0;width:1px;height:1px;outline:none}
 `;
 
 const COLUMNS = 80;  // dagre's gap between ranks; it gives half of it to the gap on each side of a wire's name
 const PILL_H = 22, PILL_TEXT = 210, PORT = 6, LANE = 30, STUB = "\u0000stub:";
-const ZOOM = { min: 0.1, max: 2, readable: 0.6, first: 0.8 };
+const ZOOM = { min: 0.1, max: 2, fit: 0.75, wide: 1, narrow: 0.8 };  // fit: the least zoom the whole graph is opened at
 const PAD = { top: 52, right: 20, bottom: 24, left: 20 };  // room for the buttons above the drawing
-const NARROW = 700;  // a graph narrower than this has no minimap, and a lower box: a long graph shows one row of it
-const HEIGHT = { min: 320, max: 760, narrow: 440, window: 0.8 };
+const NARROW = 700;  // a graph narrower than this has no minimap, a lower box and a smaller first zoom
+// the box's height: at most `fitted` when the whole graph is seen, `long` when only its start is, `narrow` for either
+const HEIGHT = { min: 320, fitted: 760, long: 560, narrow: 440, window: 0.8 };
 const NONE = [];
 
 // ---------------------------------------------------------------------------------------------------------- layout
@@ -72,10 +77,14 @@ function arrange(nodes, edges) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const real = edges.filter((e) => byId.has(e.from) && (e.to == null || byId.has(e.to)));
   const back = waysBack(nodes, real);
+  // a box no wire leads to or leaves is not part of the flow: it stands under it (the first box is the start, and stays)
+  const wired = new Set(real.flatMap((e) => [e.from, e.to]));
+  const loose = new Set(nodes.filter((n, i) => i && !wired.has(n.id)).map((n) => n.id));
+  const flowing = nodes.filter((n) => !loose.has(n.id));
   const g = new dagre.graphlib.Graph({ multigraph: true });
   g.setGraph({ rankdir: "LR", nodesep: 28, edgesep: 24, ranksep: COLUMNS });
   g.setDefaultEdgeLabel(() => ({}));
-  for (const n of nodes) g.setNode(n.id, { width: n.w, height: n.h });
+  for (const n of flowing) g.setNode(n.id, { width: n.w, height: n.h });
   const pills = new Map(real.map((e) => [e.id, pillWidth(e)]));
   const forward = real.filter((e) => !back.has(e.id));
   for (const e of forward) {
@@ -94,7 +103,7 @@ function arrange(nodes, edges) {
   };
   const at = {}, column = {};
   let bottom = 0;
-  for (const n of nodes) {
+  for (const n of flowing) {
     const p = g.node(n.id);
     at[n.id] = { x: p.x - n.w / 2, y: p.y - n.h / 2 };
     column[n.id] = widen(p.x, n.w / 2);
@@ -135,7 +144,10 @@ function arrange(nodes, edges) {
     const y = bottom + 28 + LANE * k;
     routes.set(w.id, { xo: w.xo, xi: w.xi, lane: y, pill: pills.get(w.id) ? { x: w.mid, y } : null });
   }
-  return { at, column, columns: cols, routes, pills, back };
+  const under = Math.max(bottom, ...[...routes.values()].filter((r) => r.lane !== undefined).map((r) => r.lane + PILL_H / 2)) + 28;
+  let left = Math.min(...flowing.map((n) => at[n.id].x));
+  for (const n of nodes) if (loose.has(n.id)) { at[n.id] = { x: left, y: under }; left += n.w + 28; }
+  return { at, column, columns: cols, routes, pills, back, loose };
 }
 
 const curve = (x0, y0, x1, y1) => { const m = (x0 + x1) / 2; return `C${m} ${y0} ${m} ${y1} ${x1} ${y1}`; };
@@ -190,6 +202,38 @@ function draw(nodes, edges, lay, moved) {
   return { wires, bounds: nodes.length ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 1, h: 1 } };
 }
 
+// ---------------------------------------------------------------------------------------------------- reading order
+const byPlace = (a, b) => Math.round(a.x) - Math.round(b.x) || a.y - b.y;  // left to right, then top to bottom
+const add = (map, key, value) => (map.get(key) || map.set(key, []).get(key)).push(value);
+
+// The boxes and the names on the wires in the order they stand in the document, which is the order Tab goes through
+// them: a box, the names of the wires that leave it, then the boxes that come `after` it (those of one way together,
+// the ways in the order of their names), then the next box. The first box of the data is always first; the boxes no
+// wire touches are last. It goes by where the layout put things, so a drag does not change it.
+function inOrder(nodes, wires, lay) {
+  const spot = (w) => lay.routes.get(w.e.id).pill;
+  const names = new Map(), followers = new Map(), ids = new Set(nodes.map((n) => n.id));
+  for (const w of wires.filter((w) => w.e.text && w.pill).sort((a, b) => byPlace(spot(a), spot(b)))) add(names, w.e.from, w);
+  const heads = [];
+  for (const n of nodes) {
+    if (n !== nodes[0] && n.after !== n.id && ids.has(n.after)) add(followers, n.after, n);
+    else heads.push(n);
+  }
+  const rank = (n) => (n === nodes[0] ? 0 : lay.loose.has(n.id) ? 2 : 1);
+  heads.sort((a, b) => rank(a) - rank(b) || byPlace(lay.at[a.id], lay.at[b.id]));
+  const order = [], seen = new Set();
+  const put = (n) => {
+    if (seen.has(n.id)) return;
+    seen.add(n.id);
+    const ways = (names.get(n.id) || NONE).map((w) => w.e.id);
+    order.push({ node: n }, ...(names.get(n.id) || NONE).map((w) => ({ name: w })));
+    [...(followers.get(n.id) || NONE)].sort((a, b) => ways.indexOf(a.way) - ways.indexOf(b.way)).forEach(put);
+  };
+  heads.forEach(put);
+  nodes.forEach(put);  // any that came after each other in a ring
+  return order;
+}
+
 // ---------------------------------------------------------------------------------------------------------- the view
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -200,26 +244,31 @@ function fitted(bounds, width, height, most = 1) {
     y: PAD.top + (height - PAD.top - PAD.bottom - bounds.h * zoom) / 2 - bounds.y * zoom };
 }
 
-// The first view and the height of the box: the whole graph when that can be read, else its start, readable
+// The first view and the height of the box: the whole graph when that can be read, else its start at full size (a
+// little smaller in a narrow box), no box of the first column cut at the left
 function firstView(nodes, lay, moved, bounds, width) {
-  const most = Math.min(width < NARROW ? HEIGHT.narrow : HEIGHT.max, Math.round(window.innerHeight * HEIGHT.window)), least = Math.min(HEIGHT.min, most);
-  const tall = (zoom) => clamp(Math.ceil(bounds.h * zoom) + PAD.top + PAD.bottom, least, most);
+  const narrow = width < NARROW;
+  const within = (h) => Math.min(h, Math.round(window.innerHeight * HEIGHT.window));
+  const tall = (zoom, most) => clamp(Math.ceil(bounds.h * zoom) + PAD.top + PAD.bottom, Math.min(HEIGHT.min, most), most);
+  const most = within(narrow ? HEIGHT.narrow : HEIGHT.fitted);
   const whole = Math.min((width - PAD.left - PAD.right) / bounds.w, (most - PAD.top - PAD.bottom) / bounds.h);
-  if (whole >= ZOOM.readable) {
-    const height = tall(Math.min(1, whole));
+  if (whole >= ZOOM.fit) {
+    const height = tall(Math.min(1, whole), most);
     return { height, view: fitted(bounds, width, height) };
   }
-  const zoom = ZOOM.first, height = tall(zoom), first = nodes[0], p = moved[first.id] || lay.at[first.id];
-  let top = Infinity, bottom = -Infinity;  // what the first screenful shows, to stand in the middle of the box
+  const zoom = narrow ? ZOOM.narrow : ZOOM.wide, height = tall(zoom, within(narrow ? HEIGHT.narrow : HEIGHT.long));
+  const where = (n) => moved[n.id] || lay.at[n.id];
+  const first = nodes[0], p = where(first), left = Math.min(...nodes.map((n) => where(n).x));
+  let top = Infinity, bottom = -Infinity;  // what the first screenful shows of the flow, to stand in the middle of the box
   for (const n of nodes) {
-    const q = moved[n.id] || lay.at[n.id];
-    if (q.x + n.w / 2 <= p.x + (width - PAD.left) / zoom) { top = Math.min(top, q.y); bottom = Math.max(bottom, q.y + n.h); }
+    const q = where(n);
+    if (!lay.loose.has(n.id) && q.x + n.w / 2 <= left + (width - PAD.left) / zoom) { top = Math.min(top, q.y); bottom = Math.max(bottom, q.y + n.h); }
   }
   const room = height - PAD.top - PAD.bottom, middle = PAD.top + room / 2;
   let y = middle - (top + bottom) / 2 * zoom;
   if ((bottom - top) * zoom > room) y = middle - (p.y + first.h / 2) * zoom;  // too tall: the start in the middle
   y = clamp(y, PAD.top - p.y * zoom, height - PAD.bottom - (p.y + first.h) * zoom);
-  return { height, view: { zoom, x: PAD.left - p.x * zoom, y } };
+  return { height, view: { zoom, x: PAD.left - left * zoom, y } };
 }
 
 // positions a person dragged, kept in their browser and only for the same boxes
@@ -300,23 +349,24 @@ const Wire = memo(function Wire({ data }) {
     data-to={data.e.to ?? ""} data-wire={data.e.id} />;
 });
 
-function Name({ w, selected, onPick }) {
+// a name on a wire: a part of the drawing of its own, so it can stand in the document after the box its wire leaves
+const Name = memo(function Name({ data }) {
+  const { wire: w, selected, onPick } = data;
   const e = w.e, own = cls("ng-label", "nopan", kinds(e));
-  const style = { left: w.pill.x, top: w.pill.y, width: w.w };
   const inside = <>
     {e.auto ? <span className="auto-t">auto</span> : null}
     {e.count ? <><span className="ng-mark ki-t" aria-hidden="true">A</span><span className="n-t">{e.count}</span></> : null}
     <span className="ng-l">{e.text}</span></>;
-  if (!e.pick) return <span className={own} style={style} title={e.tip || e.text} data-wire={e.id}>{inside}</span>;
-  return <button className={own} style={style} title={e.tip || e.text} data-wire={e.id} aria-label={e.label || e.tip || e.text}
+  if (!e.pick) return <span className={own} title={e.tip || e.text} data-wire={e.id}>{inside}</span>;
+  return <button className={own} title={e.tip || e.text} data-wire={e.id} aria-label={e.label || e.tip || e.text}
     {...picks(e.pick, onPick, selected)}>{inside}</button>;
-}
+});
 
-const nodeTypes = { card: Card }, edgeTypes = { wire: Wire };
+const nodeTypes = { card: Card, name: Name }, edgeTypes = { wire: Wire };
 let graphs = 0;
 
-function Graph({ nodes, edges, label, selected, onPick, storageKey }) {
-  const box = useRef(null);
+function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick, storageKey }) {
+  const box = useRef(null), after = useRef(null);
   const flow = useReactFlow();
   const [uid] = useState(() => "ng" + (++graphs));
   const [width, setWidth] = useState(0);
@@ -388,22 +438,25 @@ function Graph({ nodes, edges, label, selected, onPick, storageKey }) {
     return next;
   };
   const into = new Set(wires.map((w) => w.e.to)), out = new Set(wires.map((w) => w.e.from));
-  // left to right, then down: the order Tab goes through them
-  const read = [...nodes].sort((a, b) => lay.at[a.id].x - lay.at[b.id].x || lay.at[a.id].y - lay.at[b.id].y);
-  const rfNodes = read.map((n) => ({
+  const none = { "aria-roledescription": undefined };
+  const rfNodes = inOrder(nodes, wires, lay).map(({ node: n, name: w }) => (n ? {
     id: n.id, type: "card", position: moved[n.id] || lay.at[n.id], width: n.w, height: n.h, measured: { width: n.w, height: n.h },
     handles: [{ type: "target", position: Position.Left, x: 0, y: n.h / 2 }, { type: "source", position: Position.Right, x: n.w, y: n.h / 2 }],
     data: { node: n, selected, onPick, into: into.has(n.id), out: out.has(n.id) },
-    className: "ng-tone-" + (n.tone || "default"), domAttributes: { "aria-roledescription": undefined },
+    className: "ng-tone-" + (n.tone || "default"), domAttributes: none,
+  } : {
+    id: "ng-name:" + w.e.id, type: "name", position: { x: w.pill.x - w.w / 2, y: w.pill.y - PILL_H / 2 }, width: w.w, height: PILL_H,
+    measured: { width: w.w, height: PILL_H }, handles: NONE, draggable: false, zIndex: 1,  // over the boxes
+    data: { wire: w, selected, onPick }, className: "ng-name", domAttributes: none,
   }));
   const rfEdges = wires.map((w) => ({
     id: w.e.id, source: w.e.from, target: w.e.to ?? w.e.from, type: "wire", data: { e: w.e, d: w.d, head: `${uid}-${headOf(w.e)}` },
     domAttributes: { "aria-hidden": true },
   }));
-  const named = wires.filter((w) => w.e.text && w.pill).sort((a, b) => a.pill.x - b.pill.x || a.pill.y - b.pill.y);
 
   return (
     <div className="ng" ref={box} role="group" aria-label={label} style={{ height: first ? first.height : HEIGHT.min }} onFocus={onFocus}>
+      <a className="skip ng-skip" href={`#${uid}-after`} onClick={(ev) => { ev.preventDefault(); after.current.focus(); }}>{skip}</a>
       <svg className="ng-defs" aria-hidden="true"><defs>
         {HEADS.map((k) => <marker key={k} id={`${uid}-${k}`} className={"ng-head " + k} viewBox="0 0 10 10" refX="8" refY="5"
           markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" /></marker>)}
@@ -420,7 +473,6 @@ function Graph({ nodes, edges, label, selected, onPick, storageKey }) {
         zoomActivationKeyCode={["Meta", "Control"]} zoomOnScroll={false} preventScrolling={zoomKey} zoomOnPinch
         zoomOnDoubleClick={false} panOnDrag>
         <Background gap={20} size={1.5} />
-        <ViewportPortal>{named.map((w) => <Name key={w.e.id} w={w} selected={selected} onPick={onPick} />)}</ViewportPortal>
         <Controls position="top-right" orientation="horizontal" showInteractive={false} showFitView={false} aria-label="View of the graph">
           <ControlButton className="ng-fit" title="Fit the whole graph" aria-label="Fit the whole graph"
             onClick={() => flow.setViewport(fitted(bounds, box.current.clientWidth, box.current.clientHeight))}>Fit</ControlButton>
@@ -430,6 +482,7 @@ function Graph({ nodes, edges, label, selected, onPick, storageKey }) {
         {width >= NARROW ? <MiniMap position="bottom-left" pannable zoomable ariaLabel="Overview of the graph"
           style={{ width: 160, height: 96 }} nodeClassName={(n) => n.className} nodeBorderRadius={12} /> : null}
       </ReactFlow> : null}
+      <span className="ng-after" id={`${uid}-after`} tabIndex={-1} ref={after} />
     </div>
   );
 }
