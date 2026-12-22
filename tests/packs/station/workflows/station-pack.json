@@ -87,7 +87,7 @@
           "kind": "task",
           "persons_only": true,
           "assign_to": "{{record.writer}}",
-          "context": ["fill"],
+          "context": ["fill", "provider:dms-still-to-fill"],
           "due": "7d",
           "escalate_to": "station-manager",
           "warn": "dms-package-left",

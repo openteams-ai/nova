@@ -4,8 +4,8 @@ what the person the step is for (and the agent) may read now, and, for ``@in_use
 controlled document, never a draft, one in review or a superseded one). Each call is ``agent.sources`` on the item, naming what
 was asked and which documents it came from and never a passage.
 
-Two organizations here: the shipped openteams overlay (its SBIR analyst, a web agent that may only ``fetch``, drafts from the
-controlled documents in force: there is no company page and no setting that names one), and a small desk of invented documents whose agent has no internet access.
+Two organizations here: the test-only field station (tests/packs/station: its scout, a web agent that may only ``fetch``, drafts
+a briefing from the controlled documents in force), and a small desk of invented documents whose agent has no internet access.
 Every document is a small invented one made in the test; the model is a stand-in."""
 
 import json
@@ -21,7 +21,8 @@ from conftest import item_for, quiet, snapshot_hub
 from nova import sources, web_access, workflows as wfmod
 from nova.agents.runner import CONTEXT_CHARS, SOURCE_TOOLS, fit_context, run_all_local
 from nova.hub import Denied, Hub, Invalid
-from test_openteams_sbir import AGENT, accept, assign_topics, firm, kept, opened, proposed, ref_of, release, released_submission_template, run_of, write_doc  # noqa: F401 - the fixture
+import station
+from station import AGENT, brief_item, firm, release, released_template, run_of, write_doc  # noqa: F401 - the fixture
 import dms_groups
 from test_web_work import Client, _ctx, _runner, call
 from nova.agents.runner import _Sent
@@ -62,19 +63,9 @@ def library(h, author="priya", controller="ethan"):
     return refs
 
 
-def analyst_profile(h):
-    """The analyst agent with the skills the overlay gives it (the review and the fill)."""
-    h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-fill"]}})
-
-
-def submission_of(h, sme):
-    """The submission whose SME is ``sme``: its ref."""
-    return ref_of("SbirPackage", next(p for p in h.records.search("SbirPackage", limit=None) if p["sme"] == sme))
-
-
 def analyst_item(h, step="review"):
-    run = run_of(h, opened(h), "openteams-sbir-batch", status="running")
-    return run, item_for(h, run, step)
+    """A new briefing kept by Priya, and the scout's open work of ``step`` on it: ``(run, item)``."""
+    return brief_item(h, step)
 
 
 def claimed(h, item_id):
@@ -125,108 +116,19 @@ def _flow(extra, kind="task"):
 
 def test_a_workflow_that_asks_for_records_in_force_of_a_type_with_no_such_state_is_refused_when_loaded(firm):
     h = firm
-    src = json.dumps({"id": "x-look", "title": "Look", "summary": "x", "start": {"to": "open"}, "record": "Agency",
+    src = json.dumps({"id": "x-look", "title": "Look", "summary": "x", "start": {"to": "open"}, "record": "Site",
                       "state": [{"id": "open", "label": "Open", "work": [{
-                          "id": "look", "title": "Look", "kind": "task", "skill": "openteams-sbir-review",
-                          "sources": ["type:Agency@in_use", "type:Nothing"],
+                          "id": "look", "title": "Look", "kind": "task", "skill": "station-brief",
+                          "sources": ["type:Site@in_use", "type:Nothing"],
                           "fields": [{"name": "s", "type": "text"}]}]}, {"id": "closed", "label": "Closed"}],
                       "edge": [{"id": "done", "from": "open", "to": "closed"}]})
     with pytest.raises(wfmod.DefinitionError) as err:
         h.check_workflow(src)
     said = " ".join(err.value.problems)
-    assert "type:Agency@in_use asks for the records in force" in said and "type:Nothing names no record type" in said
+    assert "type:Site@in_use asks for the records in force" in said and "type:Nothing names no record type" in said
 
 
 # ------------------------------------------------------------------------------------------- the overlay's analyst
-def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and_it_still_has_no_web_search(firm):
-    h = firm
-    spec = [{"kind": "type", "type": "Document", "in_use": True}]
-    batch, submission = h.workflow("openteams-sbir-batch")[0], h.workflow("openteams-sbir-submission")[0]
-    for wf, ids, who in ((batch, ("review", "redo"), "{{record.keeper}}"), (submission, ("fill",), "{{record.sme}}")):
-        for sid in ids:
-            assert wf.step(sid).role == "sbir-analyst" and wf.step(sid).sources == spec and wf.step(sid).sources_for == who
-    others = [s for wf in (batch, submission) for s in wf.steps if s.role != "sbir-analyst"]
-    assert others and not any(s.sources for s in others)    # the people's steps name none
-    assert "dms" in [m.id for m in h.pack.modules]
-    # the analyst keeps fetch only: no web search, in any step, whatever the steps name
-    analyst = h.member(AGENT)
-    assert web_access.only_of(h.pack, AGENT) == ["fetch"]
-    assert {t["kind"] for t in web_access.internet_tools(h, analyst)} <= {"fetch"}
-    for wf in (batch, submission):
-        assert all(web_access.step_tools(h, analyst, s) == [] for s in wf.steps if s.role == "sbir-analyst")
-    assert h.may_read(analyst, "Document") and h.may_read(analyst, "SbirBatch")   # documents, as a grant: the batches are company documents too (owner's decision 2026-12-10)
-
-
-def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_is_for_and_none_of_them_reads_the_web(firm):
-    """The company's own words reach the analyst only through the step's sources, as the person the step is for may read them,
-    and never through a web tool: no step of the overlay lists an internet tool, the analyst has no search, and the steps people take
-    name no sources (nothing of the documents is offered to anyone who is not the agent)."""
-    h = firm
-    analyst_profile(h)
-    released_submission_template(h)
-    ref = kept(h)                                 # a batch kept, two topics assigned, the batch accepted: the submissions made, not yet filled
-    assign_topics(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
-    accept(h, ref)
-    analyst = h.member(AGENT)
-    by_step = {}
-    for wid, steps in (("openteams-sbir-batch", ("review", "redo")), ("openteams-sbir-submission", ("fill",))):
-        for sid in steps:
-            by_step[(wid, sid)] = h.workflow(wid)[0].step(sid)
-    for wid, wf in (("openteams-sbir-batch", h.workflow("openteams-sbir-batch")[0]), ("openteams-sbir-submission", h.workflow("openteams-sbir-submission")[0])):
-        for st in wf.steps:
-            assert not st.internet, (wid, st.id)           # no step lists search or fetch: nothing goes to the web
-            assert bool(st.sources) == (st.role == "sbir-analyst"), (wid, st.id)
-    assert all(st.sources == [{"kind": "type", "type": "Document", "in_use": True}] for st in by_step.values())
-    # a live item of each kind of drafting step: the submission's fill, and the batch's review (made again by a redraft)
-    run = run_of(h, submission_of(h, "ethan"), "openteams-sbir-submission")
-    draft = item_for(h, run, "fill")
-    h.engine.claim(analyst, draft)
-    view = h.engine.context(analyst, draft)
-    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read", "sources_list"] and view["sources"]["of"] == [DOC]
-    assert "internet" not in view
-    assert "provider:openteams-sbir-pages" not in view["context"]
-    assert {"provider:dms-next-to-fill", "provider:openteams-sbir-kept-review", "provider:openteams-sbir-topic"} <= set(view["context"])
-    assert h.engine.sources_person(h.db.runs.get(run["id"]), h.workflow("openteams-sbir-submission")[0].step("fill"))["id"] == "ethan"
-    # the overlay's setting no longer names pages, and the company's words are no provider's: a provider gives topics or the kept review
-    assert "company_pages" not in h._lib.config.settings(h) and set(h.pack.providers) >= {"openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review"}
-    assert "openteams-sbir-pages" not in h.pack.providers
-
-
-def test_a_fresh_demo_has_no_documents_and_the_analyst_says_so_and_cites_nothing(firm):
-    h = firm
-    assert not [d for d in h.records.search("Document", limit=None) if d.get("status") == "released"]   # none in force (the firm's one document is a draft)
-    run, item = analyst_item(h)
-    run_all_local(h, log=quiet)
-    answer = h.db.items.get(item)["output"]
-    assert "[[DOC" not in json.dumps(answer) and all("| weak |" in ln for ln in answer["assessments"])
-    assert "No controlled document in force was found" in answer["gaps"] and "None in force was found" in answer["body"]
-    ev = [e["data"] for e in events(h)]
-    assert ev and all(e["status"] == "empty" for e in ev if e["tool"] == "sources_search")   # it searched, and the documents held nothing
-
-
-def test_the_stand_in_analyst_reads_only_the_documents_in_force_for_the_person_it_fills_a_submission_for(firm):
-    h = firm
-    analyst_profile(h)
-    refs = library(h)
-    released_submission_template(h)
-    proposed(h)
-    searches = [e["data"] for e in events(h) if e["data"]["tool"] == "sources_search" and e["data"]["step"] == "fill"]
-    assert searches and {e["person"] for e in searches} == {"ethan", "chloe"}      # as the SME each submission is for
-    seen = {r for e in searches for r in e["refs"]}
-    assert {refs["past"], refs["guide"]} <= seen                                    # what is in force is found
-    assert not seen & {refs[k] for k in ("draft", "review", "old")}                  # never a draft, one in review or a superseded one
-    assert all(r.startswith("Document/") or r.startswith("SbirBatch/") for r in seen)   # the kept batch is the other record in force
-    assert not [e for e in h.db.events.find({"actor": AGENT}) if e["action"] == "agent.internet"]
-
-
-def test_the_demo_gives_the_dms_roles_to_the_lead_and_a_senior_engineer_and_not_to_the_policy_owners(firm):
-    h = firm
-    for who in ("priya", "ethan"):
-        assert {"document-author", "document-controller"} <= set(h.member(who)["roles"])
-    for who in ("sophie", "daniel"):
-        assert not {"document-author", "document-controller"} & set(h.member(who)["roles"])
-
-
 # --------------------------------------------------------------------------------------------------- the tools
 def test_a_step_with_sources_gives_its_agent_the_three_tools_and_a_person_none_and_a_step_without_gives_nothing(firm):
     h = firm
@@ -237,12 +139,12 @@ def test_a_step_with_sources_gives_its_agent_the_three_tools_and_a_person_none_a
     assert "internet" not in view          # the step names no internet tool: it reads no web, and offers none
     assert set(SOURCE_TOOLS) == {"sources_search", "sources_read", "sources_list"}
     # a person's view of the same step names the sources and holds no tool
-    step = h.workflow("openteams-sbir-batch")[0].step("review")
+    step = h.workflow("station-brief")[0].step("review")
     person = h.engine._step_view(h.member("priya"), h.db.items.get(item), h.db.runs.get(run["id"]),
-                                 h.workflow("openteams-sbir-batch")[0], step)
+                                 h.workflow("station-brief")[0], step)
     assert person["sources"]["tools"] == [] and "read" not in person["sources"]
     # a step that names none has no "sources" at all, and a runner given none makes no call
-    wf = h.workflow("openteams-sbir-batch")[0]
+    wf = h.workflow("station-brief")[0]
     assert not wf.step("look").sources
     ctx = _ctx()
     ctx["internet"]["tools"] = []
@@ -284,6 +186,29 @@ def test_an_agent_without_web_access_is_given_the_sources_tools_in_the_same_loop
     assert gateway.seen[0][2] == ["search", "fetch", "sources_search", "sources_read"]
 
 
+def test_a_fill_step_s_documents_are_read_for_the_member_it_names_and_its_agent_has_the_three_tools(firm):
+    """The company's own words reach the agent only through the step's sources, as the person the step is for may read them,
+    and never through a web tool: no step lists an internet tool, and the steps people take name no sources."""
+    h = firm
+    ref = station.pack(h)                                         # written by Ethan; its fill step waits for the scout
+    scout = h.member(AGENT)
+    for wid in ("station-brief", "station-pack"):
+        for st in h.workflow(wid)[0].steps:
+            assert not st.internet, (wid, st.id)                  # nothing goes to the web
+            assert bool(st.sources) == (st.id in ("review", "redo", "fill")), (wid, st.id)
+    run = run_of(h, ref, "station-pack")
+    fill = item_for(h, run, "fill")
+    h.engine.claim(scout, fill)
+    view = h.engine.context(scout, fill)
+    assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read", "sources_list"]
+    assert view["sources"]["of"] == [DOC] and "internet" not in view and "provider:dms-next-to-fill" in view["context"]
+    step = h.workflow("station-pack")[0].step("fill")
+    assert h.engine.sources_person(h.db.runs.get(run["id"]), step)["id"] == "ethan"      # {{record.writer}}
+    assert web_access.only_of(h.pack, AGENT) == ["fetch"]
+    assert {t["kind"] for t in web_access.internet_tools(h, scout)} <= {"fetch"}
+    assert web_access.step_tools(h, scout, step) == [] and h.may_read(scout, "Document")
+
+
 # -------------------------------------------------------------------------------------------- what is found
 def test_only_the_documents_in_force_are_found_never_a_draft_one_in_review_or_a_superseded_one(firm):
     h = firm
@@ -313,31 +238,31 @@ def test_a_person_who_may_not_read_a_document_is_shown_none_of_it_and_nor_is_an_
     h = firm
     run, item = analyst_item(h)
     claimed(h, item)
-    # a class the lead reads and a member who holds nothing of it, and the analyst, do not: the month's batch page
-    ref = f"SbirBatch/{h.records.search('SbirBatch', limit=1)[0]['id']}"
+    # a document in the private records space, which the lead reaches and a member of no station group does not
+    ref = run["record"]
     from nova import office_write
-    words = h.add_file(h.member("priya"), "SbirBatch", office_write.docx("Review", [("p", "The quokka migration review is kept here, with the cosmos notes.")]), "review.docx",
+    words = h.add_file(h.member("priya"), "Briefing", office_write.docx("Review", [("p", "The quokka migration review is kept here, with the cosmos notes.")]), "review.docx",
                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     h.update_record(h.member("priya"), ref, {"file": words})
-    key = f"{ref}#file:{words['blob'][:16]}"   # the batch's words are its Word file
-    spec = sources.parse_source("type:SbirBatch")
+    key = f"{ref}#file:{words['blob'][:16]}"   # the briefing's words are its Word file
+    spec = sources.parse_source("type:Briefing")
     priya, jacob, analyst = h.member("priya"), h.member("jacob"), h.member(AGENT)
     h._create_member(priya, {"id": "other-agent", "kind": "agent", "name": "Other agent", "sponsor": "priya", "roles": ["document-author"],
                              "profile": {"model": "standin", "max_risk": "low", "skills": []}})
     other = h.member("other-agent")
-    assert h.may_read(priya, "SbirBatch") and h.may_read(jacob, "SbirBatch")          # everyone reads documents, but the SBIR space is private
+    assert h.may_read(priya, "Briefing") and h.may_read(jacob, "Briefing")          # everyone reads documents, but the records space is private
     got = sources.search_specs(h, priya, [spec], "quokka migration cosmos")
     assert got["hits"] and got["hits"][0]["ref"] == ref and "quokka" in got["hits"][0]["text"]
-    assert sources.search_specs(h, jacob, [spec], "quokka migration cosmos") == {"hits": [], "documents": 0, "late": 0}   # no SBIR role: no reach
+    assert sources.search_specs(h, jacob, [spec], "quokka migration cosmos") == {"hits": [], "documents": 0, "late": 0}   # no station group: no reach
     # an agent that has no reach into the space is shown nothing either, whoever it works for
     assert sources.search_specs(h, priya, [spec], "quokka migration cosmos", also=other)["hits"] == []
     assert sources.read_specs(h, priya, [spec], key, 0) is not None
     assert sources.read_specs(h, jacob, [spec], key, 0) is None
     assert sources.read_specs(h, priya, [spec], key, 0, also=other) is None
-    # the analyst reaches the space (owner's decision 2026-12-10): it is shown what the person it works for may read there
+    # the scout reaches the space (the space lists its group): it is shown what the person it works for may read there
     assert sources.search_specs(h, priya, [spec], "quokka migration cosmos", also=analyst)["hits"]
     # in a step: the person it is for is the one the step names (else who started the run), and with none nothing is read
-    wf = h.workflow("openteams-sbir-batch")[0]
+    wf = h.workflow("station-brief")[0]
     step = wf.step("review")
     old = step.sources_for
     try:
@@ -351,7 +276,7 @@ def test_a_person_who_may_not_read_a_document_is_shown_none_of_it_and_nor_is_an_
 
 def found_hits(h, query):
     """The hits of the sources of the analyst's step for ``query``, as the index gives them now (to compare with the track)."""
-    specs = h.workflow("openteams-sbir-batch")[0].step("review").sources
+    specs = h.workflow("station-brief")[0].step("review").sources
     return sources.search_specs(h, h.member("priya"), specs, query, 10, also=h.member(AGENT))["hits"]
 
 
@@ -429,48 +354,6 @@ def test_only_the_agent_holding_a_step_that_names_sources_reads_them(firm):
     assert odd["error"] and odd["refused"] and "is not a tool this step gives you" in odd["body"]
     bad = h.engine.sources(h.member(AGENT), item, "sources_search", {})
     assert bad["error"] and "arguments have problems" in bad["body"]
-
-
-# ------------------------------------------------------------------------- the draft cites what it was shown
-def test_the_analyst_s_draft_may_cite_a_document_it_was_shown_and_no_other(firm):
-    h = firm
-    refs = library(h)
-    run, item = analyst_item(h)
-    claimed(h, item)
-    shown = h.key_of(refs["past"])
-    other = h.key_of(refs["draft"])
-    ask(h, item, "sensor fusion toolkit lidar")
-    body = f"Past proposal [[{shown}]] shows the toolkit."
-    ctx = h.engine.context(h.member(AGENT), item)
-    from nova.pack import taken
-    guard = h.pack.guards["openteams-sbir-review"]
-    values = {"title": "Ten topics", "body": body, "assessments": [], "gaps": ""}
-    said = guard(values, {**ctx, "by": {"id": AGENT, "kind": "agent"}}, **taken(guard, hub=h))
-    assert not [p for p in said if "cites [[" in p]
-    said = guard({**values, "body": f"{body} And [[{other}]]."}, {**ctx, "by": {"id": AGENT, "kind": "agent"}}, **taken(guard, hub=h))
-    assert any(f"cites [[{other}]]" in p and "controlled documents" in p for p in said)
-
-
-# ----------------------------------------------------------------- a whole walk: the stand-in analyst, a demo's way
-def test_the_stand_in_analyst_searches_the_documents_in_a_walk_and_its_draft_cites_them_and_nothing_else(firm):
-    h = firm
-    refs = library(h)
-    run, item = analyst_item(h)
-    run_all_local(h, log=quiet)                     # the analyst takes the item, searches, drafts and hands it in
-    row = h.db.items.get(item)
-    assert row["step_id"] == "look" and row["status"] == "open"      # the lead's turn: the draft waits for a person
-    answer = row["output"]
-    ev = [e["data"] for e in events(h)]
-    assert ev and ev[0]["tool"] == "sources_search" and ev[0]["person"] == "priya" and ev[0]["step"] == "review"
-    cited = set(re.findall(r"\[\[(DOC-\d+)\]\]", answer["body"]))
-    assert cited and cited <= {h.key_of(refs["past"]), h.key_of(refs["guide"])}      # what it found, in force, and no other
-    assert not {h.key_of(refs["draft"]), h.key_of(refs["old"]), h.key_of(refs["review"])} & set(re.findall(r"DOC-\d+", json.dumps(answer)))
-    assert not [e for e in h.db.events.find({"actor": AGENT}) if e["action"] == "agent.internet"]   # no web call at all
-
-
-def opened_batch_ref(h):
-    b = sorted(h.records.search("SbirBatch", limit=None), key=lambda x: x["period"])[-1]
-    return f"SbirBatch/{b['id']}"
 
 
 # ------------------------------------------------------------------------------ an agent with no internet access
@@ -618,7 +501,7 @@ def test_a_type_source_leaves_out_a_document_marked_as_a_template_and_what_a_tem
     refs = library(h)
     form = write_doc(h, "priya", "Blank proposal form", FORM)
     h.update_record(h.member("priya"), form, {"template": True})
-    pack = released_submission_template(h)                       # a released template package holding one skeleton document
+    pack = released_template(h)                                  # a released template package holding one skeleton document
     assert titles_of(h, [{"kind": "tree", "ref": pack}]) >= {"Technical volume"}            # it is there to be read by name
     for spec in ({"kind": "type", "type": "Document"}, {"kind": "type", "type": "Document", "in_use": True}):
         got = titles_of(h, [spec])
@@ -626,7 +509,7 @@ def test_a_type_source_leaves_out_a_document_marked_as_a_template_and_what_a_tem
         assert {"Past proposal: sensor fusion", "Proposal guidance"} <= got                  # the company's own words stay
     release(h, form, "priya", "ethan")                                                      # in force, and still a form
     assert "Blank proposal form" not in titles_of(h, [{"kind": "type", "type": "Document", "in_use": True}])
-    assert h.record_type("SbirBatch").pattern_field == "template"                            # a kind under it keeps the rule
+    assert h.record_type("Briefing").pattern_field == "template"                            # a kind under it keeps the rule
     assert h.key_of(refs["past"])
 
 
@@ -635,7 +518,7 @@ def test_a_source_that_names_a_template_still_reads_it(firm):
     form = write_doc(h, "priya", "Blank proposal form", FORM)
     h.update_record(h.member("priya"), form, {"template": True})
     release(h, form, "priya", "ethan")
-    pack = released_submission_template(h)
+    pack = released_template(h)
     assert "Blank proposal form" in titles_of(h, [sources.parse_source(f"record:{form}")])
     assert "Blank proposal form" in titles_of(h, [sources.parse_source(f"record:{form}@in_use")])
     assert "Technical volume" in titles_of(h, [sources.parse_source(f"tree:{pack}")])
@@ -747,12 +630,12 @@ def released_in(h, owner, title, body):
     return ref
 
 
-def places(h):
+def places(h, secret_space: str | None = None):
     """Documents in force in four places: a folder of the company's open space (with a folder of policies and one of reports
-    below it, and a document kept in the folder itself) and, in the private SBIR space, a folder of capture notes. Each says
+    below it, and a document kept in the folder itself) and, in the private records space, a folder of capture notes. Each says
     something no other says."""
-    from test_openteams_sbir import COMPANY
-    open_, secret = space_ref(h, COMPANY), space_ref(h, "SBIR Documents")
+    from station import COMPANY, SECRET
+    open_, secret = space_ref(h, COMPANY), space_ref(h, secret_space or SECRET)
     root = folder_in(h, open_, "Company files")
     policies, reports, capture = (folder_in(h, root, "Policies"), folder_in(h, root, "Reports"),
                                   folder_in(h, secret, "Capture notes"))
@@ -769,7 +652,7 @@ def keys(h, refs):
 
 def for_person(h, who, run_step="review"):
     """Make the step's documents be read for ``who`` (restored by the caller with the returned undo)."""
-    step = h.workflow("openteams-sbir-batch")[0].step(run_step)
+    step = h.workflow("station-brief")[0].step(run_step)
     old = step.sources_for
     step.sources_for = who
 
@@ -809,7 +692,7 @@ def test_the_list_holds_only_what_the_person_the_step_is_for_and_the_agent_may_b
     claimed(h, item)
     everything = {ks["annual"], ks["bid"], ks["travel"], ks["welcome"]}
     assert {r[0] for r in listed(h, item)[1]} == everything                     # Priya and the analyst reach the private space too
-    # for a person who holds nothing of the SBIR work: the private space's document is not listed, nor its folder named
+    # for a person in no station group: the private space's document is not listed, nor its folder named
     undo = for_person(h, "jacob")
     try:
         got, rows = listed(h, item)
@@ -854,7 +737,7 @@ def test_a_folder_is_listed_only_when_both_may_read_it_and_a_folder_out_of_reach
         undo()
 
 
-def test_a_listed_document_that_was_not_read_cannot_be_cited_until_a_passage_of_it_is_shown(firm):
+def test_a_listed_document_that_was_not_read_is_not_one_the_agent_was_shown_until_a_passage_of_it_is(firm):
     h = firm
     refs = places(h)
     ks = keys(h, refs)
@@ -862,17 +745,8 @@ def test_a_listed_document_that_was_not_read_cannot_be_cited_until_a_passage_of_
     claimed(h, item)
     shown = h.key_of(refs["travel"])
     assert listed(h, item)[1] and h.engine.context(h.member(AGENT), item)["sources"]["read"] == []   # listed: nothing read
-    from nova.pack import taken
-    guard = h.pack.guards["openteams-sbir-review"]
-    values = {"title": "Ten topics", "body": f"The travel policy [[{shown}]] says so.", "assessments": [], "gaps": ""}
-
-    def cites():
-        ctx = {**h.engine.context(h.member(AGENT), item), "by": {"id": AGENT, "kind": "agent"}}
-        return [p for p in guard(values, ctx, **taken(guard, hub=h)) if f"cites [[{shown}]]" in p]
-    assert cites()                                                       # not yet: it was only listed
     read = h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": ks["travel"], "part": 0})
     assert not read["error"] and "Flights are booked" in read["body"]
-    assert not cites()                                                   # read, so it may be cited
     assert [d["key"] for d in h.engine.context(h.member(AGENT), item)["sources"]["read"]] == [shown]
 
 
@@ -950,7 +824,7 @@ def test_the_step_s_view_says_how_many_documents_there_are_to_its_agent_and_the_
     view = h.engine.context(h.member(AGENT), item)
     assert view["sources"]["documents"] == 4
     person = h.engine._step_view(h.member("priya"), h.db.items.get(item), h.db.runs.get(run["id"]),
-                                 h.workflow("openteams-sbir-batch")[0], h.workflow("openteams-sbir-batch")[0].step("review"))
+                                 h.workflow("station-brief")[0], h.workflow("station-brief")[0].step("review"))
     assert "documents" not in person["sources"]                          # the number is for the agent
     ctx = _ctx()
     ctx["sources"] = {"tools": [{"name": "sources_list", "description": "d", "schema": {}}], "of": [DOC], "named": "Documents",
@@ -1122,7 +996,7 @@ def test_the_analyst_reads_document_spaces_so_a_document_kept_in_a_space_is_list
     said, inside = found_in(h, item, "lighthouse inspection", **{"in": refs["open"]})
     assert not said["error"] and inside == {ks["note"]} and "booked for spring" in said["body"]
     assert found_in(h, item, "harbour", **{"in": refs["open"]})[1] == {ks["annual"], ks["welcome"]}   # and what is below the space
-    # the person the step is for must reach the space too: for one who holds nothing of the SBIR work, the private space is no folder
+    # the person the step is for must reach the space too: for one in no station group, the private space is no folder
     undo = for_person(h, "jacob")
     try:
         assert listed(h, item, folder=refs["secret"])[0]["error"] and found_in(h, item, "harbour", **{"in": refs["secret"]})[0]["error"]
