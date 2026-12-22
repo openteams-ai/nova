@@ -162,10 +162,10 @@ def test_past_sixteen_fields_that_may_be_empty_the_rest_may_be_left_out_instead(
 
 # ------------------------------------------------------------------------------------------------ every shipped step
 def _parts():
-    """Every shipped overlay with its modules, as it loads, the test organization that has choices read from the
-    organization (the workshop), and every module alone."""
-    for top in ("overlays", "tests/packs/workshop"):
-        dirs = sorted((ROOT / top).iterdir()) if top == "overlays" else [ROOT / top]
+    """Every shipped overlay with its modules, as it loads, the test organizations that have choices read from the
+    organization (the workshop) and an agent's steps in workflows of their own (the field station), and every module alone."""
+    for top in ("overlays", "tests/packs/workshop", "tests/packs/station"):
+        dirs = [ROOT / top] if top != "overlays" else sorted((ROOT / top).iterdir()) if (ROOT / top).is_dir() else []
         for d in dirs:
             if (d / "pack.json").exists():
                 p = packmod.load(str(d), run_code=False, run_modules=False)
@@ -192,7 +192,7 @@ STEPS = list(_steps())
 
 
 def test_every_step_that_asks_for_fields_was_found():
-    assert len(STEPS) >= 20 and {"openteams", "module dms"} <= {
+    assert len(STEPS) >= 20 and {"station", "module dms"} <= {
         p.values[0] for p in STEPS}
     assert any(f.get("choices_from") for p in STEPS for f in p.values[3])
 

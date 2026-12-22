@@ -1,0 +1,19 @@
+{
+  "id": "station-fill",
+  "title": "Fill one chunk of a pack's document",
+  "organization_rules": false,
+  "instructions": "Fill each field you were shown from the released documents; leave one empty when they do not answer it.",
+  "output": [
+    {
+      "name": "fields",
+      "label": "Fields of the chunk",
+      "type": "list",
+      "required": true
+    },
+    {
+      "name": "gaps",
+      "label": "What could not be established",
+      "type": "text"
+    }
+  ]
+}

@@ -706,19 +706,47 @@ def test_the_main_course_does_not_turn_aside_to_an_end_a_record_is_put_aside_at(
     assert stage_path(plain) == ["a", "b"]
 
 
-def test_the_sbir_submission_s_strip_goes_through_release_to_the_agency_s_answer():
-    """The submission's workflow strip, from where the SME works on it, passes Released and ends at the agency's answer, not at
-    Withdrawn: its way back to the SME and its withdrawals are branches, not the course."""
-    import json
-    from pathlib import Path
+def _order_workflow() -> dict:
+    """An invented order for a printed map: a sheet set is looked up (or one is picked when there is none), drawn chunk by
+    chunk, finished, approved twice, released and sent away for the customer's answer; it can be withdrawn along the way."""
+    auto = lambda i: {"id": i, "kind": "automation", "action": "workshop.clock-now"}   # noqa: E731
+    task = lambda i: {"id": i, "kind": "task", "skill": "x"}                             # noqa: E731
+    gate = lambda i: {"id": i, "kind": "gate", "meaning": "I approve this map"}          # noqa: E731
+    states = [("looking", "waiting", auto("find")), ("no-sheets", "attention", task("pick")), ("drawing", "active", task("draw")),
+              ("next", "waiting", auto("left")), ("finishing", "active", task("finish")), ("review", "attention", gate("check")),
+              ("control", "attention", gate("control")), ("approved", "active", auto("release")),
+              ("released", "attention", task("send")), ("away", "waiting", task("answer")), ("taken", "done", None),
+              ("refused", "done", None), ("withdrawn-after", "done", None), ("withdrawn", "done", None)]
+    edges = [("missing", "looking", "no-sheets", "find.found == false"), ("found", "looking", "drawing", None),
+             ("check-again", "no-sheets", "drawing", None), ("use-this", "no-sheets", "drawing", None),
+             ("new-sheets", "no-sheets", "no-sheets", None), ("withdraw-missing", "no-sheets", "withdrawn", None),
+             ("drawn", "drawing", "next", None), ("more", "next", "drawing", "left.next"), ("done", "next", "finishing", None),
+             ("to-review", "finishing", "review", None), ("withdraw", "finishing", "withdrawn", None),
+             ("approve", "review", "control", None), ("send-back", "review", "finishing", None),
+             ("withdraw-review", "review", "withdrawn", None), ("approve-release", "control", "approved", None),
+             ("return", "control", "finishing", None), ("withdraw-control", "control", "withdrawn", None),
+             ("release-ok", "approved", "released", None), ("sent", "released", "away", None),
+             ("withdraw-sent", "released", "withdrawn-after", None), ("accept", "away", "taken", None),
+             ("reject", "away", "refused", None), ("withdraw-away", "away", "withdrawn-after", None)]
+    return {"id": "order-map", "title": "Printed map order", "record": "SheetOrder", "start": {"to": "looking", "label": "Order made"},
+            "state": [{"id": i, "tone": tone, **({"work": [work]} if work else {})} for i, tone, work in states],
+            "edge": [{"id": i, "from": f, "to": t, "label": i.replace("-", " ").capitalize(), **({"when": when} if when else {})}
+                     for i, f, t, when in edges]}
+
+
+MAP_COURSE = ["looking", "drawing", "next", "finishing", "review", "control", "approved", "released", "away", "taken"]
+
+
+def test_a_strip_goes_through_release_to_the_answer_and_not_down_a_branch():
+    """The workflow strip, from where the work is done, passes Released and ends at the customer's answer, not at Withdrawn:
+    its way back and its withdrawals are branches, not the course."""
     from nova.states import compile_states, stage_path
-    doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-submission.json").read_text())
-    shape = compile_states(doc, [])[1]       # (the remarks the loader takes out first are its only problems)
-    course = stage_path(shape, "drafting")
-    assert course == ["finding", "filling", "next", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
+    shape = compile_states(_order_workflow(), [])[1]
+    course = stage_path(shape, "finishing")
+    assert course == MAP_COURSE
     assert stage_path(shape, "withdrawn")[-1] == "withdrawn" and "review" not in stage_path(shape, "withdrawn")
     assert stage_path(shape, "withdrawn-after")[-3:] == ["approved", "released", "withdrawn-after"]
-    assert stage_path(shape, "not-selected")[-3:] == ["released", "with-agency", "not-selected"]
+    assert stage_path(shape, "refused")[-3:] == ["released", "away", "refused"]
 
 
 def test_a_state_the_record_never_waits_in_is_one_whose_work_is_all_automations_and_no_person_moves_into():
@@ -806,27 +834,23 @@ def test_a_type_with_no_workflow_has_no_state_it_passes_through():
     assert passes_through(None, "draft") is False
 
 
-def test_the_sbir_submission_s_strip_runs_the_whole_course_while_the_package_is_being_filled():
-    """The submission's workflow leaves ``next`` by ``more`` (back to filling) while a chunk is left and by ``done`` otherwise;
-    ``done`` has no condition (the first edge whose condition holds is the way out, and ``more`` is written first), so the
-    strip, which follows only the edges always offered, draws the course from Filling to the agency's answer."""
-    import json
-    from pathlib import Path
+def test_a_strip_runs_the_whole_course_while_a_loop_is_still_going():
+    """The workflow leaves ``next`` by ``more`` (back to drawing) while a chunk is left and by ``done`` otherwise; ``done``
+    has no condition (the first edge whose condition holds is the way out, and ``more`` is written first), so the strip,
+    which follows only the edges always offered, draws the course from Drawing to the customer's answer."""
     from nova import expr
     from nova.states import compile_states, stage_path
-    doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-submission.json").read_text())
-    steps, shape = compile_states(doc, [])
-    course = ["finding", "filling", "next", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
-    assert stage_path(shape, "filling") == course            # a package still being filled shows the whole course
-    assert stage_path(shape, "next") == course
-    assert stage_path(shape) == course
+    steps, shape = compile_states(_order_workflow(), [])
+    assert stage_path(shape, "drawing") == MAP_COURSE            # an order still being drawn shows the whole course
+    assert stage_path(shape, "next") == MAP_COURSE
+    assert stage_path(shape) == MAP_COURSE
     edges = {e["id"]: e for e in shape["edges"]}
-    assert (edges["more"]["from"], edges["more"]["to"]) == ("next", "filling")   # the loop goes back to filling
-    assert not edges["done"].get("when") and edges["done"]["to"] == "drafting"
+    assert (edges["more"]["from"], edges["more"]["to"]) == ("next", "drawing")   # the loop goes back to drawing
+    assert not edges["done"].get("when") and edges["done"]["to"] == "finishing"
     route = next(s["route"] for s in steps if s.get("id") == "next--route")
 
     def chosen(left):
         """The edge the engine's route step picks: the first whose condition holds (nova/engine.py)."""
         return next(e for e, c in route if expr.holds(c, {"left": {"next": left}}))
     assert chosen(True) == "more"      # a chunk is left: another pass
-    assert chosen(False) == "done"     # nothing left: on to drafting
+    assert chosen(False) == "done"     # nothing left: on to finishing

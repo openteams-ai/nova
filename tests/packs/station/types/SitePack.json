@@ -1,0 +1,63 @@
+{
+  "id": "SitePack",
+  "extends": "DocumentPackage",
+  "key": "GISP",
+  "label": "GIS pack",
+  "plural": "GIS packs",
+  "order": 51,
+  "title": "{title}",
+  "workflow": {
+    "id": "station-pack",
+    "when": "record.status == 'drafting'"
+  },
+  "lifecycle": {
+    "transition": [
+      {
+        "label": "Send for review",
+        "by": "workflow"
+      },
+      {
+        "label": "Withdraw it",
+        "by": "workflow"
+      }
+    ],
+    "abandoned": {
+      "drafting": "drafting"
+    }
+  },
+  "signature": [
+    {
+      "meaning": "I approve this pack",
+      "states": ["review"],
+      "roles": ["station-manager"]
+    }
+  ],
+  "field": [
+    {
+      "name": "briefing",
+      "label": "Briefing",
+      "type": "reference",
+      "target": ["Briefing"],
+      "rel": "from briefing",
+      "back": "Packs made from it"
+    },
+    {
+      "name": "site",
+      "label": "Site",
+      "type": "reference",
+      "target": ["Site"]
+    },
+    {
+      "name": "writer",
+      "label": "Writer",
+      "type": "member",
+      "roles": ["station-member"]
+    },
+    {
+      "name": "lead",
+      "label": "Lead",
+      "type": "member",
+      "roles": ["station-lead"]
+    }
+  ]
+}

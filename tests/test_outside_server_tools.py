@@ -1,7 +1,7 @@
 """An outside MCP server a pack approves for a web agent names each tool the agent may use (``tools`` of
 ``[[internet.mcp]]``), never "every tool". A pack written for an earlier core allowed an empty list. The fixture is
-OpenTeams installed from a copy of its files in a temporary directory, with an outside server declared in the copy for
-its web agent, the SBIR analyst."""
+The test-only field station installed from a copy of its files in a temporary directory, with an outside server declared in the copy for
+its web agent, the scout."""
 
 import shutil
 from pathlib import Path
@@ -10,26 +10,26 @@ import pytest
 
 import defs
 from conftest import M
-from openteams_people import add_people
+import station
 from nova import mcp_client, web_access
 from nova import pack as packmod
 from nova.hub import Hub
 
 ROOT = Path(__file__).parent.parent
-OVERLAY = ROOT / "overlays" / "openteams"
-WEB = "sbir-analyst"
+OVERLAY = station.OVERLAY
+WEB = station.AGENT
 DOCS = {"id": "docs", "title": "Library docs", "transport": "http", "url": "https://example.org/mcp", "agents": [WEB],
         "tools": ["lookup"]}
 
 
 @pytest.fixture
 def installed(tmp_path, monkeypatch):
-    """OpenTeams installed from a copy of its files that approves the outside server ``docs`` (one tool, ``lookup``) for
-    its analyst, and limits the analyst to that server: the state, and the copy's directory."""
+    """The field station installed from a copy of its files that approves the outside server ``docs`` (one tool, ``lookup``) for
+    its scout, and limits the scout to that server: the state, and the copy's directory."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    copy = tmp_path / "overlays" / "openteams"
+    copy = tmp_path / "overlays" / "station"
     shutil.copytree(OVERLAY, copy, ignore=shutil.ignore_patterns("__pycache__"))
 
     def declare(data):
@@ -40,7 +40,7 @@ def installed(tmp_path, monkeypatch):
     state = tmp_path / "state"
     seeded = Hub(state, pack=str(copy))
     seeded.install(str(copy))
-    add_people(seeded)
+    station.add_people(seeded)
     return state, copy
 
 

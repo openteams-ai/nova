@@ -915,7 +915,7 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wp-inline section{display:contents}.wp-inline section>h2{grid-column:1/-1;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0}
 .wp-below{margin-top:24px}
 /* ---- the workflow editor's graph: states, the automations on the way, ways out */
-.wf-canvas{padding:0;min-height:160px;overflow:hidden}
+.wf-canvas{min-height:160px;overflow:hidden}
 .wf-view .wf-canvas{max-height:min(80vh,760px)}  /* a tall diagram scrolls down and across inside its own box: its scrollbars are in reach */
 .ed-add>summary.btn{display:inline-flex}details.menu-pop.ed-add>ul{left:0;right:auto;padding:4px 0;list-style:none}
 .ed-add li button{display:block;width:100%;height:auto;min-height:32px;padding:4px 16px;border-radius:0;text-align:left;white-space:normal}
@@ -1077,7 +1077,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .subtasks .row .t{flex:1;min-width:0}.subtasks .row.skipped{color:var(--subtle)}
 
 /* ---- workflow diagram */
-.flowwrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:auto;padding:4px}
+.flowwrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:auto}
 .flowwrap svg{display:block;margin:0 auto}
 .fl-edge{fill:none;stroke:var(--border-bold);stroke-width:1.6}.fl-edge.cond{stroke-dasharray:5 4}
 .fl-arrowhead{fill:var(--border-bold)}

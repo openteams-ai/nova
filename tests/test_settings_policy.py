@@ -30,12 +30,6 @@ def _post(app, mid, path, **form):
     return app.handle("POST", path, _as(mid), urllib.parse.urlencode(form).encode())
 
 
-def test_a_pack_group_that_says_people_only_is_kept_so_and_the_overlays_sbir_groups_say_it():
-    doc = json.loads((packmod.find("openteams") / "pack.json").read_text())
-    said = {r["id"]: r.get("people_only") for r in doc["groups"]}
-    assert said["sbir-lead"] and said["sbir-manager"] and said["sbir-sme"] and not said.get("sbir-analyst")
-
-
 # ------------------------------------------------------------------------------------------ declared settings
 SCHEMA = [{"key": "dock", "label": "Dock work", "description": "How the dock is run.",
            "fields": [{"name": "lead", "label": "Lead", "kind": "person"},
@@ -57,14 +51,6 @@ def test_an_overlay_declares_its_settings_with_a_schema_that_is_checked_in_words
                       ([SCHEMA[0], SCHEMA[0]], "a group already"), ("nope", "a list of groups")):
         with pytest.raises(ValueError, match=says):
             packmod.settings_schema(bad, "the organization yard")
-
-
-def test_the_openteams_overlay_declares_its_sbir_settings():
-    pack = packmod.load("openteams", run_code=False)
-    group = next(g for g in pack.settings if g["key"] == "sbir")
-    assert {f["name"] for f in group["fields"]} >= {"lead", "space", "topics_folder", "submissions_folder"}
-    assert not {"proposals_folder", "proposal_template"} & {f["name"] for f in group["fields"]}   # the proposal step is gone
-    assert pack.organization["requires_core"] == "1.80"
 
 
 def test_a_declared_setting_is_proposed_and_approved_and_leaves_the_rest_of_the_overlays_table(yard):  # noqa: F811
@@ -201,7 +187,7 @@ def test_the_addresses_agents_may_read_change_by_approval_and_what_the_overlay_a
 
 
 def test_addresses_approved_one_after_the_other_are_all_kept_when_the_overlay_pins_an_empty_list(yard):  # noqa: F811
-    """openteams pins ``allow_domains: []``: an empty reviewed list is still the reviewed list, not a reason to read the one
+    """An overlay may pin ``allow_domains: []``: an empty reviewed list is still the reviewed list, not a reason to read the one
     in memory (which already holds the earlier approvals and would drop them from what is stored)."""
     hub, _ = yard
     una, finn = M(hub, "una"), M(hub, "finn")

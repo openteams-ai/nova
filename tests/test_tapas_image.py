@@ -22,6 +22,8 @@ import pytest
 IMAGE = os.environ.get("NOVA_TEST_IMAGE", "nova:local")
 PUBLIC = "https://apps.example.org/u/owner/nova"
 ROOT = Path(__file__).resolve().parent.parent
+OVERLAY = "/overlay/station"   # the invented field station, mounted: the image needs no organization of its own
+MOUNT = f"{ROOT}/tests/packs/station:{OVERLAY}:ro"
 
 
 def _docker(*args, timeout=120, check=True):
@@ -92,7 +94,8 @@ def container(tmp_path_factory):
     # Tapas mode, as the app runs: the anchors are not given, so the start script makes the anchors database and its user
     args = ["run", "-d", "--name", name, "--user", "150000:100", "--read-only", "--tmpfs", "/tmp",
             "--tmpfs", "/scratch", "-v", f"{home}:/home/tapas:ro", "-e", "HOME=/home/tapas",
-            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", f"ANTHROPIC_API_KEY={api_key}", "-e", "NOVA_OVERLAY=openteams",
+            "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secret}", "-e", f"ANTHROPIC_API_KEY={api_key}",
+            "-v", MOUNT, "-e", f"NOVA_OVERLAY={OVERLAY}",
             "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}", "-e", "NOVA_SHARED_ORIGIN_OK=1",  # PUBLIC has a path
             "-e", "NOVA_DEFAULT_MODEL=standin"]  # no model server in the sandbox: an agent would answer from the stand-in
     _docker(*args, IMAGE)
@@ -167,7 +170,7 @@ def test_an_empty_organization_is_set_up_and_the_self_check_line_is_in_the_log(c
     log = logs.stdout + logs.stderr
     # the starting state: the overlay's definitions, no people (they come from Tapas) and no records or demo work
     assert re.search(r" is set up in the database \S+ .*overlay: 0 members, \d+ workflows\.$", log, re.M), log[-2000:]
-    assert "demo records and work" not in log and "nova init --if-new --overlay openteams\n" in log
+    assert "demo records and work" not in log and f"nova init --if-new --overlay {OVERLAY}\n" in log
     line = re.search(r"^nova selfcheck: (passed|failed) \(commit (\S+)\)$", log, re.M)
     assert line, log[-2000:]
     # a failed outside host is the sandbox's network, not the image: only the checks of the image itself are asserted
@@ -255,7 +258,7 @@ def restarted():
         _docker("run", "--rm", "--user", "0", "--entrypoint", "chmod", "-v", f"{volume}:/v", IMAGE, "1777", "/v")
     _docker("run", "-d", "--name", name, "--user", "150000:100", "--read-only", "-v", f"{tmp}:/tmp", "-v", f"{scratch}:/scratch",
             "-p", f"127.0.0.1:{port}:8200", "-e", f"NOVA_SECRET={secrets.token_hex(16)}",
-            "-e", "NOVA_OVERLAY=openteams", "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}",
+            "-v", MOUNT, "-e", f"NOVA_OVERLAY={OVERLAY}", "-e", "NOVA_AUTH=tapas", "-e", f"NOVA_PUBLIC_URL={PUBLIC}",
             "-e", "NOVA_SHARED_ORIGIN_OK=1", "-e", "NOVA_DEFAULT_MODEL=standin", IMAGE)
     try:
         yield name

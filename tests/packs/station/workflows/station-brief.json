@@ -1,0 +1,218 @@
+{
+  "id": "station-brief",
+  "title": "Draft a briefing and close it",
+  "record": "Briefing",
+  "summary": "The scout drafts a briefing from the released documents, the lead keeps it or asks for another draft, and closes it.",
+  "start": {
+    "to": "drafting",
+    "label": "Briefing opened"
+  },
+  "state": [
+    {
+      "id": "drafting",
+      "label": "Being drafted",
+      "tone": "active",
+      "work": [
+        {
+          "id": "review",
+          "title": "Draft the briefing from the released documents",
+          "kind": "task",
+          "assign_to": "{{record.keeper}}",
+          "skill": "station-brief",
+          "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.keeper}}",
+          "due": "2h",
+          "escalate_to": "station-lead",
+          "people_role": "station-lead",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Headline",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "body",
+              "label": "Note",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "gaps",
+              "label": "What could not be established",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deciding",
+      "label": "Deciding on the draft",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "look",
+          "title": "Read the draft, then keep it or ask for another",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.keeper}}",
+          "skill": "station-brief",
+          "context": ["review"],
+          "due": "3d",
+          "escalate_to": "station-manager",
+          "fields": [
+            {
+              "name": "changes",
+              "label": "What to change",
+              "type": "text",
+              "required": true,
+              "outcomes": ["redraft"]
+            },
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "redrafting",
+      "label": "Being redrafted",
+      "tone": "active",
+      "work": [
+        {
+          "id": "redo",
+          "title": "Draft the briefing again, with what the lead asked to change",
+          "kind": "task",
+          "assign_to": "{{record.keeper}}",
+          "skill": "station-brief",
+          "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.keeper}}",
+          "context": ["look.changes"],
+          "due": "2h",
+          "escalate_to": "station-lead",
+          "people_role": "station-lead",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Headline",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "body",
+              "label": "Note",
+              "type": "text",
+              "required": true
+            },
+            {
+              "name": "gaps",
+              "label": "What could not be established",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deciding-again",
+      "label": "Deciding on the second draft",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "look-again",
+          "title": "Read the second draft, then keep it",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.keeper}}",
+          "skill": "station-brief",
+          "context": ["redo"],
+          "due": "3d",
+          "escalate_to": "station-manager",
+          "fields": [
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "closing",
+      "label": "To close",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "close",
+          "title": "Close the briefing",
+          "kind": "gate",
+          "assign_to": "{{record.keeper}}",
+          "due": "7d",
+          "escalate_to": "station-manager",
+          "signer": "person",
+          "meaning": "I close this briefing",
+          "meanings": {
+            "drop": "I drop this briefing"
+          },
+          "say_why": ["drop"]
+        }
+      ]
+    },
+    {
+      "id": "released",
+      "label": "Closed",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "drafted",
+      "label": "Drafted",
+      "from": "drafting",
+      "to": "deciding"
+    },
+    {
+      "id": "redraft",
+      "label": "Ask for another draft",
+      "from": "deciding",
+      "to": "redrafting"
+    },
+    {
+      "id": "keep",
+      "label": "Keep it",
+      "from": "deciding",
+      "to": "closing"
+    },
+    {
+      "id": "redrafted",
+      "label": "Redrafted",
+      "from": "redrafting",
+      "to": "deciding-again"
+    },
+    {
+      "id": "keep-again",
+      "label": "Keep this one",
+      "from": "deciding-again",
+      "to": "closing"
+    },
+    {
+      "id": "close",
+      "label": "Close it",
+      "from": "closing",
+      "to": "released"
+    },
+    {
+      "id": "drop",
+      "label": "Drop it",
+      "from": "closing",
+      "to": "released"
+    }
+  ]
+}

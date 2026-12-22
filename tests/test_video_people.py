@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+import station
+
 VIDEOS = Path(__file__).resolve().parent.parent / "marketing" / "videos"
 sys.path.insert(0, str(VIDEOS))
 
@@ -16,7 +18,7 @@ from conftest import TEST_URI  # noqa: E402
 from pipeline import hub as H  # noqa: E402
 from pipeline.org import people  # noqa: E402
 
-DIRECTIONS = {"org": {"overlay": "openteams", "owner": {"id": "ana-ng", "name": "Ana Ng"}}, "theme": "light",
+DIRECTIONS = {"org": {"overlay": str(station.OVERLAY), "owner": {"id": "ana-ng", "name": "Ana Ng"}}, "theme": "light",
               "people": [{"id": "priya", "name": "Priya Rao", "groups": [], "theme": "dark"},
                          {"id": "sam", "name": "Sam Lee", "groups": []}]}
 
@@ -76,7 +78,7 @@ def built(tmp_path_factory):
         # pipeline's default even when NOVA_TEST_DATABASE is unset, so the check below needs this line
         mp.setenv("NOVA_DATABASE", TEST_URI + MARK)
         mp.setattr(H.subprocess, "run", spy)
-        hub = H.ScratchHub("pipe", "openteams", tmp / "out", db=name, state=tmp / "state",
+        hub = H.ScratchHub("pipe", str(station.OVERLAY), tmp / "out", db=name, state=tmp / "state",
                            model="standin", owner="Ana Ng", owner_id="ana-ng", log=log.append)
         try:
             assert hub.env["NOVA_DATABASE"] == TEST_URI + MARK != H.DEFAULT_DB
@@ -129,7 +131,7 @@ def test_no_passphrase_reaches_the_state_folder_the_database_the_log_stderr_or_a
 GROUP_AFTER = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Path(sys.argv[1]));"
                "o=h.member('ana-ng');inst={'id':'installer:test','kind':'installer'}\n"
                "h.add_member(o,{'id':'lee','kind':'person','name':'Lee Tran','roles':[]})\n"
-               "h._apply_roles(inst,'lee',set(),{'sbir-lead'})\n"
+               "h._apply_roles(inst,'lee',set(),{'station-lead'})\n"
                "print(json.dumps({'roles':h.member('lee')['roles'],'beyond':sorted(h.beyond_roles(o))}))")
 INBOX = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Path(sys.argv[1]));"
          "print(json.dumps([i['title'] for i in h.engine.inbox(h.member('lee'))]))")
@@ -138,7 +140,7 @@ INBOX = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hu
 def test_a_person_in_a_group_the_owner_does_not_reach_gets_a_passphrase_and_no_setup_notice(built):
     hub, *_ = built
     got = _run(hub, GROUP_AFTER)
-    assert "sbir-lead" in got["roles"] and "sbir-lead" in got["beyond"]  # a group the owner cannot issue a code for
+    assert "station-lead" in got["roles"] and "station-lead" in got["beyond"]  # a group the owner cannot issue a code for
     words = hub.passphrases(["lee"])["lee"]
     assert _run(hub, SIGN_IN, json.dumps(["lee", words])) is True
     assert not [t for t in _run(hub, INBOX) if "setup code" in t.lower()]

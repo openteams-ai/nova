@@ -11,6 +11,8 @@ hand = [
     "medical device", "medical devices", "udi", "13485", "qmsr", "fda", "health canada",
     "adverse event", "adverse events", "spirometer", "sprint", "sprints", "backlog", "backlogs", "burndown",
     "epic", "epics", "swimlane", "swimlanes", "story point", "story points",
+    # a client overlay's own words, which are in its repository now
+    "Agency", "SolicitationPage", "director",
 ]
 
 # A general word that a pack happens to use as an id. The core says it in its general sense.

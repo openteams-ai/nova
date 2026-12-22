@@ -38,14 +38,13 @@ def matrix(hub) -> dict[str, list[str]]:
     return out
 
 
-def build(overlay: str):
-    """A hub with ``overlay`` installed, no demo."""
+def build(overlay: str, then=None):
+    """A hub with ``overlay`` installed, no demo; ``then(hub)`` adds what a case's table was made with (its people)."""
     from nova.hub import Hub
     h = Hub(None, pack=overlay)
     h.install(overlay)
-    if h.pack.id == "openteams":   # the tables were made with the people the overlay once named: they are test data now
-        from openteams_people import add_people
-        add_people(h)
+    if then:
+        then(h)
     return h
 
 
@@ -70,7 +69,6 @@ def requiring(src: str, dest: str, requires=None) -> str:
 # made to require, or None to leave what its pack.json says, and where its modules are, from the root, if not modules/).
 # The workshop also runs with document control.
 CASES = {
-    "openteams": ("overlays/openteams", None, "modules"),
     "workshop": ("tests/packs/workshop", (), "modules"),
     "workshop-dms": ("tests/packs/workshop", ("dms",), "modules"),
     "office": ("tests/packs/office", None, "modules"),
@@ -81,15 +79,16 @@ CASES = {
 }
 
 
-def case_matrix(root, name: str, tmp) -> dict[str, list[str]]:
-    """The matrix of one case, built from the definitions under ``root`` (a checkout, or a copy of one kept apart)."""
+def case_matrix(root, name: str, tmp, case=None, then=None) -> dict[str, list[str]]:
+    """The matrix of one case, built from the definitions under ``root`` (a checkout, or a copy of one kept apart).
+    ``case``, ``then``: one that is not in ``CASES`` (its directories as there) and what ``build`` does after installing."""
     from pathlib import Path
 
     from nova import pack as packmod
-    overlay, requires, modules = CASES[name]
+    overlay, requires, modules = case or CASES[name]
     old = packmod.MODULES_DIR
     packmod.MODULES_DIR = Path(root) / modules
     try:
-        return matrix(build(requiring(str(Path(root) / overlay), str(tmp), requires)))
+        return matrix(build(requiring(str(Path(root) / overlay), str(tmp), requires), then))
     finally:
         packmod.MODULES_DIR = old

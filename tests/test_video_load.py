@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+import station
+
 from nova import cli
 from nova.hub import Hub
 
@@ -41,7 +43,7 @@ def organization(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
     state = tmp_path / "state"
-    cli.main(["--state", str(state), "init", "--force", "--overlay", "openteams", "--owner", "Olivia Owner"])
+    cli.main(["--state", str(state), "init", "--force", "--overlay", str(station.OVERLAY), "--owner", "Olivia Owner"])
     hub = Hub(state)
     for mid, groups in (("kay", ["document-author"]), ("ced", ["document-controller"])):
         hub._create_member({"id": "test", "kind": "installer"}, {"id": mid, "kind": "person", "name": mid.title(),

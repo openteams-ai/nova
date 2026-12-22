@@ -3,7 +3,7 @@ nothing else: the one narrow opening in the isolation of an agent that reads wor
 that holds the isolation is shown to agree: the pack's key, who may be mentioned, the answer and its guard, the bottom of the
 isolation (``Hub.web_barred``), the HTTP gate, the notice it is given and the runner.
 
-OpenTeams as its demo leaves it: ``sbir-analyst`` is listed in ``[internet.comments]``; ``web-reader``, added to the
+The test-only field station: ``scout`` is listed in ``[internet.comments]``; ``web-reader``, added to the
 organization here, is a web agent the pack does not let comment, and ``plain-agent`` is an agent with no internet access.
 The model is a stand-in; nothing leaves this machine."""
 
@@ -12,7 +12,8 @@ import re
 
 import pytest
 
-from conftest import M, make_doc, openteams_org, quiet
+import station
+from conftest import M, make_doc, quiet
 from nova import visibility, web_access
 from nova.agents.runner import AgentRunner, LocalClient
 from nova.hub import Denied, Invalid, member_ref
@@ -22,14 +23,14 @@ from nova.models import ModelGateway
 from nova.web.server import App
 from test_web import token as api_token
 
-ANALYST = "sbir-analyst"
+ANALYST = station.AGENT
 OTHER_WEB = "web-reader"
 KNOWN = "https://example.org/known-page"
 
 
 @pytest.fixture
 def team(monkeypatch):
-    h = openteams_org(monkeypatch)
+    h = station.org(monkeypatch)
     sophie = M(h, "sophie")
     for mid in (OTHER_WEB, "plain-agent"):   # two more agents, so the analyst is shown beside others that are not let comment
         h._create_member(sophie, {"id": mid, "kind": "agent", "name": mid, "sponsor": "sophie", "roles": [],
@@ -78,7 +79,7 @@ def test_the_pack_names_the_web_agents_that_comment_and_an_agent_without_interne
             web_access.parse(bad, "the organization x")
 
 
-def test_the_openteams_overlay_lets_only_the_sbir_analyst_comment(team):
+def test_only_the_web_agent_the_pack_names_comments(team):
     assert team.pack.internet["comments"] == [ANALYST]
     assert team.web_comments(M(team, ANALYST))
     for other in (OTHER_WEB, "plain-agent"):
@@ -103,24 +104,24 @@ def test_the_analyst_is_offered_and_mentioned_on_a_page_it_reads_and_no_other_we
 
 
 
-def a_batch(h):
-    """The month's SBIR batch: the demo makes none, so the lead (Priya) starts the month, as a real one is started."""
-    if not h.records.search("SbirBatch", limit=1):
-        h.engine.start(M(h, "priya"), "openteams-sbir-monthly")
-    return next(iter(h.records.search("SbirBatch", limit=1)))
+def a_briefing(h):
+    """Priya's briefing in the private records space (a kind of controlled document with its own workflow), made once."""
+    if not h.records.search("Briefing", limit=1):
+        station.briefing(h, "priya")
+    return next(iter(h.records.search("Briefing", limit=1)))
 
 
-def test_the_analyst_is_offered_on_a_batch_it_may_read_as_a_company_document_and_a_person_with_no_sbir_role_is_not(team):
+def test_the_analyst_is_offered_on_a_briefing_it_may_read_as_a_company_document_and_a_person_with_no_station_group_is_not(team):
     h = team
-    batch = a_batch(h)
-    ref = f"SbirBatch/{batch['id']}"
+    briefing = a_briefing(h)
+    ref = f"Briefing/{briefing['id']}"
     sophie = M(h, "sophie")
     offered = {c["id"]: c for c in mentions_of(h).candidates(sophie, ref)}
-    assert ANALYST in offered and offered[ANALYST]["may_read"]    # the owner's decision (2026-12-10): the analyst reaches the private SBIR space
+    assert ANALYST in offered and offered[ANALYST]["may_read"]    # the private space lists its group
     assert ANALYST in {m["id"] for m in mentions_of(h).answerers(ref)}
     assert live_of(h).comment(sophie, ref, f"@{ANALYST} look")["mentions"] == [ANALYST]
     h._create_member(sophie, {"id": "wes", "kind": "person", "name": "Wes Reed", "roles": []})
-    with pytest.raises(Denied):                                   # a member with no SBIR role reaches none of it
+    with pytest.raises(Denied):                                   # a member in no station group reaches none of it
         h.read_record(M(h, "wes"), ref)
 
 
@@ -900,11 +901,11 @@ def _written(h):
 
 def test_a_persons_answer_that_mentions_someone_who_may_not_read_is_refused_and_the_refusal_is_on_the_track(team):
     h = team
-    batch = a_batch(h)
-    ref = f"SbirBatch/{batch['id']}"
-    h._create_member(M(h, "sophie"), {"id": "jacob", "kind": "person", "name": "Jacob", "roles": []})  # reads nothing of SBIR
+    briefing = a_briefing(h)
+    ref = f"Briefing/{briefing['id']}"
+    h._create_member(M(h, "sophie"), {"id": "jacob", "kind": "person", "name": "Jacob", "roles": []})  # reads nothing of the station's
     daniel, jacob = M(h, "daniel"), M(h, "jacob")
-    assert h.can(daniel, "viewer", "scheme:sbir") and not h.can(jacob, "viewer", "scheme:sbir")
+    assert h.can(daniel, "viewer", "scheme:station") and not h.can(jacob, "viewer", "scheme:station")
     c = live_of(h).comment(M(h, "sophie"), ref, "@daniel can you look at this?")
     row = h.db.mentions.find_one({"anchor": c["id"], "member": "daniel"})
     before, seq = _written(h), head(h)
@@ -931,7 +932,7 @@ def test_an_answer_refused_because_the_reader_grant_was_taken_away_is_on_the_tra
     ref = page(h)
     c, row = ask(h, ref)
     ms = mentions_of(h)
-    grant = ("group:sbir-analyst", "member", member_ref(ANALYST))
+    grant = ("group:scout", "member", member_ref(ANALYST))
     assert h.authz.read(subject=member_ref(ANALYST)) == [grant]
     real = ms._known_words
 
@@ -951,12 +952,12 @@ def test_an_answer_refused_because_the_reader_grant_was_taken_away_is_on_the_tra
 def test_a_member_whose_reader_grant_was_taken_away_is_refused_the_answer_and_it_is_on_the_track(team):
     """A person mentioned, whose grant is revoked before they answer: the same refusal, and the same event."""
     h = team
-    batch = a_batch(h)
-    ref = f"SbirBatch/{batch['id']}"
+    briefing = a_briefing(h)
+    ref = f"Briefing/{briefing['id']}"
     c = live_of(h).comment(M(h, "sophie"), ref, "@daniel can you look at this?")
     row = h.db.mentions.find_one({"anchor": c["id"], "member": "daniel"})
     daniel = M(h, "daniel")
-    h.authz.delete([("group:sbir-manager", "member", member_ref("daniel"))])
+    h.authz.delete([("group:station-manager", "member", member_ref("daniel"))])
     assert visibility.kept_by_reach(h, daniel, ref)    # out of the private space's reach now
     before, seq = _written(h), head(h)
     with pytest.raises(Denied):

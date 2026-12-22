@@ -1,0 +1,49 @@
+{
+  "remark": "The module's space with a private kind: one marked private is reached by the members and groups it lists.",
+  "id": "DocumentSpace",
+  "extends": "Record",
+  "key": "DSPACE",
+  "label": "Document space",
+  "plural": "Document spaces",
+  "scheme": "document-spaces",
+  "title": "{name}",
+  "order": 9,
+  "members": {
+    "field": "people",
+    "restricted": "private",
+    "roles": "reach_roles"
+  },
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "required": true,
+      "max_length": 100
+    },
+    {
+      "name": "description",
+      "label": "What it is for",
+      "type": "markdown",
+      "max_length": 2000
+    },
+    {
+      "name": "private",
+      "label": "Private",
+      "type": "boolean"
+    },
+    {
+      "name": "people",
+      "label": "Also open to",
+      "type": "member",
+      "list": true,
+      "agents": false
+    },
+    {
+      "name": "reach_roles",
+      "label": "Groups that may see it",
+      "type": "choice",
+      "choices_from": "groups",
+      "list": true
+    }
+  ]
+}

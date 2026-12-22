@@ -1,5 +1,5 @@
 """The record type form saves a type as it was written, so saving a shipped type unchanged is no change: each type of the
-document module and the OpenTeams overlay is shown in the form, read back as a browser would post it, and says what it said.
+document module and the test-only field station is shown in the form, read back as a browser would post it, and says what it said.
 A key of one name stays the list it was, a ``"type": "string"`` or ``"required": false`` that was written stays written, and a
 workflow that only fills in a document, or makes one from a template, is not told it will stick (it moves nothing)."""
 
@@ -11,11 +11,11 @@ import pytest
 from nova import remarks, schema
 from nova.web import definitions_pages as pages
 from nova.web.server import App
-from test_openteams_sbir import firm  # noqa: F401  (OpenTeams, with the document module it is built on)
+from station import OVERLAY, firm  # noqa: F401  (the field station, with the document module it is built on)
 
 ROOT = Path(__file__).parent.parent
 SHIPPED = sorted([*(ROOT / "modules" / "dms" / "types").glob("*.json"),
-                  *(ROOT / "overlays" / "openteams" / "types").glob("*.json")])
+                  *(OVERLAY / "types").glob("*.json")])
 
 
 class _Posted(HTMLParser):

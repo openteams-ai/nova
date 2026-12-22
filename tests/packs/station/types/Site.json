@@ -1,0 +1,43 @@
+{
+  "id": "Site",
+  "key": "SITE",
+  "label": "Site",
+  "plural": "Sites",
+  "scheme": "station",
+  "title": "{name}",
+  "summary": "A place the station works at.",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "match": true,
+      "max_length": 120
+    },
+    {
+      "name": "identifier",
+      "label": "Code",
+      "type": "string",
+      "max_length": 20
+    },
+    {
+      "name": "responsible",
+      "label": "Owner",
+      "type": "member"
+    },
+    {
+      "name": "part_of",
+      "label": "Part of",
+      "type": "reference",
+      "target": ["Site"],
+      "rel": "part of",
+      "back": "Its parts"
+    },
+    {
+      "name": "notes",
+      "label": "Notes",
+      "type": "text"
+    }
+  ]
+}
