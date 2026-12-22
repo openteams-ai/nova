@@ -317,6 +317,31 @@ def test_the_due_date_and_assignee_keys_are_read_as_written_and_a_bad_value_is_n
     assert any("escalate_to needs a due time" in p for p in check({"escalate_to": "workshop-manager"})["problems"])
 
 
+def test_a_blank_an_automation_writes_is_kept_so_it_still_clears_the_field(hub):
+    model = json.loads(json.dumps(MODEL))
+    params = {"ref": "{{run.record}}", "set": {"reason": "", "people": [], "required": False, "until": None}}
+    model["edge"][1]["do"][0]["params"] = params
+    model["edge"][1]["help"] = ""  # an emptied box of the form
+    edge = remarks.raw(editor_text(model))["edge"][1]
+    assert edge["do"][0]["params"] == params and "help" not in edge
+
+
+def _params(flow):
+    """What each step of a workflow's text is given: ``{(state or way out, step): params}``."""
+    return {(o["id"], s["id"]): s.get("params") or {} for key, inner in (("state", "work"), ("edge", "do"))
+            for o in flow.get(key, []) for s in o.get(inner, [])}
+
+
+def test_every_installed_workflow_does_the_same_after_the_editor_writes_it_out(hub):
+    flows = [remarks.raw(hub.workflow(w["workflow"].id)[1]["source"]) for w in hub.workflows()]
+    blanks = 0
+    for flow in flows:
+        out = remarks.raw(editor_text(flow))
+        assert _params(out) == _params(flow), flow["id"]
+        blanks += json.dumps(list(_params(flow).values())).count('""')
+    assert blanks  # the workshop's own workflows write some
+
+
 def test_the_page_draws_the_typed_form_and_the_json_toggle():
     for word in ("function actionForm(", "function paramControl(", "function objectControl(", "Insert from the run",
                  "Edit as JSON", "data-params-toggle", "cat.record_fields"):
