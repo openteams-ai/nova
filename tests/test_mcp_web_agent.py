@@ -1,5 +1,5 @@
 """A web agent (an agent that reads the web) is shown the reads of Nova's own MCP server and no write, and a call by name
-to one it is not shown is refused in words, whoever lists it. The agent is OpenTeams' SBIR analyst on its demo; the
+to one it is not shown is refused in words, whoever lists it. The agent is the field station's scout (tests/packs/station); the
 tool is the core server's own inbox, which a person is shown and a web agent is not."""
 
 from conftest import M

@@ -8,7 +8,8 @@ import urllib.parse
 
 import pytest
 
-from conftest import make_doc, openteams_org, words_file
+import station
+from conftest import make_doc, words_file
 from nova import filetext, sources
 from pdfs import make_pdf
 from test_web import token
@@ -18,8 +19,8 @@ SOPHIE, PRIYA, CHLOE = "sophie", "priya", "chloe"  # Priya holds the document ro
 
 @pytest.fixture
 def team(monkeypatch):
-    """OpenTeams as its demo leaves it (the shipped overlay on document control)."""
-    return openteams_org(monkeypatch)
+    """The test-only field station on document control."""
+    return station.org(monkeypatch)
 
 
 def page(hub, title, body, by=PRIYA):
@@ -29,7 +30,7 @@ def page(hub, title, body, by=PRIYA):
 
 def handbook(hub, pages=None, by=PRIYA):
     """A controlled document whose text is its PDF."""
-    pages = pages or [["OpenTeams employee handbook", "Version 3, for everyone who works here.", "Read it in your first week."],
+    pages = pages or [["Station employee handbook", "Version 3, for everyone who works here.", "Read it in your first week."],
                       ["Working hours", "The office is open from nine to five, Monday to Friday.",
                        "Nobody is expected to answer messages outside those hours."],
                       ["Vacation", "Every full-time employee gets twenty days of paid vacation a year.",
