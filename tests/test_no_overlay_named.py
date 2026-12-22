@@ -16,12 +16,6 @@ ALLOWED_TEXT = ("openteams-ai/nova", "invented-sbir-template")
 # Allowed files: the two that list the words no core or module file may say (this one and the guard of nova/ and modules/).
 ALLOWED_FILES = ("test_no_overlay_named.py", "test_core_is_generic.py")
 
-# For now: the tests of how overlays are loaded and seeded are being rewritten on their own, and still use the overlay.
-# Take each out of this list as it stops naming it.
-NOT_YET = ("test_overlays_dir.py", "test_cli_overlay.py", "test_overlay_scripts.py", "test_pack_carry.py",
-           "test_pack_upgrade_code.py", "test_seed*.py", "test_tapas_start.py", "test_tapas_image.py", "test_base_org.py",
-           "test_remarks.py")
-
 
 def _files(patterns) -> set:
     return {f for pattern in patterns for f in TESTS.glob(pattern)}
@@ -45,7 +39,7 @@ def named_in(folder: Path, skip: set) -> list:
 
 
 def test_no_test_that_stays_names_the_client_overlay():
-    found = named_in(TESTS, _files(LEAVE_WITH_IT) | _files(ALLOWED_FILES) | _files(NOT_YET))
+    found = named_in(TESTS, _files(LEAVE_WITH_IT) | _files(ALLOWED_FILES))
     assert not found, "these name a client overlay; use an invented organization of tests/packs:\n" + "\n".join(found)
 
 

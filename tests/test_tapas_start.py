@@ -207,16 +207,16 @@ def test_a_start_with_an_empty_database_gives_the_starting_state_and_no_demo_set
     """The overlay's definitions in force and nothing else: its groups and workflows, no people, no records. NOVA_DEMO is
     not read any more: set, it changes nothing."""
     seen = {}
-    overlay = str(ROOT / "overlays" / "openteams")
+    overlay = str(ROOT / "tests" / "packs" / "station")
 
     def look(env):
         monkeypatch.setenv("NOVA_SECRET", NEW_SECRET)
         monkeypatch.setenv("NOVA_DATABASE_NAME", pod.database)
         hub = Hub(pod.state)
         seen.update(members=hub.db.members.count({}), groups=set(hub.db.roles.distinct("_id")),
-                    workflows=len(hub.workflows()), types=[t for t in ("Agency", "SbirBatch", "Document", "DocumentSpace")
+                    workflows=len(hub.workflows()), types=[t for t in ("Site", "Briefing", "Document", "DocumentSpace")
                                                          if hub.record_type(t) is not None],
-                    records={t: len(hub.records.search(t, limit=None)) for t in ("Agency", "SbirBatch", "Document", "DocumentSpace")},
+                    records={t: len(hub.records.search(t, limit=None)) for t in ("Site", "Briefing", "Document", "DocumentSpace")},
                     owners=hub.policy_owner_count(), verify=hub.track.verify()["ok"])
     code, log = pod.start("", look, NOVA_OVERLAY=overlay, NOVA_DEMO="1")
     assert code == 0, log
@@ -224,7 +224,7 @@ def test_a_start_with_an_empty_database_gives_the_starting_state_and_no_demo_set
     assert f"init --if-new --overlay {overlay}" in calls, calls   # exactly this, with no --demo
     assert "0 members" in log and "--demo" not in log and "demo records" not in log, log
     assert seen["members"] == 0 and seen["owners"] == 0 and seen["verify"], seen
-    assert {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst", "director"} <= seen["groups"], seen
+    assert {"station-lead", "station-manager", "station-member", "scout", "director"} <= seen["groups"], seen
     assert seen["workflows"] > 0 and len(seen["types"]) == 4, seen
     assert not any(seen["records"].values()), seen
 

@@ -1,6 +1,7 @@
 """The Helm chart's init container sets the organization up from exactly one of an overlay and a seed. Needs ``helm`` (to
 render the chart); skipped without it."""
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -18,8 +19,10 @@ def render(*values) -> tuple[int, str]:
     return done.returncode, (args[0] if args else done.stderr)
 
 
-def test_the_default_sets_up_the_overlay():
-    assert render() == (0, 'args: ["init", "--if-new", "--overlay", "openteams"]')
+def test_an_overlay_is_set_up_by_its_name_and_the_default_is_the_chart_s():
+    assert render("overlay=station") == (0, 'args: ["init", "--if-new", "--overlay", "station"]')
+    default = re.search(r"^overlay: (\S+)", (CHART / "values.yaml").read_text(), re.M).group(1)
+    assert render() == (0, f'args: ["init", "--if-new", "--overlay", "{default}"]')
 
 
 def test_a_seed_takes_the_overlay_s_place_pinned_or_not():
