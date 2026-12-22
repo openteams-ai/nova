@@ -114,6 +114,22 @@ def test_a_long_graph_opens_at_its_start_readable_and_a_narrow_box_has_no_minima
     assert not played(script, width=360)["map"]
 
 
+def test_a_long_and_tall_graph_takes_a_lower_box_on_a_phone():
+    """At a phone's width only the start is seen: a box as tall as a desk's would be mostly empty."""
+    script = """run(async () => {
+      const g = chain(8);
+      for (let i = 0; i < 12; i++) {
+        g.nodes.push({ id: "end" + i, kind: "do", w: 200, h: 50, title: ["End " + i], lines: [], pick: "end" + i, label: "End " + i });
+        g.edges.push({ id: "e" + i, from: "n7", to: "end" + i });
+      }
+      make(g);
+      out.height = host.querySelector(".ng").getBoundingClientRect().height; out.first = inside(node("n0"));
+    });"""
+    desk, phone = played(script), played(script, width=360)
+    assert desk["height"] > 600 and desk["first"]
+    assert 320 <= phone["height"] <= 440 and phone["first"]
+
+
 def test_a_dragged_box_is_not_a_pick_and_stays_put_for_the_same_boxes_until_tidy_up():
     got = played("""run(async () => {
       let g = make(small());

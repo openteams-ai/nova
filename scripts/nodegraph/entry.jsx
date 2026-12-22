@@ -28,8 +28,8 @@ const COLUMNS = 80;  // dagre's gap between ranks; it gives half of it to the ga
 const PILL_H = 22, PILL_TEXT = 210, PORT = 6, LANE = 30, STUB = "\u0000stub:";
 const ZOOM = { min: 0.1, max: 2, readable: 0.6, first: 0.8 };
 const PAD = { top: 52, right: 20, bottom: 24, left: 20 };  // room for the buttons above the drawing
-const HEIGHT = { min: 320, max: 760, window: 0.8 };
-const MINIMAP_FROM = 700;  // a graph narrower than this has no minimap
+const NARROW = 700;  // a graph narrower than this has no minimap, and a lower box: a long graph shows one row of it
+const HEIGHT = { min: 320, max: 760, narrow: 440, window: 0.8 };
 const NONE = [];
 
 // ---------------------------------------------------------------------------------------------------------- layout
@@ -202,7 +202,7 @@ function fitted(bounds, width, height, most = 1) {
 
 // The first view and the height of the box: the whole graph when that can be read, else its start, readable
 function firstView(nodes, lay, moved, bounds, width) {
-  const most = Math.min(HEIGHT.max, Math.round(window.innerHeight * HEIGHT.window)), least = Math.min(HEIGHT.min, most);
+  const most = Math.min(width < NARROW ? HEIGHT.narrow : HEIGHT.max, Math.round(window.innerHeight * HEIGHT.window)), least = Math.min(HEIGHT.min, most);
   const tall = (zoom) => clamp(Math.ceil(bounds.h * zoom) + PAD.top + PAD.bottom, least, most);
   const whole = Math.min((width - PAD.left - PAD.right) / bounds.w, (most - PAD.top - PAD.bottom) / bounds.h);
   if (whole >= ZOOM.readable) {
@@ -427,7 +427,7 @@ function Graph({ nodes, edges, label, selected, onPick, storageKey }) {
           <ControlButton className="ng-tidy" title="Put every box back where the layout has it"
             onClick={() => { setMoved({}); keep(storageKey, nodes, {}); }}>Tidy up</ControlButton>
         </Controls>
-        {width >= MINIMAP_FROM ? <MiniMap position="bottom-left" pannable zoomable ariaLabel="Overview of the graph"
+        {width >= NARROW ? <MiniMap position="bottom-left" pannable zoomable ariaLabel="Overview of the graph"
           style={{ width: 160, height: 96 }} nodeClassName={(n) => n.className} nodeBorderRadius={12} /> : null}
       </ReactFlow> : null}
     </div>
