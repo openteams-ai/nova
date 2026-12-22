@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.79"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.80"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -125,6 +125,7 @@ CORE_CONTRACT = "1.79"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.77: ``ModelGateway.text_room(spec, used_chars)``: the characters of a file's text a model's window still holds; ``filetext.text_of`` takes ``max_chars`` (default ``MAX_TEXT``; None cuts nothing), ``max_pages`` (default ``MAX_PAGES``; None reads every page) and ``page_breaks`` (a form feed between a PDF's pages). The defaults read as before; nothing stored is changed.
 # 1.78: a record page that frames an office file redraws its cards, tabs and file head lines when a save changes the file, without touching the frame: it asks ``GET /records/<type>/<id>/files-stamp`` (an ETag of the record's attachment values, 304 while unchanged). Nothing stored is changed.
 # 1.79: a record type's ``dropped_notes`` (notes it no longer has: signatures leave out what a record still holds there, and a kind's narrowing of one adds no field); ``Hub.update_record(wrote=...)`` keeps what a write put where on its ``record.updated`` event; a step's ``fields_from`` may be ``provider:<name>.<key>``, read each time the form is shown; a form field spec's ``group`` folds it with the others of its group, and a ``hidden`` one is sent back unseen. Nothing stored is changed.
+# 1.80: Nova writes new comments into a closed office file (``nova/filecomments.py``): ``docx_comments`` (the comment parts of a Word file; the caller marks each place in the document), ``add_cell_notes`` (Excel's classic notes on cells) with ``noted_cells``, ``rewrite`` and ``clean``. ``add_reply`` answers as before. Nothing stored is changed.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
