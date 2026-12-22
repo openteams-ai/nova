@@ -1648,6 +1648,12 @@ whoever does it, or cancelled with its run, or the item has moved on to another 
 track as `notice.closed`), and the next tick closes any whose work ended another way. A due time counts from when the
 work opens, in real time.
 
+In the workflow editor a task's or decision's form has these under **When it is due** (`due`, `priority`,
+`escalate_to`) and **Who gets it** (`assign_to`, `default_to`, and a task's `people_role`). "Give it to" lists whoever
+started the run, the member fields of the record and of what the starter gave, and whoever did an earlier piece of work
+(`{{<id>.by}}`); "Due" is typed, with the run's date fields to pick from. A value the form does not list (a member's id, a
+longer placeholder) is shown as written and kept; `reassign_by` is written in the Text tab.
+
 ```json
 {
   "deadline": {
