@@ -4201,6 +4201,66 @@ function liveSections() {
   });
 }
 
+// A record page that frames an office file (#content[data-files-watch]) redraws itself when a save changes the file,
+// whether the save is this person's or another's: it asks for the files' stamp every 4 s while the tab is shown (304
+// while nothing changed; every 15 s after ten quiet minutes), and on a new one fetches the page and swaps the parts that
+// say something of the file: the module cards, the tabs and the open tab, and each file's head line. The frame itself is
+// never touched. A part the person is in (focus, something typed or chosen) or one keeping itself current (data-live)
+// is left and tried again; what was opened stays open.
+function redrawOnSave() {
+  const box = document.querySelector("[data-files-watch]");
+  if (!box) return;
+  const say = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
+  document.body.appendChild(say);
+  const parts = (root) => [root.querySelector("[data-redraw-cards]"), root.querySelector("#tabs"), root.querySelector(".rec-tab"),
+    ...root.querySelectorAll("figure[data-doc] > .rec-file-head")];
+  const typed = (n) => [...n.querySelectorAll("input, textarea, select")].some((x) => {
+    if (x.type === "hidden") return false;
+    if (x.type === "checkbox" || x.type === "radio") return x.checked !== x.defaultChecked;
+    if (x.tagName === "SELECT") return [...x.options].some((o, i) => o.selected !== o.defaultSelected && !(i === 0 && o.selected));
+    return x.value !== x.defaultValue;
+  });
+  const words = (d) => ((d.querySelector("summary") || d).textContent || "").replace(/\d+/g, "#").trim();
+  let tag = box.dataset.filesStamp, fresh = null, left = new Set(), news = Date.now(), timer = 0, asking = false;
+  function apply() {
+    const now = parts(document), next = parts(fresh);
+    left.forEach((i) => {
+      const a = now[i], b = next[i];
+      if (!a || !b) { left.delete(i); return; }
+      if (a.contains(document.activeElement) || typed(a) || a.querySelector("[data-live]")) return;
+      const open = new Map([...a.querySelectorAll("details")].map((d) => [words(d), d.open]));
+      b.querySelectorAll("details").forEach((d) => { if (open.has(words(d))) d.open = open.get(words(d)); });
+      a.replaceWith(document.importNode(b, true));
+      left.delete(i);
+    });
+    if (!left.size) fresh = null;
+  }
+  async function poll() {
+    clearTimeout(timer);
+    if (document.hidden || asking) return;
+    asking = true;
+    let again = true;
+    try {
+      const res = await fetch(box.dataset.filesWatch, { credentials: "same-origin", headers: { "If-None-Match": tag } });
+      if (res.ok) {
+        const page = await fetch(location.pathname + location.search, { credentials: "same-origin" });
+        if (page.ok) {
+          fresh = new DOMParser().parseFromString(await page.text(), "text/html");
+          left = new Set(parts(fresh).keys());
+          tag = res.headers.get("ETag");
+          news = Date.now();
+          say.textContent = "The file was saved: this page is brought up to date.";
+        }
+      } else if (res.status !== 304 && res.status < 500) again = false;  // refused or gone: stop asking
+      if (fresh) apply();
+    } catch (e) { /* offline for a moment: asked again */ }
+    asking = false;
+    if (again) timer = setTimeout(poll, Date.now() - news > 600000 ? 15000 : 4000);
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+  timer = setTimeout(poll, 4000);
+}
+
 // A page's tables. One wider than the page's column takes the whole width of the window's content, so a table of many
 // columns shows them all; one still wider than the room scrolls, and says so.
 function wideTables() {
@@ -4436,6 +4496,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (document.querySelector(".board [data-moves]")) boards(modal);
   if (document.querySelector("[data-ranked] [data-place]")) ranked(modal);
   liveSections();
+  redrawOnSave();
   docFocus();
   holdOfficeScroll();
   saveBeforeMove();
@@ -7152,6 +7213,7 @@ ol.wfs-stages{margin:12px 0}
 .doc-wrap{position:relative}.doc-wrap:not(.active) .doc-frame{cursor:pointer}
 .doc-wrap:not(.active)::after{content:"Click to work in the document";position:absolute;right:12px;bottom:12px;padding:2px 8px;border-radius:var(--radius-sm);background:var(--sunken);border:1px solid var(--border);font-size:var(--fs-1,12px);color:var(--subtle);pointer-events:none}
 .in-force-file{border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 12px}.in-force-file>summary{cursor:pointer;color:var(--subtle);font-size:var(--fs-2,14px)}.in-force-file[open]>summary{margin-bottom:8px}
+[data-redraw-cards]:empty{display:none}
 .rec-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start}
 .rec-cards>section{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px 16px;min-width:0}
 .rec-cards>section>*:first-child{margin-top:0}.rec-cards>section>:last-child{margin-bottom:0}

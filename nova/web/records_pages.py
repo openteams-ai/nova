@@ -188,6 +188,7 @@ class RecordPages:
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)", self.page_record)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/revisions/(?P<version>\d{1,9})", self.page_revision)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/activity", self.page_record_activity)
+        R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/files-stamp", self.page_record_files_stamp)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/journey", self.page_record_journey)
         R("POST", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/(?P<verb>edit|move|sign)", self.post_record)
         R("GET", r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)/move", self.page_move)
@@ -3511,6 +3512,28 @@ class RecordPages:
             raise Rendered(304, "", headers={"ETag": tag})  # a 304 names the version it confirms
         return ({"Content-Type": "text/html; charset=utf-8", "ETag": tag}, body.encode())  # the script sends it back
 
+    def files_stamp(self, me, ref: str) -> str:
+        """What changes when a file of the record does: a hash of its attachment values as the member reads them. A save
+        from the office editor that changed the file makes a version naming other bytes; one that changed nothing does
+        not (``Wopi._put_file``), so the stamp stays."""
+        import hashlib
+        rec = self.hub.read_record(me, ref)
+        rt = self.hub.record_type(ref.split("/", 1)[0]) or self.hub.record_type_for_reading(ref.split("/", 1)[0])
+        held = [(f["name"], schema.get(rec, schema.locate(rec, f["path"], f.get("with"))))
+                for f in (rt.fields if rt else []) if f["type"] == "attachment"]
+        said = json.dumps([me["id"], ref, held], sort_keys=True, default=str)
+        return '"' + hashlib.sha256(said.encode()).hexdigest()[:32] + '"'
+
+    def page_record_files_stamp(self, req, rtype, rid):
+        """``files_stamp`` as an ETag, 304 when it is the one asked with: the page of a record that frames an office file
+        asks while it is open, and redraws its parts when the stamp moves (``redrawOnSave``)."""
+        from .server import Rendered
+        tag = self.files_stamp(req["me"], f"{rtype}/{rid}")
+        asked = (req["headers"].get("if-none-match") or "").strip()
+        if asked and tag in [t.strip().removeprefix("W/") for t in asked.split(",")]:
+            raise Rendered(304, "", headers={"ETag": tag})
+        return ({"Content-Type": "text/plain; charset=utf-8", "ETag": tag, "Cache-Control": "no-store"}, b"")
+
     # ------------------------------------------------------------------------------------------ revisions
     @staticmethod
     def _revision_word(rt) -> str:
@@ -3934,8 +3957,11 @@ class RecordPages:
         content += belongs
         cards = self._side_panels(me, ref, rt, rec) + [self.work_panel(me, ref, own=False, block=True, skip=listed_here)]
         cards = [c for c in cards if c]
-        if cards:
-            content.append(f'<div class="rec-cards">{"".join(cards)}</div>')
+        cards = f'<div class="rec-cards">{"".join(cards)}</div>' if cards else ""
+        # a page framing an office file redraws its cards, tabs and file heads when a save changes the file
+        # (``redrawOnSave``): the cards' place is there even while it holds none
+        watch = not editing and any("doc-office" in c for c in content)
+        content.append(f'<div data-redraw-cards>{cards}</div>' if watch else cards)
         # the comments: below the tabs (Details first), never between the content and them; a page's are with its live
         # text's other parts (``live_parts``), a record's one section: the record's and each of its documents'
         comments = lp.get("after", "") if is_page else self.comments_section(me, rt, rec, ref)
@@ -3999,7 +4025,10 @@ class RecordPages:
         else:
             head_ = alerts + strip + reasons + loose + "".join(notes)
         # the page: a refusal, alerts, the strip with its moves, the content, the step to do under it, the tabs, the comments
-        body = refused + head_ + withheld + f'<div class="rec-page" id="content">{content}</div>' + work + tabbed + comments
+        watching = (f' data-files-watch="/records/{e(rtype)}/{e(rid)}/files-stamp" '
+                    f'data-files-stamp="{e(self.files_stamp(me, ref))}"') if watch else ""
+        body = (refused + head_ + withheld + f'<div class="rec-page" id="content"{watching}>{content}</div>' + work + tabbed
+                + comments)
         return self.layout(req, hub.short_title(rec) if is_page else title, body, heading=True, crumbs=crumbs, subnav=nav,
                            above=banner, actions=edit_btn, status=status)
 
