@@ -85,6 +85,14 @@
       "note": true
     },
     {
+      "name": "read_at",
+      "label": "Last read",
+      "type": "datetime",
+      "by": "workflow",
+      "note": true,
+      "help": "when the page was last read well; Last checked is the last try, which may have failed"
+    },
+    {
       "name": "changed_at",
       "label": "Last changed",
       "type": "datetime",

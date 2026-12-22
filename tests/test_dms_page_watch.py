@@ -119,8 +119,8 @@ def test_an_unchanged_read_a_day_later_writes_only_when_it_was_read(dms, site):
     assert len(site.hits) == 2
     after = read(dms, w)
     assert after["checked_at"].startswith("2026-12-09T17:00")
-    same = {k: v for k, v in before.items() if k not in ("checked_at", "meta", "version")}
-    assert {k: v for k, v in after.items() if k not in ("checked_at", "meta", "version")} == same
+    same = {k: v for k, v in before.items() if k not in ("checked_at", "read_at", "meta", "version")}
+    assert {k: v for k, v in after.items() if k not in ("checked_at", "read_at", "meta", "version")} == same
     assert runs(dms, "dms-page-changed", w) == []
 
 
@@ -148,7 +148,7 @@ def test_a_change_raises_one_task_for_the_named_watcher_with_the_difference(dms,
     assert "Draft RFP" in dms.db.get_file(got["snapshot"]["blob"])[0].decode()
     from nova.web.server import App
     html = str(App(dms, dev=False).page_record({"me": M(dms, "sam"), "query": {}, "path": f"/records/{w}"}, *w.split("/", 1)))
-    assert "Topic X: Draft RFP" in html and "A change is waiting" in html and "Last read: 2026-12-09 17:00 UTC" in html
+    assert "Topic X: Draft RFP" in html and "A change is waiting" in html and "Last read: Wed 9 Dec 2026, 13:00" in html and " UTC" not in html.split("Watched page", 1)[1].split("</section>", 1)[0]   # the organization's time, as Details gives it
 
 
 def test_a_second_change_while_the_task_is_open_starts_no_second_run(dms, site):
@@ -397,3 +397,41 @@ def test_a_page_that_starts_answering_503_is_a_failed_read_never_a_change(dms, s
     assert got["failures"] == 1 and "503" in got["check_error"]
     assert got["changes"] == 0 and got["fingerprint"] == before["fingerprint"] and got["diff"] == ""
     assert runs(dms, "dms-page-changed", w) == [] and not got.get("awaiting")
+
+
+# ------------------------------------------------------------------------------------------------------ the card (#162)
+def card(h, w) -> str:
+    from nova.web.server import App
+    html = str(App(h, dev=False).page_record({"me": M(h, "sam"), "query": {}, "path": f"/records/{w}"}, *w.split("/", 1)))
+    return html.split("Watched page", 1)[1].split("</section>", 1)[0]
+
+
+def test_the_card_keeps_the_last_good_read_apart_from_a_failed_attempt(dms, site):
+    w = watch(dms, site)
+    baseline(dms, w)
+    site.status = 500
+    tick(dms, T0 + timedelta(days=1, hours=2))
+    got = card(dms, w)
+    assert "Last read: Tue 8 Dec 2026, 13:00" in got            # the good read of the day before, not the failed one
+    assert "Last attempt: Wed 9 Dec 2026, 15:00, failed" in got   # the try that failed, in the organization's time
+    assert "Could not be read (1 in a row)" in got and " UTC" not in got
+
+
+def test_a_page_never_read_well_says_so_and_does_not_claim_a_read(dms, site):
+    site.status = 500
+    w = watch(dms, site)
+    tick(dms, T0)
+    got = card(dms, w)
+    assert "Last read:" not in got and "Not read yet: every attempt so far has failed." in got
+    assert "Last attempt: Tue 8 Dec 2026, 13:00, failed" in got
+
+
+def test_the_change_is_drawn_with_its_line_breaks_kept(dms, site):
+    w = watch(dms, site)
+    baseline(dms, w)
+    site.stage, site.date = "Draft RFP", "2026-03-15"
+    tick(dms, T0 + timedelta(days=1))
+    got = card(dms, w)
+    assert '<p class="sp-copy">' in got and "+Topic X: Draft RFP\n" in got   # the lines are separated by real new lines
+    from nova.web import assets
+    assert "white-space:pre-wrap" in assets.PANEL_CSS.split(".sp-copy code", 1)[1].split("}", 1)[0]

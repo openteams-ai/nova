@@ -586,7 +586,7 @@ def _watch_read(hub, w: dict, now: datetime) -> None:
                   "check_asked": False}
     else:
         fp = pagewatch.readable_fingerprint(text)
-        change = {"checked_at": stamp, "check_error": "", "failures": 0, "check_asked": False}
+        change = {"checked_at": stamp, "read_at": stamp, "check_error": "", "failures": 0, "check_asked": False}
         baseline = not cur.get("fingerprint") or cur.get("read_address") != fetched
         kept = None if baseline else _kept_text(hub, cur)
         if baseline or fp != cur.get("fingerprint"):
@@ -640,21 +640,32 @@ def check_page_address(record: dict, hub, before=None) -> list[str]:
     return []
 
 
-def _day(value) -> str:
+def _day(hub, value) -> str:
+    """A moment as the record's Details give it: the organization's own time (Sun 22 Nov 2026, 09:44)."""
+    from nova import clock
     got = _stamp(value)
-    return got.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if got else ""
+    if not got:
+        return ""
+    d = clock.local(got, hub.engine.zone())
+    return f"{d:%a} {d.day} {d:%b %Y}, {d:%H:%M}"
 
 
 def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
     """The card of a watched page's record: its address, when Nova last read it and when it last changed, why the last read
     failed, and the last difference as lines (and one button to copy it). Written from the record: the page is never read on view."""
     lines = []
-    if rec.get("checked_at"):
-        lines.append(f"Last read: {_day(rec['checked_at'])}")
+    failing = bool(rec.get("check_error"))
+    good = rec.get("read_at") or (None if failing else rec.get("checked_at"))   # a record from before read_at: its last check, if that was good
+    if good:
+        lines.append(f"Last read: {_day(hub, good)}")
+    elif failing:
+        lines.append("Not read yet: every attempt so far has failed.")
     else:
         lines.append("Not read yet: Nova reads it at its next pass, or now with Check now.")
+    if failing and rec.get("checked_at"):
+        lines.append(f"Last attempt: {_day(hub, rec['checked_at'])}, failed")
     if rec.get("changed_at"):
-        lines.append(f"Last changed: {_day(rec['changed_at'])} ({int(rec.get('changes') or 0)} change(s) seen)")
+        lines.append(f"Last changed: {_day(hub, rec['changed_at'])} ({int(rec.get('changes') or 0)} change(s) seen)")
     if rec.get("paused"):
         lines.append("Paused: Nova does not read this page.")
     if rec.get("check_error"):

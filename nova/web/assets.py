@@ -7567,7 +7567,7 @@ JS = JS + STRUCTURE_JS
 PANEL_CSS = """
 .side-panel .sp-tags{margin:0 0 6px}.side-panel .sp-line{margin:0 0 4px}
 .side-panel .sp-rows li{padding:6px 0;border-top:1px solid var(--border)}.side-panel .sp-rows li:first-child{border-top:0}
-.side-panel .sp-copy{margin:10px 0 0}.side-panel .sp-copy code{display:block;margin-top:4px;overflow-wrap:anywhere}
+.side-panel .sp-copy{margin:10px 0 0}.side-panel .sp-copy code{display:block;margin-top:4px;overflow-wrap:anywhere;white-space:pre-wrap}
 .side-panel .sp-note{margin:8px 0 0}
 """
 CSS = CSS + PANEL_CSS
