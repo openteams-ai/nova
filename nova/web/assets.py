@@ -1470,7 +1470,10 @@ document.querySelectorAll("select[data-fb-type]").forEach((sel) => {
 });
 // A list's filter form: the field chosen shows its own list to pick the value from (the records, or the options), in
 // place of the box to type in; a field with none keeps the box.
-document.querySelectorAll("select[data-filter-field]").forEach((sel) => {
+function filterFields(root) {
+  root.querySelectorAll("select[data-filter-field]").forEach((sel) => {
+  if (sel.dataset.ready) return;
+  sel.dataset.ready = "1";
   const form = sel.form, text = form.querySelector("[data-filter-text]");
   const sync = () => {
     let shown = false;
@@ -1483,7 +1486,8 @@ document.querySelectorAll("select[data-filter-field]").forEach((sel) => {
   };
   sel.addEventListener("change", sync);
   sync();
-});
+  });
+}
 // The settings ribbon, a strip on a narrow screen: the lit item scrolled into view (the page itself stays put).
 (function () {
   const r = document.querySelector(".ribbon"), on = r && r.querySelector("a.on");
@@ -2001,6 +2005,8 @@ function clampTripleClick(surface) {
 }
 
 function mdEditor(area) {
+  if (area.dataset.ready) return;
+  area.dataset.ready = "1";
   const label = area.closest("label");
   const start = area.parentElement.querySelector(`template.md-start[data-for="${area.id}"]`);
   const help = document.getElementById(area.id + "-help");
@@ -4119,8 +4125,9 @@ function ranked(modal) {
 // closed stays so. It stops when the section comes back without data-live, or after ten minutes with nothing new.
 // When the record itself has moved on, the page's forms are left as they are and a status line offers the page as it
 // is now, so nothing typed is lost. Without the script: the section's Refresh link.
-function liveSections() {
-  const first = [...document.querySelectorAll("section[data-live][id]")];
+function liveSections(root) {
+  const first = [...root.querySelectorAll("section[data-live][id]")].filter((s) => !s.dataset.wired);
+  first.forEach((s) => { s.dataset.wired = "1"; });
   if (!first.length) return;
   const say = el("div", { class: "visually-hidden", role: "status", "aria-live": "polite" });
   document.body.appendChild(say);
@@ -4230,7 +4237,9 @@ function redrawOnSave() {
       if (a.contains(document.activeElement) || typed(a) || a.querySelector("[data-live]")) return;
       const open = new Map([...a.querySelectorAll("details")].map((d) => [words(d), d.open]));
       b.querySelectorAll("details").forEach((d) => { if (open.has(words(d))) d.open = open.get(words(d)); });
-      a.replaceWith(document.importNode(b, true));
+      const node = document.importNode(b, true);
+      a.replaceWith(node);
+      wire(node);  // its forms work as they did at load
       left.delete(i);
     });
     if (!left.size) fresh = null;
@@ -4487,36 +4496,44 @@ function searchSuggest(form) {
   form.addEventListener("focusout", () => setTimeout(() => { if (!form.contains(document.activeElement)) close(); }, 100));
 }
 
-window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick };  // for the live editor's script, which follows
+// What a part of the page needs once it is there: run on the whole page at load, and on each part ``redrawOnSave`` puts
+// in. Each takes a root and leaves alone what it has already done, so running it again binds nothing twice.
+let modal = null, boardsOn = false, rankedOn = false;
+function wire(root) {
+  if (!boardsOn && root.querySelector(".board [data-moves]")) { boardsOn = true; boards(modal); }  // they listen on the document
+  if (!rankedOn && root.querySelector("[data-ranked] [data-place]")) { rankedOn = true; ranked(modal); }
+  liveSections(root);
+  filterFields(root);
+  root.querySelectorAll("textarea.markdown[id]").forEach(mdEditor);
+  formTabs(root);
+  kindFields(root);
+  slotPickers(root);
+  grids(root);
+  root.querySelectorAll("svg[data-flow]").forEach((svg) => {
+    const src = document.getElementById(svg.dataset.flow);
+    if (src && !svg.dataset.ready) { svg.dataset.ready = "1"; drawFlow(svg, JSON.parse(src.textContent)); }
+  });
+  // a workflow's page and its proposed versions: the graph read only, each part opening its details
+  root.querySelectorAll("[data-wf-view]").forEach((v) => {
+    const src = document.getElementById(v.dataset.wfView);
+    if (src && !v.dataset.ready) { v.dataset.ready = "1"; editor(v, JSON.parse(src.textContent)); }
+  });
+}
+
+window.PH = { MD, el, linkPicker, LINK_ASK, mentionHtml, freezeMentions, clampTripleClick, wire };  // for the live editor's script, which follows
 document.addEventListener("DOMContentLoaded", () => {
   wideTables();
   document.querySelectorAll(".avatar-menu").forEach(avatarMenu);
   document.querySelectorAll(".top form.search").forEach(searchSuggest);
-  const modal = formModal();
-  if (document.querySelector(".board [data-moves]")) boards(modal);
-  if (document.querySelector("[data-ranked] [data-place]")) ranked(modal);
-  liveSections();
+  modal = formModal();
+  wire(document);
   redrawOnSave();
   docFocus();
   holdOfficeScroll();
   saveBeforeMove();
   leaveGuard();
-  document.querySelectorAll("textarea.markdown[id]").forEach(mdEditor);
-  formTabs(document);
-  kindFields(document);
-  slotPickers(document);
-  grids(document);
-  document.querySelectorAll("svg[data-flow]").forEach((svg) => {
-    const src = document.getElementById(svg.dataset.flow);
-    if (src) drawFlow(svg, JSON.parse(src.textContent));
-  });
   const ed = document.getElementById("wf-editor");
   if (ed) editor(ed);
-  // a workflow's page and its proposed versions: the graph read only, each part opening its details
-  document.querySelectorAll("[data-wf-view]").forEach((v) => {
-    const src = document.getElementById(v.dataset.wfView);
-    if (src) editor(v, JSON.parse(src.textContent));
-  });
 });
 })();
 """

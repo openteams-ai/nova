@@ -1187,6 +1187,22 @@ def test_the_open_page_redraws_its_parts_after_a_save_and_leaves_the_document_fr
     before, url, first = _watched(app, hub, ref)
     assert _save(app.wopi, hub, ref, blob, "typed")[0] == 200
     after, _, second = _watched(app, hub, ref)
+    # the open tab as it comes back holds parts that need the page's script: tabbed form parts, a slot picker, a row
+    # grid, a markdown box and a list's filter
+    wired = (
+        '<form id="w-form"><nav class="form-tabs"><a href="#w-one">One</a><a href="#w-two">Two</a></nav>'
+        '<fieldset id="w-one" class="tabpanel"><input name="a"></fieldset>'
+        '<fieldset id="w-two" class="tabpanel"><input name="b"></fieldset><button>Save</button></form>'
+        '<div data-slots><select data-slot-day><option value="">Any</option><option value="mon">Mon</option></select>'
+        '<select data-slot-with><option value="">Anyone</option></select><select data-slot-time><optgroup label="x">'
+        '<option value="1" data-day="mon">9</option><option value="2" data-day="tue">10</option></optgroup></select></div>'
+        '<div data-grid="g"><table><thead><tr><th>A</th></tr></thead><tbody><tr><td><input name="g.0.a"></td></tr>'
+        '</tbody></table><button type="button" data-grid-add hidden>Add a row</button></div>'
+        '<label>Notes<textarea class="markdown" id="w-md" name="notes"></textarea></label>'
+        '<form><select data-filter-field><option value="">(none)</option><option value="state">State</option></select>'
+        '<span data-filter-pick="state" hidden><select><option>Open</option></select></span></form>')
+    after, put = re.subn(r'<div class="rec-tab" id="tab-details">', lambda m: m[0] + wired, after)
+    assert put == 1
     main = lambda page: re.search(r"<main[^>]*>.*</main>", page, re.S)[0]
     stub = ("const AFTER=" + json.dumps(after).replace("</", "<\\/") + ", NEW=" + json.dumps(second) + ";"
             "window.asked=[];"
@@ -1197,7 +1213,19 @@ def test_the_open_page_redraws_its_parts_after_a_save_and_leaves_the_document_fr
     look = ("const tabs=()=>document.querySelector('#tabs').textContent,"
             "head=()=>document.querySelector('figure[data-doc] .rec-file-head a[download]').getAttribute('href');"
             "const frame=document.querySelector('iframe.doc-office'),src=frame.getAttribute('src'),was=[tabs(),head()];"
-            "setTimeout(()=>{document.getElementById('out').textContent=JSON.stringify({was,now:[tabs(),head()],"
+            "const $=(s)=>document.querySelector(s),all=(s)=>document.querySelectorAll(s).length;"
+            "const used=()=>{"  # first as the redraw left them
+            "$('#w-form nav a[href=\"#w-two\"]').click();const day=$('[data-slot-day]');day.value='mon';"
+            "day.dispatchEvent(new Event('change'));$('[data-grid-add]').click();const by=$('[data-filter-field]');"
+            "by.value='state';by.dispatchEvent(new Event('change'));"
+            "const first={tab:[$('#w-one').hidden,$('#w-two').hidden],"
+            "off:$('[data-slot-time] option[value=\"2\"]').disabled,rows:all('[data-grid] tbody tr'),"
+            "editors:all('.rec-tab .md-editor'),pick:!$('[data-filter-pick]').hidden};"
+            # run again over the same nodes: nothing is made or bound twice (one click still adds one row)
+            "PH.wire(document);PH.wire($('.rec-tab'));$('[data-grid-add]').click();"
+            "return {...first,again:[all('[data-grid] tbody tr'),all('.rec-tab .md-editor'),all('#w-form .tab-next'),"
+            "all('[data-grid-remove]')]};};"
+            "setTimeout(()=>{const wired=used();document.getElementById('out').textContent=JSON.stringify({wired,was,now:[tabs(),head()],"
             "same:frame===document.querySelector('iframe.doc-office')&&frame.getAttribute('src')===src,"
             f"pages:asked.filter((u)=>String(u)!=={json.dumps(url)}&&!String(u).includes('/saves')).length}});}},20000);")
     doc = ("<!doctype html><meta charset=utf-8><body>" + main(before) + "<pre id=out></pre>"
@@ -1209,3 +1237,4 @@ def test_the_open_page_redraws_its_parts_after_a_save_and_leaves_the_document_fr
     assert got["was"][0] != got["now"][0]   # the History tab counts the new version
     assert got["same"] is True
     assert got["pages"] == 1   # one fetch of the page for one change, however often the stamp is asked
+    assert got["wired"] == {"tab": [True, False], "off": True, "rows": 2, "editors": 1, "pick": True, "again": [3, 1, 1, 3]}
