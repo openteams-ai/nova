@@ -3993,6 +3993,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                   else f"due {wfmod.due_words(st.due, rt and {f['name']: f['label'] for f in rt.fields})}"))
                 if getattr(st, "priority", None) == "urgent":
                     bits.append('<span class="badge urgent">urgent</span>')
+            if st.kind == "wait" and step_timing(st):  # how long it waits, or when it gives up
+                bits.append(e(step_timing(st)))
             when = (" " + self._cond_html(wf, st.when, "only when", st, me)
                     if st.when and st.kind != "automation" else "")
             kind = {"task": "task", "gate": "gate"}.get(st.kind, "automation")
