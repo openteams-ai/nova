@@ -4,6 +4,8 @@ on"). A script may use an underscore name of another of the overlay's own script
 import ast
 from pathlib import Path
 
+from test_openteams_sbir import firm  # noqa: F401 - firm is a fixture
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "overlays" / "openteams" / "scripts"
 
 
@@ -63,3 +65,8 @@ def test_the_check_sees_each_way_of_taking_a_private_name():
     found = private_uses({"sbir_a": script, "sbir_templates": "def _mine():\n    return __name__.__len__()\n"})
     assert sorted(f.split(" ", 1)[1] for f in found) == sorted(["_quiet", "lib._file", "lib.folders._may_read", "engine._skill",
                                                                "getattr(lib, '_body')", "t._missing", "lib.templates._mine"])
+
+
+def test_everything_its_workflows_name_is_given(firm):
+    """Installed on this Nova, the overlay names no action, data provider or guard that nothing gives."""
+    assert firm.names_not_given() == []

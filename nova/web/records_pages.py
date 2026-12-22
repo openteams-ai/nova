@@ -5523,6 +5523,10 @@ class RecordPages:
                 if hub.pack_problem and may else "")
         warn += "".join(f'<div class="card" role="status"><b>The organization pack</b>: {e(w)}</div>'
                         for w in getattr(hub, "pack_warnings", []) if may)
+        missing = hub.names_not_given() if may else []
+        if missing:
+            warn += (f'<div class="card error" role="alert"><b>Workflows</b>: {e(hub.NAMES_NOT_GIVEN)}.<ul>'
+                     + "".join(f"<li>{e(m)}</li>" for m in missing) + "</ul></div>")
         body = (warn + "<p class='muted'>A module adds groups, record types, workflows and views, and may add fields to "
                 "types another module owns (shown with +). Modules build on each other: one module's records can point "
                 "at another's, and its workflow can send them there for review.</p>"

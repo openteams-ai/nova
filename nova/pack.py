@@ -326,6 +326,25 @@ class Pack:
             return True
         return name.startswith("own.") and bool(self.actions_fn) and name in self.actions_fn()
 
+    def knows_provider(self, name: str) -> bool:
+        """Whether a step may read or warn with this data provider: a core one or a part's."""
+        from .engine import CORE_PROVIDERS
+        return name in CORE_PROVIDERS or name in self.providers
+
+    def missing_names(self, wf) -> list[tuple[str, str, str]]:
+        """``(where, kind, name)`` for each action, data provider and start guard ``wf`` names that nothing loaded gives:
+        ``where`` is "step <id>", "on_cancel <id>" or "its start", ``kind`` "action", "provider" or "guard"."""
+        out = []
+        if wf.start_guard and wf.start_guard not in self.guards:
+            out.append(("its start", "guard", wf.start_guard))
+        for where, steps in (("on_cancel", wf.on_cancel), ("step", wf.steps)):
+            for s in steps:
+                if s.action and not self.knows_action(s.action):
+                    out.append((f"{where} {s.id}", "action", s.action))
+                names = [c[9:] for c in s.context if c.startswith("provider:")] + ([s.warn] if s.warn else [])
+                out += [(f"{where} {s.id}", "provider", n) for n in names if not self.knows_provider(n)]
+        return out
+
     def action_param_specs(self, action: str) -> tuple[list | None, bool]:
         """``(parameters, open)`` an action declares (field specs; ``open``: any other name is kept too), or ``(None,
         False)`` when it declares none (it stays unchecked)."""
@@ -362,7 +381,7 @@ class Pack:
 
     def check_workflow(self, wf) -> list[str]:
         """Pack-level checks of a parsed workflow (groups, skills, actions, schemes exist)."""
-        from .engine import CORE_ACTIONS, CORE_PROVIDERS
+        from .engine import CORE_ACTIONS
 
         problems = []
         roles = self.role_ids()
@@ -416,9 +435,9 @@ class Pack:
                                         f"too (record:<scheme>): the file is that record's")
                 elif c.startswith("provider:"):
                     name = c[9:]
-                    if name not in CORE_PROVIDERS and name not in self.providers:
+                    if not self.knows_provider(name):
                         problems.append(f"step {s.id}: context {c!r}: there is no provider {name!r}")
-            if s.warn and s.warn not in CORE_PROVIDERS and s.warn not in self.providers:
+            if s.warn and not self.knows_provider(s.warn):
                 problems.append(f"step {s.id}: warn {s.warn!r}: there is no provider {s.warn!r}")
         return problems
 

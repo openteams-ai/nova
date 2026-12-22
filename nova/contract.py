@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.87"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.88"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -133,6 +133,7 @@ CORE_CONTRACT = "1.87"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.85: no demo: ``nova init --demo`` and ``nova module install --demo`` are gone, and so are ``Hub.install(..., demo=)``, ``Hub.as_of`` (use ``clock.back_dated``), ``Hub.is_demo``, a module's or connector's ``demo(hub)`` and ``DEMO_REPLACES``, and an overlay's ``scripts/demo.py``; the ``demo`` flag is no longer written to ``organization.installed`` (an older track keeps it)
 # 1.86: an overlay's scripts may declare ``ACTION_PARAMS`` (action id -> its parameters, field specs, ``[]`` for none) as a literal table, read from the bytes that are hashed and never run (``overlay_scripts.declared_params``), so the editor draws a typed form for the overlay's own actions and a workflow's step is checked against them as against a module's; it names only an action the scripts give, a table not written out is refused; nothing stored is changed
 # 1.87: ``Engine.skill_of(run, step)``, the skill behind a step at the version its run started with, for module and overlay code (it was the private ``_skill``); nothing stored is changed
+# 1.88: a workflow in force that names an action, data provider or start guard nothing loaded gives (a module or an overlay's code stopped offering it) is said, naming the workflow, the step and the name: when a command opens the hub, in ``nova overlay status`` and to policy owners on the Modules page; nothing is switched off and nothing stored is changed
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

@@ -10970,6 +10970,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out.append({"workflow": wf, "row": r, "proposed": pending.get(r["workflow_id"], 0)})
         return out
 
+    NAMES_NOT_GIVEN = ("a workflow in force names what Nova does not have, so that step or start fails when it is reached: "
+                       "approve a version of the workflow that does not name it, or upgrade what it came from")
+
+    def names_not_given(self) -> list[str]:
+        """Each action, data provider and start guard a workflow in force names that nothing loaded gives, in words: what a
+        module or an overlay's code stopped offering after the workflow was approved. What belongs to a part that is
+        already said not to be running (the organization pack, a module, a connector) is left to that warning. It only
+        says: nothing is switched off."""
+        if not self.pack:
+            return []
+        quiet = [*self.module_problems, *self.connector_problems, *([self.pack.id] if self.pack_problem else [])]
+        return [f"the {w['workflow'].id} workflow, {where}: there is no {kind} {name!r}"
+                for w in self.workflows() for where, kind, name in self.pack.missing_names(w["workflow"])
+                if not name.startswith(tuple(f"{part}{mark}" for part in quiet for mark in ".-"))]
+
     def versions(self, wid: str) -> list[dict]:
         return self.db.workflow_versions.find({"workflow_id": wid}, sort=[("version", DESC)])
 

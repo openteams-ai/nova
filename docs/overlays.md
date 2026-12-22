@@ -76,6 +76,13 @@ has any `.py` in it is loaded only when pinned: `--sha256` or `NOVA_SEED_SHA256`
 A database set up before this keeps its copy the next time Nova opens it, when the folder is there and is what was put into
 force; until then it reads the folder, so keep it in place for that one start.
 
+A workflow in force may name an action, a data provider or a start guard that nothing gives any more: a module's new version
+dropped it, or an overlay's code did, after the workflow was approved. Nova starts, everything else runs, and it says which
+workflow, step and name, wherever a command opens the hub (`nova serve`), in `nova overlay status` and to policy owners on
+the Modules page. That step or start fails when it is reached until a version of the workflow without the name is approved.
+(What belongs to a module, connector or overlay code already said not to be running is left to that warning.) A record
+type's `check` or `writes` code is not looked at here: a move that names code that is not there refuses.
+
 ## Definitions are JSON, with remarks and no comments
 
 A definition's text (every definition file of a module, an overlay, the base organization and a connector: `pack.json`,
