@@ -1,7 +1,7 @@
 """A view's timeline, drawn on the server as SVG: each record a bar from one date to another, in bands by a field, with
 a line across for today.
 
-Like ``flowmap.py`` it is geometry first: ``layout`` takes days in and gives numbers out (the same every time, nothing
+It is geometry first: ``layout`` takes days in and gives numbers out (the same every time, nothing
 random), and ``draw`` writes them as SVG. Nothing in it moves a record, and it needs no script: each bar is a link to
 its record (with a tooltip in words), and the dates are also in a table below the chart (``<details>``), so no date is
 read from position or colour alone.
