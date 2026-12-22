@@ -2530,7 +2530,7 @@ status: never a field's value, a hidden input or a cookie.
 
 ```python
 OUTSIDE = {"openteams-sbir-topic": "the title and description of one solicitation topic and its solicitation, written by the agency"}
-UNREAD = {"openteams.sbir-fill-document": {"params": ["fields", "gaps", "agent", "by_kind", "outside"],
+UNREAD = {"openteams.sbir-fill-document": {"params": ["fields", "notes", "gaps", "agent", "by_kind", "outside"],
           "words": "writes the analyst agent's answers, as it wrote them, into one chunk of the fields of a submission's documents"}}
 ```
 

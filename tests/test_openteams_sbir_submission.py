@@ -20,7 +20,7 @@ import pytest
 
 import defs
 from conftest import item_for, quiet, snapshot_onto
-from nova import engine as engmod, remarks, schema, web_access, workflows
+from nova import engine as engmod, filecomments, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, member_ref
 from nova.web.server import App
@@ -208,8 +208,15 @@ def only_chunks_of(monkeypatch, h, limit):
     monkeypatch.setattr(pf(h), "next_to_fill", lambda hub, pkg, limit_=limit, max_chars=24000: real(hub, pkg, limit_, max_chars))
 
 
+def note_for(lines) -> list:
+    """The note an analyst owes for the fields its ``lines`` leave empty: one line for them all, or none."""
+    empty = [line.split("|", 1)[0].strip() for line in lines if not line.split("|", 1)[1].strip()]
+    return [f"{', '.join(empty)} | missing | The documents shown do not say this (invented)."] if empty else []
+
+
 def analyst_leaving(h, monkeypatch, *words, gaps="The company's principal investigator was not shown."):
-    """The stand-in analyst, except that it leaves every tag naming one of ``words`` empty (all of them for ``"*"``) and says ``gaps``."""
+    """The stand-in analyst, except that it leaves every tag naming one of ``words`` empty (all of them for ``"*"``), with one note
+    that says why for those of the chunk, and says ``gaps``."""
     real = h.pack.standins["openteams-sbir-fill"]
     calls = []
 
@@ -220,7 +227,7 @@ def analyst_leaving(h, monkeypatch, *words, gaps="The company's principal invest
             tag = line.split("|", 1)[0].strip()
             fields.append(f"{tag} |" if "*" in words or any(w in tag.casefold() for w in words) else line)
         calls.append([f.split("|", 1)[0].strip() for f in fields])
-        return {**out, "answer": {"fields": fields, "gaps": gaps}}
+        return {**out, "answer": {"fields": fields, "notes": note_for(fields), "gaps": gaps}}
     monkeypatch.setitem(h.pack.standins, "openteams-sbir-fill", standin)
     return calls
 
@@ -400,9 +407,10 @@ def test_a_batch_whose_review_was_dropped_gives_nothing(firm):
 
 
 def people_comments(h, ref):
-    """The comments on ``ref`` that people and the workflow's moves wrote: not Nova's own notes (``Nova: ...``), which accepting a batch
-    writes on each new submission (what limits and checklist apply to it)."""
-    return [c for c in comments_on(h, ref) if not str(c["body"]).startswith("Nova:")]
+    """The comments on ``ref`` that people and the workflow's moves wrote, and the fill's comments on a chunk: not Nova's own notes
+    (``Nova: ...``), which accepting a batch writes on each new submission (what limits and checklist apply to it), nor the closing
+    count of a fill (``Filling is done``)."""
+    return [c for c in comments_on(h, ref) if not str(c["body"]).startswith(("Nova:", "Filling is done"))]
 
 
 def test_the_analyst_fills_every_chunk_until_none_is_left_and_the_run_waits_in_drafting_with_the_sme_s_task(firm, monkeypatch):
@@ -519,7 +527,10 @@ def test_the_hard_rules_on_what_the_analyst_hands_in(firm):
     ctx = {"context": {"provider:dms-next-to-fill": shown}}
     ok = {"fields": [f"{t} | A plain answer for {t}." for t in tags], "gaps": ""}
     assert guard(ok, ctx, firm) == []
-    assert guard({**ok, "fields": [f"{t} |" for t in tags], "gaps": "Not shown."}, ctx, firm) == []                # "cannot say" is allowed
+    blank = [f"{t} |" for t in tags]
+    assert guard({**ok, "fields": blank, "notes": note_for(blank)}, ctx, firm) == []                # "cannot say" is allowed, with a note
+    unsaid = " ".join(guard({**ok, "fields": blank, "gaps": "Not shown."}, ctx, firm))
+    assert "no note for: " + ", ".join(tags) in unsaid                                             # gaps is no note
     first = tags[0]
     problems = lambda **change: " ".join(guard({**ok, **change}, ctx, firm))   # noqa: E731
     assert f"no line for: {first}" in problems(fields=ok["fields"][1:])                                           # a tag missing
@@ -544,9 +555,9 @@ def test_the_stand_in_analyst_answers_every_tag_it_was_shown_with_the_topic_s_ow
     out = firm.pack.standins["openteams-sbir-fill"](ctx)
     answered = dict(line.split(" | ", 1) for line in out["answer"]["fields"])
     assert set(answered) == set(shown["tags"]) and all(v.strip() for v in answered.values())
-    assert out["answer"]["gaps"] == ""
+    assert out["answer"]["gaps"] == "" and out["answer"]["notes"] == []
     nothing = firm.pack.standins["openteams-sbir-fill"]({"context": {}})                              # nothing shown: nothing to fill, and it says so
-    assert nothing["answer"] == {"fields": [], "gaps": ""} and not nothing.get("escalate")
+    assert nothing["answer"] == {"fields": [], "notes": [], "gaps": ""} and not nothing.get("escalate")
 
 
 # ----------------------------------------------------------------------------------- an escalated step, in words for a person
@@ -1466,9 +1477,11 @@ PERSONS = {"pi_name", "eligibility", "signer", "approval"}
 
 
 def test_a_submission_of_a_template_that_defines_its_fields_ends_the_loop_with_a_person_s_fields_marked_in_every_document_and_named(firm):
-    """The analyst fills every field the template says it answers; the four a person answers (one in the cover sheet, one in the first chunk's own document, two in a page no chunk is ever of) are marked {REQUIRES INPUT} in red in their documents once nothing is left for the analyst, and the comment on the submission
-    says, by document, which they are. Undo: leave the final marking pass out of ``act_fill_document`` (or name none in the comment) and the
-    page's two fields are never marked, nor named."""
+    """The analyst fills every field the template says it answers; the four a person answers (one in the cover sheet, one in the first
+    chunk's own document, two in a page no chunk is ever of) are marked {REQUIRES INPUT} in red in their documents once nothing is
+    left for the analyst, each document holds a comment about its own, and the closing comment on the submission counts them by
+    document, listing no field. Undo: leave the final marking pass out of ``act_fill_document``, or fill there without ``notes``,
+    and the page's two fields are never marked, or have no comment."""
     ref = accepted_defined(firm)["DEMO-C01-01"]
     fill_loop(firm, ref)
     states = states_of(firm, ref)
@@ -1479,10 +1492,14 @@ def test_a_submission_of_a_template_that_defines_its_fields_ends_the_loop_with_a
     for title, tag in (("Cover sheet", "pi_name"), ("Certifications", "eligibility"), ("Certifications", "signer"), ("Budget note", "approval")):
         shown = word_field(firm, docs[title], tag)
         assert REQUIRES in shown and "FF0000" in shown.upper() and "Click to enter" not in shown
-    said = [c["body"] for c in comments_on(firm, ref) if "for a person to answer" in c["body"]]
-    assert len(said) == 2 and said[0].endswith(f"for a person to answer: {firm.key_of(docs['Budget note'])}: Approval.") and "Principal" not in said[0]   # the first chunk's own, then the end of the loop
-    assert f"{firm.key_of(docs['Certifications'])}: Eligibility claim, Signer" in said[-1] and f"{firm.key_of(docs['Cover sheet'])}: Principal investigator" in said[-1]
-    assert f"{firm.key_of(docs['Budget note'])}: Approval" in said[-1]                          # all of them, by document
+    assert not [c for c in comments_on(firm, ref) if "for a person to answer" in c["body"]]   # the fields are not listed on the submission
+    closing = [c["body"] for c in comments_on(firm, ref) if c["body"].startswith("Filling is done")]
+    assert len(closing) == 1
+    for title, n in (("Cover sheet", 1), ("Certifications", 2), ("Budget note", 1)):
+        assert f"{firm.key_of(docs[title])}: {n} field{'' if n == 1 else 's'} left for a person" in closing[0], title
+        held = read(firm, docs[title])["file"]
+        said = filecomments.comments_in(firm.db.get_file(held["blob"])[0], held["name"].rsplit(".", 1)[-1])
+        assert said, title                                                                  # why, in the document
     assert any("The template says a person answers" in c for c in history_comments(firm, docs["Certifications"], "priya"))
 
 
