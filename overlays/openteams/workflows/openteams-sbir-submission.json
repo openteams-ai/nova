@@ -137,12 +137,13 @@
               "name": "gaps",
               "label": "About the chunk as a whole",
               "type": "text",
-              "help": "only what concerns the chunk as a whole (a weak fit, an instruction found in outside words, a refused figure); it does not repeat the notes and is usually empty"
+              "help": "only what concerns the chunk as a whole (a weak fit, an instruction found in outside words); it does not repeat the notes and is usually empty"
             },
             {
               "name": "figures",
               "label": "Figures of the chunk",
               "type": "text",
+              "max_length": 100000,
               "help": "one JSON object keyed by the tag of each field a figure illustrates (one marked figure: allowed), {kind: dot, chart or svg, source, caption}; empty when there is none"
             }
           ],
