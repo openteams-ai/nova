@@ -128,7 +128,9 @@ def notes_of(raw, empty=()) -> tuple[list[dict], list[str]]:
     """The analyst's ``notes`` (a list of lines, or text of them) as ``([{"keys": [tag, ...], "kind", "words"}], lines that do not
     read)``. A line is ``TAG, TAG | kind | the words``; tags are separated by commas or semicolons, the one that asks the question
     first. ``kind`` is a key of :data:`KINDS`; when it is missing or is none of them, everything after the tags is the words, and
-    the kind is ``missing`` when one of the tags is in ``empty`` (the fields left empty), else ``check``."""
+    the kind is ``missing`` when one of the tags is in ``empty`` (the fields left empty), else ``check``. A ``check`` note with a
+    tag in ``empty`` is ``missing`` too: a blank has nothing to check, and the closing comment must count why it is blank. It is
+    not refused, so that a small model is not asked over and over."""
     empty = {str(t).casefold() for t in empty}
     out, bad = [], []
     for line in raw if isinstance(raw, list) else str(raw or "").splitlines():
@@ -143,8 +145,11 @@ def notes_of(raw, empty=()) -> tuple[list[dict], list[str]]:
             continue
         word, _, words = rest.partition("|")
         kind = word.strip().strip("*`:. ").casefold()
+        blank = any(t.casefold() in empty for t in tags)
         if kind not in KINDS:
-            kind, words = "missing" if any(t.casefold() in empty for t in tags) else "check", rest
+            kind, words = "missing" if blank else "check", rest
+        elif kind == "check" and blank:
+            kind = "missing"
         out.append({"keys": tags, "kind": kind, "words": _note_words(words)})
     return out, bad
 
@@ -548,8 +553,8 @@ def _closing(hub, ref: str) -> str:
     """The closing comment's words: for each document of the submission, how many fields are left for a person, why, and how many
     comments ask to check a value; a document with neither is left out. All of it is read from the files themselves: the fields
     left, and of those the ones the template says a person answers, through document control; why, by the lead of each comment
-    (a line of one: a workbook keeps two notes on one cell as one). Empty when the package has no field at all (there was
-    nothing to fill)."""
+    (a line of one: a workbook keeps two notes on one cell as one). A comment a person has resolved is settled and not counted.
+    Empty when the package has no field at all (there was nothing to fill)."""
     lib = _lib(hub)
     lines, fields_in_all = [], 0
     for docref, doc in lib.package_documents(hub, ref):
@@ -559,7 +564,8 @@ def _closing(hub, ref: str) -> str:
         fields = lib.file_fields(*got) or []
         fields_in_all += len(fields)
         left = [f["key"] for f in fields if f["state"] != "filled"]
-        said = [line for c in filecomments.comments_in(*got) for line in str(c.get("text") or "").split("\n")]
+        said = [line for t in filecomments.threads(filecomments.comments_in(*got)) if not t["resolved"]
+                for c in t["comments"] for line in str(c.get("text") or "").split("\n")]
         check = sum(1 for t in said if t.startswith(KINDS["check"] + ":"))
         parts = []
         if left:

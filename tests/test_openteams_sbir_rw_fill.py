@@ -452,6 +452,8 @@ def test_notes_of_reads_the_tags_the_kind_and_the_words_and_is_tolerant_of_a_mis
                    {"keys": ["eligibility"], "kind": "check", "words": "The statement commits the firm."},
                    {"keys": ["signer"], "kind": "missing", "words": ""}]
     assert bad == ["no bar here", "two words | missing | x"]
+    assert [n["kind"] for n in _module().notes_of(["rate | check | a", "start, city | check | b", "city | decision | c"],
+                                                  empty={"rate", "start"})[0]] == ["missing", "missing", "decision"]
 
 
 def test_a_blank_with_no_note_is_refused_naming_the_tag_and_a_person_s_hand_in_needs_none():
@@ -581,6 +583,53 @@ def test_one_closing_comment_counts_by_document_what_is_left_for_a_person_and_is
     run = {"id": "run-late", "workflow_id": "openteams-sbir-submission", "record": ref, "started_by": "priya"}
     firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": [], "gaps": ""}, firm.member(AGENT))
     assert len(closing_of(firm, ref)) == 1
+
+
+def test_a_check_note_on_a_field_left_empty_is_taken_as_missing_information_and_counted(firm, monkeypatch):
+    """A blank has nothing to check: an analyst that says "check" of one is not refused, its comment begins "Information
+    missing:" and the closing comment counts it. Undo: leave the kind as given in ``notes_of``."""
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    answering(firm, monkeypatch, {"pi_name": ""}, ["pi_name | check | Nobody is named to lead it."])
+    fill_loop(firm, ref)                                                    # through the guard: taken at the first asking
+    cover = package_docs(firm, ref)["Cover sheet"]
+    assert [c["text"] for c in file_comments(firm, cover)] == ["Information missing: Nobody is named to lead it."]
+    assert f"{firm.key_of(cover)}: 1 field left for a person (1 question with information missing)." in closing_of(firm, ref)[0]["body"]
+
+
+def resolve_comments(firm, doc, starting: str):
+    """A person settles the comment of a Word document that begins with ``starting``, as the office editor saves it."""
+    import io
+    import zipfile
+    held = read(firm, doc)["file"]
+    data = firm.db.get_file(held["blob"])[0]
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    comment = next(m for m in re.findall(r"<w:comment\b.*?</w:comment>", parts["word/comments.xml"].decode(), re.S)
+                   if starting in re.sub(r"<[^>]+>", "", m))
+    para = re.findall(r'w14:paraId="([0-9A-F]+)"', comment)[-1]
+    ext = parts["word/commentsExtended.xml"].decode()
+    done, n = re.subn(rf'(w15:paraId="{para}"[^>]*?w15:done=")0"', r'\g<1>1"', ext)
+    assert n == 1, ext
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, body in parts.items():
+            z.writestr(name, done if name == "word/commentsExtended.xml" else body)
+    att = firm.add_file(firm.member("priya"), "Document", out.getvalue(), held["name"], held.get("type") or "application/octet-stream")
+    firm.update_record(firm.member("priya"), doc, {"file": att})
+
+
+def test_the_closing_count_leaves_out_a_comment_a_person_has_resolved(firm, monkeypatch):
+    """A person may settle a comment before the last chunk is filled: a resolved one is counted neither as a reason nor as
+    something to check, while its field, still empty, is counted as left. Undo: count every comment in ``_closing``."""
+    ref, docs = filled_with_notes(firm, monkeypatch)
+    cover = docs["Cover sheet"]
+    key = firm.key_of(cover)
+    assert f"{key}: 1 field left for a person (1 decision needed), 1 to check." in firm._lib.fill._closing(firm, ref)
+    resolve_comments(firm, cover, "Please check:")
+    assert f"{key}: 1 field left for a person (1 decision needed). " in firm._lib.fill._closing(firm, ref) + " "
+    resolve_comments(firm, cover, "Decision needed:")
+    assert [c["resolved"] for c in file_comments(firm, cover)] == [True, True]
+    assert f"{key}: 1 field left for a person. " in firm._lib.fill._closing(firm, ref) + " "
 
 
 def test_a_submission_with_nothing_left_says_so_in_one_sentence(firm):
