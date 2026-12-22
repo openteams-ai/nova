@@ -511,6 +511,12 @@ that holds one and leaves the others to Collabora. Collabora, saving a file, als
 field that holds several and puts the others after it, so a document with such a field has every field written by Nova. The words of a comment are escaped and never read as anything but words; the
 writers are the core's (`nova/filecomments.py`, contract 1.80).
 
+## How a drawn figure looks
+
+`lib/figures.py` draws a figure from a source (`dot`, a JSON `chart` spec, or `svg`). `GUIDE`, a constant there, is the plain
+text an agent reads before it writes one: which kind for what, the 680-unit canvas (the page's text width), the colours, the
+text sizes, the room a label needs, and one worked example. It says nothing about any one organization.
+
 ## Version 11 (from 10)
 
 | Before | Now |

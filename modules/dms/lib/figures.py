@@ -43,6 +43,52 @@ class FigureError(ValueError):
     """The source cannot be drawn; the message says why, in words a person or an agent can act on."""
 
 
+# What an agent is told before it draws (generic: nothing here is about any one organization or kind of document).
+GUIDE = """\
+Drawing a figure
+
+Pick the kind by what the figure shows:
+- svg: a flow, an architecture or a concept. You design it yourself.
+- chart: numbers (bar, line) and schedules (gantt). Nova draws it from a JSON spec:
+  {"type": "bar", "x": ["North", "South"], "y_label": "Hours", "series": [{"name": "Today", "values": [12, 9]}]}
+  {"type": "line", ...the same keys...}
+  {"type": "gantt", "tasks": [{"name": "Trial", "start": 1, "end": 3, "group": "Phase 1"},
+   {"name": "Go live", "at": 4, "milestone": true}]}   (start, end, at: month numbers or ISO dates)
+- dot: only for a graph with too many nodes to place by hand.
+
+Every figure:
+- One idea per figure. Use the words of the text around it, and the same names.
+- No title inside: the caption is under the figure.
+
+An svg figure:
+- 3 to 7 boxes. Canvas: viewBox="0 0 680 H", width="680", height="H"; 680 units is the page's text width.
+  White background; font-family="Helvetica, Arial, sans-serif" on the <svg> element.
+- Colours: ink #17324d, muted text #5b6675, blue #1f5fbf, pale blue fill #eef3fb, teal #2a8c82,
+  amber #e0a030, grey #c9d1da, grid #e3e8ee.
+- Text: labels 14 to 16, notes 12.5, never under 12.
+- A label is about 0.56 x font-size wide for each character (bold 0.6). Leave 12 units of padding on each
+  side of it inside its box. Too long: widen the box, or write a second <text> line under the first.
+- Boxes: rx 8 to 10, stroke-width 1.5. One filled box (blue, white text) for the main thing.
+- Arrows: muted (#5b6675), small heads, straight or with square turns, never across a box or any text.
+  Leave 40 units or more between boxes that an arrow joins.
+- Set sizes and places with attributes: no <style>, no dominant-baseline. To centre a line of text in a box,
+  use text-anchor="middle" with y = the box's middle + 5.
+- No scripts, links, images or references to anything outside the file.
+
+Example:
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 186" width="680" height="186" font-family="Helvetica, Arial, sans-serif">
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b6675"/></marker></defs>
+<rect width="680" height="186" fill="#ffffff"/>
+<g fill="#eef3fb" stroke="#1f5fbf" stroke-width="1.5"><rect x="20" y="24" width="170" height="80" rx="9"/><rect x="490" y="24" width="170" height="80" rx="9"/></g>
+<rect x="255" y="24" width="170" height="80" rx="9" fill="#1f5fbf"/>
+<g text-anchor="middle" font-size="15" font-weight="bold" fill="#17324d"><text x="105" y="59">Request</text><text x="575" y="59">Work plan</text><text x="340" y="59" fill="#ffffff">Triage</text></g>
+<g text-anchor="middle" font-size="12.5" fill="#5b6675"><text x="105" y="83">a form or an email</text><text x="575" y="83">one owner for each job</text><text x="340" y="83" fill="#dce8fa">checked and ranked</text></g>
+<g fill="none" stroke="#5b6675" stroke-width="1.5" marker-end="url(#head)"><path d="M190 64H253"/><path d="M425 64H488"/><path d="M340 104V144H105V106" stroke-dasharray="5 4"/></g>
+<text x="222" y="163" text-anchor="middle" font-size="12.5" fill="#5b6675">asks for missing details</text>
+</svg>
+"""
+
+
 # ------------------------------------------------------------------------------------------------------------ the SVG cleaner
 _DROP_ELEMENTS = {"script", "foreignobject", "iframe", "object", "embed", "set", "animate", "handler", "listener"}
 _URL = re.compile(r"url\(\s*(['\"]?)(.*?)\1\s*\)", re.I | re.S)

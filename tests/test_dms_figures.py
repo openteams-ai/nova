@@ -53,6 +53,30 @@ GANTT = {"type": "gantt", "title": "Schedule", "tasks": [
     {"name": "Review", "start": 9, "end": 9, "group": "Phase 2"}, {"name": "Launch", "milestone": True, "start": 9}]}
 
 
+def example_of(guide: str) -> str:
+    return guide[guide.index("<svg xmlns"):guide.rindex("</svg>") + 6]
+
+
+def test_the_drawing_guide_is_short_and_about_no_one_in_particular(fig):
+    assert len(fig.GUIDE.strip().splitlines()) <= 60
+    low = fig.GUIDE.lower()
+    for word in ("proposal", "sbir", "client", "contract", "openteams"):
+        assert word not in low, word
+    for colour in ("#17324d", "#5b6675", "#1f5fbf", "#eef3fb", "#2a8c82", "#e0a030", "#c9d1da", "#e3e8ee"):
+        assert colour in low, colour
+    assert all(kind in low for kind in fig.KINDS)
+
+
+def test_the_guides_example_is_drawn_as_written(fig):
+    src = example_of(fig.GUIDE)
+    out = parsed(fig.draw("svg", src)["svg"])
+    written = ET.fromstring(src)
+    assert out.get("viewBox").split()[2] == out.get("width") == "680"
+    # the cleaner takes nothing out of it
+    assert [(e.tag, sorted(e.attrib.items())) for e in out.iter()] == [(e.tag, sorted(e.attrib.items())) for e in written.iter()]
+    assert 3 <= len([r for r in out.iter(SVG + "rect") if r.get("x")]) <= 7
+
+
 def test_dot_draws_valid_svg(fig, need_dot):
     out = fig.draw("dot", "digraph { rankdir=LR; a -> b -> c; a -> c }")
     root = parsed(out["svg"])
