@@ -76,7 +76,7 @@ def sha256(base_sha: str, scripts: dict[str, bytes] | None) -> str:
 
 def run(overlay_dir: Path, overlay_id: str, scripts: dict[str, bytes], base_module=None) -> types.SimpleNamespace:
     """Run the scripts (the bytes that were hashed), each as a module of its own, in name order. Returns a namespace
-    of them by name (``ns.sbir`` is scripts/sbir.py)."""
+    of them by name (``ns.helpers`` is scripts/helpers.py)."""
     ns = types.SimpleNamespace()
     prefix = f"nova_overlay_{overlay_id.replace('-', '_')}"
     for path in sorted(scripts):
