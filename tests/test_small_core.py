@@ -292,3 +292,27 @@ def test_what_an_action_stores_for_others_names_a_closed_record_to_no_one_but_a_
     told = hub.db.items.find({"assignee": "finn", "kind": "notice"})
     mentioned = [i["title"] for i in told if "mentioned" in i["title"]]
     assert mentioned and all(t.endswith(f"“Errand about {SECRET}”") for t in mentioned), mentioned  # for Finn, in his words
+
+
+def test_a_plural_in_ies_or_es_is_the_same_word_as_its_singular_to_search():
+    """``sources.stem`` only has to agree with itself: a document's words and a question's meet."""
+    assert sources.stem("studies") == sources.stem("study") == "study"
+    assert sources.stem("boxes") == sources.stem("box") == "box" and sources.stem("searches") == "search"
+
+
+def test_a_link_from_a_part_of_a_word_file_to_the_web_is_no_part_of_the_file():
+    """``office_flip.rels``: the relationships of a part that lead to another part of the package."""
+    import io
+    import zipfile
+    from pathlib import Path
+
+    from nova import pack as packmod
+    flip = packmod._load_module(Path(__file__).resolve().parents[1] / "modules" / "dms", "dms").lib.office_flip
+    ns = "http://schemas.openxmlformats.org/package/2006/relationships"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("word/_rels/document.xml.rels",
+                    f'<Relationships xmlns="{ns}"><Relationship Id="r1" Type="image" Target="media/a.png"/>'
+                    f'<Relationship Id="r2" Type="hyperlink" Target="https://example.org/" TargetMode="External"/></Relationships>')
+    with zipfile.ZipFile(buf) as zf:
+        assert flip.rels(zf, "word/document.xml") == {"r1": ("image", "word/media/a.png")}

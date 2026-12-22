@@ -311,3 +311,28 @@ def test_a_file_with_no_drop_downs_or_a_drop_down_of_no_row_is_refused_in_the_wo
     gone = Stub(None, ROWS)
     with pytest.raises(ValueError, match="no Word file"):
         run(gone, lib, "dms.read-table-choices", READ)
+
+
+# ------------------------------------------------------------------------------------- the file as people have it now
+def test_the_current_file_is_the_copy_open_in_the_editor_until_it_is_a_version(lib):
+    """``current_file``: what has been written in the office editor and not saved yet, else the record's file."""
+    h = Stub(template(), [])
+    saved = h.files[h.rec["file"]["blob"]]
+    assert lib.word_tables.current_file(h, "Plan/p1", h.rec, "file") == saved
+    working = h._keep(b"being written", "plan.docx")["blob"]
+    asked = []
+
+    class Drafts:
+        def find(self, query):
+            asked.append(query)
+            return [{"working": None}, {"working": working}]
+    h.db.__class__ = type("WithDrafts", (_Db,), {"__getitem__": lambda self, name: Drafts()})
+    assert lib.word_tables.current_file(h, "Plan/p1", h.rec, "file") == b"being written"
+    assert asked == [{"ref": "Plan/p1", "field": "file", "base": h.rec["file"]["blob"]}]   # only a copy of this version
+    assert lib.word_tables.current_file(h, "Plan/p1", {"file": None}, "file") is None
+
+
+def test_a_reference_in_a_cell_is_said_by_its_key_else_its_id(lib):
+    h = Stub(None, [])
+    said = lambda v: lib.word_tables.shown(h, {"type": "reference"}, v)
+    assert said({"reference": "Plan/p1"}) == "PLAN-1" and said("Plan/p2") == "p2" and said("in words") == "in words"
