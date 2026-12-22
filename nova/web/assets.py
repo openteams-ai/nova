@@ -1121,6 +1121,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .fl-node .ai{fill:var(--discovery-bg)}.fl-node text.ai-t{fill:var(--discovery-fg);font-size:9px;font-weight:800}
 .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;line-height:16px;color:var(--subtle);margin:8px 4px}
 .legend span{display:inline-flex;align-items:center;gap:4px}
+.legend .ki{display:inline-grid;gap:0}  /* a key's letter stands in the middle of its badge */
 .board-legend{margin:8px 4px;font-size:12px;color:var(--subtle)}.board-legend ul{display:flex;flex-wrap:wrap;gap:6px 16px;margin:6px 0;padding:0}
 .board-legend li{display:inline-flex;align-items:center;gap:4px}
 
@@ -2553,7 +2554,7 @@ function editor(root, boot) {
           tip: `${stepTitle(a)} — done automatically (${doKind(a)})${a.when ? ", only when " + said(a.when) : ""}`,
           label: "Automation: " + stepTitle(a), pick: can(keyOf("do", a, n.owner), () => choose("do", a, n.owner)) });
       }
-      const s = n.obj, note = automated(s) ? "automated" : outOf(s.id).length ? "" : "ends here";
+      const s = n.obj, ends = !outOf(s.id).length, note = automated(s) ? "automated" : ends ? "ends here" : "";
       const ins = n.ins.map((a, k) => ({  // a record already further on enters here, when its condition holds
         h: LINE + STEP * (n.inLines[k].length - 1), lines: n.inLines[k].map((t) => ({ t, s: true })), on: isSel(a),
         title: `${stepTitle(a)}: a record enters here when ${said(a.when)}`,
@@ -2567,37 +2568,50 @@ function editor(root, boot) {
           pick: can(`work:${s.id}:${w.id}`, () => choose("work", w, s)) };
       });
       return Object.assign(box, { title: fit(stateName(s.id), n.w - 24 - (note ? textWidth(note, S_FONT) + 8 : 0), N_FONT),
-        note, tone: TONES[s.tone] || "default", rows: [...ins, ...rows], lines: s.work.length ? [] : ["No work here: it waits"],
+        note, tone: TONES[s.tone] || "default", rows: [...ins, ...rows], lines: s.work.length ? [] : [ends ? "No work here" : "No work here: it waits"],
         on: isSel(s), tip: stateName(s.id) + (s.help ? " — " + s.help : ""), label: "State: " + stateName(s.id),
         pick: can("state:" + s.id, () => choose("state", s)) });
     });
     const wires = [];
     const wire = (from, to, o) => wires.push(Object.assign({ id: "w" + wires.length, from, to,
       back: from === to || back.has(from + ">" + to) }, o));
-    const named = (text, tip, pick, fn) => ({ text: fit(text, 210, L_FONT), tip, label: tip, pick: can(pick, fn) });
+    const named = (text, tip, label, pick, fn) => ({ text: fit(text, 210, L_FONT), tip, label, pick: can(pick, fn) });
+    // a name alone ("Withdraw the submission") is the same on many ways: what is read aloud says from where to where
+    const fromTo = (e, to) => ", from " + stateName(e.from) + (to ? " to " + stateName(to) : ", not going anywhere yet");
+    const byId = new Map(boxes.map((b) => [b.id, b]));
     for (const c of chains) {
       const e = c.e, from = c.type === "start" ? null : stateById(e.from), auto = !!from && automated(from);
       const cond = c.type !== "start" && !!e.when, on = edgeOn(e);
       const name = c.type === "start" ? e.label || "Filed" : edgeName(e);
       const n = c.type !== "start" ? e.do.length : 0;  // what it runs
-      const tip = (c.type === "start" ? "where a record enters" : name + (e.when ? (auto ? " — when " : " — offered only when ") + said(e.when) : auto ? " — otherwise" : ""))
-        + (auto ? "; taken automatically, with no one's click" : "") + (n ? `; runs ${n} automation${n === 1 ? "" : "s"} on the way` : "");
+      const when = e.when ? (auto ? " — when " : " — offered only when ") + said(e.when) : auto ? " — otherwise" : "";
+      const more = (auto ? "; taken automatically, with no one's click" : "") + (n ? `; runs ${n} automation${n === 1 ? "" : "s"} on the way` : "");
+      const tip = (c.type === "start" ? "where a record enters" : name + when) + more;
+      const label = c.type === "start" ? tip : name + fromTo(e, stateById(e.to) && e.to) + when + more;
       const pickE = () => choose(c.type === "start" ? "start" : "edge", e);
       const pickKey = c.type === "start" ? "start" : "edge:" + e.id;
+      const own = "w" + wires.length;  // the wire that carries the name
+      for (const id of c.ids) {  // its automations are read after the state it leaves, way by way
+        const box = byId.get(id);
+        if (box.kind !== "do") continue;
+        box.after = c.ids[0]; box.way = own;
+        box.label += c.type === "start" ? ", on the way a record enters" : ", on " + name + " from " + stateName(e.from);
+      }
       if (c.ids.length === 1) {  // nowhere to go yet: a stub, still named and selectable
         wire(c.ids[0], null, Object.assign({ cond: true, on },
-          c.type !== "start" ? Object.assign(named(name + " → ?", tip + " (choose where it goes)", pickKey, pickE), { auto, count: n }) : {}));
+          c.type !== "start" ? Object.assign(named(name + " → ?", tip + " (choose where it goes)", label + " (choose where it goes)", pickKey, pickE), { auto, count: n }) : {}));
         continue;
       }
       for (let i = 1; i < c.ids.length; i++) {  // its name on its first leg
         wire(c.ids[i - 1], c.ids[i], Object.assign({ cond, on, auto },
-          i === 1 && c.type !== "start" ? Object.assign(named(name, tip, pickKey, pickE), { count: n }) : {}));
+          i === 1 && c.type !== "start" ? Object.assign(named(name, tip, label, pickKey, pickE), { count: n }) : {}));
       }
     }
     for (const d of diverts) {  // a way the edge may go instead, when its condition holds
       const tip = `${stepTitle(d.a)}: ${edgeName(d.e)} goes to ${stateName(d.a.to)} instead when ${said(d.a.when)}`;
+      const label = stepTitle(d.a) + fromTo(d.e, d.a.to) + (d.e.to ? " instead of " + stateName(d.e.to) : "") + ", on " + edgeName(d.e) + ", when " + said(d.a.when);
       wire(d.from, d.to, Object.assign({ cond: true, alt: true, on: isSel(d.a) },
-        named(stepTitle(d.a), tip, keyOf("do", d.a, d.e), () => choose("do", d.a, d.e))));
+        named(stepTitle(d.a), tip, label, keyOf("do", d.a, d.e), () => choose("do", d.a, d.e))));
     }
     for (const n of ns.values()) if (n.kind === "do") {  // an automation that sends the record on, or back when it fails
       for (const [k, fail] of [["to", false], ["on_fail", true]]) {
@@ -2605,6 +2619,12 @@ function editor(root, boot) {
         wire(n.id, "s:" + n.obj[k], { fail, cond: true, muted: !fail, text: fail ? "if it fails" : "sends it on",
           tip: (fail ? "if it fails, to " : "and sends it to ") + stateName(n.obj[k]) });
       }
+    }
+    const heard = new Map();  // two stops never go by one name: a second of the same says it is the second
+    for (const o of [...boxes, ...wires]) if (o.pick && o.label) {
+      const k = (heard.get(o.label) || 0) + 1;
+      heard.set(o.label, k);
+      if (k > 1) o.label += ` (${k})`;
     }
     return { nodes: boxes, edges: wires };
   }

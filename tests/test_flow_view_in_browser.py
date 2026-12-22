@@ -11,6 +11,7 @@ and at a phone's width nothing scrolls sideways and the details sit under the gr
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import json
 import re
 import threading
 import urllib.request
@@ -378,6 +379,160 @@ def test_a_stage_dragged_on_the_page_is_kept_under_the_workflow_and_its_version(
     assert got.get("error") is None, got.get("error")
     version = firm.workflow("flows-trip")[1]["version"]
     assert got["moved"] > 40 and not got["open"] and got["kept"] == [f"nova.graph.flows-trip.v{version}"]
+
+
+# ------------------------------------------------------------- what is read, in what order, and what is seen at first
+READ = SCRIPT + """
+(async () => {
+  try {
+    await until(() => document.querySelector("[data-wf-view] .wf-canvas path.ng-edge"), "the graph");
+    const view = document.querySelector("[data-wf-view]"), g = view.querySelector(".ng"), v = g.getBoundingClientRect();
+    const box = (r) => [r.left, r.top, r.right, r.bottom];
+    // every Tab stop of the graph, in the order of the document (which is Tab's: nothing has a tabindex above 0)
+    out.stops = [...g.querySelectorAll("a[href], button, [tabindex]")].filter((n) => n.tabIndex >= 0).map((n) => ({
+      tag: n.tagName, pick: n.dataset.pick || "", name: n.getAttribute("aria-label") || n.textContent || n.title, at: box(n.getBoundingClientRect()) }));
+    out.positive = [...g.querySelectorAll("[tabindex]")].filter((n) => n.tabIndex > 0).length;
+    out.view = box(v);
+    out.zoom = +/scale\\(([^)]+)\\)/.exec(view.querySelector(".react-flow__viewport").style.transform)[1];
+    out.cards = [...view.querySelectorAll(".ng-node[data-node]")].map((n) => ({ id: n.dataset.node, at: box(n.getBoundingClientRect()),
+      note: (n.querySelector(".ng-note") || {}).textContent || "", says: [...n.querySelectorAll(".ng-empty")].map((t) => t.textContent) }));
+    out.wires = Math.max(...[...view.querySelectorAll("path.ng-edge")].map((p) => p.getBoundingClientRect().bottom));
+    out.page = sideways();
+    // a key's letter stands in the middle of its badge
+    out.keys = [...document.querySelectorAll(".legend .ki")].map((k) => {
+      const range = document.createRange(); range.selectNodeContents(k);
+      const t = range.getBoundingClientRect(), b = k.getBoundingClientRect();
+      return { letter: k.textContent, off: [(t.left + t.right - b.left - b.right) / 2, (t.top + t.bottom - b.top - b.bottom) / 2] };
+    });
+  } catch (e) { out.error = String(e) + " | done: " + Object.keys(out); }
+  document.getElementById("out").textContent = JSON.stringify(out);
+})();
+"""
+
+# dms-document as Tab goes through it: the start; each stage, the names of its ways out left to right and top to bottom,
+# then the automations on them, way by way; the stage no way leads to, last
+DMS_ORDER = [
+    "start",
+    "state:draft", "edge:send",
+    "state:review", "edge:return", "edge:approve", "do:return:returned", "do:return:tell-author", "do:approve:first-number",
+    "do:approve:publish", "do:approve:ask-trainees",
+    "state:released", "edge:sent-back", "edge:proposed-retirement", "edge:revised", "edge:revision-asked",
+    "do:revised:next-revision", "do:revision-asked:open-revision",
+    "state:retiring", "do:keep:keep-draft", "edge:keep", "edge:supersede", "do:supersede:withdraw-training",
+    "do:supersede:out-of-use", "do:supersede:tell-readers",
+    "state:superseded", "state:discarded"]
+SIZES = [(1440, 900, 1, 560), (390, 844, 0.8, 440)]  # the window, the zoom it opens at, the most the box is high
+
+
+def read(monkeypatch, workflow, width, height):
+    """The page of ``workflow`` of the OpenTeams organization, as its policy owner is given it, and the workflow."""
+    hub = openteams_org(monkeypatch)
+    who = next(m["id"] for m in hub.members("person") if hub.is_policy_owner(m))
+    got = served(hub, f"/workflows/{workflow}", READ, width, height, who=who)
+    assert got.get("error") is None, got.get("error")
+    return got, json.loads(hub.workflow(workflow)[1]["source"])
+
+
+def reads_in_order(got, flow):
+    """Skip link; then by stage: the stage, the names of its ways out, the automations on those ways in their order."""
+    stops = got["stops"]
+    assert stops[0]["tag"] == "A" and stops[0]["name"] == "Skip the graph" and got["positive"] == 0
+    names = [p["name"] for p in stops]
+    assert all(names) and len(names) == len(set(names)), sorted({n for n in names if names.count(n) > 1})
+    picked = [p for p in stops if p["pick"]]
+    assert picked[0]["pick"] == "start" and picked[0]["name"] == "Where a record enters"
+    edges = {e["id"]: e for e in flow["edge"]}
+    labels = {s["id"]: s["label"] for s in flow["state"]}
+    action = {(e["id"], a["id"]): a for e in flow["edge"] for a in e.get("do", [])}
+    stage, ways, names_at, last, seen = None, [], [], (-1, -1), []
+    for p in picked[1:]:
+        kind, *ids = p["pick"].split(":")
+        rerouting = kind == "do" and set(action.get((ids[0], ids[1]), {})) >= {"when", "to"} and not {"action", "block"} & set(action[ids[0], ids[1]])
+        if kind == "state":
+            stage, ways, names_at, last = ids[0], [], [], (-1, -1)
+            seen.append(p["pick"])
+            continue
+        edge = edges[ids[0]]
+        assert edge["from"] == stage, (p["pick"], "read after", stage)
+        a, b = labels[edge["from"]], labels[edge["to"]]
+        if kind == "edge" or rerouting:  # a name on a wire: left to right, then top to bottom
+            assert last == (-1, -1), (p["pick"], "a way's name after the automations began")
+            centre = ((p["at"][0] + p["at"][2]) / 2, (p["at"][1] + p["at"][3]) / 2)
+            if names_at:
+                x, y = names_at[-1]
+                assert centre[0] > x + 2 or (abs(centre[0] - x) <= 2 and centre[1] > y), (p["pick"], centre, names_at)
+            names_at.append(centre)
+        if kind == "edge":
+            ways.append(ids[0])
+            assert f"{edge['label']}, from {a} to {b}" in p["name"], p["name"]
+        elif not rerouting:
+            here = (ways.index(ids[0]), [x["id"] for x in edge["do"]].index(ids[1]))
+            assert here > last, (p["pick"], "out of the order of its ways")
+            last = here
+            assert p["name"].startswith("Automation: ") and p["name"].endswith(f", on {edge['label']} from {a}"), p["name"]
+        seen.append(p["pick"])
+    wanted = {f"state:{s['id']}" for s in flow["state"]} | {f"edge:{e}" for e in edges} | {f"do:{e}:{a}" for e, a in action}
+    assert set(seen) == wanted and len(seen) == len(wanted)
+
+
+def opens_readable_and_whole_at_the_left(got, zoom, most):
+    left, top, right, bottom = got["view"]
+    assert got["zoom"] == zoom and bottom - top <= most and got["page"] <= 0
+    assert 10 <= min(c["at"][0] for c in got["cards"]) - left <= 30, "no box is cut at the left"
+
+
+@pytest.mark.parametrize("width,height,zoom,most", SIZES)
+def test_dms_document_is_read_stage_by_stage_and_opens_with_no_box_cut(monkeypatch, width, height, zoom, most):
+    got, flow = read(monkeypatch, "dms-document", width, height)
+    reads_in_order(got, flow)
+    opens_readable_and_whole_at_the_left(got, zoom, most)
+    assert [p["pick"] for p in got["stops"] if p["pick"]] == DMS_ORDER
+    names = {p["pick"]: p["name"] for p in got["stops"]}
+    assert names["do:keep:keep-draft"].startswith(
+        "Keep the draft, from Proposed for withdrawal to Draft instead of Released, on Keep it, when ")
+    cards = {c["id"]: c for c in got["cards"]}
+    # Discarded, which no way leads to and none leaves, stands under the flow and every wire, at its left
+    alone, rest = cards["s:discarded"], [c for k, c in cards.items() if k != "s:discarded"]
+    assert alone["at"][1] > max(c["at"][3] for c in rest) and alone["at"][1] > got["wires"]
+    assert abs(alone["at"][0] - min(c["at"][0] for c in rest)) < 1
+    # a stage with no work and no way out does not also say it waits
+    assert alone["note"] == "ends here" and alone["says"] == ["No work here"] == cards["s:superseded"]["says"]
+    assert not [c for c in got["cards"] if c["note"] == "ends here" and any("waits" in t for t in c["says"])]
+    # the keys' letters
+    assert {"T", "D", "A"} <= {k["letter"] for k in got["keys"]}
+    assert all(abs(k["off"][0]) <= 1 and abs(k["off"][1]) <= 1.5 for k in got["keys"]), got["keys"]
+
+
+@pytest.mark.parametrize("width,height,zoom,most", SIZES)
+def test_the_submission_workflow_is_read_stage_by_stage_with_every_stop_named_apart(monkeypatch, width, height, zoom, most):
+    got, flow = read(monkeypatch, "openteams-sbir-submission", width, height)
+    reads_in_order(got, flow)
+    opens_readable_and_whole_at_the_left(got, zoom, most)
+    names = {p["pick"]: p["name"] for p in got["stops"]}
+    assert names["edge:withdraw"] == "Withdraw the submission, from With the SME to Withdrawn; runs 3 automations on the way"
+    assert names["do:withdraw:withdraw-said"] == "Automation: Say why it was withdrawn, on Withdraw the submission from With the SME"
+
+
+def test_two_automations_that_would_go_by_one_name_are_told_apart(firm):  # noqa: F811
+    source = firm.workflow("flows-trip")[1]["source"]
+    assert '"Make a leg for each row"' in source
+    firm.propose_workflow(firm.member("lee"), source.replace('"Make a leg for each row"', '"Clear the draft"'), "Twice the same")
+    got = served(firm, "/workflows/flows-trip", TWICE, 1440, 900)
+    assert got.get("error") is None, got.get("error")
+    said = "Automation: Clear the draft, on Make the legs and start from Reviewing legs"
+    assert got["names"][:2] == [said, said + " (2)"]
+
+
+TWICE = SCRIPT + """
+(async () => {
+  try {
+    await until(() => [...document.querySelectorAll("[data-wf-view]")].filter((v) => v.querySelector(".wf-canvas .ng-node")).length === 2, "both graphs");
+    const view = document.querySelectorAll("[data-wf-view]")[1];
+    out.names = ["do:approved:make", "do:approved:clear"].map((k) => view.querySelector(`[data-pick="${k}"]`).getAttribute("aria-label"));
+  } catch (e) { out.error = String(e); }
+  document.getElementById("out").textContent = JSON.stringify(out);
+})();
+"""
 
 
 # ---------------------------------------------------------------------------------- the editor's typed form for an action
