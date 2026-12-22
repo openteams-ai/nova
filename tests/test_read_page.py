@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from conftest import openteams_org
+import station
 from nova import internet, mcp_client, pagewatch
 from nova.hub import Denied
 
@@ -178,11 +178,11 @@ def test_a_private_address_is_refused_and_noted(hub, url):
 
 
 def test_a_web_agent_is_refused_and_nothing_is_fetched(site, monkeypatch):
-    team = openteams_org(monkeypatch)
-    analyst = team.member("sbir-analyst")
-    assert team.is_web_agent(analyst)
+    team = station.org(monkeypatch)
+    scout = team.member(station.AGENT)
+    assert team.is_web_agent(scout)
     with pytest.raises(Denied, match="only answers"):
-        team.read_page(site.url + "/page", actor=analyst)
+        team.read_page(site.url + "/page", actor=scout)
     assert site.hits == []
     assert team.read_page(site.url + "/page", actor=team.member("priya"))["status"] == 200  # a person is not refused
 

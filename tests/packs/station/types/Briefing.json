@@ -1,0 +1,65 @@
+{
+  "remark": "A kind of controlled document closed by its own workflow, never read and understood by anyone.",
+  "id": "Briefing",
+  "extends": "Document",
+  "owner": ["DocumentSpace", "DocumentFolder"],
+  "key": "BRF",
+  "label": "Briefing",
+  "plural": "Briefings",
+  "order": 50,
+  "layout": "record",
+  "title": "{title}",
+  "workflow": {
+    "id": "station-brief",
+    "when": "record.status == 'draft'"
+  },
+  "lifecycle": {
+    "transition": [
+      {
+        "label": "Send for review",
+        "drop": true
+      },
+      {
+        "label": "Revise",
+        "drop": true
+      },
+      {
+        "label": "Discard draft",
+        "drop": true
+      },
+      {
+        "label": "Propose superseding it",
+        "drop": true
+      }
+    ],
+    "abandoned": {
+      "draft": "draft"
+    }
+  },
+  "summary": "A note on what the station's documents say, drafted by the scout and closed by its lead.",
+  "signature": [
+    {
+      "meaning": "I have read and understood this document",
+      "drop": true
+    }
+  ],
+  "field": [
+    {
+      "name": "parent",
+      "target": ["DocumentFolder"]
+    },
+    {
+      "name": "keeper",
+      "label": "Owner",
+      "roles": ["station-lead"]
+    },
+    {
+      "name": "number",
+      "show": false
+    },
+    {
+      "name": "revision",
+      "show": false
+    }
+  ]
+}

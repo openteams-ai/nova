@@ -20,6 +20,7 @@ one seam it goes through, so another runner can stand behind it).
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import re
 from dataclasses import dataclass, field
@@ -170,6 +171,85 @@ def unsettable(rt) -> dict[str, str]:
     return out
 
 
+def _const_key(node):
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _answers(tree) -> list[ast.Dict]:
+    """The tables ``run`` returns as written: after ``return``, or given to a name it returns. A table inside one (a new
+    record's fields) or used for something else is not an answer, whatever its keys are called."""
+    runs = [f for f in tree.body if isinstance(f, ast.FunctionDef) and f.name == "run"]
+    nodes = [n for f in runs for n in ast.walk(f)]
+    given = [n.value for n in nodes if isinstance(n, ast.Return)]
+    names = {v.id for v in given if isinstance(v, ast.Name)}
+    given += [n.value for n in nodes if isinstance(n, ast.Assign)
+              and any(isinstance(t, ast.Name) and t.id in names for t in n.targets)]
+    return [v for v in given if isinstance(v, ast.Dict)]
+
+
+def undeclared_access(a: Action) -> list[str]:
+    """What the code reads or writes that the action did not declare, as ``code: line N: ...`` problems. Nothing runs:
+    the code is read as text. A read is a field named in ``input["record"]["fields"]`` (also through a name it was
+    assigned to, with ``[...]`` or ``.get``); a write is a key of a ``set`` table, a ``type`` of a ``create`` item or a
+    ``comment`` in what ``run`` returns (``_answers``). Only literal names are seen: ``check_writes`` still refuses the rest when it runs."""
+    try:
+        tree = ast.parse(a.code)
+    except (SyntaxError, MemoryError, RecursionError, ValueError):
+        return []  # ``check_code`` says what is wrong
+    kinds: dict[str, str] = {}  # a name -> what it holds: "input", "record" or "fields"
+    step = {("input", "record"): "record", ("record", "fields"): "fields"}
+
+    def kind(node):
+        if isinstance(node, ast.Name):
+            return "input" if node.id == "input" and "input" not in kinds else kinds.get(node.id)
+        key, base = None, None
+        if isinstance(node, ast.Subscript):
+            key, base = _const_key(node.slice), node.value
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" \
+                and node.args:
+            key, base = _const_key(node.args[0]), node.func.value
+        return step.get((kind(base), key)) if key is not None and base is not None else None
+
+    for _ in range(3):  # a name may be made from another: ``rec = input["record"]``, then ``f = rec["fields"]``
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+                k = kind(n.value)
+                if k:
+                    kinds[n.targets[0].id] = k
+    problems, seen = [], set()
+
+    def say(line, text):
+        if (line, text) not in seen:
+            seen.add((line, text))
+            problems.append(f"code: line {line}: {text}")
+
+    for n in ast.walk(tree):
+        key, base = None, None
+        if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load):
+            key, base = _const_key(n.slice), n.value
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "get" and n.args:
+            key, base = _const_key(n.args[0]), n.func.value
+        if key is not None and base is not None and kind(base) == "fields" and key not in a.reads:
+            say(n.lineno, f"it reads {key}, which is not in reads (add it to reads)")
+    for answer in _answers(tree):
+        for k, v in zip(answer.keys, answer.values):
+            name = _const_key(k)
+            if name == "set" and isinstance(v, ast.Dict):
+                for sk in v.keys:
+                    field_ = _const_key(sk)
+                    if field_ is not None and field_ not in a.set:
+                        say(sk.lineno, f"it sets {field_}, which is not in writes.set (add it to writes.set)")
+            elif name == "create" and isinstance(v, (ast.List, ast.Tuple)):
+                for item in v.elts:
+                    for ik, iv in zip(item.keys, item.values) if isinstance(item, ast.Dict) else ():
+                        t = _const_key(iv) if _const_key(ik) == "type" else None
+                        if t is not None and t not in a.create:
+                            say(iv.lineno, f"it creates {t}, which is not in writes.create (add it to writes.create)")
+            elif name == "comment" and not a.comment and not (isinstance(v, ast.Constant) and not v.value):
+                say(v.lineno, "it writes a comment, which writes.comment does not allow (set it to true)")
+    return problems
+
+
 def check_definition(hub, source: str) -> Action:
     """Parse an action and check it against this organization: its record type, the fields it reads and sets, the types
     it creates, a ``by`` parameter if it comments, and how data flows between access schemes. Raises DefinitionError
@@ -204,6 +284,7 @@ def check_definition(hub, source: str) -> Action:
             problems.append(f"writes.create: {ct.label} is a base type with no records of its own")
     if a.comment and not any(p["name"] == "by" and p["type"] == "member" for p in a.params):
         problems.append("writes.comment: a comment is written by someone: add a parameter named by of type member")
+    problems += undeclared_access(a)
     names = [p["name"] for p in a.params]
     problems += [f"params: {n!r} is given twice" for n in dict.fromkeys(names) if names.count(n) > 1]
     flows = class_flows(hub, a, rt)

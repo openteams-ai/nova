@@ -16,6 +16,7 @@ import contextlib
 import html
 import json
 import re
+import textwrap
 import threading
 import urllib.parse
 from datetime import date, datetime, timedelta
@@ -28,6 +29,7 @@ from .. import markup
 from .. import remarks
 from .. import filetext
 from .. import hooks
+from .. import actions as actionsmod
 from .. import blocks as blockmod
 from .. import expr
 from .. import defaults
@@ -3871,37 +3873,87 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         could = self.hub.engine.agents_could
         return {s.id for s in wf.steps if could(s)}
 
-    def _flow_json(self, wf, run=None, links=None, viewer=None, agents=()) -> str:
-        """The workflow as the flow diagram draws it. With a run and a ``viewer``: a step the member may not see
-        is drawn as one, without its title, condition or state (which branch ran is what it would tell).
+    STEP_KINDS = {"task": ("Task", "T"), "gate": ("Decision", "D"), "automation": ("Automation", "A"),
+                  "wait": ("Wait", "W")}
+    STEP_TONES = {"done": "success", "active": "inprogress", "waiting": "inprogress", "queued": "inprogress",
+                  "running": "inprogress", "failed": "removed"}
+    FLOW_W = 230  # a step's card: its width in the drawing, and about how many letters a line of its title takes
+    FLOW_TITLE = 24
+
+    def _flow_graph(self, wf, run=None, links=None, viewer=None, agents=()) -> dict:
+        """The workflow as its diagram draws it (``window.NovaNodeGraph``'s plain data): a card for each step, a wire
+        from each step it comes right after (``step_wires``), dashed into a step that runs only when something holds.
+        With a run and a ``viewer``: a step the member may not see is drawn as one, without its title, condition or
+        state (which branch ran is what it would tell). ``links``: ``{step: address}``, the card is that link.
         ``agents``: the steps an agent of the hub could take (``_agent_work``), marked so."""
         hide = {s.id for s in wf.steps if viewer and run and viewer.step_state(wf, run, s.id) is None}
         alias = {sid: f"hidden-{i + 1}" for i, sid in enumerate(s.id for s in wf.steps if s.id in hide)}
         name = lambda sid: alias.get(sid, sid)
-        data = {"steps": [{"id": name(s.id), "after": [name(a) for a in s.after],
-                           **({"title": "A step you may not see", "kind": "task", "role": None, "action": None,
-                               "when": None, "agents_may": False} if s.id in hide else
-                              {"title": s.title, "kind": s.kind, "role": s.role, "action": s.action,
-                               "role_label": self._role_words(s.role) or None,
-                               "when": None if viewer and run and viewer.step_state(wf, run, s.id) == "if-needed"
-                               and not viewer.full(wf) else (cond_words(wf, s.when, self.hub.record_type, s) or None),
-                               "agents_may": s.id in agents, "timing": step_timing(s)})}
-                          for s in wf.steps]}
-        if run:
-            states = viewer.run_steps(wf, run) if viewer else run["steps"]
-            data["states"] = {sid: st["state"] for sid, st in states.items()}
-        if links:
-            data["links"] = {k: v for k, v in links.items() if k not in hide}
-        return json.dumps(data, default=decimals.jsonable).replace("</", "<\\/")
+        states = (viewer.run_steps(wf, run) if viewer else run["steps"]) if run else {}
+        nodes, edges, heard = [], [], {}
+        wires = step_wires(wf.steps)  # over the steps' own ids: a hidden step is still a link in the chain
+        for s in wf.steps:
+            hidden = s.id in hide
+            title = "A step you may not see" if hidden else s.title or s.id
+            word, letter = self.STEP_KINDS["task" if hidden else s.kind]
+            role = "" if hidden or not s.role else self._role_words(s.role) or s.role
+            when = None
+            if not hidden and not (viewer and run and viewer.step_state(wf, run, s.id) == "if-needed"
+                                   and not viewer.full(wf)):
+                when = cond_words(wf, s.when, self.hub.record_type, s) or None
+            timing = None if hidden else step_timing(s)
+            ai = not hidden and s.id in agents
+            state = None if hidden else (states.get(s.id) or {}).get("state")
+            said = self.STEP_STATE.get(state, (state, ""))[0] if state else ""
+            current = state in ("active", "waiting", "failed", "queued", "running")
+            lines = [x for x in (" · ".join(x for x in (word, role) if x), said,
+                                 f"only {when}" if when else "", timing or "") if x]
+            heading = textwrap.wrap(title, self.FLOW_TITLE, max_lines=2, placeholder="…") or [title]
+            label = ", ".join(x for x in (f"{word}: {title}", role, said, f"only {when}" if when else "", timing or "",
+                                          "an agent here could do it" if ai else "",
+                                          "where it is now" if current else "") if x)
+            heard[label] = heard.get(label, 0) + 1
+            if heard[label] > 1:  # two stops never go by one name
+                label += f" ({heard[label]})"
+            tip = f"{title} ({word.lower()}{', ' + role if role else ''})" \
+                + (f" — runs {s.action}" if s.action and not hidden else "") \
+                + (f" — only {when}" if when else "") + (f" — {timing}" if timing else "")
+            node = {"id": name(s.id), "kind": "task" if hidden else s.kind, "w": self.FLOW_W,
+                    "h": max(18, 15 * len(heading)) + 15 * len(lines) + 17, "title": heading, "lines": lines,
+                    "mark": {"t": letter, "k": "task" if hidden else s.kind}, "label": label, "tip": tip}
+            if ai:
+                node["ai"] = True
+            if state:
+                node["tone"] = self.STEP_TONES.get(state, "default")
+                node["dim"] = state == "skipped"
+                node["current"] = current
+            if links and not hidden and links.get(s.id):
+                node["href"] = links[s.id]
+            nodes.append(node)
+            for a in wires[s.id]:
+                wire = {"id": f"w{len(edges)}", "from": name(a), "to": name(s.id), "cond": bool(when)}
+                if when:
+                    wire["tip"] = f"only {when}"
+                edges.append(wire)
+        titles = ", ".join(n["tip"].split(" (")[0] for n in nodes)
+        return {"nodes": nodes, "edges": edges, "label": "Workflow diagram: " + titles}
+
+    @staticmethod
+    def graph_html(graph: dict, *, wide: bool = False) -> str:
+        """Where the page's script draws ``graph`` (``_flow_graph``, ``lifecycle_map``) with the node graph, whose
+        script it loads then, from the address said here. Without scripts it is an empty, unseen element: the page
+        says the same in words. ``wide``: a dialog that shows it is given more room."""
+        data = json.dumps(graph, default=decimals.jsonable).replace("</", "<\\/")
+        return (f'<div class="ng-host" data-graph-src="{e(vendor_url("nodegraph.js"))}"{" data-wide" if wide else ""}>'
+                f'<script type="application/json">{data}</script></div>')
 
     def _flow(self, wf, run=None, links=None, legend=True, viewer=None) -> str:
-        fid = f"flow-{wf.id}-{run['id'] if run else 'def'}"
-        leg = ('<div class="legend"><span><span class="ki task">T</span> something a person does</span><span>'
+        graph = self._flow_graph(wf, run, links, viewer, self._agent_work(wf))
+        dim = '<span>a dashed box was not needed</span>' if any(n.get("dim") for n in graph["nodes"]) else ""
+        leg = ('<div class="legend ng-key"><span><span class="ki task">T</span> something a person does</span><span>'
                '<span class="ki gate">D</span> a decision someone signs</span><span><span class="ki automation">A</span> '
-               f'done automatically</span>{self.AGENT_KEY}<span>- - - only when needed</span></div>') if legend else ""
-        return (f'<div class="flowwrap"><svg data-flow="{fid}"></svg></div>{leg}'
-                f'<script type="application/json" id="{fid}">'
-                f'{self._flow_json(wf, run, links, viewer, self._agent_work(wf))}</script>')
+               f'done automatically</span>{self.AGENT_KEY}<span>- - - only when needed</span>{dim}</div>') if legend else ""
+        return self.graph_html(graph) + leg
 
     # the key to the mark on work an agent of the hub could take (``_agent_work``), in every diagram's legend
     AGENT_KEY = '<span><span class="badge agent">AI</span> marks work an agent here could do</span>'
@@ -3943,6 +3995,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                   else f"due {wfmod.due_words(st.due, rt and {f['name']: f['label'] for f in rt.fields})}"))
                 if getattr(st, "priority", None) == "urgent":
                     bits.append('<span class="badge urgent">urgent</span>')
+            if st.kind == "wait" and step_timing(st):  # how long it waits, or when it gives up
+                bits.append(e(step_timing(st)))
             when = (" " + self._cond_html(wf, st.when, "only when", st, me)
                     if st.when and st.kind != "automation" else "")
             kind = {"task": "task", "gate": "gate"}.get(st.kind, "automation")
@@ -4181,7 +4235,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def _actions(self):
         from ..engine import CORE_ACTIONS
-        return set(CORE_ACTIONS) | set(self.hub.pack.actions if self.hub.pack else {})
+        return set(CORE_ACTIONS) | set(self.hub.pack.actions if self.hub.pack else {}) | self.hub.own_action_keys()
 
     def _action_catalog(self) -> list[dict]:
         """Every action a step may name, for the editor: ``{id, title, source, params, open}``. ``source`` says where it comes
@@ -4191,7 +4245,16 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         from ..engine import CORE_ACTION_OPEN, CORE_ACTION_WORDS
         pack = self.hub.pack
         out = []
+        own = self.hub.own_action_keys()
         for aid in sorted(self._actions()):
+            if aid in own:  # written in the web: its title and declared parameters are its own
+                try:
+                    a = self.hub.action(aid[len(actionsmod.PREFIX):])[0]
+                except NotFound:
+                    continue
+                out.append({"id": aid, "title": a.title, "source": "own", "open": False,
+                            "params": [{k: v for k, v in spec.items() if k in PARAM_KEYS} for spec in a.params] or None})
+                continue
             specs, is_open = pack.action_param_specs(aid) if pack else (None, False)
             out.append({"id": aid, "title": CORE_ACTION_WORDS.get(aid) or aid,
                         "source": "core" if aid in CORE_ACTION_WORDS else "module",
@@ -4424,7 +4487,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if wf:
             if wf.shape:
                 main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>Where it is, and how it moves on</h2>'
-                            f'{self._workflow_graph(wf, active["source"], self._states_view(wf, None, me) + self._flow(wf), version=active["version"])}</div>')
+                            f'{self._workflow_graph(wf, active["source"], self._states_view(wf, None, me), version=active["version"])}</div>')
             else:
                 main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>How it flows</h2>{self._flow(wf)}</div>')
             could = self._agent_work(wf)
@@ -4466,8 +4529,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     pwf, _ = hub.workflow(wid, v["version"])
                     # drawn as the active one is, and as clickable: an approver reads what each automation does first
                     pflow = ('<h3>The proposed flow</h3>' + (self._workflow_graph(pwf, v["source"], "", f"v{v['version']}", v["version"])
-                                                             if pwf.shape else self._flow(pwf, legend=False).replace(
-                                                                 f"flow-{wid}-def", f"flow-{wid}-v{v['version']}")))
+                                                             if pwf.shape else self._flow(pwf, legend=False)))
                 except (NotFound, Invalid):  # a proposal today's rules no longer pass: its text below, no drawing
                     pflow = ""
                 extra = (f'<div class="card"><h3>What changes for agents</h3>'
@@ -7316,6 +7378,20 @@ def cond_words(wf, src: str | None, types=None, step=None) -> str:
         return of is not None and f.get("type") not in (None, "boolean")
 
     return "when " + expr.words(src, lambda p: names.get(p), value, given)
+
+
+def step_wires(steps) -> dict[str, list[str]]:
+    """``{step: [the steps a wire comes into it from]}``: its ``after``, without those already said by the way through
+    another of them (``a`` comes before ``b``, ``x`` comes after both: only ``b`` -> ``x`` is drawn). What comes before
+    what stays the same (the transitive reduction). An ``after`` that names no step is no wire."""
+    ids = {s.id for s in steps}
+    after = {s.id: [a for a in dict.fromkeys(s.after) if a in ids] for s in steps}
+
+    @functools.cache
+    def before(sid: str) -> frozenset:  # every step that comes before this one (a checked workflow has no rings)
+        return frozenset(after[sid]).union(*map(before, after[sid]))
+
+    return {sid: [a for a in names if not any(a in before(b) for b in names)] for sid, names in after.items()}
 
 
 def step_timing(s) -> str:

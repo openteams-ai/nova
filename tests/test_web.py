@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+from live_page import graphs_in
 from conftest import M, follow_up_run, item_for, quiet, run_of, visit_run, make_doc, a_document_space
 from nova import clock
 from nova.agents.runner import AgentRunner, HttpClient, Refused
@@ -2186,13 +2187,13 @@ def test_colour_tokens_keep_wcag_contrast_in_both_themes(theme):
     assert "#388BFF" not in CSS and "var(--card-edge)" in tokens["shadow-raised"]
 
 
-def test_the_look_is_nebari_in_openteams_blue_zinc_geist_and_round_corners():
-    """Nova has one look, the Nebari design system's in OpenTeams' blue: teal for agents, zinc surfaces, Geist and
+def test_the_look_is_nebari_in_the_brand_blue_zinc_geist_and_round_corners():
+    """Nova has one look, the Nebari design system's in the brand blue: teal for agents, zinc surfaces, Geist and
     IBM Plex Mono served from /static/fonts (nothing from another site), and its radius steps for every corner."""
     from nova.web import assets
     tokens = _theme_tokens()
-    assert tokens["light"]["brand"] == "#375bfa" and tokens["dark"]["brand"] == "#375bfa"   # OpenTeams blue, a step deep
-    assert tokens["light"]["focus"] == "#4d75fe"                                             # OpenTeams blue itself
+    assert tokens["light"]["brand"] == "#375bfa" and tokens["dark"]["brand"] == "#375bfa"   # the brand blue, a step deep
+    assert tokens["light"]["focus"] == "#4d75fe"                                             # the brand blue itself
     assert tokens["light"]["discovery"] == "#319890" and tokens["dark"]["bg"] == "#1a1a1c"  # teal 500; zinc 975
     assert tokens["light"]["radius"] == "10px" and tokens["light"]["radius-sm"] == "6px" and tokens["light"]["radius-md"] == "8px"
     css = assets.CSS
@@ -2546,8 +2547,9 @@ def test_a_record_shows_its_status_moves_and_open_work_beside_it(hub, server):
     assert ">Customer stepped out<" not in strip
     assert "View workflow" in strip and f'{addr(hub, visit)}/workflow" data-modal' in strip
     status, modal = call(server, "GET", f"/records/{visit}/workflow", token(hub, "amara"))
-    assert status == 200 and "data-modal-body" in modal and "<svg" in modal
-    assert re.search(r'class="lc-node [a-z ]+ current"><title>Note being drafted', modal)
+    assert status == 200 and "data-modal-body" in modal
+    drawn, = graphs_in(modal)
+    assert [n["title"] for n in drawn["nodes"] if n.get("current")] == [["Note being drafted"]]
     # the chart of the customer lists the same run beside it
     chart = call(server, "GET", f"/customers/{run['subject'].split('/')[1]}", token(hub, "amara"))[1]
     assert f'href="{addr(hub, visit)}?tab=work#work-item-' in _panel(chart) and "On this customer" in chart

@@ -1,0 +1,25 @@
+{
+  "id": "station-brief",
+  "title": "Draft a briefing from the released documents",
+  "organization_rules": false,
+  "instructions": "Say what the station's released documents say about the briefing's subject. Cite each document by its key in double brackets; say plainly when they hold nothing that fits.",
+  "output": [
+    {
+      "name": "title",
+      "label": "Headline",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "body",
+      "label": "Note",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "gaps",
+      "label": "What could not be established",
+      "type": "text"
+    }
+  ]
+}

@@ -174,7 +174,7 @@ def test_a_kind_change_after_the_upgrade_drops_the_body_and_the_comment_keeps_it
 
 
 def test_a_kind_stored_before_that_still_narrows_body_gets_no_body_of_its_own(dms):
-    """An organization's kept definition may still hide the body the parent has since dropped (SbirBatch did): the narrowing
+    """An organization's kept definition may still hide the body the parent has since dropped (an overlay's did): the narrowing
     is ignored, never read as a new field of the kind's own (which would bring the body back)."""
     hub = dms
     src = '''{"id": "Notice", "extends": "Document", "key": "NTC", "label": "Notice", "plural": "Notices",

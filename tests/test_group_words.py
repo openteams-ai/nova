@@ -1,7 +1,7 @@
 """Say "group", not "role": the words people read, and the few places the walk of the access pages found that said
 something false or nothing at all (the transition dialog, the Team page's reasons, the CLI, a refusal, an approval's
 confirmation, the settings ribbon). The boatyard (una and finn own policy; bo and mel do not) is the organization, and
-OpenTeams for the pages its walk visited."""
+the test-only field station (tests/packs/station) for the pages of document control its walk visited."""
 
 import html
 import re
@@ -16,7 +16,7 @@ from nova.hub import Denied
 from nova.web.server import App
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
 from test_groups_access import _at_the_gate, a_yard, new_keys, rewrite
-from test_openteams_sbir import firm  # noqa: F401  (OpenTeams, without its demo)
+from station import firm  # noqa: F401  (the field station, on document control)
 
 FORM = {"content-type": "application/x-www-form-urlencoded"}
 
@@ -81,9 +81,9 @@ def test_the_track_says_groups_changed_and_names_the_groups(yard):  # noqa: F811
 
 # ---------------------------------------------------------------------------------------------- no page says role
 PAGES = ["/", "/settings", "/settings/organization", "/settings/access", "/settings/access?by=person&id=chloe",
-         "/settings/access?by=person&id=sbir-analyst", "/settings/access?by=group", "/settings/access?by=group&id=director",
-         "/settings/access?by=group&id=sbir-analyst", "/settings/data-location", "/settings/connections",
-         "/settings/analytics", "/team", "/team/new", "/team/chloe", "/team/sbir-analyst", "/modules", "/modules/dms",
+         "/settings/access?by=person&id=scout", "/settings/access?by=group", "/settings/access?by=group&id=director",
+         "/settings/access?by=group&id=scout", "/settings/data-location", "/settings/connections",
+         "/settings/analytics", "/team", "/team/new", "/team/chloe", "/team/scout", "/modules", "/modules/dms",
          "/workflows", "/workflows/dms-document", "/workflows/dms-document/access", "/define/types",
          "/define/types/Document", "/define/types/Document/access", "/define/views", "/define/skills", "/records",
          "/records/UserGroup", "/track", "/access", "/outbox", "/me/settings", "/search?q=group", "/settings/nothing"]

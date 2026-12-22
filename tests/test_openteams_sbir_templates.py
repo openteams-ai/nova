@@ -10,7 +10,7 @@ import pytest
 
 from nova import filetext
 from builders import openteams as ob
-from conftest import openteams_org
+from builders.openteams import openteams_org
 from test_dms_templates import fake  # noqa: F401  (a fake Collabora: dms's own check of a template reads its fields through it)
 from test_openteams_sbir import (AGENT, FakeSbir, NOON, accept, assign_topics, batches, company_documents, decide, file_of, history_comments,
                                  kept, note_of, opened, read, ref_of, release, released_submission_template, reviewed, run_of, said_by,

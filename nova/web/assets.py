@@ -946,8 +946,8 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wf-elabel.auto>rect:first-of-type{stroke-dasharray:2 3}
 .wf-view .wf-row{cursor:pointer}.wf-view .wf-row.sel .hit{fill:var(--selected-bg)}
 .key-auto path{stroke:var(--border-bold);stroke-width:2.2;stroke-dasharray:1.5 4.5;stroke-linecap:round;fill:none}
-.legend .auto-tag,.legend .n-mark{font-size:9px;line-height:14px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:0 4px;border-radius:var(--radius-sm);background:var(--neutral);color:var(--fg)}
-.legend .n-mark{background:var(--ki-automation);color:var(--ki-fg);text-transform:none}
+.legend .auto-tag,.legend .n-mark,.lc-legend .n-mark{font-size:9px;line-height:14px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:0 4px;border-radius:var(--radius-sm);background:var(--neutral);color:var(--fg)}
+.legend .n-mark,.lc-legend .n-mark{background:var(--ki-automation);color:var(--ki-fg);text-transform:none}
 .wf-graph .fl-edge.sel{stroke:var(--brand);stroke-width:2.2}.wf-graph .fl-edge.fail{stroke:var(--danger)}
 .wf-graph .fl-arrowhead.sel{fill:var(--brand)}.wf-graph .fl-arrowhead.fail{fill:var(--danger)}
 .wf-node{cursor:pointer}.wf-node .box{fill:var(--raised);stroke:var(--border-bold);stroke-width:1.4}
@@ -1043,7 +1043,28 @@ border-radius:var(--radius-pill);font:600 12px/16px var(--font-sans);white-space
 .ng .ng-label.sel{border:2px solid var(--brand);background:var(--selected-bg);color:var(--fg)}
 .ng .ng-label .auto-t{color:var(--subtle);font-weight:800;text-transform:uppercase}
 .ng .ng-label .n-t{margin-left:-1px;color:var(--subtle);font-weight:700}
-.ng [data-pick]:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.ng [data-pick]:focus-visible,.ng .ng-node:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.ng a.ng-node,.ng a.ng-node:hover{color:var(--fg);text-decoration:none}
+.ng .ng-step.ng-still{cursor:default}.ng .ng-step.ng-still:hover{background:var(--raised)}.ng .ng-pill.ng-still{cursor:default}
+.ng .ng-unmarked>.ng-head{padding-left:10px}.ng .ng-unmarked>.ng-body{padding-left:10px}
+.ng .ng-unmarked>.ng-head:only-child{flex:1;align-items:center;border-radius:var(--radius-sm)}
+.ng .ng-mark.k-wait{background:transparent;color:var(--fg);box-shadow:inset 0 0 0 2px var(--fg)}
+/* a box not reached: the quiet surface and text and a dashed edge, never a faded copy (a faded pill is under 4.5:1) */
+.ng .ng-node.dim{background:var(--sunken);border-style:dashed;color:var(--subtle)}
+.ng .ng-node.dim>.ng-head{background:transparent;color:var(--subtle)}.ng .ng-node.ng-step.dim:hover{background:var(--sunken);color:var(--subtle)}
+/* the current box: ringed, thick enough to tell without its colour */
+.ng .ng-node.current{border:3px solid var(--link)}
+.ng .react-flow__minimap-node.current{fill:var(--link)}
+/* a wire: quiet, numbered or a trail (heavy, in the text's colour), and the wider unseen line that says what it is */
+.ng .ng-edge.dim{stroke:var(--subtle);stroke-width:1;stroke-dasharray:2 3}
+.ng .ng-edge.trail{stroke:var(--fg);stroke-width:3}
+.ng path.ng-hit{fill:none;stroke:transparent;stroke-width:12;pointer-events:stroke}
+.ng-head.trail path{fill:var(--fg)}.ng-head.dim path{fill:var(--subtle)}
+.ng .ng-num{min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:var(--radius-pill);background:var(--fg);color:var(--surface);
+font:800 12px/16px var(--font-sans);text-align:center}
+/* a graph the server described, where the script draws it; until then (and without scripts) it takes no room */
+.ng-host[data-drawn]{margin:8px 0;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.ng-host:not([data-drawn])+.ng-key{display:none}
 /* ---- a lifecycle drawn: states as boxes, moves as arrows */
 .wf-states{display:flex;flex-direction:column;gap:12px;margin:8px 0 16px}
 .wf-state{border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;background:var(--surface)}
@@ -1061,40 +1082,15 @@ border-radius:var(--radius-pill);font:600 12px/16px var(--font-sans);white-space
 .wf-work{list-style:none;margin:8px 0 0;padding:0;font-size:13px}.wf-work li,.wf-do li{margin:2px 0}
 .wf-add button{font-size:12px;padding:0 6px}.wf-says{display:block;color:var(--subtle)}
 .wf-do{padding-left:12px}.wf-steps{margin-top:8px}.wf-steps summary{cursor:pointer;color:var(--subtle)}
-.lc-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius);background:var(--sunken);padding:8px;margin:8px 0}
-.lc-svg{display:block;margin:0 auto;max-width:none;height:auto}
 dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
-.lc-node rect{fill:var(--loz-default-bg);stroke:var(--border);stroke-width:1}
-.lc-node text{fill:var(--loz-default-fg);font-size:11px;font-weight:700;text-anchor:middle;letter-spacing:.02em}
-.lc-node.success rect{fill:var(--loz-success-bg)}.lc-node.success text{fill:var(--loz-success-fg)}
-.lc-node.removed rect{fill:var(--loz-removed-bg)}.lc-node.removed text{fill:var(--loz-removed-fg)}
-.lc-node.inprogress rect{fill:var(--loz-inprogress-bg)}.lc-node.inprogress text{fill:var(--loz-inprogress-fg)}
-.lc-node.start rect{stroke-width:2}
-.lc-node.current rect{stroke:var(--link);stroke-width:3}
-/* a state not been in: the quiet surface and the quiet text, a dashed edge, never a faded copy (a faded pill is under 4.5:1) */
-.lc-node.dim rect{fill:var(--sunken);stroke:var(--border-bold);stroke-dasharray:4 3}.lc-node.dim text{fill:var(--subtle)}
-.lc-node .lc-note{font-size:9px;font-weight:400;letter-spacing:0}
-.lc-edge{fill:none;stroke:var(--border-bold);stroke-width:1.5;stroke-linejoin:round}
-.lc-edge.auto{stroke-dasharray:5 4}
-.lc-edge.dim{stroke:var(--subtle);stroke-width:1;stroke-dasharray:2 3}
-.lc-edge.here{stroke:var(--link);stroke-width:2}
-.lc-edge.route{stroke:var(--fg);stroke-width:2.5;opacity:1}
-.lc-head{fill:var(--border-bold)}.lc-head.here{fill:var(--link)}.lc-head.route{fill:var(--fg)}
-.lc-begin rect{fill:var(--surface);stroke:var(--border-bold);stroke-dasharray:3 3}
-.lc-begin text{fill:var(--subtle);font-size:11px;text-anchor:middle}
-.lc-tag text.lc-name{font-size:11px;fill:var(--fg);paint-order:stroke;stroke:var(--sunken);stroke-width:4px;stroke-linejoin:round}
-.lc-tag.here text.lc-name{fill:var(--link);font-weight:700;text-decoration:underline}
-.lc-tag rect.lc-num{fill:var(--fg)}.lc-tag text.lc-num{fill:var(--surface);font-size:10px;font-weight:700;text-anchor:middle}
 .lc-key.came{height:0;border-top:3px solid var(--fg)}.lc-key.faint{background:var(--sunken);border:1px dashed var(--border-bold)}
 .wf-mark{font-size:12px;line-height:16px;color:var(--subtle);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0 4px}
 .wf-mark.now{color:var(--brand);border-color:var(--brand)}
 .lc-moves .wf-state:not(.visited)>.wf-state-head .loz{background:transparent;color:var(--subtle);border:1px dashed var(--border-bold)}.wf-edge.taken>.wf-edge-head .wf-edge-name{font-weight:700}
-.lc-any rect{fill:var(--surface);stroke:var(--border)}.lc-any text{fill:var(--subtle);font-size:10px;text-anchor:middle}
-.lc-any.here rect{stroke:var(--brand)}
 .lc-key{display:inline-block;width:18px;height:10px;vertical-align:middle;margin:0 4px 0 12px;border-radius:2px}
 .lc-key:first-child{margin-left:0}
-.lc-key.cur{border:3px solid var(--link)}.lc-key.here{height:0;border-top:3px solid var(--link)}
-.lc-key.auto{height:0;border-top:2px dashed var(--border-bold)}
+.lc-key.cur{border:3px solid var(--link)}.lc-key.here{height:0;border-top:3px solid var(--brand)}
+.lc-key.auto{height:0;border-top:2px dotted var(--ki-automation)}
 .lc-moves tr.here td{background:var(--selected-bg)}
 .activity{list-style:none;padding:0;margin:0}.activity li{display:flex;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)}
 .activity li:last-child{border-bottom:0}.activity .body{flex:1;min-width:0}
@@ -1146,6 +1142,7 @@ margin-bottom:-2px;box-shadow:inset 0 -2px 0 transparent}
 .ed-fields input,.ed-fields select{margin:0;font-size:14px}
 .ed-bar{position:sticky;bottom:0;margin-top:16px;background:var(--overlay);border-radius:var(--radius);padding:12px 16px;display:flex;
 flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
+.ed-bar:has(.ed-problems){position:static}
 .ed-bar .status{flex:1;min-width:min(220px,100%)}.ed-bar input{width:auto;flex:1;min-width:min(200px,100%);margin:0}
 .ed-problems{margin:4px 0 0;padding-left:16px;color:var(--danger-fg)}
 .bad-json{border-color:var(--danger)!important}
@@ -3797,7 +3794,7 @@ function formModal() {
   }
   let stayed = false;  // the dialog shows a reply that stays (advice for the caller): the page reloads after it
   function close() {
-    if (dlg) { dlg.close(); dlg.remove(); dlg = null; } dirty = false; base = null; back = "";
+    if (dlg) { dropGraphs(dlg); dlg.close(); dlg.remove(); dlg = null; } dirty = false; base = null; back = "";
     if (stayed) { stayed = false; location.reload(); }
   }
   // A dialog closed natively (Esc, the backdrop, dialog.close()) stays in `dlg` until its asynchronous "close" event.
@@ -3805,7 +3802,7 @@ function formModal() {
   // closed. Returns true when it reloaded the page (a reply that stayed), which is what the late event would have done.
   function putAwayIfClosed() {
     if (!dlg || dlg.open) return false;
-    dlg.remove(); dlg = null; dirty = false; base = null; back = "";
+    dropGraphs(dlg); dlg.remove(); dlg = null; dirty = false; base = null; back = "";
     if (stayed) { stayed = false; location.reload(); return true; }
     return false;
   }
@@ -3840,10 +3837,10 @@ function formModal() {
     frame(title);
     dlg.querySelector("#fm-title").textContent = title;
     const body = dlg.querySelector(".fm-body");
+    dropGraphs(body);
     body.innerHTML = html;
     dlg.classList.toggle("wide", !!body.querySelector("[data-wide]"));  // a broad map or a table's grid: room for it
-    const here = body.querySelector(".lc-node.current");  // a long map opens where the record is
-    if (here && here.scrollIntoView) here.scrollIntoView({ block: "center" });
+    graphs(body);  // after the width is set: the graph measures the box it is drawn in
     // The base is what the form held when the dialog was first shown. A refusal re-renders the form holding what was
     // typed, so it is dirty only when its values now differ from that base (a refusal alone is not a change).
     const now = snapshot(body);
@@ -4687,6 +4684,40 @@ function searchSuggest(form) {
   form.addEventListener("focusout", () => setTimeout(() => { if (!form.contains(document.activeElement)) close(); }, 100));
 }
 
+// A graph the server described (.ng-host: its JSON, and where the node graph's script is): drawn once by
+// window.NovaNodeGraph, whose script is loaded when the first one is met, not before
+let graphScript = null;
+function graphLib(src) {
+  if (window.NovaNodeGraph) return Promise.resolve();
+  if (!graphScript) graphScript = new Promise((ok, no) => {
+    const s = el("script", { src: NovaPfx.url(src) });
+    s.onload = ok;
+    s.onerror = () => { graphScript = null; s.remove(); no(new Error("the node graph's script did not arrive")); };
+    document.head.appendChild(s);
+  });
+  return graphScript;
+}
+function graphs(root) {
+  root.querySelectorAll(".ng-host[data-graph-src]").forEach((host) => {
+    if (host.dataset.ready) return;
+    host.dataset.ready = "1";
+    const data = JSON.parse(host.querySelector('script[type="application/json"]').textContent);
+    data.nodes.forEach((n) => { if (n.href) n.href = NovaPfx.url(n.href); });
+    graphLib(host.dataset.graphSrc).then(() => {
+      if (!host.isConnected) return;  // its dialog was closed while the script loaded
+      host.graph = window.NovaNodeGraph.create(host, data);
+      host.dataset.drawn = "1";
+    }).catch((err) => {
+      console.error(err);
+      host.textContent = "";
+      host.appendChild(el("p", { class: "muted" }, "The drawing could not be loaded. Reload the page to try again."));
+    });
+  });
+}
+function dropGraphs(root) {
+  root.querySelectorAll(".ng-host").forEach((host) => { if (host.graph) { host.graph.destroy(); host.graph = null; } });
+}
+
 // What a part of the page needs once it is there: run on the whole page at load, and on each part ``redrawOnSave`` puts
 // in. Each takes a root and leaves alone what it has already done, so running it again binds nothing twice.
 let modal = null, boardsOn = false, rankedOn = false;
@@ -4700,10 +4731,7 @@ function wire(root) {
   kindFields(root);
   slotPickers(root);
   grids(root);
-  root.querySelectorAll("svg[data-flow]").forEach((svg) => {
-    const src = document.getElementById(svg.dataset.flow);
-    if (src && !svg.dataset.ready) { svg.dataset.ready = "1"; drawFlow(svg, JSON.parse(src.textContent)); }
-  });
+  graphs(root);
   // a workflow's page and its proposed versions: the graph read only, each part opening its details
   root.querySelectorAll("[data-wf-view]").forEach((v) => {
     const src = document.getElementById(v.dataset.wfView);

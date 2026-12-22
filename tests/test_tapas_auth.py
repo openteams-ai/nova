@@ -9,6 +9,8 @@ import urllib.parse
 
 import pytest
 
+import station
+
 from conftest import M, workshop_overlay, item_for, quiet, visit_run
 from nova.hub import Denied, Hub, Invalid, NotFound
 from nova.integrations import tapas
@@ -638,11 +640,11 @@ def test_the_team_page_offers_no_passphrase_under_tapas(hub, tapas_env):
 # ------------------------------------------------------------------------- an organization that starts with no people
 @pytest.fixture
 def empty_team(tapas_env, monkeypatch):
-    """The OpenTeams overlay as ``nova init --overlay openteams`` leaves it: its groups and definitions, no people. The first owner
+    """The field station as ``nova init --overlay`` leaves it: its groups and definitions, no people. The first owner
     is ``NOVA_TAPAS_OWNER``."""
     monkeypatch.setenv("NOVA_TAPAS_OWNER", ALICE)
-    h = Hub(None, pack="openteams")
-    h.install("openteams")
+    h = Hub(None, pack=station.NAME)
+    h.install(station.NAME)
     assert h.members() == []
     return h
 
@@ -654,12 +656,12 @@ def test_the_first_visit_by_the_named_owner_makes_the_owner_with_the_owner_relat
     owner = hub.member_by_tapas(ALICE)
     assert hub.is_policy_owner(owner) and hub.can(owner, "member_admin", "organization:main")
     assert ("organization:main", "owner", f"member:{owner['id']}") in hub.authz.read(obj="organization:main", relation="owner")
-    agent = hub.member("sbir-analyst")   # made with the first owner, who is accountable for it
-    assert agent["kind"] == "agent" and agent["sponsor"] == owner["id"] and "sbir-analyst" in agent["roles"]
+    agent = hub.member(station.AGENT)   # made with the first owner, who is accountable for it
+    assert agent["kind"] == "agent" and agent["sponsor"] == owner["id"] and station.AGENT in agent["roles"]
     assert agent["profile"]["model"].startswith("anthropic/")
     made = hub.db.events.find_one({"action": "member.owner_first"})
-    assert made["data"]["agents"] == ["sbir-analyst"] and made["actor_kind"] == "installer"
-    assert {m["id"] for m in hub.members()} == {owner["id"], "sbir-analyst"} and hub.track.verify()["ok"]
+    assert made["data"]["agents"] == [station.AGENT] and made["actor_kind"] == "installer"
+    assert {m["id"] for m in hub.members()} == {owner["id"], station.AGENT} and hub.track.verify()["ok"]
     Viewer(app).get("/")   # a later visit makes no second owner and no second agent
     assert len(hub.members()) == 2 and hub.db.events.count({"action": "member.owner_first"}) == 1
 
@@ -671,7 +673,7 @@ def test_anyone_else_leaves_a_request_that_the_owner_admits_into_groups(empty_te
     assert hub.db.access_requests.get(BOB)
     Viewer(app).get("/")   # the owner's first visit
     owner = hub.member_by_tapas(ALICE)
-    hub.admit_access_request(owner, BOB, ["sbir-lead", "document-author"])
+    hub.admit_access_request(owner, BOB, [station.LEAD, "document-author"])
     bob = hub.member_by_tapas(BOB)   # (the groups the owner does not reach alone wait for a second approval, as ever)
     assert bob["name"] == "Bob Example" and bob["external_id"] == BOB and bob["status"] == "active" and bob["kind"] == "person"
     code, said, _ = Viewer(app, who=BOB, **{"x-tapas-name": "Bob Example", "x-tapas-user": "bob"}).get("/api/me")
@@ -688,7 +690,7 @@ def test_make_first_owner_makes_one_owner_once_and_needs_a_name(empty_team):
     """``make_first_owner`` is what ``nova init --owner`` calls: it makes one owner once, and nothing a second time."""
     hub = empty_team
     owner = hub.make_first_owner("Olivia Owner", how="test")
-    assert owner["id"] == "olivia-owner" and hub.member("sbir-analyst")["sponsor"] == "olivia-owner"
+    assert owner["id"] == "olivia-owner" and hub.member(station.AGENT)["sponsor"] == "olivia-owner"
     assert hub.make_first_owner("Another Person") is None and len(hub.members("person")) == 1
     with pytest.raises(Invalid):
-        Hub(None, pack="openteams").make_first_owner("   ")
+        Hub(None, pack=station.NAME).make_first_owner("   ")

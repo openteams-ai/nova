@@ -11,7 +11,7 @@ import pytest
 from conftest import M, snapshot_hub  # noqa: F401
 from nova import schema
 from nova.web.server import App
-from test_openteams_sbir import firm  # noqa: F401  (OpenTeams on document control, built once)
+from station import firm  # noqa: F401  (the field station on document control, built once)
 
 FORM = {"content-type": "application/x-www-form-urlencoded"}
 SAME_AS_ACCESS = "Who may do what is read by the policy owners and the people who manage members"
@@ -35,7 +35,7 @@ def _no_own_list(hub, wid, edge):
 
 # ------------------------------------------------------------------------------------------ F1: who starts a workflow
 def test_a_workflow_its_record_starts_is_not_one_nobody_may_start(firm):  # noqa: F811
-    for wid in ("dms-document", "openteams-sbir-submission"):
+    for wid in ("dms-document", "station-pack"):
         wf = firm.workflow(wid)[0]
         assert wf.record and not firm.starts_by_hand(wf) and firm.start_warning(wf, []) is None
         assert firm.workflow_lists(wid)["start"] == []
@@ -77,7 +77,7 @@ def test_an_exit_with_no_list_names_its_types_move_list_on_its_tab_and_in_both_v
     hint = re.search(r"Exit from In review: Approve.*?</fieldset>", form, re.S).group(0)
     assert "Document controller, Document author." in _text(hint) and "checked" not in hint
     # one who manages members and owns no policy reads it, with no form: the groups are said by name
-    firm.authz.write([("organization:main", "member_admin", "group:sbir-sme#member")])
+    firm.authz.write([("organization:main", "member_admin", "group:station-member#member")])
     assert firm.can(M(firm, "chloe"), "member_admin", "organization:main") and not firm.is_policy_owner(M(firm, "chloe"))
     read = _get(firm, "chloe", "/workflows/dms-document/access")[1]
     assert 'method="post"' not in read
@@ -136,7 +136,7 @@ def _agree(hub):
         assert {p: v for p, v in got["org"].items()} == want["org"], m["id"]
 
 
-def test_a_members_page_and_their_groups_pages_agree_in_the_openteams_organization(firm):  # noqa: F811
+def test_a_members_page_and_their_groups_pages_agree_in_the_station(firm):  # noqa: F811
     _agree(firm)
 
 
@@ -145,14 +145,14 @@ def test_a_members_page_and_their_groups_pages_agree_in_the_workshop(hub):
 
 
 def test_everyone_never_covers_a_group_of_agents(firm):  # noqa: F811
-    assert [m["kind"] for m in firm.group_members("sbir-analyst")] == ["agent"]
+    assert [m["kind"] for m in firm.group_members("scout")] == ["agent"]
     lists = firm.scheme_lists(firm.record_type("UserGroup").data_class)
     assert lists["view"] == ["everyone"]               # the list gives View to everyone, every person, and names no agent group
-    group = {t["id"]: t["can"] for t in firm.access_of_group("sbir-analyst")["types"]}
-    agent = {t["id"]: t["can"] for t in firm.access_of_member(M(firm, "sbir-analyst"))["types"]}
+    group = {t["id"]: t["can"] for t in firm.access_of_group("scout")["types"]}
+    agent = {t["id"]: t["can"] for t in firm.access_of_member(M(firm, "scout"))["types"]}
     assert not group["UserGroup"]["view"] and group["UserGroup"] == agent["UserGroup"]
-    # the analyst reads the document spaces because the overlay names its group there, not because everyone does
-    assert group["DocumentSpace"]["view"] and "sbir-analyst" in firm.scheme_lists(firm.record_type("DocumentSpace").data_class)["view"]
+    # the scout reads the document spaces because the overlay names its group there, not because everyone does
+    assert group["DocumentSpace"]["view"] and "scout" in firm.scheme_lists(firm.record_type("DocumentSpace").data_class)["view"]
     person = {t["id"]: t["can"] for t in firm.access_of_group("document-author")["types"]}
     assert person["DocumentSpace"]["view"]             # for a group of people it still counts
 
@@ -163,7 +163,7 @@ def test_the_access_tabs_are_read_by_whoever_may_read_the_access_page_and_by_no_
     for who in ("sophie", "daniel"):   # the policy owners
         assert _get(firm, who, "/settings/access")[0] == 200
         assert all(_get(firm, who, p)[0] == 200 for p in paths)
-    for who in ("chloe", "jacob", "sbir-analyst"):
+    for who in ("chloe", "jacob", "scout"):
         code, page = _get(firm, who, "/settings/access")
         assert code == 403 and SAME_AS_ACCESS in page
         for p in paths:
@@ -179,20 +179,20 @@ def test_the_access_tabs_are_read_by_whoever_may_read_the_access_page_and_by_no_
 # ------------------------------------------------------------------------------------------ F10: polish
 def test_two_types_with_one_label_are_told_apart(firm, monkeypatch):  # noqa: F811
     labels = [t["label"] for t in firm.access_of_member(M(firm, "sophie"))["types"]]
-    assert len(labels) == len(set(labels)) and "SBIR submission" in labels       # alone, a label says nothing more
+    assert len(labels) == len(set(labels)) and "GIS pack" in labels       # alone, a label says nothing more
     # a kind that takes the label of the type it is a kind of (as an organization may word it) names its id too
-    monkeypatch.setattr(firm.record_type("SbirPackage"), "label", "Document package")
+    monkeypatch.setattr(firm.record_type("SitePack"), "label", "Document package")
     labels = [t["label"] for t in firm.access_of_member(M(firm, "sophie"))["types"]]
     assert len(labels) == len(set(labels))
-    assert "Document package (SbirPackage)" in labels and "Document package (DocumentPackage)" in labels
+    assert "Document package (SitePack)" in labels and "Document package (DocumentPackage)" in labels
     assert "Document space" in labels             # one that is alone says nothing more
 
 
 def test_exit_help_keeps_the_written_case_of_a_state_and_an_exit_label_carries_its_state(firm):  # noqa: F811
-    page = _text(_get(firm, "sophie", "/workflows/openteams-sbir-submission/access")[1])
-    assert "From With the SME to Management review." in page and "From Management review to With the SME." in page
-    assert "the sme" not in page and "the Sme" not in page and "From with" not in page
-    assert "Exit from With the SME: Send to management" in page
+    page = _text(_get(firm, "sophie", "/workflows/station-pack/access")[1])
+    assert "From With the QA reader to Management review." in page and "From Management review to With the QA reader." in page
+    assert "the qa" not in page and "the Qa" not in page and "From with" not in page
+    assert "Exit from With the QA reader: Send to management" in page
 
 
 def test_the_groups_list_shows_the_name_once(firm):  # noqa: F811

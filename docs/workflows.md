@@ -656,12 +656,14 @@ managers", "Ask an analyst to call the client"):
   did not go through stays in the stage it was tried from, with what went wrong and each retry. The section
   refreshes itself while a job is in the queue or under way, an agent has work open, or a message is on its way
   (`GET /records/<Type>/<id>/journey`, answered `304` until something changes; a Refresh link without JavaScript).
-- **View workflow** opens the type's states and moves as a map (`nova/web/flowmap.py` places it: no arrow
-  crosses a box). Drawn over it is the way this record came: its moves numbered in order and named, the states it
-  has been in solid and the rest faint, where it is now ringed, and the moves a person can make from here in the
-  accent colour. Where the workflow starts a record is one Start, and an ending many states can reach (cancelled,
-  entered in error) is said on each of them in small words, not drawn from each. Folded below: every move in
-  words, and the workflow stage by stage with the stages it has been in and the edges it took marked.
+- **View workflow** opens the type's states and moves as a map, drawn by the node graph, left to right from where a
+  record starts. Drawn over it is the way this record came: its moves numbered in order and named, the states it has
+  not been in quiet with a dashed edge, where it is now ringed and said, and the moves a person can make from here in
+  the accent colour; moves only its workflow makes are dashed. Where the workflow starts a record is one Start, and an
+  ending many states can reach (cancelled, entered in error) is said on each of them, not drawn from each. It opens
+  where the record is. Folded below: every move in words, and the workflow stage by stage with the stages it has been
+  in and the edges it took marked. A run's own page (work about no record the reader may read) draws its steps the
+  same way, each card saying its state and linking to its work.
 - **Started from this …** lists the records a move started (`workflow.start`, `record.create`) beside the
   sub-records `record.child` made, and the started record's page says "Started by “<edge label>” on <record>".
 

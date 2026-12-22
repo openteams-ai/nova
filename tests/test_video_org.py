@@ -8,13 +8,15 @@ from pathlib import Path
 
 import pytest
 
+import station
+
 VIDEOS = Path(__file__).resolve().parent.parent / "marketing" / "videos"
 sys.path.insert(0, str(VIDEOS))
 
 from pipeline import hub as H  # noqa: E402
 from pipeline.org import org  # noqa: E402
 
-ORG = {"org": {"overlay": "openteams", "owner": {"id": "ana-ng", "name": "Ana Ng"}}}
+ORG = {"org": {"overlay": str(station.OVERLAY), "owner": {"id": "ana-ng", "name": "Ana Ng"}}}
 
 
 def test_directions_without_org_are_refused_with_what_to_add():
@@ -24,8 +26,8 @@ def test_directions_without_org_are_refused_with_what_to_add():
 
 
 def test_org_is_read_and_checked():
-    assert org(ORG) == {"overlay": "openteams", "owner": {"id": "ana-ng", "name": "Ana Ng"}}
-    for bad in ({"overlay": "openteams"}, {"overlay": "", "owner": ORG["org"]["owner"]},
+    assert org(ORG) == {"overlay": str(station.OVERLAY), "owner": {"id": "ana-ng", "name": "Ana Ng"}}
+    for bad in ({"overlay": "station"}, {"overlay": "", "owner": ORG["org"]["owner"]},
                 {"overlay": "x", "owner": {"id": "Ana", "name": "Ana"}}, {"overlay": "x", "owner": {"id": "a"}}):
         with pytest.raises(SystemExit):
             org({"org": bad})
@@ -41,17 +43,17 @@ def test_nothing_in_the_pipeline_sets_passphrases_or_installs_a_demo():
 def _hub(tmp_path, **k):
     # its own database per test, so CI's shards (which run at once on one Mongo) never drop each other's
     name = f"scratch_pipe_org_{os.getpid()}_{uuid.uuid4().hex[:8]}"
-    return H.ScratchHub("pipe", "openteams", tmp_path / "out", db=name, state=tmp_path / "state",
+    return H.ScratchHub("pipe", str(station.OVERLAY), tmp_path / "out", db=name, state=tmp_path / "state",
                         model="standin", owner="Ana Ng", owner_id="ana-ng", log=lambda *_: None, **k)
 
 
-def test_init_makes_the_organization_with_its_owner_and_analyst_agent(tmp_path):
+def test_init_makes_the_organization_with_its_owner_and_the_overlay_s_agent(tmp_path):
     hub = _hub(tmp_path)
     try:
         assert hub.init() is True
         members = {m["id"]: m for m in __import__("json").loads(_members(hub))}
         assert members["ana-ng"]["kind"] == "person"
-        assert members["sbir-analyst"]["kind"] == "agent" and members["sbir-analyst"]["sponsor"] == "ana-ng"
+        assert members[station.AGENT]["kind"] == "agent" and members[station.AGENT]["sponsor"] == "ana-ng"
     finally:
         hub.stop()
 
@@ -73,7 +75,7 @@ def test_init_runs_overlay_and_owner_and_nothing_else(tmp_path, monkeypatch):
     monkeypatch.setattr(hub, "_cli", lambda *a, **k: calls.append(a) or "done")
     monkeypatch.setattr(hub, "ctl", lambda *a: "ana-ng")
     hub.init()
-    assert calls == [("init", "--force", "--overlay", "openteams", "--owner", "Ana Ng")]
+    assert calls == [("init", "--force", "--overlay", str(station.OVERLAY), "--owner", "Ana Ng")]
 
 
 def _members(hub):

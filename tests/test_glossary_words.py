@@ -1,7 +1,7 @@
 """One idea, one name (UI plan 6.2): the glossary's "Not" words are not on the pages people read.
 
-The main pages of the test-only neutral organization (a boatyard) and of the OpenTeams demo (its SBIR month, with a batch
-and two submissions) are drawn as each of a few members, and what a page says (its markup without scripts, styles, stored data shown as written
+The main pages of the test-only neutral organization (a boatyard) and of the test-only field station (tests/packs/station:
+document control, a briefing and two packs) are drawn as each of a few members, and what a page says (its markup without scripts, styles, stored data shown as written
 and the builders' fold) is read for the words the glossary says not to use. The glossary is in docs/customizing.md.
 
 The end walk (2026-12-11) found more words of the glossary's "Not" column, and engine ids and syntax, on the pages
@@ -15,10 +15,10 @@ a move is not a transition; a read-only template is locked, not frozen; a count 
 Words not checked, and why: state, step, stop, run and work are said in ordinary sentences and by the navigation ("Your
 work", "Start work") as well as for what the glossary replaces; kind, page, item and package are ordinary words, and
 package is also the glossary's own word for what a template makes; version is the number of a workflow or a type as well
-as of a record; lead is a role's name (the SBIR lead); parent, kept in and owned by occur on no page (they are in the
+as of a record; lead is a group's name (the HSE lead); parent, kept in and owned by occur on no page (they are in the
 definitions' remarks, which no page shows);
- withdraw, supersede, discard and retire are the glossary's own statuses and verbs. One place keeps a checked word: a batch's
-and a submission's page of its workflow, and the page of the workflow that only starts one, whose table of statuses lists "Retiring", a status of the document lifecycle they inherit
+ withdraw, supersede, discard and retire are the glossary's own statuses and verbs. One place keeps a checked word: a briefing's
+and a pack's page of its workflow, whose table of statuses lists "Retiring", a status of the document lifecycle they inherit
 and never take, which a type under another cannot reword (see NEVER_TAKEN); and the sentence on a package's document that says who holds the package (see PACKAGE_HOLDER)."""
 
 import html
@@ -28,24 +28,32 @@ import pytest
 
 from conftest import M
 from test_core_is_neutral import yard  # noqa: F401  (the boatyard, built once)
-from test_openteams_sbir import firm, proposed, released_submission_template  # noqa: F401  (OpenTeams' SBIR month)
+import station
+from station import firm  # noqa: F401  (the field station, on document control)
 
 
 def submitted(h):
-    """The SBIR month as far as the submissions: a template released, the batch kept, two topics assigned and accepted. The batch's ref."""
-    released_submission_template(h)
-    return proposed(h)
+    """The station with its records made: a template and the handbook released, a folder, a site, a briefing (its draft waiting for the scout) and
+    two packs made from it, one written by Ethan and one by Chloe. The briefing's ref."""
+    from dmstree import folder
+    station.released_template(h)
+    station.release(h, f"Document/{ordinary_doc(h)['id']}")   # one ordinary document in force, with a revision and signatures
+    folder(h, "priya", "Procedures", station.space(h))
+    h.create_record(h.member("priya"), "Site", {"name": "North shore station", "identifier": "NSS", "responsible": "priya"})
+    ref = station.briefing(h)
+    station.pack(h, writer="ethan", title="North shore pack", briefing_ref=ref)
+    station.pack(h, writer="chloe", title="South shore pack", briefing_ref=ref)
+    return ref
 
 
 def ordinary_doc(h):
-    """The firm's one ordinary controlled document (the others are the documents of a template and of the submissions)."""
-    return next(d for d in h.records.search("Document", limit=None)
-                if str((d.get("owned_by") or {}).get("reference", "")).startswith(("DocumentSpace/", "DocumentFolder/")))
+    """The firm's one ordinary controlled document (the others are the documents of a template and of the packs)."""
+    return next(d for d in h.records.search("Document", limit=None) if d["title"] == station.HANDBOOK)
 
 
 def ethans(h):
-    """The submission whose SME is Ethan."""
-    return next(p for p in h.records.search("SbirPackage", limit=None) if p["sme"] == "ethan")
+    """The pack whose writer is Ethan."""
+    return next(p for p in h.records.search("SitePack", limit=None) if p["writer"] == "ethan")
 
 
 NOT = [r"keepers?", r"responsible members?", r"who holds it", r"held by", r"effective from", r"in use from", r"frozen",
@@ -53,7 +61,7 @@ NOT = [r"keepers?", r"responsible members?", r"who holds it", r"held by", r"effe
 NOT_RX = re.compile(r"\b(" + "|".join(NOT) + r")\b", re.I)
 
 
-# A document of a package says where its package is and who holds it ("Part of SBIR-1, with the sme (editable), held by Ethan
+# A document of a package says where its package is and who holds it ("Part of GISP-1, with the writer (editable), held by Ethan
 # Bouchard", nova/hub.py ``package_words``, which tests/test_package_folder.py pins as it is): the one place a checked word stays.
 PACKAGE_HOLDER = re.compile(r"(Part of [^,]+, [^,]+ \((?:editable|locked)\)), held by [A-Z][\w'-]+(?: [A-Z][\w'-]+)*")
 
@@ -69,9 +77,9 @@ def visible(body: bytes) -> str:
     return PACKAGE_HOLDER.sub(r"\1", html.unescape(re.sub(r"<[^>]+>", " ", text) + " " + said))
 
 
-# A batch's and a submission's page of its workflow lists the statuses of the document lifecycle they inherit and never take, and
+# A briefing's and a pack's page of its workflow lists the statuses of the document lifecycle they inherit and never take, and
 # a type under another cannot word an inherited status (its lifecycle is Document's), so "Retiring" stays there.
-NEVER_TAKEN = re.compile(r"/records/Sbir(Batch|Package)/[^/?]+/workflow|/workflows/openteams-sbir-monthly$")
+NEVER_TAKEN = re.compile(r"/records/(Briefing|SitePack)/[^/?]+/workflow")
 
 
 def leaks(app, members, urls) -> dict:
@@ -109,14 +117,14 @@ def test_the_main_pages_of_the_boatyard_say_none_of_the_glossary_s_not_words(yar
     assert leaks(app, members, urls) == {}
 
 
-def test_the_main_pages_of_the_openteams_organization_say_none_of_the_glossary_s_not_words(firm):  # noqa: F811
+def test_the_main_pages_of_the_field_station_say_none_of_the_glossary_s_not_words(firm):  # noqa: F811
     from nova.web.server import App
     ref = submitted(firm)
     app = App(firm, dev=True)
-    urls = list(MAIN) + ["/views/openteams-sbir-batches", "/views/openteams-sbir-submissions"]
+    urls = list(MAIN) + ["/views/station-briefings", "/views/station-packs"]
     for w in firm.workflows():
         urls.append(f"/workflows/{w['row']['workflow_id']}")
-    for rtype in ("Document", "DocumentFolder", "DocumentSpace", "SbirBatch", "SbirPackage", "Agency"):
+    for rtype in ("Document", "DocumentFolder", "DocumentSpace", "Briefing", "SitePack", "Site"):
         urls.append(f"/records/{rtype}")
         for rec in firm.records.search(rtype, limit=3):
             base = f"/records/{rtype}/{rec['id']}"
@@ -154,13 +162,13 @@ def test_a_signature_is_said_as_who_signs_what_and_when_in_words(firm):  # noqa:
     doc = firm.record_type("Document")
     assert [app._signs_in_words(doc, g) for g in doc.signatures] == [
         "Anyone signs “I have read and understood this document” while it is released"]
-    both = app._signs_in_words(doc, {"roles": ["sbir-lead", "document-controller"], "meaning": "I agree", "states": ["review", "released"]})
-    assert both == "An SBIR lead or a document controller signs “I agree” while it is in review or released"
-    # a batch is closed by its own signature (the lead's decision at its close), never read and understood by anyone
-    batch = firm.record_type("SbirBatch")
-    assert not any("read and understood" in app._signs_in_words(batch, g) for g in batch.signatures)
-    wf = firm.workflow("openteams-sbir-batch")[0]
-    assert {s.meaning for s in wf.steps if s.kind == "gate"} >= {"I close this month's batch"}
+    both = app._signs_in_words(doc, {"roles": ["station-lead", "document-controller"], "meaning": "I agree", "states": ["review", "released"]})
+    assert both == "An HSE lead or a document controller signs “I agree” while it is in review or released"
+    # a briefing is closed by its own signature (the lead's decision at its close), never read and understood by anyone
+    briefing = firm.record_type("Briefing")
+    assert not any("read and understood" in app._signs_in_words(briefing, g) for g in briefing.signatures)
+    wf = firm.workflow("station-brief")[0]
+    assert {s.meaning for s in wf.steps if s.kind == "gate"} >= {"I close this briefing"}
 
 
 def test_a_record_shows_one_number_for_its_issue_a_revision_where_its_type_has_them(firm):  # noqa: F811
@@ -172,18 +180,17 @@ def test_a_record_shows_one_number_for_its_issue_a_revision_where_its_type_has_t
     assert "<th>Revision</th>" in shown and "<th>Version</th>" not in shown
     signed = page(app, "priya", f"/records/Document/{doc['id']}?tab=signatures")
     assert "<th>Revision</th>" in signed and "<th>Version</th>" not in signed and not re.search(r"<td>v\d+</td>", signed)
-    batch = firm.records.search("SbirBatch", limit=1)[0]
-    assert "<th>Revision</th>" not in page(app, "priya", f"/records/SbirBatch/{batch['id']}")   # a batch is not numbered by revision
+    briefing = firm.records.search("Briefing", limit=1)[0]
+    assert "<th>Revision</th>" not in page(app, "priya", f"/records/Briefing/{briefing['id']}")   # a briefing is not numbered by revision
 
 
-def test_a_wait_for_the_analyst_reads_waiting_for_the_sbir_analyst_agent(firm):  # noqa: F811
+def test_a_wait_for_the_scout_reads_waiting_for_the_gis_scout_agent(firm):  # noqa: F811
     from nova.web.server import App
-    from test_openteams_sbir import opened
-    ref = opened(firm)
+    ref = station.briefing(firm)
     app = App(firm, dev=True)
     shown = page(app, "priya", f"/records/{ref}")
     waits = html.unescape(re.sub(r"<[^>]+>", "", shown.split('class="wfs-waits">', 1)[1].split("</p>", 1)[0]))
-    assert "Waiting for the SBIR analyst agent" in waits, waits
+    assert "Waiting for the GIS scout agent" in waits, waits
 
 
 # ------------------------------------------------------------------------------------------ the end walk's findings (2026-12-11)
@@ -211,12 +218,12 @@ def test_the_pages_the_walk_visited_say_none_of_the_words_it_found(firm):  # noq
     prop = ethans(firm)
     urls = [(who, url) for who in ("priya", "ethan") for url in (
         f"/records/Document/{doc['id']}", f"/records/Document/{doc['id']}?tab=history", f"/records/Document/{doc['id']}/workflow",
-        f"/records/SbirPackage/{prop['id']}", f"/records/SbirPackage/{prop['id']}?tab=links",
-        "/records/Document/new", "/records", "/runs", "/board", "/views/openteams-sbir-submissions", "/search", "/start")]
+        f"/records/SitePack/{prop['id']}", f"/records/SitePack/{prop['id']}?tab=links",
+        "/records/Document/new", "/records", "/runs", "/board", "/views/station-packs", "/search", "/start")]
     urls += [("sophie", url) for url in (
-        "/workflows/dms-document", "/define/types/Agency", "/define/types/Agency/edit",
+        "/workflows/dms-document", "/define/types/Site", "/define/types/Site/edit",
         "/define/types/Document/edit", "/settings", "/settings/organization", "/settings/access", "/settings/access?by=group", "/team",
-        "/team/sbir-analyst")]   # the Roles and Access classes pages are gone: the one page of who may do what is walked
+        "/team/scout")]   # the Roles and Access classes pages are gone: the one page of who may do what is walked
     found = {}
     for who, url in urls:
         said, _raw = said_on(app, who, url)
@@ -231,7 +238,7 @@ def test_no_record_page_numbers_an_issue_twice_and_the_runs_list_shows_who_start
     app = App(firm, dev=True)
     doc = ordinary_doc(firm)
     prop = ethans(firm)
-    for url in (f"/records/Document/{doc['id']}", f"/records/SbirPackage/{prop['id']}"):
+    for url in (f"/records/Document/{doc['id']}", f"/records/SitePack/{prop['id']}"):
         _said, raw = said_on(app, "priya", url)
         assert "<th>Version</th>" not in raw and "<th>Kept with</th>" not in raw, url
     _said, runs = said_on(app, "priya", "/runs")
@@ -261,10 +268,10 @@ def test_typing_a_key_in_the_search_box_suggests_that_record_first(firm):  # noq
     submitted(firm)
     app = App(firm, dev=True)
     prop = ethans(firm)
-    key = firm.db.records.find_one({"_id": f"SbirPackage/{prop['id']}"}, fields=["key"])["key"]   # SBIR-1
+    key = firm.db.records.find_one({"_id": f"SitePack/{prop['id']}"}, fields=["key"])["key"]   # GISP-1
     code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=ethan"}, b"")
     first = body.decode().split("</a>", 1)[0]
-    assert code == 200 and f"/records/SbirPackage/{prop['id']}" in first, (key, first)
+    assert code == 200 and f"/records/SitePack/{prop['id']}" in first, (key, first)
 
 
 def test_typing_a_key_in_the_search_box_suggests_nothing_to_a_member_who_may_not_read_that_record(firm):  # noqa: F811
@@ -272,13 +279,13 @@ def test_typing_a_key_in_the_search_box_suggests_nothing_to_a_member_who_may_not
     submitted(firm)
     app = App(firm, dev=True)
     prop = ethans(firm)
-    key = firm.db.records.find_one({"_id": f"SbirPackage/{prop['id']}"}, fields=["key"])["key"]
-    jacob = firm.member("jacob")   # holds nothing of the SBIR scheme
-    assert not firm.allowed(jacob, "view", ("scheme", "sbir")) and firm.find_key(jacob, key) is None
+    key = firm.db.records.find_one({"_id": f"SitePack/{prop['id']}"}, fields=["key"])["key"]
+    jacob = firm.member("jacob")   # holds nothing of the station's work
+    assert not firm.allowed(jacob, "view", ("scheme", "station")) and firm.find_key(jacob, key) is None
     code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=jacob"}, b"")
-    assert code == 200 and f"SbirPackage/{prop['id']}" not in body.decode() and key not in body.decode()
+    assert code == 200 and f"SitePack/{prop['id']}" not in body.decode() and key not in body.decode()
     code, _h, body = app.handle("GET", f"/search/suggest?q={key}", {"cookie": "nova_as=ethan"}, b"")
-    assert f"/records/SbirPackage/{prop['id']}" in body.decode()   # the SME it is for still gets it
+    assert f"/records/SitePack/{prop['id']}" in body.decode()   # the member it is for still gets it
 
 
 def test_a_missing_record_is_a_404_in_words_with_no_address(firm):  # noqa: F811
@@ -286,16 +293,16 @@ def test_a_missing_record_is_a_404_in_words_with_no_address(firm):  # noqa: F811
     app = App(firm, dev=True)
     code, _h, body = app.handle("GET", "/records/NoSuchType/abc", {"cookie": "nova_as=priya"}, b"")
     assert code == 404 and "This record is not there." in body.decode()
-    code, _h, body = app.handle("GET", "/records/SbirPackage/doesnotexist", {"cookie": "nova_as=priya"}, b"")
+    code, _h, body = app.handle("GET", "/records/SitePack/doesnotexist", {"cookie": "nova_as=priya"}, b"")
     text = html.unescape(body.decode())
-    assert code == 404 and "That SBIR submission is not there." in text and "SbirPackage/doesnotexist is" not in text and "there is no SbirPackage" not in text
+    assert code == 404 and "That GIS pack is not there." in text and "SitePack/doesnotexist is" not in text and "there is no SitePack" not in text
 
 
 def test_an_agent_s_page_tells_each_action_in_words_with_no_json(firm):  # noqa: F811
     from nova.web.server import App
     submitted(firm)
     app = App(firm, dev=True)
-    _said, raw = said_on(app, "sophie", "/team/sbir-analyst")   # a member's actions list only for them and those who administer members or policy: the managing director
+    _said, raw = said_on(app, "sophie", "/team/scout")   # a member's actions list only for them and those who administer members or policy: the managing director
     assert "Recent actions" in raw and "<pre>" not in raw and "<summary class=\"meta\">Details</summary>" not in raw
 
 
@@ -320,7 +327,7 @@ def test_an_agent_s_searched_documents_are_each_a_record_by_its_title_and_the_pa
     line = re.search(r"<li><span class=\"muted\">Passages:</span>(.*?)</li>", table, re.S).group(1)
     assert f'<a href="/records/{batch}">{html.escape(title)}</a>' in line      # the record, linked by its title
     assert "(a file)" in line or ".xlsx" in line or ".docx" in line            # and which part of it
-    assert "#" not in line and "SbirBatch/" not in line.replace(f"/records/{batch}", "")   # never "SbirBatch/#file:"
+    assert "#" not in line and "Briefing/" not in line.replace(f"/records/{batch}", "")   # never "Briefing/#file:"
 
 
 def test_an_agent_s_output_on_its_page_is_said_without_markdown_marks(firm):  # noqa: F811
@@ -342,14 +349,14 @@ def test_the_because_column_says_what_the_event_answered_in_words_and_links_it(f
     assert f'/records/{batch}' in cell.group(1)                                  # and what it was about, linked
 
 
-def test_a_submission_names_its_batch_in_its_header_and_not_again_under_linked_here(firm):  # noqa: F811
+def test_a_pack_names_its_briefing_in_its_header_and_not_again_under_linked_here(firm):  # noqa: F811
     from nova.web.server import App
     batch = submitted(firm)
     prop = ethans(firm)
     app = App(firm, dev=True)
-    url = f"/records/SbirPackage/{prop['id']}"
+    url = f"/records/SitePack/{prop['id']}"
     _said, page = said_on(app, "ethan", url)
     assert f'<span class="rs-item rs-back">' in page and f'href="/records/{batch}"' in page   # the header names it
-    assert 'id="link-SbirBatch"' not in page and f"/records/SbirBatch?linked=" not in page
+    assert 'id="link-Briefing"' not in page and f"/records/Briefing?linked=" not in page
     _said, linked = said_on(app, "ethan", url + "?tab=links")
     assert f'href="/records/{batch}"' in linked.split('id="tab-links"', 1)[1]        # the Linked tab still lists it

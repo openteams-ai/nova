@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import openteams_org
+import station
 from nova import clock
 from nova import internet, mcp_client, outside
 from nova.hub import Denied
@@ -436,11 +436,11 @@ def test_the_outside_client_in_a_transaction_that_is_undone_still_leaves_its_eve
 
 
 def test_a_web_agent_of_a_pack_does_not_reach_the_outside(reach, monkeypatch):
-    team = openteams_org(monkeypatch)
-    analyst = team.member("sbir-analyst")
-    assert team.is_web_agent(analyst)  # the pack lists it
+    team = station.org(monkeypatch)
+    scout = team.member(station.AGENT)
+    assert team.is_web_agent(scout)  # the pack lists it
     with pytest.raises(Denied, match="only answers"):
-        _client(team, reach, actor=analyst)
+        _client(team, reach, actor=scout)
     assert reach.hits == [] and _calls(team) == []
     assert _client(team, reach, actor=team.member("priya"))  # a person is not refused
 

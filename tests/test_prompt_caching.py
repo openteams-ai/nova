@@ -7,8 +7,8 @@ import json
 from conftest import item_for
 from nova import models
 from nova.models import Anthropic, Prompt, build_prompt
-from test_openteams_sbir import accept, assign_topics, firm, kept, released_submission_template, run_of  # noqa: F401 - the fixture
-from test_step_sources import AGENT, analyst_profile, submission_of
+import station
+from station import AGENT, firm, run_of  # noqa: F401 - the fixture
 
 AGENT_ROW = {"id": "bot", "name": "Bot"}
 
@@ -84,18 +84,15 @@ def test_anthropic_sends_a_plain_prompt_or_one_held_whole_as_one_block_with_no_m
 
 def test_a_step_whose_provider_says_per_visit_lists_it_and_another_step_has_no_such_key(firm):
     h = firm
-    analyst_profile(h)
-    released_submission_template(h)
-    ref = kept(h)
-    assign_topics(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
-    accept(h, ref)
-    analyst = h.member(AGENT)
-    run = run_of(h, submission_of(h, "ethan"), "openteams-sbir-submission")
+    scout = h.member(AGENT)
+    ref = station.pack(h)
+    run = run_of(h, ref, "station-pack")
     fill = item_for(h, run, "fill")
-    h.engine.claim(analyst, fill)
-    view = h.engine.context(analyst, fill)
+    h.engine.claim(scout, fill)
+    view = h.engine.context(scout, fill)
     assert view["per_visit"] == ["provider:dms-next-to-fill"]
-    # a step that lists no such provider, read as the same item's: no key at all
-    wf = h.workflow("openteams-sbir-batch")[0]
-    other = h.engine._step_view(analyst, h.db.items.get(fill), h.db.runs.get(run["id"]), wf, wf.step("review"))
+    # a step that lists a provider that is not per visit, read as the same item's: no key at all
+    wf = h.workflow("station-pack")[0]
+    assert "provider:dms-still-to-fill" in wf.step("finish").context
+    other = h.engine._step_view(scout, h.db.items.get(fill), h.db.runs.get(run["id"]), wf, wf.step("finish"))
     assert "per_visit" not in other
