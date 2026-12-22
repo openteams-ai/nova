@@ -496,6 +496,14 @@ def list_items(c: Control) -> list[tuple[str, str]]:
     return out
 
 
+def last_value(c: Control) -> str | None:
+    """The value of the choice a drop-down list was last set to, as Word keeps it (``w:lastValue``); None when it keeps
+    none. It tells apart two choices that show the same words."""
+    head = _LIST_TAG.search(c.props)
+    last = _ATTR_LAST.search(head.group(0)) if head else None
+    return unescape(last.group(1)) if last else None
+
+
 def choose(xml: str, c: Control, value: str) -> str | None:
     """``xml`` with the drop-down list ``c`` (found by :func:`scan` of this same text) showing the choice whose value is ``value``
     (its words, and Word's ``lastValue``), the look of the words it held kept and its placeholder's left off; None when it has

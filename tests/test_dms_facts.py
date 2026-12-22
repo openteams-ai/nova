@@ -249,7 +249,7 @@ def test_a_workbook_the_person_making_the_package_may_not_read_is_not_used(dms, 
     h = dms
     facts_doc(h, lib)
     tpl = pack_template(h)
-    monkeypatch.setattr(dlib(h).folders, "_may_read", lambda hub, actor, r, rec: not r.startswith("Document/") or not rec.get("title") == TITLE)
+    monkeypatch.setattr(dlib(h).folders, "may_read_record", lambda hub, actor, r, rec: not r.startswith("Document/") or not rec.get("title") == TITLE)
     assert make(h, tpl, "Not allowed")["facts"] == 0
 
 

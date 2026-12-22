@@ -505,7 +505,7 @@ def _notes(hub, doc: dict, shown: list[str], values: dict[str, str], raw, by_per
     comments are all one version: an answer the document would refuse, a field that would be left marked with no note (never
     asked of a person), and a value of an agent's that talks about the draft or its own length."""
     lib = _lib(hub)
-    got = lib._file(hub, doc)
+    got = lib.document_file(hub, doc)
     would = set(lib.fill_file(*got, values, mark=set(shown))[2]) if got else set()   # the fields that will be left marked
     notes, covered = [], set()
     for n in notes_of(raw, [t for t in shown if t not in values])[0]:
@@ -558,7 +558,7 @@ def _closing(hub, ref: str) -> str:
     lib = _lib(hub)
     lines, fields_in_all = [], 0
     for docref, doc in lib.package_documents(hub, ref):
-        got = lib._file(hub, doc)
+        got = lib.document_file(hub, doc)
         if not got:
             continue
         fields = lib.file_fields(*got) or []

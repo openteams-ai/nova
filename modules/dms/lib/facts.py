@@ -125,7 +125,7 @@ def fill_package(hub, actor: dict, package: str, reader: dict | None = None, run
     found = released(hub, title)
     if found is None:
         return out
-    if reader is not None and not lib.folders._may_read(hub, reader, found["ref"], hub.records.read(*found["ref"].split("/", 1))):   # noqa: F821
+    if reader is not None and not lib.folders.may_read_record(hub, reader, found["ref"], hub.records.read(*found["ref"].split("/", 1))):   # noqa: F821
         return out
     try:
         tables = lib.xlsx_write.read_tables(found["data"])   # noqa: F821 - lib/xlsx_write.py

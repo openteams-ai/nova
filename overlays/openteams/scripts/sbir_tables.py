@@ -201,8 +201,7 @@ def act_write_table(engine, run, step, params, actor):
     keys = keys_of(rows, key, extra) if key else [""] * len(rows)
     held = set()
     try:
-        zf = flat.open_zip(data, "The Word file")
-        held = {c.tag for c in wc.scan(ww._main(zf)[1]) if c.tag}
+        held = {c.tag for c in wc.scan(ww.main_xml(data)) if c.tag}
     except flat.OfficeError as exc:
         return {"written": False, "summary": f"The table was not written: {exc}"}
     meet = [(i, k) for i, k in enumerate(keys) if key and f"{key}:{k}" in held]
@@ -363,9 +362,7 @@ def dropdown(wc, c) -> dict:
     shows (two choices that show the same words are told apart by the ``lastValue`` Word keeps); ``None`` when it cannot be told."""
     items = wc.list_items(c)
     shown = " ".join(html.unescape(c.shown).split())
-    head = wc._LIST_TAG.search(c.props)
-    last = wc._ATTR_LAST.search(head.group(0)) if head else None
-    last = html.unescape(last.group(1)) if last else None
+    last = wc.last_value(c)
     same = [v for words, v in items if " ".join(words.split()) == shown]
     if len(same) == 1:
         value = same[0]
@@ -385,24 +382,11 @@ def _size(half_points) -> str:
     return f'<w:sz w:val="{half_points}"/><w:szCs w:val="{half_points}"/>' if half_points else ""
 
 
-def _cell_runs(ww, text: str, size, bold: bool = False, link: str = "", ctx=None) -> str:
-    lines = re.split(r"\r\n|\r|\n", ww._BAD.sub("", str(text or "")))
-    linked = bool(link and ctx is not None and ww._SAFE_URL.match(link) and any(lines))
-    plain = ("<w:b/><w:bCs/>" if bold else "") + _size(size)
-    props = ('<w:rStyle w:val="Hyperlink"/>' if linked else "") + plain
-    rpr = f"<w:rPr>{props}</w:rPr>" if props else ""
-    body = "".join(("<w:r><w:br/></w:r>" if n else "") + (f"<w:r>{rpr}{ww._t(l)}</w:r>" if l else "") for n, l in enumerate(lines))
-    if linked:
-        ctx.styles.add("Hyperlink")
-        return f'<w:hyperlink r:id="{ctx.rel(link)}" w:history="1">{body}</w:hyperlink>'
-    return body
-
-
 def _control_props(ww, sdt_id: int, alias: str, tag: str, kind: str) -> str:
     return f'<w:sdtPr><w:alias w:val="{ww.esc(alias)}"/><w:tag w:val="{ww.esc(tag)}"/><w:id w:val="{sdt_id}"/>{kind}</w:sdtPr>'
 
 
-def _cell_body(ww, cell: dict, size, ids, ctx, bold: bool = False) -> str:
+def _cell_body(ww, cell: dict, size, ids, ctx) -> str:
     """The inside of a cell's paragraph."""
     pick = cell.get("choose")
     if pick:
@@ -410,11 +394,10 @@ def _cell_body(ww, cell: dict, size, ids, ctx, bold: bool = False) -> str:
         value = pick.get("value") if pick.get("value") in [v for _, v in items] else (items[0][1] if items else "")
         words = next((w for w, v in items if v == value), "")
         listed = "".join(f'<w:listItem w:displayText="{ww.esc(w)}" w:value="{ww.esc(v)}"/>' for w, v in items)
-        rpr = f"<w:rPr>{_size(size)}</w:rPr>" if size else ""
         kind = f'<w:dropDownList w:lastValue="{ww.esc(value)}">{listed}</w:dropDownList>'
         props = _control_props(ww, next(ids), pick.get("alias") or pick["tag"], pick["tag"], kind)
-        return f"<w:sdt>{props}<w:sdtContent><w:r>{rpr}{ww._t(words)}</w:r></w:sdtContent></w:sdt>"
-    runs = _cell_runs(ww, cell.get("text", ""), size, bold, cell.get("link") or "", ctx)
+        return f"<w:sdt>{props}<w:sdtContent>{ww.text_runs(words, props=_size(size)) or '<w:r/>'}</w:sdtContent></w:sdt>"
+    runs = ww.text_runs(cell.get("text", ""), ctx, props=_size(size), link=cell.get("link") or "")
     if cell.get("tag"):
         return (f'<w:sdt>{_control_props(ww, next(ids), cell.get("alias") or cell["tag"], cell["tag"], "<w:text/>")}'
                 f'<w:sdtContent>{runs or "<w:r/>"}</w:sdtContent></w:sdt>')
@@ -422,34 +405,14 @@ def _cell_body(ww, cell: dict, size, ids, ctx, bold: bool = False) -> str:
 
 
 def _grid_table(ww, header: list[str], rows: list[dict], ctx, ids, size, weights) -> str:
-    ctx.styles.update({"HouseTable", "TableText", "TableGap"})
     def words(c: dict) -> str:
         if c.get("choose"):
             return max((w for w, _ in c["choose"]["items"]), key=len, default="")
         return str(c.get("text", ""))
     texts = [list(map(str, header))] + [[words(c) for c in r["cells"]] for r in rows]
-    if weights and len(weights) == len(header):
-        total = sum(weights)
-        widths = [ww.TEXT_W * w // total for w in weights]
-        widths[-1] += ww.TEXT_W - sum(widths)
-    else:
-        widths = ww._widths(texts)
-    grid = "".join(f'<w:gridCol w:w="{w}"/>' for w in widths)
-    out = [f'<w:tbl><w:tblPr><w:tblStyle w:val="HouseTable"/><w:tblW w:w="{ww.TEXT_W}" w:type="dxa"/>{ww._borders()}'
-           '<w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="0" '
-           f'w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid>{grid}</w:tblGrid>']
-    pstyle = '<w:pPr><w:pStyle w:val="TableText"/></w:pPr>'
-    head = "".join(f'<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="{ww.HEAD_FILL}"/></w:tcPr>'
-                   f'<w:p>{pstyle}{_cell_runs(ww, h, size, True)}</w:p></w:tc>' for w, h in zip(widths, header))
-    out.append(f"<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>{head}</w:tr>")
-    rpr = f"<w:rPr>{_size(size)}</w:rPr>" if size else ""
-    ppr = f'<w:pPr><w:pStyle w:val="TableText"/>{rpr}</w:pPr>'
-    for r in rows:
-        cells = "".join(f'<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/></w:tcPr><w:p>{ppr}{_cell_body(ww, c, size, ids, ctx)}</w:p></w:tc>'
-                        for w, c in zip(widths, r["cells"]))
-        out.append(f"<w:tr><w:trPr><w:cantSplit/></w:trPr>{cells}</w:tr>")
-    out.append("</w:tbl>")
-    return "".join(out) + ww._para("", ctx, "TableGap")
+    head = [ww.text_runs(h, props="<w:b/><w:bCs/>" + _size(size)) for h in header]
+    body = [[_cell_body(ww, c, size, ids, ctx) for c in r["cells"]] for r in rows]
+    return ww.house_table(ctx, head, body, ww.column_widths(texts, weights), mark=_size(size))
 
 
 def put_table(lib, data: bytes, place: str, header: list[str], rows: list[dict], *, heading: str = "", size: int = 18,
@@ -461,7 +424,7 @@ def put_table(lib, data: bytes, place: str, header: list[str], rows: list[dict],
     import itertools
 
     def change(xml, ctx, styles):
-        table = _grid_table(ww, header, rows, ctx, itertools.count(ww._next_sdt_id(xml)), size, weights)
+        table = _grid_table(ww, header, rows, ctx, itertools.count(ww.next_control_id(xml)), size, weights)
         found = [c for c in wc.scan(xml) if place and c.tag == place]
         for c in sorted(found, key=lambda c: not c.block):
             new = wc.put_block(xml, c, table)
@@ -471,17 +434,17 @@ def put_table(lib, data: bytes, place: str, header: list[str], rows: list[dict],
         at = xml.rfind("<w:sectPr", 0, body_end)
         if at < 0 or xml.rfind("</w:p>", 0, body_end) > at or xml.rfind("</w:tbl>", 0, body_end) > at:
             at = body_end
-        return xml[:at] + (ww._body(f"## {heading}", ctx) if heading.strip() else "") + table + xml[at:]
-    return ww._edit(data, change, link=link)
+        return xml[:at] + (ww.body_xml(f"## {heading}", ctx) if heading.strip() else "") + table + xml[at:]
+    return ww.edit(data, change, link=link)
 
 
-def _row_span(ww, xml: str, c) -> tuple[int, int, int]:
+def _row_span(flat, xml: str, c) -> tuple[int, int, int]:
     """``(where the row holding control c starts, where it ends, where its table starts)``; OfficeError when it is in no row."""
     starts = [m.start() for m in re.finditer(r"<w:tr[\s>]", xml[:c.start])]
     end = xml.find("</w:tr>", c.end)
     tables = [m.start() for m in re.finditer(r"<w:tbl>", xml[:c.start])]
     if not starts or end < 0 or not tables:
-        raise ww._flip().OfficeError(f'The field "{c.tag}" is not in a table row of the Word file.')
+        raise flat.OfficeError(f'The field "{c.tag}" is not in a table row of the Word file.')
     return starts[-1], end + len("</w:tr>"), tables[-1]
 
 
@@ -502,8 +465,9 @@ def _with_words(ww, cell: str, text: str) -> str:
     mark = re.search(r"<w:pPr>.*?(<w:rPr>.*?</w:rPr>)\s*</w:pPr>", body, re.S)
     rpr = run.group(1) if run else (mark.group(1) if mark else "")
     ppr_text = ppr.group(0) if ppr else ""
-    lines = [l for l in re.split(r"\r\n|\r|\n", ww._BAD.sub("", str(text))) if l.strip()]
-    paras = "".join(f"<w:p>{ppr_text}<w:r>{rpr}{ww._t(l)}</w:r></w:p>" for l in lines) or f"<w:p>{ppr_text}</w:p>"
+    look = rpr.removeprefix("<w:rPr>").removesuffix("</w:rPr>")
+    lines = [l for l in re.split(r"\r\n|\r|\n", str(text)) if l.strip()]
+    paras = "".join(f"<w:p>{ppr_text}{ww.text_runs(l, props=look)}</w:p>" for l in lines) or f"<w:p>{ppr_text}</w:p>"
     return f"{head}{props}{paras}</w:tc>"
 
 
@@ -511,13 +475,13 @@ def set_row_cells(lib, data: bytes, tag: str, values: dict[str, str]) -> bytes:
     """The file with, in the table row that holds the field tagged ``tag``, each cell whose column head (the first row of the table,
     case aside) is a key of ``values`` holding that text. The row is found by the tag, never by its place in the table. An
     :class:`OfficeError`, in words, when no field has the tag or a column head is not in the table."""
-    ww, wc = lib.word_write, lib.word_controls
+    ww, wc, flat = lib.word_write, lib.word_controls, lib.office_flip
 
     def change(xml, ctx, styles):
         found = [c for c in wc.scan(xml) if c.tag == tag]
         if not found:
-            raise ww._flip().OfficeError(f'The Word file has no row marked "{tag}".')
-        start, end, table = _row_span(ww, xml, found[0])
+            raise flat.OfficeError(f'The Word file has no row marked "{tag}".')
+        start, end, table = _row_span(flat, xml, found[0])
         first = re.search(r"<w:tr[\s>].*?</w:tr>", xml[table:], re.S)
         heads = [_cell_words(c).casefold() for c in _CELL.findall(first.group(0))] if first else []
         row = xml[start:end]
@@ -526,38 +490,37 @@ def set_row_cells(lib, data: bytes, tag: str, values: dict[str, str]) -> bytes:
         want = {str(k).casefold(): v for k, v in values.items()}
         for name in want:
             if name not in heads:
-                raise ww._flip().OfficeError(f'The table in the Word file has no column headed "{name}".')
+                raise flat.OfficeError(f'The table in the Word file has no column headed "{name}".')
         for k, m in enumerate(cells):
             if k < len(heads) and heads[k] in want:
                 out += [row[at:m.start()], _with_words(ww, m.group(0), want[heads[k]])]
                 at = m.end()
         out.append(row[at:])
         return xml[:start] + "".join(out) + xml[end:]
-    return ww._edit(data, change)
+    return ww.edit(data, change)
 
 
 def choose(lib, data: bytes, tag: str, value: str) -> bytes:
     """The file with the drop-down list tagged ``tag`` showing the choice whose value is ``value``. An :class:`OfficeError`, in words,
     when the file has no such list or it has no such choice."""
-    ww, wc = lib.word_write, lib.word_controls
+    ww, wc, flat = lib.word_write, lib.word_controls, lib.office_flip
 
     def change(xml, ctx, styles):
         found = [c for c in wc.scan(xml) if c.tag == tag and c.kind == "drop-down-list"]
         if not found:
-            raise ww._flip().OfficeError(f'The Word file has no drop-down list named "{tag}".')
+            raise flat.OfficeError(f'The Word file has no drop-down list named "{tag}".')
         new = wc.choose(xml, found[0], value)
         if new is None:
-            raise ww._flip().OfficeError(f'The drop-down list "{tag}" has no choice "{value}".')
+            raise flat.OfficeError(f'The drop-down list "{tag}" has no choice "{value}".')
         return new
-    return ww._edit(data, change)
+    return ww.edit(data, change)
 
 
 def fields(lib, data: bytes) -> list[dict]:
     """The tagged fields of the file's main part, in order, as ``{tag, kind, words}``, and for a drop-down list its ``items`` and
     chosen ``value`` too (:func:`dropdown`)."""
     ww, wc = lib.word_write, lib.word_controls
-    zf = ww._flip().open_zip(data, "The Word file")
-    _, xml = ww._main(zf)
+    xml = ww.main_xml(data)
     out = []
     for c in wc.scan(xml):
         if not c.tag:

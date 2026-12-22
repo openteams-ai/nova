@@ -131,9 +131,10 @@
     "requires_core": "1.80",
     "id": "dms",
     "name": "Document control",
-    "version": "79",
+    "version": "80",
     "replaces": ["dms-review"],
     "changes": [
+      "80: names that code outside the module may rely on (docs/overlays.md, What an overlay may rely on): in lib/word_write.py main_xml, edit, body_xml, text_runs, column_widths, house_table and next_control_id (edit, body_xml and next_control_id were private); word_controls.last_value; package_fields.document_file; folders.may_read_record (was private). No document, type, workflow or stored data changes.",
       "79: the two table actions, dms.write-table and dms.read-table-choices (a record's table field written into its Word file with a drop-down of people, and the choices read back), moved to an overlay that uses them, with the helpers only they used (put_table, set_row_cells, choose and fields in lib/word_write.py; dropdown and dropdowns in lib/word_controls.py; lib/word_tables.py). The module keeps the Word primitives they stood on. Part of #341. Stored data is unchanged.",
       "78: a watched page's card tells the truth after failed reads (part of #162): Last read is the last read that worked (the new field read_at; a page never read well says so), the last attempt and that it failed come on a line of their own beside the failure count and words, and every time on the card is in the organization's time, as the Details tab gives it, not UTC. The difference shown under Copy the change keeps its line breaks. No stored data changes.",
       "77: the module has no demo data: its demo(hub) is gone (part of #83); no record, type, workflow or action changes.",

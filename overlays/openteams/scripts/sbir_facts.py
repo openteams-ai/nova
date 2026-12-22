@@ -129,7 +129,7 @@ def provide(engine, run, step, member) -> dict:
     if found is None:
         return {"found": False}
     reader = hub.member(str(sub["sme"]))
-    if not lib.folders._may_read(hub, reader, found["ref"], hub.records.read(*found["ref"].split("/", 1))):
+    if not lib.folders.may_read_record(hub, reader, found["ref"], hub.records.read(*found["ref"].split("/", 1))):
         return {"found": False}
     try:
         tables = lib.xlsx_write.read_tables(found["data"])

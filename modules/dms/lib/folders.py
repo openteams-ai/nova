@@ -90,7 +90,7 @@ def released_revision(hub, actor, ref: str) -> tuple[dict | None, str]:
     name = _name(hub, ref)
     if rt is None or not rt.package or rec is None:
         return None, f"{ref} is not a template."
-    if actor is not None and not _may_read(hub, actor, ref, rec):
+    if actor is not None and not may_read_record(hub, actor, ref, rec):
         return None, f"{name} cannot be read by the one using it, so nothing is made from it."
     lc = rt.lifecycle or {}
     state = schema.first(rec, lc["path"]) if lc else None
@@ -119,7 +119,7 @@ def released_revision(hub, actor, ref: str) -> tuple[dict | None, str]:
     return None, f"{name}'s release signature is not valid for what it held, so it cannot be read back as it was released."
 
 
-def _may_read(hub, actor: dict, ref: str, rec: dict) -> bool:
+def may_read_record(hub, actor: dict, ref: str, rec: dict) -> bool:
     """Whether ``actor`` may read the record ``rec`` itself: its type, and not stubbed out of their reach."""
     return hub.may_read(actor, ref.split("/", 1)[0]) and hub.reachable([hub.redact(actor, rec)]) != []
 
@@ -497,7 +497,7 @@ def act_use_template(engine, run, step, params, actor, released: dict | None = N
     if (why := _place_words(hub, where, tpl, "package", kind)):
         raise ValueError(why)
     reader = _starter(hub, run, actor)
-    if not _may_read(hub, reader, tpl, hub.records.read(*tpl.split("/", 1)) or {}):
+    if not may_read_record(hub, reader, tpl, hub.records.read(*tpl.split("/", 1)) or {}):
         raise ValueError(f"{_name(hub, tpl)} cannot be read by the one using it, so nothing is made from it.")
     info = released or released_revision(hub, reader, tpl)[0]
     package, made_now = _make_or_find(hub, actor, kind, where, title, tpl, {

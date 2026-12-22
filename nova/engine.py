@@ -3888,8 +3888,9 @@ class Engine:
             return self.block_of(run, step).capability
         return step.skill
 
-    def _skill(self, run: dict, step):
-        """The pack skill behind a step (directly, or extended by its prompt block)."""
+    def skill_of(self, run: dict | None, step):
+        """The skill behind a step (directly, or extended by its prompt block), at the version ``run`` started with; None
+        when the step has none."""
         name = step.skill
         if step.block:
             name = self.block_of(run, step).extends
@@ -5625,7 +5626,7 @@ class Engine:
             block = self.block_of(run, step)
             if block.outputs:
                 return block.outputs
-        skill = self._skill(run, step) if run is not None else (
+        skill = self.skill_of(run, step) if run is not None else (
             self.hub.skill(step.skill) if step.skill else None)
         return skill.output if skill else []
 
@@ -5757,7 +5758,7 @@ class Engine:
         ctx_for_choices = {**run["ctx"], **{k.replace(":", "_"): v for k, v in data.items()}}
         fields = self.fields_for(step, run, member, item)
         draft = run["ctx"].get(step.review_of) if step.review_of else None
-        skill = self._skill(run, step)
+        skill = self.skill_of(run, step)
         instructions = step.instructions
         block = self.block_of(run, step)
         if block and block.runtime == "prompt":

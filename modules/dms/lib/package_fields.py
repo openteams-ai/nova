@@ -177,6 +177,12 @@ def _file(hub, doc: dict) -> tuple[bytes, str] | None:
     return (got[0], ext) if got is not None else None
 
 
+def document_file(hub, doc: dict) -> tuple[bytes, str] | None:
+    """``(a Document's own file as bytes, its extension)``, for a Word document, workbook or presentation it holds; None
+    otherwise. It does not ask who reads: the caller has already answered that."""
+    return _file(hub, doc)
+
+
 def document_fields(hub, doc: dict) -> list[dict] | None:
     """:func:`file_fields` of a Document's own file; None when it has no Word document or workbook that can be read."""
     got = _file(hub, doc)

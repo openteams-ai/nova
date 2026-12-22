@@ -161,7 +161,7 @@ def _room(engine, run, step, member, head) -> int:
     agents = [member] if (member or {}).get("kind") == "agent" else engine.agents_that_could(step)
     if not agents:
         return filetext.MAX_TEXT
-    skill = engine._skill(run, step)
+    skill = engine.skill_of(run, step)
     used = (len(models.SYSTEM) + len(skill.instructions if skill else "") + len(step.instructions or "")
             + sum(len(str(f.get("help") or "")) for f in step.fields or [])
             + len(web_access.framed("the solicitation, written by the agency", head)))

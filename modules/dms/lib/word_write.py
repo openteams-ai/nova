@@ -218,6 +218,21 @@ def _para(body: str, ctx: _Ctx, style: str = "", extra: str = "") -> str:
     return f"<w:p>{f'<w:pPr>{ppr}</w:pPr>' if ppr else ''}{body}</w:p>"
 
 
+def text_runs(text, ctx: _Ctx | None = None, *, props: str = "", link: str = "") -> str:
+    """The runs of some plain words, a line break at each new line, the characters XML cannot hold left out; "" for no
+    words. ``props`` is what each run's properties hold (``<w:b/>``, a size). With ``link``, an ``http``, ``https`` or
+    ``mailto`` address, and ``ctx`` (from :func:`edit`), the runs are a hyperlink to it; any other address is left out."""
+    lines = re.split(r"\r\n|\r|\n", _BAD.sub("", str(text or "")))
+    linked = bool(link and ctx is not None and _SAFE_URL.match(link) and any(lines))
+    if linked:
+        ctx.styles.add("Hyperlink")
+        props = '<w:rStyle w:val="Hyperlink"/>' + props
+    rpr = f"<w:rPr>{props}</w:rPr>" if props else ""
+    body = "".join(("<w:r><w:br/></w:r>" if n else "") + (f"<w:r>{rpr}{_t(line)}</w:r>" if line else "")
+                   for n, line in enumerate(lines))
+    return f'<w:hyperlink r:id="{ctx.rel(link)}" w:history="1">{body}</w:hyperlink>' if linked else body
+
+
 # ----------------------------------------------------------------------------------------------------------- blocks
 def _cells(line: str) -> list[str]:
     s = line.strip()
@@ -324,28 +339,50 @@ def _widths(rows: list[list[str]]) -> list[int]:
     return out
 
 
-def _table(rows: list[list[str]], ctx: _Ctx) -> str:
+def column_widths(texts: list[list[str]], weights: list[int] | None = None) -> list[int]:
+    """The widths in twips of a table's columns across the page's text: by ``weights`` (one a column) when they are given,
+    else by the words the columns hold (``texts``: every row's cells, as words)."""
+    if weights and len(weights) == len(texts[0]) and sum(weights) > 0:
+        widths = [TEXT_W * w // sum(weights) for w in weights]
+        widths[-1] += TEXT_W - sum(widths)
+        return widths
+    return _widths(texts)
+
+
+def house_table(ctx: _Ctx, header: list[str], rows: list[list[str]], widths: list[int], *, mark: str = "") -> str:
+    """The XML of a table in the house style (ruled, the header row shaded and repeated on each page, no row split across
+    two), followed by the small paragraph that parts it from what comes after. ``header`` and each of ``rows`` hold, for
+    each cell, what its paragraph holds (runs, as :func:`text_runs` writes them, or a content control); ``widths`` are the
+    columns' (:func:`column_widths`); ``mark`` is the run properties of a body cell's paragraph mark. ``ctx`` is the one
+    :func:`edit` gave: it is told the styles the table needs."""
     ctx.styles.update({"HouseTable", "TableText", "TableGap"})
-    widths = _widths(rows)
     grid = "".join(f'<w:gridCol w:w="{w}"/>' for w in widths)
     out = [f'<w:tbl><w:tblPr><w:tblStyle w:val="HouseTable"/><w:tblW w:w="{TEXT_W}" w:type="dxa"/>{_borders()}'
            '<w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="0" '
            f'w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid>{grid}</w:tblGrid>']
-    for k, row in enumerate(rows):
+    ppr = f'<w:pPr><w:pStyle w:val="TableText"/>{f"<w:rPr>{mark}</w:rPr>" if mark else ""}</w:pPr>'
+    for k, row in enumerate([header, *rows]):
         head = k == 0
         trpr = "<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>" if head else "<w:trPr><w:cantSplit/></w:trPr>"
         cells = []
         for w, cell in zip(widths, row):
             shade = f'<w:shd w:val="clear" w:color="auto" w:fill="{HEAD_FILL}"/>' if head else ""
-            body = _runs(cell, ctx, frozenset({"b"}) if head else frozenset())
-            cells.append(f'<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/>{shade}</w:tcPr>'
-                         f'{_para(body, ctx, "TableText")}</w:tc>')
+            para = _para(cell, ctx, "TableText") if head else f"<w:p>{ppr}{cell}</w:p>"
+            cells.append(f'<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/>{shade}</w:tcPr>{para}</w:tc>')
         out.append(f"<w:tr>{trpr}{''.join(cells)}</w:tr>")
     out.append("</w:tbl>")
     return "".join(out) + _para("", ctx, "TableGap")
 
 
-def _body(markdown: str, ctx: _Ctx) -> str:
+def _table(rows: list[list[str]], ctx: _Ctx) -> str:
+    """A markdown pipe table, its first row the header."""
+    header = [_runs(cell, ctx, frozenset({"b"})) for cell in rows[0]]
+    return house_table(ctx, header, [[_runs(cell, ctx) for cell in row] for row in rows[1:]], _widths(rows))
+
+
+def body_xml(markdown: str, ctx: _Ctx) -> str:
+    """``markdown`` as the XML of paragraphs, lists and tables to put in a body, with ``ctx`` (from :func:`edit`) told what
+    they need."""
     out, cur = [], {0: None, 1: None}
     for b in _blocks(markdown):
         if b[0] != "li":
@@ -544,7 +581,7 @@ def document(markdown: str, *, title: str = "", note=(), link=None) -> bytes:
     ``link(key)`` gives the address a ``[[KEY]]`` links to, or None (then the key is plain words)."""
     ctx = _Ctx(link=link)
     head = _note(note, 1, ctx) if note else ""
-    body = head + _body(markdown, ctx)
+    body = head + body_xml(markdown, ctx)
     sect = (f'<w:sectPr><w:pgSz w:w="{PAGE_W}" w:h="{PAGE_H}"/><w:pgMar w:top="{MARGIN}" w:right="{MARGIN}" '
             f'w:bottom="{MARGIN}" w:left="{MARGIN}" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/>'
             "</w:sectPr>")
@@ -633,9 +670,15 @@ def _body_start(xml: str) -> int:
     return re.search(r"<w:body\b[^>]*>", xml).end()
 
 
-def _next_sdt_id(xml: str) -> int:
+def next_control_id(xml: str) -> int:
     ids = [int(x) for x in re.findall(r'<w:id\s+w:val="(-?\d+)"', xml)]
     return max([0] + ids) + 1
+
+
+def main_xml(data: bytes) -> str:
+    """The XML of the file's main part (the document's body); an :class:`OfficeError`, in words, when the file is not a
+    Word document. To read: a change is made with :func:`edit`."""
+    return _main(_flip().open_zip(data, "The Word file"))[1]
 
 
 def note_text(data: bytes) -> str:
@@ -695,9 +738,12 @@ def _with_numbering(text: str | None, ctx: _Ctx, replace: dict, add: list, ct: l
     replace["word/numbering.xml"] = text.encode("utf-8")
 
 
-def _edit(data: bytes, change, link=None) -> bytes:
+def edit(data: bytes, change, link=None) -> bytes:
     """The file with its main part changed by ``change(xml, ctx, note_styles) -> xml``, and what the change used
-    (styles, lists, links) added to the package."""
+    (styles, lists, links) added to the package. ``ctx`` is handed to the writers of this module (:func:`body_xml`,
+    :func:`house_table`, :func:`text_runs`), which note in it what they need; ``note_styles`` are the styles that mark
+    Nova's note. ``link``: the address of a record link's key in markdown. An :class:`OfficeError` when the file cannot be
+    read; nothing is changed when ``change`` raises."""
     import posixpath
     of = _flip()
     zf = of.open_zip(data, "The Word file")
@@ -740,10 +786,10 @@ def put_note(data: bytes, lines) -> bytes:
             c = found[2]
             return xml[:c.inner[0]] + _note_paras(lines, ctx) + xml[c.inner[1]:]
         if found:
-            return xml[:found[0]] + _note(lines, _next_sdt_id(xml), ctx) + xml[found[1]:]
+            return xml[:found[0]] + _note(lines, next_control_id(xml), ctx) + xml[found[1]:]
         at = _body_start(xml)
-        return xml[:at] + _note(lines, _next_sdt_id(xml), ctx) + xml[at:]
-    return _edit(data, change)
+        return xml[:at] + _note(lines, next_control_id(xml), ctx) + xml[at:]
+    return edit(data, change)
 
 
 def insert_after_note(data: bytes, markdown: str, link=None) -> bytes:
@@ -751,8 +797,8 @@ def insert_after_note(data: bytes, markdown: str, link=None) -> bytes:
     def change(xml, ctx, styles):
         found = _find_note(xml, styles)
         at = found[1] if found else _body_start(xml)
-        return xml[:at] + _body(markdown, ctx) + xml[at:]
-    return _edit(data, change, link=link)
+        return xml[:at] + body_xml(markdown, ctx) + xml[at:]
+    return edit(data, change, link=link)
 
 
 def fill_place(data: bytes, tag: str, markdown: str, link=None) -> bytes:
@@ -767,10 +813,10 @@ def fill_place(data: bytes, tag: str, markdown: str, link=None) -> bytes:
         found = [c for c in wc.scan(xml) if c.tag == tag]
         if not found:
             raise _flip().OfficeError(f'The Word file has no place named "{tag}" to write the words in.')
-        body = _body(markdown, ctx) or "<w:p/>"
+        body = body_xml(markdown, ctx) or "<w:p/>"
         for c in sorted(found, key=lambda c: not c.block):   # a block-level place first
             new = wc.put_block(xml, c, body)
             if new is not None:
                 return new
         raise _flip().OfficeError(f'The place "{tag}" in the Word file cannot hold paragraphs and tables: it shares its line with other words.')
-    return _edit(data, change, link=link)
+    return edit(data, change, link=link)

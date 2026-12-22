@@ -773,6 +773,41 @@ A client hears it on the portal through its privacy text and an upload's `notice
 **Design the schemes first.** They decide what each agent can ever see. Put every agent only in the groups whose lists
 let it do its job. A scheduling agent needs demographics and appointments, nothing else.
 
+## What an overlay may rely on
+
+An overlay's scripts live outside Nova's repository, so nothing there runs them when Nova or a module changes. What they may
+rely on is this, and no more:
+
+- **No underscore name** of Nova or of a module (`lib._file`, `engine._skill`, a module's `_para`): those change or go
+  without notice. Keep a check of your own that your scripts use none.
+- **Document control's code**, reached as `next(m.module for m in hub.pack.modules if m.id == "dms").lib`, by the names below.
+  A name keeps its parameters; one that changes or goes is a new dms version whose changelog says so (`requires` a least
+  version in your `pack.json`).
+
+| `lib.` | Names | What they are for |
+|---|---|---|
+| `word_write` | `document`, `DOCX` | a new Word file from markdown |
+| | `main_xml` | the XML of a Word file's body, to read |
+| | `edit` | change that XML: `edit(data, change, link=None)`, where `change(xml, ctx, note_styles)` returns the new XML; `ctx` is opaque, handed to the three writers below so that the styles, lists and links they use are added to the file |
+| | `body_xml`, `text_runs`, `house_table` | XML for markdown as paragraphs; for plain words as runs (a line break at each new line, a web or `mailto` link); for a table in the house style |
+| | `esc`, `column_widths`, `TEXT_W`, `next_control_id` | text for XML; a table's column widths; the page's text width in twips; a free content control id |
+| | `fill_place`, `put_note`, `note_text`, `insert_after_note` | write a body into a tagged place; Nova's note at the file's start; a section after it |
+| `word_controls` | `scan`, `Control`, `list_items`, `last_value`, `choose`, `put_block` | the content controls of a body (`tag`, `alias`, `kind`, `shown`, `props`, `block`, `start`, `end`), a drop-down's choices and what it was set to, choosing one, putting blocks in a control |
+| `office_flip` | `open_zip`, `xml_text`, `rewrite`, `template_to_document`, `OfficeError` | an Office file's parts, a part rewritten, a template as a document; the refusal, in words |
+| `package_fields` | `document_file`, `file_fields`, `fill_file` | a Document's own file, its fill-in fields, a copy with them filled |
+| | `fill_document`, `fill_package`, `next_to_fill`, `person_left`, `package_documents` | fill a record's documents, what is left, the documents of a package |
+| | `definitions_of_document`, `definition_of`, `check_limits`, `section_words` | what a template says of its fields, limits and sections |
+| `field_definitions` | `value_problems` | why a value is not one the field takes |
+| `folders` | `released_revision`, `may_read_record` | the released revision of a document; whether a person may read a record |
+| `facts` | `title_of`, `released` | the organization's facts workbook |
+| `xlsx_write` | `read_tables` | a workbook's sheets as tables |
+| `templates` | `act_fill_document` | the action `dms.fill-document`, called from a script's own action |
+
+- **The engine** an action or provider is given: `skill_of(run, step)` is the step's skill (its prompt block's skill, for a
+  block) at the version the run started with, or None.
+- **The rest of Nova**: the hub's and engine's methods and the modules of `nova` that have no leading underscore, as this
+  guide and `nova/contract.py` describe them; say the contract your scripts need with `requires_core`.
+
 ## Record types
 
 `types/*.json` holds the first version of each record type: its fields, lifecycle, screens and signatures. The whole
