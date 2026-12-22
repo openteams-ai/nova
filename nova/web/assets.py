@@ -1092,7 +1092,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .fl-node:focus-visible{outline:2px solid var(--focus)}
 .fl-node .ai{fill:var(--discovery-bg)}.fl-node text.ai-t{fill:var(--discovery-fg);font-size:9px;font-weight:800}
 .legend-fold summary{min-height:32px;margin:0 4px;font-size:12px;line-height:32px;color:var(--subtle);cursor:pointer}
-@media (min-width:701px){.legend-fold summary{display:none}}
+@media (min-width:641px){.legend-fold summary{display:none}}
 .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;line-height:16px;color:var(--subtle);margin:8px 4px}
 .legend span{display:inline-flex;align-items:center;gap:4px}
 .legend .ki{display:inline-grid;gap:0}  /* a key's letter stands in the middle of its badge */
@@ -2297,7 +2297,7 @@ function editor(root, boot) {
     for (const e of d.edge) e.do = list(e.do);
     return d;
   }
-  const keys = root.querySelectorAll(".legend-fold"), phone = matchMedia("(max-width:700px)");
+  const keys = root.querySelectorAll(".legend-fold"), phone = matchMedia("(max-width:640px)");
   const fold = () => keys.forEach((d) => { d.open = !phone.matches; });  // on a phone the key waits to be asked for
   phone.addEventListener("change", fold); fold();
   let wf = boot.data ? norm(boot.data) : null;
