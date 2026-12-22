@@ -4264,7 +4264,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def _record_fields(self, me) -> dict:
         """The fields of each record type the person may pick as a workflow's record (the same types the editor's About list
-        offers), as ``{type: [{name, label, type}]}``: for an ``object`` parameter such as ``set`` to pick its keys from. A
+        offers), as ``{type: [{name, label, type}]}`` (``list: true`` on a field that holds a list): for an ``object``
+        parameter such as ``set`` to pick its keys from, and for a step's due date and assignee. A
         field in a scheme the person may not read is left out."""
         from .. import visibility
         hub = self.hub
@@ -4275,7 +4276,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             if rt is None:
                 continue
             hidden = {f["path"] for f in visibility.hidden_fields(hub, me, rt)}
-            out[rt.id] = [{"name": f["path"], "label": f.get("label") or f["name"], "type": f.get("type", "string")}
+            out[rt.id] = [{"name": f["path"], "label": f.get("label") or f["name"], "type": f.get("type", "string"),
+                           **({"list": True} if f.get("list") else {})}
                           for f in rt.fields if "*" not in f["path"] and f["path"] not in hidden]
         return out
 

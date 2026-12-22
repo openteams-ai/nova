@@ -247,6 +247,10 @@ def test_the_catalog_lists_each_action_with_its_declared_parameters_and_each_typ
     assert names and names <= {f["path"] for f in hub.record_type(main).fields}
     assert set(cat["record_fields"]) == {t["id"] for t in cat["types"]}
     assert {"name", "label", "type"} == set(cat["record_fields"][main][0])
+    # a field that holds a list says so: the form offers it for no date and no one person
+    field = next(f for f in hub.record_type(main).fields if f["path"] == cat["record_fields"][main][0]["name"])
+    field["list"] = True
+    assert _boot(hub, server)["catalog"]["record_fields"][main][0]["list"] is True
 
 
 def test_the_editor_offers_an_approved_own_action_with_its_declared_parameters_and_not_one_only_proposed(hub, server):  # noqa: F811
@@ -280,6 +284,37 @@ def test_a_parameter_the_form_does_not_know_is_kept_on_the_way_through_and_the_c
     assert "(parameters: " in " ".join(res["problems"])
     del model["edge"][1]["do"][0]["params"]["future_key"]
     assert json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": model})[1])["ok"]
+
+
+def test_the_due_date_and_assignee_keys_are_read_as_written_and_a_bad_value_is_named(hub, server):  # noqa: F811
+    given = {"due": "{{record.renewal + 2y}} - 1d", "priority": "urgent", "escalate_to": "workshop-manager",
+             "people_role": "workshop-assistant"}
+    named = {"due": "1d", "assign_to": "{{run.record.generalPractitioner}}"}   # MODEL's ways out list no group
+
+    def check(sort):
+        model = json.loads(json.dumps(MODEL))
+        model["state"][1]["work"][0].update(sort)
+        model["state"][2]["work"][0].update({"due": "4h", "default_to": "mover"})
+        return json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": model})[1])
+
+    res = check(given)
+    assert res["ok"], res["problems"]
+    wf = parse(res["source"])
+    assert {k: getattr(wf.step("sort"), k) for k in given} == given
+    assert wf.step("decide").due == "4h" and wf.step("decide").default_to == ["mover"]
+    res = check(named)
+    assert res["ok"], res["problems"]
+    assert parse(res["source"]).step("sort").assign_to == named["assign_to"]
+    emptied = {k: "" for k in [*given, "assign_to"]} | {"default_to": []}          # what an emptied control leaves
+    res = check(emptied)
+    assert res["ok"], res["problems"]
+    assert not set(emptied) & set(res["data"]["state"][1]["work"][0])
+    for key, bad, said in (("due", "soon", "due is a duration"), ("priority", "high", "priority is normal or urgent"),
+                           ("escalate_to", "nobody", "no group 'nobody'"), ("people_role", "nobody", "no group 'nobody'"),
+                           ("default_to", ["gibberish"], "default_to is")):
+        res = check({"due": "1d", key: bad})
+        assert any(said in p for p in res["problems"]), (key, res["problems"])
+    assert any("escalate_to needs a due time" in p for p in check({"escalate_to": "workshop-manager"})["problems"])
 
 
 def test_the_page_draws_the_typed_form_and_the_json_toggle():

@@ -215,23 +215,27 @@ class _DevTools:
             self.events.append(self._read(method))
 
 
-def chrome_download(url: str, *, click: str, status: str, done: str, into: str, cookie: tuple[str, str] | None = None,
-                    timeout: int = 180) -> dict:
-    """The page at ``url``, with ``click`` (a selector) pressed, and the file the browser then saves into ``into``.
-    ``status``: the selector of the element that says how it is going; ``done``: how its words begin once it is done.
-    Returns ``{name, path, during, after}``: the name the browser gave the file, where it is, and the status right after
-    the press and at the end. Skips when no Chrome is expected and none is found."""
+@contextlib.contextmanager
+def chrome_tab(url: str, *, cookie: tuple[str, str] | None = None, window: tuple[int, int] | None = None,
+               downloads: str | None = None, timeout: int = 180):
+    """A tab on ``url``, loaded, driven through DevTools (real keys, real time): yields ``(chrome, tab, run)``, ``run``
+    evaluating a script in the page and returning its value. ``window``: the page's size. Skips when no Chrome is
+    expected and none is found."""
     exe = find_chrome()
     if not exe:
         pytest.skip("no headless Chrome here")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # a killed child may still be writing
         chrome = _DevTools(exe, tmp, time.monotonic() + timeout)
         try:
-            chrome.call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": into,
-                                                        "eventsEnabled": True})
+            if downloads:
+                chrome.call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": downloads,
+                                                            "eventsEnabled": True})
             target = chrome.call("Target.createTarget", {"url": "about:blank"})["targetId"]
             tab = chrome.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
             chrome.call("Page.enable", session=tab)
+            if window:
+                chrome.call("Emulation.setDeviceMetricsOverride", {"width": window[0], "height": window[1],
+                                                                   "deviceScaleFactor": 1, "mobile": False}, tab)
             if cookie:
                 chrome.call("Network.setCookie", {"name": cookie[0], "value": cookie[1], "url": url}, tab)
             chrome.call("Page.navigate", {"url": url}, tab)
@@ -243,15 +247,25 @@ def chrome_download(url: str, *, click: str, status: str, done: str, into: str, 
                 if "exceptionDetails" in got:
                     pytest.fail(f"the page's script failed: {got['exceptionDetails']}", pytrace=False)
                 return got["result"].get("value")
-            says = f"document.querySelector({json.dumps(status)}).textContent"
-            during = run(f"document.querySelector({json.dumps(click)}).click(); {says}")
-            begun = chrome.event("Browser.downloadWillBegin")
-            ended = chrome.event("Browser.downloadProgress",
-                                 lambda p: p["guid"] == begun["guid"] and p["state"] != "inProgress")
-            assert ended["state"] == "completed", ended
-            after = run("new Promise((go) => { const look = () => { const t = " + says + "; "
-                        f"if (t.startsWith({json.dumps(done)})) go(t); else setTimeout(look, 20); }}; look(); }})")
+            yield chrome, tab, run
         finally:
             chrome.close()
+
+
+def chrome_download(url: str, *, click: str, status: str, done: str, into: str, cookie: tuple[str, str] | None = None,
+                    timeout: int = 180) -> dict:
+    """The page at ``url``, with ``click`` (a selector) pressed, and the file the browser then saves into ``into``.
+    ``status``: the selector of the element that says how it is going; ``done``: how its words begin once it is done.
+    Returns ``{name, path, during, after}``: the name the browser gave the file, where it is, and the status right after
+    the press and at the end. Skips when no Chrome is expected and none is found."""
+    with chrome_tab(url, cookie=cookie, downloads=into, timeout=timeout) as (chrome, _, run):
+        says = f"document.querySelector({json.dumps(status)}).textContent"
+        during = run(f"document.querySelector({json.dumps(click)}).click(); {says}")
+        begun = chrome.event("Browser.downloadWillBegin")
+        ended = chrome.event("Browser.downloadProgress",
+                             lambda p: p["guid"] == begun["guid"] and p["state"] != "inProgress")
+        assert ended["state"] == "completed", ended
+        after = run("new Promise((go) => { const look = () => { const t = " + says + "; "
+                    f"if (t.startsWith({json.dumps(done)})) go(t); else setTimeout(look, 20); }}; look(); }})")
     name = begun["suggestedFilename"]
     return {"name": name, "path": os.path.join(into, name), "during": during, "after": after}

@@ -2812,11 +2812,12 @@ function editor(root, boot) {
     }
     return refs;
   }
-  function fromRun(s, put) {  // "Insert from the run": adds a placeholder to what a control holds
-    return el("select", { class: "run-ref", "aria-label": "Insert from the run", onchange: (ev) => {
-        const v = ev.target.value; ev.target.value = ""; if (v) put("{{" + v + "}}"); } },
-      el("option", { value: "" }, "Insert from the run"),
-      runRefs(s).map(([v, t]) => el("option", { value: v }, t)));
+  function fromRun(s, put, refs, name) {  // "Insert from the run": adds a placeholder to what a control holds
+    name = name || "Insert from the run";
+    return el("select", { class: "run-ref", "aria-label": name, onchange: (ev) => {
+        const v = ev.target.value; ev.target.value = ""; if (v) put(v === "mover" ? v : "{{" + v + "}}"); } },
+      el("option", { value: "" }, name),
+      (refs || runRefs(s)).map(([v, t]) => el("option", { value: v }, t)));
   }
   function setParam(s, name, v) { if (v === undefined) delete s.params[name]; else s.params[name] = v; changed(false); }
   const placeholder = (t) => /^\{\{[^{}]*\}\}$/.test(t.trim());
@@ -3153,6 +3154,46 @@ function editor(root, boot) {
       el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addDo(e) }, "+ Automation on the way")),
       removeButton("Remove way out"));
   }
+  // ---- a person's work: who it is given to and when it is due
+  function fieldRefs(s, type) {  // what the run holds in fields of one type (not lists of them), as [name, words]
+    const of = (prefix, words, fields) => (fields || []).filter((f) => f.name && !f.list && type.test(f.type))
+      .map((f) => [`${prefix}.${f.name}`, `${words}: ${f.label || f.name}`]);
+    return [...of("record", "the record", (cat.record_fields || {})[wf.record]), ...of("input", "what the starter gave", wf.input),
+      ...allSteps().filter((o) => o !== s).flatMap((o) => of(o.id, stepTitle(o), o.fields))];
+  }
+  // a value the form does not offer (written as text) stays in its list, so it is shown and not lost
+  const kept = (options, v) => (!v || options.some(([x]) => x === v) ? options : [...options, [v, String(v)]]);
+  function inserting(s, control, refs, name, join) {  // a text control with a list beside it that writes into it
+    const box = control.querySelector("input");
+    return el("div", {}, control, fromRun(s, (v) => { box.value = join && box.value.trim() ? box.value + join + v : v;
+      box.dispatchEvent(new Event("input", { bubbles: true })); }, refs, name));
+  }
+  function assigneeFields(s, kind, roles) {
+    const people = [["run.started_by", "whoever started the run"], ...fieldRefs(s, /^member$/),
+      ...allSteps().filter((o) => o !== s && ["task", "gate"].includes(o.kind || "task"))
+        .map((o) => [o.id + ".by", `whoever did: ${stepTitle(o)}`])];
+    const first = { get v() { return list(s.default_to); }, set v(x) { s.default_to = x.length ? x : undefined; } };
+    return el("fieldset", {}, el("legend", {}, "Who gets it"),
+      el("small", { class: "muted" }, "Work goes to a named person. The groups that may take the ways out of this state "
+        + "(the workflow's Access tab, or the record's Move list) only limit who can be picked."),
+      select("Give it to", s, "assign_to", kept(people.map(([v, t]) => [`{{${v}}}`, t]), s.assign_to),
+        { blank: "picked as the record moves" }),
+      inserting(s, csv("Or offer first, in order", first, "v", { placeholder: "e.g. mover, {{record.keeper}}",
+        help: "only with no one named above; mover is whoever moves the record" }),
+        [["mover", "whoever moves the record"], ...people], "Add a person to offer", ", "),
+      kind === "task" ? select("An agent's work that comes back goes to", s, "people_role", kept(roles, s.people_role),
+        { blank: "no group in particular", help: "when its sponsor rejects it, or the agent gives it up" }) : null);
+  }
+  function dueFields(s, roles) {
+    return el("fieldset", {}, el("legend", {}, "When it is due"),
+      inserting(s, text("Due", s, "due", { placeholder: "e.g. 2d",
+        help: "a time after the work opens (30m, 4h, 2d, 1w), or a date the run holds, moved if you like: {{record.due}} - 2d" }),
+        [["run.today", "today's date"], ...fieldRefs(s, /^date(time)?$/)], "Use a date from the run"),
+      select("Priority", s, "priority", kept([["urgent", "urgent: top of every queue"]], s.priority),
+        { blank: "normal", help: "urgent needs a due time" }),
+      select("When it is overdue, tell", s, "escalate_to", kept(roles, s.escalate_to),
+        { blank: "no group", help: "needs a due time" }));
+  }
   function stepPanel(s, owner) {
     const type = sel.type, kind = kindOf(type, s);
     const others = allSteps().filter((o) => o !== s);
@@ -3166,9 +3207,9 @@ function editor(root, boot) {
         ["automation", "Automation: a deterministic action"], ["wait", "Wait: until something holds, or for a time"]],
         { rebuild: true, help: "a state is worked by people (tasks, decisions) or automated (automations, waits), never both",
           after: () => { if (s.kind === "automation" && !s.action && !s.block) { s.action = "message.send"; s.params = {}; } } }) : null,
-      kind === "task" || kind === "gate" ? el("p", { class: "muted" }, "Who takes it: the groups that may take the ways out of this state (the workflow's Access tab, or the record's Move list).") : null,
       text("Only when", s, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
         help: type === "do" ? "it runs on this way only when this holds" : "a condition on earlier work or what the starter gave; otherwise this work is skipped" }));
+    if (kind === "task" || kind === "gate") put(assigneeFields(s, kind, roles), dueFields(s, roles));
     const blk = s.block && (cat.blocks || {})[s.block];
     if (kind !== "gate" && kind !== "wait" && blocksFor(kind).length) {
       put(el("label", {}, "Use a block",
