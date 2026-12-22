@@ -42,11 +42,42 @@ def load_commands(plan: dict) -> list[tuple[str, list[str]]]:
     if t := plan.get("template"):
         out.append(("template", ["scripts/dms-template-load.py", t["path"], "--starter", t["starter"], "--release-by",
                                  t["release_by"], *(["--space", t["space"]] if t.get("space") else []),
-                                 *(["--title", t["title"]] if t.get("title") else [])]))
+                                 *(["--title", t["title"]] if t.get("title") else []),
+                                 *(["--type", t["type"]] if t.get("type") else []),
+                                 *[x for k, v in (t.get("values") or {}).items() for x in ("--value", f"{k}={v}")]]))
     return out
 
 
 SAFE = re.compile(r"^(stopped: .*|\d+ file\(s\) in the folder: [^:]*)$")  # a loader's words that name no file
+
+
+def make_records(h, rows: list[dict]) -> int:
+    """The plan's plain records, each made by its member unless a record of its type already has every given value (so a second
+    load changes nothing). ``Type:field=X`` values name the one record of that type (the template loader's own rule). Returns how
+    many were made; a value that names none or several stops it, in words."""
+    import importlib.util
+    from nova import schema
+    spec = importlib.util.spec_from_file_location("dms_template_load", ROOT / "scripts" / "dms-template-load.py")
+    loader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loader)
+    made = 0
+    for row in rows:
+        if h.record_type(row["type"]) is None:
+            raise SystemExit(f"loading the records failed: there is no record type {row['type']}")
+        try:
+            values = loader.values_of(h, [f"{k}={v}" for k, v in row["values"].items()])
+        except loader.Stop as e:
+            raise SystemExit(f"loading the records failed: {e}") from None
+        def same(rec, k, v):
+            have = rec.get(k)
+            if isinstance(v, dict):
+                return bool(have) and schema.ref_of(have) == v["reference"]
+            return loader._norm(have) == loader._norm(v)
+        if any(all(same(r, k, v) for k, v in values.items()) for r in h.records.search(row["type"], limit=None)):
+            continue
+        h.create_record(h.member(row["by"]), row["type"], values)
+        made += 1
+    return made
 
 
 def run_loader(kind: str, argv: list[str], env: dict) -> tuple[bool, str]:
@@ -133,6 +164,9 @@ def main():
         plan = json.loads(a.args[0]) if a.args else {}
         env = {**os.environ, "NOVA_STATE": a.state}
         ran = []
+        if plan.get("records"):
+            make_records(h, plan["records"])
+            ran.append("records")
         for kind, argv in load_commands(plan):
             ok, said = run_loader(kind, argv, env)
             if not ok:

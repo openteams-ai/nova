@@ -764,14 +764,19 @@ Run these from `marketing/videos/` with `$VV`, the video venv's python, except `
 ```toml
 [load]
 documents = { env = "NOVA_VIDEO_DOCS", space = "Documents", keeper = "<id>", approver = "<id>" }
-template  = { env = "NOVA_VIDEO_TEMPLATE", starter = "<id>", release_by = "<id>" }
+template  = { env = "NOVA_VIDEO_TEMPLATE", starter = "<id>", release_by = "<id>", type = "SbirTemplate", values = {agency = "Agency:name=Navy", phase = "I"} }
+records   = [{type = "Agency", by = "<id>", values = {name = "Navy", part_of = "Agency:name=Department of Defense"}}]
 ```
 
 The organization starts with these loaded, once its people are there (`hubctl load`, which runs `scripts/laptop-dms-load.py`
 and `scripts/dms-template-load.py`; both are idempotent and hold no content). Each path comes from the environment variable
 the table names, never from the repository: a final build without the variable refuses, and `--rehearse` loads the small
 invented fixtures under `marketing/videos/fixtures/` instead. `template` takes an optional `space` and `title`, and `fixture` (a folder under `fixtures/`, for a rehearsal in place of
-`invented-template`). `{page}` in a `type` or `fill` is the stand-in agency page's address (`http://127.0.0.1:<port>/`).
+`invented-template`). `template` also takes `type` (a record type of the dms template family; default `Template`) and `values` (a table of that
+type's own fields, passed as `--value field=value`): a value written `Type:field=X` is the reference of the one `Type` record whose `field` is X
+(none, or several, stops the load, in words). `records` is a list of plain records made once, before the template, by the member `by`
+(`type`, `by`, `values`, with the same `Type:field=X` references): a record whose given values all match one that already exists is
+left alone, so a second load changes nothing. `{page}` in a `type` or `fill` is the stand-in agency page's address (`http://127.0.0.1:<port>/`).
 
 ## Office documents in a rehearsal
 

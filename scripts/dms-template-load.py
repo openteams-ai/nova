@@ -9,13 +9,16 @@ own edges, the starter sends it for review and ``--release-by`` (a different per
 first release is revision 1. Nothing is written as a state.
 
     scripts/dms-template-load.py FOLDER --starter <person> --release-by <other person> [--title T] [--space S]
-        [--state DIR] [--dry-run]
+        [--type T] [--value field=value ...] [--state DIR] [--dry-run]
 
 * title: ``--title``, else the folder's name; file titles are the file names without their extension.
 * Idempotent: a Template with the title that is not withdrawn is left as it is and reported. One that was never
   released (no revision yet, left part-way in draft or review) is walked on to released when ``--release-by`` is given;
   one that has been released once is never touched again, whatever it is now (a revision in progress is somebody's work).
   Running it twice changes nothing.
+* type: ``--type`` is the record type the template is made as (a type of the dms template family; default ``Template``).
+  ``--value field=value`` (repeatable) sets one of that type's own fields. A value written ``Type:field=X`` (``site=Site:name=North Camp``)
+  is the reference of the one ``Type`` record whose ``field`` is X; none, or several, stops the load.
 * Without ``--release-by`` the template stays a draft. With it, a template that does not end up released stops the load
   (exit status 1).
 
@@ -26,6 +29,7 @@ from __future__ import annotations
 import argparse
 import mimetypes
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -52,6 +56,37 @@ def _norm(s) -> str:
 
 def _ref(rtype: str, rec: dict) -> str:
     return f"{rtype}/{rec['id']}"
+
+
+REFERENCE = re.compile(r"^([A-Za-z]\w*):(\w+)=(.+)$")
+
+
+def resolve(hub, text: str):
+    """A ``--value``'s text as a field value: ``Type:field=X`` becomes ``{"reference": "Type/<id>"}`` (the one record of that type
+    whose field is X, spaces aside); any other text stays as it is. Raises Stop, in words, for none or for several."""
+    m = REFERENCE.match(text.strip())
+    if m is None:
+        return text
+    rtype, fname, want = m[1], m[2], _norm(m[3])
+    if hub.record_type(rtype) is None:
+        raise Stop(f"there is no record type {rtype}")
+    found = sorted((r for r in hub.records.search(rtype, limit=None) if _norm(r.get(fname)) == want), key=lambda r: str(r["id"]))
+    if not found:
+        raise Stop(f"there is no {rtype} whose {fname} is {want}: make it first")
+    if len(found) > 1:
+        raise Stop(f"{len(found)} {rtype} records have {fname} {want}: it must name one")
+    return {"reference": _ref(rtype, found[0])}
+
+
+def values_of(hub, pairs) -> dict:
+    """``["field=value", ...]`` as the fields they set, each value through ``resolve``."""
+    out = {}
+    for pair in pairs or []:
+        name, eq, text = pair.partition("=")
+        if not eq or not name.strip():
+            raise Stop("--value is field=value")
+        out[name.strip()] = resolve(hub, text)
+    return out
 
 
 def tree_of(root: Path) -> tuple[list[str], list[Path]]:
@@ -85,7 +120,8 @@ def release(hub, ref: str, starter: dict, releaser: dict) -> str:
 
 
 def load(hub, folder, starter_id: str, release_by_id: str | None = None, title: str | None = None,
-         space_name: str = "Templates", dry_run: bool = False, say=print) -> dict:
+         space_name: str = "Templates", dry_run: bool = False, say=print, rtype: str = "Template",
+         values: list[str] | None = None) -> dict:
     """Load ``folder`` into ``hub`` as one Template. Returns {"template", "status", "folders", "documents", "made"}.
     Raises Stop, in words, when it cannot."""
     root = Path(folder).resolve()
@@ -97,6 +133,9 @@ def load(hub, folder, starter_id: str, release_by_id: str | None = None, title: 
         raise Stop("the folder holds no files")
     if hub.record_type("Template") is None or hub.record_type("DocumentFolder") is None:
         raise Stop("this Nova has no document control module (dms): install it first")
+    if hub.record_type(rtype) is None or not hub.is_a(rtype, "Template"):
+        raise Stop(f"{rtype} is not a kind of template")
+    extra = values_of(hub, values)
     people = {}
     for role, mid in (("starter", starter_id), ("releaser", release_by_id)):
         if mid is None:
@@ -116,11 +155,11 @@ def load(hub, folder, starter_id: str, release_by_id: str | None = None, title: 
     if release_by_id == starter_id:
         raise Stop("--release-by is a different person from --starter: nobody releases their own template")
     starter, releaser = people["starter"], people.get("releaser")
-    there = sorted((t for t in hub.records.search("Template", limit=None)
+    there = sorted((t for t in hub.records.search(rtype, limit=None)
                     if _norm(t.get("title")) == title and t.get("status") != "withdrawn"), key=lambda t: str(t["id"]))
     result = {"template": None, "status": None, "folders": len(folders), "documents": len(files), "made": False}
     if there:
-        ref = _ref("Template", there[0])
+        ref = _ref(rtype, there[0])
         never_released = not there[0].get("revision")
         if releaser is not None and never_released and not dry_run:
             release(hub, ref, starter, releaser)
@@ -143,9 +182,9 @@ def load(hub, folder, starter_id: str, release_by_id: str | None = None, title: 
             space = hub.create_record(releaser or starter, "DocumentSpace", {
                 "name": space_name, "description": "Templates: folders of documents released as one."})
             say(f"made the space {_ref('DocumentSpace', space)}")
-        tpl = hub.create_record(starter, "Template", {"title": title, "keeper": starter["id"],
-                                                      "owned_by": {"reference": _ref("DocumentSpace", space)}})
-        tref = _ref("Template", tpl)
+        tpl = hub.create_record(starter, rtype, {"title": title, "keeper": starter["id"], **extra,
+                                                 "owned_by": {"reference": _ref("DocumentSpace", space)}})
+        tref = _ref(rtype, tpl)
         where = {"": tref}
         for f in folders:
             link = {"reference": where[f.rsplit("/", 1)[0] if "/" in f else ""]}
@@ -175,13 +214,16 @@ def main(argv=None) -> int:
     ap.add_argument("--release-by", help="another member id (a document controller) who releases it")
     ap.add_argument("--title", help="the template's title (default: the folder's name)")
     ap.add_argument("--space", default="Templates", help="the document space it is kept in (made once; default: %(default)s)")
+    ap.add_argument("--type", default="Template", help="the record type to make (a kind of Template; default: %(default)s)")
+    ap.add_argument("--value", action="append", default=[], metavar="field=value",
+                    help="a field of that type; Type:field=X names the one record of Type whose field is X (repeatable)")
     ap.add_argument("--dry-run", action="store_true", help="say what it would do; change nothing")
     ap.add_argument("--state", default=os.environ.get("NOVA_STATE"), help="Nova's state folder (default: $NOVA_STATE)")
     args = ap.parse_args(argv)
     from nova.cli import build_hub
     hub = build_hub(argparse.Namespace(state=args.state))
     try:
-        load(hub, args.folder, args.starter, args.release_by, args.title, args.space, args.dry_run)
+        load(hub, args.folder, args.starter, args.release_by, args.title, args.space, args.dry_run, rtype=args.type, values=args.value)
     except Stop as e:
         print(f"stopped: {e}")
         return 1
