@@ -65,6 +65,7 @@ from . import pack as packmod
 from . import remarks
 from . import web_access
 from . import decimals
+from . import overlay_store
 
 
 def state_dir(args) -> Path:
@@ -99,9 +100,11 @@ def say_access_warnings(hub: Hub) -> None:
         print(f"warning: access: {why}", file=sys.stderr)
 
 
-def build_hub(args, pack: str | None = None, access_warnings: bool = True) -> Hub:
+def build_hub(args, pack: str | None = None, access_warnings: bool = True, *, keep_overlay: bool = True,
+              overlay_source: str | None = None) -> Hub:
     """The hub on the database. ``access_warnings=False``: the caller says them itself, once it has installed
-    (``nova init``: before the install nothing is in force and every list would be warned of)."""
+    (``nova init``: before the install nothing is in force and every list would be warned of). ``keep_overlay=False``:
+    a command that only reads, so no copy of the overlay is kept for a database that has none yet."""
     sd = state_dir(args)
     authorizer = records = None
     if os.environ.get("OPENFGA_URL"):
@@ -112,7 +115,11 @@ def build_hub(args, pack: str | None = None, access_warnings: bool = True) -> Hu
             raise SystemExit("OPENFGA_URL is set but this database has no OpenFGA store; run `nova openfga init`")
         authorizer = OpenFGAAuthorizer(os.environ["OPENFGA_URL"], cfg["store_id"], cfg["model_id"],
                                        os.environ.get("OPENFGA_TOKEN"))
-    hub = Hub(sd, pack=pack, authorizer=authorizer, records=records)
+    hub = Hub(sd, pack=pack, authorizer=authorizer, records=records, keep_overlay=keep_overlay,
+              overlay_source=overlay_source)
+    if hub.overlay_not_kept:
+        print(f"warning: no copy of the overlay is kept in the database, so its folder must stay where it is: "
+              f"{hub.overlay_not_kept}", file=sys.stderr)
     for what, why in ([("the organization pack", hub.pack_problem)] if hub.pack_problem else []) + \
             [(f"the {m} module", w) for m, w in hub.module_problems.items()]:
         # its code is not run, so its actions, guards and data providers are not loaded: said where it is seen first
@@ -145,12 +152,19 @@ def _resolve_overlay(what: str) -> str:
 def cmd_init(args):
     sd = state_dir(args)
     overlay = getattr(args, "overlay", None)
+    if getattr(args, "if_new", False) and not args.force:
+        # before anything is read: a hub that is there runs the copy it keeps, so no overlay folder has to be there
+        with database() as store:
+            if _has_hub(store) and not store.load_mark():
+                print(f"the database {store.name} already holds an organization: nothing to set up")
+                return
     if not overlay:
         print("name what to set up: --overlay <path or example name>", file=sys.stderr)
         raise SystemExit(2)
     path = _resolve_overlay(overlay)
     try:
         packmod.load(path, run_code=False)  # refused (not an overlay on the base, unreadable) before anything is dropped
+        overlay_store.read_folder(path)     # and one whose files cannot be kept in the database
     except (FileNotFoundError, ValueError) as exc:
         raise SystemExit(str(exc)) from None
     seed_dir, manifest = getattr(args, "seed", None), None
@@ -181,7 +195,7 @@ def cmd_init(args):
         return
     hub = build_hub(args, pack=path, access_warnings=False)
     hub.install(path, demo=args.demo)
-    hub.db.set_setting("overlay", str(hub.pack.dir))  # alongside `pack`: later commands know the overlay
+    hub.db.set_setting("overlay", hub.db.get_setting("pack"))  # alongside `pack`: later commands know the overlay
     if getattr(args, "owner", None):  # an install without Tapas: the first owner is named here, by the installer
         try:
             if hub.make_first_owner(args.owner, how="nova init --owner") is None:
@@ -232,6 +246,11 @@ def cmd_serve(args):
     if not args.dev and not os.environ.get("NOVA_SECRET"):
         print("warning: NOVA_SECRET is not set, so the key that seals the track and signatures is the file "
               ".secret in the state directory. Set NOVA_SECRET from a secret store.")
+    try:  # an image with a newer overlay would else look as if it had taken effect
+        if words := _folder_not_used(hub.overlay_state()):
+            print(f"warning: overlay: {words}")
+    except Exception:  # noqa: BLE001 - only a line to the log: it never stops the start
+        pass
     # a hub set up before a rule, or grants widened by a reviewed upgrade, can hold a credential whose issuer or
     # sponsor does not reach as far as its holder: end it now, and say which agents need a new sponsor
     reach = hub.reach_sweep(None, "Nova started")
@@ -560,7 +579,7 @@ def cmd_selfcheck(args):
 
 
 def cmd_verify(args):
-    hub = build_hub(args)
+    hub = build_hub(args, keep_overlay=False)
     v = hub.verify()
     if v["ok"]:
         hub.track.anchor()
@@ -963,7 +982,7 @@ def cmd_owners_approve_switch_off(args):
 
 def cmd_module_list(args):
     from . import pack as packmod
-    hub = build_hub(args)
+    hub = build_hub(args, keep_overlay=False)
     for mid, why in hub.module_problems.items():
         print(f"{mid:12} {'refused':10} {why}")
     for d in sorted(packmod.MODULES_DIR.iterdir()):
@@ -1079,7 +1098,7 @@ def _need_overlay(args) -> None:
 def cmd_overlay_status(args):
     _need_overlay(args)
     cmd_pack_status(args)
-    hub = build_hub(args)
+    hub = build_hub(args, keep_overlay=False)
     for c in hub.connector_status():  # what the overlay attaches from outside: reviewed by digest as a module is
         line = f"connector {c['id']} {c.get('version', '?')}: " + \
             (f"on disk {c['digest'][:12]}, in force {(c.get('in_force') or '?')[:12]}" if c.get("digest") else "")
@@ -1119,7 +1138,7 @@ def cmd_schema_export(args):
 def cmd_overlay_review(args):
     _need_overlay(args)
     cmd_pack_review(args)
-    hub = build_hub(args)
+    hub = build_hub(args, overlay_source=_source_asked(args))
     me = _person(hub, args.as_member)
     for c in hub.connector_status():
         if c["changed"] and c.get("digest"):
@@ -1134,7 +1153,7 @@ def cmd_overlay_upgrade(args):
     me = _person(hub, args.as_member)
     changed = [c for c in hub.connector_status() if c["changed"] and c.get("digest")]
     force = hub._pack_in_force() or {}
-    if not hub._digest_ok(force.get("digest"), packmod.load(hub._pack_path(), run_code=False, in_force=True)) or not changed:
+    if not hub._digest_ok(force.get("digest"), hub.overlay_to_review(in_force=True).pack) or not changed:
         cmd_pack_upgrade(args)
     for c in changed:
         out = (hub.upgrade_connector(me, c["id"], _alone(hub, args)) if c.get("installed", True)
@@ -1149,39 +1168,96 @@ def cmd_overlay_upgrade(args):
             print(f"  proposed: {d['kind']} {d['id']} version {d['version']} (a policy owner other than you approves it)")
 
 
+def _source_asked(args) -> str | None:
+    """The folder ``nova overlay review <folder or name>`` names, or None."""
+    what = getattr(args, "source", None)
+    return _resolve_overlay(what) if what else None
+
+
 def cmd_pack_status(args):
-    hub = build_hub(args)
-    p = packmod.load(hub._pack_path(), run_code=False, in_force=True)
+    hub = build_hub(args, keep_overlay=False)
     force = hub._pack_in_force() or {}
-    print(f"organization pack {p.id} {p.version}: on disk {p.digest[:12]}, in force {(force.get('digest') or '?')[:12]}")
+    state = hub.overlay_state()
+    try:
+        target = hub.overlay_to_review(in_force=True)
+    except (HubError, ValueError, OSError) as exc:
+        target = None
+        print(f"the organization pack: {exc}")
+    if target:
+        p = target.pack
+        where = "reviewed and waiting" if target.origin == "candidate" else "on disk"
+        print(f"organization pack {p.id} {p.version}: {where} {p.digest[:12]}, in force {(force.get('digest') or '?')[:12]}")
     if hub.pack_problem:
         print("  " + hub.pack_problem)
     for why in hub.pack_warnings:
         print("  " + why)
+    _say_overlay_state(state)
+    if not target:
+        return
     reviewers = hub.pack_reviewers(p)
     if not hub._digest_ok(force.get("digest"), p):
         print("  reviewed by " + ", ".join(reviewers) if reviewers else "  not reviewed yet")
-        _say_unread(web_access.unread_declared(p))  # what the files on disk name, for whoever reviews or upgrades
+        _say_unread(web_access.unread_declared(p))  # what the files name, for whoever reviews or upgrades
         for r in hub.leave_out_plan(p):  # what the upgrade would retire: left out of the modules, still in force here
             print(f"  would {r['words']}")
 
 
+def _folder_not_used(state: dict) -> str:
+    """The words for a folder the overlay came from that is there and is not what runs: it differs from the copy in force,
+    or does not read. "" when it is equal or gone, or no copy is kept (the folder is then what is read)."""
+    source = state["source"]
+    if not (source and state["kept"] and state["source_exists"]):
+        return ""
+    if state["why"]:
+        return f"the folder it came from, {source}, does not read: {state['why']}"
+    if not state["differs"]:
+        return ""
+    changed = f" ({', '.join(state['changed'])})" if state["changed"] else ""
+    return (f"the folder it came from, {source}, differs from what is in force{changed}: nothing of it is used until a "
+            f"policy owner reviews it (nova overlay review) and another upgrades to it")
+
+
+def _say_overlay_state(state: dict) -> None:
+    """Where the overlay's files are: the copy in force, the folder it came from and whether that one differs."""
+    if state["kept"]:
+        print(f"  kept in the database: files {state['kept'][:12]}")
+    elif not state["named"]:
+        print("  no copy is kept in the database yet: the folder below is what is read")
+    source = state["source"]
+    if source and state["kept"]:
+        if not state["source_exists"]:
+            print(f"  it came from {source}, which holds no overlay now: Nova runs the copy in force")
+        elif _folder_not_used(state):
+            print(f"  {_folder_not_used(state)}")
+    elif source:
+        print(f"  folder: {source}")
+    if state["candidate"]:
+        print(f"  reviewed files wait to be upgraded to: {state['candidate'][:12]}")
+
+
 def cmd_pack_review(args):
-    hub = build_hub(args)
+    source = _source_asked(args)
+    hub = build_hub(args, overlay_source=source)
     me = _person(hub, args.as_member)
-    unread = web_access.unread_declared(packmod.load(hub._pack_path(), run_code=False))
+    hub.require(me, "policy_owner", "organization:main", "review the organization pack")
+    target = hub.overlay_for_review(source)  # one snapshot: what is said here is what is signed for
+    unread = web_access.unread_declared(target.pack)
     if unread:  # said before the signature: it is what the reviewer signs for
         print("The organization pack names text strangers wrote, or may send an agent's words unread:")
         _say_unread(unread)
-    out = hub.review_pack(me)
-    print(f"reviewed the organization pack {out['pack']} {out['version']} ({out['digest'][:12]}): another policy owner "
-          f"can upgrade to it now")
+    out = hub.review_pack(me, target=target)
+    read = {"copy": "the copy in force"}.get(out["origin"], f"the files in {out['source']}")
+    print(f"reviewed the organization pack {out['pack']} {out['version']} ({out['digest'][:12]}), {read}: another policy "
+          f"owner can upgrade to it now")
 
 
 def cmd_pack_upgrade(args):
     hub = build_hub(args)
     out = hub.upgrade_pack(_person(hub, args.as_member), _alone(hub, args))
     print(f"the organization pack {out['pack']} {out['version']} is in force; restart Nova to run it")
+    if hub.overlay_state()["differs"]:
+        print("  the folder it came from has changed since the review: what was reviewed is in force; review again for "
+              "the newer files")
     _say_unread(out.get("unread"))
     for label in out.get("added", []):
         print(f"  added, active: {label}")
@@ -1194,8 +1270,18 @@ def cmd_pack_upgrade(args):
         print(f"  still under way: {r['words'].removeprefix('retire ')}")
 
 
+def cmd_overlay_export(args):
+    """The copy of the overlay in force, written to a folder (``Hub.export_overlay``)."""
+    _need_overlay(args)
+    hub = build_hub(args, keep_overlay=False)
+    out = hub.export_overlay(Path(args.dir))
+    print(f"wrote the overlay in force ({out['count']} files, {out['files'][:12]}) to {args.dir}: "
+          f"`nova init --overlay {args.dir}` installs it. These are the files as they were reviewed; definitions changed "
+          f"in the web since are not in them.")
+
+
 def cmd_module_plan(args):
-    hub = build_hub(args)
+    hub = build_hub(args, keep_overlay=False)
     plan = hub.module_plan(args.name)
     print(f"{plan['module']} {plan['version']}: pack.py {'changed' if plan['code_changed'] else 'unchanged'}; "
           + (f"reviewed by {', '.join(plan['reviewed_by'])}" if plan["reviewed_by"] else
@@ -1329,7 +1415,7 @@ def cmd_openfga_init(args):
 
 def cmd_keycloak_realm(args):
     from .integrations.keycloak import realm_export
-    hub = build_hub(args)
+    hub = build_hub(args, keep_overlay=False)
     print(json.dumps(realm_export(hub, args.realm, args.redirect), indent=2, default=decimals.jsonable))
 
 
@@ -1629,11 +1715,18 @@ def main(argv=None):
     p.add_argument("--report", action="store_true", help="list the commented-out keys and what could not be placed")
     p.add_argument("--flat", action="store_true", help="the directory itself holds definitions (the core's base types)")
     p.set_defaults(fn=cmd_overlay_convert)
-    p = ov.add_parser("review", help="sign that you reviewed the overlay on disk: a second policy owner then "
-                                     "upgrades to it")
+    p = ov.add_parser("review", help="sign that you reviewed an overlay's files: they are kept in the database, and a "
+                                     "second policy owner then upgrades to them")
+    p.add_argument("source", nargs="?", help="the folder (or an example's name) holding the files; default: the folder "
+                                             "the overlay came from when it differs from what is in force, else what "
+                                             "is in force")
     p.add_argument("--as", dest="as_member", required=True)
     p.set_defaults(fn=cmd_overlay_review)
-    p = ov.add_parser("upgrade", help="put the reviewed overlay on disk into force")
+    p = ov.add_parser("export", help="write the overlay in force (its files as reviewed, not what was changed in the "
+                                     "web since) into a new folder that `nova init --overlay` installs")
+    p.add_argument("dir", help="a new or empty folder, named as the overlay's folder is")
+    p.set_defaults(fn=cmd_overlay_export)
+    p = ov.add_parser("upgrade", help="put the reviewed overlay into force")
     p.add_argument("--as", dest="as_member", required=True)
     p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
                                                       "giving the reason (kept on the track)")

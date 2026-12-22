@@ -17,6 +17,7 @@ import defs
 from conftest import M, workshop_overlay
 from nova import pack as packmod
 from nova.hub import Hub
+from oldhub import install_as_before
 from nova.web.server import App, make_handler
 
 # the test organization, the subject it names, and the path of its pages
@@ -43,7 +44,7 @@ def _earlier(tmp_path, monkeypatch, name):
         shutil.copytree(Path(__file__).parent / "packs" / name, copy, ignore=shutil.ignore_patterns("__pycache__"))
     state = tmp_path / "state"
     hub = Hub(state, pack=str(copy))
-    hub.install(str(copy))
+    install_as_before(hub, copy, monkeypatch)  # before subjects, so before Nova kept a copy of the files too
     old = _as_installed_before(hub)
     defs.edit(copy / "pack", lambda d: d["organization"].update(name=d["organization"]["name"] + " Ltd"))  # a later version, on disk
     return state, copy, old

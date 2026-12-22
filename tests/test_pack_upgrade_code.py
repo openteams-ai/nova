@@ -45,7 +45,7 @@ def test_a_pack_upgrade_checks_a_new_workflow_against_the_actions_of_the_reviewe
     (copy / "workflows" / "hello.toml").write_text(HELLO)
     defs.edit(copy / "pack", lambda d: d["access"]["workflows"].update(hello={"start": ["partner"]}))   # who may start it
     hub = Hub(state)
-    assert hub.pack_problem and "office.hello" not in hub.pack.actions  # the code on disk is not run until upgraded to
+    assert hub.pack_problem is None and "office.hello" not in hub.pack.actions  # the code on disk is not run until upgraded to
     owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
     hub.review_pack(M(hub, owners[0]))
     out = hub.upgrade_pack(M(hub, owners[1]))
