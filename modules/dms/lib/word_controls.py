@@ -4,7 +4,8 @@ A part is edited as text, never parsed and written back, so its namespaces, ``mc
 Word wrote them. The text is checked first (``office_flip.xml_root``): it is well-formed, declares no DTD or entity, and
 is within the size bound, so the scan here sees real markup. What this file does that Collabora does not: it tells a
 **block-level** rich-text field (its content is paragraphs of its own) from an inline one, and it fills one with one
-paragraph for each line given, or with paragraphs and tables of its own (``put_block``)."""
+paragraph for each line given, or with paragraphs and tables of its own (``put_block``). It also marks where a comment
+sits at a field (:func:`add_comment`), and every writer here keeps the marks of the comments in the words it replaces."""
 
 import io
 import re
@@ -25,6 +26,84 @@ FILL_IN = {"plain-text", "rich-text", "date", "drop-down-list", "combo-box"}  # 
 _PLACEHOLDER_STYLE = re.compile(r'<w:rStyle\s+w:val="(?:ContentControlPlaceholder|PlaceholderText)"\s*/>')
 _EMPTY_RPR = re.compile(r"<w:rPr>\s*</w:rPr>")
 _BAD_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
+
+
+# ------------------------------------------------------------------------------------------- the marks of comments
+_RANGE_START = re.compile(r"<w:commentRangeStart\b[^<>]*?(?:/>|>\s*</w:commentRangeStart>)")
+_RANGE_END = re.compile(r"<w:commentRangeEnd\b[^<>]*?(?:/>|>\s*</w:commentRangeEnd>)")
+_REFERENCE = r"<w:commentReference\b[^<>]*?(?:/>|>\s*</w:commentReference>)"
+# a run that holds nothing but references (and its properties), and a reference in a run that holds more
+_REFERENCE_RUN = re.compile(rf"<w:r(?:\s[^<>]*)?(?<!/)>\s*(<w:rPr\s*/>|<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?\s*((?:{_REFERENCE}\s*)+)</w:r>", re.S)
+_A_REFERENCE = re.compile(_REFERENCE)
+
+
+def _without_marks(xml: str) -> tuple[str, str, str]:
+    """``(xml without the marks of comments, the range starts it held, the range ends and reference runs it held)``."""
+    if "w:comment" not in xml:
+        return xml, "", ""
+    refs: list[str] = []
+
+    def take(m):
+        rpr = m.group(1) or ""
+        refs.extend(f"<w:r>{rpr}{r}</w:r>" for r in _A_REFERENCE.findall(m.group(2)))
+        return ""
+    bare = _REFERENCE_RUN.sub(take, xml)
+    refs += [f"<w:r>{r}</w:r>" for r in _A_REFERENCE.findall(bare)]
+    bare = _A_REFERENCE.sub("", bare)
+    starts, ends = "".join(_RANGE_START.findall(bare)), "".join(_RANGE_END.findall(bare))
+    return _RANGE_END.sub("", _RANGE_START.sub("", bare)), starts, ends + "".join(refs)
+
+
+def _paragraph_marks(xml: str):
+    """Each opening and closing of a paragraph that is not inside a text box: ``(match, "open" | "close" | "empty")``."""
+    boxed = 0
+    for m in re.finditer(r"<(/?)w:(p|txbxContent)(?=[\s/>])[^<>]*?(/?)>", xml):
+        closing, name, closed = m.groups()
+        if name == "txbxContent":
+            boxed += -1 if closing else (0 if closed else 1)
+        elif not boxed:
+            yield m, "close" if closing else "empty" if closed else "open"
+
+
+def _after_ppr(xml: str, at: int) -> int:
+    """Where the words of a paragraph begin, given where its opening tag ends: after its properties."""
+    m = re.compile(r"\s*<w:pPr(?=[\s/>])[^<>]*?(/?)>").match(xml, at)
+    if m is None:
+        return at
+    if m.group(1):
+        return m.end()
+    depth = 1
+    for n in re.compile(r"<(/?)w:pPr(?=[\s/>])[^<>]*?(/?)>").finditer(xml, m.end()):
+        depth += -1 if n.group(1) else (0 if n.group(2) else 1)
+        if not depth:
+            return n.end()
+    return at
+
+
+def _into_paragraphs(content: str, head: str, tail: str) -> str | None:
+    """Block-level ``content`` with ``head`` at the start of its first paragraph and ``tail`` at the end of its last one;
+    None when it has no paragraph."""
+    if any(kind == "empty" for _, kind in _paragraph_marks(content)):   # <w:p/> has no inside to put a mark in
+        content = re.sub(r"<w:p((?:\s[^<>]*?)?)\s*/>", r"<w:p\1></w:p>", content)
+    marks = list(_paragraph_marks(content))
+    first = next((m for m, kind in marks if kind == "open"), None)
+    last = next((m for m, kind in reversed(marks) if kind == "close"), None)
+    if first is None or last is None:
+        return None
+    at = _after_ppr(content, first.end())
+    return content[:at] + head + content[at:last.start()] + tail + content[last.start():]
+
+
+def _with_marks(content: str, starts: str, ends: str) -> str:
+    """New content of a field with the marks of comments its old content held (:func:`_without_marks`) put back: the
+    starts at its start, the ends and reference runs at its end."""
+    if not starts and not ends:
+        return content
+    if re.match(r"\s*<w:(?:p|tbl)(?=[\s/>])", content):
+        got = _into_paragraphs(content, starts, ends)
+        if got is not None:
+            return got
+    return starts + content + ends
 
 
 class Control:
@@ -70,7 +149,7 @@ def scan(xml: str) -> list[Control]:
             a0 = c.open_end + content.end()
             c.inner = (a0, a0) if content.group(1) else (a0, max(a0, xml.rfind("</w:sdtContent>", a0, c.end)))
             inside = xml[c.inner[0]:c.inner[1]]
-            c.block = c.kind == "rich-text" and not c.kids and bool(re.match(r"\s*<w:p[\s>]", inside))
+            c.block = c.kind == "rich-text" and not c.kids and bool(re.match(r"\s*<w:p[\s>]", _without_marks(inside)[0]))
             c.shown = " ".join("".join(_TEXTS.findall(inside)).split())
     return found
 
@@ -90,6 +169,35 @@ def held_text(xml: str, c: Control) -> str:
     for m in _HELD.finditer(xml[c.inner[0]:c.inner[1]]):
         parts.append(m.group(1) if m.group(1) is not None else "\n" if m.group(2) else " ")
     return "\n".join(line for line in kept_lines(unescape("".join(parts))).split("\n") if line)
+
+
+def holds_comment(xml: str, c: Control) -> bool:
+    """Whether a comment is marked inside what the control ``c`` holds."""
+    return "w:comment" in xml[c.inner[0]:c.inner[1]]
+
+
+def add_comment(xml: str, c: Control, cid: int) -> str | None:
+    """``xml`` (``word/document.xml``) with the comment ``cid`` marked at the control ``c`` (found by :func:`scan` of this
+    same text): around a control that sits in a paragraph, else inside the first and the last paragraph of what it holds (a
+    reference needs a run in a paragraph). None where no comment can be: in a text box, or a control that holds table cells
+    or rows, or no paragraph. (Word keeps comments for the main document alone, so never call this for a header or a
+    footer.)"""
+    before = xml[:c.start]
+    if len(re.findall(r"<w:txbxContent[\s>]", before)) > before.count("</w:txbxContent>"):
+        return None
+    start = f'<w:commentRangeStart w:id="{int(cid)}"/>'
+    end = f'<w:commentRangeEnd w:id="{int(cid)}"/><w:r><w:commentReference w:id="{int(cid)}"/></w:r>'
+    depth = 0
+    for _, kind in _paragraph_marks(before):
+        depth += 1 if kind == "open" else -1 if kind == "close" else 0
+    if depth > 0:
+        return before + start + xml[c.start:c.end] + end + xml[c.end:]
+    inside = xml[c.inner[0]:c.inner[1]]
+    first = re.search(r"<w:(tc|tr|p|tbl|r)(?=[\s/>])", inside)
+    if first is None or first.group(1) not in ("p", "tbl"):
+        return None
+    got = _into_paragraphs(inside, start, end)
+    return None if got is None else xml[:c.inner[0]] + got + xml[c.inner[1]:]
 
 
 def lines_of(value: str) -> list[str]:
@@ -118,7 +226,7 @@ def fill_paragraphs(xml: str, values: dict[int, str], controls: list[Control] | 
         lines = lines_of(text) if text is not None else []
         if not lines or not c.block:
             continue
-        inside = xml[c.inner[0]:c.inner[1]]
+        inside, starts, ends = _without_marks(xml[c.inner[0]:c.inner[1]])
         first = re.match(r"\s*<w:p(?:\s[^>]*)?>(.*?)</w:p>", inside, re.S)
         body = first.group(1) if first else ""
         pm = re.match(r"\s*<w:pPr>.*?</w:pPr>", body, re.S)
@@ -128,7 +236,7 @@ def fill_paragraphs(xml: str, values: dict[int, str], controls: list[Control] | 
         paragraphs = "".join(_paragraph(l, ppr, rpr) for l in lines)
         props = xml[c.open_end:c.open_end + len(c.props)]
         props = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", props.replace("<w:showingPlcHdr/>", "")))
-        changes.append((c.open_end, c.inner[1], props + xml[c.open_end + len(c.props):c.inner[0]] + paragraphs))
+        changes.append((c.open_end, c.inner[1], props + xml[c.open_end + len(c.props):c.inner[0]] + _with_marks(paragraphs, starts, ends)))
     out, at = [], 0
     for start, end, new in sorted(changes):
         out += [xml[at:start], new]
@@ -159,13 +267,14 @@ def fill_one(xml: str, c: Control, text: str) -> str | None:
     ppr_text = ppr.group(0) if ppr else ""
     rest = para[:c.start - ps] + para[c.end - ps:]
     rest = re.sub(r"^<w:p(?:\s[^>]*)?>|</w:p>$", "", rest.strip())
-    if rest.replace(ppr_text, "", 1).strip():
+    if _without_marks(rest)[0].replace(ppr_text, "", 1).strip():
         return None
-    inner = xml[c.inner[0]:c.inner[1]]
+    _, starts, ends = _without_marks(para)
+    inner = _without_marks(xml[c.inner[0]:c.inner[1]])[0]
     rprs = [_EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", r)) for r in re.findall(r"<w:rPr>.*?</w:rPr>", inner, re.S)]
     rpr = next((r for r in rprs if r.strip()), "")
     props = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", re.sub(r"<w:text(?:\s[^>]*)?/>", "", c.props.replace("<w:showingPlcHdr/>", ""))))
-    body = "".join(_paragraph(l, ppr_text, rpr) for l in lines_of(text))
+    body = _with_marks("".join(_paragraph(l, ppr_text, rpr) for l in lines_of(text)), starts, ends)
     new = f"{xml[c.start:c.open_end]}{props}<w:sdtContent>{body}</w:sdtContent></w:sdt>"
     return xml[:ps] + new + xml[pe + 6:]
 
@@ -180,7 +289,8 @@ def put_block(xml: str, c: Control, content: str) -> str | None:
         return None
     if c.block:
         props = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", xml[c.open_end:c.open_end + len(c.props)].replace("<w:showingPlcHdr/>", "")))
-        return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
+        _, starts, ends = _without_marks(xml[c.inner[0]:c.inner[1]])
+        return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + _with_marks(content, starts, ends) + xml[c.inner[1]:]
     opens = [m for m in re.finditer(r"<w:p[\s>]", xml[:c.start])]
     if not opens:
         return None
@@ -192,8 +302,10 @@ def put_block(xml: str, c: Control, content: str) -> str | None:
     ppr = re.search(r"<w:pPr>.*?</w:pPr>", para, re.S)
     rest = para[:c.start - ps] + para[c.end - ps:]
     rest = re.sub(r"^<w:p(?:\s[^>]*)?>|</w:p>$", "", rest.strip())
-    if rest.replace(ppr.group(0) if ppr else "", "", 1).strip():
+    if _without_marks(rest)[0].replace(ppr.group(0) if ppr else "", "", 1).strip():
         return None
+    _, starts, ends = _without_marks(para)
+    content = _with_marks(content, starts, ends)
     props = _EMPTY_RPR.sub("", _PLACEHOLDER_STYLE.sub("", re.sub(r"<w:text(?:\s[^>]*)?/>", "", c.props.replace("<w:showingPlcHdr/>", ""))))
     new = f"{xml[c.start:c.open_end]}{props}<w:sdtContent>{content}</w:sdtContent></w:sdt>"
     return xml[:ps] + new + xml[pe + 6:]
@@ -267,7 +379,7 @@ def set_text(xml: str, c: Control, text: str, red: bool = False) -> str | None:
         return None
     if xml[:c.inner[0]].endswith("/>"):   # <w:sdtContent/>: nowhere to write
         return None
-    inside = xml[c.inner[0]:c.inner[1]]
+    inside, starts, ends = _without_marks(xml[c.inner[0]:c.inner[1]])   # a comment's marks are put back around the new words
     if re.match(r"\s*<w:(?:tc|tr)[\s>]", inside):
         return None
     props = xml[c.open_end:c.open_end + len(c.props)]
@@ -295,7 +407,7 @@ def set_text(xml: str, c: Control, text: str, red: bool = False) -> str | None:
         opened = max(before.rfind("<w:p>"), before.rfind("<w:p "))
         if "<w:r" not in inside and opened <= before.rfind("</w:p>"):   # an empty field between paragraphs: a paragraph of its own
             content = f"<w:p>{content}</w:p>"
-    return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
+    return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + _with_marks(content, starts, ends) + xml[c.inner[1]:]
 
 
 _SDT_CONTENT = re.compile(r"<w:sdtContent\b[^>]*?(?:/>|>.*?</w:sdtContent>)", re.S)
@@ -414,7 +526,7 @@ def choose(xml: str, c: Control, value: str) -> str | None:
     words = next((w for w, v in list_items(c) if v == value), None)
     if words is None or c.kind != "drop-down-list" or c.inner[1] < c.inner[0] or xml[:c.inner[0]].endswith("/>"):
         return None
-    inside = xml[c.inner[0]:c.inner[1]]
+    inside, starts, ends = _without_marks(xml[c.inner[0]:c.inner[1]])
     if re.search(r"<w:p[\s>]", inside):
         return None
     run = re.search(r"<w:r(?:\s[^>]*)?>\s*(<w:rPr>.*?</w:rPr>)", inside, re.S)
@@ -427,7 +539,7 @@ def choose(xml: str, c: Control, value: str) -> str | None:
                else tag[:-1].rstrip("/") + f' w:lastValue="{escape(value, {chr(34): "&quot;"})}">')
         props = props[:head.start()] + tag + props[head.end():]
     content = f'<w:r>{rpr}<w:t xml:space="preserve">{escape(_BAD_CHARS.sub("", words))}</w:t></w:r>' if words else f"<w:r>{rpr}</w:r>"
-    return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
+    return xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + _with_marks(content, starts, ends) + xml[c.inner[1]:]
 
 
 # ------------------------------------------------------------------------------------------------------ picture controls
@@ -588,6 +700,7 @@ def set_picture(docx: bytes, tag: str, image: bytes, content_type: str = "image/
             before = xml[:c.start]
             in_paragraph = max(before.rfind("<w:p>"), before.rfind("<w:p ")) > before.rfind("</w:p>")
             content = f"<w:r>{drawing}</w:r>" if in_paragraph else f"<w:p><w:r>{drawing}</w:r></w:p>"
+            content = _with_marks(content, *_without_marks(inside)[1:])
         props = xml[c.open_end:c.open_end + len(c.props)].replace("<w:showingPlcHdr/>", "")
         new_xml = xml[:c.open_end] + props + xml[c.open_end + len(c.props):c.inner[0]] + content + xml[c.inner[1]:]
         rels = rels.replace("</Relationships>", "".join(
