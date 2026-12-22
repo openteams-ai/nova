@@ -86,7 +86,8 @@ def test_a_run_s_page_draws_its_steps_as_cards_with_links_and_the_current_one_in
     cards = got["cards"]
     wf = hub.workflow(run["workflow_id"], run["version"])[0]
     assert len(cards) == len(wf.steps) and got["drawn"] == got["again"] == 1
-    assert got["wires"] == sum(len(s.after) for s in wf.steps) and got["cond"] > 0
+    assert got["wires"] == len(App(hub, dev=True)._flow_graph(wf)["edges"]) and got["cond"] > 0
+    assert got["wires"] < sum(len(s.after) for s in wf.steps)  # not the wires the others already say
     now = [c for c in cards if c["current"]]
     assert now and all("where it is now" in c["label"] for c in now)
     assert got["current"] == {"inside": True, "covered": False, "window": True}
@@ -281,11 +282,55 @@ def test_the_map_s_own_page_draws_it_too_and_says_it_without_scripts(hub):
     assert shown == {"box": 0, "style": "0px", "key": "none"}
 
 
-def test_no_installed_type_s_map_draws_one_box_on_another(hub):
+def _before(after: dict) -> dict:
+    """``{step: every step that comes before it}`` of ``{step: [the steps before it]}``, by walking the chains."""
+    out = {}
+    for sid in after:
+        todo, got = list(after[sid]), set()
+        while todo:
+            a = todo.pop()
+            if a in after and a not in got:
+                got.add(a)
+                todo += after[a]
+        out[sid] = got
+    return out
+
+
+def test_a_diagram_draws_only_the_wires_the_others_do_not_say(hub):
+    """Every step still comes after what it came after, by a chain of wires; and no wire is one such a chain says."""
     app = App(hub, dev=False)
-    maps = [app.lifecycle_map(rt, rt.lifecycle.get("initial") or rt.lifecycle["states"][0])
-            for rt in hub.record_types().values() if rt.lifecycle and rt.lifecycle.get("states")]
-    assert len(maps) >= 10
+    flows = [w["workflow"] for w in hub.workflows()]
+    assert len(flows) > 5
+    drawn = written = 0
+    for wf in flows:
+        after = {s.id: list(s.after) for s in wf.steps}
+        left = {s.id: [] for s in wf.steps}
+        for w in app._flow_graph(wf)["edges"]:
+            left[w["to"]].append(w["from"])
+        before = _before(left)
+        assert before == _before(after), wf.id
+        for sid, names in left.items():
+            assert set(names) <= set(after[sid]) and len(names) == len(set(names)), (wf.id, sid)
+            for a in names:
+                assert not any(a in before[b] for b in names if b != a), (wf.id, a, sid)
+        drawn += sum(map(len, left.values()))
+        written += sum(map(len, after.values()))
+    assert 0 < drawn < written
+
+
+def test_a_wire_from_no_step_is_not_drawn():
+    from types import SimpleNamespace as Step
+    from nova.web.server import step_wires
+    steps = [Step(id="a", after=[]), Step(id="b", after=["a", "gone"]), Step(id="c", after=["a", "b", "b", "gone"])]
+    assert step_wires(steps) == {"a": [], "b": ["a"], "c": ["b"]}
+
+
+def test_no_installed_type_s_map_draws_one_box_on_another(hub):
+    """In every state: the current box is taller, so each state of each type is a drawing of its own."""
+    app = App(hub, dev=False)
+    types = [rt for rt in hub.record_types().values() if rt.lifecycle and rt.lifecycle.get("states")]
+    maps = [app.lifecycle_map(rt, st) for rt in types for st in rt.lifecycle["states"]]
+    assert len(types) >= 10 and len(maps) > 40
     data = json.dumps(maps).replace("</", "<\\/")
     page = ("<!doctype html><meta charset=utf-8><style>" + app_css() + "</style><div id=host style='width:1000px'></div>"
             "<pre id=out></pre><script>window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 0);</script>"
@@ -295,7 +340,7 @@ def test_no_installed_type_s_map_draws_one_box_on_another(hub):
             "  const g = window.NovaNodeGraph.create(host, data);"
             "  const boxes = [...host.querySelectorAll('.ng-node')].map((n) => n.getBoundingClientRect());"
             "  boxes.forEach((a, k) => boxes.slice(k + 1).forEach((b) => {"
-            "    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) out.over.push(i); }));"
+            "    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) out.over.push([i, data.label]); }));"
             "  out.drawn += boxes.length === data.nodes.length ? 1 : 0; g.destroy(); }"
             "document.getElementById('out').textContent = JSON.stringify(out);</script>")
     got = run_served_page(page, 1200, 800)

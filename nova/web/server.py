@@ -3881,15 +3881,16 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def _flow_graph(self, wf, run=None, links=None, viewer=None, agents=()) -> dict:
         """The workflow as its diagram draws it (``window.NovaNodeGraph``'s plain data): a card for each step, a wire
-        from each step it comes after, dashed into a step that runs only when something holds. With a run and a
-        ``viewer``: a step the member may not see is drawn as one, without its title, condition or state (which
-        branch ran is what it would tell). ``links``: ``{step: address}``, the card is that link. ``agents``: the
-        steps an agent of the hub could take (``_agent_work``), marked so."""
+        from each step it comes right after (``step_wires``), dashed into a step that runs only when something holds.
+        With a run and a ``viewer``: a step the member may not see is drawn as one, without its title, condition or
+        state (which branch ran is what it would tell). ``links``: ``{step: address}``, the card is that link.
+        ``agents``: the steps an agent of the hub could take (``_agent_work``), marked so."""
         hide = {s.id for s in wf.steps if viewer and run and viewer.step_state(wf, run, s.id) is None}
         alias = {sid: f"hidden-{i + 1}" for i, sid in enumerate(s.id for s in wf.steps if s.id in hide)}
         name = lambda sid: alias.get(sid, sid)
         states = (viewer.run_steps(wf, run) if viewer else run["steps"]) if run else {}
         nodes, edges, heard = [], [], {}
+        wires = step_wires(wf.steps)  # over the steps' own ids: a hidden step is still a link in the chain
         for s in wf.steps:
             hidden = s.id in hide
             title = "A step you may not see" if hidden else s.title or s.id
@@ -3928,7 +3929,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             if links and not hidden and links.get(s.id):
                 node["href"] = links[s.id]
             nodes.append(node)
-            for a in s.after:
+            for a in wires[s.id]:
                 wire = {"id": f"w{len(edges)}", "from": name(a), "to": name(s.id), "cond": bool(when)}
                 if when:
                     wire["tip"] = f"only {when}"
@@ -7367,6 +7368,20 @@ def cond_words(wf, src: str | None, types=None, step=None) -> str:
         return of is not None and f.get("type") not in (None, "boolean")
 
     return "when " + expr.words(src, lambda p: names.get(p), value, given)
+
+
+def step_wires(steps) -> dict[str, list[str]]:
+    """``{step: [the steps a wire comes into it from]}``: its ``after``, without those already said by the way through
+    another of them (``a`` comes before ``b``, ``x`` comes after both: only ``b`` -> ``x`` is drawn). What comes before
+    what stays the same (the transitive reduction). An ``after`` that names no step is no wire."""
+    ids = {s.id for s in steps}
+    after = {s.id: [a for a in dict.fromkeys(s.after) if a in ids] for s in steps}
+
+    @functools.cache
+    def before(sid: str) -> frozenset:  # every step that comes before this one (a checked workflow has no rings)
+        return frozenset(after[sid]).union(*map(before, after[sid]))
+
+    return {sid: [a for a in names if not any(a in before(b) for b in names)] for sid, names in after.items()}
 
 
 def step_timing(s) -> str:
