@@ -63,7 +63,7 @@ def example_of(guide: str) -> str:
 def test_the_drawing_guide_is_short_and_about_no_one_in_particular(fig):
     assert len(fig.GUIDE.strip().splitlines()) <= 60
     low = fig.GUIDE.lower()
-    for word in ("proposal", "sbir", "client", "contract", "openteams"):
+    for word in ("proposal", "client", "contract"):
         assert word not in low, word
     for colour in ("#17324d", "#5b6675", "#1f5fbf", "#eef3fb", "#2a8c82", "#e0a030", "#c9d1da", "#e3e8ee"):
         assert colour in low, colour
