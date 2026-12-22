@@ -2,6 +2,7 @@
 from Collabora. The DOT tests need Graphviz's ``dot``: on CI (CI=true) a missing one fails them, elsewhere it skips them."""
 import json
 import os
+import re
 import shutil
 import stat
 import xml.etree.ElementTree as ET
@@ -146,15 +147,95 @@ def test_a_failing_dot_gives_its_own_words(fig, monkeypatch, tmp_path):
         fig.draw("dot", "digraph { a -> b }")
 
 
-@pytest.mark.parametrize("spec,rects", [(BAR, 6), (LINE, 0)])
-def test_bar_and_line_charts_draw(fig, spec, rects):
+def words(svg: bytes) -> list[str]:
+    return ["".join(t.itertext()) for t in parsed(svg).iter(SVG + "text")]
+
+
+def classed(svg: bytes, cls: str) -> list:
+    return [e for e in parsed(svg).iter() if e.get("class") == cls]
+
+
+def xy(kind, x, *values, **more):
+    return {"type": kind, "x": x, "series": [{"name": f"S{i}", "values": v} for i, v in enumerate(values, 1)], **more}
+
+
+@pytest.mark.parametrize("spec,bars", [(BAR, 6), (LINE, 0)])
+def test_bar_and_line_charts_draw(fig, spec, bars):
     out = fig.draw("chart", json.dumps(spec))
     svg = out["svg"]
-    assert count(svg, "rect", "bar") == rects
+    assert count(svg, "path", "bar") == bars
     assert count(svg, "polyline", "line") == (0 if spec["type"] == "bar" else 2)
-    assert count(svg, "circle", "point") == (0 if spec["type"] == "bar" else 6)
-    text = " ".join("".join(t.itertext()) for t in parsed(svg).iter(SVG + "text"))
+    assert len(classed(svg, "point")) == (0 if spec["type"] == "bar" else 8)     # six on the lines, two in the legend
+    text = " ".join(words(svg))
     assert "Hours" in text and "hours" in text and "Q2" in text and "Actual" in text
+    assert parsed(svg).get("width") == "680" and parsed(svg).get("viewBox").startswith("0 0 680 ")
+
+
+def test_bars_carry_their_values_when_there_is_room_and_none_when_there_is_not(fig):
+    roomy = words(fig.draw("chart", BAR)["svg"])
+    assert [roomy.count(v) for v in ("8", "12", "22")] == [1, 1, 1]      # no grid line says these
+    many = xy("bar", [f"d{i}" for i in range(60)], *[[1234 + i] * 60 for i in range(6)])
+    said = words(fig.draw("chart", many)["svg"])
+    assert not [w for w in said if w.startswith("1,23")] and count(fig.draw("chart", many)["svg"], "path", "bar") == 360
+
+
+def test_the_legend_is_a_row_above_the_plot(fig):
+    root = parsed(fig.draw("chart", BAR)["svg"])
+    keys = [e for e in root.iter(SVG + "rect") if e.get("class") == "key"]
+    assert len({k.get("y") for k in keys}) == 1 and len(keys) == 2
+    first_grid = min(float(e.get("y1")) for e in root.iter(SVG + "line"))
+    assert float(keys[0].get("y")) + 12 < first_grid
+    assert not classed(fig.draw("chart", xy("bar", ["a"], [1]))["svg"], "key")     # one series needs none
+
+
+def test_bar_tops_are_rounded_and_a_negative_bar_hangs_from_zero(fig):
+    svg = fig.draw("chart", xy("bar", ["up", "down"], [5, -5]))["svg"]
+    up, down = [e.get("d") for e in classed(svg, "bar")]
+    corner = r"M\S+ ([\d.]+)V([\d.]+)Q\S+ ([\d.]+) "     # the zero line, where the side ends, the bar's end
+    base, side, top = (float(v) for v in re.match(corner, up).groups())
+    zero, hang, foot = (float(v) for v in re.match(corner, down).groups())
+    assert base == zero and top < base < foot
+    assert side - top == pytest.approx(4) and foot - hang == pytest.approx(4)      # the corners are inside the bar
+    assert {"5", "-5"} <= set(words(svg))
+
+
+@pytest.mark.parametrize("values,ticks", [([-2600, -2500, -2100], ["-3,000", "0"]), ([0, 0, 0], ["0", "1"]),
+                                          ([1e308, -1e308, 1], ["-1e308", "1e308"]), ([3e-9, 1e-9, 0], ["3e-9"]),
+                                          ([2.5e9, 45e6, 1234567890], ["2.5B", "1.235B", "45M"]),
+                                          ([5e-324, 0, 0], ["0"])])
+def test_values_of_any_size_are_drawn_with_a_few_grid_lines(fig, values, ticks):
+    svg = fig.draw("chart", xy("bar", ["a", "b", "c"], values))["svg"]
+    said = words(svg)
+    assert set(ticks) <= set(said), said
+    assert len(list(parsed(svg).iter(SVG + "line"))) <= 9 and b"nan" not in svg and b"inf" not in svg
+
+
+def test_line_ends_are_written_apart_and_once_where_they_agree(fig):
+    svg = fig.draw("chart", xy("line", ["a", "b"], [1, 100], [1, 101], [1, 20]))["svg"]
+    ends = {("".join(t.itertext())): float(t.get("y")) for t in parsed(svg).iter(SVG + "text") if t.get("font-weight") == "bold"}
+    assert set(ends) == {"100", "101", "20"} and abs(ends["100"] - ends["101"]) >= 15.9
+    same = fig.draw("chart", xy("line", ["a", "b"], [1, 7], [2, 7], [3, 7]))["svg"]
+    assert [w for w in words(same) if w == "7"] == ["7"]
+
+
+def test_long_x_labels_are_wrapped_and_a_long_run_of_them_thinned(fig):
+    wordy = ["Replacement of worn planking below the waterline", "Rigging inspection and renewal", "Sails",
+             "Electrical_rewiring_without_any_spaces_at_all", "Antifouling", "Engine"]
+    said = words(fig.draw("chart", xy("bar", wordy, [1, 2, 3, 4, 5, 6]))["svg"])
+    assert {"Sails", "Antifouling", "Engine"} <= set(said)      # few of them: not one is left out
+    assert "waterline" in " ".join(said) and wordy[0] not in said
+    days = [f"2027-01-{i + 1:02d}" for i in range(31)]
+    said = words(fig.draw("chart", xy("line", days, list(range(31))))["svg"])
+    shown = [d for d in days if d in said]
+    assert shown[0] == days[0] and 3 <= len(shown) < 31 and len({days.index(b) - days.index(a) for a, b in zip(shown, shown[1:])}) == 1
+
+
+def test_a_long_title_legend_and_axis_label_wrap_inside_the_picture(fig):
+    long = "a long run of words that goes on and on " * 6
+    spec = {"type": "bar", "title": long, "y_label": long, "x": ["a"],
+            "series": [{"name": long, "values": [1]}, {"name": "x" * 400, "values": [2]}]}
+    root = parsed(fig.draw("chart", spec)["svg"])
+    assert max(len("".join(t.itertext())) for t in root.iter(SVG + "text")) <= 130
 
 
 def test_a_gantt_chart_has_a_bar_per_task_and_a_diamond_per_milestone(fig):
@@ -169,7 +250,46 @@ def test_a_gantt_chart_takes_iso_dates(fig):
                                          {"name": "B", "start": "2027-03-02", "end": "2027-04-30"}]}
     svg = fig.draw("chart", spec)["svg"]
     assert count(svg, "rect", "task") == 2
-    assert "2027-02" in "".join(parsed(svg).itertext())
+    assert {"2027", "Feb", "Apr"} <= set(words(svg))
+
+
+def test_a_gantt_chart_is_coloured_by_group_and_its_milestones_say_when(fig):
+    svg = fig.draw("chart", GANTT)["svg"]
+    one, two, three = [e.get("fill") for e in classed(svg, "task")]
+    assert one != two and two == three
+    assert "Month 9" in words(svg) and "Month" in words(svg)
+    dated = {"type": "gantt", "tasks": [{"name": "A", "start": "2027-01-04", "end": "2027-03-01"},
+                                          {"name": "Open", "at": "2027-03-01", "milestone": True}]}
+    assert "1 Mar 2027" in words(fig.draw("chart", dated)["svg"])
+
+
+@pytest.mark.parametrize("start,end,shown", [
+    ("2027-04-28", "2027-05-06", ["May 2027", "28", "1"]), ("2026-12-09", "2027-02-26", ["2026", "2027", "6 Jan"]),
+    ("1998-05-01", "2061-12-31", ["2000", "2055"]), ("0001-01-01", "9999-12-31", ["9000"]),
+    ("9999-01-01", "9999-12-31", ["9999", "Dec"]), ("2027-04-28", "2027-04-28", ["28"])])
+def test_a_gantt_header_suits_the_length_of_the_plan(fig, start, end, shown):
+    svg = fig.draw("chart", {"type": "gantt", "tasks": [{"name": "A", "start": start, "end": end}]})["svg"]
+    assert set(shown) <= set(words(svg)), words(svg)
+    assert len(words(svg)) <= 30
+
+
+def test_a_gantt_chart_of_many_months_stays_small_and_an_endless_one_is_refused(fig):
+    far = {"type": "gantt", "tasks": [{"name": "Far", "start": 1, "end": 100_000}]}
+    assert len(fig.draw("chart", far)["svg"]) < 5000
+    for bad in (100_001, 10 ** 400):
+        with pytest.raises(fig.FigureError, match="month number up to"):
+            fig.draw("chart", {"type": "gantt", "tasks": [{"name": "A", "start": 1, "end": bad}]})
+
+
+def test_the_hardest_specs_that_are_accepted_are_drawn(fig):
+    sixty = xy("bar", [f"label {i}" for i in range(60)], *[[(-1) ** i * i for i in range(60)]] * 6)
+    assert count(fig.draw("chart", sixty)["svg"], "path", "bar") == 360
+    assert count(fig.draw("chart", {**sixty, "type": "line"})["svg"], "polyline", "line") == 6
+    plan = {"type": "gantt", "tasks": [{"name": f"Job {i} " * 20, "start": i + 1, "end": i + 3, "group": f"G{i // 7}"}
+                                         for i in range(60)]}
+    assert count(fig.draw("chart", plan)["svg"], "rect", "task") == 60
+    odd = xy("bar", ["\ud800 tab\there", "<&>\"'"], [1, 2])
+    assert "<&>\"'" in words(fig.draw("chart", json.dumps(odd))["svg"])
 
 
 @pytest.mark.parametrize("spec,why", [
@@ -178,6 +298,8 @@ def test_a_gantt_chart_takes_iso_dates(fig):
     ({"type": "bar", "x": ["a"], "series": []}, "\"series\""),
     ({"type": "bar", "x": ["a", "b"], "series": [{"name": "s", "values": [1]}]}, "must match"),
     ({"type": "bar", "x": ["a"], "series": [{"name": "s", "values": ["x"]}]}, "must be a number"),
+    ('{"type": "bar", "x": ["a"], "series": [{"values": [1' + "0" * 400 + ']}]}', "must be a number"),
+    ("[" * 99_000, "not valid JSON"),
     ({"type": "gantt", "tasks": []}, "\"tasks\""),
     ({"type": "gantt", "tasks": [{"name": "A", "start": 3, "end": 2}]}, "ends before"),
     ({"type": "gantt", "tasks": [{"name": "A", "start": 1, "end": "2027-01-01"}]}, "not a mix"),

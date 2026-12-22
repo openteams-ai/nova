@@ -517,6 +517,11 @@ writers are the core's (`nova/filecomments.py`, contract 1.80).
 text an agent reads before it writes one: which kind for what, the 680-unit canvas (the page's text width), the colours, the
 text sizes, the room a label needs, and one worked example. It says nothing about any one organization.
 
+Nova's own charts are drawn in that style, always 680 units wide, so their text prints at one size. Bars carry their values
+and lines the value they end at, when there is room for them; the series are named in a row above the plot; long x labels are
+wrapped, and a long run of them thinned. A Gantt chart is coloured by group, its milestones say when they are, and its header
+counts in months, or in days, weeks, months or years as the dates ask. A Gantt chart takes month numbers up to 100,000.
+
 ## Version 11 (from 10)
 
 | Before | Now |
