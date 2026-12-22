@@ -246,8 +246,9 @@ def value_problems(definition: dict, words) -> list[str]:
     """Why ``words`` (the answer given for a field) does not fit its ``definition``, each in words naming the tag; none when it
     fits. An empty answer fits: it leaves the field to fill, and whether that may be is the definition's ``required``. A
     short text is one line and a narrative is any text, both within the limit in characters or words; a number is a number
-    within its range, a date is written 2026-12-31, and a choice is one of its choices."""
-    text = "" if words is None else str(words).strip()
+    within its range, a date is written 2026-12-31, and a choice is one of its choices. A line end counts as one
+    character, though a browser sends a box's as two."""
+    text = "" if words is None else str(words).replace("\r\n", "\n").strip()
     if not text:
         return []
     tag, kind = definition.get("tag") or "This field", definition.get("kind") or ""

@@ -173,9 +173,24 @@ def _keys_said(src: str) -> tuple[str, list[dict]]:
     return keylinks.join([(p, [{"at": 0, "key": p}]) if keylinks.KEY.fullmatch(p) else p for p in parts], "")
 
 
-def definition_help(d: dict | None) -> str:
+def _count(limit: dict | None, words) -> str:
+    """``Now 1,680 of 3,000 characters.`` of the words a field holds, counted as ``field_definitions.value_problems``
+    counts them against the limit; empty when it holds none or has no limit in words or characters."""
+    text, limit = str(words or "").strip(), limit or {}
+    if not text:
+        return ""
+    if "words" in limit:
+        return f"Now {len(text.split()):,} of {int(limit['words']):,} words."
+    if "characters" in limit:
+        return f"Now {len(text):,} of {int(limit['characters']):,} characters."
+    return ""
+
+
+def definition_help(d: dict | None, words: str = "") -> str:
     """A field's definition as the help of the form that asks a person for it: ``What goes in it. For example: ... Limit: ...
-    Source: ...`` (each sentence only when the definition has it, closed with a full stop); empty when it has none of these."""
+    Source: ...`` (each sentence only when the definition has it, closed with a full stop); empty when it has none of these.
+    With ``words`` (what the field holds now), a limit in words or characters is followed by the count: ``Now 1,680 of 3,000
+    characters.``"""
     if not d:
         return ""
 
@@ -185,6 +200,7 @@ def definition_help(d: dict | None) -> str:
     pf = lib.package_fields   # noqa: F821
     parts = [stop(d.get("what")), f"For example: {stop(d['example'])}" if d.get("example") else "",
              f"Limit: {pf.limit_words(d.get('limit'))}." if pf.limit_words(d.get("limit")) else "",
+             _count(d.get("limit"), words),
              f"Choose from: {'; '.join(d['choices'])}." if d.get("choices") else "",
              f"Source: {stop(d['source'])}" if d.get("source") else ""]
     return " ".join(p for p in parts if p)
@@ -218,7 +234,8 @@ def _form(fields: list[dict], controls: dict[str, str], current: dict | None = N
 
     A field its template defines (dms 66: ``definition``, see ``field_definitions.py``) has the definition as its help, in place of
     the template's guidance: what goes in it, then ``For example: ...``, ``Limit: ...`` and the ``Source`` the answer comes from, and
-    its label ends ``(required)`` unless the definition says it is not required. One whose definition says none of these keeps the guidance (a field that holds words or is marked says that, and then the definition)."""
+    its label ends ``(required)`` unless the definition says it is not required. One whose definition says none of these keeps the guidance (a field that holds words or is marked says that, and then the definition).
+    A field with a limit that holds words says its count against it (:func:`definition_help`)."""
     out = []
     for f in fields:
         multi = controls.get(f["tag"]) in ("plain-text", "rich-text")
@@ -229,7 +246,7 @@ def _form(fields: list[dict], controls: dict[str, str], current: dict | None = N
             said.append(_filled_by(pre.get("from"), pre.get("by")))
         elif lib.word_controls.MARK in (f.get("guidance") or ""):   # noqa: F821 - nobody could answer it: it needs a person's words
             said.append(f"Marked {lib.word_controls.MARK}: it needs your input.")   # noqa: F821
-        if (shown := definition_help(f.get("definition"))):   # what the template's author wrote down for this field, said whatever it holds
+        if (shown := definition_help(f.get("definition"), words or "")):   # what the template's author wrote down for this field, said whatever it holds
             said.append(shown)
         elif not said and words is None and f.get("guidance"):   # the template's own words, closed with a full stop so the next sentence is one
             g = f["guidance"].rstrip()
@@ -338,7 +355,7 @@ def read_sheet_fields(data: bytes, current: bool = False, sources: dict | None =
             said.append(f"Marked {lib.package_fields.MARK}: it needs your input.")   # noqa: F821
         if f["labels"].get("left"):
             said.append(f"The cell beside it says: {f['labels']['left']}.")
-        if (shown := definition_help(defined)):
+        if (shown := definition_help(defined, held.get(tag, ""))):
             said.append(shown)
         elif f["guidance"]:
             said.append(f"The sheet says: {f['guidance'].rstrip('.')}.")
@@ -447,7 +464,10 @@ def fill_template(data: bytes, ext: str, values: dict) -> bytes:
 
 def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
     """``doc`` (a ``.docx``) with its controls filled from ``values`` (by tag); ``controls``: what Collabora's structure
-    said of ``doc``."""
+    said of ``doc``. Collabora's fill drops a comment marked inside a field it writes, so a field that holds one is written
+    by Nova, in every place its tag is, with the marks kept. And Collabora, saving a file, leaves only the first paragraph
+    inside a field that holds several and puts the others after it, whether or not it wrote the field: a document with such
+    a field has every field written by Nova."""
     cool, wc, flat = _cool(), lib.word_controls, lib.office_flip   # noqa: F821
     todo = {c["index"]: values[c["tag"]] for c in controls
             if c["tag"] in values and c["type"] in cool.FILLABLE and str(values[c["tag"]]).strip()}
@@ -455,6 +475,14 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
         raise cool.CollaboraError("There is nothing to put in the template: every field was left empty.")
     zf = flat.open_zip(doc)
     xml = flat.xml_text(zf, flat.main_part(zf, "word/document.xml")) or ""
+    asked = {c["tag"] for c in controls if c["index"] in todo}
+    noted = {c.tag for c in wc.scan(xml) if c.tag in asked and wc.holds_comment(xml, c)}
+    parts = [flat.xml_text(zf, part) or "" for part in lib.package_fields._word_parts(zf)]   # noqa: F821
+    if any(c.block and wc.is_field(c) and len(re.findall(r"<w:p(?=[\s/>])", part[c.inner[0]:c.inner[1]])) > 1
+           for part in parts for c in wc.scan(part)):
+        noted = asked   # Collabora would take the paragraphs out of that field
+    blocks = {c.tag for c in wc.scan(xml) if c.tag in noted and c.block}
+    todo = {c["index"]: todo[c["index"]] for c in controls if c["index"] in todo and c["tag"] not in noted}
     by_tag: dict[str, list] = {}
     for c in wc.scan(xml):
         by_tag.setdefault(c.tag, []).append(c)
@@ -470,7 +498,7 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
     # Collabora writes every field (a new line becomes a line break): a rich-text field on a line of its own comes back
     # as a plain-text one, and loses its paragraphs. So Nova gives it one paragraph for each line after Collabora has
     # written, in the document part itself, and the field is a rich-text field again.
-    out = cool.fill(doc, "docx", todo)
+    out = cool.fill(doc, "docx", todo) if todo else doc
     if lines:
         zf = flat.open_zip(out)
         main = flat.main_part(zf, "word/document.xml")
@@ -480,7 +508,31 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
             if k < len(mine):
                 xml = wc.fill_one(xml, mine[k], text) or xml
         out = flat.rewrite(out, {main: xml.encode("utf-8")})
+    if noted:
+        out = _fill_noted(out, {t: str(values[t]) for t in noted}, blocks)
     return out
+
+
+def _fill_noted(doc: bytes, values: dict, blocks: set) -> bytes:
+    """``doc`` with each field of ``values`` (``{tag: text}``) written by Nova, keeping the comment marks it holds;
+    ``blocks``: the tags of the rich-text fields that were on a line of their own, which get a paragraph for each line."""
+    wc, flat = lib.word_controls, lib.office_flip   # noqa: F821
+    zf = flat.open_zip(doc)
+    changed = {}
+    for part in lib.package_fields._word_parts(zf):   # noqa: F821
+        was = xml = flat.xml_text(zf, part) or ""
+        for i in reversed(range(len(wc.scan(xml)))):   # a write adds and takes no control, so each keeps its place
+            c = wc.scan(xml)[i]
+            if c.tag not in values or not wc.is_field(c):
+                continue
+            text = values[c.tag]
+            choice = (next((v for w, v in wc.list_items(c) if text in (w, v)), None) if c.kind == "drop-down-list" else None)
+            got = (wc.choose(xml, c, choice) if choice is not None else
+                   wc.fill_one(xml, c, text) if c.tag in blocks else None)
+            xml = got or wc.set_text(xml, c, text) or xml
+        if xml != was:
+            changed[part] = xml.encode("utf-8")
+    return flat.rewrite(doc, changed) if changed else doc
 
 
 # ------------------------------------------------------------------------------------------------------------ figures
