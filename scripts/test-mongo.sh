@@ -65,8 +65,11 @@ else
   until docker exec "$NAME" mongosh --quiet --eval 'db.adminCommand("ping").ok' >/dev/null 2>&1; do
     i=$((i + 1)); [ "$i" -gt 60 ] && { echo "MongoDB did not start" >&2; exit 1; }; sleep 1
   done
+  # and primary, as above: a write made between the initiation and the election is refused (10107, "not primary")
   docker exec "$NAME" mongosh --quiet --eval \
-    "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'localhost:27017'}]}).ok }" >/dev/null
+    "try { rs.status().ok } catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'localhost:27017'}]}).ok }
+     for (let i = 0; i < 600 && !db.hello().isWritablePrimary; i++) sleep(100)
+     if (!db.hello().isWritablePrimary) quit(1)" >/dev/null || { echo "MongoDB did not start" >&2; exit 1; }
 fi
 if [ -n "$new" ]; then
   idle=${NOVA_TEST_MONGO_ABANDONED_SECONDS:-60}   # a transaction idle this long was left behind

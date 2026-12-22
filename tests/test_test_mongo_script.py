@@ -30,14 +30,24 @@ def test_the_test_mongo_keeps_idle_sessions_for_a_day():
     assert _parameter("localLogicalSessionTimeoutMinutes") >= 1440
 
 
+def test_without_the_checkout_s_python_the_script_waits_for_the_primary_too():
+    fallback = SCRIPT.read_text().split("\nelse\n", 1)[1].split("\nfi\n", 1)[0]
+    assert "isWritablePrimary" in fallback and "quit(1)" in fallback
+
+
 @pytest.fixture(scope="module")
-def server():
-    """A test MongoDB of this test's own, started by the script, with a short idle limit so the sweep is soon seen."""
+def server(tmp_path_factory):
+    """A test MongoDB of this test's own, started by the script, with a short idle limit so the sweep is soon seen. The
+    script is run from a copy with no ``.venv`` beside it, so it takes the path this machine's runs do not."""
     need_docker()
     name = f"nova-script-mongo-{secrets.token_hex(3)}"
+    scripts = tmp_path_factory.mktemp("checkout") / "scripts"
+    scripts.mkdir()
+    for file in (SCRIPT, SWEEP):
+        (scripts / file.name).write_bytes(file.read_bytes())
     env = {**os.environ, "NOVA_TEST_MONGO": name, "NOVA_TEST_MONGO_PORT": "auto", "NOVA_TEST_MONGO_ABANDONED_SECONDS": "20"}
     try:
-        out = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=240, check=True).stdout
+        out = subprocess.run(["sh", str(scripts / SCRIPT.name)], env=env, capture_output=True, text=True, timeout=240, check=True).stdout
         port = re.search(r"rs0 on 127\.0\.0\.1:(\d+)", out).group(1)
         client = pymongo.MongoClient(f"mongodb://127.0.0.1:{port}/?directConnection=true")
         yield name, client
