@@ -79,6 +79,9 @@ SHAPES = {
     "counters": ("the sequence's name", "n holder"),
     # the counter of each collection the process keeps (store.py): raised in the transaction of each write to it
     "cache_gens": ("the collection's name", "gen tok"),
+    # the organization's overlay as Nova keeps and runs it (nova/overlay_store.py): one document per distinct contents;
+    # files: a list of {path, data}; source: the folder a reviewed candidate was read from
+    "overlay_files": ("the files digest", "folder version kept_at kept_by source files"),
     "locks": ('"writer": the lease of the one writer (store.py); "seed-load": the mark of a seed load not finished',
               "owner until host pid token at"),
     # members, roles and what they may do
