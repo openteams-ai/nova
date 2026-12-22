@@ -1,8 +1,9 @@
-"""Whose words an agent's save carries (issue #92).
+"""Whose words an agent's save carries, and the mentions in them (issue #92).
 
 One rule for every agent seat (a reply, ``fill_blank``, ``edit``): the people who have the document open to edit are authors
 of what the seat saves only when it holds changes that are not the seat's own (``Coedit._reading``, ``Wopi._carries``), and
-so may not approve it. Against the test Collabora, but for the last, which needs no editor."""
+so may not approve it; and a mention in a comment a person had not saved, which the seat's save carries, is sent on that
+save (``Wopi._tell_mentioned``). Against the test Collabora, but for the two last, which need no editor."""
 
 import time
 
@@ -12,12 +13,14 @@ from conftest import M
 from nova.integrations import coedit as ce
 
 from test_coedit import AGENT
-from test_coedit_blank import MARK, plan  # noqa: F401 - plan is a fixture
-from test_coedit_reply import (Seats, WORDS, asked_in_file, file_mention, open_it, ready, type_at_end,  # noqa: F401
+from test_coedit_blank import MARK, person_saves, plan  # noqa: F401 - plan is a fixture
+from test_coedit_reply import (PEOPLE, Seats, WORDS, asked_in_file, file_mention, open_it, ready, type_at_end,  # noqa: F401
                                view, versions_of, words_of)
 from test_coedit_sheet import stage_book  # noqa: F401 - fixture
 from test_dms_control import approval
-from test_office import docs, mock_cool  # noqa: F401 - fixtures
+from test_file_comment_store import _thread
+from test_office import _open, docs, mock_cool  # noqa: F401 - fixtures
+from test_office_comments import _notices
 from nova import filecomments
 
 
@@ -138,6 +141,61 @@ def test_in_a_workbook_a_cell_typed_after_the_reading_is_its_writers(stage_book,
         person.leave()
     closed(w, ref)
     assert ("amara" in hub.revision_authors(ref)) is typed
+
+
+@pytest.mark.parametrize("act", ["reply", "fill"])
+def test_a_mention_in_an_unsaved_comment_is_told_on_the_agents_save_and_only_once(doc, act):
+    """amara writes a comment that mentions jo and does not save; the agent's save carries it, and amara closes without
+    another change. Undo: call ``_tell_mentioned`` only when not ``replying`` (the reply fails), or skip every comment of a
+    seat's save (both fail)."""
+    hub, w, ref, row = doc
+    person = view(w, hub, ref, "amara")
+    try:
+        person.send_uno(".uno:GoToEndOfDoc")
+        person.send_uno(".uno:InsertAnnotation", {"Html": {
+            "type": "string", "value": '<a href="https://nova.test/team/jo">@Jo</a> please look'}})
+        person.settle(1.0)
+        assert _notices(hub, "jo") == []
+        ACTS[act](hub, w, ref, row)
+        assert [(n["by"], n["ref"]) for n in _notices(hub, "jo")] == [("amara", ref)]
+    finally:
+        person.leave()
+    closed(w, ref)
+    assert len(_notices(hub, "jo")) == 1
+    later = view(w, hub, ref, "amara")      # and a person's later save does not say it again
+    try:
+        type_at_end(later)
+        person_saves(w, later, ref)
+    finally:
+        later.leave()
+    closed(w, ref)
+    assert len(_notices(hub, "jo")) == 1
+
+
+def test_a_seats_save_tells_what_people_wrote_and_never_what_its_agent_wrote(docs, mock_cool):
+    """Undo: drop the ``persons`` test in ``_tell_mentioned`` (liam is told), or the row noted for the agent's own comment
+    (the person's later save tells liam)."""
+    from nova.integrations import collabora as cool
+    from nova.integrations.wopi import Wopi
+    hub, ref, blob = docs
+    w = Wopi(hub, cool.Collabora(mock_cool, "http://hub.test"))
+    hub.add_member(M(hub, "rana"), {"id": "amara2", "kind": "person", "name": PEOPLE["amara"], "roles": []})
+    agent = M(hub, AGENT)
+    fid, _ = _open(w, hub, ref, blob, "rana")
+    sess = w.db.get(fid)
+    body = _thread(("a", "", PEOPLE["rana"], "2026-12-15T09:00:00", "Please look", ["jo"]),
+                   ("b", "", agent["name"], "2026-12-15T09:01:00", "And you", ["liam"]),
+                   ("c", "", PEOPLE["amara"], "2026-12-15T09:02:00", "Which of us?", ["noor"]))
+    new = hub.add_file(M(hub, "rana"), "Document", body, "Threads.odt", "application/vnd.oasis.opendocument.text")["blob"]
+    sess = {**sess, "name": "Threads.odt", "contentType": "application/vnd.oasis.opendocument.text"}
+    w._tell_mentioned(agent, sess, new, {"views": []})
+    assert [n["by"] for n in _notices(hub, "jo")] == ["rana"]
+    assert _notices(hub, "liam") == []      # the agent's own
+    assert _notices(hub, "noor") == []      # two people hold that name: left for a person's save
+    w._tell_mentioned(agent, sess, new, {"views": ["amara"]})      # one of them has the document open
+    assert [n["by"] for n in _notices(hub, "noor")] == ["amara"]
+    w._tell_mentioned(M(hub, "rana"), sess, new)
+    assert [len(_notices(hub, who)) for who in ("jo", "liam", "noor")] == [1, 0, 1]
 
 
 def test_a_save_the_editor_makes_with_the_seats_token_before_the_reading_counts_as_unsaved(ready, monkeypatch):

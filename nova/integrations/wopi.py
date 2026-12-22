@@ -41,7 +41,8 @@ members the editor offers for the record: a name that is no one, or more than on
 ``mention.unmatched``). When Nova receives a save (an autosave too), each comment in the file it has not sent before is
 sent (``_tell_mentioned``, ``filecomments.py``): to each member it names and, for a person's reply in a thread, to each agent
 in that thread, by whoever saved, as a comment on the record would. ``file_comments`` remembers the comments sent (by
-``sent_key``), so each is sent once, whatever else the file mentions; a comment never saved sends nothing.
+``sent_key``), so each is sent once, whatever else the file mentions; a comment never saved sends nothing. An agent's
+seat may save what a person wrote and had not saved: that save sends a person's comments as theirs, and never its agent's.
 
 **Comments only.** While a record is in a state its lifecycle's ``comment_by`` names (a document in review), whoever holds the
 open work it names (the approval) opens the file with editing, so that they can comment in it (this Collabora has no
@@ -532,7 +533,7 @@ class Wopi:
         return was is None or now is None or ({k: v for k, v in was.items() if k not in mine}
                                               != {k: v for k, v in now.items() if k not in mine})
 
-    def _tell_mentioned(self, member: dict, sess: dict, blob: str) -> None:
+    def _tell_mentioned(self, member: dict, sess: dict, blob: str, seat: dict | None = None) -> None:
         """A save Nova has received (an autosave too, and before it is a version: a save the record then refuses has
         sent its comments already): each comment of the file that was not sent before (a comment is told by its
         ``sent_key``, kept in ``file_comments``) is sent, to each member it links to and, when it is a person's reply
@@ -541,7 +542,12 @@ class Wopi:
         who may not read the record is left out, as in any comment. The first time a file is seen, the comments of the
         version before this save (``sess["base"]``) are taken as sent, as the rule before this one sent them when it
         was kept. A comment is checked, sent and noted in one transaction, so two saves that overlap send it once. Noting
-        it never fails the save."""
+        it never fails the save.
+
+        ``seat``: the save is an agent's seat's (``member`` is the agent), and may carry comments people wrote and had not
+        saved, which no later save may follow. Those are sent here, each as its writer's own save would send it. A comment
+        that is not known to be a person's is not: the seat's agent's own is noted, to nobody, so that no later save sends
+        it, and a name two people hold is told apart by who has the document open, or else left for a person's save."""
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
         if not filecomments.reads(ext):
             return
@@ -558,7 +564,9 @@ class Wopi:
             for m in self.hub.members():
                 people.setdefault(m["name"], []).append(m["id"])
             agents = {m["id"] for m in self.hub.members("agent")}
-            offered = None  # a spreadsheet's or presentation's comments carry no link: names are read against these
+            persons = {m["id"] for m in self.hub.members("person")}
+            there = set(self._seat_people(seat)) if seat is not None else set()
+            offered: dict[str, list[dict]] = {}  # by saver: the names a comment with no link (a workbook, a deck) is read against
             for t in filecomments.threads(comments):
                 present: dict[str, None] = {}  # the agents mentioned in this thread so far
                 for c in t["comments"]:
@@ -569,32 +577,46 @@ class Wopi:
                                 present.update({m: None for m in row["sent_to"] if m in agents})
                                 continue
                             authors = people.get(c["author"]) or []
-                            writer = authors[0] if len(authors) == 1 else member["id"]
+                            saver = member
+                            if seat is not None:
+                                if not authors or not persons.issuperset(authors):
+                                    if c["author"] == member["name"] and not seat.get("reply"):   # (a reply's is ``_noted``)
+                                        self.hub.db.file_comments.insert(
+                                            {"_id": f"{ref}|{field}|{c['sent_key']}", "ref": ref, "field": field,
+                                             "key": c["key"], "sent_key": c["sent_key"], "thread": t["key"],
+                                             "by": member["id"], "sent_to": [], "at": _iso(_now())})
+                                    continue
+                                if len(authors) > 1:
+                                    authors = [a for a in authors if a in there]
+                                if len(authors) != 1:
+                                    continue
+                                saver = self.hub.member(authors[0])
+                            writer = authors[0] if len(authors) == 1 else saver["id"]
                             if self.hub.is_web_agent(self.hub.db.members.get(writer)):
                                 continue  # its words name nobody and tell nobody, however the editor wrote them again
                             unmatched: list[str] = []
                             if ext in filecomments.PLAIN_KINDS:
-                                if offered is None:
-                                    offered = self._offered(mentions, member, ref)
-                                named, unmatched = filecomments.named(c["text"], offered)
+                                if saver["id"] not in offered:
+                                    offered[saver["id"]] = self._offered(mentions, saver, ref)
+                                named, unmatched = filecomments.named(c["text"], offered[saver["id"]])
                             else:
                                 named = filecomments.linked(c)
                             ids = [m for m in dict.fromkeys([*named, *(present if c["parent"] else ())]) if m != writer]
                             if not ids and not unmatched:
                                 continue
                             if unmatched:  # one row for the comment, said once: the comment is noted below, so later saves do not say it again
-                                self.hub.track.append(member, "mention.unmatched", ref, data={
+                                self.hub.track.append(saver, "mention.unmatched", ref, data={
                                     "field": field, "file": sess["name"], "comment": c["key"],
                                     "none": unmatched.count("none"), "several": unmatched.count("several")})
                             sent = mentions.mention(
-                                member, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
+                                saver, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
                                 anchor=f"file:{field}:{t['key']}", quote=c["text"][:500], field=field, file=sess["name"],
                                 skip_refused=True, comment=c["key"], thread=t["key"], writer=writer,
                                 passage=c.get("passage") or t["comments"][0].get("passage") or "")
                             to = [r["member"] for r in sent]
                             self.hub.db.file_comments.insert(
                                 {"_id": f"{ref}|{field}|{c['sent_key']}", "ref": ref, "field": field, "key": c["key"],
-                                 "sent_key": c["sent_key"], "thread": t["key"], "by": member["id"], "sent_to": to,
+                                 "sent_key": c["sent_key"], "thread": t["key"], "by": saver["id"], "sent_to": to,
                                  "at": _iso(_now())})
                         present.update({m: None for m in to if m in agents})
                     except Exception:  # noqa: BLE001 - one comment that cannot be sent costs neither the others nor the save
@@ -1143,8 +1165,7 @@ class Wopi:
                                                         "editors": editors, "updated_at": modified},
                                               "$unset": {"conflict": ""}})
         sess = self.db.get(sess["_id"])
-        if not replying:  # (a reply seat's own words are noted as sent by ``Coedit.reply``, and tell nobody)
-            self._tell_mentioned(member, sess, att["blob"])  # every save, an autosave too: each comment is sent once
+        self._tell_mentioned(member, sess, att["blob"], seat)  # every save, an autosave too: each comment is sent once
         if exitsave or not autosave:
             if sess["working"] == sess["base"]:  # saved, but unchanged: no new version
                 self.db.update({"_id": sess["_id"]}, {"$set": {"working": None, "editors": []}})
