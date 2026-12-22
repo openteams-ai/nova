@@ -388,3 +388,10 @@ def test_only_a_draft_templates_field_list_is_refreshed_and_a_row_with_nothing_i
         mod(h).field_definitions.act_refresh(h.engine, {"record": tref}, None, {}, M(h, "sam"))
     with pytest.raises(ValueError, match="Only a template has a field list"):
         mod(h).field_definitions.act_refresh(h.engine, {"record": docs["Cover"]}, None, {}, M(h, "sam"))
+
+
+def test_a_date_may_be_given_with_its_time():
+    check = packmod._load_module(Path(__file__).resolve().parents[1] / "modules" / "dms", "dms").lib.field_definitions.value_problems
+    date = {"tag": "due", "kind": "date"}
+    assert check(date, "2026-12-31T09:30") == [] and check(date, "2026-12-31") == []
+    assert check(date, "2026-12-31 at noon") == ["due takes a date written like 2026-12-31, not '2026-12-31 at noon'."]

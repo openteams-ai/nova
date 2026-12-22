@@ -1,6 +1,6 @@
 """A hub made before ``[internet]`` was pinned. Its pinned settings hold no ``internet``, so at its first open on this
 version the hub pins it, and what it pins depends on whether the files are the ones that were put into force. The fixture
-is OpenTeams installed from a copy of its files in a temporary directory, whose one web agent is the SBIR analyst."""
+is the test-only field station installed from a copy of its files in a temporary directory, whose one web agent is its scout."""
 
 import json
 import shutil
@@ -10,35 +10,35 @@ import pytest
 
 import defs
 from conftest import M
-from openteams_people import add_people
+import station
 from nova import pack as packmod
 from nova import web_access
 from nova.hub import Hub
 from oldhub import install_as_before
 
 ROOT = Path(__file__).parent.parent
-OVERLAY = ROOT / "overlays" / "openteams"
-WEB = "sbir-analyst"
+OVERLAY = station.OVERLAY
+WEB = station.AGENT
 DOCS = {"id": "docs", "transport": "http", "url": "https://example.org/mcp", "agents": [WEB], "tools": ["lookup"]}
 
 
 @pytest.fixture
 def installed(tmp_path, monkeypatch):
-    """OpenTeams installed from a copy of its files: the state, and the copy's directory."""
+    """The field station installed from a copy of its files: the state, and the copy's directory."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    copy = tmp_path / "overlays" / "openteams"
+    copy = tmp_path / "overlays" / "station"
     shutil.copytree(OVERLAY, copy, ignore=shutil.ignore_patterns("__pycache__"))
     state = tmp_path / "state"
     seeded = Hub(state, pack=str(copy))
     install_as_before(seeded, copy, monkeypatch)  # before the pin, so before Nova kept a copy of the files too
-    add_people(seeded)
+    station.add_people(seeded)
     return state, copy
 
 
 def _loosen(copy):
-    """Change the files as someone with file access would loosen them: the analyst's tool limit removed, a search service
+    """Change the files as someone with file access would loosen them: the scout's tool limit removed, a search service
     and a domain and an outside server added for it."""
     def loosen(data):
         net = data["internet"]

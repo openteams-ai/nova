@@ -4,6 +4,7 @@
 import pytest
 import pymongo.collection as pc
 
+import station
 from conftest import M
 from nova.store import DuplicateKey, Transient
 from test_advance import _chore, chores  # noqa: F401  (the fixture and the helper of a record that walks a workflow)
@@ -272,13 +273,13 @@ MADE = {"reads": 76, "writes": 20}
 DONE = {"reads": 140, "writes": 48}
 
 
-def test_one_install_of_the_openteams_overlay_stays_within_its_round_trips(monkeypatch):
+def test_one_install_of_an_overlay_with_document_control_stays_within_its_round_trips(monkeypatch):
     """Upper bounds for an install, and for the groups it keeps (``keep_groups``): the tuples it writes go in one read and one insert, and
-    the group records are read in one query. Measured alone: about 403 reads and 134 writes in all, of which keep_groups 103 and 46 (before: 523 and 248, 118 and 51); the tuples went one trip each (79)."""
+    the group records are read in one query. Measured alone on tests/packs/station: about 357 reads and 130 writes in all, of which keep_groups 103 and 46 (before: 523 and 248, 118 and 51); the tuples went one trip each (79)."""
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     trips = Trips(monkeypatch)
-    h = Hub(None, pack="openteams")
+    h = Hub(None, pack=station.NAME)
     kept = []
     real = Hub.keep_groups
 
@@ -289,7 +290,7 @@ def test_one_install_of_the_openteams_overlay_stays_within_its_round_trips(monke
         finally:
             kept.append((trips.reads() - r0, trips.writes() - w0))
     monkeypatch.setattr(Hub, "keep_groups", counted)
-    h.install("openteams")
+    h.install(station.NAME)
     # what an install writes beyond this varies with what ran before it in the process (what its caches hold): the bounds are on what
     # this change controls, the tuples and the groups
     assert max(r for r, _ in kept) <= 150 and max(w for _, w in kept) <= 70

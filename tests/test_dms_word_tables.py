@@ -311,3 +311,75 @@ def test_a_file_with_no_drop_downs_or_a_drop_down_of_no_row_is_refused_in_the_wo
     gone = Stub(None, ROWS)
     with pytest.raises(ValueError, match="no Word file"):
         run(gone, lib, "dms.read-table-choices", READ)
+
+
+# ------------------------------------------------------------------------------------- the file as people have it now
+def test_the_current_file_is_the_copy_open_in_the_editor_until_it_is_a_version(lib):
+    """``current_file``: what has been written in the office editor and not saved yet, else the record's file."""
+    h = Stub(template(), [])
+    saved = h.files[h.rec["file"]["blob"]]
+    assert lib.word_tables.current_file(h, "Plan/p1", h.rec, "file") == saved
+    working = h._keep(b"being written", "plan.docx")["blob"]
+    asked = []
+
+    class Drafts:
+        def find(self, query):
+            asked.append(query)
+            return [{"working": None}, {"working": working}]
+    h.db.__class__ = type("WithDrafts", (_Db,), {"__getitem__": lambda self, name: Drafts()})
+    assert lib.word_tables.current_file(h, "Plan/p1", h.rec, "file") == b"being written"
+    assert asked == [{"ref": "Plan/p1", "field": "file", "base": h.rec["file"]["blob"]}]   # only a copy of this version
+    assert lib.word_tables.current_file(h, "Plan/p1", {"file": None}, "file") is None
+
+
+def test_a_reference_in_a_cell_is_said_by_its_key_else_its_id(lib):
+    h = Stub(None, [])
+    said = lambda v: lib.word_tables.shown(h, {"type": "reference"}, v)
+    assert said({"reference": "Plan/p1"}) == "PLAN-1" and said("Plan/p2") == "p2" and said("in words") == "in words"
+
+
+def test_a_row_with_two_drop_downs_or_one_that_cannot_be_read_is_refused_and_named(lib):
+    h = Stub(template(), [{**r} for r in ROWS[:2]])
+    cell = lambda code, value: {"choose": {"tag": f"maker:{code}", "items": [("Not assigned", ""), ("Bo Day", "bo")], "value": value}}
+    rows = [{"cells": [{"text": "A-1"}, cell("A-1", "")]}, {"cells": [{"text": "A-1 again"}, cell("A-1", "bo")]},
+            {"cells": [{"text": "A-2"}, cell("A-2", "bo")]}]
+    data = lib.word_write.put_table(template(), "items", ["Code", "Maker"], rows)
+    broken = xml_of(data)
+    head, _, tail = broken.rpartition('w:tag w:val="maker:A-2"')     # A-2's words are no longer one of its choices
+    tail = re.sub(r' w:lastValue="bo"', "", tail, count=1).replace(">Bo Day</w:t>", ">Someone</w:t>", 1)
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w") as dst:
+        for info in src.infolist():
+            raw = src.read(info)
+            dst.writestr(info, (head + 'w:tag w:val="maker:A-2"' + tail).encode() if info.filename == "word/document.xml" else raw)
+    h.rec["file"] = h._keep(out.getvalue(), "plan.docx")
+    with pytest.raises(ValueError) as e:
+        run(h, lib, "dms.read-table-choices", READ)
+    assert "A-1 has two drop-downs for Maker in the Word document: keep one." in str(e.value)
+    assert "The Maker choice for A-2, Second cannot be read: choose again from the list." in str(e.value)
+    assert h.writes == []
+
+
+def test_what_people_are_writing_is_saved_as_the_last_of_them_before_the_workflow_writes(lib, monkeypatch):
+    """``save_open_edits``: each open copy with words of its own is committed as its last editor, while they are active; one
+    that cannot be saved is left for the editor, and the write goes on."""
+    from nova.hub import HubError
+    from nova.integrations import wopi
+    saved = []
+
+    class Editor:
+        def __init__(self, hub, app):
+            pass
+
+        def commit(self, member, sess, reason):
+            if sess["working"] == "w3":
+                raise HubError("cannot be saved here")
+            saved.append((member["id"], sess["working"], reason))
+
+    monkeypatch.setattr(wopi, "Wopi", Editor)
+    h = Stub(template(), [])
+    sessions = [{"working": "w1", "editors": ["ana", "bo"]}, {"working": "w2", "joined": ["cy"]},   # cy is switched off
+                {"working": "w3", "editors": ["ana"]}, {"working": "w4"}, {"working": "w5", "joined": ["dee"]}]
+    h.db.__class__ = type("WithDrafts", (_Db,), {"__getitem__": lambda self, name: types.SimpleNamespace(find=lambda q: sessions)})
+    lib.word_tables.save_open_edits(h, "Plan/p1")
+    assert saved == [("bo", "w1", "before the workflow's write"), ("dee", "w5", "before the workflow's write")]

@@ -2,8 +2,9 @@
 does it (``change_kind_by``), never while a workflow run is open on it, and the record is whole afterwards: given the new
 kind's key (the old key still opens it), with its comments, followers, history and links.
 
-OpenTeams is the organization (Priya leads and is a document controller, Chloe is an SME and holds the documents she keeps,
-Ethan is an SME and a document controller, Daniel and Sophie are directors). Policy is a kind of Document made here."""
+The test-only field station is the organization (Priya leads and is a document controller, Chloe is a station member and
+holds the documents she keeps, Ethan is a station member and a document controller, Daniel and Sophie are directors).
+Policy is a kind of Document made here."""
 import json
 
 import pytest
@@ -11,7 +12,7 @@ import pytest
 from conftest import make_doc
 from nova.hub import Denied, Invalid
 from nova.live import live_of
-from test_openteams_sbir import firm, web  # noqa: F401 - fixtures
+from station import firm, web  # noqa: F401 - fixtures
 from test_web import call, token
 
 POLICY = {"id": "Policy", "extends": "Document", "key": "POL", "label": "Policy", "plural": "Policies"}
@@ -37,7 +38,7 @@ def _stop_its_work(h, ref):
     assert not h.db.runs.exists({"record": ref, "status": "running"})
 
 
-def test_an_sme_who_is_not_its_keeper_is_refused_and_the_record_stays_as_it_was(firm):
+def test_a_member_who_is_not_its_keeper_is_refused_and_the_record_stays_as_it_was(firm):
     _policy_in_force(firm)
     ref = _document(firm, keeper="priya")
     _stop_its_work(firm, ref)

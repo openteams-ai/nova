@@ -25,13 +25,14 @@ def is_old_form(data) -> bool:
 
 
 def _clean(v):
-    """What the editor's model says, without what an empty control leaves behind (blank text, empty lists)."""
+    """What the editor's model says, without what an empty control leaves behind (blank text, empty lists). ``params`` stay
+    as they are: there a blank is a value (``"set": {"returned_because": ""}`` clears the field)."""
     if isinstance(v, dict):
         out = {}
         for k, x in v.items():
             if str(k).startswith("_"):
                 continue
-            x = _clean(x)
+            x = x if k == "params" else _clean(x)
             if x is None or (isinstance(x, (str, list, dict)) and not x) or (x is False and k in DROP_FALSE):
                 continue
             out[str(k)] = x

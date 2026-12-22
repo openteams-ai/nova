@@ -108,20 +108,9 @@ def test_a_model_off_the_premises_is_shown_no_picture_and_given_nothing_read_fro
     assert seen["ctx"]["context"]["record:slips"] == [{"type": "T4", "box_14": "61250.00"}]  # a record's values go
 
 
-def test_the_openteams_overlay_lists_its_analyst_on_hosted_claude():
-    from pathlib import Path
-
-    from nova import pack as packmod
-    p = packmod.load(str(Path(__file__).resolve().parent.parent / "overlays" / "openteams"))
-    got = {s: h["agents"] for h in p.models["hosted"] for s in h["models"]}
-    assert got == {"anthropic/claude-sonnet-5-5": ["sbir-analyst"]}
-    on = {m["id"]: (m.get("profile") or {}).get("model") for m in p.members}
-    assert on["sbir-analyst"] == "anthropic/claude-sonnet-5-5"
-
-
 def test_a_hosted_model_without_the_flag_or_the_key_is_refused_saying_who_sets_it(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    agent = {"id": "sbir-analyst", "hosted_models": {"anthropic/claude-opus-5-5": {"provider": "A", "region": "r"}}}
+    agent = {"id": "scout-agent", "hosted_models": {"anthropic/claude-opus-5-5": {"provider": "A", "region": "r"}}}
     spec = "anthropic/claude-opus-5-5"
     with pytest.raises(models.NotAllowed, match="does not allow models hosted outside"):
         models.ModelGateway(None, allow_external=False).backend(spec, agent)

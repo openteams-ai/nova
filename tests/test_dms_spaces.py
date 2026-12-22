@@ -244,7 +244,7 @@ def test_a_documents_navigator_lists_document_spaces_and_a_notes_lists_notebooks
         assert "Document spaces" in nav, path
         assert f'href="/records/{sref}"' in nav and f'href="/records/DocumentSpace/{other["id"]}"' in nav
         assert fref in nav and f"Document/{doc['id']}" in nav and f"Document/{top['id']}" in nav   # the open space's folders and documents
-        assert "Notebook" not in nav and "Note/" not in nav and "Sbir" not in nav and note["title"] not in nav
+        assert "Notebook" not in nav and "Note/" not in nav and note["title"] not in nav
         menu = nav.split('<ul class="nav-menu">', 1)[1].split("</ul>", 1)[0]   # the top menu makes a space, and what the open space or folder takes
         assert re.findall(r">(New [^<]+)</a>", menu)[-1] == "New space", menu
         if path.endswith(sref) or "DocumentFolder" in path:   # a space or a folder is open: its own "+" is in the menu, under its name
@@ -368,7 +368,7 @@ def test_a_new_folders_in_folder_choices_are_its_owner_and_what_is_inside_it_nev
     hub = dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
-    mine, other = _space(hub, "SBIR documents"), _space(hub, "Quality manual")
+    mine, other = _space(hub, "Station documents"), _space(hub, "Quality manual")
     mref, oref = f"DocumentSpace/{mine['id']}", f"DocumentSpace/{other['id']}"
     here = _folder(hub, rana, "Monthly reviews", mref)
     deeper = _folder(hub, rana, "June", f"DocumentFolder/{here['id']}")
@@ -395,7 +395,7 @@ def test_a_documents_edit_form_does_not_offer_a_place_it_is_moved_not_edited(dms
     hub = dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
-    mine = _space(hub, "SBIR documents")
+    mine = _space(hub, "Station documents")
     here = _folder(hub, rana, "Reviews", f"DocumentSpace/{mine['id']}")
     doc = make_doc(hub, rana, {"title": "Summary", "parent": f"DocumentFolder/{here['id']}"})
     code, html = call(server, "GET", f"/records/Document/{doc['id']}?edit=1", tok)
@@ -406,7 +406,7 @@ def test_a_package_in_a_folder_says_its_folder_once_in_its_details(dms, server):
     hub = dms
     rana = M(hub, "rana")
     tok = token(hub, "rana")
-    space = _space(hub, "SBIR documents")
+    space = _space(hub, "Station documents")
     sref = f"DocumentSpace/{space['id']}"
     folder = _folder(hub, rana, "Proposals", sref)
     fref = f"DocumentFolder/{folder['id']}"
@@ -420,7 +420,7 @@ def test_a_package_in_a_folder_says_its_folder_once_in_its_details(dms, server):
     page = details(inside)
     assert "<th>Location</th>" in page and "<th>Folder</th>" not in page and page.count("Proposals") == 1, page
     page = details(top)   # no folder: only the space it is at the top of, still said
-    assert "<th>Location</th>" in page and "<th>Folder</th>" not in page and page.count("SBIR documents") == 1, page
+    assert "<th>Location</th>" in page and "<th>Folder</th>" not in page and page.count("Station documents") == 1, page
 
 
 def test_the_new_space_dialog_has_cancel_alone_and_a_way_back_only_from_the_create_list(dms, server):

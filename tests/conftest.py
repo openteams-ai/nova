@@ -689,21 +689,6 @@ def tree_org(h):
     h.set_roles(M(h, "rana"), "sam", ["document-author"])
 
 
-def openteams_org(monkeypatch):
-    """The shipped OpenTeams overlay (SBIR on dms) with the test organization's invented SBIR set-up (tests/builders/openteams.py:
-    the agencies, the two SBIR spaces, the released summary template) and the test topic feed, under the one snapshot key
-    ``openteams:org``: every file that wants it calls this, so whichever runs first on a worker builds the same hub (no
-    internet switch in the environment, no tool list kept from an earlier test)."""
-    from builders import openteams as builder
-    from nova import web_access
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    monkeypatch.delenv(web_access.ENV, raising=False)
-    web_access.forget_tools()
-    h = snapshot_hub("openteams:org", "openteams", builder.build)
-    builder.use_standin(h)
-    return h
-
-
 def _workshop(h, demo_flag=False):
     from builders import workshop
     workshop.build(h, workshop_overlay(), demo_flag=demo_flag)
@@ -828,7 +813,7 @@ def remove_module(hub, actor, name, reason=""):
 
 def a_document_space(hub) -> str:
     """The reference (``DocumentSpace/<id>``) of a document space for a controlled document to be kept in: the first open one
-    there is (a private space, such as the SBIR one, is not everyone's), or one made."""
+    there is (a private space, such as a team's records, is not everyone's), or one made."""
     found = [sp for sp in hub.records.search("DocumentSpace", limit=None) if not sp.get("private")][:1]
     if found:
         return f"DocumentSpace/{found[0]['id']}"

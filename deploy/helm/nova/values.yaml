@@ -10,8 +10,8 @@ overlay: openteams    # the organization (an overlay: a name under overlays/ or 
 
 # Or start the organization from a seed (`nova seed save`), which carries its own overlay: set seed.path and `overlay: ""`
 # (exactly one of the two). The path is read by the init container, on the first install only, so it is a file it can see
-# (in the image, or put on the state volume). seed.sha256 pins it (`nova seed check` prints it); a seed whose overlay
-# holds code is loaded only when pinned.
+# (on a volume of hub.extraVolumes, or in the image). seed.sha256 pins it (`nova seed check` prints it); a seed whose
+# overlay holds code is loaded only when pinned.
 seed:
   path: ""
   sha256: ""
@@ -28,6 +28,13 @@ hub:
   resources: {}
   env: {}                 # more NOVA_* settings (KESTRA_URL...); secrets via envFrom below
   envFrom: []             # e.g. [{secretRef: {name: nova-integrations}}]
+  # Volumes of your own, seen by the init container and by Nova: how an overlay's folder or a seed comes in from outside,
+  # with Nova's image as it is. Then set `overlay` to the folder's path (/organization/<name>), or seed.path to the file.
+  #   extraVolumes:      [{name: organization, persistentVolumeClaim: {claimName: my-organization}}]
+  #   extraVolumeMounts: [{name: organization, mountPath: /organization, readOnly: true}]
+  # Not a ConfigMap for an overlay's folder: Kubernetes makes its files links, which Nova does not keep.
+  extraVolumes: []
+  extraVolumeMounts: []
   stateSize: 1Gi          # the state directory (keys, local settings)
   anchorsSize: 128Mi      # the track's anchors: put them on other storage than the database
   anchorsStorageClass: "" # a different class (or a different zone) from the database's, so losing one shows

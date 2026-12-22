@@ -38,6 +38,9 @@ module. Set one up with `nova init --overlay <path or example name>`; an example
 directories of `$NOVA_OVERLAYS` (a path list), and a name found in more than one place is refused. Add `--demo` for demo
 records and open work.
 
+An overlay comes to Nova from outside: neither Nova nor its image is changed or rebuilt for one. On Kubernetes, put its folder,
+or a seed that carries it, on a volume of your own (`hub.extraVolumes` and `hub.extraVolumeMounts` in `deploy/helm/nova`).
+
 ## Where an installed overlay lives
 
 Installing keeps the overlay's files in the organization's database, and Nova runs that copy from then on. The folder is

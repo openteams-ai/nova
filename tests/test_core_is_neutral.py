@@ -80,7 +80,7 @@ def allowances() -> dict:
 def vocabulary() -> dict[str, str]:
     """Every word the core may not say, and where it comes from."""
     out: dict[str, str] = {}
-    places = [(d, "organization") for d in sorted((ROOT / "overlays").iterdir()) if (d / "pack.json").exists()]
+    places = [(d, "organization") for d in sorted((ROOT / "overlays").glob("*")) if (d / "pack.json").exists()]
     places += [(d, "module") for d in sorted((ROOT / "modules").iterdir()) if (d / "module.json").exists()]
     # what Nova ships, and no more: the test-only organizations under tests/packs (the workshop, the office, a sailing
     # school, ...) are never shipped, so their words are the tests', not a trade's for the core to avoid

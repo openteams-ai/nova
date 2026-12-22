@@ -1,0 +1,232 @@
+{
+  "remark": [
+    "TEST ONLY, never shipped: an invented field station over document control, for the tests of the core and of the",
+    "dms module that need an organization with a web agent (it may only fetch), a step that drafts from the documents in",
+    "force, private document spaces, groups that are for people or for agents only, a listed hosted model, parts of a",
+    "module left out, and no subject. It names no person (tests/station.py makes them); its agent is sponsored by the",
+    "first owner."
+  ],
+  "version": "1",
+  "base": "base",
+  "requires": ["dms>=66"],
+  "leave_out": {
+    "workflows": [
+      "dms-training",
+      "dms-training-ask",
+      "dms-training-due",
+      "dms-read-signed",
+      "dms-periodic-review",
+      "dms-template-fill"
+    ],
+    "types": ["TrainingRecord"],
+    "views": ["dms-training"]
+  },
+  "models": {
+    "hosted": [
+      {
+        "provider": "Anthropic",
+        "region": "outside Canada",
+        "models": ["anthropic/claude-sonnet-5-5"],
+        "agents": ["scout"],
+        "files": true
+      }
+    ]
+  },
+  "organization": {
+    "id": "station",
+    "name": "Kestrel Field Station",
+    "escalation_role": "director",
+    "requires_core": "1.77",
+    "timezone": "America/Toronto",
+    "jurisdiction": "",
+    "data_residency": "",
+    "shortcuts": ["Site"]
+  },
+  "internet": {
+    "agents": ["scout"],
+    "allow_domains": [],
+    "only": {
+      "scout": ["fetch"]
+    },
+    "comments": {
+      "agents": ["scout"]
+    }
+  },
+  "groups": [
+    {
+      "id": "director",
+      "name": "Director",
+      "description": "Owns the station's procedures and approves changes to them."
+    },
+    {
+      "id": "station-lead",
+      "people_only": true,
+      "name": "HSE lead",
+      "description": "Keeps the briefings and sends finished packs out. Reaches the private records space. Give it to people only."
+    },
+    {
+      "id": "station-manager",
+      "people_only": true,
+      "name": "Station manager",
+      "description": "Approves a pack, or sends it back. Reaches the private records space. Give it to people only."
+    },
+    {
+      "id": "station-member",
+      "people_only": true,
+      "name": "Station member",
+      "description": "Finishes the packs the scout filled. Reaches the private records space. Give it to people only."
+    },
+    {
+      "id": "scout",
+      "agents_only": true,
+      "name": "GIS scout",
+      "description": "For the agent that drafts briefings and fills packs from the released documents. Give it only to an agent with internet access; it can only fetch."
+    },
+    {
+      "id": "document-controller",
+      "name": "Document controller",
+      "description": "Reviews and approves controlled documents for use."
+    },
+    {
+      "id": "document-author",
+      "name": "Document author",
+      "description": "Writes and revises controlled documents."
+    }
+  ],
+  "access": {
+    "schemes": {
+      "document-spaces": {
+        "view": ["everyone", "scout", "document-controller"],
+        "create": ["document-controller"],
+        "edit": ["document-controller"],
+        "delete": ["document-controller"],
+        "move": ["document-controller"]
+      },
+      "documents": {
+        "view": ["everyone", "scout", "document-controller", "document-author"],
+        "create": ["document-controller", "document-author"],
+        "edit": ["document-controller", "document-author"],
+        "delete": ["document-controller", "document-author"],
+        "move": ["document-controller", "document-author"]
+      },
+      "station": {
+        "view": ["station-lead", "station-manager", "station-member"],
+        "create": ["station-lead", "station-manager", "station-member"],
+        "edit": ["station-lead", "station-manager", "station-member"],
+        "delete": ["station-lead", "station-manager", "station-member"],
+        "move": ["station-lead", "station-manager", "station-member"]
+      }
+    },
+    "workflows": {
+      "dms-document-fill": {
+        "start": ["document-author"],
+        "exits": {
+          "fill": ["document-author"]
+        }
+      },
+      "dms-document": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "supersede": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-check-page-now": {
+        "start": ["station-lead", "station-manager"]
+      },
+      "dms-page-changed": {
+        "exits": {
+          "updated": ["station-lead", "station-manager"],
+          "no-change": ["station-lead", "station-manager"]
+        }
+      },
+      "dms-page-unreadable": {
+        "exits": {
+          "fixed": ["station-lead", "station-manager"],
+          "stop": ["station-lead", "station-manager"]
+        }
+      },
+      "dms-folder-to-template": {
+        "start": ["document-controller"]
+      },
+      "dms-package": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"]
+        }
+      },
+      "dms-template-definitions": {
+        "start": ["document-author"]
+      },
+      "dms-template": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "withdraw": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-use-template": {
+        "start": ["document-author"]
+      },
+      "station-brief": {
+        "exits": {
+          "drafted": ["scout"],
+          "redraft": ["station-lead"],
+          "keep": ["station-lead"],
+          "redrafted": ["scout"],
+          "keep-again": ["station-lead"],
+          "close": ["station-lead"],
+          "drop": ["station-lead"]
+        }
+      },
+      "station-pack": {
+        "exits": {
+          "no-writer": ["station-lead"],
+          "check-again": ["station-lead"],
+          "filled": ["scout"],
+          "to-management": ["station-member"],
+          "withdraw": ["station-member"],
+          "approve": ["station-manager"],
+          "send-back": ["station-manager"],
+          "sent": ["station-lead"],
+          "withdraw-released": ["station-lead"],
+          "accept": ["station-lead"],
+          "reject": ["station-lead"],
+          "withdraw-sent": ["station-lead"]
+        }
+      }
+    },
+    "organization": {
+      "policy_owner": ["director"],
+      "member_admin": ["director"]
+    }
+  },
+  "members": [
+    {
+      "id": "scout",
+      "kind": "agent",
+      "name": "GIS scout agent",
+      "title": "Drafts briefings and fills packs from the released documents",
+      "sponsor": "first-owner",
+      "groups": ["scout"],
+      "profile": {
+        "model": "anthropic/claude-sonnet-5-5",
+        "max_risk": "low",
+        "skills": ["station-brief", "station-fill"],
+        "thinking": "high"
+      }
+    }
+  ],
+  "schemes": [
+    {
+      "id": "station",
+      "name": "Sites",
+      "description": "The sites the station works at."
+    }
+  ]
+}

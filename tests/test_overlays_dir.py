@@ -19,6 +19,7 @@ from nova.hub import Hub
 from oldhub import install_as_before
 
 ROOT = Path(__file__).resolve().parent.parent
+PACKS = Path(__file__).resolve().parent / "packs"   # the invented organizations: station is an overlay on the base
 MODS = Path(__file__).parent / "packs" / "base-modules"   # the module (gadgets) the overlays here stand on
 
 
@@ -36,10 +37,10 @@ def _overlay(where: Path, name: str = "northside", base: str | None = "base") ->
 
 
 def test_a_name_is_found_among_the_overlays(monkeypatch):
-    for name in ("openteams",):
-        assert packmod.find(name) == ROOT / "overlays" / name
-        p = packmod.load(name, run_code=False, run_modules=False)
-        assert p.base == "base" and p.name == name  # shown by its name, not its place
+    monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [PACKS])
+    assert packmod.find("station") == PACKS / "station"
+    p = packmod.load("station", run_code=False, run_modules=False)
+    assert p.base == "base" and p.name == "station"  # shown by its name, not its place
 
 
 def test_the_same_name_in_two_overlay_directories_is_refused_too(tmp_path, monkeypatch):
@@ -80,11 +81,9 @@ def test_overlays_outside_the_repository_are_found_through_NOVA_OVERLAYS(tmp_pat
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
     assert out.stdout.split() == ["client-a", "client-b", "client-a"], out.stderr
     # set, it replaces the directory beside the source: the examples are then reached by path
-    code = ("from nova import pack\n"
-            "try: pack.find('openteams')\n"
-            "except FileNotFoundError: print('not found')\n")
-    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
-    assert out.stdout.strip() == "not found", out.stderr
+    out = subprocess.run([sys.executable, "-c", "from nova import pack; print(*pack.OVERLAYS_DIRS, sep='\\n')"], cwd=ROOT,
+                         env=env, capture_output=True, text=True)
+    assert out.stdout.split() == [str(one), str(two)], out.stderr
     unset = {k: v for k, v in os.environ.items() if k != "NOVA_OVERLAYS"}
     out = subprocess.run([sys.executable, "-c", "from nova import pack; print(pack.OVERLAYS_DIR)"], cwd=ROOT, env=unset,
                          capture_output=True, text=True)
@@ -92,17 +91,17 @@ def test_overlays_outside_the_repository_are_found_through_NOVA_OVERLAYS(tmp_pat
 
 
 def _moved_after_install(tmp_path, monkeypatch, install):
-    """A hub installed from ``old/overlays/openteams``, which is then moved to ``new/overlays``. ``(state, hub, old, new)``"""
+    """A hub installed from ``old/overlays/station``, which is then moved to ``new/overlays``. ``(state, hub, old, new)``"""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     old, new = tmp_path / "old" / "overlays", tmp_path / "new" / "overlays"
-    shutil.copytree(ROOT / "overlays" / "openteams", old / "openteams")
+    shutil.copytree(PACKS / "station", old / "station")
     state = tmp_path / "state"
-    hub = Hub(state, pack=str(old / "openteams"))
-    install(hub, old / "openteams")
-    assert hub.db.get_setting("pack") == str((old / "openteams").resolve())
+    hub = Hub(state, pack=str(old / "station"))
+    install(hub, old / "station")
+    assert hub.db.get_setting("pack") == str((old / "station").resolve())
     new.parent.mkdir(parents=True)
-    shutil.copytree(old / "openteams", new / "openteams")
-    shutil.rmtree(old / "openteams")  # moved
+    shutil.copytree(old / "station", new / "station")
+    shutil.rmtree(old / "station")  # moved
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [new])
     return state, hub, old, new
 
@@ -116,10 +115,10 @@ def test_a_hub_runs_its_kept_copy_when_the_overlay_s_folder_is_gone(tmp_path, mo
 
     again = Hub(state)
     assert again.pack_problem is None and not again.module_problems
-    assert again.pack.subject_type == subject and again.pack.base == "base" and again.pack.name == "openteams"
+    assert again.pack.subject_type == subject and again.pack.base == "base" and again.pack.name == "station"
     assert again.pack.dir.is_relative_to((state / "overlays").resolve())
     assert again._pack_in_force()["digest"] == forced["digest"] == again.pack.digest
-    assert again.db.get_setting("pack") == str((old / "openteams").resolve())
+    assert again.db.get_setting("pack") == str((old / "station").resolve())
     assert not again.overlay_state()["source_exists"]
     assert again.track.verify()["ok"]
 
@@ -137,7 +136,7 @@ def test_a_hub_installed_before_from_an_overlay_s_old_place_opens_from_where_it_
     assert again.pack_problem is None and not again.module_problems
     assert again.pack.subject_type == subject and again.pack.base == "base"
     assert again._pack_in_force()["digest"] == forced["digest"] == again.pack.digest
-    assert again.db.get_setting("pack") == str((new / "openteams").resolve())  # remembered: found once
+    assert again.db.get_setting("pack") == str((new / "station").resolve())  # remembered: found once
     assert again.db.events.find_one({"action": "organization.files_kept"})
     assert again.track.verify()["ok"]
     shutil.rmtree(new)
@@ -152,7 +151,7 @@ def test_a_different_pack_of_the_same_name_never_runs_unreviewed(tmp_path, monke
     state, hub, old, new = _moved_after_install(tmp_path, monkeypatch, install)
     name = hub.organization["name"]
     # another organization's file of the same name
-    defs.edit(new / "openteams" / "pack", lambda d: d["organization"].update(name="Another Team"))
+    defs.edit(new / "station" / "pack", lambda d: d["organization"].update(name="Another Team"))
     again = Hub(state)
     assert again.organization["name"] == name
     if before:
@@ -163,10 +162,10 @@ def test_a_different_pack_of_the_same_name_never_runs_unreviewed(tmp_path, monke
 
 
 def test_the_digest_does_not_cover_where_a_pack_is(tmp_path):
-    a, b = tmp_path / "a" / "openteams", tmp_path / "elsewhere" / "deeper" / "openteams"
+    a, b = tmp_path / "a" / "station", tmp_path / "elsewhere" / "deeper" / "station"
     for d in (a, b):
-        shutil.copytree(ROOT / "overlays" / "openteams", d)
-    assert packmod.digest(a) == packmod.digest(b) == packmod.digest(ROOT / "overlays" / "openteams")
+        shutil.copytree(PACKS / "station", d)
+    assert packmod.digest(a) == packmod.digest(b) == packmod.digest(PACKS / "station")
 
 
 def test_an_overlay_on_the_base_organization_is_found_by_name_among_the_overlays(tmp_path, monkeypatch):

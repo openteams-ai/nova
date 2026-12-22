@@ -24,7 +24,8 @@ import pytest
 
 import defs
 from builders import openteams as ob
-from conftest import item_for, make_doc, openteams_org, quiet, snapshot_hub
+from builders.openteams import openteams_org
+from conftest import item_for, make_doc, quiet, snapshot_hub
 from openteams_people import add_people, install_with_people
 from nova import engine as engmod, keep, pack as packmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local

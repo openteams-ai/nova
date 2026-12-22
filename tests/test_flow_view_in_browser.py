@@ -1,7 +1,8 @@
 """A workflow's page in headless Chrome: its graph opens the details of what is clicked (nova/web/flow_details.py, the
 graph's data in nova/web/assets.py, drawn by nova/web/vendor/nodegraph.js). The page is the real one, served by the app over a hub with the trail outfitter's workflows and the dms ones (and, for
-where the wires run, over the OpenTeams organization's submissions); the
-test script drives the graph as a person would, by a click and by the keyboard.
+where the wires run and how a large workflow is read, over the invented field station and its permit application,
+tests/packs/station/workflows/station-permit.json: many states, automations and ways back, long names); the test script
+drives the graph as a person would, by a click and by the keyboard.
 
 What it holds to: the graph marks the states an agent works in (the agent's name on hover), a way out that is taken with
 no one's click (dotted, "auto"), and one that runs automations; a click on a state or a way out opens its details under
@@ -20,8 +21,9 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+import station
 from chrome_helper import NO_FRAMES_JS, after_load, app_css, chrome_tab
-from conftest import UNTIL_JS, openteams_org, run_served_page as _run
+from conftest import UNTIL_JS, run_served_page as _run
 from nova.web import assets
 from nova.web.server import App, make_handler
 from nova.workflows import parse
@@ -325,13 +327,17 @@ def test_no_arrow_of_the_trip_workflow_runs_through_a_box_and_the_way_back_goes_
     assert any("Make a leg for each row" in w for w in words.values())  # the box it used to run through is there
 
 
-def test_the_submission_workflow_s_many_automations_and_ways_back_are_drawn_clear_of_each_other(monkeypatch):
-    hub = openteams_org(monkeypatch)
-    who = next(m["id"] for m in hub.members("person") if hub.is_policy_owner(m))
-    got = served(hub, "/workflows/openteams-sbir-submission", ROUTES, 1440, 900, who=who)
+def drawn_clear_with_its_ways_back(hub, workflow, who, missing):
+    """``workflow`` is drawn with no line through a box or along another, and the automations' ways back to the state
+    ``missing`` with it."""
+    got = served(hub, f"/workflows/{workflow}", ROUTES, 1440, 900, who=who)
     assert_the_drawing_is_clean(got)
     assert got["boxes"] > 40 and got["names"] > 20
-    assert sum(ln["to"] == "s:template-missing" and ln["from"].startswith("a:") for ln in got["lines"]) >= 3  # its ways back
+    assert sum(ln["to"] == f"s:{missing}" and ln["from"].startswith("a:") for ln in got["lines"]) >= 3  # its ways back
+
+
+def test_a_large_workflow_s_many_automations_and_ways_back_are_drawn_clear_of_each_other(monkeypatch):
+    drawn_clear_with_its_ways_back(station.org(monkeypatch), "station-permit", "sophie", "form-missing")
 
 
 EVERY_STOP = SCRIPT + """
@@ -354,12 +360,14 @@ EVERY_STOP = SCRIPT + """
 """
 
 
-def test_every_stop_of_the_submission_workflow_is_on_a_phone_s_screen_when_the_keyboard_reaches_it(monkeypatch):
-    hub = openteams_org(monkeypatch)
-    who = next(m["id"] for m in hub.members("person") if hub.is_policy_owner(m))
-    got = served(hub, "/workflows/openteams-sbir-submission", EVERY_STOP, 390, 844, who=who)
+def every_stop_is_reached_on_a_phone(hub, workflow, who):
+    got = served(hub, f"/workflows/{workflow}", EVERY_STOP, 390, 844, who=who)
     assert got.get("error") is None, got.get("error")
     assert got["stops"] > 60 and not got["lost"], got["lost"]
+
+
+def test_every_stop_of_a_large_workflow_is_on_a_phone_s_screen_when_the_keyboard_reaches_it(monkeypatch):
+    every_stop_is_reached_on_a_phone(station.org(monkeypatch), "station-permit", "sophie")
 
 
 NO_GRAPH = SCRIPT + """
@@ -454,10 +462,8 @@ DMS_ORDER = [
 SIZES = [(1440, 900, 1, 560), (390, 844, 0.8, 440)]  # the window, the zoom it opens at, the most the box is high
 
 
-def read(monkeypatch, workflow, width, height):
-    """The page of ``workflow`` of the OpenTeams organization, as its policy owner is given it, and the workflow."""
-    hub = openteams_org(monkeypatch)
-    who = next(m["id"] for m in hub.members("person") if hub.is_policy_owner(m))
+def read(hub, workflow, who, width, height):
+    """The page of ``workflow``, as ``who`` is given it, and the workflow."""
     got = served(hub, f"/workflows/{workflow}", READ, width, height, who=who)
     assert got.get("error") is None, got.get("error")
     return got, json.loads(hub.workflow(workflow)[1]["source"])
@@ -513,7 +519,7 @@ def opens_readable_and_whole_at_the_left(got, zoom, most):
 
 @pytest.mark.parametrize("width,height,zoom,most", SIZES)
 def test_dms_document_is_read_stage_by_stage_and_opens_with_no_box_cut(monkeypatch, width, height, zoom, most):
-    got, flow = read(monkeypatch, "dms-document", width, height)
+    got, flow = read(station.org(monkeypatch), "dms-document", "sophie", width, height)
     reads_in_order(got, flow)
     opens_readable_and_whole_at_the_left(got, zoom, most)
     assert [p["pick"] for p in got["stops"] if p["pick"]] == DMS_ORDER
@@ -533,14 +539,19 @@ def test_dms_document_is_read_stage_by_stage_and_opens_with_no_box_cut(monkeypat
     assert all(abs(k["off"][0]) <= 1 and abs(k["off"][1]) <= 1.5 for k in got["keys"]), got["keys"]
 
 
-@pytest.mark.parametrize("width,height,zoom,most", SIZES)
-def test_the_submission_workflow_is_read_stage_by_stage_with_every_stop_named_apart(monkeypatch, width, height, zoom, most):
-    got, flow = read(monkeypatch, "openteams-sbir-submission", width, height)
+def read_stage_by_stage(hub, workflow, who, width, height, zoom, most):
+    """``workflow``'s page reads in order and opens whole at the left; each stop's name by what it picks."""
+    got, flow = read(hub, workflow, who, width, height)
     reads_in_order(got, flow)
     opens_readable_and_whole_at_the_left(got, zoom, most)
-    names = {p["pick"]: p["name"] for p in got["stops"]}
-    assert names["edge:withdraw"] == "Withdraw the submission, from With the SME to Withdrawn; runs 3 automations on the way"
-    assert names["do:withdraw:withdraw-said"] == "Automation: Say why it was withdrawn, on Withdraw the submission from With the SME"
+    return {p["pick"]: p["name"] for p in got["stops"]}
+
+
+@pytest.mark.parametrize("width,height,zoom,most", SIZES)
+def test_a_large_workflow_is_read_stage_by_stage_with_every_stop_named_apart(monkeypatch, width, height, zoom, most):
+    names = read_stage_by_stage(station.org(monkeypatch), "station-permit", "sophie", width, height, zoom, most)
+    assert names["edge:withdraw"] == "Withdraw the application, from With the surveyor to Withdrawn; runs 3 automations on the way"
+    assert names["do:withdraw:withdraw-said"] == "Automation: Say why it was withdrawn, on Withdraw the application from With the surveyor"
 
 
 def test_two_automations_that_would_go_by_one_name_are_told_apart(firm):  # noqa: F811

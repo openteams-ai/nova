@@ -1,7 +1,7 @@
 """What a web agent is given and told: the search it may use (its results kept to the domains the pack allows, each framed
 as untrusted and on the track), the outside server's tools it may use (the tool list kept a while, one that does not
 answer kept shorter, a tool the pack does not name never given), and the sentence its model reads about the web tools it
-has not been given. The agent is OpenTeams' SBIR analyst on its demo; its pack's ``[internet]`` table is replaced in
+has not been given. The agent is the field station's scout (tests/packs/station); its pack's ``[internet]`` table is replaced in
 each test, the way an organization's is, and the internet and the outside servers are fakes: nothing leaves this machine."""
 
 import sys

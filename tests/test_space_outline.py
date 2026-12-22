@@ -238,10 +238,10 @@ def test_a_count_says_what_it_counts_keeping_acronyms_and_counts_each_tree_once(
     # a label that is an acronym is kept as written, not lower-cased
     rt = hub.record_type("Document")
     saved = (rt.label, rt.plural)
-    rt.label, rt.plural = "SBIR proposal", "SBIR proposals"
+    rt.label, rt.plural = "HSE plan", "HSE plans"
     try:
-        assert outline._counted_noun(hub, {"ref": "x", "n": 3}, {"x": {"Document": 3}}) == "3 SBIR proposals"
-        assert outline._counted_noun(hub, {"ref": "x", "n": 1}, {"x": {"Document": 1}}) == "1 SBIR proposal"
+        assert outline._counted_noun(hub, {"ref": "x", "n": 3}, {"x": {"Document": 3}}) == "3 HSE plans"
+        assert outline._counted_noun(hub, {"ref": "x", "n": 1}, {"x": {"Document": 1}}) == "1 HSE plan"
     finally:
         rt.label, rt.plural = saved
 

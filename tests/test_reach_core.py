@@ -868,3 +868,76 @@ def test_a_role_a_scope_record_lists_reaches_that_record_alone_and_no_other(hub)
         assert got == {ref for ref in every if not reach.keeps_from(ref)}, who
     assert not hub.reach(noor).reaches_whole("Client")
     assert "workshop-assistant" in hub.scope_override_roles(liam).get("Client", set())  # a role that reaches more than Liam does
+
+
+# ------------------------------------------------------------------------------------- groups a scope record lists
+CREWED = CLIENT.replace('restricted = "private"', 'restricted = "private"\nroles = "crew"') + """[[field]]
+name = "crew"
+label = "Crews"
+type = "string"
+list = true
+"""
+NOTE = """id = "Note"
+label = "Note"
+scheme = "workshop-service"
+parent = "parent"
+title = "{title}"
+[access]
+scope = "client"
+[[field]]
+name = "title"
+required = true
+[[field]]
+name = "client"
+label = "Client"
+type = "reference"
+target = "Client"
+required = true
+[[field]]
+name = "parent"
+type = "reference"
+target = ["Note"]
+rel = "parent"
+"""
+
+
+def test_a_group_a_scope_record_lists_is_one_the_organization_has_and_taking_it_off_takes_its_holders_off(hub):
+    _in_force(hub, CREWED)
+    amara = M(hub, "amara")
+    with pytest.raises(Invalid) as e:
+        hub.create_record(amara, "Client", {"name": "Acme", "people": ["amara"], "crew": ["night-shift"], "private": True})
+    assert e.value.problems == ["Crews: there is no group 'night-shift': choose from the groups the organization has"]
+    acme = hub.create_record(amara, "Client", {"name": "Acme", "people": ["amara"], "crew": ["workshop-technician"],
+                                               "private": True})
+    ref = f"Client/{acme['id']}"
+    holders = [m["id"] for m in hub.members() if "workshop-technician" in hub.roles_of(m["id"])]
+    assert holders and not hub.reach(M(hub, holders[0])).keeps_from(ref)
+    seen = []
+    hub._scope_members_changed = lambda actor, rec, removed: seen.append(removed)
+    hub.update_record(amara, ref, {"crew": []})
+    assert len(seen) == 1 and sorted(seen[0]) == sorted(holders)   # their work on it is taken back as a member's is
+
+
+def test_the_way_up_from_a_record_ends_below_one_the_reader_may_not_reach(hub):
+    for src in (CLIENT, NOTE):
+        _in_force(hub, src)
+    amara, liam = M(hub, "amara"), M(hub, "liam")
+    mine = hub.create_record(amara, "Client", {"name": "Acme", "people": ["amara"], "private": True})
+    open_ = hub.create_record(amara, "Client", {"name": "Cove", "people": ["amara"], "private": False})
+    note = lambda title, client, **more: hub.create_record(amara, "Note", {"title": title, "client": {"reference": client}, **more})
+    top = f"Note/{note('Top', 'Client/' + mine['id'])['id']}"
+    under = f"Note/{note('Under', 'Client/' + open_['id'], parent={'reference': top})['id']}"
+    assert [r["title"] for r in hub.ancestors(amara, under)] == ["Top"]
+    assert hub.reach(liam).keeps_from(top) and not hub.reach(liam).keeps_from(under)
+    assert hub.ancestors(liam, under) == []
+
+
+def test_the_notice_of_a_failed_step_quotes_no_error_about_a_record_of_another_limited_scope(hub):
+    """The notice goes to whoever is on duty, who may be out of that scope's reach, and an error quotes what it was working
+    on: said only for a run about the scope's own record."""
+    refs = _world(hub)
+    said = lambda record, named: hub.engine._why_failed({"record": record, "ctx": {"step": {"reference": named}}, "input": {}},
+                                                        ValueError("no price for Acme"))
+    assert said(refs["plain"], refs["audit_acme"]) == ""
+    assert said(refs["audit_acme"], refs["audit_acme"]) == ": no price for Acme"
+    assert said(refs["plain"], refs["audit_cove"]) == ": no price for Acme"    # an open client keeps nobody out

@@ -1,0 +1,21 @@
+{
+  "id": "station-briefings",
+  "title": "Station briefings",
+  "summary": "Station briefings, by status.",
+  "roles": ["station-lead", "station-manager", "station-member"],
+  "widget": [
+    {
+      "kind": "board",
+      "title": "By status",
+      "type": "Briefing",
+      "group_by": "status",
+      "columns": ["title", "status"],
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      }
+    }
+  ]
+}
