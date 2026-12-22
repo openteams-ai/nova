@@ -15,6 +15,7 @@ from nova.hub import Hub
 from nova.pack import code_sha256
 from nova.store import client_for
 from nova.track import GENESIS, Track
+from oldhub import as_old_seed
 
 h5py = pytest.importorskip("h5py")
 OPTS = json_util.CANONICAL_JSON_OPTIONS
@@ -102,10 +103,11 @@ def planted(saved, tmp_path) -> tuple:
     return seed, evil, mark
 
 
-def test_the_overlay_a_seed_states_the_place_of_is_never_loaded(saved, tmp_path, monkeypatch):
+def test_the_place_a_seed_states_its_overlay_was_is_never_loaded_from(saved, tmp_path, monkeypatch):
     seed, evil, mark = planted(saved, tmp_path)
+    as_old_seed(seed)  # one that carries no overlay, so it is looked up
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [tmp_path / "no-overlays"])
-    assert "no overlay here by the name" in refused(saved, tmp_path, seed)
+    assert "none here by the name" in refused(saved, tmp_path, seed)
     # with an overlay of that name among Nova's own, that one is loaded
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent])
     name = load(saved, tmp_path, seed)
@@ -113,8 +115,9 @@ def test_the_overlay_a_seed_states_the_place_of_is_never_loaded(saved, tmp_path,
     assert not mark.exists()
 
 
-def test_nova_overlay_names_the_overlay_when_none_is_given(saved, tmp_path, monkeypatch):
+def test_nova_overlay_names_the_overlay_of_a_seed_that_carries_none(saved, tmp_path, monkeypatch):
     seed, evil, mark = planted(saved, tmp_path)
+    as_old_seed(seed)
     monkeypatch.setenv("NOVA_OVERLAY", workshop_overlay())
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [tmp_path / "no-overlays"])
     load(saved, tmp_path, seed)
@@ -124,7 +127,9 @@ def test_nova_overlay_names_the_overlay_when_none_is_given(saved, tmp_path, monk
 def test_a_name_found_in_two_places_is_not_picked(saved, tmp_path, monkeypatch):
     shutil.copytree(workshop_overlay(), tmp_path / "two" / "workshop")
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent, tmp_path / "two"])
-    assert "no overlay here by the name" in refused(saved, tmp_path, saved["dir"])
+    old = tmp_path / "old"
+    shutil.copytree(saved["dir"], old)
+    assert "none here by the name" in refused(saved, tmp_path, as_old_seed(old))
 
 
 @pytest.mark.parametrize("key,value,words", [

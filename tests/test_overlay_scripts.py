@@ -1,5 +1,6 @@
 """An overlay's ``scripts/``: automation scripts and a demo script, code reviewed by digest like a module's. A changed
-script is not run until a policy owner reviews it and another upgrades to it; its hooks (the tables a module's pack.py
+script is not run until a policy owner reviews it and another upgrades to it (Nova goes on running the copy in force,
+which it keeps in its database); its hooks (the tables a module's pack.py
 declares) join the organization's under the overlay's own name; ``init --demo`` runs the required modules' demos, then the
 overlay's. The fixture: an overlay "harbour", a copy of tests/packs/thin-root (over the kit module in tests/packs/thin-modules)."""
 
@@ -85,10 +86,11 @@ def test_a_script_changed_on_disk_is_not_run_until_reviewed_and_upgraded(tmp_pat
 
     (d / "scripts" / "automate.py").write_text(AUTOMATE + '\nACTIONS["harbour.sneaky"] = act_hello\n')
     again = Hub(state)
-    assert again.pack_problem and "scripts/" in again.pack_problem and "not run" in again.pack_problem
-    assert "harbour.hello" not in again.pack.actions and "harbour.sneaky" not in again.pack.actions
+    assert again.pack_problem is None  # the copy in force goes on
+    assert "harbour.hello" in again.pack.actions and "harbour.sneaky" not in again.pack.actions
     st = again.overlay_scripts_status()
-    assert st["changed"] and not st["running"] and st["in_force"] == force
+    assert st["changed"] and st["running"] and st["in_force"] == force
+    assert again.overlay_state()["differs"]
 
     owners = [m["id"] for m in again.members("person") if again.is_policy_owner(m)]
     assert len(owners) == 2
@@ -112,7 +114,7 @@ def test_a_script_that_turns_up_in_an_overlay_installed_without_scripts_waits_fo
     (d / "scripts").mkdir()
     (d / "scripts" / "automate.py").write_text(AUTOMATE)
     again = Hub(state)
-    assert again.pack_problem and "harbour.hello" not in again.pack.actions
+    assert again.pack_problem is None and again.pack.scripts is None and "harbour.hello" not in again.pack.actions
     assert again.overlay_scripts_status()["changed"]
 
 
@@ -157,7 +159,7 @@ def test_an_overlay_s_upgrades_run_once_each_after_review_and_never_on_a_fresh_i
 
     (d / "scripts" / "upgrades.py").write_text(UPGRADE_TWO)
     again = Hub(state)
-    assert again.pack_problem and "harbour-2-two" not in again.pack.upgrades  # not run before it is reviewed
+    assert again.pack_problem is None and "harbour-2-two" not in again.pack.upgrades  # not run before it is reviewed
     assert again.db.get_setting("harbour_ups") is None
     owners = [m["id"] for m in again.members("person") if again.is_policy_owner(m)]
     again.review_pack(M(again, owners[0]))
@@ -223,7 +225,7 @@ def test_a_demo_script_is_reviewed_like_the_rest(tmp_path):
     Hub(state, pack=str(d)).install(str(d), demo=True)
     (d / "scripts" / "demo.py").write_text(DEMO + "\n# changed\n")
     again = Hub(state)
-    assert again.pack_problem and again.pack.scripts is None
+    assert again.pack_problem is None and (again.pack.dir / "scripts" / "demo.py").read_text() == DEMO  # not the change
 
 
 OUTSIDE_AND_UNREAD = '''

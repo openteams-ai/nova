@@ -23,6 +23,7 @@ from openteams_people import PEOPLE, add_people
 from nova import pack as packmod
 from nova.portal import check_config
 from nova.hub import Hub
+from oldhub import install_as_before
 from builders import openteams as ob
 from nova.web.server import App, make_handler
 from test_core_is_neutral import SKIP, _urls, _visible
@@ -210,7 +211,7 @@ def _installed_with_agency_as_its_subject(tmp_path, monkeypatch):
     defs.edit(copy / "pack", lambda d: d.update(subjects=[SUBJECT]))
     defs.edit(copy / "types" / "Agency", lambda d: d.update(extends="Subject", base={"identifier": "identifier"}))
     hub = Hub(state, pack=str(copy))
-    hub.install(str(copy))
+    install_as_before(hub, copy, monkeypatch)  # as a hub of that time was, with no copy of the files kept
     add_people(hub)
     assert hub.pack.subjects[0]["type"] == "Agency" and hub.db.get_setting("pack_config")["subjects"][0]["path"] == "agencies"
     defs.write(copy / "pack", now[0])  # a later version, on disk: the overlay as shipped today

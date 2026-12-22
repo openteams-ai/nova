@@ -1,8 +1,9 @@
 """Overlays: ``overlays/`` beside the source holds the examples and demos, and a client's own normally live in the
 client's repository, found through ``NOVA_OVERLAYS`` (a path list) or passed by path. A name is looked up in the
 overlays directories and is refused if two hold it; an organization stands on the base organization (``base = "base"``) and
-nothing else (no pack root, no overlay on an overlay); an overlay by path works anywhere; and a hub installed from an
-overlay's old place opens from where it is now, held to the digest put into force."""
+nothing else (no pack root, no overlay on an overlay); an overlay by path works anywhere; a hub runs the copy of its
+overlay it keeps in its database, and one set up before it did finds the folder where it is now, held to the digest put
+into force."""
 
 import os
 import shutil
@@ -15,6 +16,7 @@ import pytest
 import defs
 from nova import pack as packmod
 from nova.hub import Hub
+from oldhub import install_as_before
 
 ROOT = Path(__file__).resolve().parent.parent
 MODS = Path(__file__).parent / "packs" / "base-modules"   # the module (gadgets) the overlays here stand on
@@ -89,51 +91,75 @@ def test_overlays_outside_the_repository_are_found_through_NOVA_OVERLAYS(tmp_pat
     assert out.stdout.strip() == str(ROOT / "overlays"), out.stderr
 
 
-def test_a_hub_installed_from_an_overlay_s_old_place_opens_from_where_it_is_now(tmp_path, monkeypatch):
-    """Rule: a hub keeps the directory it was installed from; when that is gone (the overlays moved out of the repository,
-    or into a client's repository) the overlay of that name is found again, and the hub opens with it in force:
-    no problem, the subject it was installed with, its track whole. The digest covers the files and their names inside
-    the overlay, never where it is, so nothing reads as changed."""
+def _moved_after_install(tmp_path, monkeypatch, install):
+    """A hub installed from ``old/overlays/openteams``, which is then moved to ``new/overlays``. ``(state, hub, old, new)``"""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     old, new = tmp_path / "old" / "overlays", tmp_path / "new" / "overlays"
     shutil.copytree(ROOT / "overlays" / "openteams", old / "openteams")
     state = tmp_path / "state"
     hub = Hub(state, pack=str(old / "openteams"))
-    hub.install(str(old / "openteams"))
-    stored = hub.db.get_setting("pack")
-    assert stored == str((old / "openteams").resolve())
-    forced, subject = hub._pack_in_force(), hub.pack.subject_type
-
+    install(hub, old / "openteams")
+    assert hub.db.get_setting("pack") == str((old / "openteams").resolve())
     new.parent.mkdir(parents=True)
     shutil.copytree(old / "openteams", new / "openteams")
     shutil.rmtree(old / "openteams")  # moved
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [new])
+    return state, hub, old, new
+
+
+def test_a_hub_runs_its_kept_copy_when_the_overlay_s_folder_is_gone(tmp_path, monkeypatch):
+    """Rule: Nova runs the copy it keeps in its database, so the folder it was installed from may move or go: no problem,
+    the same organization, and where it came from stays written down."""
+    state, hub, old, new = _moved_after_install(tmp_path, monkeypatch, lambda h, p: h.install(str(p)))
+    forced, subject = hub._pack_in_force(), hub.pack.subject_type
+    shutil.rmtree(new)  # nowhere to be found by name either
+
+    again = Hub(state)
+    assert again.pack_problem is None and not again.module_problems
+    assert again.pack.subject_type == subject and again.pack.base == "base" and again.pack.name == "openteams"
+    assert again.pack.dir.is_relative_to((state / "overlays").resolve())
+    assert again._pack_in_force()["digest"] == forced["digest"] == again.pack.digest
+    assert again.db.get_setting("pack") == str((old / "openteams").resolve())
+    assert not again.overlay_state()["source_exists"]
+    assert again.track.verify()["ok"]
+
+
+def test_a_hub_installed_before_from_an_overlay_s_old_place_opens_from_where_it_is_now(tmp_path, monkeypatch):
+    """Rule: a database that keeps no copy yet keeps the directory it was installed from; when that is gone (the overlays
+    moved out of the repository, or into a client's repository) the overlay of that name is found again, the hub opens
+    with it in force, and from then on keeps a copy. The digest covers the files and their names inside the overlay,
+    never where it is, so nothing reads as changed."""
+    state, hub, old, new = _moved_after_install(tmp_path, monkeypatch,
+                                                lambda h, p: install_as_before(h, p, monkeypatch))
+    forced, subject = hub._pack_in_force(), hub.pack.subject_type
 
     again = Hub(state)
     assert again.pack_problem is None and not again.module_problems
     assert again.pack.subject_type == subject and again.pack.base == "base"
     assert again._pack_in_force()["digest"] == forced["digest"] == again.pack.digest
     assert again.db.get_setting("pack") == str((new / "openteams").resolve())  # remembered: found once
+    assert again.db.events.find_one({"action": "organization.files_kept"})
     assert again.track.verify()["ok"]
+    shutil.rmtree(new)
     assert Hub(state).pack_problem is None
 
 
-def test_a_different_pack_of_the_same_name_is_still_a_change_waiting_for_review(tmp_path, monkeypatch):
-    """The review rule holds: only the place is looked up again. Files that are not those put into force, wherever
-    they are found, wait for a policy owner's review and another's upgrade."""
-    monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    old, new = tmp_path / "old", tmp_path / "new"
-    shutil.copytree(ROOT / "overlays" / "openteams", old / "openteams")
-    state = tmp_path / "state"
-    hub = Hub(state, pack=str(old / "openteams"))
-    hub.install(str(old / "openteams"))
-    shutil.copytree(old / "openteams", new / "openteams")
+@pytest.mark.parametrize("before", [True, False], ids=["a database with no copy", "a kept copy"])
+def test_a_different_pack_of_the_same_name_never_runs_unreviewed(tmp_path, monkeypatch, before):
+    """The review rule holds: files that are not those put into force, wherever they are found, wait for a policy
+    owner's review and another's upgrade."""
+    install = (lambda h, p: install_as_before(h, p, monkeypatch)) if before else (lambda h, p: h.install(str(p)))
+    state, hub, old, new = _moved_after_install(tmp_path, monkeypatch, install)
+    name = hub.organization["name"]
     # another organization's file of the same name
     defs.edit(new / "openteams" / "pack", lambda d: d["organization"].update(name="Another Team"))
-    shutil.rmtree(old / "openteams")
-    monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [new])
     again = Hub(state)
-    assert again.pack_problem and "changed on disk" in again.pack_problem
+    assert again.organization["name"] == name
+    if before:
+        assert again.pack_problem and "changed on disk" in again.pack_problem
+        assert not again.db.events.find_one({"action": "organization.files_kept"})
+    else:
+        assert again.pack_problem is None and again.pack.organization["name"] == name
 
 
 def test_the_digest_does_not_cover_where_a_pack_is(tmp_path):
