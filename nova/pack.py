@@ -1320,6 +1320,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
         unread_not_own(s_declared["UNREAD"], s_own, f"the overlay {pack_dir.name}")
         pack.outside_read = {**pack.outside_read, **s_declared["OUTSIDE"]}
         pack.unread_read = {**pack.unread_read, **s_declared["UNREAD"]}
+        pack.action_params = {**pack.action_params, **overlay_scripts.declared_params(scripts, f"the overlay {pack_dir.name}")}
         pack.built = [*pack.built, *[f"{pack_id}: {b.rpartition(': ')[2]}" for b in s_built]]
     if script_ns is not None:  # a custom overlay's scripts/: their hooks join the organization's, ids under the overlay's name
         pack.scripts = script_ns

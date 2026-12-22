@@ -309,6 +309,22 @@ GUARDS = {"openteams-sbir-solicitation": guard}
 STANDINS = {"openteams-sbir-solicitation": standin}
 PROVIDERS = {"openteams-sbir-solicitation": provide}
 ACTIONS = {"openteams.sbir-write-profile": act_write_profile, "openteams.sbir-supersede-profile": act_supersede}
+
+# What each action's params are, as a literal (read with ``ast`` from the bytes that are hashed, never run: nova/overlay_scripts.py
+# ``declared_params``): the field specs of nova/fields.py that the workflow editor draws a typed form from and that a workflow's step is
+# checked against. Read from what the action reads of its params. An action that takes none is ``[]``, so a step may not give it any.
+ACTION_PARAMS = {
+    "openteams.sbir-write-profile": [
+        {"name": "profile", "label": "Profile", "type": "json", "required": True, "help": "the analyst's guarded profile of the solicitation, {{<step>.profile}}; written into the record's fields and tables"},
+        {"name": "gaps", "label": "What it could not establish", "type": "text", "help": "what the analyst could not establish, {{<step>.gaps}}; kept as a comment on the record"},
+        {"name": "agent", "label": "Written by", "type": "string", "help": "the analyst agent's name, normally {{<step>.by_name}}; said in the note on its draft (\"the analyst agent\" when not given)"},
+        {"name": "by_kind", "label": "Written by (kind)", "type": "string", "help": "{{<step>.by_kind}}: \"person\" when a person did the step (no note that nobody has checked it), otherwise an agent"},
+        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the draft when its agent read words from outside (kind web or words)"},
+    ],
+    "openteams.sbir-supersede-profile": [
+        {"name": "by", "label": "Checked by", "type": "member", "help": "the member who checked the new profile, normally {{<step>.by}}; the note on the older profiles is written as them"},
+    ],
+}
 OUTSIDE = {"openteams-sbir-solicitation": "the text of one solicitation, written by the agency"}
 UNREAD = {"openteams.sbir-write-profile": {
     "params": ["profile", "gaps", "agent", "by_kind", "outside"],
