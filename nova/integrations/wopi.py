@@ -31,13 +31,18 @@ makes nobody one), until the last of them leaves. They are named in
 the version's comment and are its ``authors``, so a review that is "not by the record's editors" excludes each of
 them, whoever's save it was. Opening a document to read (Open) makes nobody an author.
 
+An agent's seat (``coedit.py``) saves the whole session too. The people who have the document open to edit are authors of
+what it saves, beside the agent, only when it holds changes that are not the seat's own: the session had unsaved changes
+when the seat read it, or a person has typed since (``Coedit._reading``, :meth:`Wopi._carries`). Else the agent alone is.
+
 **Comments in the file.** A comment may be written in the document itself (Collabora's own comments), and a mention in one
 is a link to the member's page (in a spreadsheet or a presentation, which hold no link, the words ``@<name>``, read against the
 members the editor offers for the record: a name that is no one, or more than one, sends nothing and is noted on the track as
 ``mention.unmatched``). When Nova receives a save (an autosave too), each comment in the file it has not sent before is
 sent (``_tell_mentioned``, ``filecomments.py``): to each member it names and, for a person's reply in a thread, to each agent
 in that thread, by whoever saved, as a comment on the record would. ``file_comments`` remembers the comments sent (by
-``sent_key``), so each is sent once, whatever else the file mentions; a comment never saved sends nothing.
+``sent_key``), so each is sent once, whatever else the file mentions; a comment never saved sends nothing. An agent's
+seat may save what a person wrote and had not saved: that save sends a person's comments as theirs, and never its agent's.
 
 **Comments only.** While a record is in a state its lifecycle's ``comment_by`` names (a document in review), whoever holds the
 open work it names (the approval) opens the file with editing, so that they can comment in it (this Collabora has no
@@ -113,6 +118,24 @@ def _b64(b: bytes) -> str:
 
 def _unb64(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def only_replaced(was: str, now: str, old: str, new: str, most: int) -> bool:
+    """Whether ``now`` is ``was`` with at most ``most`` of its ``old`` written as ``new``, and nothing else changed."""
+    longer = len(new) - len(old)       # so a place in ``was`` and the number written so far give the place in ``now``
+    reached: dict[int, set[int]] = {0: {0}}
+    for i in range(len(was) + 1):
+        for used in reached.pop(i, ()):
+            j = i + used * longer
+            if i == len(was):
+                if j == len(now):
+                    return True
+                continue
+            if 0 <= j < len(now) and was[i] == now[j]:
+                reached.setdefault(i + 1, set()).add(used)
+            if used < most and old and was.startswith(old, i) and now.startswith(new, j):
+                reached.setdefault(i + len(old), set()).add(used + 1)
+    return False
 
 
 def _now() -> datetime:
@@ -204,16 +227,29 @@ class Wopi:
     @staticmethod
     def _reply_seat(claims: dict, sess: dict) -> bool:
         """Whether the token is an agent's seat for one reply in a comment thread (``Coedit.reply``): what it may do is
-        :meth:`may_reply`, the comment's writer's right to comment, and what it saves is comments only."""
+        :meth:`may_reply`, the comment's writer's right to comment; what it saves is comments only, unless the writer may
+        edit the draft and it carries what people have typed (``_put_file``)."""
         if not claims.get("a"):
             return False
         return bool(((sess.get("coedit") or {}).get(str(claims.get("e"))) or {}).get("reply"))
+
+    def _seat_people(self, seat: dict) -> list[str]:
+        """The people an agent's seat found with the document open to edit, when it read the session and just before it
+        saved (``seat``: its entry in ``sess["coedit"]``)."""
+        said = dict.fromkeys([*(seat.get("views") or []), *(seat.get("later") or [])])
+        found = []
+        for mid in said:
+            m = self.hub.db.members.get(str(mid))
+            if m and m.get("kind") == "person" and m.get("status") == "active":
+                found.append(m["id"])
+        return found
 
     def may_reply(self, member: dict, rec: dict, field: str, *, name: str = "", ctype: str = "") -> bool:
         """Whether the person ``member`` (the writer of a comment in the file) may be answered in it live: they may comment in
         the file. In review that is whoever the review is given to (``may_comment``); otherwise whoever may edit the draft
         (they wrote the comment in a session that let them type), and a record that is locked for any other reason takes
-        no reply. It is the right to comment, never to change the words: a reply seat saves comments only."""
+        no reply. It is the right to comment. A reply seat changes no words; where the writer may edit the draft, its save may
+        carry what people have typed in the session and not saved (``_typed``, ``_put_file``)."""
         if member.get("kind") != "person" or member.get("status") != "active":
             return False
         if self.may_comment(member, rec, field, name=name, ctype=ctype):
@@ -392,8 +428,8 @@ class Wopi:
                reply: bool = False) -> dict | None:
         """Make the session's working copy a version of the record: the attachment now names its blob. ``run_id``: the run
         the member does this work in (an agent's edit, given by a comment that mentions it: ``_acting``). ``reply``: the
-        save is an agent's reply in a comment thread (``Coedit.reply``): comments only, whatever state the record is in, as
-        the agent's own comments-only version (``update_record(..., _reply=True)``)."""
+        save is an agent's reply in a comment thread (``Coedit.reply``) that changed no words: comments only, whatever state
+        the record is in, as the agent's own comments-only version (``update_record(..., _reply=True)``)."""
         work = sess.get("working")
         if not work:
             return None
@@ -466,7 +502,38 @@ class Wopi:
         if sha(now) != was:
             raise CommentsOnly(COMMENTS_ONLY)
 
-    def _tell_mentioned(self, member: dict, sess: dict, blob: str) -> None:
+    def _typed(self, sess: dict, new: bytes, since: str = "") -> bool:
+        """Whether the words of ``new`` are not those of the file the session started from (``sess['base']``; ``since``: of
+        that blob instead), or either cannot be read."""
+        was = self._words(since or sess["base"], sess)
+        ctype = sess.get("contentType") or cool.mime_of(cool.extension(sess["name"]))
+        return was is None or was != filetext.document_words(new, sess["name"], ctype)
+
+    def _carries(self, sess: dict, seat: dict, body: bytes, replying: bool) -> bool:
+        """Whether the file an agent's seat saves holds changes that are not the seat's own: the session had unsaved changes
+        when the seat read it, before changing anything (``Coedit._reading``); the seat has since seen the document's words
+        change by other than its commands (``changed``); or the saved file differs from the last saved one by more than
+        what the seat did (a reply changes no words, a fill writes its value over its mark, a cell edit writes its cells)."""
+        if seat["unsaved"] or seat.get("changed"):
+            return True
+        last = sess.get("working") or sess["base"]
+        if replying:
+            return self._typed(sess, body, last)
+        fill, cells = seat.get("filled"), seat.get("cells")
+        if fill is None and cells is None:
+            return False
+        got = self.hub.db.get_file(last)
+        if fill is not None:
+            was, now = self._words(last, sess), filetext.document_words(body, sess["name"], sess.get("contentType") or "")
+            squash = lambda t: " ".join(t.split())  # noqa: E731 - as ``document_words`` squashes
+            return was is None or now is None or not only_replaced(was, now, squash(fill["mark"]), squash(fill["value"]),
+                                                                  fill["n"])
+        was, now = filetext.xlsx_entered(got[0]) if got else None, filetext.xlsx_entered(body)
+        mine = {tuple(c) for c in cells}
+        return was is None or now is None or ({k: v for k, v in was.items() if k not in mine}
+                                              != {k: v for k, v in now.items() if k not in mine})
+
+    def _tell_mentioned(self, member: dict, sess: dict, blob: str, seat: dict | None = None) -> None:
         """A save Nova has received (an autosave too, and before it is a version: a save the record then refuses has
         sent its comments already): each comment of the file that was not sent before (a comment is told by its
         ``sent_key``, kept in ``file_comments``) is sent, to each member it links to and, when it is a person's reply
@@ -475,7 +542,12 @@ class Wopi:
         who may not read the record is left out, as in any comment. The first time a file is seen, the comments of the
         version before this save (``sess["base"]``) are taken as sent, as the rule before this one sent them when it
         was kept. A comment is checked, sent and noted in one transaction, so two saves that overlap send it once. Noting
-        it never fails the save."""
+        it never fails the save.
+
+        ``seat``: the save is an agent's seat's (``member`` is the agent), and may carry comments people wrote and had not
+        saved, which no later save may follow. Those are sent here, each as its writer's own save would send it. A comment
+        that is not known to be a person's is not: the seat's agent's own is noted, to nobody, so that no later save sends
+        it, and a name two people hold is told apart by who has the document open, or else left for a person's save."""
         ext = cool.extension(sess["name"], sess.get("contentType") or "")
         if not filecomments.reads(ext):
             return
@@ -492,7 +564,9 @@ class Wopi:
             for m in self.hub.members():
                 people.setdefault(m["name"], []).append(m["id"])
             agents = {m["id"] for m in self.hub.members("agent")}
-            offered = None  # a spreadsheet's or presentation's comments carry no link: names are read against these
+            persons = {m["id"] for m in self.hub.members("person")}
+            there = set(self._seat_people(seat)) if seat is not None else set()
+            offered: dict[str, list[dict]] = {}  # by saver: the names a comment with no link (a workbook, a deck) is read against
             for t in filecomments.threads(comments):
                 present: dict[str, None] = {}  # the agents mentioned in this thread so far
                 for c in t["comments"]:
@@ -503,32 +577,46 @@ class Wopi:
                                 present.update({m: None for m in row["sent_to"] if m in agents})
                                 continue
                             authors = people.get(c["author"]) or []
-                            writer = authors[0] if len(authors) == 1 else member["id"]
+                            saver = member
+                            if seat is not None:
+                                if not authors or not persons.issuperset(authors):
+                                    if c["author"] == member["name"] and not seat.get("reply"):   # (a reply's is ``_noted``)
+                                        self.hub.db.file_comments.insert(
+                                            {"_id": f"{ref}|{field}|{c['sent_key']}", "ref": ref, "field": field,
+                                             "key": c["key"], "sent_key": c["sent_key"], "thread": t["key"],
+                                             "by": member["id"], "sent_to": [], "at": _iso(_now())})
+                                    continue
+                                if len(authors) > 1:
+                                    authors = [a for a in authors if a in there]
+                                if len(authors) != 1:
+                                    continue
+                                saver = self.hub.member(authors[0])
+                            writer = authors[0] if len(authors) == 1 else saver["id"]
                             if self.hub.is_web_agent(self.hub.db.members.get(writer)):
                                 continue  # its words name nobody and tell nobody, however the editor wrote them again
                             unmatched: list[str] = []
                             if ext in filecomments.PLAIN_KINDS:
-                                if offered is None:
-                                    offered = self._offered(mentions, member, ref)
-                                named, unmatched = filecomments.named(c["text"], offered)
+                                if saver["id"] not in offered:
+                                    offered[saver["id"]] = self._offered(mentions, saver, ref)
+                                named, unmatched = filecomments.named(c["text"], offered[saver["id"]])
                             else:
                                 named = filecomments.linked(c)
                             ids = [m for m in dict.fromkeys([*named, *(present if c["parent"] else ())]) if m != writer]
                             if not ids and not unmatched:
                                 continue
                             if unmatched:  # one row for the comment, said once: the comment is noted below, so later saves do not say it again
-                                self.hub.track.append(member, "mention.unmatched", ref, data={
+                                self.hub.track.append(saver, "mention.unmatched", ref, data={
                                     "field": field, "file": sess["name"], "comment": c["key"],
                                     "none": unmatched.count("none"), "several": unmatched.count("several")})
                             sent = mentions.mention(
-                                member, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
+                                saver, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
                                 anchor=f"file:{field}:{t['key']}", quote=c["text"][:500], field=field, file=sess["name"],
                                 skip_refused=True, comment=c["key"], thread=t["key"], writer=writer,
                                 passage=c.get("passage") or t["comments"][0].get("passage") or "")
                             to = [r["member"] for r in sent]
                             self.hub.db.file_comments.insert(
                                 {"_id": f"{ref}|{field}|{c['sent_key']}", "ref": ref, "field": field, "key": c["key"],
-                                 "sent_key": c["sent_key"], "thread": t["key"], "by": member["id"], "sent_to": to,
+                                 "sent_key": c["sent_key"], "thread": t["key"], "by": saver["id"], "sent_to": to,
                                  "at": _iso(_now())})
                         present.update({m: None for m in to if m in agents})
                     except Exception:  # noqa: BLE001 - one comment that cannot be sent costs neither the others nor the save
@@ -861,7 +949,13 @@ class Wopi:
         if member.get("status") != "active":
             return self._json(401, {"error": "the member is not active"})
         try:
-            acting, run_id = self._acting(member, claims, sess)
+            try:
+                acting, run_id = self._acting(member, claims, sess)
+            except Denied:
+                # an agent's seat that has left: Collabora releases the lock it took with the seat's token only now
+                if claims.get("a") and method == "POST" and not contents and headers.get("x-wopi-override", "").upper() == "UNLOCK":
+                    return self._release(sess, headers)
+                raise
             if method == "GET" and not contents:
                 return self._json(200, self.check_file_info(member, claims, sess, acting))
             if method == "GET" and contents:
@@ -997,6 +1091,7 @@ class Wopi:
             return self._json(409, {"error": "the file is locked"}, {"X-WOPI-Lock": held})
         rec = self.hub.read_record(acting, sess["ref"])
         asked = acting is not member  # an agent asked in a comment (``_acting``): it edits a draft, and comments in no review
+        seat = ((sess.get("coedit") or {}).get(str(claims.get("e"))) or {}) if claims.get("a") else None
         replying = self._reply_seat(claims, sess)  # ... or it answers a comment, which a review takes too: comments only
         if replying:
             refused = not (claims.get("w") and not sess.get("in_force") and self.may_reply(
@@ -1040,7 +1135,11 @@ class Wopi:
         if len(body) > self.hub.MAX_FILE:
             return self._json(413, {"error": "the file is too large"})
         rtype = sess["ref"].split("/", 1)[0]
-        comments = self.comment_state(rec) or replying  # in review: the state's, so whoever saves, only comments are kept
+        # a reply seat whose comment's writer may edit this draft carries what has been typed in the session and not saved
+        typed = (replying and not self.comment_state(rec) and self.may_edit(
+            acting, rec, sess["field"], name=sess["name"], ctype=sess.get("contentType") or "") and self._typed(sess, body))
+        # in review: the state's, so whoever saves, only comments are kept
+        comments = self.comment_state(rec) or (replying and not typed)
         if comments:
             try:
                 self._check_words(sess, body)
@@ -1049,7 +1148,16 @@ class Wopi:
                 raise
         att = self.hub.add_file(member, rtype, body, sess["name"], sess.get("contentType") or cool.mime_of(
             cool.extension(sess["name"])), _commenting=comments, run_id=run_id)
-        if att["blob"] != sess["base"] and not comments:  # their save changed the file: only then are they an author of what it becomes
+        if seat is not None and "unsaved" not in seat:
+            # Collabora's own save with the seat's token before the seat has read the session (an autosave): it holds what
+            # people typed, which the reading would no longer show
+            self.db.update({"_id": sess["_id"]}, {"$set": {f"coedit.{claims['e']}.early": True}})
+        if seat and "unsaved" in seat and not comments and self._carries(sess, seat, body, replying):
+            # not all of it is the agent's: the people who have the document open to edit are authors beside it
+            for mid in self._seat_people(seat) or [acting["id"]]:
+                self._join(sess, mid)
+                sess = self.db.get(sess["_id"])
+        elif att["blob"] != sess["base"] and not comments:  # their save changed the file: only then are they an author of what it becomes
             self._join(sess, member["id"])
         modified = _iso(_now())
         editors = [m for m in (sess.get("editors") or []) if m != member["id"]] + [member["id"]]
@@ -1057,20 +1165,32 @@ class Wopi:
                                                         "editors": editors, "updated_at": modified},
                                               "$unset": {"conflict": ""}})
         sess = self.db.get(sess["_id"])
-        if not replying:  # (a reply seat's own words are noted as sent by ``Coedit.reply``, and tell nobody)
-            self._tell_mentioned(member, sess, att["blob"])  # every save, an autosave too: each comment is sent once
+        self._tell_mentioned(member, sess, att["blob"], seat)  # every save, an autosave too: each comment is sent once
         if exitsave or not autosave:
             if sess["working"] == sess["base"]:  # saved, but unchanged: no new version
                 self.db.update({"_id": sess["_id"]}, {"$set": {"working": None, "editors": []}})
             else:
                 try:
-                    self.commit(member, sess, reason="exit" if exitsave else "save", run_id=run_id, reply=replying)
+                    self.commit(member, sess, reason="exit" if exitsave else "save", run_id=run_id, reply=replying and comments)
                 except HubError as exc:  # it locked, moved on or replaced the file meanwhile: said, never left as a copy
                     self._set_aside(member, sess, str(exc))
                     raise
         elif comments:  # a kept autosave: the words once said refused are no longer
             self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": True, "why": ""}}})
         return self._json(200, {"LastModifiedTime": modified}, {"X-WOPI-ItemVersion": att["blob"]})
+
+    def _release(self, sess: dict, headers: dict):
+        """Release the lock the call names, for an agent's token whose edit is over (``handle``); refused, a kept lock would
+        stand for ``LOCK_TTL`` and the next to join the file would be given it read only. Nothing is saved and no version
+        is made here: a working copy left behind waits for ``settle``, as any does."""
+        held = self._lock_of(sess)
+        if held != headers.get("x-wopi-lock", ""):
+            return self._json(409, {"error": "lock mismatch"}, {"X-WOPI-Lock": held})
+        self.db.update({"_id": sess["_id"]}, {"$set": {"lock": None}})
+        if not sess.get("working"):   # nobody's changes wait: the sitting is over
+            self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})
+            self.flush_replies(sess["ref"])
+        return 200, {}, b""
 
     def override(self, member: dict, claims: dict, sess: dict, headers: dict):
         op = headers.get("x-wopi-override", "").upper()
