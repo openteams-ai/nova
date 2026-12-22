@@ -490,6 +490,29 @@ that holds one and leaves the others to Collabora. Collabora, saving a file, als
 field that holds several and puts the others after it, so a document with such a field has every field written by Nova. The words of a comment are escaped and never read as anything but words; the
 writers are the core's (`nova/filecomments.py`, contract 1.80).
 
+## How a drawn figure looks
+
+`lib/figures.py` draws a figure from a source (`dot`, a JSON `chart` spec, or `svg`). `GUIDE`, a constant there, is the plain
+text an agent reads before it writes one: which kind for what, the 680-unit canvas (the page's text width), the colours, the
+text sizes, the room a label needs, and one worked example. It says nothing about any one organization. Nothing hands
+it to an agent yet: that comes with the step that lets a figure that fails the check be drawn again.
+
+Nova's own charts are drawn in that style, always 680 units wide, so their text prints at one size. Bars carry their values
+and lines the value they end at, when there is room for them; the series are named in a row above the plot; long x labels are
+wrapped, and a long run of them thinned. A Gantt chart is coloured by group, its milestones say when they are, and its header
+counts in months, or in days, weeks, months or years as the dates ask. A Gantt chart takes month numbers up to 100,000.
+
+The SVG kept is at the drawing's own size. The PNG beside it is made for print, from a copy sized at 3 pixels for each unit
+of the drawing (about 300 to the inch at the text width), at most 4000 pixels on a side. Collabora Online itself holds a
+PNG to 2048 on a side, so a very tall figure comes out with fewer.
+
+`problems(svg, width_pt=468)` checks a drawn figure as placed `width_pt` points wide and answers at most six sentences an
+agent can act on, each naming the text: smaller than about 8 pt on the page, outside the picture, wider than the box it sits
+in, or on top of another label. It judges only what it can measure surely and lets the rest pass: text that is moved and
+scaled is followed; rotated text, paths, `use`, nested drawings and anything styled by a `<style>` element are not judged.
+Text widths are taken on the narrow side. Nothing calls it yet. Drawing also refuses an SVG that is not UTF-8 or that
+nests more than 200 elements deep.
+
 ## Version 11 (from 10)
 
 | Before | Now |

@@ -111,7 +111,8 @@ def test_the_editor_opens_a_workflow_as_states(hub, server):  # noqa: F811
     assert code == 200
     boot = json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S).group(1))
     assert boot["data"]["start"]["to"] and boot["data"]["state"] and not boot["old"]
-    assert 'data-add="state"' in page and 'name="model"' in page and 'id="wf-old"' not in page
+    assert 'class="menu-pop ed-add"' in page and "data-undo" in page and 'name="model"' in page and 'id="wf-old"' not in page
+    assert "/static/vendor/nodegraph.js?v=" in page   # drawn by the node graph, as the workflow's own page is
     seen = _text(page)
     assert "input." not in seen and "==" not in seen
     # the editor's script edits states and edges, never a list of steps
@@ -175,7 +176,7 @@ def test_a_state_added_between_two_others_passes_check(hub, server):  # noqa: F8
                      {"id": "back", "label": "Send it back", "from": "review", "to": "draft"}]
     res = json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": model})[1])
     assert res["ok"], res["problems"]
-    assert "function place(" in JS and "place(edge)" in JS   # the editor moves it after the state its first way comes from
+    assert "function place(" in JS and "place(e);" in JS   # the editor moves it after the state its first way comes from
 
 
 def test_a_state_without_a_way_in_says_what_to_do():
@@ -246,6 +247,10 @@ def test_the_catalog_lists_each_action_with_its_declared_parameters_and_each_typ
     assert names and names <= {f["path"] for f in hub.record_type(main).fields}
     assert set(cat["record_fields"]) == {t["id"] for t in cat["types"]}
     assert {"name", "label", "type"} == set(cat["record_fields"][main][0])
+    # a field that holds a list says so: the form offers it for no date and no one person
+    field = next(f for f in hub.record_type(main).fields if f["path"] == cat["record_fields"][main][0]["name"])
+    field["list"] = True
+    assert _boot(hub, server)["catalog"]["record_fields"][main][0]["list"] is True
 
 
 def test_the_editor_offers_an_approved_own_action_with_its_declared_parameters_and_not_one_only_proposed(hub, server):  # noqa: F811
@@ -279,6 +284,62 @@ def test_a_parameter_the_form_does_not_know_is_kept_on_the_way_through_and_the_c
     assert "(parameters: " in " ".join(res["problems"])
     del model["edge"][1]["do"][0]["params"]["future_key"]
     assert json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": model})[1])["ok"]
+
+
+def test_the_due_date_and_assignee_keys_are_read_as_written_and_a_bad_value_is_named(hub, server):  # noqa: F811
+    given = {"due": "{{record.renewal + 2y}} - 1d", "priority": "urgent", "escalate_to": "workshop-manager",
+             "people_role": "workshop-assistant"}
+    named = {"due": "1d", "assign_to": "{{run.record.generalPractitioner}}"}   # MODEL's ways out list no group
+
+    def check(sort):
+        model = json.loads(json.dumps(MODEL))
+        model["state"][1]["work"][0].update(sort)
+        model["state"][2]["work"][0].update({"due": "4h", "default_to": "mover"})
+        return json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": model})[1])
+
+    res = check(given)
+    assert res["ok"], res["problems"]
+    wf = parse(res["source"])
+    assert {k: getattr(wf.step("sort"), k) for k in given} == given
+    assert wf.step("decide").due == "4h" and wf.step("decide").default_to == ["mover"]
+    res = check(named)
+    assert res["ok"], res["problems"]
+    assert parse(res["source"]).step("sort").assign_to == named["assign_to"]
+    emptied = {k: "" for k in [*given, "assign_to"]} | {"default_to": []}          # what an emptied control leaves
+    res = check(emptied)
+    assert res["ok"], res["problems"]
+    assert not set(emptied) & set(res["data"]["state"][1]["work"][0])
+    for key, bad, said in (("due", "soon", "due is a duration"), ("priority", "high", "priority is normal or urgent"),
+                           ("escalate_to", "nobody", "no group 'nobody'"), ("people_role", "nobody", "no group 'nobody'"),
+                           ("default_to", ["gibberish"], "default_to is")):
+        res = check({"due": "1d", key: bad})
+        assert any(said in p for p in res["problems"]), (key, res["problems"])
+    assert any("escalate_to needs a due time" in p for p in check({"escalate_to": "workshop-manager"})["problems"])
+
+
+def test_a_blank_an_automation_writes_is_kept_so_it_still_clears_the_field(hub):
+    model = json.loads(json.dumps(MODEL))
+    params = {"ref": "{{run.record}}", "set": {"reason": "", "people": [], "required": False, "until": None}}
+    model["edge"][1]["do"][0]["params"] = params
+    model["edge"][1]["help"] = ""  # an emptied box of the form
+    edge = remarks.raw(editor_text(model))["edge"][1]
+    assert edge["do"][0]["params"] == params and "help" not in edge
+
+
+def _params(flow):
+    """What each step of a workflow's text is given: ``{(state or way out, step): params}``."""
+    return {(o["id"], s["id"]): s.get("params") or {} for key, inner in (("state", "work"), ("edge", "do"))
+            for o in flow.get(key, []) for s in o.get(inner, [])}
+
+
+def test_every_installed_workflow_does_the_same_after_the_editor_writes_it_out(hub):
+    flows = [remarks.raw(hub.workflow(w["workflow"].id)[1]["source"]) for w in hub.workflows()]
+    blanks = 0
+    for flow in flows:
+        out = remarks.raw(editor_text(flow))
+        assert _params(out) == _params(flow), flow["id"]
+        blanks += json.dumps(list(_params(flow).values())).count('""')
+    assert blanks  # the workshop's own workflows write some
 
 
 def test_the_page_draws_the_typed_form_and_the_json_toggle():

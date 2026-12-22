@@ -419,9 +419,11 @@ optional and off until you point Nova at a Collabora server; nothing about it is
 ## Crafting workflows for your organization
 
 Open **Workflows → Create workflow**, or **Edit workflow** on an existing one. The editor draws the workflow as a
-diagram:
+graph of its stages and ways out:
 
-- add tasks, decisions and automations;
+- **Add** a stage, work, a way out or an automation; or drag from a stage's port onto a stage to draw a way out;
+- **Delete** removes what is selected, **Undo** and **Redo** (Ctrl or ⌘ Z, with Shift to redo) take changes back and
+  again, and all of it works by keyboard;
 - drop in a **block** (Python, an agent prompt or an engine step) and fill its parameters;
 - select a step to set its risk, agent skill, signer, fields and what it reads;
 - or switch to the Text tab and edit the workflow's JSON directly.

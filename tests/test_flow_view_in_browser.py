@@ -12,6 +12,7 @@ and at a phone's width nothing scrolls sideways and the details sit under the gr
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import contextlib
 import json
 import re
 import threading
@@ -21,10 +22,11 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 import station
-from chrome_helper import NO_FRAMES_JS, after_load, app_css
+from chrome_helper import NO_FRAMES_JS, after_load, app_css, chrome_tab
 from conftest import UNTIL_JS, run_served_page as _run
 from nova.web import assets
 from nova.web.server import App, make_handler
+from nova.workflows import parse
 from test_flow_details import firm  # noqa: F401 - the fixture: the trail outfitter (tests/packs/flows) with documents
 
 BUNDLE = assets.VENDOR_DIR / "nodegraph.js"
@@ -43,6 +45,9 @@ BREAKDOWN = SCRIPT + """
     const view = document.querySelector("[data-wf-view]"), panel = view.querySelector(".wf-detail");
     const pick = (k) => view.querySelector(`[data-pick="${k}"]`) || (() => { throw new Error("nothing to pick: " + k + " among " + [...view.querySelectorAll("[data-pick]")].map((n) => n.dataset.pick)); })();
     out.start = { hidden: panel.hidden, hint: !!view.querySelector(".wf-hint"), legend: view.querySelector(".legend").textContent };
+    const fold = view.querySelector(".legend-fold");
+    out.key = [fold.open, getComputedStyle(fold.querySelector("summary")).display !== "none"];
+    out.widths = [...view.querySelectorAll('.react-flow__node[data-id^="s:"]')].map((n) => n.offsetWidth);
     // what is focusable: each state, each way out, each automation, where a record enters; with a role and a label
     out.pickable = [...view.querySelectorAll("[data-pick]")].map((n) => ({ k: n.dataset.pick, role: n.getAttribute("role"),
       tab: n.getAttribute("tabindex"), label: n.getAttribute("aria-label") }));
@@ -172,7 +177,8 @@ def served(hub, path, script, width, height, *, who="lee", graph=True):
     page = page.replace('<link rel="stylesheet" href="/static/app.css">', "<style>" + app_css() + "</style>")
     page = page.replace('<script src="/static/app.js" defer></script>', "")
     page, drawn = SCRIPT_TAG.subn("", page)
-    assert drawn == ("data-wf-view" in page), "a page with a graph to read asks for the graph's script, and no other does"
+    graphed = "data-wf-view" in page or 'id="wf-editor"' in page
+    assert drawn == graphed, "a page with a graph to read or edit asks for the graph's script, and no other does"
     bundle = BUNDLE.read_text(encoding="utf-8") if drawn and graph else ""
     assert "</script" not in bundle and "<!--" not in bundle  # it can stand in a page as it is
     out = ("<pre id=out></pre><script>const out = {}; window.onerror = (m, u, l) => { out.error = String(m) + ' @' + l;"
@@ -188,6 +194,8 @@ def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_under_the_gr
     got = served(firm, "/workflows/flows-trip", BREAKDOWN, width, height)
     assert got.get("error") is None, got.get("error")
     assert got["start"]["hidden"] and got["start"]["hint"]
+    assert got["key"] == ([False, True] if width < 700 else [True, False])  # the key: folded on a phone, else just there
+    assert set(got["widths"]) == {236}  # a page that is only read keeps its cards as wide as ever
     for words in ("agent here could do", "taken with no one", "runs 2 automations"):
         assert words in got["start"]["legend"]
     # what can be reached: states, ways out, automations and where a record enters, each a button with a name
@@ -555,10 +563,11 @@ def test_a_large_workflow_is_read_stage_by_stage_with_every_stop_named_apart(mon
 def test_two_automations_that_would_go_by_one_name_are_told_apart(firm):  # noqa: F811
     source = firm.workflow("flows-trip")[1]["source"]
     assert '"Make a leg for each row"' in source
-    firm.propose_workflow(firm.member("lee"), source.replace('"Make a leg for each row"', '"Clear the draft"'), "Twice the same")
+    twice = source.replace('"Make a leg for each row"', '"Tidy"').replace('"Clear the draft"', '"Tidy"')  # both changed
+    firm.propose_workflow(firm.member("lee"), twice, "Twice the same")
     got = served(firm, "/workflows/flows-trip", TWICE, 1440, 900)
     assert got.get("error") is None, got.get("error")
-    said = "Automation: Clear the draft, on Make the legs and start from Reviewing legs"
+    said = "Automation: Tidy, changed, on Make the legs and start from Reviewing legs"
     assert got["names"][:2] == [said, said + " (2)"]
 
 
@@ -579,8 +588,8 @@ ACTION_FORM = SCRIPT + """
 const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
 (async () => {
   try {
-    await until(() => document.querySelector("#wf-visual g.wf-node.k-start"), "the editor's graph");
-    click(document.querySelector("#wf-visual g.wf-node.k-start"));
+    await until(() => document.querySelector("#wf-visual [data-pick=start]"), "the editor's graph");
+    click(document.querySelector("#wf-visual [data-pick=start]"));
     const panel = document.getElementById("wf-panel");
     await until(() => [...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)), "the start panel");
     click([...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)));
@@ -647,8 +656,8 @@ KEEPING = SCRIPT + """
 const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
 (async () => {
   try {
-    await until(() => document.querySelector("#wf-visual g.wf-node.k-start"), "the editor's graph");
-    click(document.querySelector("#wf-visual g.wf-node.k-start"));
+    await until(() => document.querySelector("#wf-visual [data-pick=start]"), "the editor's graph");
+    click(document.querySelector("#wf-visual [data-pick=start]"));
     const panel = document.getElementById("wf-panel");
     await until(() => [...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)), "the start panel");
     click([...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)));
@@ -731,3 +740,166 @@ def test_the_form_changes_no_value_it_was_not_typed_over_and_types_one_as_it_was
     assert got["dataKeys"] and set(got["dataKeys"]) <= leg and set(got["dataKeys"]) != trip
     assert got["held"] == {"days": "3", "walked": "true"}
     assert got["context"] == {"json": True, "form": False, "toggle": False}
+
+
+# ------------------------------------------------------------------------- a person's work: when it is due, who gets it
+DUE = SCRIPT + """
+const out = {};
+const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
+(async () => {
+  try {
+    await until(() => document.querySelector("#wf-visual .ng-node"), "the editor's graph");
+    const panel = document.getElementById("wf-panel"), form = document.querySelector("#wf-propose");
+    const sent = () => { delete form.dataset.sending;  // the page lets a form be sent once: ask it again
+      form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+      return JSON.parse(form.querySelector("input[name=model]").value); };
+    const work = (id) => sent().state.flatMap((s) => s.work || []).find((w) => w.id === id);
+    const open = async (title) => {
+      click(document.querySelector(`#wf-visual [aria-label^="Task: ${title}"]`));  // its name may say it has a problem
+      await until(() => [...panel.querySelectorAll("input")].some((i) => i.value === title), title);
+    };
+    const set = (name) => [...panel.querySelectorAll("fieldset")].find((f) => f.querySelector("legend").textContent === name);
+    const control = (words) => [...panel.querySelectorAll("label")].find((l) => l.firstChild.textContent === words).querySelector("input, select");
+    const pick = (words, v) => { const s = control(words); s.value = v; fire(s, "change"); };
+    const type = (words, v) => { const i = control(words); i.value = v; fire(i, "input"); };
+    const insert = (words, v) => { const s = panel.querySelector(`select[aria-label='${words}']`); s.value = v; fire(s, "change"); };
+    const options = (s) => [...s.options].map((o) => o.value);
+    const shown = () => Object.fromEntries(["Give it to", "Or offer first, in order", "Due", "Priority", "When it is overdue, tell"]
+      .map((w) => [w, control(w).value]));
+    await open("Draft the legs of the trip");
+    out.sets = [!!set("Who gets it"), !!set("When it is due")];
+    out.first = shown();
+    out.people = options(control("Give it to"));
+    out.dates = options(panel.querySelector("select[aria-label='Use a date from the run']"));
+    out.before = work("draft");
+    insert("Use a date from the run", "run.today");
+    pick("Priority", "urgent"); pick("Give it to", "{{record.assignee}}");
+    pick("An agent's work that comes back goes to", "guide");
+    out.written = work("draft");
+    // emptied, each control takes its key away
+    type("Due", ""); pick("Priority", ""); pick("When it is overdue, tell", ""); pick("Give it to", "");
+    pick("An agent's work that comes back goes to", "");
+    insert("Add a person to offer", "mover"); insert("Add a person to offer", "record.reporter");
+    out.offered = work("draft").default_to;
+    type("Or offer first, in order", "");
+    out.cleared = work("draft");
+    // what the form does not offer is shown as it is written, and nothing but what is touched changes
+    const tab = (t) => click(document.querySelector(`.ed-tabs [data-tab=${t}]`));
+    tab("toml");
+    const box = document.querySelector("#wf-toml");
+    await until(() => !document.querySelector("#wf-text").hidden && box.value, "the text");
+    const doc = JSON.parse(box.value);
+    const odd = { due: "{{input.begins + 1y}} - 2d", priority: "high", escalate_to: "nobody", assign_to: "someone-by-id",
+      default_to: "mover", people_role: "nobody" };
+    Object.assign(doc.state.flatMap((s) => s.work || []).find((w) => w.id === "draft"), odd);
+    doc.input = [{ name: "begins", type: "date", label: "Begins" }, { name: "helper", type: "member", label: "Helper" },
+      { name: "crew", type: "member", label: "Crew", list: true }];
+    box.value = JSON.stringify(doc); fire(box, "input"); tab("visual");
+    await until(() => !document.querySelector("#wf-visual").hidden, "the diagram");
+    await open("Draft the legs of the trip");
+    out.odd = shown();
+    out.later = { people: options(control("Give it to")), dates: options(panel.querySelector("select[aria-label='Use a date from the run']")) };
+    type("Title", "Draft the legs");
+    out.kept = work("draft");
+    await until(() => /priority is normal or urgent/.test(document.querySelector("#wf-status").textContent), "the check");
+    // a decision has the same controls, but none for an agent's work coming back
+    pick("Kind", "gate");
+    await until(() => set("Decision and signature"), "the decision");
+    out.gate = { sets: [!!set("Who gets it"), !!set("When it is due")], back: /comes back/.test(panel.textContent) };
+    pick("Priority", "urgent"); type("Due", "2d"); pick("Give it to", "{{run.started_by}}");
+    out.gateWork = work("draft");
+  } catch (e) { out.error = String(e) + " | done: " + Object.keys(out); }
+  return out;
+})();
+"""
+
+
+@contextlib.contextmanager
+def editing(hub, wid):
+    """``wid``'s editor open for Lee in a tab of its own, from a running app: what it asks of the hub (the live check,
+    a proposal) is answered, and its keys are real ones."""
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(hub, dev=True)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with chrome_tab(f"http://127.0.0.1:{httpd.server_port}/workflows/{wid}/edit", cookie=("nova_as", "lee"),
+                        window=(1440, 900)) as tab:
+            yield tab
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_the_due_date_and_assignee_controls_write_their_keys_and_keep_what_they_do_not_offer(firm):  # noqa: F811
+    with editing(firm, "flows-trip") as (_, _, run):
+        got = run(DUE)
+    assert got.get("error") is None, got.get("error")
+    assert got["sets"] == [True, True]
+    assert got["first"]["Due"] == "1d" and got["first"]["When it is overdue, tell"] == "trip-lead"
+    assert {"{{run.started_by}}", "{{record.assignee}}", "{{record.reporter}}"} <= set(got["people"])
+    assert got["dates"] == ["", "run.today"]          # a trip holds no date; what the starter gives is offered by type
+    assert got["later"]["dates"] == ["", "run.today", "input.begins"]
+    assert "{{input.helper}}" in got["later"]["people"] and "{{input.begins}}" not in got["later"]["people"]
+    assert "{{input.crew}}" not in got["later"]["people"]                  # a list of people names no one person
+    keys = ("due", "priority", "escalate_to", "assign_to", "default_to", "people_role")
+    mine = lambda w: {k: w[k] for k in keys if k in w and w[k] != ""}  # noqa: E731 - "" is left out of the text
+    assert mine(got["before"]) == {"due": "1d", "escalate_to": "trip-lead", "people_role": "trip-lead"}
+    assert mine(got["written"]) == {"due": "{{run.today}}", "priority": "urgent", "escalate_to": "trip-lead",
+                                    "assign_to": "{{record.assignee}}", "people_role": "guide"}
+    assert got["offered"] == ["mover", "{{record.reporter}}"]
+    assert mine(got["cleared"]) == {}
+    odd = {"due": "{{input.begins + 1y}} - 2d", "priority": "high", "escalate_to": "nobody",
+           "assign_to": "someone-by-id", "default_to": "mover", "people_role": "nobody"}
+    assert list(got["odd"].values()) == ["someone-by-id", "mover", "{{input.begins + 1y}} - 2d", "high", "nobody"]
+    assert mine(got["kept"]) == odd
+    assert got["gate"] == {"sets": [True, True], "back": False}
+    assert {k: got["gateWork"][k] for k in ("due", "priority", "assign_to")} == {
+        "due": "2d", "priority": "urgent", "assign_to": "{{run.started_by}}"}
+
+
+KEYS = {"Tab": 9, "Enter": 13, "ArrowDown": 40}
+
+
+def test_a_due_date_and_an_assignee_are_set_by_keyboard_and_the_workflow_is_proposed(firm):  # noqa: F811
+    had = len(firm.versions("flows-trip"))
+    with editing(firm, "flows-trip") as (chrome, tab, run):
+        def wait(cond):
+            run("new Promise((go) => { const look = () => { if (" + cond + ") go(true); else setTimeout(look, 20); };"
+                " look(); })")
+
+        def press(key):
+            for kind in ("keyDown", "keyUp"):
+                chrome.call("Input.dispatchKeyEvent", {"type": kind, "key": key, "code": key,
+                                                       "windowsVirtualKeyCode": KEYS[key],
+                                                       **({"text": "\r"} if key == "Enter" else {})}, tab)
+
+        def tab_to(cond):
+            for _ in range(80):
+                press("Tab")
+                if run(f"(() => {{ const at = document.activeElement; return !!({cond}); }})()"):
+                    return
+            pytest.fail("Tab never reached " + cond)
+
+        def write(text):
+            chrome.call("Input.insertText", {"text": text}, tab)
+
+        labelled = "at.closest('label') && at.closest('label').firstChild.textContent === "
+        wait("document.querySelector('#wf-visual .ng-node')")
+        run("document.querySelector('#wf-visual [aria-label=\"Task: Keep, change or drop the drafted legs\"]').focus()")
+        press("Enter")
+        run("document.querySelector('#wf-panel h2 button').focus()")
+        tab_to(labelled + "'Give it to'")
+        press("ArrowDown")                                      # the next in the list, after "the record: ..."
+        chosen = run("document.activeElement.value")
+        tab_to(labelled + "'Due'")
+        run("document.activeElement.select()")
+        write("{{run.today}} + 2d")
+        wait("/Nova accepts this workflow/.test(document.querySelector('#wf-status').textContent)")
+        tab_to("at.getAttribute('aria-label') === 'What changes, and why'")
+        write("due before the trip begins")
+        press("Enter")
+        chrome.event("Page.loadEventFired")                     # the proposal is sent, and its page is shown
+    assert len(firm.versions("flows-trip")) == had + 1
+    proposed = firm.versions("flows-trip")[0]
+    work = parse(proposed["source"]).step("review")
+    assert proposed["status"] == "proposed" and work.due == "{{run.today}} + 2d"
+    assert work.assign_to == chosen and chosen.startswith("{{") and chosen != "{{record.reporter}}"

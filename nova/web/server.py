@@ -55,6 +55,9 @@ from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissin
 from ..models import default_model
 from ..store import RUNS_NEWEST, Transient
 
+CHANGES_SHOWN = 6  # of a proposed workflow's changes, before the rest fold
+MARK_KEY = ('<span><b class="ng-tag ng-tag-new">New</b> added by this proposal: a solid ring</span>'
+            '<span><b class="ng-tag ng-tag-changed">Changed</b> changed by it: a dashed ring</span>')
 PROXIED_HEADER = "x-nova-proxied"  # set by the listener when the peer is this machine or a private network (a proxy)
 CLIENT_HEADER = "x-nova-client"  # the address a request came from, as the listener saw it (it overwrites any)
 
@@ -98,12 +101,12 @@ from .structure_pages import StructurePages
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
-from . import source_words
+from . import flow_changes, source_words
 from ..groups import GROUP_TYPE
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
 from .work_panel import WorkPanel
-from .workflow_editor import condition_words, editor_text, is_old_form, source_of
+from .workflow_editor import condition_words, editor_text, is_old_form, places, source_of
 from .mcp_pages import McpPages
 from .passes import PassPages
 from .office_pages import OfficePages
@@ -4264,7 +4267,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def _record_fields(self, me) -> dict:
         """The fields of each record type the person may pick as a workflow's record (the same types the editor's About list
-        offers), as ``{type: [{name, label, type}]}``: for an ``object`` parameter such as ``set`` to pick its keys from. A
+        offers), as ``{type: [{name, label, type}]}`` (``list: true`` on a field that holds a list): for an ``object``
+        parameter such as ``set`` to pick its keys from, and for a step's due date and assignee. A
         field in a scheme the person may not read is left out."""
         from .. import visibility
         hub = self.hub
@@ -4275,7 +4279,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             if rt is None:
                 continue
             hidden = {f["path"] for f in visibility.hidden_fields(hub, me, rt)}
-            out[rt.id] = [{"name": f["path"], "label": f.get("label") or f["name"], "type": f.get("type", "string")}
+            out[rt.id] = [{"name": f["path"], "label": f.get("label") or f["name"], "type": f.get("type", "string"),
+                           **({"list": True} if f.get("list") else {})}
                           for f in rt.fields if "*" not in f["path"] and f["path"] not in hidden]
         return out
 
@@ -4353,9 +4358,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         old = is_old_form(data)  # a list of steps: the diagram edits states and edges, so it is never converted
         visual = data is not None and not old
         boot = json.dumps({"data": data if visual else None, "catalog": self._catalog(req["me"]), "problems": problems or [],
+                           "places": self._places(req["me"], data, problems or []),
                            "words": condition_words(data) if visual else {}, "old": old,
                            "agent_work": self._draft_agent_work(source) if visual else [],
-                           "locked_id": bool(wid)}, default=str).replace("</", "<\\/")
+                           "locked_id": bool(wid), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
+                          default=str).replace("</", "<\\/")
         title = "Create workflow"
         crumbs = [("/workflows", "Workflows")]
         name = data.get("title", wid) if isinstance(data, dict) else wid
@@ -4373,13 +4380,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             f'<button type="button" data-tab="visual" class="{"on" if visual else ""}">Diagram</button>'
             f'<button type="button" data-tab="toml" class="{"" if visual else "on"}">Text</button></div>'
             f'<div id="wf-visual"{"" if visual else " hidden"}><div class="ed"><div>'
-            '<div class="ed-tools"><button type="button" data-add="state">+ State</button>'
+            '<div class="ed-tools"><details class="menu-pop ed-add"><summary class="btn secondary">Add</summary><ul></ul></details>'
+            '<button type="button" class="secondary" data-undo aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo</button>'
+            '<button type="button" class="secondary" data-redo aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" disabled>Redo</button>'
             '<span class="muted" style="font-size:12px">Select a stage, its work, an automation or a way out to change '
-            'it. Drag from a state\'s handle onto another state to add a way out.</span></div>'
+            'it. Drag from the port on a stage\'s right onto a stage to add a way out. Delete removes what is selected.</span></div>'
             '<div class="flowwrap wf-canvas" id="wf-canvas"></div>'
-            '<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
-            'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
-            f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span></div></div>'
+            f'{self._graph_legend()}</div>'
             '<div class="ed-panel" id="wf-panel"></div></div></div>'
             f'<div id="wf-text"{" hidden" if visual else ""}><textarea id="wf-toml" class="code" rows="30" '
             f'spellcheck="false" aria-label="Workflow text">{"" if visual else e(source)}</textarea></div>'
@@ -4389,7 +4396,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             '<button>Propose change</button></form></div>'
             f'<noscript><p>The diagram editor needs JavaScript. <a href="?plain=1">Edit the text instead.</a></p></noscript>'
             f'<script type="application/json" id="wf-boot">{boot}</script>')
-        return self.layout(req, title, body, crumbs=crumbs)
+        return self.layout(req, title, body, crumbs=crumbs, scripts=("nodegraph.js",))
 
     def post_propose(self, req):
         f = self.form(req)
@@ -4411,8 +4418,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         (the document, written out here as the text it would propose). The answer carries the text, the document
         read back from it, whether that is the old form (a list of steps), and its conditions in words."""
         body = self.body_json(req)
-        if isinstance(body.get("model"), dict):
-            source = editor_text(body["model"])
+        model = body["model"] if isinstance(body.get("model"), dict) else None
+        if model is not None:
+            source = editor_text(model)
         else:
             source = str(body.get("source", ""))
         try:
@@ -4425,9 +4433,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             problems = []
         except wfmod.DefinitionError as exc:
             problems = exc.problems
-        return {"ok": not problems, "problems": problems, "data": data, "source": source,
-                "old": is_old_form(data), "words": condition_words(data),
+        return {"ok": not problems, "problems": problems, "places": self._places(req["me"], data, problems, model),
+                "data": data, "source": source, "old": is_old_form(data), "words": condition_words(data),
                 "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source)}
+
+    def _places(self, me, data, problems, model=None) -> list:
+        """``workflow_editor.places``, with the record type's page for who may read the type."""
+        return places(data, problems, model,
+                      lambda t: f"/define/types/{t}" if t and self.hub.may_read(me, t) else None)
 
     def _draft_ends(self, source: str) -> list[str]:
         """The words of the states of a workflow's text, as it is edited, that no edge leaves: where a record ends
@@ -4447,18 +4460,29 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
 
-    def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", version: int = 0) -> str:
+    def _graph_legend(self, more: str = "") -> str:
+        """The key under a workflow's graph, on its page and in its editor."""
+        return ('<details class="legend-fold" open><summary>What the marks mean</summary>'
+                '<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
+                'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
+                f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span>'
+                '<span><svg class="key-auto" width="26" height="8" viewBox="0 0 26 8" aria-hidden="true"><path d="M1 4h24"/></svg> '
+                '<b class="auto-tag">auto</b> taken with no one\'s click: the record leaves by itself</span>'
+                f'<span><b class="n-mark">A 2</b> a way out that runs 2 automations</span>{more}</div></details>')
+
+    def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", version: int = 0, marks=None) -> str:
         """The workflow as a node graph (states, the automations on the way, the ways out), read only, drawn by the
         vendored ``nodegraph.js`` from the model the editor's script makes of it; without the script, its states as a
         list. Boxes a person drags stay where they put them, in their browser, for this ``version``. Each state, way out and place a record enters opens a panel of its
         details (``FlowDetails``: built here, from the compiled workflow, and put in the page with the graph). They
         open under the graph: a page has no side column.
-        ``uid`` tells two graphs of one page apart (the proposed versions are drawn under the active one)."""
+        ``uid`` tells two graphs of one page apart (the proposed versions are drawn under the active one).
+        ``marks``: what a proposed version adds or changes (``flow_changes``), said on those parts."""
         data = remarks.loads(source)
         boot = json.dumps({"data": data, "catalog": self._catalog(), "problems": [], "words": condition_words(
                                data, lambda c: cond_words(wf, c, self.hub.record_type).removeprefix("when ")),
                            "old": False, "readonly": True, "agent_work": sorted(self._agent_work(wf)),
-                           "details": self.flow_details(wf), "graph": f"nova.graph.{wf.id}.v{version}"},
+                           "details": self.flow_details(wf), "graph": f"nova.graph.{wf.id}.v{version}", "marks": marks},
                           default=str).replace("</", "<\\/")
         return (f'<div class="wf-view" data-wf-view="{e(uid)}-boot"><div class="wf-split">'
                 f'<div class="flowwrap wf-canvas"></div>'
@@ -4466,12 +4490,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'</aside></div><div class="visually-hidden" role="status" aria-live="polite" data-wf-say></div>'
                 '<p class="muted wf-hint">Select a stage, a way out or an automation to see what it does. Drag to look '
                 'around; pinch, or Ctrl or ⌘ and scroll, to zoom.</p>'
-                '<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
-                'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
-                f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span>'
-                '<span><svg class="key-auto" width="26" height="8" viewBox="0 0 26 8" aria-hidden="true"><path d="M1 4h24"/></svg> '
-                '<b class="auto-tag">auto</b> taken with no one\'s click: the record leaves by itself</span>'
-                '<span><b class="n-mark">A 2</b> a way out that runs 2 automations</span></div></div>'
+                f'{self._graph_legend(MARK_KEY if marks else "")}</div>'
                 f'<noscript>{fallback}</noscript><script type="application/json" id="{e(uid)}-boot">{boot}</script>')
 
     def page_workflow(self, req, wid):
@@ -4502,9 +4521,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 who = wf.deadline_escalate_to or hub.organization.get("escalation_role")
                 dl.append(("Deadline", e(f"done within {duration_text(wf.deadline)}"
                                          + (f"; if not, {names.get(who, who)} is told" if who else ""))))
-        rows = []
+        rows, proposals = [], []  # a proposal stands under the table: in a cell, a phone cut its words off
         for v in versions:
-            extra = ""
             if v["status"] == "proposed":
                 impact = hub.agent_impact(wid, v["version"])
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
@@ -4525,23 +4543,24 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     withdraw = (f'<form method="post" action="/workflows/{e(wid)}/{v["version"]}/withdraw" class="inline">'
                                 f'<label>Why <input name="reason"></label> <button class="secondary">'
                                 f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
+                words, marks = self._what_changes(v, versions, diff)
                 try:
                     pwf, _ = hub.workflow(wid, v["version"])
                     # drawn as the active one is, and as clickable: an approver reads what each automation does first
-                    pflow = ('<h3>The proposed flow</h3>' + (self._workflow_graph(pwf, v["source"], "", f"v{v['version']}", v["version"])
-                                                             if pwf.shape else self._flow(pwf, legend=False)))
+                    pflow = '<h3>The proposed flow</h3>' + (
+                        self._workflow_graph(pwf, v["source"], "", f"v{v['version']}", v["version"], marks)
+                        if pwf.shape else self._flow(pwf, legend=False))
                 except (NotFound, Invalid):  # a proposal today's rules no longer pass: its text below, no drawing
                     pflow = ""
-                extra = (f'<div class="card"><h3>What changes for agents</h3>'
-                         f'{self.from_chat_note("workflow", wid, v["version"], v["author"])}{impact_html}{pflow}<details><summary>'
-                         f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
-                         f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
+                chat = self.from_chat_note("workflow", wid, v["version"], v["author"])
+                proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}{words}'
+                                 f'<h3>What changes for agents</h3>{impact_html}{pflow}'
+                                 f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
-                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>'
-                        + (f'<tr><td colspan="5">{extra}</td></tr>' if extra else ""))
+                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>')
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
-                    f'<th>Approved by</th></tr>{"".join(rows)}</table></div>')
+                    f'<th>Approved by</th></tr>{"".join(rows)}</table>{"".join(proposals)}</div>')
         main.append(self.retire_section(req, "workflows", wid, wf is not None))
         if wf is None and any(v["status"] == "retired" for v in versions):
             main.insert(0, '<div class="flash warning" role="status"><p>This workflow was retired: it is no longer '
@@ -5520,6 +5539,22 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                         f'<td>{self._event_words(ev, me, memo, raw=raw) if data else ""}</td></tr>')
         return ('<table><tr><th>#</th><th>at</th><th>who</th><th>what</th><th>on</th><th>because</th><th></th></tr>'
                 + "".join(rows) + "</table>")
+
+    def _what_changes(self, v: dict, versions: list[dict], diff: str) -> tuple[str, dict]:
+        """A proposed workflow version against the one in force: the words above its graph, the text's diff folded
+        under them, and the marks of the graph."""
+        active = next((x for x in versions if x["status"] == "active"), None)
+        lines, marks = flow_changes.compare(active and active["source"], v["source"], duration_text)
+        said = ""
+        if active:
+            later = ", which was approved after this one was proposed" if active["version"] > v["version"] else ""
+            said = f'<p class="muted">Compared with v{active["version"]}, the version in force{later}.</p>'
+        items = [f"<li>{e(n)}</li>" for n in lines]
+        more = (f'<details><summary>{len(items) - CHANGES_SHOWN} more</summary><ul>{"".join(items[CHANGES_SHOWN:])}</ul>'
+                '</details>') if len(items) > CHANGES_SHOWN + 1 else ""
+        first = "".join(items[:CHANGES_SHOWN] if more else items)
+        return (f'<div class="wf-changes"><h3>What changes</h3>{said}<ul>{first}</ul>{more}<details><summary>The text, '
+                f'line by line</summary><pre class="diff">{self._diff(diff)}</pre></details></div>', marks)
 
     # ------------------------------------------------------------------------------------------ workflows
     @staticmethod

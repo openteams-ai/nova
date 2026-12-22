@@ -246,7 +246,7 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   owner retries it. A task whose state has one edge out with an `on_fail` (or a diversion) does not move the record
   by itself: the move waits for the edge's automations. When the state it names is a stop inside a status (a state
   the record's status field has no value for), the run goes back round to it, as for an edge back below.
-- **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. What counts as "already been through" comes from the graph: a depth-first walk from the start's state (and the states its automations divert to), along the edges as they are written, finds the edges that go back into a state the walk is still inside of: those are the loops. An edge that enters a cycle from a side branch, or joins two branches, is a way forward. The order the states are listed in does not matter (the diagram's "+ State" puts a new state after the state its first way in comes from, only to keep the list readable). Where it lands
+- **An edge back** (a send-back: an edge to a state the record has already been through) is a loop. What counts as "already been through" comes from the graph: a depth-first walk from the start's state (and the states its automations divert to), along the edges as they are written, finds the edges that go back into a state the walk is still inside of: those are the loops. An edge that enters a cycle from a side branch, or joins two branches, is a way forward. The order the states are listed in does not matter (a new state added in the diagram goes after the state its first way in comes from, only to keep the list readable). Where it lands
   decides what happens next:
   - *To a state the record's status has a value for*, the move changes the status, the run ends there, and a new
     run takes the record up in that state. A send-back resumes where it was sent: when that state has work of its
@@ -394,6 +394,14 @@ edge's name), an automation box or where a record enters (**Enters**), by a clic
 then Enter or Space). Its details open in the page's right-hand column on a wide window and under the graph on a
 narrow one; the graph stays in view with the selection marked. Escape or **Close** puts them away and gives focus back
 to what was selected; selecting the same thing again does too.
+
+Under **Versions**, each proposed version says **What changes** from the version in force, in the order of the flow:
+stages, work, ways out and automations that are new, changed or removed, and settings such as the title or the deadline.
+Its graph tags those parts **New** (with a solid ring) or **Changed** (dashed), says so in their accessible names, keeps
+the rings visible however far out it is zoomed and in the overview, and its key explains them; what was removed is only
+in the words. Parts are matched by id, so a part given a new id is one removed and one new; remarks and order are no
+change, except the order of an automated stage's work and ways out and of the automations on a way. The text's diff is
+folded under the words (**The text, line by line**). With no version in force, everything is new and nothing is marked.
 
 What the marks on the graph say:
 
@@ -1648,6 +1656,12 @@ whoever does it, or cancelled with its run, or the item has moved on to another 
 track as `notice.closed`), and the next tick closes any whose work ended another way. A due time counts from when the
 work opens, in real time.
 
+In the workflow editor a task's or decision's form has these under **When it is due** (`due`, `priority`,
+`escalate_to`) and **Who gets it** (`assign_to`, `default_to`, and a task's `people_role`). "Give it to" lists whoever
+started the run, the member fields of the record and of what the starter gave, and whoever did an earlier piece of work
+(`{{<id>.by}}`); "Due" is typed, with the run's date fields to pick from. A value the form does not list (a member's id, a
+longer placeholder) is shown as written and kept; `reassign_by` is written in the Text tab.
+
 ```json
 {
   "deadline": {
@@ -1995,7 +2009,10 @@ passed up, and only while an active agent is in the groups that may take the exi
 ## Change control
 
 1. Propose a change: **Workflows → (workflow) → Edit workflow**, or `POST /api/workflows` with `{source, note}`.
-   `POST /api/workflows/check` with `{source}` reports problems without proposing anything.
+   `POST /api/workflows/check` with `{source}` reports problems without proposing anything. Its `places` says, one for
+   each of `problems`, which part it is about (`at`, with the `field` or action `param` when the words tell, or the record
+   `type`), or `null` when there is no one place. In the editor's diagram such a problem is a button that selects the part
+   and puts you in the field, and its card or wire name is marked with "!".
    Nova checks it against the groups, skills, actions and schemes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
    agents may now do that they could not before.

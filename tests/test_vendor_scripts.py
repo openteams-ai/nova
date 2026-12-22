@@ -98,7 +98,7 @@ def test_a_page_loads_a_vendored_script_only_when_it_asks(hub):
     assert "/static/vendor/" not in app.layout({"me": None}, "Editor", "<p>x</p>")
 
 
-def test_the_workflow_s_page_loads_the_node_graph_and_the_editor_and_other_pages_do_not(hub):
+def test_the_workflow_s_page_and_its_editor_load_the_node_graph_and_other_pages_do_not(hub):
     app = App(hub, dev=True)
     owner = next(m["id"] for m in hub.members("person") if hub.is_policy_owner(m))
     wf = hub.workflows()[0]["workflow"].id
@@ -108,6 +108,7 @@ def test_the_workflow_s_page_loads_the_node_graph_and_the_editor_and_other_pages
         assert status == 200, path
         return body.decode()
 
-    assert page(f"/workflows/{wf}").count("/static/vendor/nodegraph.js?v=") == 1
-    for path in (f"/workflows/{wf}/edit", "/workflows", "/board"):
+    for path in (f"/workflows/{wf}", f"/workflows/{wf}/edit", "/workflows/new"):
+        assert page(path).count("/static/vendor/nodegraph.js?v=") == 1, path
+    for path in ("/workflows", "/board"):
         assert "nodegraph.js" not in page(path), path

@@ -915,10 +915,12 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wp-inline section{display:contents}.wp-inline section>h2{grid-column:1/-1;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);margin:0}
 .wp-below{margin-top:24px}
 /* ---- the workflow editor's graph: states, the automations on the way, ways out */
-.wf-canvas{padding:8px;min-height:160px}
-.wf-view .wf-canvas{max-height:min(80vh,760px)}  /* a tall diagram scrolls down and across inside its own box: its scrollbars are in reach */.wf-canvas svg{margin:0}
+.wf-canvas{min-height:160px;overflow:hidden}
+.wf-view .wf-canvas{max-height:min(80vh,760px)}  /* a tall diagram scrolls down and across inside its own box: its scrollbars are in reach */
+.ed-add>summary.btn{display:inline-flex}details.menu-pop.ed-add>ul{left:0;right:auto;padding:4px 0;list-style:none}
+.ed-add li button{display:block;width:100%;height:auto;min-height:32px;padding:4px 16px;border-radius:0;text-align:left;white-space:normal}
+.ed-said{font-weight:600}
 /* a workflow's page: the graph read only, and the details of what is selected beside it (under it on a narrow page) */
-.wf-view .wf-canvas{padding:0;overflow:hidden}
 .wf-split{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 .wf-hint{margin:6px 4px 0;font-size:13px}
 .wf-detail{scroll-margin-top:64px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:4px 16px 12px;min-width:0;overflow-wrap:anywhere}
@@ -939,46 +941,17 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wf-link:hover{text-decoration:underline}
 .wf-tag{display:inline-block;margin-left:6px;border-radius:var(--radius-sm);padding:0 6px;font-size:10px;line-height:15px;font-weight:700;background:var(--neutral);color:var(--fg);vertical-align:1px}
 .wf-tag.ai{background:var(--discovery-bg);color:var(--discovery-fg)}
-.wf-graph .fl-edge.auto{stroke-dasharray:1.5 4.5;stroke-linecap:round;stroke-width:2.2}
-.wf-elabel .ki-box{fill:var(--ki-automation)}.wf-elabel text.ki-t{fill:var(--ki-fg);font-size:9px;font-weight:700}
-.wf-elabel text.auto-t{fill:var(--subtle);font-size:9px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
-.wf-elabel text.n-t{font-size:10px;font-weight:700;fill:var(--subtle)}
-.wf-elabel.auto>rect:first-of-type{stroke-dasharray:2 3}
-.wf-view .wf-row{cursor:pointer}.wf-view .wf-row.sel .hit{fill:var(--selected-bg)}
 .key-auto path{stroke:var(--border-bold);stroke-width:2.2;stroke-dasharray:1.5 4.5;stroke-linecap:round;fill:none}
 .legend .auto-tag,.legend .n-mark,.lc-legend .n-mark{font-size:9px;line-height:14px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:0 4px;border-radius:var(--radius-sm);background:var(--neutral);color:var(--fg)}
 .legend .n-mark,.lc-legend .n-mark{background:var(--ki-automation);color:var(--ki-fg);text-transform:none}
-.wf-graph .fl-edge.sel{stroke:var(--brand);stroke-width:2.2}.wf-graph .fl-edge.fail{stroke:var(--danger)}
-.wf-graph .fl-arrowhead.sel{fill:var(--brand)}.wf-graph .fl-arrowhead.fail{fill:var(--danger)}
-.wf-node{cursor:pointer}.wf-node .box{fill:var(--raised);stroke:var(--border-bold);stroke-width:1.4}
-.wf-node.k-start .box{fill:var(--neutral);stroke-dasharray:4 3}
-.wf-node.k-do .box{fill:var(--surface);stroke:var(--ki-automation);stroke-dasharray:5 3}
-.wf-node.sel>.box,.wf-node:focus-visible>.box{stroke:var(--brand);stroke-width:2.4;stroke-dasharray:none}
-.wf-node text{fill:var(--fg);font:600 12px var(--font-sans)}.wf-node text.s{fill:var(--subtlest);font-size:11px;font-weight:500}
-.wf-node text.name{font-size:13px}.wf-node text.w{font-weight:500}
-.wf-node .tone{fill:var(--loz-default-bg,var(--neutral))}.wf-node .t-inprogress{fill:var(--loz-inprogress-fg)}
-.wf-node .t-moved{fill:var(--loz-moved-fg)}.wf-node .t-success{fill:var(--loz-success-fg)}.wf-node .t-removed{fill:var(--loz-removed-fg)}
-.wf-node .hit{fill:transparent}.wf-head:hover .hit,.wf-row:hover .hit{fill:var(--neutral-hover)}
-.wf-row.sel .hit{fill:var(--selected-bg);stroke:var(--brand)}.wf-head:focus-visible .hit,.wf-row:focus-visible .hit{stroke:var(--brand);stroke-width:2}
-.wf-node :focus,.wf-node:focus{outline:none}
-.wf-node .ki-box{fill:var(--ki-automation)}.wf-node .ki-box.k-task{fill:var(--ki-task)}.wf-node .ki-box.k-gate{fill:var(--ki-gate)}
-.wf-node text.ki-t{fill:var(--ki-fg);font-size:10px;font-weight:700}
-.wf-node .ai{fill:var(--discovery-bg)}.wf-node text.ai-t{fill:var(--discovery-fg);font-size:9px;font-weight:800}
-.wf-handle{fill:var(--surface);stroke:var(--brand);stroke-width:1.6;cursor:crosshair}.wf-handle:hover{fill:var(--brand)}
-.wf-elabel{cursor:pointer}.wf-elabel rect{fill:var(--surface);stroke:var(--border-bold)}
-.wf-elabel text{fill:var(--fg);font:600 11px var(--font-sans)}.wf-elabel.muted text{fill:var(--subtle);font-weight:500}
-.wf-elabel.alt rect{stroke-dasharray:4 3}.wf-elabel.alt text{font-weight:500}
-.wf-elabel.muted,.wf-elabel.fail{cursor:default}.wf-elabel.fail rect{stroke:var(--danger)}.wf-elabel.fail text{fill:var(--danger)}
-.wf-elabel.sel>rect:first-of-type,.wf-elabel:focus-visible>rect:first-of-type{stroke:var(--brand);stroke-width:2;fill:var(--selected-bg)}.wf-elabel:focus{outline:none}
-.wf-drag{pointer-events:none}
-/* ---- a workflow's page: the node graph (scripts/nodegraph). Its own stylesheet is layered, so these rules win */
+/* ---- the node graph (scripts/nodegraph): a workflow's page and editor, runs and records. Its own stylesheet is layered, so these rules win */
 .ng{scroll-margin-top:64px;background:var(--sunken);color:var(--fg);--xy-background-color:transparent;--xy-background-pattern-color:var(--border);
 --xy-minimap-background-color:var(--surface);--xy-minimap-mask-background-color:color-mix(in srgb,var(--sunken) 65%,transparent);
 --xy-minimap-node-background-color:var(--border-bold);--xy-controls-button-background-color:var(--surface);
 --xy-controls-button-background-color-hover:var(--neutral-hover);--xy-controls-button-color:var(--fg);
 --xy-controls-button-color-hover:var(--fg);--xy-controls-button-border-color:var(--border);
 --xy-attribution-background-color:var(--surface)}
-.wf-view .ng svg{margin:0}
+.ng svg{margin:0}
 /* React Flow places its panels by the classes top, left and right: "top" is also the top bar's */
 .ng .react-flow__panel{position:absolute;z-index:5;height:auto;padding:0;gap:0;border-bottom:0}
 .ng .react-flow__attribution{padding:2px 4px;background:var(--surface)}.ng .react-flow__attribution a{color:var(--subtle)}
@@ -1010,6 +983,7 @@ overflow:hidden;cursor:pointer}
 .ng .ng-row.plain .ng-text{line-height:15px}.ng .ng-row.plain .ng-l+.ng-l{padding-left:10px}
 .ng .ng-mark{flex:none;width:14px;height:14px;border-radius:var(--radius-xs);background:var(--ki-automation);color:var(--ki-fg);
 font:700 12px/14px var(--font-sans);text-align:center}
+.ng .ng-mark.k-problem{background:var(--danger-fg);color:var(--surface)}
 .ng .ng-mark.k-task{background:var(--ki-task)}.ng .ng-mark.k-gate{background:var(--ki-gate)}
 .ng .ng-ai{flex:none;padding:0 4px;border-radius:var(--radius-xs);background:var(--discovery-bg);color:var(--discovery-fg);font:800 12px/14px var(--font-sans)}
 .ng .ng-empty{padding:0 10px;color:var(--subtle);line-height:19px}
@@ -1023,6 +997,9 @@ font:700 12px/14px var(--font-sans);text-align:center}
 .ng .ng-node.sel{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand)}
 .ng .ng-port{width:11px;height:11px;min-width:0;min-height:0;border-radius:50%;border:2px solid var(--border-bold);background:var(--surface);cursor:default}
 .ng .ng-port.unused{visibility:hidden}
+.ng .ng-port.connectable{border-color:var(--brand);cursor:crosshair}.ng .ng-port.connectable:hover{background:var(--brand)}
+.ng .react-flow__connection-path{stroke:var(--brand);stroke-width:2.5}
+.ng .ng-row[data-pick]{cursor:pointer}
 .ng .react-flow__node:has(>.ng-node.sel)>.ng-port{border-color:var(--brand)}
 /* the wires, coloured by what takes them; dashed: only when its condition holds; dotted: with no one's click */
 .ng .ng-edge{fill:none;stroke:var(--ki-gate);stroke-width:2}
@@ -1049,6 +1026,19 @@ border-radius:var(--radius-pill);font:600 12px/16px var(--font-sans);white-space
 .ng .ng-unmarked>.ng-head{padding-left:10px}.ng .ng-unmarked>.ng-body{padding-left:10px}
 .ng .ng-unmarked>.ng-head:only-child{flex:1;align-items:center;border-radius:var(--radius-sm)}
 .ng .ng-mark.k-wait{background:transparent;color:var(--fg);box-shadow:inset 0 0 0 2px var(--fg)}
+/* what a proposal adds or changes: its word in a tag and a ring round it, solid for new, dashed for changed. The ring
+   is as wide on the screen however far out the view is, and the overview fills the new and outlines the changed */
+.ng-tag{flex:none;padding:0 5px;border:1px solid transparent;border-radius:var(--radius-xs);font:800 11px/13px var(--font-sans);white-space:nowrap}
+.ng-tag-new{background:var(--discovery-fg);color:var(--surface)}
+.ng-tag-changed{background:var(--loz-moved-bg);color:var(--loz-moved-fg);border:1px dashed var(--loz-moved-fg)}
+.ng .ng-flag:where(.ng-node,.ng-row,.ng-label){position:relative;outline:clamp(2px,calc(2px / var(--ng-zoom,1)),20px) solid var(--discovery-fg);outline-offset:1px}
+.ng .ng-flag-changed:where(.ng-node,.ng-row,.ng-label){outline-color:var(--loz-moved-fg);outline-style:dashed}
+.ng .ng-row.ng-flag{outline-offset:-1px}
+.ng .ng-node>.ng-tag,.ng .ng-label>.ng-tag{position:absolute;right:8px;bottom:calc(100% - 5px)}
+.ng .react-flow__minimap-node.ng-name.ng-flag{display:inline}
+.ng .react-flow__minimap-node.ng-flag{vector-effect:non-scaling-stroke;stroke-width:2px}
+.ng .react-flow__minimap-node.ng-flag-new{fill:var(--discovery-fg);stroke:var(--discovery-fg)}
+.ng .react-flow__minimap-node.ng-flag-changed{fill:var(--surface);stroke:var(--loz-moved-fg);stroke-dasharray:3 2}
 /* a box not reached: the quiet surface and text and a dashed edge, never a faded copy (a faded pill is under 4.5:1) */
 .ng .ng-node.dim{background:var(--sunken);border-style:dashed;color:var(--subtle)}
 .ng .ng-node.dim>.ng-head{background:transparent;color:var(--subtle)}.ng .ng-node.ng-step.dim:hover{background:var(--sunken);color:var(--subtle)}
@@ -1101,7 +1091,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .subtasks .row .t{flex:1;min-width:0}.subtasks .row.skipped{color:var(--subtle)}
 
 /* ---- workflow diagram */
-.flowwrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:auto;padding:4px}
+.flowwrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:auto}
 .flowwrap svg{display:block;margin:0 auto}
 .fl-edge{fill:none;stroke:var(--border-bold);stroke-width:1.6}.fl-edge.cond{stroke-dasharray:5 4}
 .fl-arrowhead{fill:var(--border-bold)}
@@ -1115,6 +1105,8 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .fl-node.sel rect.box{stroke:var(--brand);stroke-width:2.6}.fl-node.click{cursor:pointer}.fl-node.click:hover rect.box{stroke:var(--brand)}
 .fl-node:focus-visible{outline:2px solid var(--focus)}
 .fl-node .ai{fill:var(--discovery-bg)}.fl-node text.ai-t{fill:var(--discovery-fg);font-size:9px;font-weight:800}
+.legend-fold summary{min-height:32px;margin:0 4px;font-size:12px;line-height:32px;color:var(--subtle);cursor:pointer}
+@media (min-width:641px){.legend-fold summary{display:none}}
 .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;line-height:16px;color:var(--subtle);margin:8px 4px}
 .legend span{display:inline-flex;align-items:center;gap:4px}
 .legend .ki{display:inline-grid;gap:0}  /* a key's letter stands in the middle of its badge */
@@ -1127,7 +1119,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 margin-bottom:-2px;box-shadow:inset 0 -2px 0 transparent}
 .ed-tabs button:hover,.ed-tabs [role=tab]:hover{background:transparent;color:var(--fg);box-shadow:inset 0 -2px 0 var(--border-bold)}
 .ed-tabs button.on,.ed-tabs [aria-selected=true]{color:var(--selected-fg);box-shadow:inset 0 -2px 0 var(--selected-fg)}
-.ed{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
 @media (max-width:1100px){.ed{grid-template-columns:minmax(0,1fr)}}
 .ed-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
 .ed-panel{background:var(--raised);border-radius:var(--radius);box-shadow:var(--shadow-raised);padding:4px 16px 16px;min-width:0}
@@ -1145,6 +1137,8 @@ flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .ed-bar:has(.ed-problems){position:static}
 .ed-bar .status{flex:1;min-width:min(220px,100%)}.ed-bar input{width:auto;flex:1;min-width:min(200px,100%);margin:0}
 .ed-problems{margin:4px 0 0;padding-left:16px;color:var(--danger-fg)}
+.ed-go{all:unset;cursor:pointer;vertical-align:top;text-decoration:underline;overflow-wrap:anywhere}
+.ed-go:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .bad-json{border-color:var(--danger)!important}
 
 /* ---- the record type builder: the form, and what modules added beside it (read only) */
@@ -2319,11 +2313,15 @@ function editor(root, boot) {
     for (const e of d.edge) e.do = list(e.do);
     return d;
   }
+  const keys = root.querySelectorAll(".legend-fold"), phone = matchMedia("(max-width:640px)");
+  const fold = () => keys.forEach((d) => { d.open = !phone.matches; });  // on a phone the key waits to be asked for
+  phone.addEventListener("change", fold); fold();
   let wf = boot.data ? norm(boot.data) : null;
   let words = boot.words || {};  // each condition, in words (the hub says them)
   let sel = null;  // what the panel edits: { type: "start" | "state" | "work" | "edge" | "do", obj, owner }
   let tab = wf ? "visual" : "toml", lastSent = null, lastRes = null, timer = null, checking = 0;
   let sayers = [];  // the panel's "reads as" lines, refreshed when the hub says the conditions
+  let bad = new Set(), lastShown = null;  // the parts of the model the problems shown are about
 
   const canvas = root.querySelector(".wf-canvas"), panel = root.querySelector("#wf-panel");
   const tomlBox = root.querySelector("#wf-toml"), status = root.querySelector("#wf-status");
@@ -2363,13 +2361,14 @@ function editor(root, boot) {
   // ---- the states, as the workflow's page shows them, each part a button that selects it
   function choose(type, obj, owner) {
     if (ro) { view(type, obj, owner); return; }
-    sel = obj ? { type, obj, owner } : null; redraw(); renderPanel();
+    sel = obj ? { type, obj, owner } : null; showGraph(); renderPanel();
   }
   // ---- read only: what a click on a state, a way out or an automation says (boot.details, built by the hub from the
   // compiled workflow: nova/web/flow_details.py). The panel sits under the graph (a page has no side column), never
   // over it; the one selected is drawn marked; Escape or Close puts it away and gives focus back to what was selected.
   const det = boot.details || null;
   let viaKey = false;  // the last activation came from the keyboard: focus goes to the panel
+  let byKey = false;  // in the editor, the last thing done was a key
   const detail = ro ? root.querySelector(".wf-detail") : null, split = ro ? root.querySelector(".wf-split") : null;
   const sayEl = ro ? root.querySelector("[data-wf-say]") : null;
   const keyOf = (type, obj, owner) => type === "state" ? "state:" + obj.id : type === "edge" ? "edge:" + obj.id
@@ -2383,7 +2382,7 @@ function editor(root, boot) {
     const keyed = keyOf(type, obj, owner);
     if (sel && sel.key === keyed && !opt.anchor) { closeView(true); return; }  // the same again puts it away
     sel = { type, obj, owner, key: keyed, anchor: opt.anchor || (type === "do" ? obj.id : null) };
-    redraw();
+    showGraph();
     showView(!!opt.keyboard);
   }
   function showView(keyboard) {
@@ -2404,7 +2403,7 @@ function editor(root, boot) {
     sel = null;
     if (detail) { detail.hidden = true; detail.textContent = ""; }
     if (sayEl) sayEl.textContent = "Details closed.";
-    redraw();
+    showGraph();
     if (refocus && key) focusKey(key);
   }
   function renderDetail(d) {
@@ -2438,27 +2437,35 @@ function editor(root, boot) {
   // ---- the workflow as a graph: each state a box with its work, each automation a box of its own on the way (it is
   // a stop the record passes through), each way out an arrow, named on its first leg. An automation that only sends
   // the record elsewhere is no stop: on an edge it is an arrow of its own (named by its title), and where a record
-  // enters by one it is said on the state it enters. Select anything to change it; drag from a state's handle onto
-  // another state to add a way out between them.
-  const SW = 236, AW = 200, AH = 46, GX = 28, GY = 58, PAD = 20, LINE = 19, LINE2 = 32, LANE = 16;
-  // the read-only graph's boxes are parts of the page, so their words keep to the page's type scale
-  const W_FONT = FONT(12, 500), S_FONT = FONT(ro ? 12 : 11, 500), N_FONT = FONT(ro ? 14 : 13, 600), B_FONT = FONT(12, 600),
-    L_FONT = FONT(ro ? 12 : 11, 600), STEP = ro ? 15 : 13;  // STEP: a further quiet line
+  // enters by one it is said on the state it enters. In the editor, select anything to change it; drag from a state's
+  // right-hand port onto a state to add a way out between them.
+  const SW = 236, AW = 200, AH = 46, LINE = 19, LINE2 = 32, STEP = 15;  // STEP: a further quiet line
+  // the boxes are parts of the page, so their words keep to the page's type scale
+  const W_FONT = FONT(12, 500), S_FONT = FONT(12, 500), N_FONT = FONT(14, 600), B_FONT = FONT(12, 600), L_FONT = FONT(12, 600);
+  // what a proposed version adds or changes (boot.marks, nova/web/flow_changes.py): a tag on the part, which rings it,
+  // and in its accessible name
+  const marks = boot.marks || {};
+  const mk = (kind, o) => (marks[kind] || {})[o.id];
+  const tagOf = (m) => (m ? { t: m, k: m.toLowerCase() } : undefined);
+  const TAG_W = 62;  // the room a row's tag takes
+  const saidNew = (m, t) => (m ? t + ", " + m.toLowerCase() : t);
   function workLines(w, kind, room) {  // a work's title and who does it: one line when they fit, else two
+    const title = stepTitle(w);
     const who = kind === "task" || kind === "gate" ? (w.role ? roleName(w.role) : "") : kind === "wait" ? timingOf(w) || "waits" : "";
-    const one = stepTitle(w) + (who ? " · " + who : "");
+    const one = title + (who ? " · " + who : "");
     if (textWidth(one, W_FONT) <= room) return [{ t: one }];
-    if (!who) return wrapText(stepTitle(w), room, W_FONT, 2).map((t) => ({ t }));
-    return [{ t: fit(stepTitle(w), room, W_FONT) }, { t: fit(who, room, S_FONT), s: true }];
+    if (!who) return wrapText(title, room, W_FONT, 2).map((t) => ({ t }));
+    return [{ t: fit(title, room, W_FONT) }, { t: fit(who, room, S_FONT), s: true }];
   }
   const ACTION_NAMES = { "record.update": "Changes the record", "record.create": "Makes a record", "record.child": "Makes a record under it",
     "record.comment": "Writes a comment", "record.advance": "Moves a record on", "message.send": "Sends a message",
     "notice.send": "Tells people", "workflow.start": "Starts a workflow", "context.set": "Keeps values", "booking.book": "Books a slot" };
   const actionName = (id) => ACTION_NAMES[id] || human(String(id).split(".").pop());  // words, never the action's id
   const doKind = (a) => a.block ? ((cat.blocks || {})[a.block] || {}).title || "a block" : a.action ? actionName(a.action) : "automation";
-  const inWords = (a) => wrapText("↳ enters here when " + said(a.when), SW - 22, S_FONT, 2);
+  const inWords = (a) => wrapText("↳ enters here when " + said(a.when), SW - 22 - (mk("do", a) ? TAG_W : 0), S_FONT, 2);
   function nodes() {
-    const ns = new Map(), add = (n) => (ns.set(n.id, n), n);
+    const ns = new Map();
+    const add = (n) => { while (ns.has(n.id)) n.id += "'"; ns.set(n.id, n); return n; };  // an id typed twice is two boxes
     const entries = new Map(), diverts = [];
     for (const a of wf.start.do) if (routeOnly(a) && stateById(a.to)) (entries.get(a.to) || entries.set(a.to, []).get(a.to)).push(a);
     add({ id: "@start", kind: "start", obj: wf.start, w: 96, h: 40 });
@@ -2466,26 +2473,29 @@ function editor(root, boot) {
       const ins = entries.get(s.id) || [], inLines = ins.map(inWords);
       const rows = s.work.map((w) => {
         const kind = kindOf("work", w), ai = agentsMay(w, kind);
-        const lines = workLines(w, kind, SW - 29 - (ai ? 40 : 10));
+        const lines = workLines(w, kind, SW - 29 - (ai ? 40 : 10) - (mk("work", w) ? TAG_W : 0));
         return { w, kind, ai, lines, h: lines.length > 1 ? LINE2 : LINE };
       });
+      const note = bad.has(s) ? "! problem" : automated(s) ? "automated" : outOf(s.id).length ? "" : "ends here";
+      // in the editor a card is only as wide as its words, so a small workflow is seen whole
+      const w = ro ? SW : Math.min(SW, Math.ceil(Math.max(130, 32 + textWidth(stateName(s.id), N_FONT) + textWidth(note, S_FONT),
+        ...rows.flatMap((r) => r.lines.map((l) => textWidth(l.t, W_FONT) + (r.ai ? 77 : 47))),
+        ...inLines.flatMap((ls) => ls.map((t) => textWidth(t, S_FONT) + 30)))));
       const h = 38 + inLines.reduce((t, l) => t + LINE + STEP * (l.length - 1), 0)
         + (rows.length ? rows.reduce((t, r) => t + r.h, 0) : LINE) + 14;
-      add({ id: "s:" + s.id, kind: "state", obj: s, w: SW, h, rows, ins, inLines });
+      add({ id: "s:" + s.id, kind: "state", obj: s, w, h, rows, ins, inLines, note });
     }
     const chains = [];
     const chain = (e, type, from) => {
-      const ids = [from], at = type === "start" ? "start" : wf.edge.indexOf(e);
-      e.do.forEach((a, i) => {
+      const ids = [from], on = type === "start" ? "start" : e.id;
+      e.do.forEach((a) => {
         if (routeOnly(a)) {  // drawn from the stop before it (where what it reads was done), never a stop itself
           if (type !== "start" && stateById(a.to)) diverts.push({ a, e, from: ids[ids.length - 1], to: "s:" + a.to });
           return;
         }
-        const id = `a:${type}:${at}:${i}`;
         // its title in whole words on up to three lines, and when it runs (or what does it) on up to two
         const tl = wrapText(stepTitle(a), AW - 46, B_FONT, 3), sl = wrapText(a.when ? "only when " + said(a.when) : doKind(a), AW - 46, S_FONT, 2);
-        add({ id, kind: "do", obj: a, owner: e, w: AW, h: AH + 15 * (tl.length - 1) + STEP * (sl.length - 1), tl, sl });
-        ids.push(id);
+        ids.push(add({ id: `a:${on}:${a.id}`, kind: "do", obj: a, owner: e, w: AW, h: AH + 15 * (tl.length - 1) + STEP * (sl.length - 1), tl, sl }).id);
       });
       if (e.to && stateById(e.to)) ids.push("s:" + e.to);
       chains.push({ e, type, ids });
@@ -2494,85 +2504,62 @@ function editor(root, boot) {
     for (const e of wf.edge) if (stateById(e.from)) chain(e, "edge", "s:" + e.from);
     return { ns, chains, diverts };
   }
-  function layout(ns, chains, diverts) {
-    const out = new Map([...ns.keys()].map((k) => [k, []]));
-    const link = (a, b) => { if (a !== b && out.has(a) && out.has(b)) out.get(a).push(b); };
-    for (const c of chains) for (let i = 1; i < c.ids.length; i++) link(c.ids[i - 1], c.ids[i]);
-    for (const d of diverts) link(d.from, d.to);
-    for (const n of ns.values()) if (n.kind === "do") { if (n.obj.to && stateById(n.obj.to)) link(n.id, "s:" + n.obj.to); if (n.obj.on_fail && stateById(n.obj.on_fail)) link(n.id, "s:" + n.obj.on_fail); }
-    // the ways back (to a state already on the path) are not counted: what is left is drawn left to right
-    const back = new Set(), seen = new Set(), stack = new Set(), order = [];
-    const dfs = (v) => { seen.add(v); stack.add(v); for (const w of out.get(v)) { if (stack.has(w)) back.add(v + ">" + w); else if (!seen.has(w)) dfs(w); } stack.delete(v); order.push(v); };
-    dfs("@start");
-    for (const k of ns.keys()) if (!seen.has(k)) dfs(k);
-    const rank = new Map();
-    for (const v of order.reverse()) { if (!rank.has(v)) rank.set(v, 0); for (const w of out.get(v)) if (!back.has(v + ">" + w)) rank.set(w, Math.max(rank.get(w) || 0, rank.get(v) + 1)); }
-    // top to bottom: each rank a row; a row is ordered by where what leads into it sits, so arrows cross less
-    const rows = [], preds = new Map([...ns.keys()].map((k) => [k, []]));
-    for (const [v, ws] of out) for (const w of ws) if (!back.has(v + ">" + w)) preds.get(w).push(v);
-    for (const v of order) (rows[rank.get(v)] = rows[rank.get(v)] || []).push(v);
-    const at = new Map();
-    rows.forEach((r) => {
-      if (!r) return;
-      const bary = (v) => { const ps = preds.get(v).filter((u) => at.has(u)); return ps.length ? ps.reduce((t, u) => t + at.get(u), 0) / ps.length : 1e9; };
-      r.sort((a, b) => bary(a) - bary(b));
-      const n = r.length; r.forEach((v, i) => at.set(v, (i + 0.5) / n));
-    });
-    const rowW = rows.map((r) => (r || []).reduce((t, v) => t + ns.get(v).w, 0) + Math.max(0, (r || []).length - 1) * GX);
-    const W = Math.max(320, ...rowW);
-    let y = PAD;
-    rows.forEach((r, i) => {
-      if (!r) return;
-      let x = PAD + (W - rowW[i]) / 2;
-      const h = Math.max(...r.map((v) => ns.get(v).h));
-      for (const v of r) { const n = ns.get(v); n.x = x; n.y = y + (h - n.h) / 2; n.rt = y; n.rb = y + h; x += n.w + GX; }  // rt, rb: the row's top and bottom
-      y += h + GY;
-    });
-    return { back, width: W + 2 * PAD, height: y - GY + PAD };
-  }
-  // ---- read only: the graph is drawn by the node graph component (window.NovaNodeGraph, a vendored script the page asks
-  // for): nodes() is the model and the sizes of the boxes, graphData() says it in plain data, and the component lays it
-  // out, draws it and says what was picked
-  let graph = null;
-  const chosen = new Map();  // what a pick of the graph does
+  // ---- the graph is drawn by the node graph component (window.NovaNodeGraph, a vendored script the page asks for):
+  // nodes() is the model and the sizes of the boxes, graphData() says it in plain data, and the component lays it out,
+  // draws it and says what was picked and, in the editor, what was joined or deleted
+  let graph = null, marked = null;  // marked: the pick of what the editor's panel is open on
+  const chosen = new Map(), stages = new Map();  // what a pick of the graph does; the state of each box that takes wires
   function graphData() {
-    const { ns, chains, diverts } = nodes(), { back } = layout(ns, chains, diverts);
+    const { ns, chains, diverts } = nodes();
     const isSel = (o) => !!sel && sel.obj === o;
     const edgeOn = (e) => isSel(e) || (!!sel && sel.type === "do" && sel.owner === e);
-    const can = (pick, fn) => { chosen.set(pick, fn); return pick; };
-    chosen.clear();
+    const can = (pick, fn, obj) => {
+      if (!ro) { while (chosen.has(pick)) pick += "'"; if (sel && sel.obj === obj) marked = pick; }
+      chosen.set(pick, fn);
+      return pick;
+    };
+    chosen.clear(); stages.clear(); marked = null;
+    const flawed = (o) => bad.has(o), ailing = (o) => (flawed(o) ? " — has a problem" : "");
+    const flag = { t: "!", k: "problem" };
     const boxes = [...ns.values()].map((n) => {
       const box = { id: n.id, kind: n.kind, w: n.w, h: n.h };
-      if (n.kind === "start") return Object.assign(box, { pill: true, title: "Enters", on: isSel(n.obj),
-        label: "Where a record enters", pick: can("start", () => choose("start", wf.start)) });
+      if (n.kind === "start") return Object.assign(box, { pill: true, title: (flawed(n.obj) ? "! " : "") + "Enters", tag: tagOf(marks.start), on: isSel(n.obj),
+        label: saidNew(marks.start, "Where a record enters") + ailing(n.obj), pick: can("start", () => choose("start", wf.start), wf.start) });
       if (n.kind === "do") {
         const a = n.obj;
-        return Object.assign(box, { mark: { t: "A", k: "automation" }, title: n.tl, lines: n.sl, on: isSel(a),
+        return Object.assign(box, { mark: flawed(a) ? flag : { t: "A", k: "automation" }, title: n.tl, lines: n.sl, tag: tagOf(mk("do", a)), on: isSel(a),
           tip: `${stepTitle(a)} — done automatically (${doKind(a)})${a.when ? ", only when " + said(a.when) : ""}`,
-          label: "Automation: " + stepTitle(a), pick: can(keyOf("do", a, n.owner), () => choose("do", a, n.owner)) });
+          label: saidNew(mk("do", a), "Automation: " + stepTitle(a)) + ailing(a), pick: can(keyOf("do", a, n.owner), () => choose("do", a, n.owner), a) });
       }
-      const s = n.obj, ends = !outOf(s.id).length, note = automated(s) ? "automated" : ends ? "ends here" : "";
+      const s = n.obj, ends = !outOf(s.id).length, note = n.note;
       const ins = n.ins.map((a, k) => ({  // a record already further on enters here, when its condition holds
         h: LINE + STEP * (n.inLines[k].length - 1), lines: n.inLines[k].map((t) => ({ t, s: true })), on: isSel(a),
-        title: `${stepTitle(a)}: a record enters here when ${said(a.when)}`,
-        pick: can(`in:${s.id}:${k}`, () => choose("do", a, wf.start)) }));
+        title: `${stepTitle(a)}: a record enters here when ${said(a.when)}`, label: saidNew(mk("do", a), "Enters here: " + stepTitle(a)) + ailing(a),
+        mark: flawed(a) ? flag : undefined, tag: tagOf(mk("do", a)),
+        pick: can(`in:${s.id}:${k}`, () => choose("do", a, wf.start), a) }));
       const rows = n.rows.map((r) => {
         const w = r.w, ki = r.kind === "gate" ? ["gate", "D"] : r.kind === "task" ? ["task", "T"] : ["automation", "A"];
         const who = det && det.states[s.id] && (det.states[s.id].agents || {})[w.id];  // the agents that could take it, by name
-        return { h: r.h, mark: { t: ki[1], k: ki[0] }, lines: r.lines, ai: r.ai, on: isSel(w) || (!!sel && sel.anchor === w.id),
+        return { h: r.h, mark: flawed(w) ? flag : { t: ki[1], k: ki[0] }, lines: r.lines, ai: r.ai, tag: tagOf(mk("work", w)), on: isSel(w) || (!!sel && sel.anchor === w.id),
           title: stepTitle(w) + (w.role ? " · " + roleName(w.role) : "") + (timingOf(w) ? " — " + timingOf(w) : "")
             + (r.ai ? " — an agent here could do it" + (who && who.length ? ": " + who.join(", ") : "") : ""),
-          pick: can(`work:${s.id}:${w.id}`, () => choose("work", w, s)) };
+          label: saidNew(mk("work", w), `${ki[0] === "gate" ? "Decision" : ki[0] === "task" ? "Task" : "Automation"}: ${stepTitle(w)}`) + ailing(w),
+          pick: can(`work:${s.id}:${w.id}`, () => choose("work", w, s), w) };
       });
       return Object.assign(box, { title: fit(stateName(s.id), n.w - 24 - (note ? textWidth(note, S_FONT) + 8 : 0), N_FONT),
-        note, tone: TONES[s.tone] || "default", rows: [...ins, ...rows], lines: s.work.length ? [] : [ends ? "No work here" : "No work here: it waits"],
-        on: isSel(s), tip: stateName(s.id) + (s.help ? " — " + s.help : ""), label: "State: " + stateName(s.id),
-        pick: can("state:" + s.id, () => choose("state", s)) });
+        note, tag: tagOf(mk("state", s)), tone: TONES[s.tone] || "default", rows: [...ins, ...rows], lines: s.work.length ? [] : [ends ? "No work here" : "No work here: it waits"],
+        on: isSel(s), tip: stateName(s.id) + (s.help ? " — " + s.help : ""), label: saidNew(mk("state", s), "State: " + stateName(s.id)) + ailing(s),
+        connect: !ro, pick: can("state:" + s.id, () => choose("state", s), s) });
     });
-    const wires = [];
-    const wire = (from, to, o) => wires.push(Object.assign({ id: "w" + wires.length, from, to,
-      back: from === to || back.has(from + ">" + to) }, o));
-    const named = (text, tip, label, pick, fn) => ({ text: fit(text, 210, L_FONT), tip, label, pick: can(pick, fn) });
+    for (const n of ns.values()) if (n.kind === "state") stages.set(n.id, n.obj);
+    const wires = [], used = new Set();
+    const wire = (id, from, to, o) => {  // a wire keeps its id as others come and go, so its name keeps the focus
+      while (used.has(id)) id += "'";
+      used.add(id);
+      wires.push(Object.assign({ id, from, to }, o));
+    };
+    const named = (text, tip, label, pick, fn, obj) => ({ text: fit((flawed(obj) ? "! " : "") + text, 210, L_FONT), tip,
+      label: label + ailing(obj), pick: can(pick, fn, obj) });
     // a name alone ("Withdraw the submission") is the same on many ways: what is read aloud says from where to where
     const fromTo = (e, to) => ", from " + stateName(e.from) + (to ? " to " + stateName(to) : ", not going anywhere yet");
     const byId = new Map(boxes.map((b) => [b.id, b]));
@@ -2584,10 +2571,11 @@ function editor(root, boot) {
       const when = e.when ? (auto ? " — when " : " — offered only when ") + said(e.when) : auto ? " — otherwise" : "";
       const more = (auto ? "; taken automatically, with no one's click" : "") + (n ? `; runs ${n} automation${n === 1 ? "" : "s"} on the way` : "");
       const tip = (c.type === "start" ? "where a record enters" : name + when) + more;
-      const label = c.type === "start" ? tip : name + fromTo(e, stateById(e.to) && e.to) + when + more;
+      const m = c.type !== "start" && mk("edge", e);
+      const label = c.type === "start" ? tip : saidNew(m, name + fromTo(e, stateById(e.to) && e.to) + when + more);
       const pickE = () => choose(c.type === "start" ? "start" : "edge", e);
       const pickKey = c.type === "start" ? "start" : "edge:" + e.id;
-      const own = "w" + wires.length;  // the wire that carries the name
+      const way = c.type === "start" ? "start" : "e:" + e.id, own = way + ":1";  // own: the wire that carries the name
       for (const id of c.ids) {  // its automations are read after the state it leaves, way by way
         const box = byId.get(id);
         if (box.kind !== "do") continue;
@@ -2595,25 +2583,25 @@ function editor(root, boot) {
         box.label += c.type === "start" ? ", on the way a record enters" : ", on " + name + " from " + stateName(e.from);
       }
       if (c.ids.length === 1) {  // nowhere to go yet: a stub, still named and selectable
-        wire(c.ids[0], null, Object.assign({ cond: true, on },
-          c.type !== "start" ? Object.assign(named(name + " → ?", tip + " (choose where it goes)", label + " (choose where it goes)", pickKey, pickE), { auto, count: n }) : {}));
+        wire(own, c.ids[0], null, Object.assign({ cond: true, on },
+          c.type !== "start" ? Object.assign(named(name + " → ?", tip + " (choose where it goes)", label + " (choose where it goes)", pickKey, pickE, e), { auto, count: n }) : {}));
         continue;
       }
       for (let i = 1; i < c.ids.length; i++) {  // its name on its first leg
-        wire(c.ids[i - 1], c.ids[i], Object.assign({ cond, on, auto },
-          i === 1 && c.type !== "start" ? Object.assign(named(name, tip, label, pickKey, pickE), { count: n }) : {}));
+        wire(way + ":" + i, c.ids[i - 1], c.ids[i], Object.assign({ cond, on, auto },
+          i === 1 && c.type !== "start" ? Object.assign(named(name, tip, label, pickKey, pickE, e), { count: n, tag: tagOf(m) }) : {}));
       }
     }
     for (const d of diverts) {  // a way the edge may go instead, when its condition holds
       const tip = `${stepTitle(d.a)}: ${edgeName(d.e)} goes to ${stateName(d.a.to)} instead when ${said(d.a.when)}`;
-      const label = stepTitle(d.a) + fromTo(d.e, d.a.to) + (d.e.to ? " instead of " + stateName(d.e.to) : "") + ", on " + edgeName(d.e) + ", when " + said(d.a.when);
-      wire(d.from, d.to, Object.assign({ cond: true, alt: true, on: isSel(d.a) },
-        named(stepTitle(d.a), tip, label, keyOf("do", d.a, d.e), () => choose("do", d.a, d.e))));
+      const label = saidNew(mk("do", d.a), stepTitle(d.a) + fromTo(d.e, d.a.to) + (d.e.to ? " instead of " + stateName(d.e.to) : "") + ", on " + edgeName(d.e) + ", when " + said(d.a.when));
+      wire(`d:${d.e.id}:${d.a.id}`, d.from, d.to, Object.assign({ cond: true, alt: true, on: isSel(d.a), tag: tagOf(mk("do", d.a)) },
+        named(stepTitle(d.a), tip, label, keyOf("do", d.a, d.e), () => choose("do", d.a, d.e), d.a)));
     }
     for (const n of ns.values()) if (n.kind === "do") {  // an automation that sends the record on, or back when it fails
       for (const [k, fail] of [["to", false], ["on_fail", true]]) {
         if (!n.obj[k] || !stateById(n.obj[k])) continue;
-        wire(n.id, "s:" + n.obj[k], { fail, cond: true, muted: !fail, text: fail ? "if it fails" : "sends it on",
+        wire(n.id + ":" + k, n.id, "s:" + n.obj[k], { fail, cond: true, muted: !fail, text: fail ? "if it fails" : "sends it on",
           tip: (fail ? "if it fails, to " : "and sends it to ") + stateName(n.obj[k]) });
       }
     }
@@ -2629,11 +2617,19 @@ function editor(root, boot) {
     if (!wf) return;
     try {
       if (!window.NovaNodeGraph) throw new Error("the node graph's script is not there");
-      const props = Object.assign(graphData(), { selected: sel ? sel.key : null,
+      const data = graphData();
+      const props = Object.assign(data, { selected: ro ? sel && sel.key : marked,
         label: "The workflow as a graph: its states, the automations on the way, and the ways out" });
       if (graph) graph.update(props);
       else graph = window.NovaNodeGraph.create(canvas, Object.assign(props, { storageKey: boot.graph || null,
-        onPick: (pick, how) => { const fn = chosen.get(pick); if (!fn) return; viaKey = !!(how && how.keyboard); fn(); viaKey = false; } }));
+        onPick: (pick, how) => {
+          if (pick === null) { if (sel) choose(null); return; }  // a click on the drawing beside everything
+          const fn = chosen.get(pick);
+          if (!fn) return;
+          viaKey = !!(how && how.keyboard); fn(); viaKey = false;
+        } }, ro ? {} : {
+        onConnect: (from, to) => { const a = stages.get(from), b = stages.get(to); if (a && b) addEdge(a, b); },
+        onDelete: (pick) => { const fn = chosen.get(pick); if (fn) { fn(); removeSelected(); } } }));
     } catch (err) {
       console.error(err);
       graph = null;
@@ -2641,306 +2637,65 @@ function editor(root, boot) {
       canvas.append(el("p", { class: "muted" }, "The graph could not be loaded. Reload the page to try again."));
     }
   }
-  function redraw() {
-    if (ro) { showGraph(); return; }
-    canvas.textContent = "";
-    if (!wf) return;
-    const { ns, chains, diverts } = nodes(), { back, width, height } = layout(ns, chains, diverts);
-    const lanes = { left: 0, right: 0 };
-    const sends = [...ns.values()].filter((n) => n.kind === "do").flatMap((n) => [n.obj.to, n.obj.on_fail]
-      .filter((t) => t && stateById(t)).map((t) => n.id + ">s:" + t));
-    // a forward arrow drawn straight would run under a box between its ends (a way that skips the automations
-    // another way between the same states goes through): it goes round, in a lane of its own like a way back
-    const bez = (x1, y1, x2, y2, c, t) => { const u = 1 - t;
-      return [u * u * u * x1 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x2,
-        u * u * u * y1 + 3 * u * u * t * (y1 + c) + 3 * u * t * t * (y2 - c) + t * t * t * y2]; };
-    const straight = (A, B) => { const x1 = A.x + A.w / 2, y1 = A.y + A.h, x2 = B.x + B.w / 2, y2 = B.y - 2;
-      return [x1, y1, x2, y2, Math.max(20, (y2 - y1) / 2)]; };
-    const blocked = (a, b) => {
-      const A = ns.get(a), B = ns.get(b), [x1, y1, x2, y2, c] = straight(A, B);
-      if (y2 <= y1) return false;
-      for (let i = 1; i < 24; i++) {
-        const [x, y] = bez(x1, y1, x2, y2, c, i / 24);
-        for (const n of ns.values()) if (n !== A && n !== B && x > n.x - 4 && x < n.x + n.w + 4 && y > n.y - 4 && y < n.y + n.h + 4) return true;
-      }
-      return false;
-    };
-    const legs = [...chains.flatMap((c) => c.ids.slice(1).map((v, i) => [c.ids[i], v])), ...diverts.map((d) => [d.from, d.to]),
-      ...sends.map((k) => k.split(">"))];
-    // a way drawn round goes on the side where its way out and in crosses fewer boxes beside its ends (the right
-    // when it is even)
-    const beside = (n, side) => [...ns.values()].filter((m) => m !== n && m.y < n.y + n.h / 2 + 8 && m.y + m.h > n.y + n.h / 2 - 8
-      && (side === "left" ? m.x < n.x : m.x > n.x)).length;
-    const sideOf = new Map();
-    for (const [a, b] of legs) if (back.has(a + ">" + b) || blocked(a, b)) {
-      const A = ns.get(a), B = ns.get(b);
-      sideOf.set(a + ">" + b, beside(A, "left") + beside(B, "left") < beside(A, "right") + beside(B, "right") ? "left" : "right");
-    }
-    const count = (side) => legs.filter(([a, b]) => sideOf.get(a + ">" + b) === side).length;
-    const nl = count("left"), nr = count("right"), off = nl ? nl * LANE + 60 : 0;
-    if (off) for (const n of ns.values()) n.x += off;  // room on the left for its lanes
-    const Wd = off + width + nr * LANE + (nr ? 90 : 0), H = height;
-    const svg = sv("svg", { class: "wf-graph", viewBox: `0 0 ${Wd} ${H}`, width: Wd, height: H,
-      role: "group", "aria-label": "The workflow as a graph: its states, the automations on the way, and the ways out" });
-    const mid = "wfa" + (++flowSeq), defs = sv("defs");
-    for (const [k, cls] of [["", "fl-arrowhead"], ["-f", "fl-arrowhead fail"], ["-s", "fl-arrowhead sel"]]) {
-      const m = sv("marker", { id: mid + k, viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" });
-      m.append(sv("path", { d: "M0 0L10 5L0 10z", class: cls })); defs.append(m);
-    }
-    svg.append(defs);
-    const edgesG = sv("g"), labelsG = sv("g"), nodesG = sv("g");
-    svg.append(edgesG, nodesG, labelsG);
-    const isSel = (o) => !!sel && sel.obj === o;
-    const act = (g, label, fn, key) => {
-      g.setAttribute("tabindex", "0"); g.setAttribute("role", "button"); g.setAttribute("aria-label", label);
-      if (ro && key) { g.setAttribute("data-pick", key); g.setAttribute("aria-pressed", String(!!sel && sel.key === key)); }
-      g.addEventListener("click", (ev) => { ev.stopPropagation(); fn(); });
-      g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); viaKey = true; fn(); } });
-    };
-    // a row of work in a state: a click opens its state's details with that work marked (the state's own button is the
-    // keyboard's way in, and its panel lists every work)
-    const rowClick = (row, fn) => row.addEventListener("click", (ev) => { ev.stopPropagation(); fn(); });
-    // the way out of a state, drawn with its mark when it carries automations or is taken with no one's click
-    const edgeOn = (e) => isSel(e) || (ro && !!sel && sel.type === "do" && sel.owner === e);
-    // whether a box of the same row lies between node n and its side's lane, at height y
-    const shut = (n, y, left) => [...ns.values()].some((m) => m !== n && y > m.y - 4 && y < m.y + m.h + 4 && (left ? m.x + m.w <= n.x : m.x >= n.x + n.w));
-    // where a way round meets the gap above (up) or below a box's row, and the place on the box it uses: each
-    // takes the next free place, so two ways round one gap or one box do not lie on each other
-    const used = new Map();
-    const nextUse = (k) => { const i = used.get(k) || 0; used.set(k, i + 1); return Math.min(i, 5); };
-    const gapY = (n, up) => up ? n.rt - 12 - 7 * nextUse("gt" + n.rt) : n.rb + 12 + 7 * nextUse("gb" + n.rb);
-    const stubX = (n, top, left) => { const i = nextUse(`${n.id}:${top ? "t" : "b"}${left ? "l" : "r"}`); return left ? n.x + 14 + 10 * i : n.x + n.w - 14 - 10 * i; };
-    const rounded = (pts, r = 8) => {  // a line through the points, its corners rounded
-      const p = pts.filter((q, i) => !i || q[0] !== pts[i - 1][0] || q[1] !== pts[i - 1][1]);
-      let d = `M${p[0][0]} ${p[0][1]}`;
-      for (let i = 1; i < p.length - 1; i++) {
-        const [a, q, c] = [p[i - 1], p[i], p[i + 1]], l1 = Math.hypot(q[0] - a[0], q[1] - a[1]), l2 = Math.hypot(c[0] - q[0], c[1] - q[1]), k = Math.min(r, l1 / 2, l2 / 2);
-        d += `L${q[0] + (a[0] - q[0]) * k / l1} ${q[1] + (a[1] - q[1]) * k / l1}Q${q[0]} ${q[1]} ${q[0] + (c[0] - q[0]) * k / l2} ${q[1] + (c[1] - q[1]) * k / l2}`;
-      }
-      return d + `L${p[p.length - 1][0]} ${p[p.length - 1][1]}`;
-    };
-    function arrow(a, b, o) {  // from node a to node b: forward left to right, a way back under everything
-      const A = ns.get(a), B = ns.get(b);
-      let d, lx, ly;
-      const side = sideOf.get(a + ">" + b);
-      if (side) {  // a lane of its own at the side: up into the state it goes back to, or down round the boxes between
-        const k = lanes[side]++, L = side === "left", s = L ? -1 : 1;
-        const x = L ? off + PAD - 12 - LANE * k : off + width + 8 + LANE * k;
-        const y1 = A.y + A.h / 2 + (o.back ? 0 : 6), y2 = B.y + B.h / 2 + (o.back ? 8 : -6), v = y2 < y1 ? -8 : 8;
-        const x1 = L ? A.x : A.x + A.w, x2 = L ? B.x - 2 : B.x + B.w + 2;
-        // out of the side of its box, and into the side of the other, unless a box of the same row is in the way
-        // (the line would run through it): then it leaves by the top (up) or bottom (down) into the gap between the
-        // rows, runs along it to the lane, and arrives through the gap by the other box's bottom or top
-        const outA = B.y !== A.y && shut(A, y1, L), inB = B.y !== A.y && shut(B, y2, L);
-        if (outA || inB) {
-          const up = B.y < A.y, pts = [];
-          if (outA) {
-            const sx = stubX(A, up, L), gy = gapY(A, up);
-            pts.push([sx, up ? A.y : A.y + A.h], [sx, gy], [x, gy]);
-          } else pts.push([x1, y1], [x, y1]);
-          if (inB) {
-            const ex = stubX(B, !up, L), gy = gapY(B, !up);
-            pts.push([x, gy], [ex, gy], [ex, up ? B.y + B.h + 2 : B.y - 2]);
-          } else pts.push([x, y2], [x2, y2]);
-          d = rounded(pts);
-        } else
-        d = `M${x1} ${y1}H${x - 8 * s}Q${x} ${y1} ${x} ${y1 + v}V${y2 - v}Q${x} ${y2} ${x - 8 * s} ${y2}H${x2}`;
-        lx = x;
-        ly = o.back ? (y1 + y2) / 2 : o.atEnd ? y2 - Math.min(36, (y2 - y1) / 2) : y1 + Math.min(36, (y2 - y1) / 2);
-      } else {
-        const [x1, y1, x2, y2, c] = straight(A, B);
-        d = `M${x1} ${y1}C${x1} ${y1 + c} ${x2} ${y2 - c} ${x2} ${y2}`;
-        // its name in the gap under where it leaves (a point on the curve), never over a box further down
-        const near = Math.min(0.5, (GY * 0.8) / Math.max(1, y2 - y1));  // or just above where it arrives
-        [lx, ly] = bez(x1, y1, x2, y2, c, o.atEnd ? 1 - near : near);
-      }
-      const p = sv("path", { d, class: "fl-edge" + (o.cond ? " cond" : "") + (o.auto ? " auto" : "") + (o.fail ? " fail" : "") + (o.sel ? " sel" : ""),
-        "marker-end": `url(#${mid}${o.fail ? "-f" : o.sel ? "-s" : ""})`, "data-from": a, "data-to": b });
-      edgesG.append(p);
-      return [lx, ly];
-    }
-    const placed = [];  // the labels drawn so far: a new one moves down its arrow's side until it is clear of them, and of the boxes
-    const hits = (x, y, w) => placed.some((r) => Math.abs(r[0] - x) < (r[2] + w) / 2 + 4 && Math.abs(r[1] - y) < 22)
-      || [...ns.values()].some((b) => x + w / 2 > b.x - 2 && x - w / 2 < b.x + b.w + 2 && y + 10 > b.y - 2 && y - 10 < b.y + b.h + 2);
-    function label(x, y, text, o) {
-      const t = fit(text, 210, L_FONT);
-      // a way out's marks sit in its pill: "auto" when no one clicks it, and an automation mark with how many it runs
-      const tagW = (o.auto ? 32 : 0) + (o.n ? 30 : 0), w = 18 + tagW + textWidth(t, L_FONT);
-      for (let i = 0; i < 12 && hits(x, y, w); i++) x += (i % 2 ? -1 : 1) * (i + 1) * (w / 2 + 6);  // beside, then the other side, wider
-      x = Math.max(w / 2 + 2, Math.min(Wd - w / 2 - 2, x));
-      placed.push([x, y, w]);
-      const g = sv("g", { class: "wf-elabel" + (o.sel ? " sel" : "") + (o.fail ? " fail" : "") + (o.muted ? " muted" : "") + (o.alt ? " alt" : "") + (o.auto ? " auto" : "") });
-      g.append(sv("title", {}, o.title || text));
-      g.append(sv("rect", { x: x - w / 2, y: y - 10, width: w, height: 20, rx: 10 }));
-      let tx = x - w / 2 + 9;
-      if (o.auto) {
-        g.append(sv("text", { x: tx, y: y + 3.5, class: "auto-t" }, "auto"));
-        tx += 32;
-      }
-      if (o.n) {
-        g.append(sv("rect", { x: tx, y: y - 6, width: 13, height: 13, rx: 2, class: "ki-box" }));
-        g.append(sv("text", { x: tx + 6.5, y: y + 3.5, "text-anchor": "middle", class: "ki-t" }, "A"));
-        g.append(sv("text", { x: tx + 16, y: y + 4, class: "n-t" }, String(o.n)));
-        tx += 30;
-      }
-      g.append(sv("text", { x: tx, y: y + 4 }, t));
-      if (o.pick) act(g, o.title || text, o.pick, o.key);
-      labelsG.append(g);
-    }
-    for (const c of chains) {
-      const e = c.e, from = c.type === "start" ? null : stateById(e.from), auto = !!from && automated(from);
-      const cond = c.type !== "start" && !!e.when, on = edgeOn(e);
-      const name = c.type === "start" ? e.label || "Filed" : edgeName(e);
-      const marks = { auto: ro && auto, n: ro && c.type !== "start" ? e.do.length : 0 };  // how it is taken, and what it runs
-      const tip = (c.type === "start" ? "where a record enters" : name + (e.when ? (auto ? " — when " : " — offered only when ") + said(e.when) : auto ? " — otherwise" : ""))
-        + (marks.auto ? "; taken automatically, with no one's click" : "") + (marks.n ? `; runs ${marks.n} automation${marks.n === 1 ? "" : "s"} on the way` : "");
-      const pickE = () => choose(c.type === "start" ? "start" : "edge", e);
-      const pickKey = c.type === "start" ? "start" : "edge:" + e.id;
-      if (c.ids.length === 1) {  // nowhere to go yet: a stub, still named and selectable
-        const A = ns.get(c.ids[0]), x1 = A.x + A.w / 2, y1 = A.y + A.h;
-        edgesG.append(sv("path", { d: `M${x1} ${y1}v34`, class: "fl-edge cond" + (on ? " sel" : "") }));
-        if (c.type !== "start") label(x1, y1 + 34, name + " → ?", { sel: on, title: tip + " (choose where it goes)", pick: pickE, key: pickKey, ...marks });
-        continue;
-      }
-      for (let i = 1; i < c.ids.length; i++) {
-        const [lx, ly] = arrow(c.ids[i - 1], c.ids[i], { back: back.has(c.ids[i - 1] + ">" + c.ids[i]), cond, sel: on, auto: marks.auto });
-        if (i === 1 && c.type !== "start") label(lx, ly, name, { sel: on, title: tip, pick: pickE, key: pickKey, ...marks });
-      }
-    }
-    for (const d of diverts) {  // a way the edge may go instead, when its condition holds
-      const on = isSel(d.a), [lx, ly] = arrow(d.from, d.to, { back: back.has(d.from + ">" + d.to), cond: true, sel: on, atEnd: true });
-      label(lx, ly, stepTitle(d.a), { alt: true, sel: on, pick: () => choose("do", d.a, d.e), key: keyOf("do", d.a, d.e),
-        title: `${stepTitle(d.a)}: ${edgeName(d.e)} goes to ${stateName(d.a.to)} instead when ${said(d.a.when)}` });
-    }
-    for (const n of ns.values()) if (n.kind === "do") {  // an automation that sends the record on, or back when it fails
-      for (const [k, fail] of [["to", false], ["on_fail", true]]) {
-        if (!n.obj[k] || !stateById(n.obj[k])) continue;
-        const b = "s:" + n.obj[k], [lx, ly] = arrow(n.id, b, { back: back.has(n.id + ">" + b), fail, cond: true, atEnd: true });
-        label(lx, ly, fail ? "if it fails" : "sends it on", { fail, muted: !fail, title: (fail ? "if it fails, to " : "and sends it to ") + stateName(n.obj[k]) });
-      }
-    }
-    for (const n of ns.values()) {
-      const g = sv("g", { class: `wf-node k-${n.kind}` + (isSel(n.obj) ? " sel" : ""), transform: `translate(${n.x} ${n.y})`, "data-node": n.id });
-      if (n.kind === "start") {
-        g.append(sv("rect", { width: n.w, height: n.h, rx: n.h / 2, class: "box" }));
-        g.append(sv("text", { x: n.w / 2, y: n.h / 2 + 4, "text-anchor": "middle" }, "Enters"));
-        act(g, "Where a record enters", () => choose("start", wf.start), "start");
-      } else if (n.kind === "do") {
-        const a = n.obj, kind = doKind(a);
-        g.append(sv("title", {}, `${stepTitle(a)} — done automatically (${kind})${a.when ? ", only when " + said(a.when) : ""}`));
-        g.append(sv("rect", { width: n.w, height: n.h, rx: 8, class: "box" }));
-        g.append(sv("rect", { x: 10, y: 13, width: 20, height: 20, rx: 3, class: "ki-box" }));
-        g.append(sv("text", { x: 20, y: 27, "text-anchor": "middle", class: "ki-t" }, "A"));
-        n.tl.forEach((t, i) => g.append(sv("text", { x: 38, y: 20 + 15 * i }, t)));
-        n.sl.forEach((t, i) => g.append(sv("text", { x: 38, y: 36 + 15 * (n.tl.length - 1) + 13 * i, class: "s" }, t)));
-        act(g, "Automation: " + stepTitle(a), () => choose("do", a, n.owner), keyOf("do", a, n.owner));
-      } else {
-        const s = n.obj, tone = TONES[s.tone] || "default";
-        g.setAttribute("data-state", s.id);
-        g.append(sv("title", {}, `${stateName(s.id)}${s.help ? " — " + s.help : ""}`));
-        g.append(sv("rect", { width: n.w, height: n.h, rx: 6, class: "box" }));
-        g.append(sv("rect", { width: n.w, height: 6, rx: 3, class: "tone t-" + tone }));
-        const head = sv("g", { class: "wf-head" });
-        head.append(sv("rect", { x: 2, y: 8, width: n.w - 4, height: 26, rx: 3, class: "hit" }));
-        const note = automated(s) ? "automated" : outOf(s.id).length ? "" : "ends here";
-        head.append(sv("text", { x: 12, y: 26, class: "name" }, fit(stateName(s.id), n.w - 24 - (note ? textWidth(note, S_FONT) + 8 : 0), N_FONT)));
-        head.append(sv("text", { x: n.w - 10, y: 26, class: "s", "text-anchor": "end" }, note));
-        act(head, "State: " + stateName(s.id), () => choose("state", s), "state:" + s.id);
-        g.append(head);
-        let y = 38;
-        n.ins.forEach((a, k) => {  // a record already further on enters here, when its condition holds
-          const lines = n.inLines[k], rh = LINE + 13 * (lines.length - 1);
-          const row = sv("g", { class: "wf-row wf-in" + (isSel(a) ? " sel" : ""), transform: `translate(0 ${y})` });
-          row.append(sv("title", {}, `${stepTitle(a)}: a record enters here when ${said(a.when)}`));
-          row.append(sv("rect", { x: 4, y: 0, width: n.w - 8, height: rh - 1, rx: 3, class: "hit" }));
-          lines.forEach((t, i) => row.append(sv("text", { x: i ? 22 : 12, y: 13 + 13 * i, class: "s" }, t)));
-          if (ro) rowClick(row, () => choose("do", a, wf.start)); else act(row, "Enters here: " + stepTitle(a), () => choose("do", a, wf.start));
-          g.append(row);
-          y += rh;
-        });
-        if (!s.work.length) g.append(sv("text", { x: 12, y: y + 14, class: "s" }, "No work here: it waits"));
-        for (const r of n.rows) {
-          const { w, kind } = r, ki = kind === "gate" ? ["gate", "D"] : kind === "task" ? ["task", "T"] : ["automation", "A"];
-          const row = sv("g", { class: "wf-row" + (isSel(w) || (ro && !!sel && sel.anchor === w.id) ? " sel" : ""), transform: `translate(0 ${y})` });
-          const who = ro && det && det.states[s.id] && (det.states[s.id].agents || {})[w.id];  // the agents that could take it, by name
-          row.append(sv("title", {}, stepTitle(w) + (w.role ? " · " + roleName(w.role) : "") + (timingOf(w) ? " — " + timingOf(w) : "")
-            + (r.ai ? " — an agent here could do it" + (who && who.length ? ": " + who.join(", ") : "") : "")));
-          row.append(sv("rect", { x: 4, y: 0, width: n.w - 8, height: r.h - 1, rx: 3, class: "hit" }));
-          row.append(sv("rect", { x: 10, y: 3, width: 13, height: 13, rx: 2, class: "ki-box k-" + ki[0] }));
-          row.append(sv("text", { x: 16.5, y: 13, "text-anchor": "middle", class: "ki-t" }, ki[1]));
-          r.lines.forEach((l, i) => row.append(sv("text", { x: 29, y: 13 + 14 * i, class: l.s ? "s" : "w" }, l.t)));
-          if (r.ai) {
-            row.append(sv("rect", { x: n.w - 36, y: 2, width: 24, height: 14, rx: 3, class: "ai" }));
-            row.append(sv("text", { x: n.w - 24, y: 12.5, class: "ai-t", "text-anchor": "middle" }, "AI"));
-          }
-          const go = () => choose("work", w, s);
-          if (ro) rowClick(row, go); else act(row, `${kind === "gate" ? "Decision" : kind === "task" ? "Task" : "Automation"}: ${stepTitle(w)}`, go);
-          g.append(row);
-          y += r.h;
-        }
-        if (!ro) {
-          const hd = sv("circle", { cx: n.w - 14, cy: n.h, r: 7, class: "wf-handle" });
-          hd.append(sv("title", {}, "Drag onto a state to add a way out to it"));
-          hd.addEventListener("pointerdown", (ev) => connect(ev, s, n, svg));
-          hd.addEventListener("click", (ev) => ev.stopPropagation());
-          g.append(hd);
-        }
-      }
-      nodesG.append(g);
-    }
-    canvas.append(svg);
-  }
-  function connect(ev, s, n, svg) {  // drag from a state's handle: a way out, to the state it is dropped on
-    ev.preventDefault(); ev.stopPropagation();
-    const pt = (e) => { const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal; return [(e.clientX - r.left) * vb.width / r.width, (e.clientY - r.top) * vb.height / r.height]; };
-    const x0 = n.x + n.w - 14, y0 = n.y + n.h;
-    const line = sv("path", { class: "fl-edge sel wf-drag", d: `M${x0} ${y0}L${x0} ${y0}` });
-    svg.append(line);
-    const move = (e) => { const [x, y] = pt(e); line.setAttribute("d", `M${x0} ${y0}L${x} ${y}`); };
-    const up = (e) => {
-      document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up);
-      line.remove();
-      const hit = document.elementFromPoint(e.clientX, e.clientY), g = hit && hit.closest && hit.closest("[data-state]");
-      if (!g) return;
-      const to = g.getAttribute("data-state");
-      const edge = { id: fresh("way", new Set(wf.edge.map((x) => x.id))), label: to === s.id ? "Again" : "To " + stateName(to), from: s.id, to, do: [] };
-      const last = wf.edge.map((x) => x.from).lastIndexOf(s.id);
-      wf.edge.splice(last < 0 ? wf.edge.length : last + 1, 0, edge);
-      place(edge);
-      sel = { type: "edge", obj: edge }; changed(true);
-    };
-    document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
-  }
-  // the box scrolls (it is no taller or wider than the window lets it be): when the diagram opens, what it draws in the box's first screen
-  // is in view, not the empty margin the canvas is wider than it (the ways back are drawn in lanes far down the page): centred when that
-  // is narrower than the box and from its left edge when it is not; a stage the drawing marks as the current one (aria-current) is
-  // kept in view too
-  function showDrawing() {
-    const svg = canvas.querySelector("svg.wf-graph");
-    if (!svg || !canvas.clientWidth) return;
-    const box = canvas.getBoundingClientRect();
-    let lo = Infinity, hi = -Infinity;
-    svg.querySelectorAll("path,rect,text,circle").forEach((e) => {
-      const r = e.getBoundingClientRect();
-      if (!r.width || r.bottom < box.top || r.top > box.bottom || e.classList.contains("hit")) return;
-      lo = Math.min(lo, r.left); hi = Math.max(hi, r.right);
-    });
-    if (lo === Infinity) return;
-    canvas.scrollLeft = Math.max(0, hi - lo < canvas.clientWidth ? canvas.scrollLeft + (lo + hi) / 2 - box.left - canvas.clientWidth / 2
-      : canvas.scrollLeft + lo - box.left - 8);
-    const now = canvas.querySelector("[aria-current]");
-    if (now) {
-      const r = now.getBoundingClientRect();
-      canvas.scrollLeft += r.left + r.width / 2 - box.left - canvas.clientWidth / 2;
-      canvas.scrollTop += r.top + r.height / 2 - box.top - canvas.clientHeight / 2;
-    }
-  }
   // the boxes are sized by their words as measured: once the fonts are in, measure and draw them again
-  if (ro && document.fonts) Promise.all([W_FONT, S_FONT, N_FONT].map((f) => document.fonts.load(f))).then(() => redraw(), () => {});
-  if (ro) { redraw(); showDrawing(); return; }
+  const late = !!document.fonts && !document.fonts.check(N_FONT);  // the graph is first drawn without its font
+  if (document.fonts) Promise.all([W_FONT, S_FONT, N_FONT].map((f) => document.fonts.load(f))).then(() => {
+    if (late && !ro && graph) { graph.destroy(); graph = null; }  // in the editor, a view taken of wrong widths is not kept
+    showGraph();
+  }, () => {});
+  if (ro) { showGraph(); return; }
+  // ---- undo: the model as it was after each change, and what was selected before and after it
+  const undoB = root.querySelector("[data-undo]"), redoB = root.querySelector("[data-redo]");
+  const adder = root.querySelector(".ed-add"), plus = adder.querySelector("summary");
+  const done = el("div", { class: "ed-said" }), checked = el("div");  // what was just done; what the check found
+  status.append(done, checked);
+  const say = (words) => { done.textContent = words; };
+  let past = [], at = 0, typing = null, shown = null;  // typing: the box whose typing is the newest step
+  const isTyping = (n) => !!n && n.matches("textarea, [contenteditable], input:not([type=checkbox]):not([type=radio])");
+  const pathOf = (x) => !x ? null : x.type === "start" ? ["start"] : x.type === "state" ? ["state", wf.state.indexOf(x.obj)]
+    : x.type === "edge" ? ["edge", wf.edge.indexOf(x.obj)] : x.type === "work" ? ["work", wf.state.indexOf(x.owner), x.owner.work.indexOf(x.obj)]
+    : ["do", x.owner === wf.start ? -1 : wf.edge.indexOf(x.owner), x.owner.do.indexOf(x.obj)];
+  function selectionAt(path) {  // the same place in the model as it is now
+    if (!path) return null;
+    const [type, i, j] = path;
+    if (type === "start") return { type, obj: wf.start };
+    const owner = type === "work" ? wf.state[i] : type === "do" ? (i < 0 ? wf.start : wf.edge[i]) : undefined;
+    const obj = type === "state" ? wf.state[i] : type === "edge" ? wf.edge[i] : owner && (type === "work" ? owner.work : owner.do)[j];
+    return obj ? { type, obj, owner } : null;
+  }
+  function tools() {
+    const on = document.activeElement;
+    undoB.disabled = at <= 0;
+    redoB.disabled = at >= past.length - 1;
+    if (on === undoB && undoB.disabled) redoB.focus(); else if (on === redoB && redoB.disabled) undoB.focus();
+  }
+  function restart() { past = wf ? [{ json: JSON.stringify(wf) }] : []; at = 0; typing = null; tools(); }
+  function record() {
+    const json = JSON.stringify(wf), field = isTyping(document.activeElement) ? document.activeElement : null;
+    if (field) say("");
+    if (!past.length || json === past[at].json) return;
+    const entry = { json, sel: pathOf(sel), was: shown };
+    if (field && field === typing && at === past.length - 1) past[at] = Object.assign(entry, { was: past[at].was });
+    else { past.length = at + 1; past.push(entry); at++; }
+    typing = field;
+    tools();
+  }
+  function step(by) {
+    const to = at + by;
+    if (!wf || to < 0 || to >= past.length) return;
+    const path = by < 0 ? past[at].was : past[to].sel, inPanel = panel.contains(document.activeElement);
+    at = to; typing = null; dirty = true;
+    wf = norm(JSON.parse(past[at].json));
+    sel = selectionAt(path);
+    showGraph(); renderPanel(); tools(); schedule();
+    say(by < 0 ? "Undone." : "Redone.");
+    if (inPanel && !panel.contains(document.activeElement)) focusHeading(true);
+    else if (document.activeElement === document.body && !(marked && graph && graph.focus(marked))) plus.focus();
+  }
   function changed(rebuild) {
     dirty = true;
-    redraw();
+    record();
+    showGraph();
     if (rebuild) renderPanel();
     schedule();
   }
@@ -2951,7 +2706,7 @@ function editor(root, boot) {
     if (body === lastSent && !force) return lastRes;
     lastSent = body;
     const mine = ++checking;
-    status.textContent = "Checking…";
+    checked.textContent = "Checking…";
     try {
       const r = await fetch("/api/workflows/check", { method: "POST", credentials: "same-origin",
         headers: { "Content-Type": "application/json" }, body });
@@ -2964,22 +2719,53 @@ function editor(root, boot) {
         const now = new Set(res.agent_work);
         if (!agentWork || now.size !== agentWork.size || [...now].some((x) => !agentWork.has(x))) { agentWork = now; fresh = true; }
       }
-      if (fresh) { redraw(); for (const [n, get] of sayers) n.textContent = get(); }
-      showProblems(res.problems || [res.error || "could not check"], res.ends);
+      if (fresh) { showGraph(); for (const [n, get] of sayers) n.textContent = get(); }
+      showProblems(res.problems || [res.error || "could not check"], res.ends, res.places);
       return res;
     } catch (e) {
-      status.textContent = "Could not reach Nova to check the workflow.";
+      checked.textContent = "Could not reach Nova to check the workflow.";
     }
   }
-  function showProblems(problems, ends) {
-    status.textContent = "";
-    if (!problems.length) {
-      status.append(el("span", { class: "loz success" }, "ready"), " Nova accepts this workflow. Say what changes and propose it.");
-      if (ends && ends.length) status.append(el("div", { class: "muted" }, "Where a record ends: " + ends.join(", ") + ". Nothing starts work there again."));
+  // a problem that is about one part of the workflow is a button that leads to it, and the graph marks that part
+  const about = (at) => (at.length ? selectionAt(at) : { obj: null });  // [] is the workflow's own settings
+  function lead(where) {
+    const now = about(where.at);
+    if (!now) return;
+    if (now.obj) choose(now.type, now.obj, now.owner); else choose(null);
+    const card = marked && graph && graph.focus(marked) ? canvas.querySelector(`[data-pick="${CSS.escape(marked)}"]`) : null;
+    if (card) card.scrollIntoView({ block: "nearest" });
+    const spot = where.param ? `[data-param="${CSS.escape(where.param)}"]` : where.field ? `[data-k="${CSS.escape(where.field)}"]` : null;
+    const ctl = spot && panel.querySelector(`${spot} :is(input:not([disabled]), select, textarea)`);
+    if (!ctl) return focusHeading(false);
+    ctl.focus({ preventScroll: true });
+    ctl.scrollIntoView({ block: "nearest" });
+  }
+  function problemItem(words, where) {
+    if (where && "type" in where) return el("li", {}, "In the record type, not in this workflow: " + words + " ",
+      where.href ? el("a", { href: where.href, target: "_blank" }, "Open the record type") : null);
+    const there = where && tab === "visual" && wf && about(where.at);
+    if (!there) return el("li", {}, words);
+    return el("li", {}, el("button", { type: "button", class: "ed-go", onclick: () => {
+      const now = about(where.at);  // the list may be a moment behind the model: never lead to another part
+      if (now && now.obj === there.obj) lead(where); } }, words));
+  }
+  function showProblems(problems, ends, where) {
+    lastShown = [problems, ends, where];
+    where = where || [];
+    const was = bad;
+    bad = new Set(tab === "visual" && wf ? where.map((w) => w && w.at && (about(w.at) || {}).obj).filter(Boolean) : []);
+    checked.textContent = "";
+    if (problems.length && where.length === problems.length && where.every((w) => w && w.needs === "record")) {
+      checked.append(el("span", { class: "loz" }, "one thing to choose"), " ",
+        problemItem("Choose what this workflow is about.", where[0]).firstChild);
+    } else if (!problems.length) {
+      checked.append(el("span", { class: "loz success" }, "ready"), " Nova accepts this workflow. Say what changes and propose it.");
+      if (ends && ends.length) checked.append(el("div", { class: "muted" }, "Where a record ends: " + ends.join(", ") + ". Nothing starts work there again."));
     } else {
-      status.append(el("span", { class: "loz removed" }, problems.length + (problems.length === 1 ? " problem" : " problems")),
-        el("ul", { class: "ed-problems" }, problems.map((p) => el("li", {}, p))));
+      checked.append(el("span", { class: "loz removed" }, problems.length + (problems.length === 1 ? " problem" : " problems")),
+        el("ul", { class: "ed-problems" }, problems.map((p, i) => problemItem(p, where[i]))));
     }
+    if (was.size !== bad.size || [...bad].some((o) => !was.has(o))) showGraph();
   }
 
   // ---- small bound controls
@@ -2989,7 +2775,7 @@ function editor(root, boot) {
       oninput: (ev) => { obj[k] = o.number ? (ev.target.value === "" ? undefined : Number(ev.target.value)) : ev.target.value; changed(false); } };
     if (o.onchange) { delete attrs.oninput; attrs.onchange = (ev) => o.onchange(ev.target.value); }
     const ctl = o.area ? el("textarea", Object.assign({ rows: o.rows || 3 }, attrs)) : el("input", Object.assign({ type: o.number ? "number" : "text" }, attrs));
-    return el("label", {}, label, ctl, o.help ? el("small", {}, o.help) : null, o.says ? saysLine(obj, k) : null);
+    return el("label", { "data-k": k }, label, ctl, o.help ? el("small", {}, o.help) : null, o.says ? saysLine(obj, k) : null);
   }
   function saysLine(obj, k) {  // a condition, in words, under the box it is typed in
     const get = () => (obj[k] ? "Reads as: " + said(obj[k]) : "");
@@ -3002,7 +2788,7 @@ function editor(root, boot) {
     const s = el("select", { onchange: (ev) => { obj[k] = ev.target.value || undefined; if (o.after) o.after(); changed(!!o.rebuild); } },
       o.blank !== undefined ? el("option", { value: "" }, o.blank) : null,
       options.map(([v, t]) => el("option", { value: v, selected: String(obj[k] ?? "") === String(v) ? "selected" : null }, t)));
-    return el("label", {}, label, s, o.help ? el("small", {}, o.help) : null);
+    return el("label", { "data-k": k }, label, s, o.help ? el("small", {}, o.help) : null);
   }
   function checks(label, obj, k, options, o) {
     o = o || {};
@@ -3012,7 +2798,7 @@ function editor(root, boot) {
         const now = new Set(obj[k] || []); ev.target.checked ? now.add(v) : now.delete(v);
         obj[k] = options.map(([x]) => x).filter((x) => now.has(x)).concat([...now].filter((x) => !options.some(([y]) => y === x)));
         changed(false); } }), t)) : el("span", { class: "muted" }, o.none || "none"));
-    return el("label", {}, label, box, o.help ? el("small", {}, o.help) : null);
+    return el("label", { "data-k": k }, label, box, o.help ? el("small", {}, o.help) : null);
   }
   function csv(label, obj, k, o) {
     o = o || {};
@@ -3021,7 +2807,7 @@ function editor(root, boot) {
       o.help ? el("small", {}, o.help) : null);
   }
   function bool(label, obj, k, o) {
-    return el("label", { class: "radio" }, el("input", { type: "checkbox", checked: !!obj[k],
+    return el("label", { class: "radio", "data-k": k }, el("input", { type: "checkbox", checked: !!obj[k],
       onchange: (ev) => { obj[k] = ev.target.checked; changed(!!(o && o.rebuild)); } }), label);
   }
   const TYPES = ["string", "text", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member"];
@@ -3101,11 +2887,12 @@ function editor(root, boot) {
     }
     return refs;
   }
-  function fromRun(s, put) {  // "Insert from the run": adds a placeholder to what a control holds
-    return el("select", { class: "run-ref", "aria-label": "Insert from the run", onchange: (ev) => {
-        const v = ev.target.value; ev.target.value = ""; if (v) put("{{" + v + "}}"); } },
-      el("option", { value: "" }, "Insert from the run"),
-      runRefs(s).map(([v, t]) => el("option", { value: v }, t)));
+  function fromRun(s, put, refs, name) {  // "Insert from the run": adds a placeholder to what a control holds
+    name = name || "Insert from the run";
+    return el("select", { class: "run-ref", "aria-label": name, onchange: (ev) => {
+        const v = ev.target.value; ev.target.value = ""; if (v) put(v === "mover" ? v : "{{" + v + "}}"); } },
+      el("option", { value: "" }, name),
+      (refs || runRefs(s)).map(([v, t]) => el("option", { value: v }, t)));
   }
   function setParam(s, name, v) { if (v === undefined) delete s.params[name]; else s.params[name] = v; changed(false); }
   const placeholder = (t) => /^\{\{[^{}]*\}\}$/.test(t.trim());
@@ -3229,7 +3016,7 @@ function editor(root, boot) {
     const rows = b.inputs.map((f) => {
       const cur = s.params[f.name];
       const ph = f.default !== undefined && f.default !== null ? `default: ${f.default}` : (f.choices ? f.choices.join(" | ") : "");
-      return el("label", {}, el("span", {}, el("code", {}, f.name), " ", el("span", { class: "muted" }, f.type + (f.required ? ", required" : ""))),
+      return el("label", { "data-param": f.name }, el("span", {}, el("code", {}, f.name), " ", el("span", { class: "muted" }, f.type + (f.required ? ", required" : ""))),
         el("input", { type: "text", value: cur === undefined ? "" : String(cur), placeholder: ph,
           oninput: (ev) => { const v = paramValue(f, ev.target.value); if (v === undefined) delete s.params[f.name]; else s.params[f.name] = v; changed(false); } }),
         f.help ? el("small", {}, f.help) : null);
@@ -3267,12 +3054,21 @@ function editor(root, boot) {
     if (wf.record && !types.some(([v]) => v === wf.record)) types.push([wf.record, human(wf.record).toLowerCase()]);   // not offered here: named without an article
     return types;
   }
+  function focusHeading(still) {
+    const h = panel.querySelector("h2");
+    if (h) { h.tabIndex = -1; h.focus({ preventScroll: still }); }
+  }
+  function added(what) {  // something new: selected, its form open and focused, and said
+    changed(true);
+    say(what + " Its form is open.");
+    focusHeading(!byKey);
+  }
   function addState() {
     const s = { id: fresh("state", new Set(wf.state.map((x) => x.id))), label: "New state", work: [] };
     const at = sel && sel.type === "state" ? wf.state.indexOf(sel.obj) : -1;  // after the one being looked at
     wf.state.splice(at < 0 ? wf.state.length : at + 1, 0, s);
     if (!wf.start.to && !wf.start.do.length) wf.start.to = s.id;
-    sel = { type: "state", obj: s }; changed(true);
+    sel = { type: "state", obj: s }; added("Added a stage.");
   }
   function addWork(s) {
     const kind = automated(s) ? "automation" : "task";
@@ -3280,24 +3076,25 @@ function editor(root, boot) {
     if (kind === "task") Object.assign(w, { risk: "low", fields: [{ name: "done", type: "boolean", label: "Done" }] });
     else Object.assign(w, { action: "message.send", params: {} });
     s.work.push(w);
-    sel = { type: "work", obj: w, owner: s }; changed(true);
+    sel = { type: "work", obj: w, owner: s }; added(`Added work in "${stateName(s.id)}".`);
   }
-  function addEdge(s) {
-    const i = wf.state.indexOf(s), other = wf.state[i + 1] || wf.state.find((x) => x !== s) || s;
-    const e = { id: fresh("way", new Set(wf.edge.map((x) => x.id))), label: "Move on", from: s.id, to: other.id, do: [] };
+  function addEdge(s, to) {  // to: the state it was dragged onto (itself: round again)
+    const i = wf.state.indexOf(s), other = to || wf.state[i + 1] || wf.state.find((x) => x !== s) || s;
+    const e = { id: fresh("way", new Set(wf.edge.map((x) => x.id))), label: !to ? "Move on" : to === s ? "Again" : "To " + stateName(to.id),
+      from: s.id, to: other.id, do: [] };
     const last = wf.edge.map((x) => x.from).lastIndexOf(s.id);  // with the others out of the same state
     wf.edge.splice(last < 0 ? wf.edge.length : last + 1, 0, e);
     place(e);
-    sel = { type: "edge", obj: e }; changed(true);
+    sel = { type: "edge", obj: e }; added(`Added a way out from "${stateName(s.id)}" to "${stateName(other.id)}".`);
   }
   function addDo(e) {
     const a = { id: fresh("auto", stepIds()), title: "Do it automatically", action: "message.send", params: {} };
     e.do.push(a);
-    sel = { type: "do", obj: a, owner: e }; changed(true);
+    sel = { type: "do", obj: a, owner: e }; added("Added an automation.");
   }
   function fixId(v, what) {
     v = v.trim();
-    if (!ID.test(v) || v.includes("--")) { status.textContent = `${what}: lower-case letters, digits and single dashes.`; return null; }
+    if (!ID.test(v) || v.includes("--")) { say(`${what}: lower-case letters, digits and single dashes.`); return null; }
     return v;
   }
   function renameState(s, v) {
@@ -3350,6 +3147,9 @@ function editor(root, boot) {
       do: `the automation "${stepTitle(obj)}"` }[type];
     const ok = await askConfirm(trigger, `Remove ${what}?`, { danger: true, title: "Remove this?", label: "Remove" });
     if (!ok) return;
+    const i = wf.state.indexOf(obj), beside = wf.state[i - 1] || wf.state[i + 1];
+    const near = type === "work" ? "state:" + owner.id : type === "edge" ? "state:" + obj.from
+      : type === "do" ? (owner === wf.start ? "start" : "edge:" + owner.id) : beside ? "state:" + beside.id : "start";
     if (type === "state") {
       for (const w of obj.work) forget(w.id);
       for (const e of wf.edge.filter((x) => x.from === obj.id || x.to === obj.id)) for (const a of e.do) forget(a.id);
@@ -3366,7 +3166,10 @@ function editor(root, boot) {
       forget(obj.id);
     }
     sel = null; changed(true);
+    say(`Removed ${what}.`);
+    if (!(graph && graph.focus(near))) plus.focus();
   }
+  function removeSelected() { if (sel && sel.type !== "start") remove(document.activeElement); }
 
   // ---- panels
   const put = (...k) => panel.append(...k.filter((x) => x !== null && x !== undefined && x !== false));
@@ -3376,12 +3179,20 @@ function editor(root, boot) {
       el("button", { type: "button", class: "subtle", onclick: () => choose(null) }, "Workflow settings"));
   }
   const removeButton = (label) => el("p", {}, el("button", { type: "button", class: "danger", onclick: (ev) => remove(ev.currentTarget) }, label));
+  let drawnFor = null;  // what the panel was last drawn for
   function renderPanel() {
+    const controls = () => [...panel.querySelectorAll("input, select, textarea, button, a[href]")];
+    const name = (n) => n && n.tagName + (n.getAttribute("aria-label") || ((n.closest("label") || n).firstChild || n).textContent);
+    const what = sel ? sel.obj : wf, was = what === drawnFor ? controls().indexOf(document.activeElement) : -1, held = name(document.activeElement);
     panel.textContent = "";
     sayers = [];
+    drawnFor = what;
+    shown = wf && pathOf(sel);
     if (!wf) return;
-    if (!sel) return workflowPanel();
-    ({ start: startPanel, state: statePanel, edge: edgePanel, work: stepPanel, do: stepPanel })[sel.type](sel.obj, sel.owner);
+    if (!sel) workflowPanel();
+    else ({ start: startPanel, state: statePanel, edge: edgePanel, work: stepPanel, do: stepPanel })[sel.type](sel.obj, sel.owner);
+    const again = was < 0 ? null : controls()[was];
+    if (again && name(again) === held) again.focus({ preventScroll: true });
   }
   function startPanel(st) {
     put(heading(null, "Where a record enters"),
@@ -3418,6 +3229,46 @@ function editor(root, boot) {
       el("p", {}, el("button", { type: "button", class: "secondary", onclick: () => addDo(e) }, "+ Automation on the way")),
       removeButton("Remove way out"));
   }
+  // ---- a person's work: who it is given to and when it is due
+  function fieldRefs(s, type) {  // what the run holds in fields of one type (not lists of them), as [name, words]
+    const of = (prefix, words, fields) => (fields || []).filter((f) => f.name && !f.list && type.test(f.type))
+      .map((f) => [`${prefix}.${f.name}`, `${words}: ${f.label || f.name}`]);
+    return [...of("record", "the record", (cat.record_fields || {})[wf.record]), ...of("input", "what the starter gave", wf.input),
+      ...allSteps().filter((o) => o !== s).flatMap((o) => of(o.id, stepTitle(o), o.fields))];
+  }
+  // a value the form does not offer (written as text) stays in its list, so it is shown and not lost
+  const kept = (options, v) => (!v || options.some(([x]) => x === v) ? options : [...options, [v, String(v)]]);
+  function inserting(s, control, refs, name, join) {  // a text control with a list beside it that writes into it
+    const box = control.querySelector("input");
+    return el("div", {}, control, fromRun(s, (v) => { box.value = join && box.value.trim() ? box.value + join + v : v;
+      box.dispatchEvent(new Event("input", { bubbles: true })); }, refs, name));
+  }
+  function assigneeFields(s, kind, roles) {
+    const people = [["run.started_by", "whoever started the run"], ...fieldRefs(s, /^member$/),
+      ...allSteps().filter((o) => o !== s && ["task", "gate"].includes(o.kind || "task"))
+        .map((o) => [o.id + ".by", `whoever did: ${stepTitle(o)}`])];
+    const first = { get v() { return list(s.default_to); }, set v(x) { s.default_to = x.length ? x : undefined; } };
+    return el("fieldset", {}, el("legend", {}, "Who gets it"),
+      el("small", { class: "muted" }, "Work goes to a named person. The groups that may take the ways out of this state "
+        + "(the workflow's Access tab, or the record's Move list) only limit who can be picked."),
+      select("Give it to", s, "assign_to", kept(people.map(([v, t]) => [`{{${v}}}`, t]), s.assign_to),
+        { blank: "picked as the record moves" }),
+      inserting(s, csv("Or offer first, in order", first, "v", { placeholder: "e.g. mover, {{record.keeper}}",
+        help: "only with no one named above; mover is whoever moves the record" }),
+        [["mover", "whoever moves the record"], ...people], "Add a person to offer", ", "),
+      kind === "task" ? select("An agent's work that comes back goes to", s, "people_role", kept(roles, s.people_role),
+        { blank: "no group in particular", help: "when its sponsor rejects it, or the agent gives it up" }) : null);
+  }
+  function dueFields(s, roles) {
+    return el("fieldset", {}, el("legend", {}, "When it is due"),
+      inserting(s, text("Due", s, "due", { placeholder: "e.g. 2d",
+        help: "a time after the work opens (30m, 4h, 2d, 1w), or a date the run holds, moved if you like: {{record.due}} - 2d" }),
+        [["run.today", "today's date"], ...fieldRefs(s, /^date(time)?$/)], "Use a date from the run"),
+      select("Priority", s, "priority", kept([["urgent", "urgent: top of every queue"]], s.priority),
+        { blank: "normal", help: "urgent needs a due time" }),
+      select("When it is overdue, tell", s, "escalate_to", kept(roles, s.escalate_to),
+        { blank: "no group", help: "needs a due time" }));
+  }
   function stepPanel(s, owner) {
     const type = sel.type, kind = kindOf(type, s);
     const others = allSteps().filter((o) => o !== s);
@@ -3431,9 +3282,9 @@ function editor(root, boot) {
         ["automation", "Automation: a deterministic action"], ["wait", "Wait: until something holds, or for a time"]],
         { rebuild: true, help: "a state is worked by people (tasks, decisions) or automated (automations, waits), never both",
           after: () => { if (s.kind === "automation" && !s.action && !s.block) { s.action = "message.send"; s.params = {}; } } }) : null,
-      kind === "task" || kind === "gate" ? el("p", { class: "muted" }, "Who takes it: the groups that may take the ways out of this state (the workflow's Access tab, or the record's Move list).") : null,
       text("Only when", s, "when", { placeholder: "e.g. check.band in ['critical']", says: true,
         help: type === "do" ? "it runs on this way only when this holds" : "a condition on earlier work or what the starter gave; otherwise this work is skipped" }));
+    if (kind === "task" || kind === "gate") put(assigneeFields(s, kind, roles), dueFields(s, roles));
     const blk = s.block && (cat.blocks || {})[s.block];
     if (kind !== "gate" && kind !== "wait" && blocksFor(kind).length) {
       put(el("label", {}, "Use a block",
@@ -3538,8 +3389,32 @@ function editor(root, boot) {
       el("p", { class: "muted" }, "Select a state, its work or a way out on the left to change it, or add a state."));
   }
 
-  // ---- tabs, toolbar, submit
-  root.querySelectorAll("[data-add=state]").forEach((b) => b.addEventListener("click", () => { if (wf) addState(); }));
+  // ---- tabs, toolbar, keys, submit
+  function offer() {  // Add: what fits what is selected
+    const stage = sel && (sel.type === "state" ? sel.obj : sel.type === "work" ? sel.owner : null);
+    const way = sel && (sel.type === "edge" ? sel.obj : sel.type === "start" ? wf.start : sel.type === "do" ? sel.owner : null);
+    const items = !wf ? [] : [["A stage", addState],
+      ...(stage ? [[`Work in "${stateName(stage.id)}"`, () => addWork(stage)], [`A way out of "${stateName(stage.id)}"`, () => addEdge(stage)]] : []),
+      ...(way ? [[way === wf.start ? "An automation on the way in" : `An automation on "${edgeName(way)}"`, () => addDo(way)]] : [])];
+    adder.querySelector("ul").replaceChildren(...items.map(([words, add]) => el("li", {},
+      el("button", { type: "button", class: "subtle", onclick: () => { adder.open = false; add(); } }, words))));
+  }
+  plus.addEventListener("click", offer);  // before it opens
+  adder.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && adder.open) { ev.preventDefault(); adder.open = false; plus.focus(); } });
+  adder.addEventListener("focusout", (ev) => { if (ev.relatedTarget && !adder.contains(ev.relatedTarget)) adder.open = false; });
+  document.addEventListener("pointerdown", (ev) => { byKey = false; if (!adder.contains(ev.target)) adder.open = false; }, true);
+  document.addEventListener("keydown", () => { byKey = true; }, true);
+  undoB.addEventListener("click", () => step(-1));
+  redoB.addEventListener("click", () => step(1));
+  root.addEventListener("focusout", () => { typing = null; });  // typing in one box is one step; coming back is another
+  document.addEventListener("keydown", (ev) => {  // Delete, Backspace and undo: never while typing, where they are the box's own
+    const on = ev.target;
+    if (ev.defaultPrevented || tab !== "visual" || !wf || ev.altKey || isTyping(on) || document.querySelector("dialog[open]")) return;
+    const mod = ev.ctrlKey || ev.metaKey;
+    if (mod && ev.key.toLowerCase() === "z") { ev.preventDefault(); step(ev.shiftKey ? 1 : -1); }
+    else if (!mod && (ev.key === "Delete" || ev.key === "Backspace") && !on.matches("select, input")
+      && (on === document.body || root.contains(on))) { ev.preventDefault(); removeSelected(); }
+  });
   const tabs = [...root.querySelectorAll(".ed-tabs button[data-tab]")];
   const panels = { visual: root.querySelector("#wf-visual"), toml: root.querySelector("#wf-text") };
   const tabList = root.querySelector(".ed-tabs");
@@ -3560,25 +3435,33 @@ function editor(root, boot) {
     panels.visual.hidden = tab !== "visual";
     panels.toml.hidden = tab !== "toml";
   }
+  let written = null;  // the text as the diagram was last written out
   tabs.forEach((b) => b.addEventListener("click", async () => {
     if (b.dataset.tab === tab) return;
     if (b.dataset.tab === "toml") {  // the hub writes the text from the diagram
       const res = await check(true);
-      if (!res || typeof res.source !== "string") { status.prepend("The text could not be written. "); return; }
-      tomlBox.value = res.source; tab = "toml";
+      if (!res || typeof res.source !== "string") { say("The text could not be written."); return; }
+      tomlBox.value = res.source; written = tomlBox.value; tab = "toml"; say("");
+    } else if (wf && tomlBox.value === written) {  // nothing was changed there: the diagram is as it was left
+      tab = "visual"; say(""); schedule();
     } else {
       const res = await check(true);
-      if (!res || !res.data) { status.prepend("Fix the text before going back to the diagram. "); syncTabs(); return; }
+      if (!res || !res.data) { say("Fix the text before going back to the diagram."); syncTabs(); return; }
       if (res.old) {
-        status.prepend("This is written in the old form, as a list of steps. The diagram edits states and ways out only, "
-          + "and does not convert it: keep editing it as text. ");
+        say("This is written in the old form, as a list of steps. The diagram edits states and ways out only, "
+          + "and does not convert it: keep editing it as text.");
         syncTabs(); return;
       }
+      const had = !!wf;
       wf = norm(res.data); sel = null; tab = "visual";
       const old = document.getElementById("wf-old"); if (old) old.hidden = true;
-      redraw(); renderPanel();
+      say(""); syncTabs();
+      if (graph) { graph.destroy(); graph = null; }  // the text may say something else altogether: a fresh view of it
+      showGraph(); renderPanel();
+      if (had) record(); else restart();  // a changed text is one step, like any other
     }
     syncTabs();
+    if (lastShown) showProblems(...lastShown);  // buttons in the diagram, plain words beside the text
   }));
   if (tabList) tabList.addEventListener("keydown", (ev) => {
     const i = tabs.indexOf(document.activeElement);
@@ -3591,16 +3474,15 @@ function editor(root, boot) {
     tabs[n].click();  // tabs activate when they get focus
   });
   syncTabs();
-  tomlBox.addEventListener("input", () => { dirty = true; schedule(); });
-  canvas.addEventListener("click", () => { if (sel) choose(null); });
+  tomlBox.addEventListener("input", () => { dirty = true; say(""); schedule(); });
   form.addEventListener("submit", () => {  // the text tab sends its text; the diagram sends its model, which the hub writes out
     if (tab === "toml" || !wf) { sourceIn.value = tomlBox.value; modelIn.value = ""; }
     else { sourceIn.value = ""; modelIn.value = JSON.stringify(wf); }
     dirty = false;
   });
-  redraw(); renderPanel();
+  showGraph(); renderPanel(); restart();
   if (boot.problems && boot.problems.length) {
-    showProblems(boot.problems);
+    showProblems(boot.problems, null, boot.places);
     lastSent = JSON.stringify(tab === "toml" || !wf ? { source: tomlBox.value } : { model: wf });
   } else check();
 }
@@ -8174,7 +8056,7 @@ import re  # noqa: E402
 
 TYPE_SCALE = (12, 14, 16, 20, 24, 32)
 _RADII = {1: "xs", 2: "xs", 6: "sm", 7: "sm", 8: "md", 9: "pill", 10: "", 16: "pill", 999: "pill"}
-_SVG_PART = re.compile(r"^(?:text(?:[.:\[].*)?|\.(?:wf-node|wf-elabel|lc-\w+|fl-\w+|st-svg|tl-tick|tl-band|tl-todaylabel|tl-name"
+_SVG_PART = re.compile(r"^(?:text(?:[.:\[].*)?|\.(?:lc-\w+|fl-\w+|st-svg|tl-tick|tl-band|tl-todaylabel|tl-name"
                        r"|vl-tick|vl-label)\b.*)$")
 
 

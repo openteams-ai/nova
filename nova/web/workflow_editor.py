@@ -11,8 +11,9 @@ A workflow in the old form (a list of ``[[steps]]``) is not opened in the editor
 from __future__ import annotations
 
 import json
+import re
 
-from .. import expr, remarks
+from .. import expr, remarks, states
 
 HEAD = ("id", "title", "record", "summary")
 DROP_FALSE = {"persons_only", "required"}  # false is what leaving them out says
@@ -25,13 +26,14 @@ def is_old_form(data) -> bool:
 
 
 def _clean(v):
-    """What the editor's model says, without what an empty control leaves behind (blank text, empty lists)."""
+    """What the editor's model says, without what an empty control leaves behind (blank text, empty lists). ``params`` stay
+    as they are: there a blank is a value (``"set": {"returned_because": ""}`` clears the field)."""
     if isinstance(v, dict):
         out = {}
         for k, x in v.items():
             if str(k).startswith("_"):
                 continue
-            x = _clean(x)
+            x = x if k == "params" else _clean(x)
             if x is None or (isinstance(x, (str, list, dict)) and not x) or (x is False and k in DROP_FALSE):
                 continue
             out[str(k)] = x
@@ -43,6 +45,13 @@ def _clean(v):
 
 def _aot(v) -> bool:
     return isinstance(v, list) and bool(v) and all(isinstance(x, dict) for x in v)
+
+
+def _edge_order(states: list, edges: list) -> list[int]:
+    """The positions of the edges in the order the text writes them: grouped by the state they leave, in the states'
+    order, the rest after."""
+    order = dict.fromkeys(i for s in states for i, e in enumerate(edges) if e.get("from") == s.get("id"))
+    return list(order) + [i for i in range(len(edges)) if i not in order]
 
 
 def editor_text(model: dict) -> str:
@@ -63,13 +72,7 @@ def editor_text(model: dict) -> str:
     out.update({k: v for k, v in rest.items() if _aot(v) and k not in ("state", "edge")})
     if states:
         out["state"] = states
-    ordered, placed = [], set()
-    for s in states:
-        for i, e in enumerate(edges):
-            if i not in placed and e.get("from") == s.get("id"):
-                ordered.append(e)
-                placed.add(i)
-    ordered += [e for i, e in enumerate(edges) if i not in placed]
+    ordered = [edges[i] for i in _edge_order(states, edges)]
     if ordered:
         out["edge"] = ordered
     return remarks.dumps(out)
@@ -84,6 +87,78 @@ def source_of(form: dict) -> str:
         return editor_text(json.loads(form["model"]))
     except (ValueError, TypeError):
         return ""
+
+
+# the key of a step, state or edge a problem is about, when its words start with it or say it in other words
+_KEYS = states.KEYS["work"] | states.KEYS["automation"] | {"from"}
+_SAYS = {"there is no skill": "skill", "there is no action": "action", "an automation names its action": "action",
+         "a gate needs the meaning": "meaning", "a wait needs until": "until", "a diversion says when": "when", "the work on a state is": "kind",
+         "an id ": "id", "an edge's id": "id", "give every state its id": "id", "two ": "id", "field ": "fields"}
+_NO_RECORD = ": state moves the run's record; the workflow is about none"
+
+
+def _field(problem: str) -> dict:
+    """The control of a part's form that a problem is about, if its words tell."""
+    for said in problem.split(": ")[1:]:
+        param = re.search(r"needs its parameter '(\w+)'", said)
+        if param:
+            return {"param": param[1]}
+        key = next((k for start, k in _SAYS.items() if said.startswith(start)), None) or said.split(" ")[0]
+        if key in _KEYS:
+            return {"field": key}
+    return {}
+
+
+def places(data, problems: list[str], model: dict | None = None, record_type=None) -> list[dict | None]:
+    """Where each problem of a workflow's document is, for the editor to lead there, one for each: ``{"at": [...]}`` (a
+    part, as ``states.Problem.place``; ``[]``: the workflow's own settings) with the ``field`` or action ``param`` it is
+    about when the words tell; ``{"type": id, "href": ...}`` for one in the record type (``record_type(id)`` gives its
+    address, or None for who may not read it); None where there is no one place. ``model``: the editor's model the text
+    was written from, whose edges may be in another order."""
+    data = data if isinstance(data, dict) else {}
+    steps: dict = {}  # id -> the places of the compiled steps that have it
+    try:
+        for s in states.compile_states(data, [])[0]:
+            steps.setdefault(str(s.get("id")), []).append(s["place"])
+        edges = [str(e.get("id")) for e in data.get("edge") or []]
+    except Exception:  # noqa: BLE001 - what cannot be read has no places; its problems say why
+        edges = []
+    written = _clean(model) if model else {}
+    order = _edge_order(written.get("state") or [], written["edge"]) \
+        if _aot(written.get("state") or None) and _aot(written.get("edge")) else None
+
+    def at(place, problem):
+        if order and place and place[0] in ("edge", "do") and place[1] >= 0:
+            place = (place[0], order[place[1]], *place[2:])
+        return {"at": list(place), **_field(problem)}
+
+    def where(problem):
+        head = problem.partition(": ")[0]
+        if problem.startswith(("lifecycle.", "closing.states:")):
+            return {"type": data.get("record"), "href": record_type and record_type(data.get("record"))}
+        if problem.endswith(_NO_RECORD):
+            return {"at": [], "field": "record", "needs": "record"}
+        place = getattr(problem, "place", None)
+        edge = re.match(r"step [^:]+: edge ([^:]+): when", problem)  # a way out's condition, read by a step
+        if edge and edge[1] in edges:
+            return at(("edge", edges.index(edge[1])), problem)
+        if place == ("input",) or head.startswith("input "):
+            return {"at": [], "field": "input"}
+        if place:
+            return at(place, problem)
+        if head.startswith("step ") and len(steps.get(head[5:], ())) == 1:
+            return at(steps[head[5:]][0], problem)
+        if head == "start":
+            return at(("start",), problem)
+        if head in ("id", "title", "record"):
+            return {"at": [], "field": head}
+        if head.startswith("trigger."):
+            return {"at": [], "field": head[8:]}
+        if head == "deadline":
+            return {"at": [], "field": "escalate_to" if "there is no group" in problem else "within"}
+        return None
+
+    return [where(p) for p in problems]
 
 
 def condition_words(data, say=None) -> dict:

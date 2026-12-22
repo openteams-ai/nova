@@ -1,7 +1,9 @@
-// The node graph: boxes with ports, wires between them, drawn left to right, to read and to look around in. It knows
-// nothing of what the boxes stand for. It takes plain data and gives back a small handle:
+// The node graph: boxes with ports, wires between them, drawn left to right, to read and to look around in, and, only
+// when the page asks (`onConnect`), to draw wires in. It knows nothing of what the boxes stand for and changes nothing
+// itself: it says what was done and the page gives it new data. It takes plain data and gives back a small handle:
 //
-//   window.NovaNodeGraph.create(el, {nodes, edges, label, skip, selected, onPick, storageKey}) -> {update(props), focus(pick), destroy()}
+//   window.NovaNodeGraph.create(el, {nodes, edges, label, skip, selected, onPick, onConnect, onDelete, storageKey})
+//     -> {update(props), focus(pick), destroy()}
 //
 // The shapes of a node and a wire are in nova/web/vendor/README.md. Every text is rendered as text, never as markup.
 // The layout is dagre's (the ways forward), with the ways back in lanes of their own under the graph; the drawing,
@@ -11,7 +13,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
-  Background, ControlButton, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useKeyPress, useReactFlow,
+  Background, ControlButton, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useKeyPress, useReactFlow, useViewport,
 } from "@xyflow/react";
 import dagre from "@dagrejs/dagre";
 import flowCss from "@xyflow/react/dist/style.css";
@@ -23,12 +25,15 @@ const OWN_CSS = `
 .ng-defs{position:absolute;width:0;height:0;overflow:hidden}
 .ng .ng-name>*{pointer-events:all}
 .ng .react-flow__minimap-node.ng-name{display:none}
+.ng .react-flow__handle.ng-port.connectable{touch-action:none}
+.ng .ng-port.connectable::after{content:"";position:absolute;inset:-11px;border-radius:50%}
 .ng .ng-skip{position:absolute;left:8px;top:8px;z-index:50}
 .ng .ng-skip:not(:focus){width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .ng-after{position:absolute;left:0;bottom:0;width:1px;height:1px;outline:none}
 `;
 
 const COLUMNS = 80;  // dagre's gap between ranks; it gives half of it to the gap on each side of a wire's name
+const TIGHT = 40;  // the least of that gap in a graph that is drawn in, so a small one is seen whole
 const PILL_H = 22, PILL_TEXT = 210, PORT = 6, LANE = 30, STUB = "\u0000stub:";
 const ZOOM = { min: 0.1, max: 2, fit: 0.75, wide: 1, narrow: 0.8 };  // fit: the least zoom the whole graph is opened at
 const PAD = { top: 52, right: 20, bottom: 24, left: 20 };  // room for the buttons above the drawing
@@ -75,16 +80,18 @@ function waysBack(nodes, edges) {
 // Where everything goes. The ways forward are laid out by dagre, each with room for its name; the ways back are not
 // counted. Columns are dagre's ranks: a wire runs straight across each column it passes (where dagre kept room for
 // it) and turns only in the gaps between columns, so it never runs through a box.
-function arrange(nodes, edges) {
+function arrange(nodes, edges, tight) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const real = edges.filter((e) => byId.has(e.from) && (e.to == null || byId.has(e.to)));
   const back = waysBack(nodes, real);
+  // `tight`: each way back keeps 7 px of a gap to itself, whichever gap it takes, up to the usual width
+  const between = tight ? clamp(24 + 14 * back.size, TIGHT, COLUMNS) : COLUMNS;
   // a box no wire leads to or leaves is not part of the flow: it stands under it (the first box is the start, and stays)
   const wired = new Set(real.flatMap((e) => [e.from, e.to]));
   const loose = new Set(nodes.filter((n, i) => i && !wired.has(n.id)).map((n) => n.id));
   const flowing = nodes.filter((n) => !loose.has(n.id));
   const g = new dagre.graphlib.Graph({ multigraph: true });
-  g.setGraph({ rankdir: "LR", nodesep: 28, edgesep: 24, ranksep: COLUMNS });
+  g.setGraph({ rankdir: "LR", nodesep: 28, edgesep: 24, ranksep: between });
   g.setDefaultEdgeLabel(() => ({}));
   for (const n of flowing) g.setNode(n.id, { width: n.w, height: n.h });
   const pills = new Map(real.map((e) => [e.id, pillWidth(e)]));
@@ -132,7 +139,7 @@ function arrange(nodes, edges) {
   const many = new Map();  // how many wires go up or down each gap: they share its width
   for (const gap of gaps.flat()) many.set(gap, (many.get(gap) || 0) + 1);
   const taken = new Map();
-  const place = (gap) => { const k = taken.get(gap) || 0; taken.set(gap, k + 1); return 6 + (COLUMNS / 2 - 12) * (k + 0.5) / many.get(gap); };
+  const place = (gap) => { const k = taken.get(gap) || 0; taken.set(gap, k + 1); return 6 + (between / 2 - 12) * (k + 0.5) / many.get(gap); };
   const ways = returns.map((e, i) => {
     const a = column[e.from], b = column[e.to], xo = a.hi + place(gaps[i][0]), xi = b.lo - place(gaps[i][1]);
     const mid = (xo + xi) / 2, half = pills.get(e.id) / 2;
@@ -248,11 +255,12 @@ function fitted(bounds, width, height, most = 1) {
 
 // The first view and the height of the box: the whole graph when that can be read, else its start at full size (a
 // little smaller in a narrow box), no box of the first column cut at the left
-function firstView(nodes, lay, moved, bounds, width) {
+// `roomy`: a graph that is drawn in keeps the box at its most, whatever it holds now, so there is room for more
+function firstView(nodes, lay, moved, bounds, width, roomy) {
   const narrow = width < NARROW;
   const within = (h) => Math.min(h, Math.round(window.innerHeight * HEIGHT.window));
-  const tall = (zoom, most) => clamp(Math.ceil(bounds.h * zoom) + PAD.top + PAD.bottom, Math.min(HEIGHT.min, most), most);
-  const most = within(narrow ? HEIGHT.narrow : HEIGHT.fitted);
+  const tall = (zoom, most) => roomy ? most : clamp(Math.ceil(bounds.h * zoom) + PAD.top + PAD.bottom, Math.min(HEIGHT.min, most), most);
+  const most = within(narrow ? HEIGHT.narrow : roomy ? HEIGHT.long : HEIGHT.fitted);
   const whole = Math.min((width - PAD.left - PAD.right) / bounds.w, (most - PAD.top - PAD.bottom) / bounds.h);
   // the current box is never left under the overview, bottom left
   const uncovered = (view, height) => {
@@ -326,6 +334,15 @@ function picks(pick, onPick, selected) {
 }
 
 const Mark = ({ mark }) => <span className={cls("ng-mark", "ki-box", mark.k && "k-" + mark.k)} aria-hidden="true">{mark.t}</span>;
+// `tag` ({t, k}): a word on a thing, which is then ringed (`ng-flag-<k>`, in the page's stylesheet)
+const flag = (tag) => tag && "ng-flag ng-flag-" + tag.k;
+const Tag = ({ tag }) => (tag ? <span className={"ng-tag ng-tag-" + tag.k}>{tag.t}</span> : null);
+// the zoom, for the stylesheet: a ring keeps its width on the screen however far out the view is
+function Zoom({ box }) {
+  const { zoom } = useViewport();
+  useEffect(() => { box.current.style.setProperty("--ng-zoom", zoom); }, [zoom]);
+  return null;
+}
 const Lines = ({ lines }) => lines.map((l, i) => <span key={i} className={cls("ng-l", l.s && "s")}>{l.t ?? l}</span>);
 
 // A card that is one thing: a link (`href`), a button (`pick`), or neither, a named part of the drawing. All three are
@@ -338,35 +355,39 @@ function Box({ node: n, own, selected, onPick, children }) {
 }
 
 const Card = memo(function Card({ data }) {
-  const { node: n, selected, onPick, into, out } = data;
+  const { node: n, selected, onPick, into, out, editing } = data;
+  const joins = editing && !!n.connect;  // its ports give and take wires
   const own = cls("ng-node", "ng-k-" + n.kind, "ng-tone-" + (n.tone || "default"), n.on && "sel", n.dim && "dim",
-    n.current && "current");
+    n.current && "current", flag(n.tag));
   const title = [].concat(n.title || []);
   let body;
   if (n.pill) {
-    body = <Box node={n} own={cls(own, "ng-pill")} selected={selected} onPick={onPick}><span className="ng-l">{title[0]}</span></Box>;
+    body = <Box node={n} own={cls(own, "ng-pill")} selected={selected} onPick={onPick}><span className="ng-l">{title[0]}</span><Tag tag={n.tag} /></Box>;
   } else if (!n.rows) {
     const lines = n.lines || NONE;
     body = <Box node={n} own={cls(own, "ng-step", !n.mark && "ng-unmarked")} selected={selected} onPick={onPick}>
       <span className="ng-head">{n.mark ? <Mark mark={n.mark} /> : null}<span className="ng-titles"><Lines lines={title} /></span>
         {n.ai ? <span className="ng-ai ai">AI</span> : null}</span>
-      {lines.length ? <span className="ng-body"><Lines lines={lines} /></span> : null}</Box>;
+      {lines.length ? <span className="ng-body"><Lines lines={lines} /></span> : null}<Tag tag={n.tag} /></Box>;
   } else {
     body = <div className={cls(own, "ng-panel")} data-node={n.id} title={n.tip}>
       <button className="ng-head" aria-label={n.label} {...picks(n.pick, onPick, selected)}>
-        <span className="ng-l ng-title">{title[0]}</span>{n.note ? <span className="ng-note">{n.note}</span> : null}</button>
+        <span className="ng-l ng-title">{title[0]}</span>{n.note ? <span className="ng-note">{n.note}</span> : null}</button><Tag tag={n.tag} />
       <div className="ng-body">
-        {n.rows.map((r, i) => <div key={i} className={cls("ng-row", r.mark ? "" : "plain", r.on && "sel")} style={{ height: r.h }}
-          title={r.title} onClick={r.pick ? () => onPick(r.pick, {}) : undefined}>
+        {n.rows.map((r, i) => <div key={i} className={cls("ng-row", r.mark ? "" : "plain", r.on && "sel", flag(r.tag))} style={{ height: r.h }}
+          title={r.title} {...(!r.pick ? {} : editing ? { ...picks(r.pick, onPick, selected), "aria-label": r.label }
+            : { onClick: () => onPick(r.pick, {}) })}>
           {r.mark ? <Mark mark={r.mark} /> : null}<span className="ng-text"><Lines lines={r.lines} /></span>
-          {r.ai ? <span className="ng-ai ai">AI</span> : null}</div>)}
+          <Tag tag={r.tag} />{r.ai ? <span className="ng-ai ai">AI</span> : null}</div>)}
         {(n.lines || NONE).map((l, i) => <div key={"l" + i} className="ng-empty">{l}</div>)}
       </div></div>;
   }
   return <>
-    <Handle type="target" position={Position.Left} isConnectable={false} className={cls("ng-port", "in", !into && "unused")} />
+    <Handle type="target" position={Position.Left} isConnectable={joins} isConnectableStart={false}
+      className={cls("ng-port", "in", !into && !joins && "unused")} />
     {body}
-    <Handle type="source" position={Position.Right} isConnectable={false} className={cls("ng-port", "out", !out && "unused")} />
+    <Handle type="source" position={Position.Right} isConnectable={joins} isConnectableEnd={false}
+      className={cls("ng-port", "out", !out && !joins && "unused")} />
   </>;
 });
 
@@ -386,12 +407,12 @@ const Wire = memo(function Wire({ data }) {
 // a name on a wire: a part of the drawing of its own, so it can stand in the document after the box its wire leaves
 const Name = memo(function Name({ data }) {
   const { wire: w, selected, onPick } = data;
-  const e = w.e, own = cls("ng-label", "nopan", kinds(e));
+  const e = w.e, own = cls("ng-label", "nopan", kinds(e), flag(e.tag));
   const inside = <>
     {e.num ? <span className="ng-num" aria-hidden={e.label ? "true" : undefined}>{e.num}</span> : null}
     {e.auto ? <span className="auto-t">auto</span> : null}
     {e.count ? <><span className="ng-mark ki-t" aria-hidden="true">A</span><span className="n-t">{e.count}</span></> : null}
-    <span className="ng-l">{e.text}</span></>;
+    <span className="ng-l">{e.text}</span><Tag tag={e.tag} /></>;
   if (!e.pick) {
     return <span className={own} title={e.tip || e.text} data-wire={e.id} role={e.label ? "img" : undefined}
       aria-label={e.label}>{inside}</span>;
@@ -401,10 +422,13 @@ const Name = memo(function Name({ data }) {
 });
 
 const nodeTypes = { card: Card, name: Name }, edgeTypes = { wire: Wire };
+const at = (ev) => { const p = ev.changedTouches ? ev.changedTouches[0] : ev; return [p.clientX, p.clientY]; };
+const DRAWN = 16;  // the least a pointer travels from a port for it to be a wire, and not a press
 let graphs = 0;
 
-function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick, storageKey }) {
-  const box = useRef(null), after = useRef(null);
+function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick, onConnect, onDelete, storageKey, pointer }) {
+  const box = useRef(null), after = useRef(null), from = useRef(null);
+  const editing = !!onConnect;
   const flow = useReactFlow();
   const [uid] = useState(() => "ng" + (++graphs));
   const [width, setWidth] = useState(0);
@@ -412,14 +436,14 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
   const [fine] = useState(() => !window.matchMedia("(pointer: coarse)").matches);  // a finger pans; it does not drag boxes
   const zoomKey = useKeyPress(["Meta", "Control"]);
   const geometry = JSON.stringify([nodes.map((n) => [n.id, n.w, n.h]), edges.map((e) => [e.id, e.from, e.to, e.back, e.text, e.num, e.count, e.auto])]);
-  const lay = useMemo(() => arrange(nodes, edges), [geometry]);
+  const lay = useMemo(() => arrange(nodes, edges, editing), [geometry]);
   const { wires, bounds } = draw(nodes, edges, lay, moved);
   const [first, setFirst] = useState(null);
 
   useLayoutEffect(() => {  // the size of the box, and the first view of it, before anything is shown
     const w = box.current.clientWidth || 800;
     setWidth(w);
-    setFirst(firstView(nodes, lay, moved, bounds, w));
+    setFirst(firstView(nodes, lay, moved, bounds, w, editing));
     const resized = () => setWidth(box.current.clientWidth || w);
     window.addEventListener("resize", resized);
     return () => window.removeEventListener("resize", resized);
@@ -430,10 +454,42 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
     if (f) f.removeAttribute("role");
   });
 
+  // a graph that is drawn in keeps its view when what it holds changes: what is marked (else what is nearest the middle)
+  // stays where it is on the screen, dragged boxes with it, and then what is marked is brought into sight
+  const seen = useRef(null);
+  useLayoutEffect(() => {
+    if (!editing || !first) return;
+    const was = seen.current;
+    seen.current = lay;
+    if (!was || was === lay) return;
+    const marked = nodes.find((n) => n.on || (n.rows || NONE).some((r) => r.on));
+    const view = flow.getViewport(), width = box.current.clientWidth, height = box.current.clientHeight;
+    const off = (id) => Math.hypot(was.at[id].x * view.zoom + view.x - width / 2, was.at[id].y * view.zoom + view.y - height / 2);
+    const both = nodes.map((n) => n.id).filter((id) => was.at[id]);
+    const anchor = marked && was.at[marked.id] ? marked.id : both.sort((a, b) => off(a) - off(b))[0];
+    const dx = anchor && !moved[anchor] ? lay.at[anchor].x - was.at[anchor].x : 0;
+    const dy = anchor && !moved[anchor] ? lay.at[anchor].y - was.at[anchor].y : 0;
+    const next = Object.fromEntries(Object.entries(moved).map(([id, p]) => [id, { x: p.x + dx, y: p.y + dy }]));
+    if (dx || dy) setMoved(next);
+    let x = view.x - dx * view.zoom, y = view.y - dy * view.zoom;
+    const name = !marked && wires.find((w) => w.e.pick === selected && w.pill);
+    const p = marked ? next[marked.id] || lay.at[marked.id] : name ? { x: name.pill.x - name.w / 2, y: name.pill.y - PILL_H / 2 } : null;
+    if (p) {  // no further than it takes
+      const w = (marked ? marked.w : name.w) * view.zoom, h = (marked ? marked.h : PILL_H) * view.zoom;
+      x += Math.max(0, PAD.left - (p.x * view.zoom + x)) - Math.max(0, p.x * view.zoom + x + w - (width - PAD.right));
+      y -= Math.max(0, p.y * view.zoom + y + h - (height - PAD.bottom));
+      y += Math.max(0, PAD.top - (p.y * view.zoom + y));
+    }
+    if (width) flow.setViewport({ zoom: view.zoom, x, y });
+  }, [lay, first]);
+
   useEffect(() => {  // one finger: up and down is the page's, across is the graph's; two fingers zoom
     const el = box.current;
     let start = null, upright = null;
-    const down = (ev) => { start = ev.touches.length === 1 ? [ev.touches[0].clientX, ev.touches[0].clientY] : null; upright = null; };
+    const down = (ev) => {  // a finger on a port draws a wire, whichever way it goes
+      start = ev.touches.length === 1 && !ev.target.closest(".ng-port.connectable") ? at(ev.touches[0]) : null;
+      upright = null;
+    };
     const move = (ev) => {
       if (!start || ev.touches.length !== 1) return;
       const dx = ev.touches[0].clientX - start[0], dy = ev.touches[0].clientY - start[1];
@@ -445,8 +501,7 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
     return () => { el.removeEventListener("touchstart", down, { capture: true }); el.removeEventListener("touchmove", move, { capture: true }); };
   }, []);
 
-  const pointer = useRef(false);
-  useEffect(() => {
+  useEffect(() => {  // whether the last thing done was with a pointer: then what takes focus is not moved to
     const down = () => { pointer.current = true; }, key = () => { pointer.current = false; };
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("keydown", key, true);
@@ -470,6 +525,22 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
     box.current.scrollIntoView({ block: "nearest" });
   };
 
+  const connected = (ev, c) => {  // let go on a box that takes wires, or near such a port
+    const to = at(ev), start = from.current;
+    from.current = null;
+    if (!start || !c.fromNode || Math.hypot(to[0] - start[0], to[1] - start[1]) < DRAWN) return;
+    const under = document.elementFromPoint(to[0], to[1]);
+    const card = under && box.current.contains(under) && under.closest(".react-flow__node-card");
+    const id = card ? card.dataset.id : c.isValid && c.toNode ? c.toNode.id : null;
+    if (nodes.some((n) => n.id === id && n.connect)) onConnect(c.fromNode.id, id);
+  };
+  const remove = (ev) => {  // Delete or Backspace on something that can be picked
+    const on = ev.target.closest("[data-pick]");
+    if (!onDelete || !on || (ev.key !== "Delete" && ev.key !== "Backspace") || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    ev.preventDefault();
+    onDelete(on.dataset.pick);
+  };
+
   const settle = (id, position) => {
     const next = { ...moved };
     if (Math.abs(position.x - lay.at[id].x) < 1 && Math.abs(position.y - lay.at[id].y) < 1) delete next[id];
@@ -482,12 +553,14 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
   const rfNodes = inOrder(nodes, wires, lay).map(({ node: n, name: w }) => (n ? {
     id: n.id, type: "card", position: moved[n.id] || lay.at[n.id], width: n.w, height: n.h, measured: { width: n.w, height: n.h },
     handles: [{ type: "target", position: Position.Left, x: 0, y: n.h / 2 }, { type: "source", position: Position.Right, x: n.w, y: n.h / 2 }],
-    data: { node: n, selected, onPick, into: into.has(n.id), out: out.has(n.id) },
-    className: cls("ng-tone-" + (n.tone || "default"), n.current && "current"), domAttributes: none,
+    data: { node: n, selected, onPick, into: into.has(n.id), out: out.has(n.id), editing },
+    // for the overview, which draws no rows: a box is flagged there when it or a row of it is
+    className: cls("ng-tone-" + (n.tone || "default"), n.current && "current", flag(n.tag), ...(n.rows || NONE).map((r) => flag(r.tag))),
+    domAttributes: none,
   } : {
     id: "ng-name:" + w.e.id, type: "name", position: { x: w.pill.x - w.w / 2, y: w.pill.y - PILL_H / 2 }, width: w.w, height: PILL_H,
     measured: { width: w.w, height: PILL_H }, handles: NONE, draggable: false, zIndex: 1,  // over the boxes
-    data: { wire: w, selected, onPick }, className: "ng-name", domAttributes: none,
+    data: { wire: w, selected, onPick }, className: cls("ng-name", flag(w.e.tag)), domAttributes: none,
   }));
   const rfEdges = wires.map((w) => ({
     id: w.e.id, source: w.e.from, target: w.e.to ?? w.e.from, type: "wire", data: { e: w.e, d: w.d, head: `${uid}-${headOf(w.e)}` },
@@ -495,7 +568,8 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
   }));
 
   return (
-    <div className="ng" ref={box} role="group" aria-label={label} style={{ height: first ? first.height : HEIGHT.min }} onFocus={onFocus}>
+    <div className="ng" ref={box} role="group" aria-label={label} style={{ height: first ? first.height : HEIGHT.min }} onFocus={onFocus}
+      onKeyDown={remove}>
       <a className="skip ng-skip" href={`#${uid}-after`} onClick={(ev) => { ev.preventDefault(); after.current.focus(); }}>{skip}</a>
       <svg className="ng-defs" aria-hidden="true"><defs>
         {HEADS.map((k) => <marker key={k} id={`${uid}-${k}`} className={"ng-head " + k} viewBox="0 0 10 10" refX="8" refY="5"
@@ -507,11 +581,14 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
           for (const c of changes) if (c.type === "position" && c.position && c.dragging) settle(c.id, c.position);
         }}
         onNodeDragStop={(ev, node) => keep(storageKey, nodes, settle(node.id, node.position))}
-        nodesDraggable={fine} nodeDragThreshold={4} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false}
+        nodesDraggable={fine} nodeDragThreshold={4} nodesConnectable={editing} nodesFocusable={false} edgesFocusable={false}
+        connectOnClick={false} connectionRadius={24} onConnectStart={(ev) => { from.current = at(ev); }} onConnectEnd={connected}
+        onPaneClick={editing ? () => onPick(null, {}) : undefined}
         elementsSelectable={false} disableKeyboardA11y autoPanOnNodeFocus={false}
         deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} panActivationKeyCode={null}
         zoomActivationKeyCode={["Meta", "Control"]} zoomOnScroll={false} preventScrolling={zoomKey} zoomOnPinch
         zoomOnDoubleClick={false} panOnDrag>
+        <Zoom box={box} />
         <Background gap={20} size={1.5} />
         <Controls position="top-right" orientation="horizontal" showInteractive={false} showFitView={false} aria-label="View of the graph">
           <ControlButton className="ng-fit" title="Fit the whole graph" aria-label="Fit the whole graph"
@@ -541,10 +618,11 @@ function create(el, props) {
   let failed = null;  // a drawing that cannot be made is thrown to the caller, which says so on the page
   const root = createRoot(el, { onUncaughtError: (err) => { failed = err; } });
   let now = { ...props };
+  const pointer = { current: false };
   const render = () => {
     failed = null;
     flushSync(() => root.render(
-      <ReactFlowProvider><Graph {...now} onPick={(pick, how) => now.onPick && now.onPick(pick, how)} /></ReactFlowProvider>));
+      <ReactFlowProvider><Graph {...now} pointer={pointer} onPick={(pick, how) => now.onPick && now.onPick(pick, how)} /></ReactFlowProvider>));
     if (failed) throw failed;
   };
   render();
@@ -552,7 +630,7 @@ function create(el, props) {
     update(next) { now = { ...now, ...next }; render(); },
     focus(pick) {
       const n = el.querySelector(`[data-pick="${CSS.escape(pick)}"]`);
-      if (n) n.focus({ preventScroll: true });
+      if (n) { pointer.current = false; n.focus({ preventScroll: true }); }  // focus asked for: it is brought into view
       return !!n;
     },
     destroy() { root.unmount(); el.textContent = ""; },
