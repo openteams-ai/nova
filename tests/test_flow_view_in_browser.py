@@ -750,7 +750,7 @@ const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
       return JSON.parse(form.querySelector("input[name=model]").value); };
     const work = (id) => sent().state.flatMap((s) => s.work || []).find((w) => w.id === id);
     const open = async (title) => {
-      click(document.querySelector(`#wf-visual [aria-label="Task: ${title}"]`));
+      click(document.querySelector(`#wf-visual [aria-label^="Task: ${title}"]`));  // its name may say it has a problem
       await until(() => [...panel.querySelectorAll("input")].some((i) => i.value === title), title);
     };
     const set = (name) => [...panel.querySelectorAll("fieldset")].find((f) => f.querySelector("legend").textContent === name);

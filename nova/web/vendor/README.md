@@ -34,7 +34,8 @@ sha256 (codemirror.js): 348d08378515e09e442fb39852ac4a5f2ee3e27e69575aef20722fa3
 The node graph of a workflow's page and its editor: boxes with ports and curved wires, left to right, that a person
 pans, zooms, drags and picks from, and draws wires in when the caller asks. It is generic (it knows nothing of workflows): it sets
 `window.NovaNodeGraph.create(el, {nodes, edges, label, skip, selected, onPick, onConnect, onDelete, storageKey})`, which returns
-`{update(props), focus(pick), destroy()}`.
+`{update(props), focus(pick), destroy()}` (`focus` puts the keyboard on what `pick` names and, however the last
+thing was done, brings it into view).
 
 - `nodes`: plain objects `{id, kind, w, h, title, note, tone, pill, mark, lines, rows, pick, label, tip, on, after,
   way}`. The first is the start. `w` and `h` are the box's size in pixels, said by the caller. `after` (a node id) says
@@ -95,4 +96,4 @@ d3-* modules and their types) are pinned by the lockfile.
 
 The file's SHA-256 (a test holds it to the file):
 
-sha256 (nodegraph.js): 3a3c5cecb897bde8eb8a6ab5a7c6bd28dbb32b32eb47e093589c92981fd374a1
+sha256 (nodegraph.js): f432895b99676267c616f206b0cfb2c60d8478af79f1bd601feb1bd71e25d991

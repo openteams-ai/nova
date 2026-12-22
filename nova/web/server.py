@@ -104,7 +104,7 @@ from ..groups import GROUP_TYPE
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
 from .work_panel import WorkPanel
-from .workflow_editor import condition_words, editor_text, is_old_form, source_of
+from .workflow_editor import condition_words, editor_text, is_old_form, places, source_of
 from .mcp_pages import McpPages
 from .passes import PassPages
 from .office_pages import OfficePages
@@ -4356,6 +4356,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         old = is_old_form(data)  # a list of steps: the diagram edits states and edges, so it is never converted
         visual = data is not None and not old
         boot = json.dumps({"data": data if visual else None, "catalog": self._catalog(req["me"]), "problems": problems or [],
+                           "places": self._places(req["me"], data, problems or []),
                            "words": condition_words(data) if visual else {}, "old": old,
                            "agent_work": self._draft_agent_work(source) if visual else [],
                            "locked_id": bool(wid), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
@@ -4415,8 +4416,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         (the document, written out here as the text it would propose). The answer carries the text, the document
         read back from it, whether that is the old form (a list of steps), and its conditions in words."""
         body = self.body_json(req)
-        if isinstance(body.get("model"), dict):
-            source = editor_text(body["model"])
+        model = body["model"] if isinstance(body.get("model"), dict) else None
+        if model is not None:
+            source = editor_text(model)
         else:
             source = str(body.get("source", ""))
         try:
@@ -4429,9 +4431,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             problems = []
         except wfmod.DefinitionError as exc:
             problems = exc.problems
-        return {"ok": not problems, "problems": problems, "data": data, "source": source,
-                "old": is_old_form(data), "words": condition_words(data),
+        return {"ok": not problems, "problems": problems, "places": self._places(req["me"], data, problems, model),
+                "data": data, "source": source, "old": is_old_form(data), "words": condition_words(data),
                 "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source)}
+
+    def _places(self, me, data, problems, model=None) -> list:
+        """``workflow_editor.places``, with the record type's page for who may read the type."""
+        return places(data, problems, model,
+                      lambda t: f"/define/types/{t}" if t and self.hub.may_read(me, t) else None)
 
     def _draft_ends(self, source: str) -> list[str]:
         """The words of the states of a workflow's text, as it is edited, that no edge leaves: where a record ends

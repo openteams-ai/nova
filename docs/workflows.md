@@ -2008,7 +2008,10 @@ passed up, and only while an active agent is in the groups that may take the exi
 ## Change control
 
 1. Propose a change: **Workflows → (workflow) → Edit workflow**, or `POST /api/workflows` with `{source, note}`.
-   `POST /api/workflows/check` with `{source}` reports problems without proposing anything.
+   `POST /api/workflows/check` with `{source}` reports problems without proposing anything. Its `places` says, one for
+   each of `problems`, which part it is about (`at`, with the `field` or action `param` when the words tell, or the record
+   `type`), or `null` when there is no one place. In the editor's diagram such a problem is a button that selects the part
+   and puts you in the field, and its card or wire name is marked with "!".
    Nova checks it against the groups, skills, actions and schemes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
    agents may now do that they could not before.
