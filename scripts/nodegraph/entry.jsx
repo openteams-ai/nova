@@ -13,7 +13,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
-  Background, ControlButton, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useKeyPress, useReactFlow,
+  Background, ControlButton, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useKeyPress, useReactFlow, useViewport,
 } from "@xyflow/react";
 import dagre from "@dagrejs/dagre";
 import flowCss from "@xyflow/react/dist/style.css";
@@ -331,6 +331,15 @@ function picks(pick, onPick, selected) {
 }
 
 const Mark = ({ mark }) => <span className={cls("ng-mark", "ki-box", mark.k && "k-" + mark.k)} aria-hidden="true">{mark.t}</span>;
+// `tag` ({t, k}): a word on a thing, which is then ringed (`ng-flag-<k>`, in the page's stylesheet)
+const flag = (tag) => tag && "ng-flag ng-flag-" + tag.k;
+const Tag = ({ tag }) => (tag ? <span className={"ng-tag ng-tag-" + tag.k}>{tag.t}</span> : null);
+// the zoom, for the stylesheet: a ring keeps its width on the screen however far out the view is
+function Zoom({ box }) {
+  const { zoom } = useViewport();
+  useEffect(() => { box.current.style.setProperty("--ng-zoom", zoom); }, [zoom]);
+  return null;
+}
 const Lines = ({ lines }) => lines.map((l, i) => <span key={i} className={cls("ng-l", l.s && "s")}>{l.t ?? l}</span>);
 
 // A card that is one thing: a link (`href`), a button (`pick`), or neither, a named part of the drawing. All three are
@@ -346,27 +355,27 @@ const Card = memo(function Card({ data }) {
   const { node: n, selected, onPick, into, out, editing } = data;
   const joins = editing && !!n.connect;  // its ports give and take wires
   const own = cls("ng-node", "ng-k-" + n.kind, "ng-tone-" + (n.tone || "default"), n.on && "sel", n.dim && "dim",
-    n.current && "current");
+    n.current && "current", flag(n.tag));
   const title = [].concat(n.title || []);
   let body;
   if (n.pill) {
-    body = <Box node={n} own={cls(own, "ng-pill")} selected={selected} onPick={onPick}><span className="ng-l">{title[0]}</span></Box>;
+    body = <Box node={n} own={cls(own, "ng-pill")} selected={selected} onPick={onPick}><span className="ng-l">{title[0]}</span><Tag tag={n.tag} /></Box>;
   } else if (!n.rows) {
     const lines = n.lines || NONE;
     body = <Box node={n} own={cls(own, "ng-step", !n.mark && "ng-unmarked")} selected={selected} onPick={onPick}>
       <span className="ng-head">{n.mark ? <Mark mark={n.mark} /> : null}<span className="ng-titles"><Lines lines={title} /></span>
         {n.ai ? <span className="ng-ai ai">AI</span> : null}</span>
-      {lines.length ? <span className="ng-body"><Lines lines={lines} /></span> : null}</Box>;
+      {lines.length ? <span className="ng-body"><Lines lines={lines} /></span> : null}<Tag tag={n.tag} /></Box>;
   } else {
     body = <div className={cls(own, "ng-panel")} data-node={n.id} title={n.tip}>
       <button className="ng-head" aria-label={n.label} {...picks(n.pick, onPick, selected)}>
-        <span className="ng-l ng-title">{title[0]}</span>{n.note ? <span className="ng-note">{n.note}</span> : null}</button>
+        <span className="ng-l ng-title">{title[0]}</span>{n.note ? <span className="ng-note">{n.note}</span> : null}</button><Tag tag={n.tag} />
       <div className="ng-body">
-        {n.rows.map((r, i) => <div key={i} className={cls("ng-row", r.mark ? "" : "plain", r.on && "sel")} style={{ height: r.h }}
+        {n.rows.map((r, i) => <div key={i} className={cls("ng-row", r.mark ? "" : "plain", r.on && "sel", flag(r.tag))} style={{ height: r.h }}
           title={r.title} {...(!r.pick ? {} : editing ? { ...picks(r.pick, onPick, selected), "aria-label": r.label }
             : { onClick: () => onPick(r.pick, {}) })}>
           {r.mark ? <Mark mark={r.mark} /> : null}<span className="ng-text"><Lines lines={r.lines} /></span>
-          {r.ai ? <span className="ng-ai ai">AI</span> : null}</div>)}
+          <Tag tag={r.tag} />{r.ai ? <span className="ng-ai ai">AI</span> : null}</div>)}
         {(n.lines || NONE).map((l, i) => <div key={"l" + i} className="ng-empty">{l}</div>)}
       </div></div>;
   }
@@ -395,12 +404,12 @@ const Wire = memo(function Wire({ data }) {
 // a name on a wire: a part of the drawing of its own, so it can stand in the document after the box its wire leaves
 const Name = memo(function Name({ data }) {
   const { wire: w, selected, onPick } = data;
-  const e = w.e, own = cls("ng-label", "nopan", kinds(e));
+  const e = w.e, own = cls("ng-label", "nopan", kinds(e), flag(e.tag));
   const inside = <>
     {e.num ? <span className="ng-num" aria-hidden={e.label ? "true" : undefined}>{e.num}</span> : null}
     {e.auto ? <span className="auto-t">auto</span> : null}
     {e.count ? <><span className="ng-mark ki-t" aria-hidden="true">A</span><span className="n-t">{e.count}</span></> : null}
-    <span className="ng-l">{e.text}</span></>;
+    <span className="ng-l">{e.text}</span><Tag tag={e.tag} /></>;
   if (!e.pick) {
     return <span className={own} title={e.tip || e.text} data-wire={e.id} role={e.label ? "img" : undefined}
       aria-label={e.label}>{inside}</span>;
@@ -542,11 +551,13 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
     id: n.id, type: "card", position: moved[n.id] || lay.at[n.id], width: n.w, height: n.h, measured: { width: n.w, height: n.h },
     handles: [{ type: "target", position: Position.Left, x: 0, y: n.h / 2 }, { type: "source", position: Position.Right, x: n.w, y: n.h / 2 }],
     data: { node: n, selected, onPick, into: into.has(n.id), out: out.has(n.id), editing },
-    className: cls("ng-tone-" + (n.tone || "default"), n.current && "current"), domAttributes: none,
+    // for the overview, which draws no rows: a box is flagged there when it or a row of it is
+    className: cls("ng-tone-" + (n.tone || "default"), n.current && "current", flag(n.tag), ...(n.rows || NONE).map((r) => flag(r.tag))),
+    domAttributes: none,
   } : {
     id: "ng-name:" + w.e.id, type: "name", position: { x: w.pill.x - w.w / 2, y: w.pill.y - PILL_H / 2 }, width: w.w, height: PILL_H,
     measured: { width: w.w, height: PILL_H }, handles: NONE, draggable: false, zIndex: 1,  // over the boxes
-    data: { wire: w, selected, onPick }, className: "ng-name", domAttributes: none,
+    data: { wire: w, selected, onPick }, className: cls("ng-name", flag(w.e.tag)), domAttributes: none,
   }));
   const rfEdges = wires.map((w) => ({
     id: w.e.id, source: w.e.from, target: w.e.to ?? w.e.from, type: "wire", data: { e: w.e, d: w.d, head: `${uid}-${headOf(w.e)}` },
@@ -574,6 +585,7 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
         deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} panActivationKeyCode={null}
         zoomActivationKeyCode={["Meta", "Control"]} zoomOnScroll={false} preventScrolling={zoomKey} zoomOnPinch
         zoomOnDoubleClick={false} panOnDrag>
+        <Zoom box={box} />
         <Background gap={20} size={1.5} />
         <Controls position="top-right" orientation="horizontal" showInteractive={false} showFitView={false} aria-label="View of the graph">
           <ControlButton className="ng-fit" title="Fit the whole graph" aria-label="Fit the whole graph"

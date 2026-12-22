@@ -90,9 +90,7 @@ def source_of(form: dict) -> str:
 
 
 # the key of a step, state or edge a problem is about, when its words start with it or say it in other words
-_KEYS = ("action", "after", "agent_criteria", "assign_to", "at", "context", "due", "escalate_to", "for", "from", "id",
-         "instructions", "kind", "meaning", "not_by", "on_fail", "people_role", "priority", "risk", "signer", "skill",
-         "timeout", "to", "until", "when")
+_KEYS = states.KEYS["work"] | states.KEYS["automation"] | {"from"}
 _SAYS = {"there is no skill": "skill", "there is no action": "action", "an automation names its action": "action",
          "a gate needs the meaning": "meaning", "a wait needs until": "until", "a diversion says when": "when", "the work on a state is": "kind",
          "an id ": "id", "an edge's id": "id", "give every state its id": "id", "two ": "id", "field ": "fields"}
@@ -106,7 +104,7 @@ def _field(problem: str) -> dict:
         if param:
             return {"param": param[1]}
         key = next((k for start, k in _SAYS.items() if said.startswith(start)), None) or said.split(" ")[0]
-        if key in _KEYS or key == "fields":
+        if key in _KEYS:
             return {"field": key}
     return {}
 

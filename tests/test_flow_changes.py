@@ -129,12 +129,28 @@ READ = SCRIPT + """
 (async () => {
   try {
     await until(() => [...document.querySelectorAll("[data-wf-view]")].filter((v) => v.querySelector(".wf-canvas .ng-node")).length === 2, "both graphs");
+    const tagged = (n) => n.closest(".ng-flag").textContent;
     const marked = (v) => ({
       names: [...v.querySelectorAll(".ng [aria-label]")].map((n) => n.getAttribute("aria-label")).filter((t) => /, new\\b|, changed\\b/.test(t)),
-      seen: [...v.querySelectorAll(".ng-l, .ng-note")].map((n) => n.textContent).filter((t) => /^(New|Changed)\\b/.test(t)) });
+      tags: [...v.querySelectorAll(".ng .ng-tag")].map((n) => [n.textContent, tagged(n)]),
+      key: [...v.querySelectorAll(".legend .ng-tag")].map((n) => n.textContent) });
     const [active, proposed] = document.querySelectorAll("[data-wf-view]");
     out.active = marked(active);
     out.proposed = marked(proposed);
+    // the rings, seen from as far out as Fit goes and with the part selected
+    proposed.querySelector(".ng-fit").click();
+    const graph = proposed.querySelector(".ng"), zoom = () => new DOMMatrix(getComputedStyle(graph.querySelector(".react-flow__viewport")).transform).a;
+    await until(() => Math.abs(graph.style.getPropertyValue("--ng-zoom") - zoom()) < 0.001 && zoom() < 1, "fitted");
+    const ring = (k) => { const n = graph.querySelector(".ng-flag-" + k + ":not(.react-flow__node)"), s = getComputedStyle(n);
+      return { style: s.outlineStyle, colour: s.outlineColor, seen: parseFloat(s.outlineWidth) * zoom() }; };
+    out.rings = { new: ring("new"), changed: ring("changed") };
+    out.places = [...new Set([...graph.querySelectorAll(".react-flow__node")].map((n) => getComputedStyle(n).position))];
+    out.overview = [...graph.querySelectorAll(".react-flow__minimap-node.ng-flag")].map((n) => n.getAttribute("class"));
+    const state = graph.querySelector(".ng-panel.ng-flag");
+    state.querySelector(".ng-head").click();
+    await until(() => state.classList.contains("sel"), "selected");
+    const sel = getComputedStyle(state);
+    out.selected = { shadow: sel.boxShadow !== "none", ring: sel.outlineStyle };
     const words = document.querySelector(".wf-changes");
     out.above = !!(words.compareDocumentPosition(proposed) & Node.DOCUMENT_POSITION_FOLLOWING);
     out.said = words.querySelector("p").textContent;
@@ -172,17 +188,25 @@ def test_the_proposed_graph_marks_what_is_new_and_changed_under_the_words(firm, 
     propose(firm)
     got = served(firm, "/workflows/flows-trip", READ, width, height)
     assert got.get("error") is None, got.get("error")
-    assert got["active"] == {"names": [], "seen": []}
+    assert got["active"] == {"names": [], "tags": [], "key": []}
+    assert got["proposed"]["key"] == ["New", "Changed"]
     names = got["proposed"]["names"]
     assert any(n.startswith("Start over, from Reviewing legs to Drafting legs") and n.endswith(", new") for n in names)
     assert any(n.startswith("Make the legs, from") and n.endswith(", changed") for n in names)
-    assert "Automation: Say it starts, on Make the legs from Reviewing legs, new" not in names  # said before the way
     assert any(n.startswith("Automation: Say it starts") and ", new" in n for n in names), names
     assert "State: Reviewing legs, changed" in names
-    assert "Changed" in got["proposed"]["seen"]  # the state's card, beside its name
-    seen = " | ".join(got["proposed"]["seen"])
-    assert "New: Start over" in seen and "Changed: Make the legs" in seen and "New: Say it starts" in seen, seen
-    assert "Changed: Draft the legs" in seen, seen
+    tags = got["proposed"]["tags"]  # each tag's word, and the words of the part it rings
+    for word, part in (("New", "Start over"), ("Changed", "Make the legs"), ("New", "Say it starts"),
+                       ("Changed", "Draft the legs of"), ("Changed", "Reviewing legs")):
+        assert any(t == word and part in text for t, text in tags), (word, part, tags)
+    rings = got["rings"]  # told apart without their colour, and about 2px on the screen at Fit
+    assert rings["new"]["style"] == "solid" and rings["changed"]["style"] == "dashed"
+    assert rings["new"]["colour"] != rings["changed"]["colour"]
+    assert min(rings["new"]["seen"], rings["changed"]["seen"]) >= 1.7, rings
+    assert got["places"] == ["absolute"]  # a ring never moves what it rings: React Flow's wrappers stay where they are put
+    if width > 700:  # a phone's graph has no overview
+        assert any("ng-flag-new" in c for c in got["overview"]) and any("ng-flag-changed" in c for c in got["overview"])
+    assert got["selected"] == {"shadow": True, "ring": "dashed"}
     assert got["above"] and got["said"] == "Compared with v1, the version in force."
     assert got["lines"][0] == "The title is now “Plan <b class=\"x\">and</b> walk a trip” (was: “Plan and walk a trip”)."
     assert "Changed: Draft the legs of the trip: when it is due." in got["lines"]

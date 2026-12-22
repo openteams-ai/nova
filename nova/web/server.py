@@ -56,6 +56,8 @@ from ..models import default_model
 from ..store import RUNS_NEWEST, Transient
 
 CHANGES_SHOWN = 6  # of a proposed workflow's changes, before the rest fold
+MARK_KEY = ('<span><b class="ng-tag ng-tag-new">New</b> added by this proposal: a solid ring</span>'
+            '<span><b class="ng-tag ng-tag-changed">Changed</b> changed by it: a dashed ring</span>')
 PROXIED_HEADER = "x-nova-proxied"  # set by the listener when the peer is this machine or a private network (a proxy)
 CLIENT_HEADER = "x-nova-client"  # the address a request came from, as the listener saw it (it overwrites any)
 
@@ -4458,14 +4460,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
 
-    def _graph_legend(self) -> str:
+    def _graph_legend(self, more: str = "") -> str:
         """The key under a workflow's graph, on its page and in its editor."""
         return ('<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
                 'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
                 f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span>'
                 '<span><svg class="key-auto" width="26" height="8" viewBox="0 0 26 8" aria-hidden="true"><path d="M1 4h24"/></svg> '
                 '<b class="auto-tag">auto</b> taken with no one\'s click: the record leaves by itself</span>'
-                '<span><b class="n-mark">A 2</b> a way out that runs 2 automations</span></div>')
+                f'<span><b class="n-mark">A 2</b> a way out that runs 2 automations</span>{more}</div>')
 
     def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", version: int = 0, marks=None) -> str:
         """The workflow as a node graph (states, the automations on the way, the ways out), read only, drawn by the
@@ -4487,7 +4489,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'</aside></div><div class="visually-hidden" role="status" aria-live="polite" data-wf-say></div>'
                 '<p class="muted wf-hint">Select a stage, a way out or an automation to see what it does. Drag to look '
                 'around; pinch, or Ctrl or ⌘ and scroll, to zoom.</p>'
-                f'{self._graph_legend()}</div>'
+                f'{self._graph_legend(MARK_KEY if marks else "")}</div>'
                 f'<noscript>{fallback}</noscript><script type="application/json" id="{e(uid)}-boot">{boot}</script>')
 
     def page_workflow(self, req, wid):
@@ -5541,10 +5543,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """A proposed workflow version against the one in force: the words above its graph, the text's diff folded
         under them, and the marks of the graph."""
         active = next((x for x in versions if x["status"] == "active"), None)
-        try:
-            lines, marks = flow_changes.compare(active and active["source"], v["source"], duration_text)
-        except (remarks.TextError, AttributeError, TypeError):  # a text that does not read: only its diff
-            lines, marks = ["This text cannot be compared part by part: read it below."], {}
+        lines, marks = flow_changes.compare(active and active["source"], v["source"], duration_text)
         said = ""
         if active:
             later = ", which was approved after this one was proposed" if active["version"] > v["version"] else ""

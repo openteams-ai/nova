@@ -48,6 +48,10 @@ thing was done, brings it into view).
   view shows it (the first one, when several are); `dim` draws it quiet, its edge dashed. Neither says anything by
   itself: the caller says it in `label`, and in `lines` where it should be seen in words. A row is `{h, mark, lines: [{t, s}], ai, title, pick, on}` (`s`: a quiet line; `title`: its tooltip; a
   click picks it, and it is not a stop for Tab unless the graph is edited).
+- `tag` (`{t, k}`, on a node, a row or an edge with a name) is a word shown on the thing, which is ringed: classes
+  `ng-tag-<k>` on the word and `ng-flag-<k>` on the thing and, for a box or one of its rows, on the box in the
+  overview. It adds nothing to an accessible name the caller gave. The graph has `--ng-zoom`, the view's zoom, for the
+  page's stylesheet.
 - `edges`: `{id, from, to, back, cond, auto, fail, alt, muted, text, count, pick, label, tip, on}`. `from` and `to` are
   node ids (`to` null: a wire that goes nowhere yet). `back` marks a way back, routed under the graph (when no edge says
   it, the ways to a box already on the path are). `text` is the name drawn on the wire, only on the leg that carries it,
@@ -96,4 +100,4 @@ d3-* modules and their types) are pinned by the lockfile.
 
 The file's SHA-256 (a test holds it to the file):
 
-sha256 (nodegraph.js): f432895b99676267c616f206b0cfb2c60d8478af79f1bd601feb1bd71e25d991
+sha256 (nodegraph.js): c3d29cb8a1d1fdf452d1fd66d1dd86ce60efe8f4983d47cb63455ad01268844d

@@ -397,7 +397,8 @@ to what was selected; selecting the same thing again does too.
 
 Under **Versions**, each proposed version says **What changes** from the version in force, in the order of the flow:
 stages, work, ways out and automations that are new, changed or removed, and settings such as the title or the deadline.
-Its graph says **New** or **Changed** on those parts, in words and in their accessible names; what was removed is only
+Its graph tags those parts **New** (with a solid ring) or **Changed** (dashed), says so in their accessible names, keeps
+the rings visible however far out it is zoomed and in the overview, and its key explains them; what was removed is only
 in the words. Parts are matched by id, so a part given a new id is one removed and one new; remarks and order are no
 change, except the order of an automated stage's work and ways out and of the automations on a way. The text's diff is
 folded under the words (**The text, line by line**). With no version in force, everything is new and nothing is marked.

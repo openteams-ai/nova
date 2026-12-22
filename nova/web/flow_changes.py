@@ -26,9 +26,8 @@ WORDS = {
     **dict.fromkeys(("to", "on_fail"), "where the record goes"),
     **dict.fromkeys(("after", "run_anyway"), "what it waits for"),
     **dict.fromkeys(("internet", "sources", "sources_for"), "what an agent may search"),
-    "title": "title", "kind": "kind", "when": "only when", "reassign_by": "who may reassign it",
-    "scratch": "the scratchpad", "warn": "the warning", "moves": "moves by hand", "requires_links": "the links it needs",
-    "label": "name", "tone": "tone", "help": "help", "open": "the record it opens",
+    "when": "only when", "reassign_by": "who may reassign it", "scratch": "the scratchpad", "warn": "the warning",
+    "moves": "moves by hand", "requires_links": "the links it needs", "label": "name", "open": "the record it opens",
 }
 SETTINGS = {"summary": "the summary", "record": "what it is about", "trigger": "how it starts",
             "input": "what the starter gives", "new_record": "the record it makes", "on_cancel": "what cancelling does",
@@ -116,8 +115,6 @@ def compare(in_force: str | None, proposed: str, duration=str) -> tuple[list[str
     if in_force is None:
         return ["No version is in force: everything in this one is new."], {}
     old, new = _Flow(in_force), _Flow(proposed)
-    if "steps" in old.doc:  # the form before states and edges: it has no parts to match
-        return ["The version in force is written as a list of steps: compare the two in the text."], {}
     lines: list[str] = []
     marks: dict = {"state": {}, "work": {}, "edge": {}, "do": {}}
 
