@@ -278,7 +278,7 @@ stays apart from `sbir-sme`: people hold both.
 ## Assigning the topics, and from a submission to the answer
 
 The batch's Word document holds the topics as a table. When the lead keeps the analyst's review (or drops it), the batch's workflow
-writes the table into the document (`dms.write-table`, document control's action, set in the workflow's JSON: the `topics` place of the
+writes the table into the document (`openteams.sbir-write-table`, an overlay action (`scripts/sbir_tables.py`) set in the workflow's JSON: the `topics` place of the
 monthly summary template, or, for a template that has no such place, the end of the document under a Topics heading): a row a topic,
 with the columns Topic (the topic's number, a link to its page), Title, Agency, Program, Closes, Fit, Recommended, Reason, Assignee and
 Submission, in small type. Fit, Recommended and Reason come from the kept review. The analyst reads the topics from Nova's own copy, never
@@ -288,9 +288,9 @@ The lead opens the Word document in the office editor (**Edit together**, with o
 topic worth pursuing, the lead picks a person in its Assignee drop-down: the active people who hold `sbir-sme`, as they were when the
 table was written, shown by name (with **Not assigned** first); each drop-down is tagged `assignee:<topic's number>`, so a topic is found
 by its number and never by its place in the table. Then the lead chooses **Accept the batch**. Before the lead's decision is taken, and
-again on the accept edge (`dms.read-table-choices`, which saves what the office editor holds first), the choices are read into the
-batch's `topics`; then `openteams.sbir-accept-batch` makes one submission in the month's `Submissions` folder for each topic with an
-assignee (the title is the topic's number and title, and each is told its batch, its SME and what the review said of it), `dms.write-table` writes each submission's key into that row's Submission cell, and the batch is released with the lead's signature.
+again on the accept edge (`openteams.sbir-read-assignees`, which saves what the office editor holds first), the choices are read into the
+batch's `topics` (assignment is read in `overlays/openteams/scripts/sbir_tables.py`, nowhere in document control); then `openteams.sbir-accept-batch` makes one submission in the month's `Submissions` folder for each topic with an
+assignee (the title is the topic's number and title, and each is told its batch, its SME and what the review said of it), `openteams.sbir-write-table` writes each submission's key into that row's Submission cell, and the batch is released with the lead's signature.
 The Word document is then read only. Each submission's workflow starts at once, so the analyst agent begins to fill it straight away.
 
 Accepting is refused, in words naming the topic by its number and title, when:

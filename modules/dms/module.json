@@ -131,9 +131,10 @@
     "requires_core": "1.80",
     "id": "dms",
     "name": "Document control",
-    "version": "76",
+    "version": "77",
     "replaces": ["dms-review"],
     "changes": [
+      "77: the two table actions, dms.write-table and dms.read-table-choices (a record's table field written into its Word file with a drop-down of people, and the choices read back), moved to an overlay that uses them, with the helpers only they used (put_table, set_row_cells, choose and fields in lib/word_write.py; dropdown and dropdowns in lib/word_controls.py; lib/word_tables.py). The module keeps the Word primitives they stood on. Part of #341. Stored data is unchanged.",
       "76: a watched page's card tells the truth after failed reads (part of #162): Last read is the last read that worked (the new field read_at; a page never read well says so), the last attempt and that it failed come on a line of their own beside the failure count and words, and every time on the card is in the organization's time, as the Details tab gives it, not UTC. The difference shown under Copy the change keeps its line breaks. No stored data changes.",
       "75: the module has no demo data: its demo(hub) is gone (part of #83); no record, type, workflow or action changes.",
       "74: filling a draft document may also leave comments at its fields, for a person to read and answer in the file: a Word comment at the field, a note on a workbook's cell (none in a presentation, a header, a footer or a text box). Fields the template says a person answers get one comment saying so when a fill that leaves comments marks them. Writing a field keeps the comments at it. A Word document with a field of several paragraphs is filled by Nova alone, since Collabora left only the first paragraph inside it. The fill-in form says how long a field's words are against its limit, and the check of an answer counts a line end as one character, as that count does. Needs core 1.80. No stored data changes.",

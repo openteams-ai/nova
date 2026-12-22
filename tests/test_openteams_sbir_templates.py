@@ -139,7 +139,7 @@ def test_a_batch_s_review_draft_is_made_from_the_monthly_template_with_its_field
 
 
 def test_keeping_the_review_writes_the_topics_table_in_the_templates_topics_place_between_the_fields_and_the_summary(templated):
-    """The monthly summary template's ``topics`` place takes the table (document control's dms.write-table): it reads after the date,
+    """The monthly summary template's ``topics`` place takes the table (openteams.sbir-write-table): it reads after the date,
     before the summary and the review; its place stays, found by its tag, now holding words."""
     ref = reviewed(templated)
     assert states(templated, ref)["topics"] == "guidance"                           # a draft: the place still shows its guidance

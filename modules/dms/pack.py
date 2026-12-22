@@ -996,7 +996,6 @@ ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a rele
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
 ACTIONS.update(lib.field_definitions.ACTIONS)   # noqa: F821 - a template's field list refreshed from its documents (lib/field_definitions.py)
-ACTIONS.update(lib.word_tables.ACTIONS)   # noqa: F821 - a table field written into a Word file, and its drop-downs read back (lib/word_tables.py)
 GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
 STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
@@ -1058,54 +1057,6 @@ ACTION_PARAMS = {
          "help": "each field still unfilled after holds {REQUIRES INPUT} in red, for a person to write"},
         {"name": "said", "label": "Said in each document's history", "type": "string",
          "help": "what leads the list of fields filled, such as 'Filled by the analyst agent'"},
-    ],
-    "dms.write-table": [
-        {"name": "record", "label": "Record", "type": "string",
-         "help": "the record whose Word file holds the table: Type/<id>, or {{run.record}} (the run's record when not given)"},
-        {"name": "file", "label": "File field", "type": "string",
-         "help": "the record's field that holds its Word file (file when not given)"},
-        {"name": "field", "label": "Table field", "type": "string", "required": True,
-         "help": "the record's table field whose rows are written"},
-        {"name": "columns", "label": "Columns", "type": "json", "required": True,
-         "help": "a list, one object for each column, in order: label (the column's head), field (the row's field it shows), and optionally "
-                 "link (the row's field holding an address, which makes the words a link), group (a drop-down of the active people in "
-                 "it), none (the words of its empty choice, Not assigned when not given) and weight (its relative width). Called again, only "
-                 "the columns listed are updated"},
-        {"name": "key", "label": "Key field", "type": "string",
-         "help": "the row's field that names it (the first column's): a row is found again by it, so the table is updated in place"},
-        {"name": "key_extra", "label": "Field that tells alike keys apart", "type": "string",
-         "help": "a row whose key another row has too is named <this field>/<key>"},
-        {"name": "place", "label": "Place", "type": "string",
-         "help": "the tag of the template's field on a line of its own that takes the table"},
-        {"name": "heading", "label": "Heading", "type": "string",
-         "help": "when the file has no such place, the table goes at its end under this heading (the table field's label when not given)"},
-        {"name": "size", "label": "Text size", "type": "number", "help": "in points (9 when not given)"},
-        {"name": "make", "label": "Make the table", "type": "boolean",
-         "help": "false: only update a table that is there, never make one"},
-    ],
-    "dms.read-table-choices": [
-        {"name": "record", "label": "Record", "type": "string",
-         "help": "the record whose Word file holds the table: Type/<id>, or {{run.record}} (the run's record when not given)"},
-        {"name": "file", "label": "File field", "type": "string",
-         "help": "the record's field that holds its Word file (file when not given)"},
-        {"name": "field", "label": "Table field", "type": "string", "required": True,
-         "help": "the record's table field the choices are written into"},
-        {"name": "column", "label": "Row field", "type": "string", "required": True,
-         "help": "the row's field of the drop-downs: the person chosen in each row is written to it"},
-        {"name": "group", "label": "Group", "type": "string",
-         "help": "the group a person chosen must be in (and be active)"},
-        {"name": "key", "label": "Key field", "type": "string", "required": True,
-         "help": "the row's field that names it, as dms.write-table was given"},
-        {"name": "key_extra", "label": "Field that tells alike keys apart", "type": "string",
-         "help": "as dms.write-table was given"},
-        {"name": "title", "label": "Title field", "type": "string",
-         "help": "the row's field said beside its key where a refusal names the row"},
-        {"name": "none", "label": "When nobody is chosen", "type": "text",
-         "help": "the refusal's words when no row has a person chosen; none given: that is not refused"},
-        {"name": "missing", "label": "When the file has no drop-downs", "type": "text",
-         "help": "the refusal's words when the Word file holds no such drop-downs (a document made before the table was put in it)"},
-        {"name": "refusal", "label": "Leads a refusal", "type": "string",
-         "help": "the words that start every refusal, such as 'Not accepted, the batch is still open.'"},
     ],
     "dms.withdraw-package": [
         {"name": "package", "label": "Package", "type": "string", "required": True,

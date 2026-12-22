@@ -6,7 +6,7 @@ what the organization's documents look like is owned by document control and not
 ``summary_template`` of ``[organization.sbir]`` (``sbir_config``):
 
 * the monthly summary template: a title, the fields ``month``, ``topic_count``, ``programs``, ``lead`` and ``date``, a place
-  ``topics`` for the table of the month's topics (document control's ``dms.write-table``, called by the batch's workflow), a place
+  ``topics`` for the table of the month's topics (``openteams.sbir-write-table``, called by the batch's workflow), a place
   ``summary`` for the sentences about what people decided, and a place ``review`` for the analyst's review once kept.
 
 The submission template (the package of documents each accepted topic becomes) is not made here: a person loads it into the templates space, and the

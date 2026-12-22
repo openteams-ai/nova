@@ -3,10 +3,10 @@
 Each topic of the batch is a row of the table in its Word document, with the analyst's fit, whether it recommends the topic and why,
 once the lead kept its review. The lead picks a person in the Assignee drop-down of each topic to pursue (the people who hold
 ``sbir-sme``: the list offers no one else). Accepting the batch (``openteams.sbir-accept-batch``) comes after the edge's
-``dms.read-table-choices``, which read those choices into the ``assignee`` of each row of the batch's ``topics`` and refused, in words
+``openteams.sbir-read-assignees``, which read those choices into the ``assignee`` of each row of the batch's ``topics`` and refused, in words
 naming the topic, a choice that is wrong (the edge's params say which; ``guards.decision`` says it before the lead's decision is
 taken): each topic with an assignee becomes one SBIR submission (an ``SbirPackage``, that person its SME), made with no documents, the
-submission is written into its row, and the edge's ``dms.write-table`` then writes each submission's key into the table's Submission
+submission is written into its row, and the edge's ``openteams.sbir-write-table`` then writes each submission's key into the table's Submission
 column. The submission's own workflow starts at once, at its "Finding the template" state: ``openteams.sbir-use-template`` makes its documents
 from the released template of its agency and phase, or the submission waits in "Template missing" for a person (``act_use_template``)."""
 

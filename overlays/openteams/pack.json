@@ -1,5 +1,5 @@
 {
-  "version": "39",
+  "version": "40",
   "base": "base",
   "requires": ["dms>=74"],
   "leave_out": {
@@ -39,6 +39,7 @@
     "escalation_role": "director",
     "requires_core": "1.85",
     "changes": [
+      "40: assigning a batch's topics in its Word document is the overlay's own (part of #341, dms 77): the table of topics with an Assignee drop-down of people, and the reading of the choices back, are the actions openteams.sbir-write-table and openteams.sbir-read-assignees (scripts/sbir_tables.py), declared in ACTION_PARAMS, no longer dms.write-table and dms.read-table-choices; the batch workflow, SbirBatch and the scripts name them. Nothing the lead sees changes. Stored data is unchanged: batches keep their tables, and the next accept reads them with the new action.",
       "39: every SBIR action declares its parameters (part of #28, core 1.85): the workflow editor shows a typed form for each openteams.sbir-* action instead of a JSON box, and a step that gives one a parameter it does not have, leaves out one it needs or writes one of the wrong type is refused when the workflow is written. Actions that take none declare an empty list. No stored data changes.",
       "38: the overlay has no demo: scripts/demo.py and scripts/sbir_demo.py are gone (part of #83). The stand-in topic feed stays until SBIR.gov is read directly.",
       "37: the analyst's fill skill no longer keeps any kind of field for a person (#363): a field is left empty only when what it was shown does not give the answer, and it writes a commitment, a certification, an eligibility, legal or security statement or a choice of person when the documents give one answer and no other. Every field left empty says why in the document (#360): the new output notes, one line for each question (TAG, TAG | missing, decision or check | the words), which openteams.sbir-fill-document writes into the Word or Excel file as comments at the fields, with Nova's own for an answer the document refused, a blank with no reason and a value that talks about the draft or its own length. The fill's guard refuses an agent's empty field that no note covers; a person's hand-in needs no note. gaps is only for what concerns a chunk as a whole. The submission's comment for a chunk no longer lists the fields for a person; when nothing is left to fill, one comment counts, for each document, the fields left for a person and the comments there by kind. Needs dms 74 and core 1.80. No stored data changes.",
