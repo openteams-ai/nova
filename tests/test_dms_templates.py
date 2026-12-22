@@ -868,17 +868,19 @@ def test_a_package_copy_marked_to_fill_has_its_own_fields_filled_in_place_by_its
     ref = made_from_template(hub)
     lib = dms_lib(hub)
     before = hub.records.read(*ref.split("/", 1))
-    assert before["to_fill"] is True and before["status"] == "draft" and before["file"]["name"] == "Brief.docx"
+    assert "to_fill" not in before and before["status"] == "draft" and before["file"]["name"] == "Brief.docx"
+    assert lib.package_fields.has_unfilled(hub, before)
     assert field_words(hub, ref, lib)["theme"] == "Click to enter"
     run = hub.engine.start(sam, "dms-document-fill", record=ref)
-    shown = hub.engine.run(run["id"])["ctx"]["fields"]
-    assert [x["tag"] for x in shown["fields"]] == ["theme", "owner", "scope"]   # its own fields, read from its own file
     i = item_for(hub, run, "supply")
     hub.engine.claim(sam, i)
+    shown = hub.engine.context(sam, i)["context"]["provider:dms-document-fields"]
+    assert [x["tag"] for x in shown["fields"]] == ["theme", "owner", "scope"]   # its own fields, read from its own file
     hub.engine.complete(sam, i, {"theme": "Moving the workshop", "owner": "Rana", "scope": "One.\nTwo."})  # each field on its own
     assert hub.engine.run(run["id"])["status"] == "completed"
     after = hub.records.read(*ref.split("/", 1))
-    assert after["id"] == before["id"] and after["status"] == "draft" and after["to_fill"] is False   # the same draft, not a copy
+    assert after["id"] == before["id"] and after["status"] == "draft"   # the same draft, not a copy
+    assert "to_fill" not in after and not lib.package_fields.has_unfilled(hub, after)
     assert after["file"]["blob"] != before["file"]["blob"] and after["file"]["name"] == "Brief.docx"
     words = field_words(hub, ref, lib)
     assert words["theme"] == "Moving the workshop" and words["owner"] == "Rana" and words["scope"] == "One.Two."   # a paragraph for each line
@@ -901,10 +903,10 @@ def test_a_field_left_blank_keeps_the_mark_until_it_is_filled_and_a_filled_draft
 
     fill({"theme": "Moving", "owner": "", "scope": ""})
     got = hub.records.read(*ref.split("/", 1))
-    assert got["to_fill"] is True                                                       # two fields are still showing their guidance
+    assert dms_lib(hub).package_fields.has_unfilled(hub, got)                           # two fields are still showing their guidance
     fill({"theme": "Moving", "owner": "Rana", "scope": "Points."})
     got = hub.records.read(*ref.split("/", 1))
-    assert got["to_fill"] is False
+    assert not dms_lib(hub).package_fields.has_unfilled(hub, got)
     with pytest.raises(Invalid, match="Project brief has no fields still to fill"):
         hub.engine.start(sam, "dms-document-fill", record=ref)
 
@@ -947,11 +949,11 @@ def test_the_fill_in_asks_each_field_by_its_title_with_its_tag_below_and_no_json
     sam = M(hub, "sam")
     ref = made_from_template(hub)
     run = hub.engine.start(sam, "dms-document-fill", record=ref)
-    form = hub.engine.run(run["id"])["ctx"]["fields"]["form"]
-    assert [(f["name"], f["label"], f["type"]) for f in form] == [("theme", "Theme", "text"), ("owner", "Owner", "text"),
-                                                                  ("scope", "Scope", "text")]
     i = item_for(hub, run, "supply")
     hub.engine.claim(sam, i)
+    form = [f for f in hub.engine.context(sam, i)["fields"] if not f.get("hidden")]
+    assert [(f["name"], f["label"], f["type"]) for f in form] == [("theme", "Theme", "text"), ("owner", "Owner", "text"),
+                                                                  ("scope", "Scope", "text")]
     page = App(hub, dev=False).handle("GET", f"/items/{i}/answer", {"authorization": f"Bearer {token(hub, 'sam')}"},
                                       b"")[2].decode()
     form_html = page.split("<form", 1)[1]
@@ -963,7 +965,7 @@ def test_the_fill_in_asks_each_field_by_its_title_with_its_tag_below_and_no_json
     assert "The template shows: Name the owner. It takes " in form_html, form_html
     assert 'name="values"' not in form_html and "JSON" not in form_html and "month" not in page.lower()
     step = hub.workflow("dms-document-fill")[0].step("supply")
-    assert [f["name"] for f in hub.engine.fields_for(step, hub.engine.run(run["id"]))] == ["theme", "owner", "scope"]
+    assert [f["name"] for f in hub.engine.fields_for(step, hub.engine.run(run["id"])) if not f.get("hidden")] == ["theme", "owner", "scope"]
 
 
 def test_a_draft_with_no_fill_in_fields_is_refused_in_words_before_it_starts(tree, fake):
@@ -972,8 +974,7 @@ def test_a_draft_with_no_fill_in_fields_is_refused_in_words_before_it_starts(tre
     fake()
     sam = M(hub, "sam")
     made = doc(hub, "sam", "Plain letter", space(hub, "Letters"), ("Letter.docx", docx(para("Dear reader,"), para("Words."))))
-    hub.records.update("Document", made["id"], {**hub.records.read("Document", made["id"]), "to_fill": True})
-    with pytest.raises(Invalid, match=r"Plain letter has no fill-in fields \(content controls with a tag\).*Edit in Collabora"):
+    with pytest.raises(Invalid, match="Plain letter has no fields still to fill"):
         hub.engine.start(sam, "dms-document-fill", record=f"Document/{made['id']}")
     assert runs(hub, "dms-document-fill", f"Document/{made['id']}") == []
 
@@ -1083,7 +1084,7 @@ def test_a_released_potx_used_in_a_folder_becomes_a_pptx_draft_marked_to_fill(tr
     hub = tree
     ref = pptx_made_from_template(hub)
     rec = hub.records.read(*ref.split("/", 1))
-    assert rec["to_fill"] is True and rec["status"] == "draft" and rec["file"]["name"] == "Deck.pptx"
+    assert "to_fill" not in rec and rec["status"] == "draft" and rec["file"]["name"] == "Deck.pptx"
     assert rec["file"]["contentType"] == "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     data, _ = hub.read_file(M(hub, "sam"), ref, rec["file"]["blob"])
     types = zipfile.ZipFile(io.BytesIO(data)).read("[Content_Types].xml").decode()
@@ -1098,21 +1099,21 @@ def test_the_fill_workflow_fills_a_pptx_draft_in_place_and_clears_the_mark_once_
     ref = pptx_made_from_template(hub)
     before = hub.records.read(*ref.split("/", 1))
     run = hub.engine.start(sam, "dms-document-fill", record=ref)
-    shown = hub.engine.run(run["id"])["ctx"]["fields"]
+    i = item_for(hub, run, "supply")
+    hub.engine.claim(sam, i)
+    shown = hub.engine.context(sam, i)["context"]["provider:dms-document-fields"]
     assert [x["tag"] for x in shown["fields"]] == ["title", "owner", "summary", "Budget"] and shown["fields"][0]["slide"] == 1
     assert [f["label"] for f in shown["form"]][:2] == ["Title", "Owner"]
     assert "The name of the project" in shown["form"][0]["help"] and "slide 1" in shown["form"][0]["help"]
-    i = item_for(hub, run, "supply")
-    hub.engine.claim(sam, i)
     hub.engine.complete(sam, i, {"title": "Moving the workshop", "owner": "Rana", "summary": "", "budget": "Forty (invented)"})
     assert hub.engine.run(run["id"])["status"] == "completed"
     mid = hub.records.read(*ref.split("/", 1))
-    assert mid["id"] == before["id"] and mid["file"]["name"] == "Deck.pptx" and mid["to_fill"] is False   # "Already written" is words of its own
+    assert mid["id"] == before["id"] and mid["file"]["name"] == "Deck.pptx"   # "Already written" is words of its own
     assert slide_words(hub, ref) == {"title": "Moving the workshop", "owner": "Rana", "summary": "Already written", "Budget": "Forty (invented)"}
     assert not dms_lib(hub).package_fields.has_unfilled(hub, mid)
 
 
-def test_a_field_left_blank_in_a_presentation_keeps_the_mark_and_the_start_is_refused_when_it_has_no_fill_shape(tree):
+def test_a_field_left_blank_in_a_presentation_stays_to_fill_and_the_start_is_refused_when_it_has_no_fill_shape(tree):
     from dmstree import doc, package, ref as refof, space
     from test_dms_pptx_fill import deck, para, shape
     hub = tree
@@ -1123,14 +1124,10 @@ def test_a_field_left_blank_in_a_presentation_keeps_the_mark_and_the_start_is_re
     hub.engine.claim(sam, i)
     hub.engine.complete(sam, i, {"title": "Only the title", "owner": "", "budget": ""})
     left = hub.records.read(*ref.split("/", 1))
-    assert left["to_fill"] is True and slide_words(hub, ref)["title"] == "Only the title"
+    assert dms_lib(hub).package_fields.has_unfilled(hub, left) and slide_words(hub, ref)["title"] == "Only the title"
     plain = doc(hub, "sam", "Plain deck", package(hub, "Plain pack", space(hub, "Work")), ("Plain.pptx", deck([shape("Footer", para("x"))])))
     problems = dms_lib(hub).templates.fill_start_guard({}, {"run": {"record": refof(plain)}, "by": {"id": "sam"}}, hub)
     assert problems and "no fields still to fill" in problems[0]
-    edge = {"id": "run-plain", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": refof(plain), "started_by": "sam"}
-    hub.update_record(hub.engine.automation_actor(edge), refof(plain), {"to_fill": True}, run_id=edge["id"])   # marked to fill, as a workflow does
-    problems = dms_lib(hub).templates.fill_start_guard({}, {"run": {"record": refof(plain)}, "by": {"id": "sam"}}, hub)
-    assert problems and "no fill_ shape in its presentation" in problems[0]
 
 
 def test_a_released_potx_is_filled_by_the_values_given_into_a_new_pptx_draft(dms):
@@ -1199,5 +1196,5 @@ def test_the_agents_package_fill_fills_a_presentation_a_chunk_at_a_time_and_mark
     shape = re.search(r'<p:sp>(?:(?!</p:sp>).)*name="FILL_Budget".*?</p:sp>', zipfile.ZipFile(io.BytesIO(data)).read("ppt/slides/slide2.xml").decode(), re.S).group(0)
     assert "{REQUIRES INPUT}" in shape and 'val="FF0000"' in shape   # red, for a person to write
     left = hub.records.read(*ref.split("/", 1))
-    assert left["to_fill"] is True   # a marked shape is still to fill
+    assert pf.has_unfilled(hub, left)   # a marked shape is still to fill
     assert pf.next_to_fill(hub, pkg) is None   # and the agent is not offered it again

@@ -30,7 +30,8 @@ def normalize(spec: dict) -> dict:
     f = {"name": spec["name"], "label": spec.get("label") or spec["name"].replace("_", " ").capitalize(),
          "type": spec.get("type", "string"), "required": bool(spec.get("required", False)),
          "help": spec.get("help", "")}
-    # ``hidden``: a workflow input another page fills (not asked on the start form); ``labels``: a choice's words
+    # ``hidden``: a workflow input another page fills (not asked on the start form), or a form field sent back as it came; ``group``: the
+    # heading fields are folded under in a task's form; ``labels``: a choice's words
     # (``{ soon = "This week" }``); ``roles``: a member field's who may be picked (only someone holding one of them);
     # ``agents``: a member field that may name an agent too (a step's answer offers the agents who could take the work
     # it names: ``Engine.answer_agents``); ``outcomes``: on a task with outcomes, the ones it is asked for (``asked``);
@@ -40,7 +41,7 @@ def normalize(spec: dict) -> dict:
     # may be picked; ``makes``: a reference input that names the place a record is kept (a space or a folder): the type of
     # record the work makes there, so the picker offers only the places that type may be kept in (``nova/places.py``)
     for k in ("choices", "choices_from", "labels", "default", "max_length", "min", "max", "target", "of_record",
-              "active", "hidden", "scale", "unit", "roles", "agents", "outcomes", "empty", "same", "makes"):
+              "active", "hidden", "group", "scale", "unit", "roles", "agents", "outcomes", "empty", "same", "makes"):
         if k in spec:
             f[k] = spec[k]
     # ``help_links``: where a record's key stands in the help (``nova/keylinks.py``), kept by the code that wrote those words, so

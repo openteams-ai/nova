@@ -3510,10 +3510,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         prefill = dict((ctx.get("agent_draft") or {}).get("answer") or {})
         prefill.update(ctx.get("draft") or {})
         prefill.update(self._form_output(kept, {f["name"] for f in ctx["fields"] if f["type"] == "list"}))
-        fields = "".join(self._field(self._with_agents(eng, run, step, f), ctx["choices"].get(f["name"]),
-                                     prefill.get(f["name"]))
-                         for f in ctx["fields"] if (f["name"] != "outcome" or not step.outcomes)
-                         and fieldmod.asked(f, outcome))  # only what this way of ending it asks
+        drawn: dict[str, str] = {}   # by group: "" is the form itself; any other is folded under its name, after it
+        for f in ctx["fields"]:
+            if (f["name"] != "outcome" or not step.outcomes) and fieldmod.asked(f, outcome):  # only what this way of ending it asks
+                group = f.get("group") or ""
+                drawn[group] = drawn.get(group, "") + self._field(self._with_agents(eng, run, step, f),
+                                                                  ctx["choices"].get(f["name"]), prefill.get(f["name"]))
+        fields = drawn.pop("", "") + "".join(f'<details class="field-group"><summary>{e(g)}</summary>{body}</details>'
+                                             for g, body in drawn.items())
         label = self.outcome_word(step, outcome) if outcome else (step.edge_label or "Done")  # the edge's own name
         about = self.hub.run_title(me, run)
         follows = eng.follows_said(run, step, outcome)  # one of its outcomes, or its one way on
@@ -3588,7 +3592,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     EVENT_FILE_KIND = ("content_type", "contentType")   # an event's data names a file's kind by its MIME type
     EVENT_QUIET = {"signed", "attested", "refs", "refs_sha256", "hash", "mac", "signature", "version", "parent",
-                   "blocks", "skills", "cause", "credential", "token", "jti", "token_id"}
+                   "blocks", "skills", "cause", "credential", "token", "jti", "token_id", "wrote"}
 
     def _event_words(self, ev: dict, me: dict, memo: dict | None = None, raw: bool = True) -> str:
         """An event's data as plain lines, "Label: value", members by name, records by their title or kind, a step
@@ -4924,6 +4928,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """A form control in its label; the help below it, tied to the control (``aria-describedby``)."""
         name, typ = f["name"], f["type"]
         val = value if value is not None else f.get("default")
+        if f.get("hidden"):
+            return f'<input type="hidden" name="{e(name)}" value="{e(str(val if val is not None else ""))}">'
         req = " required" if f.get("required") and typ != "boolean" else ""
         helps = [f["help"]] if f.get("help") else []
         slots = bool(choices) and typ == "choice" and all("day" in c and "with" in c for c in choices)

@@ -9,8 +9,10 @@ agency's answer. A send-back or a return is an unsigned comment; a withdrawal as
 The overlay is the one ``test_openteams_sbir`` builds. The model is the stand-in (``STANDINS["openteams-sbir-fill"]``): nothing leaves
 this machine. The helpers here make a submission and walk it: ``made`` (the batch accepted and the analyst's fill loop run to the SME),
 ``to_review``, ``approve``, ``release``, ``submitted``, ``stage`` and ``comments_on``."""
+import io
 import json
 import re
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -1387,20 +1389,24 @@ def test_a_field_nova_filled_loses_its_filled_from_mark_once_a_person_writes_dif
     ref = fielded["DEMO-C01-01"]
     cover = package_docs(firm, ref)["Cover sheet"]
     lib = next(m for m in firm.pack.modules if m.id == "dms").module.lib
-    held = lib.package_fields.prefilled_of(read(firm, cover))
-    assert "topic_number" in held and held["topic_number"]                                # Nova filled it when the submission was made
+    pf_ = lib.package_fields
+    held = pf_.still_filled(firm, cover, read(firm, cover))
+    assert held["topic_number"]["from"]                                                       # Nova filled it when the submission was made
+    assert held["abstract"]["by"] == firm.member(AGENT)["name"] and not held["topic_number"]["by"]   # the analyst's own fields, with its name
+    assert "topic_number" not in read(firm, cover) and "prefilled" not in read(firm, cover)   # the record keeps no copy
     doc = read(firm, cover)
     data = firm.db.get_file(doc["file"]["blob"])[0]
-    pf_ = lib.package_fields
-    assert pf_.unmark_written(doc, data, {"no_such_field": "Ethan"}) is None                 # a field Nova did not fill: nothing to clear
-    by_analyst = pf_.prefilled_by(doc)                                                         # the analyst's own fields are kept too, with its name
-    assert by_analyst["abstract"] == firm.member(AGENT)["name"] and "topic_number" not in by_analyst
-    assert "abstract" not in pf_.prefilled_by({"prefilled": pf_.unmark_written(doc, data, {"abstract": "A person's own words"})})
-    now = lib.templates._held_words(data)["topic_number"]
-    assert pf_.unmark_written(doc, data, {"topic_number": now}) is None
-    text = pf_.unmark_written(doc, data, {"topic_number": "DEMO-OTHER-1"})                    # different words: it is the person's now
-    assert text is not None and "topic_number" not in pf_.prefilled_of({"prefilled": text}) and "agency" in pf_.prefilled_of({"prefilled": text})
-    assert "topic_number" in pf_.still_prefilled(doc, data)                                   # words unchanged in the file: still marked
+    was = pf_.held_words(data, "docx")["topic_number"]
+    with zipfile.ZipFile(io.BytesIO(data)) as zin, io.BytesIO() as out:   # a person writes different words in the field, in the editor
+        with zipfile.ZipFile(out, "w") as zout:
+            for n in zin.namelist():
+                body = zin.read(n)
+                zout.writestr(n, body.replace(was.encode(), b"DEMO-OTHER-1") if n == "word/document.xml" else body)
+        edited = out.getvalue()
+    priya = firm.member("priya")
+    firm.update_record(priya, cover, {"file": firm.add_file(priya, "Document", edited, doc["file"]["name"], doc["file"]["contentType"])})
+    after = pf_.still_filled(firm, cover, read(firm, cover))
+    assert "topic_number" not in after and "agency" in after                                  # different words: it is the person's now
 
 
 # =========================================================================================== a template that defines its fields (dms 66)

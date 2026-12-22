@@ -51,7 +51,7 @@ def test_the_proposal_field_of_every_document_is_the_submission_s_own_key_filled
     got = word_field(firm, cover, "proposal_key")
     assert key in got and "showingPlcHdr" not in got
     lib = next(m for m in firm.pack.modules if m.id == "dms").module.lib
-    assert lib.package_fields.prefilled_of(read(firm, cover))["proposal_key"] == "the submission's own key"
+    assert lib.package_fields.still_filled(firm, cover, read(firm, cover))["proposal_key"]["from"] == "the submission's own key"
     said = " ".join(history_comments(firm, cover))
     assert f"Filled from the submission's own key ({key}): Proposal key." in said
     unfilled = [f["key"] for d in lib.package_fields.unfilled_fields(firm, sub) for f in d["fields"]]

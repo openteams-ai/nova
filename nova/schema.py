@@ -587,6 +587,7 @@ class RecordType:
     source: str = ""
     signatures: list[dict] = field(default_factory=list)  # [{meaning, roles, states}]: who signs it, and for what
     abstract: bool = False   # nothing creates a record of it; the types under it have them (a core base type, say)
+    dropped_notes: tuple = ()  # names of notes the type no longer has: a signature leaves what a record still holds there out
     extends: str | None = None   # the type it extends: its parent, a core base type or one of the hub's
     base_map: dict = field(default_factory=dict)   # base field -> {"fields": [own field names]} or {"when": expr}
     title: str | None = None  # how a record of it is named: "{name}", "{start}[ {reason}]"
@@ -773,7 +774,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file"},
+         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
@@ -1752,6 +1753,7 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
                     strict=doc.get("strict", True) is not False, date=doc.get("date"), flag=doc.get("flag"),
                     flag_tones=flag_tones,
                     object_references=doc.get("object_references") is True,
+                    dropped_notes=_dropped_notes(doc.get("dropped_notes"), fields, problems),
                     version=doc.get("version"),
                     alert=doc.get("alert") is True, active=active, order=order,
                     lifecycle=lc, summary=str(doc.get("summary", "")), source=source, signatures=sigs,
@@ -3377,7 +3379,7 @@ MAX_CHAIN = 8  # the most types a chain runs through, counting from Record (its 
 # What a type under another says of its own: each of these is its parent's, and it may not say it otherwise.
 FIXED_KEYS = ("base", "lifecycle", "number", "reverses", "covers", "package", "period", "closing",
               "part_of", "hidden", "parent", "consent", "booking", "strict", "subject", "active", "date", "flag", "flag_tones",
-              "version", "members", "access")
+              "version", "members", "access", "dropped_notes")
 NEVER_INHERITED = ("id", "label", "plural", "slug", "abstract")
 ADDED_KEYS = ("field", "check", "signature", "link", "unique", "screen")  # the parent's, then its own
 # A field it narrows keeps these as its parent's field has them.
@@ -3413,6 +3415,18 @@ def parse_all(sources: dict[str, str]) -> dict[str, RecordType]:
     for tid in docs:
         one(tid, ())
     return out
+
+
+def _dropped_notes(value, fields: list[dict], problems: list[str]) -> tuple:
+    """``dropped_notes``: the names of fields that were notes (``note = true``) and the type no longer declares."""
+    if value is None:
+        return ()
+    if not (isinstance(value, list) and all(isinstance(v, str) and v for v in value)):
+        problems.append("dropped_notes: a list of the names of notes the type no longer has")
+        return ()
+    for name in set(value) & {f["name"] for f in fields}:
+        problems.append(f"dropped_notes: {name!r} is still a field of the type")
+    return tuple(value)
 
 
 def _signing_moves(lifecycle, meaning) -> list[str]:
@@ -3464,8 +3478,9 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
         for x in mine:
             i = at.get(x.get(name)) if name and isinstance(x, dict) else None
             if (k == "field" and i is None and isinstance(x, dict) and "type" not in x
-                    and (pdoc.get("base") or {}).get(x.get("name")) is False):
-                continue  # a narrowing of a base field the parent has since dropped: never a new field of the kind's own
+                    and ((pdoc.get("base") or {}).get(x.get("name")) is False
+                         or x.get("name") in (pdoc.get("dropped_notes") or []))):
+                continue  # a narrowing of a field the parent has since dropped: never a new field of the kind's own
             if k == "unique" and x in merged:
                 continue
             if i is None and k == "signature" and isinstance(x, dict) and x.get("drop"):

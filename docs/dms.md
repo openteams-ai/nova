@@ -232,7 +232,8 @@ written; Nova converts it once, which adds them, and fills it again.
 ## Fill in a draft's own fields (version 20)
 
 A document made from a Word template (by **Use this template**, or `dms.make-package` from a workflow) is a draft that keeps
-the template's guidance in its fields and is marked **Fields still to fill** (`to_fill`, set only for such a copy). Its owner,
+the template's guidance in its fields. Which fields are still to fill is read from the file alone, never kept on the record.
+Its owner,
 or anyone who may write documents, starts **Fill in its fields** (`dms-document-fill`) on its page. The button is offered
 while the document is a draft whose own Word file has a field still to fill, read from the file whatever way it came (made
 from a template, attached later, saved in the office editor), by the workflow's `offer_by_guard`: the page offers the start
@@ -240,19 +241,19 @@ only where its start guard would let this person start it. A card on the page, *
 and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx` or `.xlsx` file, has no field
 left to fill, or (for a Word file) Collabora is not set up: the start is refused in a sentence.
 
-1. **Its fields are read** (`dms.document-fields`): the same tag, name, kind, count and surrounding words as for a template,
+1. **Its fields are read** from the file each time the form is shown (the provider `dms-document-fields`): the same tag, name, kind, count and surrounding words as for a template,
    from the draft's own file. A workbook is read the same way: one form field for each `fill_` name of a single cell (titled by the
    name in words, with where the cell is, the words beside it and the sheet's own input message), and its cells are written by Nova
    itself (no Collabora). A `fill_` name that is a table of rows is not asked: it is said, and written in the office editor. A cell
    marked {REQUIRES INPUT} is asked like an empty one, and its red goes when it is given words. A number or date cell refuses words
    that are not one, in the dialog.
 2. **The values are supplied**: a document author, or an agent in the document authors' group and the skill
-   `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds below it (and, for a value Nova filled when the package was made, where it came
-   from: "Filled from SBIR-12", or, when a member wrote it from the documents it read, "Filled by Ana from DOC-12 and DOC-31" or "Written by Ana, no document named"; the mark goes once a person writes different words in the field), as for a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
+   `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds in its box (and, for a value Nova filled when the package was made, where it came
+   from: "Filled from SBIR-12", or, when a member wrote it from the documents it read, "Filled by Ana from DOC-12 and DOC-31" or "Written by Ana, no document named"). That is kept on the history event of the write that put the words there, and said only while the field still holds them. A field that already holds words starts with them in its box, after the unfilled ones, folded under **Already filled**. A box left empty or unchanged writes nothing, and a field changed in the file after the form was shown is named to whoever answered and left as the file has it. A draft with no fill-in field (no content control with a tag) is refused
    before anything starts: it is written in on its page.
 3. **The draft is filled in place** (`dms.fill-document`): Collabora writes each field, the draft's file is replaced by the
-   filled one (a new version of the same record, as a saved edit is; nothing is copied and it stays a draft) and the mark clears
-   once no field is left showing its guidance. A field given `""` keeps its guidance, and the mark stays.
+   filled one (a new version of the same record, as a saved edit is; nothing is copied and it stays a draft). A field given
+   `""` keeps what it has.
 
 `dms.fill-document` may also be called from any workflow's edge, with `document` (the draft; the run's record when not given)
 and `values` (a JSON object keyed by tag; a tag left out stays as it is), or `answer` (`{{<task>}}`, the answer of a task

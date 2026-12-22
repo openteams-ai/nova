@@ -458,7 +458,7 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
         parts.append("For this step:\n" + step["instructions"])
     fields = "\n".join((f"- {f['name']} ({f['type']}{', required' if f.get('required') else ''})"
                         if f.get("outcomes") is None else f"- {f['name']} ({f['type']}) {when_asked(f)}")
-                       + (f": {f['help']}" if f.get("help") else "") for f in ctx["fields"])
+                       + (f": {f['help']}" if f.get("help") else "") for f in ctx["fields"] if not f.get("hidden"))
     parts.append("Fields to fill:\n" + fields)
     if ctx.get("choices"):
         parts.append("Allowed values:\n" + json.dumps(ctx["choices"], indent=1, default=str))

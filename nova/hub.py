@@ -9010,8 +9010,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       _files: tuple = (), _repin: dict | None = None, _mover: dict | None = None,
                       _stamp_at: datetime | None = None, imported: dict | None = None,
                       placed: bool = False, _moved: bool = False, _commented: str | None = None,
-                      _reply: bool = False, comment_links: list[dict] | None = None) -> dict:
-        """``comment``: why, kept on the version (and on the move, if the record moves). ``comment_links``: where the comment
+                      _reply: bool = False, comment_links: list[dict] | None = None,
+                      wrote: dict | None = None) -> dict:
+        """``wrote``: what the writer says this write put where (whatever a module needs to read back from the history),
+        kept as ``wrote`` on its ``record.updated`` event and nowhere on the record. ``comment``: why, kept on the version (and on the move, if the record moves). ``comment_links``: where the comment
         names a record by its key (``nova/keylinks.py``), for the history to link for a reader who may open it; those that do not
         match the comment's own words are dropped. ``authors``: who wrote the
         change, when several people did (each must be a member who may write the record). ``_files``: files the hub
@@ -9238,7 +9240,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             ev = self.track.append(member, "record.updated", ref, cause=cause, run_id=run_id,
                                    data={"changed": changed, **({"comment": note} if note and not moved else {}),
                                          **({"import": imported} if imported else {}),
-                                         **({"placed": True} if placed else {})})
+                                         **({"placed": True} if placed else {}),
+                                         **({"wrote": wrote} if wrote else {})})
             if moved:
                 ev = self.track.append(member, "record.transitioned", ref, cause=ev, run_id=run_id,
                                        data={"from": moved[0], "to": moved[1],
@@ -9662,6 +9665,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rec = schema.put(rec, rt.lifecycle["path"], None)
         if rt and not (state or notes):
             rec = schema.unnoted(rt, rec)
+        if rt and not notes and rt.dropped_notes:   # a note the type no longer has: signed without it, then and now
+            rec = {k: v for k, v in rec.items() if k not in rt.dropped_notes}
         return hashlib.sha256(canonical(self._first_named({k: v for k, v in rec.items() if k != "meta"})).encode()).hexdigest()
 
     def _record_digest(self, rec: dict, *, notes: bool = False) -> str:

@@ -12,13 +12,13 @@ dms 22 (the provider dms-still-to-fill). From dms 66 a package made from a templ
 back, a chunk carries each field's definition, and a field defined as answered by a person is not asked of a model and is
 marked for a person. A package whose template holds none works as before. Standard library only."""
 
-import hashlib
 import json
 import re
 import zipfile
 from html import unescape
 
 from nova import keylinks, schema
+from nova.store import ASC
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -182,8 +182,8 @@ def document_fields(hub, doc: dict) -> list[dict] | None:
 
 
 def has_unfilled(hub, doc: dict) -> bool:
-    """Whether a Document's own file (Word or workbook) has a field still to fill, read from the file itself: what a person
-    attached after the document was made says so though its ``to_fill`` flag was never set."""
+    """Whether a Document's own file (Word, workbook or presentation) has a field still to fill, read from the file as it is
+    now, however it came to hold what it holds."""
     return any(f["state"] != "filled" for f in document_fields(hub, doc) or [])
 
 
@@ -646,58 +646,50 @@ def fill_file(data: bytes, ext: str, values: dict, mark=False) -> tuple[bytes, l
     return data, [], []
 
 
-def _digest(words) -> str:
-    return hashlib.sha1(" ".join(str(words or "").split()).encode("utf-8")).hexdigest()[:12]
+def held_words(data: bytes, ext: str) -> dict[str, str]:
+    """What each filled field of a file holds now (its words on one line, by key): a field that is empty, shows the
+    template's guidance or is marked {REQUIRES INPUT} is left out."""
+    try:
+        if ext == "docx":
+            return lib.templates._held_words(data)   # noqa: F821
+        words = lib.xlsx_fill if ext == "xlsx" else lib.pptx_fill   # noqa: F821
+        filled = {f["key"] for f in file_fields(data, ext) or [] if f["state"] == "filled"}
+        return {k: " ".join(w.split()) for k, w in words.field_words(data).items() if k in filled}
+    except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):   # noqa: F821
+        return {}
 
 
-def _prefilled_lines(doc: dict) -> dict[str, tuple[str, str, str]]:
-    """``prefilled`` as ``{key: (source, digest, who)}``: a line is ``key<TAB>source`` and, for a Word field, ``<TAB>digest`` of the
-    words Nova wrote (a line from before has none); a field a member filled from what it read has a fourth column, ``<TAB>who``,
-    the member's own name (``source`` is then the documents it came from, or empty when it named none)."""
+def nova_writes(hub, ref: str) -> dict[str, dict]:
+    """The latest write by which Nova filled each field of a document from sources, by key: ``{"from", "by", "blob"}``,
+    ``blob`` being the file that write made. Read from the document's history (the ``wrote`` of its ``record.updated``
+    events): nothing of it is kept on the record."""
     out = {}
-    for line in str((doc or {}).get("prefilled") or "").splitlines():
-        key, _, rest = line.partition("\t")
-        src, _, rest = rest.partition("\t")
-        digest, _, who = rest.partition("\t")
-        if key.strip():
-            out[key.strip()] = (src.strip(), digest.strip(), who.strip())
+    for e in hub.db.events.find({"action": "record.updated", "subject": {"$in": hub.refs_of(ref)},
+                                 "data.wrote": {"$exists": True}}, sort=[("seq", ASC)]):
+        wrote = e["data"]["wrote"]
+        for key, said in (wrote.get("fields") or {}).items():
+            out[key] = {"from": said.get("from") or "", "by": said.get("by") or "", "blob": wrote.get("blob") or ""}
     return out
 
 
-def _prefilled_text(held: dict[str, tuple[str, str, str]]) -> str:
-    return "\n".join(f"{k}\t{src}" + (f"\t{dg}" if dg or who else "") + (f"\t{who}" if who else "") for k, (src, dg, who) in held.items())
-
-
-def prefilled_of(doc: dict) -> dict[str, str]:
-    """The fields Nova filled when the document was made, by key, each with where its words came from (``prefilled``: a line
-    ``key<TAB>source`` for each)."""
-    return {k: src for k, (src, _, _) in _prefilled_lines(doc).items()}
-
-
-def prefilled_by(doc: dict) -> dict[str, str]:
-    """The fields a member filled from what it read, by key, each with the member's name (the fourth column of a ``prefilled``
-    line). A field filled when the document was made, and one from before, are not in it."""
-    return {k: who for k, (_, _, who) in _prefilled_lines(doc).items() if who}
-
-
-def still_prefilled(doc: dict, data: bytes) -> dict[str, str]:
-    """:func:`prefilled_of`, less the fields a person has changed since Nova filled them (a Word field holding other words than
-    the ones Nova wrote, by the digest kept with the line): the fill-in form says "Filled from ..." only of what is still
-    Nova's. A line with no digest (from before, or a workbook's) is kept."""
-    now = lib.templates._held_words(data)   # noqa: F821
-    return {k: src for k, (src, dg, _) in _prefilled_lines(doc).items() if not dg or _digest(now.get(k)) == dg}
-
-
-def unmark_written(doc: dict, data: bytes, values: dict) -> str | None:
-    """``prefilled`` once a person has written ``values`` (a fill-in, by tag): each field they gave words different from what the
-    field held (what Nova filled) loses its mark. None when no mark is lost."""
-    held = _prefilled_lines(doc)
-    now = lib.templates._held_words(data)   # noqa: F821
-    lost = [k for k in held if k in values and " ".join(str(values[k] or "").split())
-            and " ".join(str(values[k]).split()) != now.get(k)]
-    if not lost:
-        return None
-    return _prefilled_text({k: v for k, v in held.items() if k not in lost})
+def still_filled(hub, ref: str, doc: dict) -> dict[str, dict]:
+    """:func:`nova_writes`, less the fields that no longer hold the words that write put there (a person has changed
+    them): what the fill-in form says "Filled from ..." of. Each is ``{"from", "by"}``."""
+    got = _file(hub, doc)
+    writes = nova_writes(hub, ref) if got else {}
+    if not writes:
+        return {}
+    now = held_words(*got)
+    then: dict[str, dict] = {}
+    out = {}
+    for key, said in writes.items():
+        blob = said["blob"]
+        if blob not in then:
+            file = hub.db.get_file(blob)
+            then[blob] = held_words(file[0], got[1]) if file else {}
+        if key in now and then[blob].get(key) == now[key]:
+            out[key] = {"from": said["from"], "by": said["by"]}
+    return out
 
 
 MAX_SOURCES = 12     # documents named for one field
@@ -705,7 +697,7 @@ SOURCE_CHARS = 80    # characters of one document's key or of a member's name
 
 
 def _said(text, limit: int = SOURCE_CHARS) -> str:
-    """One short line, with no tab and no ``[[`` or ``]]``, for a name kept in a ``prefilled`` line or said in a note."""
+    """One short line, with no tab and no ``[[`` or ``]]``, for a name kept in the history or said in a note."""
     return " ".join(str(text or "").replace("[", " ").replace("]", " ").split())[:limit].strip()
 
 
@@ -723,16 +715,17 @@ def _and(words: list[str]) -> str:
 def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=False, run_id=None,
                   said: str = "Filled", source: str | dict = "", by: str = "") -> dict | None:
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
-    filled and what is marked, by field title. ``to_fill`` says whether any field is still unfilled. None when the document
+    filled and what is marked, by field title. None when the document
     is not a draft, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`).
     With ``mark``, a field the template's definitions say a person answers (dms 66) is never written from ``values`` and is marked
     like an unknown, and its title is named after the marks in the history and in ``person`` of the answer (only when there is one).
 
     ``source`` is where the words came from: one text for every field this call fills (the fill-in form says "Filled from
-    ..." beside each), or a dict by tag, ``{tag: [key, ...]}``, the documents each field was written from. With a dict, every
-    field this call fills keeps a ``prefilled`` line naming ``by`` (the member who wrote it; the actor's name when none is
-    given) and its documents, or none; the form says "Filled by <by> from DOC-12 and DOC-31" or "Written by <by>, no document
-    named", and so does the document's history (``said`` is then not used). A line goes when a person changes the field's words."""
+    ..." beside each), or a dict by tag, ``{tag: [key, ...]}``, the documents each field was written from. With a dict the
+    write names ``by`` (the member who wrote it; the actor's name when none is given) and each field's documents, or none;
+    the form says "Filled by <by> from DOC-12 and DOC-31" or "Written by <by>, no document named", and so does the
+    document's history (``said`` is then not used). This is kept on the history event of the write (``nova_writes``), never
+    on the record, and the form stops saying it once the field's words are changed."""
     if doc.get("status") != "draft":
         return None
     got = _file(hub, doc)
@@ -774,16 +767,13 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     for_person = [k for k in marked if k in person]   # of those, what the template says only a person answers
     if for_person:
         words.append(f"The template says a person answers: {titles(for_person)}.")
-    more = {}
+    wrote = None
     if (source or by_field) and filled:   # where the words Nova wrote came from, for the form that asks for the rest
-        held = _prefilled_lines(doc)
-        written = lib.templates._held_words(made) if ext == "docx" else {}   # noqa: F821 - what Nova wrote, to tell a person's change
-        held.update({k: ((_and(named[k]) if by_field else source), _digest(written[k]) if k in written else "", who if by_field else "")
-                     for k in filled})
-        more = {"prefilled": _prefilled_text(held)}
+        wrote = {"blob": new["blob"], "fields": {k: {"from": _and(named[k]) if by_field else source,
+                                                     "by": who if by_field else ""} for k in filled}}
     comment, comment_links = keylinks.join(words)
-    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **more}, run_id=run_id, comment=comment,
-                      comment_links=comment_links)
+    hub.update_record(actor, ref, {"file": new}, run_id=run_id, comment=comment, comment_links=comment_links,
+                      wrote=wrote)
     return {"reference": ref, "filled": [before[k]["title"] if k in before else k for k in filled],
             "marked": [before[k]["title"] if k in before else k for k in marked], "left": len(left),
             **({"person": [before[k]["title"] for k in for_person]} if for_person else {})}

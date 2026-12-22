@@ -1744,8 +1744,8 @@ def test_the_fill_in_form_is_in_words_labels_are_field_titles_and_a_known_value_
     assert lib.templates.field_title("submission_key") == "Submission key"
     fields = [{"tag": "submission_key", "name": "f1", "kind": "text", "times": 1, "guidance": "The submission's number"},
               {"tag": "pi_name", "name": "f2", "kind": "text", "times": 1, "guidance": "Name the investigator"}]
-    form = lib.templates._form(fields, {}, {"submission_key": {"from": "SBIR-12", "words": "SBIR-12"}})
-    one, two = form
+    form = lib.templates._form(fields, {}, {"submission_key": "SBIR-12"}, {"submission_key": {"from": "SBIR-12", "by": ""}})
+    two, one = form                                                                            # the unfilled field is asked first
     assert one["label"] == "Submission key" and two["label"] == "Pi name"                      # the field's title, not its tag
     assert one["help"].startswith("Filled from SBIR-12: change it here if it is not right.") and one["default"] == "SBIR-12"
     assert two["help"].startswith("The template shows: Name the investigator.") and "default" not in two

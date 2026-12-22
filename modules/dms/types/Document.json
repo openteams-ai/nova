@@ -21,6 +21,7 @@
     "change_kind_by: only the keeper or a document controller changes the kind of a document (core 1.27); never while a run is open on it, nor to a kind with another lifecycle"
   ],
   "id": "Document",
+  "dropped_notes": ["to_fill"],
   "extends": "Page",
   "base": {
     "body": false
@@ -294,35 +295,6 @@
       "type": "number",
       "by": "workflow",
       "help": "the revision of the template that was filled to make it, as it was in force then"
-    },
-    {
-      "remark": [
-        "to_fill: made from a Word or Excel template, whose fields are still to be filled. Fill in its fields",
-        "(dms-document-fill) and dms.fill-document write the values into the draft (a workbook's single-cell fill_ names too; a table",
-        "of rows is written in the office editor) and clear it once no field is left empty. Said only while it holds: it is set only for a copy made from a template. A file",
-        "attached or saved later is read for its own fields, whatever this says: the page's card Fields still to fill (dms.fields-to-fill)",
-        "names them, Fill in its fields is offered beside the moves (the workflow's offer_by_guard), and the approval warns"
-      ],
-      "name": "to_fill",
-      "label": "Fields still to fill",
-      "type": "boolean",
-      "by": "workflow",
-      "show": "record.to_fill == true",
-      "note": true
-    },
-    {
-      "remark": [
-        "prefilled: the fields Nova filled when the document was made (dms.make-package with values and values_from), a line for each:",
-        "the field's tag (or fill_ name) and where its words came from, so the fill-in form says 'Filled from DOC-12' beside them;",
-        "a field a member wrote from what it read adds that member's name (a fourth column): 'Filled by Ana from DOC-12 and DOC-31', or",
-        "'Written by Ana, no document named' when it named none",
-        "by: written by the workflow that made it, never typed"
-      ],
-      "name": "prefilled",
-      "label": "Fields filled when it was made",
-      "type": "text",
-      "by": "workflow",
-      "show": false
     },
     {
       "remark": [

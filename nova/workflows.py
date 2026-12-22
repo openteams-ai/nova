@@ -139,7 +139,8 @@ from .fields import check_spec, normalize
 RISKS = ("low", "medium", "high")
 KINDS = ("task", "gate", "automation", "wait")
 ID = re.compile(r"[a-z][a-z0-9\-]*")
-FIELDS_FROM = re.compile(r"[a-z][a-z0-9\-]*(\.[A-Za-z_][A-Za-z0-9_\-]*)+")  # <work>.<field>: field specs the run holds
+# <work>.<field>: field specs the run holds; provider:<name>.<key>: a data provider's, read each time the form is shown
+FIELDS_FROM = re.compile(r"(provider:)?[a-z][a-z0-9\-]*(\.[A-Za-z_][A-Za-z0-9_\-]*)+")
 RESERVED_IDS = {"new"}
 DURATION = re.compile(r"(\d+)([mhdw])")
 _HM = r"([01]\d|2[0-3]):([0-5]\d)"
@@ -726,7 +727,7 @@ def parse(source: str, catalog=None) -> Workflow:
             ff = raw["fields_from"]
             if not (isinstance(ff, str) and FIELDS_FROM.fullmatch(ff.strip())):
                 problems.append(f"{where}: fields_from names where the run holds the task's field specs, as "
-                                f"<work>.<field> (\"fields.form\"), not a template")
+                                f"<work>.<field> (\"fields.form\") or provider:<name>.<key>, not a template")
             elif kind != "task" or raw.get("block"):
                 problems.append(f"{where}: fields_from is for a task a person or an agent answers, not a decision, "
                                 f"a block or an automation")

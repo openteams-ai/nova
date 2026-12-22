@@ -149,7 +149,7 @@ def form_helps(firm, doc) -> dict:
     got = lib.templates.act_document_fields(firm.engine, {"id": "run-form", "workflow_id": "an-edge", "record": doc, "started_by": "priya"},
                                             None, {"document": doc}, firm.member("priya"))
     names = {f["name"]: f["tag"] for f in got["fields"]}
-    return {names[f["name"]]: f["help"] for f in got["form"]}
+    return {names[f["name"]]: f["help"] for f in got["form"] if not f.get("hidden")}
 
 
 def test_an_answer_that_cites_two_documents_leaves_the_words_in_the_file_and_the_form_names_both(firm, monkeypatch, fake):
@@ -169,7 +169,7 @@ def test_an_answer_that_cites_two_documents_leaves_the_words_in_the_file_and_the
     said = history_comments(firm, cover, "priya")
     assert any(f"Filled by {agent} from DOC-12 and DOC-31:" in c for c in said)
     assert any(f"Written by {agent}, no document named:" in c for c in said)
-    assert pf(firm).prefilled_of(read(firm, cover))[first] == "DOC-12 and DOC-31"
+    assert pf(firm).still_filled(firm, cover, read(firm, cover))[first]["from"] == "DOC-12 and DOC-31"
 
 
 def test_a_key_the_analyst_was_not_shown_is_dropped_and_named_in_the_chunk_s_comment_not_refused(firm, monkeypatch):
@@ -179,8 +179,8 @@ def test_a_key_the_analyst_was_not_shown_is_dropped_and_named_in_the_chunk_s_com
     ref, seen = submission_with(firm, monkeypatch, {0: "[[DOC-99]] Written from [[DOC-12]] and [[SOP-77]].", 1: "[[DOC-99]]"})
     cover, (first, second) = seen["document"], seen["tags"][:2]
     assert words_of(firm, cover)[first].endswith("analyst. Written from and.") and words_of(firm, cover)[second]   # taken, not refused
-    sources = pf(firm).prefilled_of(read(firm, cover))
-    assert sources[first] == "DOC-12" and sources[second] == ""
+    sources = pf(firm).still_filled(firm, cover, read(firm, cover))
+    assert sources[first]["from"] == "DOC-12" and sources[second]["from"] == ""
     said = [c["body"] for c in comments_on(firm, ref) if "not shown" in c["body"]]
     assert len(said) == 1 and "DOC-99" in said[0] and "SOP-77" in said[0] and "DOC-12" not in said[0]
     assert "[[" not in said[0]                                                                             # not a link to a document it never saw
@@ -208,7 +208,7 @@ def test_a_person_s_hand_in_keeps_its_old_words_in_the_history_and_never_says_no
     said = history_comments(firm, doc, "priya")
     assert any(f"Filled by {name}:" in c for c in said) and not any("no document named" in c for c in said)
     assert not [c for c in comments_on(firm, ref) if "not shown" in c["body"]]
-    assert pf(firm).prefilled_by(read(firm, doc)) == {}
+    assert not any(v["by"] for v in pf(firm).still_filled(firm, doc, read(firm, doc)).values())
     from io import BytesIO
     from zipfile import ZipFile
     with ZipFile(BytesIO(firm.db.get_file(read(firm, doc)["file"]["blob"])[0])) as z:

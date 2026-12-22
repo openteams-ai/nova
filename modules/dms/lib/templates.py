@@ -3,7 +3,7 @@ Collabora and filed as a new draft document. This file holds what the dms-templa
 guard, the action that reads the template's fields, the guard on the values a person or an agent gives, the action
 that fills the file and files the draft, and the stand-in answer.
 
-A document made from a template (a package's copy, marked ``to_fill``) is filled where it stands: the dms-document-fill
+A document made from a template (a package's copy) is filled where it stands: the dms-document-fill
 workflow reads the draft's own fields, a person or an agent holding document-author gives their values, and
 ``dms.fill-document`` writes them into the draft's own file, which any workflow's edge may also call.
 
@@ -28,7 +28,9 @@ MAX_VALUES = 200000  # characters of an answer (the skill's field says the same)
 MAX_FIELD = 100000  # characters of one field's words, asked on its own (a section of a proposal may be long)
 # the names a field of the form is never given (a field's name is the answer's key: these are the way a task ended, the
 # one JSON object of all the values, and what Nova keeps beside an answer)
-_KEPT = frozenset({"values", "outcome", "comment", "by", "by_kind", "by_name", "event", "approved_by", "signature",
+SHOWN = "shown_file"   # the hidden field of the fill-in form: the file its boxes were read from
+FILLED = "Already filled"   # the heading the form folds the filled fields under
+_KEPT = frozenset({SHOWN, "values", "outcome", "comment", "by", "by_kind", "by_name", "event", "approved_by", "signature",
                    "meaning", "each", "person"})
 
 
@@ -119,10 +121,11 @@ def _held_words(data: bytes) -> dict[str, str]:
     try:
         flat = lib.office_flip   # noqa: F821
         wc = lib.word_controls   # noqa: F821
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            text = flat.xml_text(zf, flat.main_part(zf, "word/document.xml"))
-        return {c.tag: " ".join(unescape(c.shown).split()) for c in wc.scan(text or "")
-                if wc.is_field(c) and wc.state(c) == "filled"}
+        zf = flat.open_zip(data)
+        found = [c for part in lib.package_fields._word_parts(zf) for c in wc.scan(flat.xml_text(zf, part) or "")   # noqa: F821
+                 if wc.is_field(c)]
+        unfilled = {c.tag for c in found if wc.state(c) != "filled"}   # a tag in two places is unfilled when either is
+        return {c.tag: " ".join(unescape(c.shown).split()) for c in found if c.tag not in unfilled}
     except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError):
         return {}
 
@@ -187,13 +190,29 @@ def definition_help(d: dict | None) -> str:
     return " ".join(p for p in parts if p)
 
 
-def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None = None) -> list[dict]:
+def _in_box(words: str | None, limit: int, said: list) -> dict:
+    """What a field already holding words adds to its form spec: folded with the other filled ones, its box holding the
+    words. Words longer than the box takes are not put in it (sent back cut, they would cut the field): said instead."""
+    if words is None:
+        return {}
+    if len(words) > limit:
+        said.append(f"It holds more than {limit} characters, so its words are not shown here: leave it empty to keep them.")
+        return {"group": FILLED}
+    return {"group": FILLED, "default": words}
+
+
+def _unfilled_first(form: list[dict]) -> list[dict]:
+    return sorted(form, key=lambda spec: bool(spec.get("group")))
+
+
+def _form(fields: list[dict], controls: dict[str, str], current: dict | None = None, sources: dict | None = None) -> list[dict]:
     """The form a person fills (``fields_from`` of the step that asks): a field for each fill-in field, labelled by its
     title in Word (its tag in words when it has none), what it holds or shows now and the words it takes as the field's
-    help, said in plain words and never as the tag. A field Nova filled when the document was made (``prefilled``: tag ->
-    ``{"from", "words"}``) holds those words and says where they came from (``Filled from DOC-12``); one a member wrote from
-    what it read adds ``"by"``, the member's name, and says who and from which documents (``Filled by Ana from DOC-12 and
-    DOC-31``), or that it named none (``Written by Ana, no document named``). Words for a text
+    help, said in plain words and never as the tag. A field that already holds words (``current``: tag -> its words in the
+    file now) starts with them in its box and comes after the unfilled ones, folded (:data:`FILLED`). One Nova filled and
+    nobody has changed since (``sources``: tag -> ``{"from", "by"}``) says where its words came from (``Filled from DOC-12``);
+    one a member wrote from what it read says who and from which documents (``Filled by Ana from DOC-12 and DOC-31``), or that
+    it named none (``Written by Ana, no document named``). Words for a text
     field (a line break or a new paragraph kept), a line for a choice or a date; none is required (left empty, a field
     stays as it is, still to fill).
 
@@ -203,7 +222,8 @@ def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None =
     out = []
     for f in fields:
         multi = controls.get(f["tag"]) in ("plain-text", "rich-text")
-        pre = (prefilled or {}).get(f["tag"])
+        words = (current or {}).get(f["tag"])
+        pre = (sources or {}).get(f["tag"]) if words is not None else None
         said = []
         if pre:
             said.append(_filled_by(pre.get("from"), pre.get("by")))
@@ -211,7 +231,7 @@ def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None =
             said.append(f"Marked {lib.word_controls.MARK}: it needs your input.")   # noqa: F821
         if (shown := definition_help(f.get("definition"))):   # what the template's author wrote down for this field, said whatever it holds
             said.append(shown)
-        elif not said and f.get("guidance"):   # the template's own words, closed with a full stop so the next sentence is one
+        elif not said and words is None and f.get("guidance"):   # the template's own words, closed with a full stop so the next sentence is one
             g = f["guidance"].rstrip()
             said.append(f"The template shows: {g}" + ("" if g.endswith((".", "!", "?", "…", ":")) else "."))
         if f.get("times", 1) > 1:
@@ -220,24 +240,23 @@ def _form(fields: list[dict], controls: dict[str, str], prefilled: dict | None =
         label = (f.get("alias") or field_title(f["tag"]))[:200]
         if (f.get("definition") or {}).get("required"):
             label = label[:190] + " (required)"
+        limit = MAX_FIELD if multi else 500
+        held = _in_box(words, limit, said)
         help_, links = keylinks.join(said)
-        spec = {"name": f["name"], "label": label, "type": "text" if multi else "string",
-                "help": help_, "max_length": MAX_FIELD if multi else 500, **({"help_links": links} if links else {})}
-        if pre and pre.get("words"):
-            spec["default"] = pre["words"][:MAX_FIELD if multi else 500]
-        out.append(spec)
-    return out
+        out.append({"name": f["name"], "label": label, "type": "text" if multi else "string",
+                    "help": help_, "max_length": limit, **({"help_links": links} if links else {}), **held})
+    return _unfilled_first(out)
 
 
-def read_fields(data: bytes, ext: str = "docx", prefilled: dict | None = None, by: dict | None = None,
+def read_fields(data: bytes, ext: str = "docx", current: bool = False, sources: dict | None = None,
                 definitions: dict | None = None) -> dict:
     """What a doer is told of a template (a ``.docx``, or a ``.dotx``, read as the document it makes): ``fields`` (one per
     tag: ``tag``, ``name``: what the form asks it as (:func:`form_names`), ``alias``, ``kind``, ``times`` it appears,
     ``guidance``: the placeholder text the template shows in it, ``around``: the template's own words by it), ``form``:
     the field specs a person fills, one for each (:func:`_form`), ``skipped`` (what is left alone, in words) and ``text``:
     the template's words, cut at :data:`MAX_TEXT`. A new line in a value is a line break; in a field that sits on a line
-    of its own it starts a new paragraph (its ``kind`` says so). ``prefilled``: tag -> where the words came from; ``by``: tag ->
-    the member who wrote them from what it read. ``definitions``: the definitions of the package the document is in
+    of its own it starts a new paragraph (its ``kind`` says so). ``current``: the form is for the document's own fields, so
+    each box starts with what its field holds now, and ``sources`` says where Nova's words came from (:func:`_form`). ``definitions``: the definitions of the package the document is in
     (``package_fields.definitions_of``): each field it defines also has ``definition``, which the form uses as its help and the guard
     holds the answer to. Raises the Collabora error, in words."""
     cool = _cool()
@@ -277,23 +296,20 @@ def read_fields(data: bytes, ext: str = "docx", prefilled: dict | None = None, b
         f["name"] = name
         if (d := lib.package_fields.definition_of(definitions, f["tag"])):   # noqa: F821
             f["definition"] = d
-    now = _held_words(data) if prefilled else {}
-    known = {t: {"from": src, "words": now[t], **({"by": by[t]} if (by or {}).get(t) else {})}
-             for t, src in (prefilled or {}).items() if now.get(t)}
-    return {"fields": found, "form": _form(found, kinds, known), "skipped": list(dict.fromkeys(skipped)),
+    return {"fields": found, "form": _form(found, kinds, _held_words(data) if current else None, sources), "skipped": list(dict.fromkeys(skipped)),
             "text": words[:MAX_TEXT] + (" ..." if len(words) > MAX_TEXT else "")}
 
 
 SHEET_TAKES = {"text": "text", "number": "a number", "date": "a date (like 2026-12-31)"}
 
 
-def read_sheet_fields(data: bytes, prefilled: dict | None = None, by: dict | None = None, definitions: dict | None = None) -> dict:
+def read_sheet_fields(data: bytes, current: bool = False, sources: dict | None = None, definitions: dict | None = None) -> dict:
     """What a doer is told of a workbook, in the shape :func:`read_fields` gives for a Word document, so one form and one check
     serve both: a field for each ``fill_`` name of one cell (its ``tag`` is the name without ``fill_``; ``takes`` says whether
     its cell takes text, a number or a date), labelled by the name in words, with where the cell is (``Inputs!B2``), the words
     beside it, what the sheet's own input message says and what it holds or is marked as now, below it. A name that is a table
-    is ``skipped`` in words: it is written in the office editor. A field Nova filled when the document was made says where
-    the words came from (and who wrote them, from ``by``), as a Word field does. ``definitions``: as :func:`read_fields` has it; a
+    is ``skipped`` in words: it is written in the office editor. ``current`` and ``sources`` are as :func:`read_fields` has
+    them. ``definitions``: as :func:`read_fields` has it; a
     field it defines has ``definition``, its help says what goes in it, and its label ends ``(required)``. No call is made to Collabora."""
     xf = lib.xlsx_fill   # noqa: F821
     flat = lib.office_flip   # noqa: F821
@@ -301,7 +317,7 @@ def read_sheet_fields(data: bytes, prefilled: dict | None = None, by: dict | Non
     got = xf.read_fields(data)
     every = xf.field_states(data)
     states = {fd.alias: st for fd, st in every}
-    held = xf.field_words(data)
+    held = lib.package_fields.held_words(data, "xlsx") if current else {}   # noqa: F821
     ranges = {fd.alias: fd for fd, _ in every if fd.is_range}
     fields, form = [], []
     names = form_names([f["alias"] for f in got["fields"] if f["alias"] not in ranges])
@@ -315,14 +331,11 @@ def read_sheet_fields(data: bytes, prefilled: dict | None = None, by: dict | Non
                        "times": 1, "guidance": f["guidance"], "around": around[:3], "cell": f["cells"],
                        **({"definition": defined} if defined else {})})
         said = []
-        pre = tag in (prefilled or {}) and bool(held.get(tag))
-        src = (prefilled or {}).get(tag)
-        if pre:
-            said.append(_filled_by(src, (by or {}).get(tag)))
+        words = held.get(tag)
+        if words is not None and (pre := (sources or {}).get(tag)):
+            said.append(_filled_by(pre["from"], pre["by"]))
         elif states.get(tag) == "marked":
             said.append(f"Marked {lib.package_fields.MARK}: it needs your input.")   # noqa: F821
-        elif held.get(tag):
-            said.append(f"The cell holds: {held[tag][:200]}.")
         if f["labels"].get("left"):
             said.append(f"The cell beside it says: {f['labels']['left']}.")
         if (shown := definition_help(defined)):
@@ -330,13 +343,12 @@ def read_sheet_fields(data: bytes, prefilled: dict | None = None, by: dict | Non
         elif f["guidance"]:
             said.append(f"The sheet says: {f['guidance'].rstrip('.')}.")
         said.append(f"It is {f['cells']} and takes {SHEET_TAKES.get(kind, kind)}.")
+        box = _in_box(words, 500, said)
         help_, links = keylinks.join(said)
         spec = {"name": name, "label": xf.human(tag)[:190] + (" (required)" if (defined or {}).get("required") else ""),
-                "type": "string", "help": help_, "max_length": 500, **({"help_links": links} if links else {})}
-        if pre:
-            spec["default"] = held[tag][:500]
+                "type": "string", "help": help_, "max_length": 500, **({"help_links": links} if links else {}), **box}
         form.append(spec)
-    return {"fields": fields, "form": form, "skipped": list(dict.fromkeys(skipped)), "text": got["text"]}
+    return {"fields": fields, "form": _unfilled_first(form), "skipped": list(dict.fromkeys(skipped)), "text": got["text"]}
 
 
 def fill_sheet(data: bytes, values: dict) -> bytes:
@@ -352,18 +364,18 @@ def fill_sheet(data: bytes, values: dict) -> bytes:
     return xf.fill(data, todo) if todo else data
 
 
-def read_slide_fields(data: bytes, prefilled: dict | None = None, by: dict | None = None, definitions: dict | None = None) -> dict:
+def read_slide_fields(data: bytes, current: bool = False, sources: dict | None = None, definitions: dict | None = None) -> dict:
     """What a doer is told of a presentation (a ``.pptx``, or a ``.potx`` read as the presentation it makes), in the shape
     :func:`read_fields` gives for a Word document, so one form and one check serve all: a field for each ``fill_`` shape (its
     ``tag`` is the name without ``fill_``; ``slide`` is where it is, ``guidance`` the shape's alt text or the placeholder it
     shows), labelled by the name in words, with what it holds or is marked as now, below it. A shape that is not a text shape is
-    ``skipped`` in words. ``prefilled``, ``by`` and ``definitions`` are as :func:`read_sheet_fields` has them. No call is made to
+    ``skipped`` in words. ``current``, ``sources`` and ``definitions`` are as :func:`read_sheet_fields` has them. No call is made to
     Collabora."""
     pf = lib.pptx_fill   # noqa: F821
     flat = lib.office_flip   # noqa: F821
     data, _ = flat.template_to_document(data, "potx")
     shapes = pf.shapes(data)
-    held = pf.field_words(data)
+    held = lib.package_fields.held_words(data, "pptx") if current else {}   # noqa: F821
     unique, skipped = {}, []
     for s in shapes:
         if not s.has_text:
@@ -380,13 +392,11 @@ def read_slide_fields(data: bytes, prefilled: dict | None = None, by: dict | Non
                        "takes": "text", "times": len(group), "guidance": s.guidance, "around": [f"slide {s.slide}"],
                        "slide": s.slide, **({"definition": defined} if defined else {})})
         said = []
-        pre = tag in (prefilled or {}) and bool(held.get(tag))
-        if pre:
-            said.append(_filled_by((prefilled or {})[tag], (by or {}).get(tag)))
+        words = held.get(tag)
+        if words is not None and (pre := (sources or {}).get(tag)):
+            said.append(_filled_by(pre["from"], pre["by"]))
         elif s.state == "marked":
             said.append(f"Marked {lib.package_fields.MARK}: it needs your input.")   # noqa: F821
-        elif held.get(tag):
-            said.append(f"The shape holds: {held[tag][:200]}.")
         if (shown := definition_help(defined)):
             said.append(shown)
         elif s.guidance:
@@ -394,14 +404,13 @@ def read_slide_fields(data: bytes, prefilled: dict | None = None, by: dict | Non
         if len(group) > 1:
             said.append(f"It appears {len(group)} times; each gets these words.")
         said.append(f"It is on slide {s.slide} and takes text.")
+        box = _in_box(words, MAX_FIELD, said)
         help_, links = keylinks.join(said)
         spec = {"name": name, "label": field_title(tag)[:190] + (" (required)" if (defined or {}).get("required") else ""),
-                "type": "text", "help": help_, "max_length": MAX_FIELD, **({"help_links": links} if links else {})}
-        if pre:
-            spec["default"] = held[tag][:MAX_FIELD]
+                "type": "text", "help": help_, "max_length": MAX_FIELD, **({"help_links": links} if links else {}), **box}
         form.append(spec)
     words = pf.text_of(data)
-    return {"fields": fields, "form": form, "skipped": list(dict.fromkeys(skipped)),
+    return {"fields": fields, "form": _unfilled_first(form), "skipped": list(dict.fromkeys(skipped)),
             "text": words[:MAX_TEXT] + (" ..." if len(words) > MAX_TEXT else "")}
 
 
@@ -618,18 +627,31 @@ def answer_values(answer: dict, tags: list[str], partial: bool = False) -> tuple
     return parse_values({names[k]: "" if v is None else v for k, v in answer.items() if k in names}, tags, partial=True)
 
 
+def _shown_fields(ctx) -> dict:
+    """The fields the step was shown: the run's (a template fill), or the draft's read as the form opened."""
+    seen = ctx.get("context") or {}
+    return seen.get("fields") or seen.get("provider:dms-document-fields") or {}
+
+
+def _words_of(text) -> str:
+    return " ".join(str(text or "").split())
+
+
 def guard_values(values, ctx, hub=None) -> list[str]:
     """The hard rule on the values someone gives for a template: words for the fields the template has (named by
     their tag, pictures left out) and for no other; given as one JSON object, a text for every one of them; and words
     for at least one. A field its template defines (dms 66: ``definition`` on the field, from the package's definitions) also
     holds its answer to the definition's kind, limit and choices (``field_definitions.value_problems``), each refusal naming the
     tag; one with no definition is held to what it always was."""
-    shown = ((ctx.get("context") or {}).get("fields") or {})
+    shown = _shown_fields(ctx)
     fields = shown.get("fields") if isinstance(shown, dict) else None
     if fields is None:
         return ["The template's fields were not read, so the values cannot be checked."]
     got, problems = answer_values(values, [f["tag"] for f in fields])
+    boxed = {spec["name"]: spec.get("default") for spec in shown.get("form") or []}
     for f in fields if got is not None else []:   # a workbook's cell takes text, a number or a date: said before it is written
+        if boxed.get(f.get("name")) is not None and _words_of(got.get(f["tag"])) == _words_of(boxed[f["name"]]):
+            continue   # sent back as the file holds it: nothing is written, so nothing to check
         if f.get("definition"):   # dms 66: what the template says the field takes (its kind, limit and choices), naming the tag
             problems += lib.field_definitions.value_problems({**f["definition"], "tag": f["tag"]}, got.get(f["tag"]))   # noqa: F821 - named by the field's own tag
             if f["definition"].get("kind"):
@@ -789,7 +811,7 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
     if problems:
         return problems
     name = hub.short_title(doc)
-    if not doc.get("to_fill") and not lib.package_fields.has_unfilled(hub, doc):   # noqa: F821 - a file attached later has them too
+    if not lib.package_fields.has_unfilled(hub, doc):   # noqa: F821
         return [f"{name} has no fields still to fill."]
     if not _has_fields(hub, doc):
         if _ext(doc["file"]) == "xlsx":
@@ -844,40 +866,63 @@ def _unmarked(data: bytes, tags: list) -> bytes:
     return flat.rewrite(data, {main: new.encode("utf-8")}) if new != xml else data
 
 
+def provide_document_fields(engine, run, step, member) -> dict:
+    """``dms-document-fields``: the draft's fields as its file holds them now, read each time the fill-in's form is shown
+    (the step's context and ``fields_from``). When the draft cannot be read now, ``summary`` says why and there is no form."""
+    try:
+        return act_document_fields(engine, run, step, {}, None)
+    except ValueError as exc:   # (Collabora's errors are ValueErrors too)
+        return {"fields": [], "form": [], "skipped": [], "text": "", "summary": str(exc)}
+
+
+provide_document_fields.per_visit = True
+
+
 def act_document_fields(engine, run, step, params, actor):
     """``dms.document-fields``: the draft's own fields and its words, for whoever supplies the values."""
     doc, data = _own(engine.hub, params.get("document") or run.get("record"))
     defs = lib.package_fields.definitions_of_document(engine.hub, doc)   # noqa: F821 - dms 66: the package's template defines its fields
+    sources = lib.package_fields.still_filled(engine.hub, f"{doc['resourceType']}/{doc['id']}", doc)   # noqa: F821
     if _ext(doc["file"]) == "xlsx":
-        got = read_sheet_fields(data, lib.package_fields.prefilled_of(doc), lib.package_fields.prefilled_by(doc), defs)   # noqa: F821
+        got = read_sheet_fields(data, True, sources, defs)
     elif _ext(doc["file"]) == "pptx":
-        got = read_slide_fields(data, lib.package_fields.prefilled_of(doc), lib.package_fields.prefilled_by(doc), defs)   # noqa: F821
+        got = read_slide_fields(data, True, sources, defs)
     else:
-        got = read_fields(data, "docx", lib.package_fields.still_prefilled(doc, data), lib.package_fields.prefilled_by(doc), defs)   # noqa: F821
+        got = read_fields(data, "docx", True, sources, defs)
+    got["form"] = [*got["form"], {"name": SHOWN, "label": "File the form was read from", "type": "string", "hidden": True,
+                                  "default": doc["file"]["blob"]}]
     got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
                       + (f" and {len(got['skipped'])} it leaves alone." if got["skipped"] else "."))
     return got
 
 
-def _unmark_sheet(doc: dict, data: bytes, values: dict, words=None) -> str | None:
-    """``prefilled`` once a person has written ``values`` into a workbook (or, with ``words``, the function that reads what a
-    presentation's shapes hold): each field they gave words different from what its
-    cell held (what Nova filled) loses its mark, as :func:`lib.package_fields.unmark_written` does for a Word document.
-    None when no mark is lost."""
-    pf = lib.package_fields   # noqa: F821
-    held = pf._prefilled_lines(doc)
-    now = (words or lib.xlsx_fill.field_words)(data)   # noqa: F821
-    lost = [k for k in held if k in values and " ".join(str(values[k] or "").split())
-            and " ".join(str(values[k]).split()) != now.get(k)]
-    return pf._prefilled_text({k: v for k, v in held.items() if k not in lost}) if lost else None
+def _changed(values: dict, now: dict, shown: dict | None) -> tuple[dict, list[str]]:
+    """``(to write, clashes)``: of the words given (by tag), those that change the file. ``now``: what each filled field
+    holds; ``shown``: what each held when the form was read (None: no form). A box sent back as it was shown, or as the
+    field already holds, writes nothing. A field whose words in the file changed since the form was shown, and was also
+    given other words, is a clash: it is left as the file has it."""
+    write, clashes = {}, []
+    for tag, value in values.items():
+        given = _words_of(value)
+        if not given or given == _words_of(now.get(tag)):
+            continue
+        if shown is not None:
+            if given == _words_of(shown.get(tag)):
+                continue
+            if _words_of(shown.get(tag)) != _words_of(now.get(tag)):
+                clashes.append(tag)
+                continue
+        write[tag] = value
+    return write, clashes
 
 
 def act_fill_document(engine, run, step, params, actor):
     """``dms.fill-document``: fill the fields of a draft Document's own file (``document``, the run's record when not given) with
     ``values`` (a JSON object keyed by tag; a tag left out, or given as ``""``, stays as it is), or ``answer`` (a task's answer
     that asked each field on its own, ``{{supply}}``), through Collabora (a workbook and a presentation are written by Nova itself), replace
-    the draft's file with the filled one (a new version of the document, as a saved edit is) and clear ``to_fill`` once no
-    fill-in field is left showing its placeholder. A document that is not a draft is refused in words."""
+    the draft's file with the filled one (a new version of the document, as a saved edit is). Only words that change the file
+    are written (:func:`_changed`): a field changed in the file since the answer's form was read is not written over, and is
+    named. A document that is not a draft is refused in words."""
     hub = engine.hub
     cool = _cool()
     doc, data = _own(hub, params.get("document") or run.get("record"))
@@ -901,46 +946,61 @@ def act_fill_document(engine, run, step, params, actor):
         values, problems = _given(params, tags, partial=True)
     if problems:
         raise ValueError(" ".join(problems))
+    kind = "xlsx" if sheet else "pptx" if slides else "docx"
+    pf = lib.package_fields   # noqa: F821
+    ref = f"{doc['resourceType']}/{doc['id']}"
+    answer = params.get("answer") if isinstance(params.get("answer"), dict) else {}
+    seen = hub.db.get_file(str(answer[SHOWN])) if answer.get(SHOWN) else None
+    clashed = ""
+    if any(_words_of(v) for v in values.values()):
+        values, clashes = _changed(values, pf.held_words(data, kind), pf.held_words(seen[0], kind) if seen else None)
+        if clashes:
+            titles = {f["key"]: f["title"] for f in pf.file_fields(data, kind) or []}
+            clashed = (f"Not written, because the file was changed after the form was opened: "
+                       f"{', '.join(titles.get(t, t) for t in clashes)}.")
+            engine.alert(run, step, f"{hub.short_title(doc)}: {clashed} Open Fill in its fields again to see what each holds now.",
+                         assignee=str(answer.get("by") or run.get("started_by") or "") or None, about=ref)
+        if not values and not figures:
+            left = [f["key"] for f in pf.file_fields(data, kind) or [] if f["state"] != "filled"]
+            return {"reference": ref, "blob": doc["file"]["blob"], "left": left,
+                    "summary": f"Nothing was written into {hub.short_title(doc)}." + (f" {clashed}" if clashed else "")}
     if sheet:   # a workbook's cells are written by Nova itself; the file stays a workbook
         made = fill_sheet(data, values)
-        left = [f["key"] for f in lib.package_fields.file_fields(made, "xlsx") or [] if f["state"] != "filled"]   # noqa: F821
-        lost = _unmark_sheet(doc, data, values)
+        left = [f["key"] for f in pf.file_fields(made, "xlsx") or [] if f["state"] != "filled"]
     elif slides:   # a presentation's shapes are written by Nova itself; the file stays a presentation
         made = fill_slides(data, values)
-        left = [f["key"] for f in lib.package_fields.file_fields(made, "pptx") or [] if f["state"] != "filled"]   # noqa: F821
-        lost = _unmark_sheet(doc, data, values, lib.pptx_fill.field_words)   # noqa: F821
+        left = [f["key"] for f in pf.file_fields(made, "pptx") or [] if f["state"] != "filled"]
     else:
         made = _fill_controls(data, controls, values) if not figures or any(str(v).strip() for v in values.values()) else data
         made = _unmarked(made, [t for t, v in values.items() if str(v).strip()])
         if figures:
             made = place_figures(made, figures)
         left = fields_left(made)
-        lost = lib.package_fields.unmark_written(doc, data, values)   # noqa: F821 - a field a person changed is no longer Nova's
     att = doc["file"]
-    kind = "xlsx" if sheet else "pptx" if slides else "docx"
     new = hub.add_file(actor, doc["resourceType"], made, att.get("name") or f"{hub.short_title(doc)}.{kind}",
                        {"xlsx": XLSX, "pptx": PPTX, "docx": DOCX}[kind])
-    ref = f"{doc['resourceType']}/{doc['id']}"
-    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **({"prefilled": lost} if lost is not None else {}),
+    hub.update_record(actor, ref, {"file": new,
                                    **({"figures": kept_figures(doc.get("figures"), figures)} if figures else {})},
                       run_id=run.get("id"),
                       comment=("Filled in its fields" if values or not figures else "Drew its figures")
                       + (f"; {_figure_words(figures)}" if figures and values else "")
-                      + (f"; still to fill: {', '.join(left)}." if left else "."))
+                      + (f"; still to fill: {', '.join(left)}." if left else ".") + (f" {clashed}" if clashed else ""))
     return {"reference": ref, "blob": new["blob"], "left": left,
             "summary": f"Filled in {hub.short_title(doc)}" + (f" ({_figure_words(figures)})" if figures else "")
-                       + (f"; {len(left)} field(s) are still to fill ({', '.join(left)})." if left else ": no field is left to fill.")}
+                       + (f"; {len(left)} field(s) are still to fill ({', '.join(left)})." if left else ": no field is left to fill.")
+                       + (f" {clashed}" if clashed else "")}
 
 
 def standin_values(ctx) -> dict:
     """The stand-in model's values: a short line for each field, from its name, field by field when the step asks each on
     its own, else as one JSON object. A person or a model writes the real ones."""
-    shown = ((ctx.get("context") or {}).get("fields") or {})
+    shown = _shown_fields(ctx)
     fields = shown.get("fields") if isinstance(shown, dict) else None
     if not fields:
         return {"answer": {}, "escalate": True, "reason": "the template's fields were not read"}
     asked = {f.get("name") for f in ctx.get("fields") or []}
     if "values" not in asked and asked:
+        asked -= {f.get("name") for f in ctx.get("fields") or [] if f.get("group")}   # what already holds words is left as it is
         return {"answer": {f["name"]: f"{f.get('alias') or f['tag']} (to be written)" for f in fields if f.get("name") in asked},
                 "reason": "a line for each field of the template"}
     values = {f["tag"]: f"{f.get('alias') or f['tag']} (to be written)" for f in fields}
@@ -951,4 +1011,5 @@ ACTIONS = {"dms.template-fields": act_fields, "dms.fill-template": act_fill,
            "dms.document-fields": act_document_fields, "dms.fill-document": act_fill_document}
 GUARDS = {"dms-template-values": guard_values, "dms-document-values": guard_values,
           "dms.template-start": start_guard, "dms.fill-document-start": fill_start_guard}
+PROVIDERS = {"dms-document-fields": provide_document_fields}
 STANDINS = {"dms-template-values": standin_values, "dms-document-values": standin_values}

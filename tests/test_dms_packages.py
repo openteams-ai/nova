@@ -173,7 +173,7 @@ def test_under_a_withdrawn_package_its_drafts_stay_drafts_and_offer_no_work_and_
     word = h.add_file(sam, "Document", docx(para("Client: ", sdt(1, "client", "Client"))), "Summary.docx",
                       "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     # as one made from a Word template is: a Word file with a field still to fill (a PDF has none to fill: not offered)
-    h.records.update(*p["two"].split("/", 1), {**read(h, p["two"]), "file": word, "to_fill": True})
+    h.records.update(*p["two"].split("/", 1), {**read(h, p["two"]), "file": word})
     fill = h.workflow("dms-document-fill")[0]
     assert h.engine.held_refusal(p["two"]) is None and h.engine.where_refusal(fill, p["two"]) is None
     tok = token(h, "sam")
@@ -265,8 +265,14 @@ def test_approving_says_which_documents_still_have_fields_to_fill_and_stops_noth
     from test_web import token
     h = dms
     p = a_package(h)
+    from test_dms_templates import docx, para, sdt
+
+    def word(*paragraphs):
+        return h.add_file(M(h, "sam"), "Document", docx(*paragraphs), "Brief.docx",
+                          "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    empty = word(para("Client: ", sdt(1, "client", "Client")))
     for r in (p["one"], p["two"]):
-        h.records.update(*r.split("/", 1), {**read(h, r), "to_fill": True})
+        h.records.update(*r.split("/", 1), {**read(h, r), "file": empty})
     send(h, p)
     run = open_run(h, "dms-package", p["package"])
     item = item_for(h, run, "approve")
@@ -283,13 +289,13 @@ def test_approving_says_which_documents_still_have_fields_to_fill_and_stops_noth
     assert status(h, p["package"]) == "released"
 
     own = doc(h, "sam", "Own brief", space(h, "Plain"), ("Own.pdf", pdf("own")))
-    h.records.update("Document", own["id"], {**read(h, ref(own)), "to_fill": True})
+    h.records.update("Document", own["id"], {**read(h, ref(own)), "file": empty})
     h.update_record(M(h, "sam"), ref(own), {"status": "review"})
     i = item_for(h, open_run(h, "dms-document", ref(own)), "approve")
     h.engine.claim(M(h, "amara"), i)
     page = app.handle("GET", f"/items/{i}/decide?outcome=approve", amara, b"")[2].decode()
     assert "Own brief still has fields to fill" in page.split("step-warning", 1)[1].split("</div>", 1)[0]
-    h.records.update("Document", own["id"], {**read(h, ref(own)), "to_fill": False})
+    h.records.update("Document", own["id"], {**read(h, ref(own)), "file": word(para("Client: Acme (invented)"))})
     page = app.handle("GET", f"/items/{i}/decide?outcome=approve", amara, b"")[2].decode()
     assert "step-warning" not in page  # nothing to say: nothing is shown
 

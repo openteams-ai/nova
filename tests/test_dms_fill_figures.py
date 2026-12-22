@@ -79,7 +79,7 @@ def test_a_fill_with_figures_draws_each_into_its_picture_field_and_keeps_the_sou
     kept = {f["tag"]: f for f in json.loads(now["figures"])}
     assert kept["fig_plan"] == {"tag": "fig_plan", "kind": "svg", "source": SQUARE.format("plan-one"), "caption": "The plan"}
     assert kept["fig_schedule"]["kind"] == "chart" and json.loads(kept["fig_schedule"]["source"])["title"] == "Schedule one"
-    assert now["to_fill"] is False                                                              # the picture fields no longer show their placeholders
+    assert not lib(hub).package_fields.has_unfilled(hub, now)                                  # the picture fields no longer show their placeholders
     assert "Moving the depot" in document_xml(hub.read_file(M(hub, "sam"), ref, now["file"]["blob"])[0])
 
 
@@ -96,7 +96,7 @@ def test_figures_alone_fill_a_document_and_a_dot_figure_is_drawn_by_graphviz(tre
     (svg,) = svgs(parts(hub, ref))
     assert "edge box" in svg and "<script" not in svg
     assert [f["tag"] for f in json.loads(rec(hub, ref)["figures"])] == ["fig_plan"]
-    assert rec(hub, ref)["to_fill"] is True                        # theme and the schedule are still to fill
+    assert lib(hub).package_fields.has_unfilled(hub, rec(hub, ref))   # theme and the schedule are still to fill
 
 
 def test_a_figure_filled_into_a_new_document_from_a_template_keeps_its_source_there(dms, fake):
