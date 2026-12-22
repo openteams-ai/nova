@@ -809,6 +809,7 @@ rely on is this, and no more:
 | `facts` | `title_of`, `released` | the organization's facts workbook |
 | `xlsx_write` | `read_tables` | a workbook's sheets as tables |
 | `templates` | `act_fill_document` | the action `dms.fill-document`, called from a script's own action |
+| | `sort_figures` | a writer's figures parted into those that can go in and those that are wrong, with why, before any is drawn into a document |
 
 - **The engine** an action or provider is given: `skill_of(run, step)` is the step's skill (its prompt block's skill, for a
   block) at the version the run started with, or None.

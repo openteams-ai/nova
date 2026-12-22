@@ -455,6 +455,10 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     \u2014 choices: "..." \u2014 source: "..."`` (each part only when the definition gives it), ``\u2014 figure: allowed`` for a field
     that can take a figure under it (:func:`word_figures.room`), and last, for a field whose guidance can be
     read, `` \u2014 guidance: "<its guidance words>"`` (always the end of the line);
+    when a field of the chunk can take a figure, ``figure_tags`` lists those that can and ``figure_guide`` says how to draw
+    one (``lib.figures.GUIDE``), once, after the fields; neither is there when none can. The guide is a text of its own, not
+    the end of ``form``: a prompt that has to be cut to its model's window cuts each long text from its end, and lines of
+    the form are read as the template's words;
     ``tags`` are the fields' tags in order; ``digest`` the values filled so far (cut at 12,000 characters): the document being
     filled first, then what the documents say alike, then the others (see :func:`package_digest`);
     ``left`` the fields still to fill in the whole package; for a package whose template defines its fields, ``person_left`` too,
@@ -494,8 +498,10 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     if person:
         lines.append(f"{person} more field{'' if person == 1 else 's'} of {name} {'is' if person == 1 else 'are'} for a person to answer: "
                      f"they are not listed here, and you leave them alone.")
+    takes = [f["key"] for f in got["fields"] if f.get("figure")]
     return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
-            "form": "\n".join(lines), "tags": [f["key"] for f in got["fields"]],
+            "form": "\n".join(lines), **({"figure_tags": takes, "figure_guide": lib.figures.GUIDE} if takes else {}),   # noqa: F821
+            "tags": [f["key"] for f in got["fields"]],
             "digest": lib.package_fields.package_digest(   # noqa: F821
                 hub, ref, cap=lib.package_fields.DIGEST_CHARS, current=got["document"]),   # noqa: F821
             "left": got["left"], **({"person_left": got["person_left"]} if "person_left" in got else {})}

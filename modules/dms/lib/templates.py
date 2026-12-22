@@ -13,6 +13,7 @@ goes is this module's."""
 import io
 import json
 import re
+import time
 import zipfile
 from html import unescape
 
@@ -541,6 +542,8 @@ def _fill_noted(doc: bytes, values: dict, blocks: set) -> bytes:
 MAX_FIGURES = 12      # figures one fill may draw
 MAX_CAPTION = 300     # characters of a figure's caption
 _FIGURE_KEYS = {"kind", "source", "caption"}
+SORT_SECONDS = 15.0   # what Graphviz may take over all the figures of one sorting (a database transaction waits on it)
+SORT_LEAST = 1.0      # and what each graph is given at the least
 
 
 def _figures_given(params: dict):
@@ -551,36 +554,101 @@ def _figures_given(params: dict):
     return got if got not in (None, "", {}) else None
 
 
+def _figures_read(raw):
+    """``raw`` as what it says: text is read as JSON (a model may fence it), anything else is taken as it is. A
+    ``ValueError`` for text that is not JSON."""
+    if not isinstance(raw, (str, bytes)):
+        return raw
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw.strip()).strip()
+    try:
+        return json.loads(text)
+    except RecursionError as e:   # brackets without end
+        raise ValueError("nested too deeply") from e
+
+
+_NOT_JSON = 'The figures are a JSON object keyed by each text field\'s tag, e.g. {"approach": {"kind": "dot", "source": "digraph { a -> b }"}}.'
+_NOT_OBJECT = "The figures are a JSON object keyed by each text field's tag, not a list or a single value."
+
+
+def _figure_shape(spec) -> str:
+    """What is wrong with how one figure is given (``{kind, source, caption?}``), or ``""``; its source is not looked at."""
+    if not isinstance(spec, dict):
+        return f"give {{kind, source, caption}}, with the kind one of {', '.join(lib.figures.KINDS)}."   # noqa: F821
+    extra = sorted(str(k) for k in set(spec) - _FIGURE_KEYS)
+    if extra:
+        return f"{', '.join(extra)} is not part of a figure (it has kind, source and caption)."
+    caption = spec.get("caption")
+    if caption is not None and (not isinstance(caption, str) or len(caption) > MAX_CAPTION):
+        return f"the caption is text of at most {MAX_CAPTION} characters."
+    return ""
+
+
+def sort_figures(raw, takes, shown=()) -> tuple[dict, list[tuple[str, str]]]:
+    """The figures a writer gave (``{tag: {kind, source, caption?}}``, one JSON object as text or already one), sorted before
+    anything goes into a document, so that one that is wrong does not cost the others: ``(good, bad)``. ``good`` is
+    ``{tag: figure}`` in the order given, as ``dms.fill-document`` takes them; ``bad`` is ``[(tag, why)]``, ``why`` in words
+    whoever wrote the figure can act on. A figure is bad when its tag is not one of ``takes`` (the fields that can take one;
+    ``shown``, when given, is every field the writer was given, so that the words say which it is), when it comes after the
+    :data:`MAX_FIGURES` one fill draws, when it is not a figure, or when ``lib.figures.check`` finds something wrong with its
+    source. An answer that is wrong as a whole (not JSON, not an object) is one entry with the tag ``""``. Nothing is written
+    and no PNG is made. It raises for nothing.
+
+    Graphviz has :data:`SORT_SECONDS` in all, so that a writer's twelve graphs cannot hold the caller for two minutes; a
+    graph looked at after that is still given :data:`SORT_LEAST`, which any graph a page can show is drawn in."""
+    fig = lib.figures   # noqa: F821
+    try:
+        given = None if isinstance(raw, str) and not raw.strip() else _figures_read(raw)
+    except ValueError:
+        return {}, [("", _NOT_JSON)]
+    if given is None or given in ("", [], {}):
+        return {}, []
+    if not isinstance(given, dict):
+        return {}, [("", _NOT_OBJECT)]
+    takes = [str(t) for t in takes]
+    shown = {str(t) for t in shown}
+    good: dict = {}
+    bad: list[tuple[str, str]] = []
+    deadline = time.monotonic() + SORT_SECONDS
+    for n, (tag, spec) in enumerate(given.items()):
+        tag = str(tag)
+        if n >= MAX_FIGURES:
+            why = f"a fill draws at most {MAX_FIGURES} figures."
+        elif tag not in takes:
+            why = (("that field cannot take a figure" if tag in shown else "not a field of this chunk")
+                   + (f"; a figure goes under one of: {', '.join(takes)}." if takes else "; no field of this chunk takes one."))
+        else:
+            why = _figure_shape(spec)
+            if not why:
+                left = max(SORT_LEAST, min(fig.DOT_TIMEOUT, deadline - time.monotonic()))
+                why = " ".join(fig.check(spec.get("kind"), spec.get("source"), timeout=left))
+        if why:
+            bad.append((tag, why))
+        else:
+            good[tag] = spec
+    return good, bad
+
+
 def parse_figures(raw) -> tuple[list[dict] | None, list[str]]:
     """The figures a fill is given, ``{tag: {kind, source, caption?}}`` (one JSON object, as text or already one), drawn:
     ``(figures, problems)``; each figure is ``{tag, kind, source, caption, svg, png, note}``. Every source goes through
     ``lib.figures.draw`` (its limits and its cleaning as they are), and what it refuses is said in words that name the
     figure's tag; nothing is placed here, so a refused figure leaves the document as it was."""
     fig = lib.figures   # noqa: F821
-    if isinstance(raw, (str, bytes)):
-        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw.strip()).strip()
-        try:
-            raw = json.loads(text)
-        except ValueError:
-            return None, ['The figures are a JSON object keyed by each text field\'s tag, e.g. {"approach": {"kind": "dot", "source": "digraph { a -> b }"}}.']
+    try:
+        raw = _figures_read(raw)
+    except ValueError:
+        return None, [_NOT_JSON]
     if not isinstance(raw, dict):
-        return None, ["The figures are a JSON object keyed by each text field's tag, not a list or a single value."]
+        return None, [_NOT_OBJECT]
     if len(raw) > MAX_FIGURES:
         return None, [f"A fill may draw at most {MAX_FIGURES} figures; it was given {len(raw)}."]
     out, problems = [], []
     for tag, spec in raw.items():
         where = f"Figure {tag}"
-        if not isinstance(spec, dict):
-            problems.append(f"{where}: give {{kind, source, caption}}, with the kind one of {', '.join(fig.KINDS)}.")
-            continue
-        extra = sorted(set(spec) - _FIGURE_KEYS)
-        if extra:
-            problems.append(f"{where}: {', '.join(map(str, extra))} is not part of a figure (it has kind, source and caption).")
+        if (why := _figure_shape(spec)):
+            problems.append(f"{where}: {why}")
             continue
         caption = spec.get("caption")
-        if caption is not None and (not isinstance(caption, str) or len(caption) > MAX_CAPTION):
-            problems.append(f"{where}: the caption is text of at most {MAX_CAPTION} characters.")
-            continue
         try:
             drawn = fig.draw(spec.get("kind"), spec.get("source"))
         except fig.FigureError as e:
