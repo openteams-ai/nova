@@ -4,7 +4,7 @@ Word template, released by two different people. It makes no batch: the lead sta
 for tests only; the SBIR stand-in (``tests/builders/sbir_standin.py``) is the topic feed the tests collect from, put in place
 by ``stand_in`` (``use_standin``).
 
-Call ``build`` through ``snapshot_hub`` (tests/conftest.py ``openteams_org``)."""
+Call ``build`` through ``snapshot_hub`` (``openteams_org``)."""
 
 import re
 import types
@@ -295,3 +295,18 @@ def make(hub) -> None:
     lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space, when it names another: each month's batch goes in it
     lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"], "templates_space")   # likewise the templates' space
     make_released(hub, cfg)   # the Word template a batch's file is made from, released by two people
+
+
+def openteams_org(monkeypatch):
+    """The shipped OpenTeams overlay (SBIR on dms) with the test organization's invented SBIR set-up (``build``: the
+    agencies, the two SBIR spaces, the released summary template) and the test topic feed, under the one snapshot key
+    ``openteams:org``: every file that wants it calls this, so whichever runs first on a worker builds the same hub (no
+    internet switch in the environment, no tool list kept from an earlier test)."""
+    from conftest import snapshot_hub
+    from nova import web_access
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    monkeypatch.delenv(web_access.ENV, raising=False)
+    web_access.forget_tools()
+    h = snapshot_hub("openteams:org", "openteams", build)
+    use_standin(h)
+    return h
