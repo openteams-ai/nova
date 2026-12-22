@@ -1,0 +1,834 @@
+{
+  "remark": [
+    "An invented permit application, drawn for tests/test_flow_view_in_browser.py and never run: a workflow as demanding to",
+    "draw and to read as a client's largest. Keep it so: fourteen states, twenty-three edges and thirty-one automations on",
+    "them, long names, a summary long enough that the graph starts well down the page (a phone then has to scroll back to",
+    "it), and one state (Permit form missing) that several automations send a run back to."
+  ],
+  "id": "station-permit",
+  "title": "Take a survey permit application to the authority's answer",
+  "summary": [
+    "An application is made with no documents: it looks up the released permit form of its authority and kind, and waits in",
+    "Permit form missing, with its lead, when there is none. An application is the package of documents made from its",
+    "released form, for one survey at one site, from asked for to the authority's answer. The scout fills the package's",
+    "fields a chunk of a document at a time, from the survey's briefing and the station's released documents; what it cannot",
+    "establish it leaves, and each is marked in red for a person. When no field is left to fill, the surveyor finishes the",
+    "documents and sends the package to management (it is refused while any field is empty or is marked). A manager approves",
+    "the application for the station (signed) or sends it back with a note; a document controller who wrote none of it",
+    "approves the documents for release (signed) or returns them with a note, which releases every document. The lead then",
+    "lodges it with the authority, with its receipt, and records the authority's answer, granted or refused. It may be",
+    "withdrawn, with a reason, at any stage: before it is released the package is withdrawn, after, it stays released and",
+    "says it was withdrawn."
+  ],
+  "record": "SitePack",
+  "start": {
+    "to": "finding",
+    "label": "Application made"
+  },
+  "state": [
+    {
+      "id": "finding",
+      "label": "Finding the permit form",
+      "tone": "waiting",
+      "help": "Nova looks for the released permit form of the application's authority and kind and makes its documents from it.",
+      "work": [
+        {
+          "id": "find",
+          "title": "Make the documents from the released permit form of its authority and kind",
+          "kind": "automation",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "form-missing",
+      "label": "Permit form missing",
+      "tone": "attention",
+      "help": "No released permit form is for this application's authority and kind.",
+      "work": [
+        {
+          "id": "pick",
+          "title": "Release a form for this authority and kind, or choose one to use",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.lead}}",
+          "due": "3d",
+          "escalate_to": "station-manager",
+          "fields": [
+            {
+              "name": "template",
+              "label": "The form to use",
+              "type": "text",
+              "required": true,
+              "outcomes": [
+                "use-this"
+              ]
+            },
+            {
+              "name": "start_from",
+              "label": "Start the new form from",
+              "type": "text",
+              "outcomes": [
+                "new-form"
+              ]
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": [
+                "withdraw-missing"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "filling",
+      "label": "Being filled in",
+      "tone": "active",
+      "work": [
+        {
+          "id": "fill",
+          "title": "Fill the next chunk of the application's documents",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.writer}}",
+          "fields": [
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next",
+      "label": "Checking what is left",
+      "tone": "active",
+      "work": [
+        {
+          "id": "left",
+          "title": "See whether a chunk is left to fill",
+          "kind": "automation",
+          "action": "dms.package-fields",
+          "params": {
+            "package": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "drafting",
+      "label": "With the surveyor",
+      "tone": "active",
+      "work": [
+        {
+          "id": "finish",
+          "title": "Finish the application's documents, then send them to management",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.writer}}",
+          "fields": [
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": [
+                "withdraw"
+              ]
+            },
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text",
+              "outcomes": [
+                "to-management"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "label": "Station review",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "manage",
+          "title": "Review the application for the station, then approve it or send it back",
+          "kind": "gate",
+          "due": "3d",
+          "escalate_to": "station-lead",
+          "signer": "person",
+          "meaning": "I approve this application for the station",
+          "unsigned": [
+            "send-back"
+          ],
+          "meanings": {
+            "withdraw-review": "I withdraw this application"
+          },
+          "say_why": [
+            "send-back",
+            "withdraw-review"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "controller",
+      "label": "With document control",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "control",
+          "title": "Approve the application's documents for release",
+          "kind": "gate",
+          "due": "3d",
+          "escalate_to": "station-lead",
+          "signer": "person",
+          "not_by": [
+            "record.editors",
+            "record.writer",
+            "manage"
+          ],
+          "meaning": "I approve these documents for release",
+          "unsigned": [
+            "return"
+          ],
+          "meanings": {
+            "withdraw-control": "I withdraw this application"
+          },
+          "say_why": [
+            "return",
+            "withdraw-control"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approved",
+      "label": "Approved",
+      "tone": "active",
+      "work": [
+        {
+          "id": "release",
+          "title": "Release the documents",
+          "kind": "automation",
+          "action": "dms.release-package",
+          "params": {
+            "package": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "released",
+      "label": "Released, to lodge",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "lodge",
+          "title": "Lodge it with the authority and write down the receipt",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.lead}}",
+          "fields": [
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text",
+              "outcomes": [
+                "lodged"
+              ]
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": [
+                "withdraw-lodged"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "with-authority",
+      "label": "With the authority",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "answer",
+          "title": "Record the result when the authority tells you",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.lead}}",
+          "fields": [
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text",
+              "outcomes": [
+                "grant",
+                "refuse"
+              ]
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": [
+                "withdraw-authority"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "granted",
+      "label": "Permit granted",
+      "tone": "done"
+    },
+    {
+      "id": "refused",
+      "label": "Permit refused",
+      "tone": "done"
+    },
+    {
+      "id": "withdrawn-after",
+      "label": "Withdrawn after it was lodged",
+      "tone": "ended"
+    },
+    {
+      "id": "withdrawn",
+      "label": "Withdrawn",
+      "tone": "ended"
+    }
+  ],
+  "edge": [
+    {
+      "id": "missing",
+      "label": "No form for its authority and kind",
+      "from": "finding",
+      "to": "form-missing",
+      "when": "find.found == false"
+    },
+    {
+      "id": "found",
+      "label": "Permit form found",
+      "from": "finding",
+      "to": "filling"
+    },
+    {
+      "id": "check-again",
+      "label": "Check again",
+      "from": "form-missing",
+      "to": "filling",
+      "do": [
+        {
+          "id": "recheck",
+          "title": "Look for the released form of its authority and kind again, and make the documents from it",
+          "action": "dms.use-template",
+          "params": {
+            "template": "{{record.briefing}}"
+          },
+          "on_fail": "form-missing"
+        }
+      ]
+    },
+    {
+      "id": "use-this",
+      "label": "Use this form",
+      "from": "form-missing",
+      "to": "filling",
+      "do": [
+        {
+          "id": "use-chosen",
+          "title": "Make the documents from the form the lead chose",
+          "action": "dms.use-template",
+          "params": {
+            "template": "{{pick.template}}"
+          },
+          "on_fail": "form-missing"
+        }
+      ]
+    },
+    {
+      "id": "new-form",
+      "label": "Make a new form",
+      "from": "form-missing",
+      "to": "form-missing",
+      "do": [
+        {
+          "id": "make-form",
+          "title": "Make a draft form for its authority and kind, kept by the lead, to revise, review and release",
+          "action": "record.create",
+          "params": {
+            "type": "Document",
+            "data": {
+              "title": "Permit form",
+              "keeper": "{{record.lead}}"
+            }
+          },
+          "on_fail": "form-missing"
+        }
+      ]
+    },
+    {
+      "id": "withdraw-missing",
+      "label": "Withdraw the application",
+      "from": "form-missing",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-missing-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{pick.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-missing-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{pick.reason}}"
+          }
+        },
+        {
+          "id": "withdraw-missing-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "notice.send",
+          "params": {
+            "to": [
+              "role:station-manager"
+            ],
+            "text": "Tell the lead and managers it was withdrawn",
+            "about": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "filled",
+      "label": "Filled",
+      "from": "filling",
+      "to": "next",
+      "do": [
+        {
+          "id": "write-fill",
+          "title": "Write the answers into the package's document, marking each field it could not answer",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{fill.comment}}"
+            }
+          },
+          "on_fail": "drafting"
+        }
+      ]
+    },
+    {
+      "id": "more",
+      "label": "Another chunk to fill",
+      "from": "next",
+      "to": "filling",
+      "when": "left.next"
+    },
+    {
+      "id": "done",
+      "label": "Nothing left to fill",
+      "from": "next",
+      "to": "drafting"
+    },
+    {
+      "id": "to-management",
+      "label": "Send to management",
+      "from": "drafting",
+      "to": "review"
+    },
+    {
+      "id": "withdraw",
+      "label": "Withdraw the application",
+      "from": "drafting",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{finish.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{finish.reason}}"
+          }
+        },
+        {
+          "id": "withdraw-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "notice.send",
+          "params": {
+            "to": [
+              "role:station-manager"
+            ],
+            "text": "Tell the lead and managers it was withdrawn",
+            "about": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve",
+      "label": "Approve it for the station",
+      "from": "review",
+      "to": "controller",
+      "do": [
+        {
+          "id": "approved-by",
+          "title": "Write down which manager approved it",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{manage.by}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "send-back",
+      "label": "Send back to the surveyor",
+      "from": "review",
+      "to": "drafting",
+      "do": [
+        {
+          "id": "sent-back-said",
+          "title": "Write the note as a comment on the pack",
+          "action": "record.comment",
+          "params": {
+            "by": "{{manage.by}}",
+            "body": "Sent back: {{manage.comment}}"
+          }
+        },
+        {
+          "id": "sent-back-why",
+          "title": "Write why it was sent back on the package",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{manage.comment}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-review",
+      "label": "Withdraw the application",
+      "from": "review",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-review-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{manage.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-review-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{manage.reason}}"
+          }
+        },
+        {
+          "id": "withdraw-review-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "notice.send",
+          "params": {
+            "to": [
+              "role:station-manager"
+            ],
+            "text": "Tell the lead and managers it was withdrawn",
+            "about": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve-release",
+      "label": "Approve the documents for release",
+      "from": "controller",
+      "to": "approved"
+    },
+    {
+      "id": "return",
+      "label": "Return to the surveyor",
+      "from": "controller",
+      "to": "drafting",
+      "do": [
+        {
+          "id": "returned-said",
+          "title": "Write the note as a comment on the pack",
+          "action": "record.comment",
+          "params": {
+            "by": "{{control.by}}",
+            "body": "Returned: {{control.comment}}"
+          }
+        },
+        {
+          "id": "returned-why",
+          "title": "Write why it was returned on the package",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{control.comment}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-control",
+      "label": "Withdraw the application",
+      "from": "controller",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-control-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{control.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-control-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{control.reason}}"
+          }
+        },
+        {
+          "id": "withdraw-control-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "notice.send",
+          "params": {
+            "to": [
+              "role:station-manager"
+            ],
+            "text": "Tell the lead and managers it was withdrawn",
+            "about": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "release-ok",
+      "label": "Release",
+      "from": "approved",
+      "to": "released",
+      "do": [
+        {
+          "id": "clear",
+          "title": "Clear what it was returned for",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "lodged",
+      "label": "Lodged with the authority",
+      "from": "released",
+      "to": "with-authority",
+      "do": [
+        {
+          "id": "lodged-said",
+          "title": "Write down the authority's receipt and the day it was lodged",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{lodge.comment}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-lodged",
+      "label": "Withdraw the application",
+      "from": "released",
+      "to": "withdrawn-after",
+      "do": [
+        {
+          "id": "withdrawn-lodged-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{lodge.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdrawn-lodged-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "notice.send",
+          "params": {
+            "to": [
+              "role:station-manager"
+            ],
+            "text": "Tell the lead and managers it was withdrawn",
+            "about": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "grant",
+      "label": "Permit granted",
+      "from": "with-authority",
+      "to": "granted",
+      "do": [
+        {
+          "id": "granted-said",
+          "title": "Write down the answer",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{answer.comment}}"
+            }
+          }
+        },
+        {
+          "id": "granted-told",
+          "title": "Tell the lead and managers the answer",
+          "action": "notice.send",
+          "params": {
+            "to": [
+              "role:station-manager"
+            ],
+            "text": "Tell the lead and managers the answer",
+            "about": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "refuse",
+      "label": "Permit refused",
+      "from": "with-authority",
+      "to": "refused",
+      "do": [
+        {
+          "id": "refused-said",
+          "title": "Write down the answer",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{answer.comment}}"
+            }
+          }
+        },
+        {
+          "id": "refused-told",
+          "title": "Tell the lead and managers the answer",
+          "action": "notice.send",
+          "params": {
+            "to": [
+              "role:station-manager"
+            ],
+            "text": "Tell the lead and managers the answer",
+            "about": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-authority",
+      "label": "Withdraw the application",
+      "from": "with-authority",
+      "to": "withdrawn-after",
+      "do": [
+        {
+          "id": "withdrawn-authority-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "description": "{{answer.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdrawn-authority-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "notice.send",
+          "params": {
+            "to": [
+              "role:station-manager"
+            ],
+            "text": "Tell the lead and managers it was withdrawn",
+            "about": "{{run.record}}"
+          }
+        }
+      ]
+    }
+  ]
+}
