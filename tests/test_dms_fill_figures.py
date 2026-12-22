@@ -1,4 +1,4 @@
-"""Figures under text fields: dms.fill-template and dms.fill-document take ``figures`` ({tag: {kind, source, caption?}}), draw
+"""Figures in text fields (dms 81): dms.fill-template and dms.fill-document take ``figures`` ({tag: {kind, source, caption?}}), draw
 each source (lib/figures.py, its checks unchanged) and put it just after the rich-text field with that tag, with a numbered
 caption; the field itself is not touched. The source stays in the file, in a custom XML part, never on the record. A refused figure refuses the whole fill
 and writes nothing. Invented data, on the neutral test organization; no Collabora is set up for the drawing (the SVG alone goes in)

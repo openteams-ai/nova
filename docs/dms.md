@@ -264,7 +264,7 @@ an Excel copy keeps its mark.
 approval releases it with the template's guidance in those fields. Its approval says so above the decision, and a package's
 approval lists the documents in it still to fill, by key and title (the gate's `warn`, the provider `dms-still-to-fill`).
 
-## Figures under text fields
+## Figures under text fields (version 81)
 
 A template has no figure field: whoever fills a text field decides whether a figure says something better than words.
 `dms.fill-template` and `dms.fill-document` take `figures`, `{tag: {kind, source, caption?}}` (kind `dot`, `chart` or `svg`,

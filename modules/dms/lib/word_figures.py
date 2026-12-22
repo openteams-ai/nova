@@ -1,4 +1,4 @@
-"""Figures drawn under a Word document's text fields: a drawn figure (``lib.figures``) goes just after a rich-text
+"""Figures drawn under a Word document's text fields (dms 81): a drawn figure (``lib.figures``) goes just after a rich-text
 field of the body, the picture in a paragraph of its own and under it the caption ``Figure N. words``, where N is a Word
 ``SEQ Figure`` field, so Word and Collabora number the figures again whenever one is added or taken out. The field itself is
 not touched: it holds its words alone. (A save in the office editor keeps only the first paragraph inside a field, so a
