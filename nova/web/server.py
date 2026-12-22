@@ -4384,9 +4384,10 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
 
-    def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf") -> str:
-        """The workflow drawn as the editor draws it (states, the automations on the way, the ways out), read only;
-        without the script, its states as a list. Each state, way out and place a record enters opens a panel of its
+    def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", version: int = 0) -> str:
+        """The workflow as a node graph (states, the automations on the way, the ways out), read only, drawn by the
+        vendored ``nodegraph.js`` from the model the editor's script makes of it; without the script, its states as a
+        list. Boxes a person drags stay where they put them, in their browser, for this ``version``. Each state, way out and place a record enters opens a panel of its
         details (``FlowDetails``: built here, from the compiled workflow, and put in the page with the graph). They
         open under the graph: a page has no side column.
         ``uid`` tells two graphs of one page apart (the proposed versions are drawn under the active one)."""
@@ -4394,13 +4395,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         boot = json.dumps({"data": data, "catalog": self._catalog(), "problems": [], "words": condition_words(
                                data, lambda c: cond_words(wf, c, self.hub.record_type).removeprefix("when ")),
                            "old": False, "readonly": True, "agent_work": sorted(self._agent_work(wf)),
-                           "details": self.flow_details(wf)},
+                           "details": self.flow_details(wf), "graph": f"nova.graph.{wf.id}.v{version}"},
                           default=str).replace("</", "<\\/")
         return (f'<div class="wf-view" data-wf-view="{e(uid)}-boot"><div class="wf-split">'
                 f'<div class="flowwrap wf-canvas"></div>'
                 f'<aside class="wf-detail" hidden role="region" aria-label="Details of the selected stage or way out">'
                 f'</aside></div><div class="visually-hidden" role="status" aria-live="polite" data-wf-say></div>'
-                '<p class="muted wf-hint">Select a stage, a way out or an automation to see what it does.</p>'
+                '<p class="muted wf-hint">Select a stage, a way out or an automation to see what it does. Drag to look '
+                'around; pinch, or Ctrl or ⌘ and scroll, to zoom.</p>'
                 '<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
                 'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
                 f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span>'
@@ -4422,7 +4424,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if wf:
             if wf.shape:
                 main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>Where it is, and how it moves on</h2>'
-                            f'{self._workflow_graph(wf, active["source"], self._states_view(wf, None, me) + self._flow(wf))}</div>')
+                            f'{self._workflow_graph(wf, active["source"], self._states_view(wf, None, me) + self._flow(wf), version=active["version"])}</div>')
             else:
                 main.append(f'<p>{e(wf.summary)}</p><div class="section"><h2>How it flows</h2>{self._flow(wf)}</div>')
             could = self._agent_work(wf)
@@ -4463,7 +4465,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 try:
                     pwf, _ = hub.workflow(wid, v["version"])
                     # drawn as the active one is, and as clickable: an approver reads what each automation does first
-                    pflow = ('<h3>The proposed flow</h3>' + (self._workflow_graph(pwf, v["source"], "", f"v{v['version']}")
+                    pflow = ('<h3>The proposed flow</h3>' + (self._workflow_graph(pwf, v["source"], "", f"v{v['version']}", v["version"])
                                                              if pwf.shape else self._flow(pwf, legend=False).replace(
                                                                  f"flow-{wid}-def", f"flow-{wid}-v{v['version']}")))
                 except (NotFound, Invalid):  # a proposal today's rules no longer pass: its text below, no drawing
@@ -4490,7 +4492,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return self.layout(req, wf.title if wf else wid, f'{"".join(main)}{details}',
                            crumbs=[("/workflows", "Workflows")],
                            actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
-                                   + (self.bpmn_download_link(wid) if wf else ""))
+                                   + (self.bpmn_download_link(wid) if wf else ""),
+                           scripts=("nodegraph.js",) if any("data-wf-view" in m for m in main) else ())
 
     @staticmethod
     def _stale_note(newer: int) -> str:

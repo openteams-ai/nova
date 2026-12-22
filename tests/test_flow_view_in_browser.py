@@ -1,5 +1,6 @@
 """A workflow's page in headless Chrome: its graph opens the details of what is clicked (nova/web/flow_details.py, the
-graph in nova/web/assets.py). The page is the real one, served by the app over a hub with the trail outfitter's workflows and the dms ones; the
+graph's data in nova/web/assets.py, drawn by nova/web/vendor/nodegraph.js). The page is the real one, served by the app over a hub with the trail outfitter's workflows and the dms ones (and, for
+where the wires run, over the OpenTeams organization's submissions); the
 test script drives the graph as a person would, by a click and by the keyboard.
 
 What it holds to: the graph marks the states an agent works in (the agent's name on hover), a way out that is taken with
@@ -10,6 +11,7 @@ and at a phone's width nothing scrolls sideways and the details sit under the gr
 
 Chrome needs its libraries here: NOVA_TEST_CHROME_LIBS=<dir>, as in tests/test_board_columns.py."""
 
+import re
 import threading
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -17,10 +19,12 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from chrome_helper import NO_FRAMES_JS, after_load, app_css
-from conftest import UNTIL_JS, run_served_page as _run
+from conftest import UNTIL_JS, openteams_org, run_served_page as _run
 from nova.web import assets
 from nova.web.server import App, make_handler
 from test_flow_details import firm  # noqa: F401 - the fixture: the trail outfitter (tests/packs/flows) with documents
+
+BUNDLE = assets.VENDOR_DIR / "nodegraph.js"
 
 SCRIPT = UNTIL_JS + """
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -32,7 +36,7 @@ const sideways = () => document.documentElement.scrollWidth - document.documentE
 BREAKDOWN = SCRIPT + """
 (async () => {
   try {
-    await until(() => document.querySelector("[data-wf-view] .wf-canvas svg"), "the graph");
+    await until(() => document.querySelector("[data-wf-view] .wf-canvas .ng-node"), "the graph");
     const view = document.querySelector("[data-wf-view]"), panel = view.querySelector(".wf-detail");
     const pick = (k) => view.querySelector(`[data-pick="${k}"]`) || (() => { throw new Error("nothing to pick: " + k + " among " + [...view.querySelectorAll("[data-pick]")].map((n) => n.dataset.pick)); })();
     out.start = { hidden: panel.hidden, hint: !!view.querySelector(".wf-hint"), legend: view.querySelector(".legend").textContent };
@@ -40,25 +44,25 @@ BREAKDOWN = SCRIPT + """
     out.pickable = [...view.querySelectorAll("[data-pick]")].map((n) => ({ k: n.dataset.pick, role: n.getAttribute("role"),
       tab: n.getAttribute("tabindex"), label: n.getAttribute("aria-label") }));
     // the AI mark names the agent that could take the work
-    out.ai = [...view.querySelectorAll(".wf-row title")].map((t) => t.textContent).filter((t) => /agent here could/.test(t));
-    out.aiMark = view.querySelectorAll(".wf-row .ai-t").length;
+    out.ai = [...view.querySelectorAll(".ng-row[title]")].map((t) => t.title).filter((t) => /agent here could/.test(t));
+    out.aiMark = view.querySelectorAll(".ng-row .ai").length;
     // a way out that runs automations carries the automation mark, with how many
-    const edge = pick("edge:approved").closest("g.wf-elabel");
-    out.marks = { n: edge.querySelector(".n-t").textContent, a: !!edge.querySelector(".ki-t"), title: edge.querySelector("title").textContent };
+    const edge = pick("edge:approved").closest(".ng-label");
+    out.marks = { n: edge.querySelector(".n-t").textContent, a: !!edge.querySelector(".ki-t"), title: edge.title };
 
     // a click on a state opens its details under the graph, and marks the state
     click(pick("state:drafting-legs"));
     await until(() => !panel.hidden, "the panel");
     out.state = { title: panel.querySelector("h3").textContent, text: panel.textContent, pressed: pick("state:drafting-legs").getAttribute("aria-pressed"),
-      marked: !!pick("state:drafting-legs").closest("g.wf-node.sel"), region: panel.getAttribute("role"), named: !!panel.getAttribute("aria-labelledby"),
+      marked: !!pick("state:drafting-legs").closest(".ng-node.sel"), region: panel.getAttribute("role"), named: !!panel.getAttribute("aria-labelledby"),
       says: view.querySelector("[data-wf-say]").textContent, beside: panel.getBoundingClientRect().left >= view.querySelector(".wf-canvas").getBoundingClientRect().right - 2,
-      graphStill: !!view.querySelector(".wf-canvas svg"), agentTag: [...panel.querySelectorAll(".wf-tag.ai")].map((x) => x.textContent) };
+      graphStill: !!view.querySelector(".wf-canvas .ng-node"), agentTag: [...panel.querySelectorAll(".wf-tag.ai")].map((x) => x.textContent) };
 
     // a click on a way out: its automations in order, in words, with the action ids small
     click(pick("edge:approved"));
     await until(() => panel.querySelector("h3").textContent === "Make the legs and start", "the way out");
     out.edge = { text: panel.textContent, items: [...panel.querySelectorAll(".wf-item.do")].map((li) => li.textContent),
-      marked: !!pick("edge:approved").closest("g.wf-elabel.sel"), stateUnmarked: !pick("state:drafting-legs").closest("g.wf-node.sel"),
+      marked: !!pick("edge:approved").closest(".ng-label.sel"), stateUnmarked: !pick("state:drafting-legs").closest(".ng-node.sel"),
       links: [...panel.querySelectorAll("button.wf-link")].map((b) => b.textContent) };
 
     // a link in the panel goes to what it names
@@ -84,7 +88,7 @@ BREAKDOWN = SCRIPT + """
     out.space = { title: panel.querySelector("h3").textContent, text: panel.textContent, focus: document.activeElement === panel.querySelector("h3") };
     key(document.activeElement, "Escape");
     await until(() => panel.hidden, "Escape");
-    out.escape = { hidden: panel.hidden, emptied: panel.textContent === "", focusBack: document.activeElement.dataset.pick, unmarked: !view.querySelector("g.wf-node.sel, g.wf-elabel.sel, .wf-row.sel, path.fl-edge.sel"),
+    out.escape = { hidden: panel.hidden, emptied: panel.textContent === "", focusBack: document.activeElement.dataset.pick, unmarked: !view.querySelector(".ng-node.sel, .ng-label.sel, .ng-row.sel, path.ng-edge.sel"),
       says: view.querySelector("[data-wf-say]").textContent };
     // the Close button does the same
     click(pick("state:reviewing-legs")); await until(() => !panel.hidden, "reopened");
@@ -106,15 +110,15 @@ BREAKDOWN = SCRIPT + """
 DMS = SCRIPT + """
 (async () => {
   try {
-    await until(() => document.querySelector("[data-wf-view] .wf-canvas svg"), "the graph");
+    await until(() => document.querySelector("[data-wf-view] .wf-canvas .ng-node"), "the graph");
     const view = document.querySelector("[data-wf-view]"), panel = view.querySelector(".wf-detail");
     const pick = (k) => view.querySelector(`[data-pick="${k}"]`) || (() => { throw new Error("nothing to pick: " + k + " among " + [...view.querySelectorAll("[data-pick]")].map((n) => n.dataset.pick)); })();
     // ways out of an automated state are dotted and say auto; a person's way out says neither
-    const said = (g) => [...g.querySelectorAll("text")].map((t) => t.textContent).join(" ");  // what is drawn, not its hover title
-    const autos = [...view.querySelectorAll("g.wf-elabel.auto")].map(said);
+    const said = (g) => g.textContent;  // what is drawn, not its hover title
+    const autos = [...view.querySelectorAll(".ng-label.auto")].map(said);
     out.autos = autos;
-    out.dotted = view.querySelectorAll("path.fl-edge.auto").length;
-    out.plain = [...view.querySelectorAll("g.wf-elabel:not(.auto):not(.muted)")].map(said);
+    out.dotted = view.querySelectorAll("path.ng-edge.auto").length;
+    out.plain = [...view.querySelectorAll(".ng-label:not(.auto):not(.muted)")].map(said);
     out.legend = view.querySelector(".legend").textContent;
     click(pick("edge:revised"));
     await until(() => !panel.hidden, "the panel");
@@ -130,7 +134,7 @@ DMS = SCRIPT + """
 PROPOSED = SCRIPT + """
 (async () => {
   try {
-    await until(() => document.querySelectorAll("[data-wf-view] .wf-canvas svg").length === 2, "both graphs");
+    await until(() => [...document.querySelectorAll("[data-wf-view]")].filter((v) => v.querySelector(".wf-canvas .ng-node")).length === 2, "both graphs");
     const views = [...document.querySelectorAll("[data-wf-view]")];
     out.ids = views.map((v) => v.dataset.wfView);
     const view = views[1], panel = view.querySelector(".wf-detail");
@@ -147,21 +151,30 @@ PROPOSED = SCRIPT + """
 """
 
 
-def served(hub, path, script, width, height, propose=None):
-    """The page at ``path`` as the app gives it to Lee, with its stylesheet and script inline, and ``script`` run on load."""
+SCRIPT_TAG = re.compile(r'<script src="/static/vendor/nodegraph\.js\?v=[0-9a-f]+" defer></script>')
+
+
+def served(hub, path, script, width, height, *, who="lee", graph=True):
+    """The page at ``path`` as the app gives it to ``who``, with its stylesheet and scripts inline, and ``script`` run on
+    load. ``graph=False``: the graph's script does not arrive."""
     app = App(hub, dev=True)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
-        req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_port}{path}", headers={"Cookie": "nova_as=lee"})
+        req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_port}{path}", headers={"Cookie": f"nova_as={who}"})
         page = urllib.request.urlopen(req, timeout=60).read().decode()
     finally:
         httpd.shutdown()
         httpd.server_close()
     page = page.replace('<link rel="stylesheet" href="/static/app.css">', "<style>" + app_css() + "</style>")
     page = page.replace('<script src="/static/app.js" defer></script>', "")
+    page, drawn = SCRIPT_TAG.subn("", page)
+    assert drawn == ("data-wf-view" in page), "a page with a graph to read asks for the graph's script, and no other does"
+    bundle = BUNDLE.read_text(encoding="utf-8") if drawn and graph else ""
+    assert "</script" not in bundle and "<!--" not in bundle  # it can stand in a page as it is
     out = ("<pre id=out></pre><script>const out = {}; window.onerror = (m, u, l) => { out.error = String(m) + ' @' + l;"
            " document.getElementById('out').textContent = JSON.stringify(out); };" + NO_FRAMES_JS + "</script>"
+           "<script>" + bundle + "</script>"
            "<script>" + assets.JS.replace("</script", "<\\/script") + "</script>"
            "<script>" + after_load(script) + "</script></body>")
     return _run(page.replace("</body>", out), width, height, path)
@@ -237,28 +250,48 @@ def test_the_proposed_version_is_drawn_the_same_and_opens_its_details(firm):  # 
     assert "Put the drafted rows on the trip" in got["proposed"]["text"] and not got["proposed"]["activeOpen"] and got["closed"]
 
 
-# the picture's lines: sampled along each path, against the boxes drawn, by what the page itself says (data-from,
-# data-to, data-node), so a line that runs through a box is found whatever way it is built
+# the picture's wires: sampled along each path, against the boxes drawn, by what the page itself says (data-from,
+# data-to, data-node), so a wire that runs through a box is found whatever way it is built
 ROUTES = SCRIPT + """
 (async () => {
   try {
-    await until(() => document.querySelector("[data-wf-view] .wf-canvas svg"), "the graph");
-    const svg = document.querySelector("[data-wf-view] .wf-canvas svg");
-    const boxes = [...svg.querySelectorAll("g.wf-node[data-node]")].map((g) => {
-      const m = /translate\\(([-\\d.]+) ([-\\d.]+)\\)/.exec(g.getAttribute("transform")), r = g.querySelector("rect.box");
-      return { id: g.dataset.node, x: +m[1], y: +m[2], w: +r.getAttribute("width"), h: +r.getAttribute("height"),
-        words: [...g.querySelectorAll("text")].map((t) => t.textContent).join(" ") };
-    });
-    const IN = 3;  // a point is inside a box when it is this far in from every side
+    await until(() => document.querySelector("[data-wf-view] .wf-canvas path.ng-edge"), "the graph");
+    const view = document.querySelector("[data-wf-view]");
+    const zoom = +/scale\\(([^)]+)\\)/.exec(view.querySelector(".react-flow__viewport").style.transform)[1];
+    const boxes = [...view.querySelectorAll(".ng-node[data-node]")].map((n) => ({ id: n.dataset.node, r: n.getBoundingClientRect(),
+      words: [...n.querySelectorAll(".ng-mark, .ng-l, .ng-note")].map((t) => t.textContent).join(" ") }));
+    const IN = 3 * zoom;  // a point is inside a box when it is this far in from every side
     out.boxes = boxes.length;
-    out.lines = [...svg.querySelectorAll("path.fl-edge[data-from]")].map((p) => {
-      const from = p.dataset.from, to = p.dataset.to, len = p.getTotalLength(), through = [];
+    const paths = [...view.querySelectorAll("path.ng-edge[data-from]")], cells = [];  // where each wire goes up or down
+    out.lines = paths.map((p) => {
+      const from = p.dataset.from, to = p.dataset.to, len = p.getTotalLength(), m = p.getScreenCTM(), through = [], cell = new Set();
       for (let at = 0; at <= len; at += 2) {
-        const pt = p.getPointAtLength(at);
-        for (const b of boxes) if (pt.x > b.x + IN && pt.x < b.x + b.w - IN && pt.y > b.y + IN && pt.y < b.y + b.h - IN && !through.includes(b.id)) through.push(b.id);
+        const q = p.getPointAtLength(at), pt = q.matrixTransform(m), on = p.getPointAtLength(Math.min(len, at + 1));
+        if (Math.abs(on.y - q.y) > 3 * Math.abs(on.x - q.x)) cell.add(Math.round(q.x / 2) + ":" + Math.round(q.y / 2));
+        for (const b of boxes) if (pt.x > b.r.left + IN && pt.x < b.r.right - IN && pt.y > b.r.top + IN && pt.y < b.r.bottom - IN && !through.includes(b.id)) through.push(b.id);
       }
+      cells.push(cell);
       return { from, to, through };
     });
+    // no two wires go up or down on top of each other, whatever ends they have in common
+    out.shared = [];
+    for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++) {
+      const a = out.lines[i], b = out.lines[j];
+      const n = [...cells[i]].filter((c) => cells[j].has(c)).length;
+      if (n > 15) out.shared.push([a.from, a.to, b.from, b.to, n]);
+    }
+    // a name lies on no box and on no other name
+    const names = [...view.querySelectorAll(".ng-label")].map((n) => [n.textContent, n.getBoundingClientRect()]);
+    const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > zoom && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > zoom;
+    out.names = names.length;
+    out.covered = [];
+    names.forEach(([t, r], i) => {
+      for (const b of boxes) if (over(r, b.r)) out.covered.push([t, b.id]);
+      for (const [u, q] of names.slice(i + 1)) if (over(r, q)) out.covered.push([t, u]);
+    });
+    // words are not cut off: every line of a box is inside it
+    out.spilt = [...view.querySelectorAll(".ng-node[data-node]")].filter((n) => [...n.querySelectorAll(".ng-l, .ng-mark, .ng-row")]
+      .some((t) => t.getBoundingClientRect().bottom > n.getBoundingClientRect().bottom + zoom / 2)).map((n) => n.dataset.node);
     out.words = Object.fromEntries(boxes.map((b) => [b.id, b.words]));
   } catch (e) { out.error = String(e) + " | done: " + Object.keys(out); }
   document.getElementById("out").textContent = JSON.stringify(out);
@@ -266,21 +299,85 @@ ROUTES = SCRIPT + """
 """
 
 
-def test_no_arrow_of_the_trip_workflow_runs_through_a_box_and_the_way_back_goes_round_the_automations(firm):  # noqa: F811
-    """"Draft again" goes back to Drafting legs from an automation that sits beside "Make a leg for each row"
-    in its row: the line out of its side ran through that box and out of the other side, so it read as if making the
-    legs sent the trip back to drafting. A way that would pass through a box of its row leaves by the gap between
-    the rows instead."""
-    got = served(firm, "/workflows/flows-trip", ROUTES, 1440, 900)
+def assert_the_drawing_is_clean(got):
     assert got.get("error") is None, got.get("error")
-    words = got["words"]
-    assert got["lines"] and got["boxes"] > 10
-    through = {f'{ln["from"]} > {ln["to"]}': [words[b] for b in ln["through"]] for ln in got["lines"] if ln["through"]}
+    assert got["lines"] and got["boxes"] > 10 and got["names"] > 3
+    through = {f'{ln["from"]} > {ln["to"]}': [got["words"][b] for b in ln["through"]] for ln in got["lines"] if ln["through"]}
     assert not through, through
+    assert not got["shared"], got["shared"]
+    assert not got["covered"], got["covered"]
+    assert not got["spilt"], [got["words"][b] for b in got["spilt"]]
+
+
+def test_no_arrow_of_the_trip_workflow_runs_through_a_box_and_the_way_back_goes_round_the_automations(firm):  # noqa: F811
+    """"Draft again" goes back to Drafting legs from an automation beside "Make a leg for each row": a line through
+    that box read as if making the legs sent the trip back to drafting. A way back runs along a lane of its own under
+    the graph, and no wire runs through a box."""
+    got = served(firm, "/workflows/flows-trip", ROUTES, 1440, 900)
+    assert_the_drawing_is_clean(got)
+    words = got["words"]
     back = [ln for ln in got["lines"] if ln["to"] == "s:drafting-legs" and ln["from"].startswith("a:")]
     assert back, "the way back to Drafting legs, from the automation that says what to change"
     assert "Say what to change" in words[back[0]["from"]]
     assert any("Make a leg for each row" in w for w in words.values())  # the box it used to run through is there
+
+
+def test_the_submission_workflow_s_many_automations_and_ways_back_are_drawn_clear_of_each_other(monkeypatch):
+    hub = openteams_org(monkeypatch)
+    who = next(m["id"] for m in hub.members("person") if hub.is_policy_owner(m))
+    got = served(hub, "/workflows/openteams-sbir-submission", ROUTES, 1440, 900, who=who)
+    assert_the_drawing_is_clean(got)
+    assert got["boxes"] > 40 and got["names"] > 20
+    assert sum(ln["to"] == "s:template-missing" and ln["from"].startswith("a:") for ln in got["lines"]) >= 3  # its ways back
+
+
+NO_GRAPH = SCRIPT + """
+(async () => {
+  try {
+    await until(() => document.querySelector("[data-wf-view] .wf-canvas").textContent, "what the page says");
+    out.said = document.querySelector("[data-wf-view] .wf-canvas").textContent;
+    out.panel = document.querySelector("[data-wf-view] .wf-detail").hidden;
+  } catch (e) { out.error = String(e); }
+  document.getElementById("out").textContent = JSON.stringify(out);
+})();
+"""
+
+
+def test_a_graph_whose_script_did_not_arrive_says_so_in_plain_words(firm):  # noqa: F811
+    got = served(firm, "/workflows/flows-trip", NO_GRAPH, 1440, 900, graph=False)
+    assert got.get("error") is None, got.get("error")
+    assert got["said"] == "The graph could not be loaded. Reload the page to try again." and got["panel"]
+
+
+MOVED = SCRIPT + """
+(async () => {
+  try {
+    await until(() => document.querySelector("[data-wf-view] .wf-canvas .ng-node"), "the graph");
+    const view = document.querySelector("[data-wf-view]"), box = view.querySelector('.ng-node[data-node="s:drafting-legs"]');
+    const head = box.querySelector("[data-pick]"), r = head.getBoundingClientRect();
+    const top = () => view.querySelector('.ng-node[data-node="s:drafting-legs"]').getBoundingClientRect().top - view.querySelector(".ng").getBoundingClientRect().top;
+    const was = top();
+    const mouse = (on, type, x, y) => on.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y }));
+    mouse(head, "mousedown", r.left + 20, r.top + 10);
+    mouse(head, "mousemove", r.left + 40, r.top + 55);  // past the threshold: the drag begins
+    mouse(head, "mousemove", r.left + 60, r.top + 100);
+    mouse(head, "mouseup", r.left + 60, r.top + 100);
+    mouse(head, "click", r.left + 60, r.top + 100);
+    await wait(100);
+    out.moved = top() - was;
+    out.open = !view.querySelector(".wf-detail").hidden;
+    out.kept = Object.keys(localStorage);
+  } catch (e) { out.error = String(e); }
+  document.getElementById("out").textContent = JSON.stringify(out);
+})();
+"""
+
+
+def test_a_stage_dragged_on_the_page_is_kept_under_the_workflow_and_its_version(firm):  # noqa: F811
+    got = served(firm, "/workflows/flows-trip", MOVED, 1440, 900)
+    assert got.get("error") is None, got.get("error")
+    version = firm.workflow("flows-trip")[1]["version"]
+    assert got["moved"] > 40 and not got["open"] and got["kept"] == [f"nova.graph.flows-trip.v{version}"]
 
 
 # ---------------------------------------------------------------------------------- the editor's typed form for an action
