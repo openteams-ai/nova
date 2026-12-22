@@ -13,8 +13,8 @@ Three kinds of source:
 Every SVG that comes back, whatever its source, has been through the cleaner. Standard library only; the PNG comes from
 Collabora's conversion (nova.integrations.collabora.convert), sized for print.
 
-:data:`GUIDE` says how a figure should look, and is what an agent reads before it writes one; :func:`problems` says what is
-wrong with a drawn one."""
+:data:`GUIDE` says how a figure should look, and is what an agent reads before it writes one; :func:`check` says what is
+wrong with a figure's source (:func:`problems`, with a drawn one)."""
 
 import json
 import math
@@ -46,6 +46,10 @@ FONT = "Helvetica, Arial, sans-serif"
 
 class FigureError(ValueError):
     """The source cannot be drawn; the message says why, in words a person or an agent can act on."""
+
+
+class _NoGraphviz(FigureError):
+    """This server has no ``dot``: nothing whoever wrote the source can put right."""
 
 
 # What an agent is told before it draws (generic: nothing here is about any one organization or kind of document).
@@ -186,7 +190,7 @@ def _draw_dot(source: str, timeout: float | None) -> bytes:
     data = _check_dot(source)
     exe = shutil.which("dot")
     if not exe:
-        raise FigureError("Graphviz is not installed on this server (the dot program was not found), so a DOT figure cannot be "
+        raise _NoGraphviz("Graphviz is not installed on this server (the dot program was not found), so a DOT figure cannot be "
                           "drawn. Give the figure as a chart spec or SVG instead, or ask an administrator to install Graphviz.")
     limit = DOT_TIMEOUT if timeout is None else timeout
     proc = subprocess.Popen([exe, "-Tsvg"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -1182,11 +1186,8 @@ def _converter(hub_or_collabora):
     return collabora
 
 
-def draw(kind: str, source, *, hub_or_collabora=None, timeout: float | None = None) -> dict:
-    """Draw a figure: ``{svg: bytes, png: bytes | None, note: str}``. ``kind`` is dot, chart or svg; ``source`` is its text
-    (a chart spec may also be a dict). Raises :class:`FigureError` when the source cannot be drawn. The SVG has the
-    drawing's own size; the PNG is made for print (:data:`PNG_PER_UNIT`). ``png`` is None, and ``note`` says why, when
-    Collabora is not set up or does not convert the SVG."""
+def _drawn(kind: str, source, timeout: float | None) -> bytes:
+    """The safe SVG of a figure, or :class:`FigureError`: the one way :func:`draw` and :func:`check` draw."""
     kind = str(kind or "").strip().lower()
     if kind not in KINDS:
         raise FigureError(f"A figure's kind must be one of {', '.join(KINDS)}, not {kind[:30] or 'empty'}.")
@@ -1197,11 +1198,31 @@ def draw(kind: str, source, *, hub_or_collabora=None, timeout: float | None = No
     if not isinstance(source, str):
         raise FigureError("A figure's source must be text.")
     if kind == "dot":
-        svg = clean_svg(_draw_dot(source, timeout))
-    elif kind == "chart":
-        svg = clean_svg(_draw_chart(source))
-    else:
-        svg = clean_svg(source)
+        return clean_svg(_draw_dot(source, timeout))
+    return clean_svg(_draw_chart(source) if kind == "chart" else source)
+
+
+def check(kind: str, source, width_pt: float = 468) -> list[str]:
+    """What is wrong with a figure, in words whoever wrote its source can act on, before it goes into anything: why
+    :func:`draw` would refuse it, else the :func:`problems` of the drawing placed ``width_pt`` points wide. No PNG is made,
+    so nothing is sent to Collabora. A DOT figure on a server with no Graphviz, or one that cannot run it, has no problem
+    here (:func:`draw` says it): that is not the writer's to fix. It raises for nothing."""
+    try:
+        return problems(_drawn(kind, source, None), width_pt)
+    except (_NoGraphviz, OSError):
+        return []
+    except FigureError as e:
+        return [str(e)]
+    except Exception:  # noqa: BLE001 - a source that breaks the drawing some other way is still its writer's to change
+        return ["The figure could not be drawn: simplify its source, or give it as another kind of figure."]
+
+
+def draw(kind: str, source, *, hub_or_collabora=None, timeout: float | None = None) -> dict:
+    """Draw a figure: ``{svg: bytes, png: bytes | None, note: str}``. ``kind`` is dot, chart or svg; ``source`` is its text
+    (a chart spec may also be a dict). Raises :class:`FigureError` when the source cannot be drawn. The SVG has the
+    drawing's own size; the PNG is made for print (:data:`PNG_PER_UNIT`). ``png`` is None, and ``note`` says why, when
+    Collabora is not set up or does not convert the SVG."""
+    svg = _drawn(kind, source, timeout)
     conv = _converter(hub_or_collabora)
     png = None
     note = ""
