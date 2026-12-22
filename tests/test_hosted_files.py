@@ -9,7 +9,7 @@ from nova.hub import Denied
 from nova.mentions import Mentions
 from nova.pack import _models, hosted_for
 from pdfs import make_pdf
-from test_openteams_sbir import release, run_of
+from station import release, run_of
 from test_step_sources import DOC, desk, library  # noqa: F401 - the fixture
 
 OPUS, SONNET = "anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"
@@ -157,11 +157,3 @@ def test_the_gateway_gives_the_words_of_a_file_only_to_an_agent_the_pack_lets():
     assert "has not let it read files" in models.WITHHELD
     gw.answer(agent(True), ctx)
     assert "61,250.00" in seen["prompt"] and gw.files_allowed(agent(True), OPUS) and not gw.files_allowed(agent(False), OPUS)
-
-
-def test_the_openteams_overlay_lets_the_sbir_analyst_read_files_on_sonnet_and_says_why():
-    from nova import pack as packmod
-    p = packmod.load("overlays/openteams")
-    assert p.models["hosted"] == [{"provider": "Anthropic", "region": "outside Canada", "models": [SONNET],
-                                   "agents": ["sbir-analyst"], "files": True}]
-    assert hosted_for(p.models, "sbir-analyst")[SONNET]["files"] is True and hosted_for(p.models, "projects-agent") == {}

@@ -11,6 +11,7 @@ from bson import json_util
 
 import defs
 
+import station
 from conftest import M, set_access, claim_run, workshop_overlay, item_for, quiet, run_of, run_on, dms_org, visit_run, a_document_space, remove_module
 from conftest import make_doc as _make_doc
 
@@ -3009,9 +3010,9 @@ def test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_chan
     from nova import pack as packmod
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    ot = packmod.load("openteams", run_modules=False)   # the overlay shipped as the example
+    ot = packmod.load(station.NAME, run_modules=False)   # a client's overlay (tests/packs/station)
     assert [m.id for m in ot.modules] == ["dms"]
-    assert ot.id == "openteams" and ot.base == "base" and ot.organization["timezone"] == "America/Toronto"
+    assert ot.id == "station" and ot.base == "base" and ot.organization["timezone"] == "America/Toronto"
 
     base = tmp_path / "base"
     shutil.copytree(packmod.find_base(), base, ignore=shutil.ignore_patterns("__pycache__"))
@@ -5578,8 +5579,8 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
         sect = doc.get("module") or doc.get("connector") or {}
         return d, [packmod.parse_require(uid, r)[0] for r in (sect.get("requires") or sect.get("needs") or [])]
 
-    for part in sorted(d for top in (*packmod.OVERLAYS_DIRS, *unit_tops)
-                       for d in top.iterdir() if d.is_dir()):
+    for part in sorted([station.OVERLAY, *(d for top in (*packmod.OVERLAYS_DIRS, *unit_tops) if top.is_dir()
+                                            for d in top.iterdir() if d.is_dir())]):
         is_unit = part.parent in unit_tops
         under = {}  # the types of the modules it requires, transitively: a module's kinds load under them
         if not is_unit:
@@ -5657,13 +5658,21 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
             never &= unreached.get(rt.extends, never)
         assert never == STANDARD_CODES.get(tid, set()), f"{tid}: nothing reaches {sorted(never)}"
     assert walked >= 4 and set(STANDARD_CODES) <= {tid for tid, _, _ in types}  # dms's own four workflows' types, and the overlays'
-    # the exception is that narrow: in the SBIR batch workflow only the two stops where a person reads an agent's draft qualify as such
-    # (the other stops are stops inside a controlled document's draft, which its kind cannot widen), and in the submission's
-    # none does: the analyst agent fills the package's documents, and a person reads them only after Nova has looked at what is left
-    for wid, stops in (("openteams-sbir-batch", {"to-keep", "to-keep-again"}), ("openteams-sbir-submission", set())):
-        wf = flows[wid]
+    # the exception is that narrow: with the agent's drafting steps made to read a stranger's words (the station's own read
+    # only its documents), only the stops where a person alone reads such a draft qualify; the stop after that decision and
+    # the states worked by nobody do not
+    for wid, drafting, stops in (("station-brief", ("review", "redo"), {"deciding", "deciding-again"}),
+                                 ("station-pack", ("fill",), {"with-writer"})):
+        doc = remarks.loads((station.OVERLAY / "workflows" / f"{wid}.json").read_text())
+        for state in doc["state"]:
+            for work in state.get("work", []):
+                if work["id"] in drafting:
+                    work["context"] = [*work.get("context", []), "provider:station-strangers"]
+        wf = parse(remarks.dumps(doc))
+        stranger = SimpleNamespace(outside_read={"station-strangers": "words from outside"}, outside={})
         states = {st["id"] for st in wf.shape["states"]}
-        assert _stops_that_decide_on_a_draft(wf, packs[wid], states) == stops, wid
+        assert _stops_that_decide_on_a_draft(wf, stranger, states) == stops, wid
+        assert _stops_that_decide_on_a_draft(flows[wid], packs[wid], states) == set(), wid   # as written: no outside words
 
 
 # ------------------------------------------------------------------------------------------- the calendar

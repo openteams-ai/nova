@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from conftest import M, snapshot_hub
-from openteams_people import install_with_people
+import station
 from nova import pack as packmod, web_access
 from nova.hub import Hub, Invalid, NotFound
 
@@ -325,25 +325,25 @@ def test_the_command_line_says_what_the_upgrade_would_retire_and_what_it_did(tmp
     assert "still under way: workflow yard-survey (1 run under way: kept as they are)" in out
 
 
-# ---- the real module: document control (dms), left out of by the openteams overlay
+# ---- the real module: document control (dms), left out of by the field station (tests/packs/station)
 
 @pytest.fixture
 def firm(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv(web_access.ENV, "1")
     web_access.forget_tools()
-    return snapshot_hub("openteams:leave-out", "openteams", lambda h: install_with_people(h))
+    return snapshot_hub("station:leave-out", station.NAME, station.install_with_people)
 
 
 LEFT_OUT = ("dms-training", "dms-training-ask", "dms-training-due", "dms-read-signed", "dms-periodic-review",
             "dms-template-fill")
 
 
-def test_the_openteams_overlay_installs_without_the_six_and_keeps_the_review_and_release_of_documents(firm):
+def test_the_station_installs_without_the_six_and_keeps_the_review_and_release_of_documents(firm):
     assert firm.pack.left_out["workflows"] == sorted(LEFT_OUT)
     for wid in LEFT_OUT:
         assert not firm.db.workflow_versions.exists({"workflow_id": wid}), wid
-    assert {"dms-document", "openteams-sbir-monthly"} <= ids(firm, "workflow")
+    assert {"dms-document", "station-brief"} <= ids(firm, "workflow")
     assert "TrainingRecord" not in ids(firm, "type") and "dms-training" not in ids(firm, "view")
     assert {"Document", "DocumentSpace", "DocumentFolder"} <= ids(firm, "type") and "dms-documents" in ids(firm, "view")
     assert firm.view("base-trainingrecord-list") is None and firm.record_type("TrainingRecord") is None
@@ -356,7 +356,7 @@ def test_a_document_released_there_asks_nobody_to_read_it_and_says_so(firm):
     from dmstree import MIME, office
     file = firm.add_file(ethan, "Document", office("docx"), "Handling a visit.docx", MIME["docx"])
     made = make_doc(firm, ethan, {"title": "Handling a visit", "words": "Greet them.", "keeper": "ethan",
-                                  "trainees": ["priya", "sbir-lead"], "file": file})
+                                  "trainees": ["priya", station.LEAD], "file": file})
     ref = f"Document/{made['id']}"
     run = open_run(firm, "dms-document", ref)
     firm.update_record(ethan, ref, {"status": "review"})
