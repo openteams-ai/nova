@@ -45,6 +45,9 @@ BREAKDOWN = SCRIPT + """
     const view = document.querySelector("[data-wf-view]"), panel = view.querySelector(".wf-detail");
     const pick = (k) => view.querySelector(`[data-pick="${k}"]`) || (() => { throw new Error("nothing to pick: " + k + " among " + [...view.querySelectorAll("[data-pick]")].map((n) => n.dataset.pick)); })();
     out.start = { hidden: panel.hidden, hint: !!view.querySelector(".wf-hint"), legend: view.querySelector(".legend").textContent };
+    const fold = view.querySelector(".legend-fold");
+    out.key = [fold.open, getComputedStyle(fold.querySelector("summary")).display !== "none"];
+    out.widths = [...view.querySelectorAll('.react-flow__node[data-id^="s:"]')].map((n) => n.offsetWidth);
     // what is focusable: each state, each way out, each automation, where a record enters; with a role and a label
     out.pickable = [...view.querySelectorAll("[data-pick]")].map((n) => ({ k: n.dataset.pick, role: n.getAttribute("role"),
       tab: n.getAttribute("tabindex"), label: n.getAttribute("aria-label") }));
@@ -191,6 +194,8 @@ def test_a_click_or_a_key_on_a_state_or_a_way_out_opens_its_details_under_the_gr
     got = served(firm, "/workflows/flows-trip", BREAKDOWN, width, height)
     assert got.get("error") is None, got.get("error")
     assert got["start"]["hidden"] and got["start"]["hint"]
+    assert got["key"] == ([False, True] if width < 700 else [True, False])  # the key: folded on a phone, else just there
+    assert set(got["widths"]) == {236}  # a page that is only read keeps its cards as wide as ever
     for words in ("agent here could do", "taken with no one", "runs 2 automations"):
         assert words in got["start"]["legend"]
     # what can be reached: states, ways out, automations and where a record enters, each a button with a name

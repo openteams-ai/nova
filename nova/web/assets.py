@@ -1091,6 +1091,8 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .fl-node.sel rect.box{stroke:var(--brand);stroke-width:2.6}.fl-node.click{cursor:pointer}.fl-node.click:hover rect.box{stroke:var(--brand)}
 .fl-node:focus-visible{outline:2px solid var(--focus)}
 .fl-node .ai{fill:var(--discovery-bg)}.fl-node text.ai-t{fill:var(--discovery-fg);font-size:9px;font-weight:800}
+.legend-fold summary{min-height:32px;margin:0 4px;font-size:12px;line-height:32px;color:var(--subtle);cursor:pointer}
+@media (min-width:701px){.legend-fold summary{display:none}}
 .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;line-height:16px;color:var(--subtle);margin:8px 4px}
 .legend span{display:inline-flex;align-items:center;gap:4px}
 .legend .ki{display:inline-grid;gap:0}  /* a key's letter stands in the middle of its badge */
@@ -1103,7 +1105,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 margin-bottom:-2px;box-shadow:inset 0 -2px 0 transparent}
 .ed-tabs button:hover,.ed-tabs [role=tab]:hover{background:transparent;color:var(--fg);box-shadow:inset 0 -2px 0 var(--border-bold)}
 .ed-tabs button.on,.ed-tabs [aria-selected=true]{color:var(--selected-fg);box-shadow:inset 0 -2px 0 var(--selected-fg)}
-.ed{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
 @media (max-width:1100px){.ed{grid-template-columns:minmax(0,1fr)}}
 .ed-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
 .ed-panel{background:var(--raised);border-radius:var(--radius);box-shadow:var(--shadow-raised);padding:4px 16px 16px;min-width:0}
@@ -2295,6 +2297,9 @@ function editor(root, boot) {
     for (const e of d.edge) e.do = list(e.do);
     return d;
   }
+  const keys = root.querySelectorAll(".legend-fold"), phone = matchMedia("(max-width:700px)");
+  const fold = () => keys.forEach((d) => { d.open = !phone.matches; });  // on a phone the key waits to be asked for
+  phone.addEventListener("change", fold); fold();
   let wf = boot.data ? norm(boot.data) : null;
   let words = boot.words || {};  // each condition, in words (the hub says them)
   let sel = null;  // what the panel edits: { type: "start" | "state" | "work" | "edge" | "do", obj, owner }
@@ -2446,9 +2451,14 @@ function editor(root, boot) {
         const lines = workLines(w, kind, SW - 29 - (ai ? 40 : 10));
         return { w, kind, ai, lines, h: lines.length > 1 ? LINE2 : LINE };
       });
+      const note = automated(s) ? "automated" : outOf(s.id).length ? "" : "ends here";
+      // in the editor a card is only as wide as its words, so a small workflow is seen whole
+      const w = ro ? SW : Math.min(SW, Math.ceil(Math.max(130, 32 + textWidth(stateName(s.id), N_FONT) + textWidth(note, S_FONT),
+        ...rows.flatMap((r) => r.lines.map((l) => textWidth(l.t, W_FONT) + (r.ai ? 77 : 47))),
+        ...inLines.flatMap((ls) => ls.map((t) => textWidth(t, S_FONT) + 30)))));
       const h = 38 + inLines.reduce((t, l) => t + LINE + STEP * (l.length - 1), 0)
         + (rows.length ? rows.reduce((t, r) => t + r.h, 0) : LINE) + 14;
-      add({ id: "s:" + s.id, kind: "state", obj: s, w: SW, h, rows, ins, inLines });
+      add({ id: "s:" + s.id, kind: "state", obj: s, w, h, rows, ins, inLines, note });
     }
     const chains = [];
     const chain = (e, type, from) => {
@@ -2494,7 +2504,7 @@ function editor(root, boot) {
           tip: `${stepTitle(a)} — done automatically (${doKind(a)})${a.when ? ", only when " + said(a.when) : ""}`,
           label: "Automation: " + stepTitle(a), pick: can(keyOf("do", a, n.owner), () => choose("do", a, n.owner), a) });
       }
-      const s = n.obj, ends = !outOf(s.id).length, note = automated(s) ? "automated" : ends ? "ends here" : "";
+      const s = n.obj, ends = !outOf(s.id).length, note = n.note;
       const ins = n.ins.map((a, k) => ({  // a record already further on enters here, when its condition holds
         h: LINE + STEP * (n.inLines[k].length - 1), lines: n.inLines[k].map((t) => ({ t, s: true })), on: isSel(a),
         title: `${stepTitle(a)}: a record enters here when ${said(a.when)}`, label: "Enters here: " + stepTitle(a),
@@ -2598,7 +2608,11 @@ function editor(root, boot) {
     }
   }
   // the boxes are sized by their words as measured: once the fonts are in, measure and draw them again
-  if (document.fonts) Promise.all([W_FONT, S_FONT, N_FONT].map((f) => document.fonts.load(f))).then(() => showGraph(), () => {});
+  const late = !!document.fonts && !document.fonts.check(N_FONT);  // the graph is first drawn without its font
+  if (document.fonts) Promise.all([W_FONT, S_FONT, N_FONT].map((f) => document.fonts.load(f))).then(() => {
+    if (late && !ro && graph) { graph.destroy(); graph = null; }  // in the editor, a view taken of wrong widths is not kept
+    showGraph();
+  }, () => {});
   if (ro) { showGraph(); return; }
   // ---- undo: the model as it was after each change, and what was selected before and after it
   const undoB = root.querySelector("[data-undo]"), redoB = root.querySelector("[data-redo]");
@@ -3360,12 +3374,15 @@ function editor(root, boot) {
     panels.visual.hidden = tab !== "visual";
     panels.toml.hidden = tab !== "toml";
   }
+  let written = null;  // the text as the diagram was last written out
   tabs.forEach((b) => b.addEventListener("click", async () => {
     if (b.dataset.tab === tab) return;
     if (b.dataset.tab === "toml") {  // the hub writes the text from the diagram
       const res = await check(true);
       if (!res || typeof res.source !== "string") { say("The text could not be written."); return; }
-      tomlBox.value = res.source; tab = "toml"; say("");
+      tomlBox.value = res.source; written = tomlBox.value; tab = "toml"; say("");
+    } else if (wf && tomlBox.value === written) {  // nothing was changed there: the diagram is as it was left
+      tab = "visual"; say(""); schedule();
     } else {
       const res = await check(true);
       if (!res || !res.data) { say("Fix the text before going back to the diagram."); syncTabs(); return; }
@@ -3374,11 +3391,13 @@ function editor(root, boot) {
           + "and does not convert it: keep editing it as text.");
         syncTabs(); return;
       }
+      const had = !!wf;
       wf = norm(res.data); sel = null; tab = "visual";
       const old = document.getElementById("wf-old"); if (old) old.hidden = true;
       say(""); syncTabs();
       if (graph) { graph.destroy(); graph = null; }  // the text may say something else altogether: a fresh view of it
-      showGraph(); renderPanel(); restart();
+      showGraph(); renderPanel();
+      if (had) record(); else restart();  // a changed text is one step, like any other
     }
     syncTabs();
   }));

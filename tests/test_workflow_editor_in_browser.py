@@ -169,6 +169,8 @@ def editing(hub, path="/workflows/new", who="jo", window=(1440, 900), touch=Fals
                 chrome.event("Page.loadEventFired")
             page.until("document.querySelector('#wf-canvas .ng-node')")
             page.until("document.querySelector('#wf-status .loz')")
+            page.run("document.fonts.ready.then(() => 1)")  # the graph is drawn again when its font comes late
+            page.settle()
             yield page
             thrown = [e for e in chrome.events if e.get("method") == "Runtime.exceptionThrown"]
             assert not thrown, f"the page threw: {thrown[0]['params']['exceptionDetails']}"
@@ -264,6 +266,13 @@ def test_a_new_workflow_is_a_small_graph_drawn_by_the_node_graph_and_a_click_ope
         assert page.run(heading).startswith("Way out")
         page.click(page.at("#wf-canvas .react-flow__pane", 0.5, 0.2))                    # beside everything
         page.until(f"{heading}.startsWith('Workflow')")
+
+
+@pytest.mark.parametrize("window", [(1440, 900), (1280, 800)])
+def test_a_new_workflow_is_seen_whole_at_once_at_a_size_that_reads(hub, window):
+    with editing(hub, window=window) as page:
+        assert all(seen(page, node(n)) for n in ("@start", "s:doing", "s:approving", "s:closed"))
+        assert float(view(page).split("scale(")[1].rstrip(")")) >= 0.75
 
 
 def test_a_way_out_is_drawn_from_a_stage_s_port_onto_a_stage_and_nowhere_else(hub):
@@ -437,12 +446,32 @@ def test_undo_and_redo_take_each_kind_of_change_back_to_the_very_model_it_starte
         page.type("Checked")
         assert [s["label"] for s in model(page)["state"] if s["id"] == "approving"] == ["Checked"]
         assert page.run(disabled) == [False, True]                                       # a new change drops what was undone
-        # to the text and back: it starts anew
-        page.click("[data-tab=toml]")
-        page.until("!document.querySelector('#wf-text').hidden")
-        page.click("[data-tab=visual]")
-        page.until("!document.querySelector('#wf-visual').hidden && document.querySelector('#wf-canvas .ng-node')")
-        assert page.run(disabled) == [True, True]
+        # to the text and back with nothing changed there: no step, the history and the view as they were
+        def to_text():
+            page.click("[data-tab=toml]")
+            page.until("!document.querySelector('#wf-text').hidden")
+
+        def back():
+            page.click("[data-tab=visual]")
+            page.until("!document.querySelector('#wf-visual').hidden && document.querySelector('#wf-canvas .ng-node')")
+
+        here, seen_at = page.run(MODEL), view(page)
+        to_text()
+        back()
+        assert page.run(MODEL) == here and view(page) == seen_at and page.run(disabled) == [False, True]
+        # a changed text is one step, taken back like any other; the steps before it are still there
+        to_text()
+        page.run("const box = document.querySelector('#wf-toml'); box.value = box.value.replace('My workflow', 'Retitled')")
+        back()
+        retitled = page.run(MODEL)
+        assert json.loads(retitled)["title"] == "Retitled"
+        page.click("[data-undo]")
+        assert page.run(MODEL) == here
+        page.click("[data-redo]")
+        assert page.run(MODEL) == retitled
+        page.click("[data-undo]")
+        page.click("[data-undo]")
+        assert page.run(MODEL) not in (here, retitled)
 
 
 def test_undo_takes_back_when_a_step_is_due_and_its_priority(hub):
@@ -570,6 +599,15 @@ def test_at_a_phone_s_width_a_finger_pans_draws_a_wire_and_adds_and_nothing_scro
     sideways = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
     with editing(hub, window=(390, 844), touch=True) as page:
         assert page.run(sideways) <= 0
+        # the key to the marks waits under one line: a finger or a key opens it
+        fold = "document.querySelector('#wf-visual .legend-fold')"
+        assert not page.run(f"{fold}.open")
+        x, y = page.at("#wf-visual .legend-fold summary")
+        page.swipe((x, y))
+        page.until(f"{fold}.open && {fold}.querySelector('.legend').offsetHeight > 0")
+        page.run(f"{fold}.querySelector('summary').focus()")
+        page.key("Enter")
+        page.until(f"!{fold}.open")
         before = view(page)
         page.run("document.querySelector('#wf-canvas').scrollIntoView()")              # clear of the bar that sticks below
         x, y = page.at("#wf-canvas .react-flow__pane", 0.8, 0.85)                        # across the drawing: it pans
