@@ -114,7 +114,8 @@
           "context": [
             "provider:dms-next-to-fill",
             "provider:openteams-sbir-topic",
-            "provider:openteams-sbir-kept-review"
+            "provider:openteams-sbir-kept-review",
+            "provider:openteams-sbir-facts"
           ],
           "due": "2h",
           "escalate_to": "sbir-manager",

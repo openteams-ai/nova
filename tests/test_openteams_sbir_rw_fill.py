@@ -774,3 +774,131 @@ def test_a_refused_figure_leaves_the_words_written_and_is_named_in_a_comment_for
     said = json.dumps(list(firm.db.events.find({})), default=str)
     assert "The figures left for a person are a comment on the submission." in said
     assert "The fields for a person to answer are a comment" not in said
+
+
+# ------------------------------------------------------------------------------------------- the company's bid workbook (#269)
+# An invented workbook of the shape the real one has: one header row and one record a row, a verification status on each past
+# performance row, and the rules in a Read Me. Every value is made up.
+FACTS_TITLE = "Bid workbook (invented)"
+PROFILE_ROWS = [["Legal name", "Acme Boats Ltd (invented)", "2026-11-01", ""], ["Registration number", "REG-0042 (invented)", "2026-11-01", ""]]
+COMPLIANCE_ROWS = [["Insurance", "Yes", "certificate on file"], ["Export licence", "Unknown", "not looked up"], ["Facility clearance", "", "no word yet"]]
+PAST_HEAD = ["ID", "Client", "Project", "Verification status", "Proposal-ready"]
+PAST_ROWS = [["PP-1", "Harbour Authority (invented)", "Dock survey", "Verified", "Yes"],
+             ["PP-2", "Gap Client (invented)", "Gap project", "Gap", "No"],
+             ["PP-3", "Unverified Client (invented)", "Unverified project", "Unverified", "No"],
+             ["PP-4", "Paper Client (invented)", "Paper project", "Verify paper", "Yes"],
+             ["PP-5", "Blank Client (invented)", "Blank project", "", "No"]]
+CAP_HEAD = ["Tag", "Proof", "Past performance rows", "Metrics"]
+CAP_ROWS = [["survey", "We surveyed docks (invented).", "PP-1", "12 docks"], ["gapclaim", "We did the gap thing (invented).", "PP-2", ""],
+            ["mixed", "We did two things (invented).", "PP-2, PP-4", ""], ["unbacked", "We did an unbacked thing (invented).", "", ""]]
+README_ROWS = [["Citing", "Cite a past project only by its ID (invented rule)."], ["Never say", "Never say the company is the largest (invented rule)."]]
+
+
+def facts_workbook(h, past=PAST_ROWS, past_head=PAST_HEAD, title=FACTS_TITLE, name_it=True):
+    """The invented bid workbook as a released Document of the firm, named by the setting unless ``name_it`` is False."""
+    from conftest import make_doc
+    from test_dms_facts import tabs_book
+    from test_openteams_sbir import release
+    lib = next(m.module for m in h.pack.modules if m.id == "dms").lib
+    data = tabs_book(lib, [("Company Profile", ["Field", "Value", "Last verified", "Notes"], PROFILE_ROWS),
+                           ("Compliance", ["Item", "Status", "Detail"], COMPLIANCE_ROWS), ("Past Performance", past_head, past),
+                           ("Capability Statements", CAP_HEAD, CAP_ROWS), ("Go No-Go Rules", ["Rule", "Weight"], [["Hard stop", "5"]]),
+                           ("Read Me", ["Section", "Text"], README_ROWS)])
+    who = h.member("priya")
+    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    space = next(s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents")
+    d = make_doc(h, who, {"title": title, "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{space['id']}"},
+                          "file": h.add_file(who, "Document", data, "bid.xlsx", mime)})
+    ref = f"Document/{d['id']}"
+    release(h, ref, "priya", "ethan")
+    if name_it:
+        local = h.db.get_setting("organization_local", {}) or {}
+        h.db.set_setting("organization_local", {**local, "dms": {"facts_workbook": title}})
+    return ref
+
+
+def given(h, ref):
+    return h.pack.providers["openteams-sbir-facts"](h.engine, running(h, ref), None, h.member(AGENT))
+
+
+def everything(got: dict) -> str:
+    return "\n".join(str(got.get(k, "")) for k in ("profile", "compliance", "past_performance", "capability_statements", "rules"))
+
+
+def test_a_chunk_is_given_the_two_short_tabs_whole_and_the_workbook_s_own_rules_and_what_is_not_established_is_unknown(firm):
+    """Company Profile and Compliance reach the fill whole, a compliance item with no status as Unknown (never Yes), and the Read Me's
+    rules come from the workbook. Undo: leave the Read Me out of the provider, or show an empty status as it is, and this fails."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    book = facts_workbook(firm)
+    got = given(firm, ref)
+    assert got["found"] and got["key"] == firm.key_of(book) and got["revision"] is not None
+    assert "Legal name (Value: Acme Boats Ltd (invented)" in got["profile"] and "Registration number (Value: REG-0042 (invented)" in got["profile"]
+    assert "Insurance (Status: Yes; Detail: certificate on file)" in got["compliance"]
+    assert "Export licence (Status: Unknown" in got["compliance"] and "Facility clearance (Status: Unknown; Detail: no word yet)" in got["compliance"]
+    assert "Never say the company is the largest (invented rule)" in got["rules"] and "Cite a past project only by its ID" in got["rules"]
+    assert "Hard stop" not in everything(got)                                                  # a tab this fill has no use for is not given
+    assert "never Yes" in got["note"]
+
+
+def test_gap_and_unverified_past_performance_never_reach_a_chunk_nor_the_claims_that_rest_on_them(firm):
+    """A past performance row marked Gap, Unverified or with no status is never given, and a capability claim is given only while a
+    row that is given backs it (one with no backing is left out). Undo: let any other status through (give every row), and this fails."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    facts_workbook(firm)
+    text = everything(given(firm, ref))
+    for gone in ("PP-2", "Gap Client", "PP-3", "Unverified Client", "PP-5", "Blank Client", "gapclaim", "unbacked"):
+        assert gone not in text, gone
+    assert "PP-1" in text and "Harbour Authority (invented)" in text and "survey (Proof: We surveyed docks (invented).; Past performance rows: PP-1" in text
+
+
+def test_a_verify_paper_row_reaches_the_chunk_marked_and_so_does_a_claim_it_backs(firm):
+    """A row marked Verify paper is given with the mark that tells the analyst to flag it; a claim backed by it shows only the row that
+    is given, also marked. Undo: drop the mark from the row (or the claim), and this fails."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    facts_workbook(firm)
+    got = given(firm, ref)
+    marks = [line for line in got["past_performance"].splitlines() if line.startswith("- [VERIFY PAPER")]
+    assert len(marks) == 1 and "PP-4" in marks[0] and "Paper Client (invented)" in marks[0]
+    assert got["past_performance"].count("VERIFY PAPER") == 1                                    # the verified row carries no mark
+    mixed = next(line for line in got["capability_statements"].splitlines() if "mixed" in line)
+    assert mixed.startswith("- [VERIFY PAPER") and "Past performance rows: PP-4" in mixed and "PP-2" not in mixed
+    assert "VERIFY PAPER" not in next(line for line in got["capability_statements"].splitlines() if "survey" in line)
+
+
+def test_a_past_performance_tab_with_no_verification_column_gives_nothing_of_it(firm):
+    """Without a verification column no row can be shown to be verified, so none is given, and a claim has no row behind it either.
+    Undo: give every row when the column is missing, and this fails."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    facts_workbook(firm, past=[[r[0], r[1], r[2], r[4]] for r in PAST_ROWS], past_head=["ID", "Client", "Project", "Proposal-ready"])
+    got = given(firm, ref)
+    assert got["found"] and got["past_performance"] == "" and got["capability_statements"] == ""
+    assert "Legal name" in got["profile"]
+
+
+def test_nothing_is_given_when_no_workbook_is_named_or_none_is_released(firm):
+    """With no workbook named, or one named that no document carries, the provider says it found none. Undo: take the
+    "found is None" return out of the provider and this fails."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    book = facts_workbook(firm, name_it=False)
+    assert given(firm, ref) == {"found": False}
+    local = firm.db.get_setting("organization_local", {}) or {}
+    firm.db.set_setting("organization_local", {**local, "dms": {"facts_workbook": "No such workbook"}})
+    assert given(firm, ref) == {"found": False}
+    assert book
+
+
+def test_every_fill_chunk_s_context_holds_the_workbook_s_facts_and_the_skill_says_not_to_search_for_them_again(firm):
+    """The fill step's context names the provider, so the analyst's own view of its item holds the facts; the skill says they are given.
+    Undo: take the provider out of the step's context (or the sentence from the skill), and this fails."""
+    ref = accepted_defined(firm)["DEMO-C01-01"]
+    facts_workbook(firm)
+    run = running(firm, ref)
+    analyst = firm.member(AGENT)
+    from test_openteams_sbir import item_for
+    item = item_for(firm, run, "fill")
+    firm.engine.claim(analyst, item)
+    seen = firm.engine.context(analyst, item)["context"]["provider:openteams-sbir-facts"]
+    assert seen["found"] and "REG-0042 (invented)" in seen["profile"] and "PP-4" in seen["past_performance"] and "PP-2" not in everything(seen)
+    text = _instructions()
+    assert "your context also holds its facts, the same at every chunk, so do not search for them again" in text.replace("  ", " ")
+    assert "VERIFY PAPER" in text and "never Yes" in text
