@@ -222,7 +222,7 @@ was already installed; a module that builds on this one cannot be installed unti
 
 - To show it in an example overlay: add it to `"requires"` in the example overlay that suits (`overlays/openteams/pack.json`: id and
   least version, a module's requirements before it), and to the list `test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_changes` in
-  `tests/test_rules.py` asserts for it. An overlay names every module it runs in `requires` (`openteams` requires `wiki`).
+  `tests/test_rules.py` asserts for it. An overlay names every module it runs in `requires` (`openteams` requires `dms`).
 - `README.md`: a bullet under "## Modules" (what it keeps, who does what, what is signed, what it needs) and its id
   on the `modules/` line under "## Layout". A module with much to say gets a page of its own, `docs/<id>.md`,
   linked from that bullet (`docs/dms.md`). `docs/customizing.md` §5 names the shipped

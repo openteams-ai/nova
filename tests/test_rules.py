@@ -2317,11 +2317,11 @@ def test_a_changed_organization_pack_waits_for_two_policy_owners(tmp_path, monke
     hub.upgrade_pack(M(hub, "amara"))
     hub = Hub(state)
     assert hub.pack_problem is None and hub.pack.calendar["slot_minutes"] == 5
-    code = copy / "scripts" / "demo.py"   # the overlay's code
+    code = copy / "scripts" / "workshop.py"   # the overlay's code
     code.write_text(code.read_text() + "\nRAN = True\n")
     hub = Hub(state)
     assert hub.pack_problem is None and hub.overlay_state()["differs"]
-    assert not getattr(getattr(hub.pack.scripts, "demo", None), "RAN", False)  # changed code is not run
+    assert not getattr(hub.pack.scripts.workshop, "RAN", False)  # changed code is not run
     assert hub.track.verify()["ok"]
 
 
@@ -2924,7 +2924,7 @@ def test_pack_code_never_runs_without_a_sealed_record_of_it(tmp_path, monkeypatc
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
     marker = tmp_path / "ran"
-    code = copy / "scripts" / "demo.py"
+    code = copy / "scripts" / "workshop.py"
     code.write_text(code.read_text() + f"\nopen({str(marker)!r}, 'a').write('x')\n")
     _strip_seals({"action": {"$regex": r"^organization\."}})
     _raw_db().settings.delete({"_id": "pack_config"})
@@ -3065,7 +3065,7 @@ def _pack_with_marker(tmp_path, monkeypatch):
     state = tmp_path / "state"
     Hub(state, pack=str(copy)).install(str(copy))
     marker = tmp_path / "ran"
-    code = copy / "scripts" / "demo.py"   # the overlay's code
+    code = copy / "scripts" / "workshop.py"   # the overlay's code
     code.write_text(code.read_text() + f"\nopen({str(marker)!r}, 'a').write('x')\n")
     return state, marker, packmod.load(str(copy), run_code=False)
 

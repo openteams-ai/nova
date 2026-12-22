@@ -1,11 +1,11 @@
 {
   "remark": [
     "The workshop: a test-only organization, never shipped. It keeps the shapes the core's features were first tested on",
-    "(record types, workflows, blocks, skills, number series, periods, deadlines, portal, outbox and demo) under a",
+    "(record types, workflows, blocks, skills, number series, periods, deadlines, portal and outbox) under a",
     "neutral trade, an equipment repair workshop, so the tests of those features keep their coverage. The types,",
-    "workflows, blocks, skills, code and demo are this overlay's own (a module is found only under modules/, so a",
+    "workflows, blocks, skills and code are this overlay's own (a module is found only under modules/, so a",
     "test-only module would not load): types/, workflows/, blocks/, skills/, extends/ and scripts/ (workshop.py:",
-    "actions, guards, stand-ins and summaries; demo.py). Record paths keep their nested",
+    "actions, guards, stand-ins and summaries). Record paths keep their nested",
     "shapes (name[0].given, subject.reference): they are data shapes, not an export. It requires no module: the message",
     "type (Communication) and its data class (correspondence) are its own.",
     "",

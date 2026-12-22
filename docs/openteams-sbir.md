@@ -93,7 +93,7 @@ controller who holds no SBIR role cannot release the space's packages. The analy
       "programs": ["SBIR", "STTR"],
       "keywords": ["open-source", "python", "machine learning"],
       "max_topics": 30,
-      "lead": "priya",
+      "lead": "alex",
       "space": "SBIR Documents",
       "templates_space": "SBIR Templates",
       "topics_folder": "Topics",
