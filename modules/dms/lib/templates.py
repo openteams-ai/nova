@@ -465,7 +465,9 @@ def fill_template(data: bytes, ext: str, values: dict) -> bytes:
 def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
     """``doc`` (a ``.docx``) with its controls filled from ``values`` (by tag); ``controls``: what Collabora's structure
     said of ``doc``. Collabora's fill drops a comment marked inside a field it writes, so a field that holds one is written
-    by Nova, in every place its tag is, with the marks kept."""
+    by Nova, in every place its tag is, with the marks kept. And Collabora, saving a file, leaves only the first paragraph
+    inside a field that holds several and puts the others after it, whether or not it wrote the field: a document with such
+    a field has every field written by Nova."""
     cool, wc, flat = _cool(), lib.word_controls, lib.office_flip   # noqa: F821
     todo = {c["index"]: values[c["tag"]] for c in controls
             if c["tag"] in values and c["type"] in cool.FILLABLE and str(values[c["tag"]]).strip()}
@@ -475,6 +477,10 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
     xml = flat.xml_text(zf, flat.main_part(zf, "word/document.xml")) or ""
     asked = {c["tag"] for c in controls if c["index"] in todo}
     noted = {c.tag for c in wc.scan(xml) if c.tag in asked and wc.holds_comment(xml, c)}
+    parts = [flat.xml_text(zf, part) or "" for part in lib.package_fields._word_parts(zf)]   # noqa: F821
+    if any(c.block and wc.is_field(c) and len(re.findall(r"<w:p(?=[\s/>])", part[c.inner[0]:c.inner[1]])) > 1
+           for part in parts for c in wc.scan(part)):
+        noted = asked   # Collabora would take the paragraphs out of that field
     blocks = {c.tag for c in wc.scan(xml) if c.tag in noted and c.block}
     todo = {c["index"]: todo[c["index"]] for c in controls if c["index"] in todo and c["tag"] not in noted}
     by_tag: dict[str, list] = {}
