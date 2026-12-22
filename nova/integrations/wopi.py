@@ -861,7 +861,13 @@ class Wopi:
         if member.get("status") != "active":
             return self._json(401, {"error": "the member is not active"})
         try:
-            acting, run_id = self._acting(member, claims, sess)
+            try:
+                acting, run_id = self._acting(member, claims, sess)
+            except Denied:
+                # an agent's seat that has left: Collabora releases the lock it took with the seat's token only now
+                if claims.get("a") and method == "POST" and not contents and headers.get("x-wopi-override", "").upper() == "UNLOCK":
+                    return self._release(sess, headers)
+                raise
             if method == "GET" and not contents:
                 return self._json(200, self.check_file_info(member, claims, sess, acting))
             if method == "GET" and contents:
@@ -1071,6 +1077,19 @@ class Wopi:
         elif comments:  # a kept autosave: the words once said refused are no longer
             self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": True, "why": ""}}})
         return self._json(200, {"LastModifiedTime": modified}, {"X-WOPI-ItemVersion": att["blob"]})
+
+    def _release(self, sess: dict, headers: dict):
+        """Release the lock the call names, for an agent's token whose edit is over (``handle``); refused, a kept lock would
+        stand for ``LOCK_TTL`` and the next to join the file would be given it read only. Nothing is saved and no version
+        is made here: a working copy left behind waits for ``settle``, as any does."""
+        held = self._lock_of(sess)
+        if held != headers.get("x-wopi-lock", ""):
+            return self._json(409, {"error": "lock mismatch"}, {"X-WOPI-Lock": held})
+        self.db.update({"_id": sess["_id"]}, {"$set": {"lock": None}})
+        if not sess.get("working"):   # nobody's changes wait: the sitting is over
+            self.db.update({"_id": sess["_id"]}, {"$set": {"joined": []}})
+            self.flush_replies(sess["ref"])
+        return 200, {}, b""
 
     def override(self, member: dict, claims: dict, sess: dict, headers: dict):
         op = headers.get("x-wopi-override", "").upper()
