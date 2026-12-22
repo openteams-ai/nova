@@ -63,7 +63,12 @@ spec:
           {{- with .Values.hub.envFrom }}
           envFrom: {{- toYaml . | nindent 12 }}
           {{- end }}
-          volumeMounts: [{ name: state, mountPath: /state }, { name: anchors, mountPath: /anchors }]
+          volumeMounts:
+            - { name: state, mountPath: /state }
+            - { name: anchors, mountPath: /anchors }
+            {{- with .Values.hub.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       containers:
         - name: hub
           image: {{ include "ph.image" . }}
@@ -75,7 +80,12 @@ spec:
           {{- with .Values.hub.envFrom }}
           envFrom: {{- toYaml . | nindent 12 }}
           {{- end }}
-          volumeMounts: [{ name: state, mountPath: /state }, { name: anchors, mountPath: /anchors }]
+          volumeMounts:
+            - { name: state, mountPath: /state }
+            - { name: anchors, mountPath: /anchors }
+            {{- with .Values.hub.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           resources: {{- toYaml .Values.hub.resources | nindent 12 }}
           readinessProbe: { tcpSocket: { port: http }, periodSeconds: 10 }
           livenessProbe: { tcpSocket: { port: http }, initialDelaySeconds: 30, periodSeconds: 30 }
@@ -84,6 +94,9 @@ spec:
           persistentVolumeClaim: { claimName: {{ include "ph.name" . }}-state }
         - name: anchors
           persistentVolumeClaim: { claimName: {{ include "ph.name" . }}-anchors }
+        {{- with .Values.hub.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
