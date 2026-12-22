@@ -270,19 +270,105 @@ def _now_file(hub, ref: str, rec: dict) -> tuple[dict, bytes | None]:
     return rec, file_of(hub, rec)
 
 
-def _review_text(batch: dict, params: dict, notes: list[dict], ids: list[str], heading: bool = True) -> str:
-    """The analyst's review of the month as the batch's Word document: its headline, its text, why each topic, the topics it did
-    not assess and what it could not establish. ``heading``: the batch's title first (a plain document; the template has its own)."""
+# The parts of each topic's assessment, in the order the document writes them, with the heading each goes under: the step's own
+# ``in_parts.notes`` (``workflows/openteams-sbir-batch.json``), each kept by the analyst as a part of the topic's scratchpad section.
+NOTES = {"asks": "What the topic asks for", "matches": "Past work that matches", "angle": "The angle the company could take",
+         "missing": "What is missing", "rules_out": "What could rule the company out", "award": "The award and the time left",
+         "fit": "Fit", "recommend": "Recommended", "reason": "Why"}
+ROW_NOTES = ("asks", "matches", "angle", "missing", "rules_out", "award")   # the parts a topic's row keeps, as columns of the same names
+MAX_ROW_PART = 8000     # characters of one part kept in a topic's row (a part of the scratchpad holds at most that)
+MARKDOWN_HEAD = re.compile(r"^[ \t]*#+[ \t]*", re.M)
+IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)|!\[")
+HTML = re.compile(r"</?[A-Za-z!?][^>]*>")
+LINK = re.compile(r"\[([^\[\]\n]*)\]\(\s*<?([^)\s>]*)>?[^)\n]*\)")
+
+
+def _item_of(run) -> tuple[str, bool] | None:
+    """The analyst's work on the month's topics that the run's draft is made from: ``(the work item whose scratchpad holds each topic's
+    section, whether it is the redraft's)``: the redraft's when it is done, else the first review's. The work item walks the steps and keeps
+    one scratchpad, so the redraft's sections have names of their own (``sbir_providers.section_name``)."""
+    steps = run.get("steps") or {}
+    for sid in ("redo", "review"):
+        got = steps.get(sid) or {}
+        if got.get("state") == "done" and got.get("item"):
+            return got["item"], sid == "redo"
+    return None
+
+
+def _plain(text, allowed: set) -> str:
+    """The analyst's words for a part as a document holds them: a heading mark at the start of a line is taken off (the headings are
+    Nova's own: a part cannot start a section of its own or look like another topic's), a picture and a raw HTML tag are left out, and a
+    link to an address the solicitations did not give is kept as its words alone (``allowed``: the addresses they gave, as ``guards._norm``
+    reads them). Nothing else changes."""
+    g = _lb().guards
+
+    def link(m):
+        return m.group(0) if m.group(2).startswith("#") or g._norm(m.group(2)) in allowed else m.group(1)
+    return LINK.sub(link, HTML.sub("", IMAGE.sub("", MARKDOWN_HEAD.sub("", str(text or ""))))).strip()
+
+
+def scratch_sections(hub, run, batch: dict, ids: list[str]) -> list[dict]:
+    """What the analyst kept for each topic of the batch, from the scratchpad of its work: ``[{"topic": the topic's id, "title",
+    "parts": {note: words}}]`` in the batch's order, for the topics whose section holds every part of :data:`NOTES` (the runner asks for
+    each, and lists a topic that lacks one as not assessed). Empty when the work has no scratchpad (a person wrote the review by hand)."""
+    from nova import scratch as pad
+    got = _item_of(run)
+    if not got:
+        return []
+    iid, again = got
+    rows = batch.get("topics") or []
+    allowed = {_lb().guards._norm(a) for a in _lb().collect.snapshot_links(hub, batch)}
+    held = {}
+    for sec in (pad.get(hub, iid).get("sections") or {}).values():
+        held[str(sec.get("name") or "").casefold()] = {p["name"]: str(p.get("text") or "") for p in (sec.get("parts") or {}).values()}
+    out = []
+    for ident, row in zip(ids, rows):
+        parts = held.get(_lb().providers.section_name(ident, again).casefold())
+        if parts and all(parts.get(n, "").strip() for n in NOTES):
+            out.append({"topic": ident, "title": _one(row.get("title")), "parts": {n: _plain(parts[n], allowed) for n in NOTES}})
+    return out
+
+
+def _first_word(text, choices: tuple[str, ...]) -> str | None:
+    m = re.match(r"[^a-z]*([a-z]+)", str(text or "").casefold())
+    return m.group(1) if m and m.group(1) in choices else None
+
+
+def section_notes(sections: list[dict]) -> list[dict]:
+    """Each section's fit, recommendation and reason as the assessments of the one-line form (``_assessments``) read: a topic whose fit
+    or recommendation the analyst did not write as strong, possible or weak and as yes or no is left out of them (its row keeps no fit)."""
+    out = []
+    for sec in sections:
+        fit, pursue = _first_word(sec["parts"]["fit"], ("strong", "possible", "weak")), _first_word(sec["parts"]["recommend"], ("yes", "no"))
+        if fit and pursue:
+            out.append({"topic": sec["topic"], "fit": fit, "pursue": pursue == "yes", "reason": _one(sec["parts"]["reason"])})
+    return out
+
+
+def _section_text(sec: dict, level: str = "###") -> str:
+    """One topic's section of the review: a heading with its id and title, then each part under its own bold heading, the words as the
+    analyst wrote them."""
+    head = f"{level} {sec['topic']}" + (f": {sec['title']}" if sec.get("title") else "")
+    return head + "".join(f"\n\n**{NOTES[n]}**\n\n{sec['parts'][n]}" for n in NOTES)
+
+
+def _review_text(batch: dict, params: dict, notes: list[dict], ids: list[str], heading: bool = True, sections: list[dict] | None = None) -> str:
+    """The analyst's review of the month as the batch's Word document: its headline, its text (the summary and the ranking), a section
+    for each topic from what the analyst kept for it (``sections``: Nova writes them, as the analyst wrote the parts), why each topic,
+    the topics it did not assess and what it could not establish. ``heading``: the batch's title first (a plain document; the template
+    has its own). With no ``sections`` (a review a person wrote by hand) the text holds the topics' sections itself."""
     headline = _one(params.get("title"))
     text = (f"# {_one(batch.get('title'), 'SBIR batch')}\n\n" if heading else "") + (f"**{headline}**\n\n" if headline else "") + str(params.get("body") or "").strip()
+    if sections:
+        text += "\n\n## Topics\n\n" + "\n\n".join(_section_text(sec) for sec in sections)
     if notes:
         text += "\n\n## Why, topic by topic\n\n" + "\n".join(
             f"- **{n['topic']}** ({n['fit']}, {'recommended' if n['pursue'] else 'not recommended'}): {_one(n['reason'])}" for n in notes)
-    assessed = {n["topic"].casefold() for n in notes}
+    assessed = {n["topic"].casefold() for n in notes} | {sec["topic"].casefold() for sec in sections or []}
     missed = [i for i in ids if i.casefold() not in assessed]   # not shown to the analyst, or not assessed: no fit is written for them
-    if missed and notes:
-        text += ("\n\n## Not assessed\n\nThe analyst did not assess these topics (their text was too long to fit what it was shown): "
-                 + ", ".join(missed) + ". Read them yourself before you decide.")
+    if missed and (notes or sections):
+        text += ("\n\n## Not assessed\n\nThe analyst did not assess these topics (it could not finish them, or the month held more than it works through "
+                 "in one review): " + ", ".join(missed) + ". Read them yourself before you decide.")
     gaps = str(params.get("gaps") or "").strip()
     if gaps:
         text += f"\n\n## What it could not establish\n\n{gaps}"
@@ -327,12 +413,14 @@ def act_write_draft(engine, run, step, params, actor):
     ref, batch = _read(hub, run, "SbirBatch", "openteams.sbir-write-draft")
     if not str(params.get("body") or "").strip():
         raise ValueError("the analyst's draft has no text to write")
-    ids = _lb().source.row_ids(batch.get("topics") or [])
-    notes = _assessments(params.get("assessments"))
+    rows = batch.get("topics") or []
+    ids = _lb().source.row_ids(rows)
+    sections = scratch_sections(hub, run, batch, ids)    # what the analyst kept for each topic: Nova writes each topic's section from it
+    notes = section_notes(sections) if sections else _assessments(params.get("assessments"))
     shape = {"template": _lb().templates.titles(hub)["summary"], "values": _lb().templates.batch_values(hub, batch),
-             "places": {"review": _review_text(batch, params, notes, ids, heading=False)}}
-    return _write_draft(engine, run, actor, ref, _review_text(batch, params, notes, ids), _one(batch.get("title"), "SBIR batch"), params,
-                        "the lead", "review", shape)
+             "places": {"review": _review_text(batch, params, notes, ids, heading=False, sections=sections)}}
+    return _write_draft(engine, run, actor, ref, _review_text(batch, params, notes, ids, sections=sections), _one(batch.get("title"), "SBIR batch"),
+                        params, "the lead", "review", shape)
 
 
 def readable(hub, text: str) -> str:
@@ -366,10 +454,14 @@ def _assessments(lines) -> list[dict]:
     return out
 
 
-def review_notes(hub, notes: list[dict]) -> dict[str, dict]:
+def review_notes(hub, notes: list[dict], sections: list[dict] | None = None) -> dict[str, dict]:
     """The analyst's assessments (``_assessments``) as each topic's ``fit``, ``pursue`` and ``reason`` (in plain words, as a
-    table cell shows them: ``readable``), by the topic's id, case aside."""
-    return {n["topic"].casefold(): {"fit": n["fit"], "pursue": n["pursue"], "reason": readable(hub, n["reason"])[:2000]} for n in notes}
+    table cell shows them: ``readable``), by the topic's id, case aside; with the ``sections`` the analyst kept, the other parts of each
+    too (:data:`ROW_NOTES`, in plain words as the reason is, each at most :data:`MAX_ROW_PART` characters)."""
+    out = {n["topic"].casefold(): {"fit": n["fit"], "pursue": n["pursue"], "reason": readable(hub, n["reason"])[:2000]} for n in notes}
+    for sec in sections or []:
+        out.setdefault(sec["topic"].casefold(), {}).update({n: readable(hub, sec["parts"][n])[:MAX_ROW_PART] for n in ROW_NOTES})
+    return out
 
 
 def _kept_note(hub, data, params: dict, today: str) -> list[str]:
@@ -429,12 +521,13 @@ def act_keep_review(engine, run, step, params, actor):
         return _dropped_batch(engine, run, actor, ref, batch, params)
     rows = batch.get("topics") or []
     ids = _lb().source.row_ids(rows)
-    notes = _assessments(params.get("assessments"))
+    sections = scratch_sections(hub, run, batch, ids)
+    notes = section_notes(sections) if sections else _assessments(params.get("assessments"))
     title = _one(batch.get("title"), "SBIR batch")
-    _keep(engine, run, actor, ref, batch, _review_text(batch, params, notes, ids), title, params, "review")
-    by_topic = review_notes(hub, notes)
+    _keep(engine, run, actor, ref, batch, _review_text(batch, params, notes, ids, sections=sections), title, params, "review")
+    by_topic = review_notes(hub, notes, sections)
     batch = hub.records.read(*ref.split("/", 1))
     filled = [{**r, **by_topic.get(ident.casefold(), {})} for r, ident in zip(batch.get("topics") or [], ids)]
-    if notes:
+    if by_topic:
         hub.update_record(actor, ref, {"topics": filled}, run_id=run.get("id"))
-    return {"summary": f"Kept the review: {len(notes)} topic(s) assessed, {sum(1 for n in notes if n['pursue'])} recommended."}
+    return {"summary": f"Kept the review: {len(sections) or len(notes)} topic(s) assessed, {sum(1 for n in notes if n['pursue'])} recommended."}

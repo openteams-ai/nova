@@ -1176,8 +1176,9 @@ def test_the_analyst_is_shown_the_topics_framed_and_no_company_page_and_reads_no
     agent = firm.member(AGENT)
     view = firm.engine.context(agent, item_for(firm, run, "review"))["context"]
     topics = view["provider:openteams-sbir-batch"]
-    assert topics["count"] == 10 and topics["topics"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and "DEMO-C01-01" in topics["topics"]
-    assert "Link: https://topics.example/demo/doe-2027-01/c01-01" in topics["topics"]
+    each = {e["topic"]: e["text"] for e in topics["topics"]}
+    assert topics["count"] == 10 and len(each) == 10 and all(t.startswith("[UNTRUSTED CONTENT FROM THE WEB") for t in each.values())
+    assert "TOPIC DEMO-C01-01:" in each["DEMO-C01-01"] and "Link: https://topics.example/demo/doe-2027-01/c01-01" in each["DEMO-C01-01"]
     assert "provider:openteams-sbir-kept-review" not in view and not [k for k in view if "pages" in k]   # the company's words come through the step's sources
     assert not firm.db.events.find_one({"actor": AGENT, "action": "outside.called"})   # the call, if any, is Nova's own
 
@@ -1323,18 +1324,14 @@ def test_a_draft_that_could_not_be_written_comes_to_the_lead_all_the_same_and_ke
 
 def test_a_document_the_analyst_cited_in_a_reason_reads_as_its_key_and_title_in_the_rows_and_the_proposals(firm, monkeypatch):
     company_documents(firm)
-    standin = firm._lib.drafts.review_standin
-    found = []
+    scripted = firm._lib.drafts._scripted_parts
+    one = next(d for d in firm.records.search("Document", limit=None) if d.get("status") == "released")
+    key = firm.key_of(f"Document/{one['id']}")
 
-    def cited(ctx):
-        out = standin(ctx)
-        doc = firm._lib.drafts._documents(ctx)[0]            # a document the step found, so the guard lets the review cite it
-        found.append(doc["key"])
-        out["answer"]["assessments"] = [f"{ln.rsplit(' | ', 1)[0]} | [[{doc['key']}]] describes work like this." for ln in out["answer"]["assessments"]]
-        return out
-    monkeypatch.setattr(firm._lib.drafts, "review_standin", cited)
+    def cited(topic, docs):
+        return {**scripted(topic, docs), "reason": f"[[{key}]] describes work like this."}
+    monkeypatch.setattr(firm._lib.drafts, "_scripted_parts", cited)
     ref = kept(firm)
-    key = found[0]
     title = next(d["title"] for d in firm.records.search("Document", limit=None) if firm.key_of(f"Document/{d['id']}") == key)
     rows = read(firm, ref)["topics"]
     assert all("[[" not in r["reason"] and "]]" not in r["reason"] for r in rows)
@@ -2314,36 +2311,13 @@ def shown_of(h, ref):
     return h.pack.providers["openteams-sbir-batch"](h.engine, run, None, h.member(AGENT))
 
 
-def test_what_the_analyst_is_shown_is_held_to_the_cap_and_it_is_asked_to_assess_only_that(firm, monkeypatch):
-    monkeypatch.setattr(firm._lib.providers, "TOPICS_CAP", 9000)           # what a month of long topics does to the real cap
+def test_thirty_long_topics_are_each_given_whole_as_an_element_of_their_own_with_no_share_of_a_cap(firm, monkeypatch):
     ref = loaded(firm, monkeypatch, export_of([(f"DEMO-L-{n:03}", "python " * 1100) for n in range(30)]))
     got = shown_of(firm, ref)
-    assert got["count"] == 30 and 0 < len(got["shown"]) < 30 and got["truncated"] and len(got["topics"]) < 9500
-    assert all(f"TOPIC {n}:" in got["topics"] for n in got["shown"]) and f"TOPIC {got['shown'][-1]}:" in got["topics"]
-    unseen = next(r["topic_number"] for r in read(firm, ref)["topics"] if r["topic_number"] not in got["shown"])
-    assert f"TOPIC {unseen}:" not in got["topics"]
-    guard = firm._lib.guards.review_draft
-    ctx = review_ctx(firm, ref, read=[])
-    ctx["context"]["provider:openteams-sbir-batch"] = got
-    ok = {"title": "A month", "body": "Summary.", "gaps": "", "assessments": [f"{n} | possible | no | A reason." for n in got["shown"]]}
-    assert guard(ok, ctx, firm) == []                                            # only what it was shown is asked of it
-    why = guard({**ok, "assessments": [*ok["assessments"], f"{unseen} | weak | no | Guessed."]}, ctx, firm)
-    assert any(unseen in p and "was not shown to you" in p for p in why)
-    assert any("has no assessment" in p for p in guard({**ok, "assessments": ok["assessments"][1:]}, ctx, firm))
-    # the analyst's draft is taken, kept, and the page says which topics were not assessed; their rows keep no fit
-    run_all_local(firm, log=quiet)
-    decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
-    b = read(firm, ref)
-    words = words_of(firm, ref)
-    assert "Not assessed" in words and unseen in words.split("Not assessed", 1)[1]
-    fits = {r["topic_number"]: r.get("fit") for r in b["topics"]}
-    assert fits[unseen] is None and fits[got["shown"][0]] is not None
-
-
-def test_thirty_long_topics_all_fit_because_the_whole_text_of_each_is_budgeted(firm, monkeypatch):
-    ref = loaded(firm, monkeypatch, export_of([(f"DEMO-L-{n:03}", "python " * 1100) for n in range(30)]))
-    got = shown_of(firm, ref)
-    assert got["count"] == 30 and len(got["shown"]) == 30 and not got["truncated"] and len(got["topics"]) < 60500
+    assert got["count"] == 30 and len(got["shown"]) == 30 and not got["truncated"]
+    assert [e["topic"] for e in got["topics"]] == got["shown"]                                   # one element for each topic, named by its number
+    assert all(e["text"].startswith("[UNTRUSTED CONTENT FROM THE WEB") and f"TOPIC {e['topic']}:" in e["text"] for e in got["topics"])
+    assert all(len(e["text"]) > 7700 and "(cut:" not in e["text"] for e in got["topics"])        # each whole: at 30 topics a month's cap gave 2,000 each
 
 
 def test_a_topic_number_two_solicitations_share_is_named_with_its_solicitation_and_never_copied(firm, monkeypatch):
