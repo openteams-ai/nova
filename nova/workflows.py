@@ -555,7 +555,7 @@ def parse(source: str, catalog=None) -> Workflow:
         problems.append("id: give the workflow an id of lower-case letters, digits and dashes (not 'new')")
     if not doc.get("title"):
         problems.append("title: give the workflow a title")
-    from .states import unknown
+    from .states import placed, unknown
     problems += unknown("workflow", doc, "workflow", ("steps",))  # steps: refused below, in words of its own
     trig = doc.get("trigger", {}) or {}
     if not isinstance(trig, dict):
@@ -651,7 +651,9 @@ def parse(source: str, catalog=None) -> Workflow:
                         "start_guard; it needs one")
     inputs = []
     for spec in doc.get("input", []) or []:
+        since = len(problems)
         problems += check_spec(spec)
+        placed(problems, since, "input")
         if spec.get("name"):
             inputs.append(normalize(spec))
     if "steps" in doc:  # the form workflows were once written in: its steps are what the states and edges compile to
@@ -665,6 +667,7 @@ def parse(source: str, catalog=None) -> Workflow:
     steps: list[Step] = []
     seen = set()
     for i, raw in enumerate(doc.get("steps", []) or []):
+        since = len(problems)
         sid = str(raw.get("id", ""))
         where = f"step {sid or i + 1}"
         if not ID.fullmatch(sid):
@@ -677,6 +680,7 @@ def parse(source: str, catalog=None) -> Workflow:
         kind = raw.get("kind", "task")
         if kind not in KINDS:
             problems.append(f"{where}: kind is one of {', '.join(KINDS)}")
+            placed(problems, since, *raw["place"])
             continue
         flds = []
         for spec in raw.get("fields", []) or []:
@@ -950,6 +954,7 @@ def parse(source: str, catalog=None) -> Workflow:
                     expr.check(cond)
                 except expr.ExprError as exc:
                     problems.append(f"{where}: {label}: {exc}")
+        placed(problems, since, *raw["place"])
         steps.append(step)
     ids = {s.id for s in steps}
     for s in steps:

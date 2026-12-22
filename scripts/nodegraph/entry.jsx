@@ -414,7 +414,7 @@ const at = (ev) => { const p = ev.changedTouches ? ev.changedTouches[0] : ev; re
 const DRAWN = 16;  // the least a pointer travels from a port for it to be a wire, and not a press
 let graphs = 0;
 
-function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick, onConnect, onDelete, storageKey }) {
+function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick, onConnect, onDelete, storageKey, pointer }) {
   const box = useRef(null), after = useRef(null), from = useRef(null);
   const editing = !!onConnect;
   const flow = useReactFlow();
@@ -489,8 +489,7 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
     return () => { el.removeEventListener("touchstart", down, { capture: true }); el.removeEventListener("touchmove", move, { capture: true }); };
   }, []);
 
-  const pointer = useRef(false);
-  useEffect(() => {
+  useEffect(() => {  // whether the last thing done was with a pointer: then what takes focus is not moved to
     const down = () => { pointer.current = true; }, key = () => { pointer.current = false; };
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("keydown", key, true);
@@ -604,10 +603,11 @@ function create(el, props) {
   let failed = null;  // a drawing that cannot be made is thrown to the caller, which says so on the page
   const root = createRoot(el, { onUncaughtError: (err) => { failed = err; } });
   let now = { ...props };
+  const pointer = { current: false };
   const render = () => {
     failed = null;
     flushSync(() => root.render(
-      <ReactFlowProvider><Graph {...now} onPick={(pick, how) => now.onPick && now.onPick(pick, how)} /></ReactFlowProvider>));
+      <ReactFlowProvider><Graph {...now} pointer={pointer} onPick={(pick, how) => now.onPick && now.onPick(pick, how)} /></ReactFlowProvider>));
     if (failed) throw failed;
   };
   render();
@@ -615,7 +615,7 @@ function create(el, props) {
     update(next) { now = { ...now, ...next }; render(); },
     focus(pick) {
       const n = el.querySelector(`[data-pick="${CSS.escape(pick)}"]`);
-      if (n) n.focus({ preventScroll: true });
+      if (n) { pointer.current = false; n.focus({ preventScroll: true }); }  // focus asked for: it is brought into view
       return !!n;
     },
     destroy() { root.unmount(); el.textContent = ""; },

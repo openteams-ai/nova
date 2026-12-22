@@ -983,6 +983,7 @@ overflow:hidden;cursor:pointer}
 .ng .ng-row.plain .ng-text{line-height:15px}.ng .ng-row.plain .ng-l+.ng-l{padding-left:10px}
 .ng .ng-mark{flex:none;width:14px;height:14px;border-radius:var(--radius-xs);background:var(--ki-automation);color:var(--ki-fg);
 font:700 12px/14px var(--font-sans);text-align:center}
+.ng .ng-mark.k-problem{background:var(--danger-fg);color:var(--surface)}
 .ng .ng-mark.k-task{background:var(--ki-task)}.ng .ng-mark.k-gate{background:var(--ki-gate)}
 .ng .ng-ai{flex:none;padding:0 4px;border-radius:var(--radius-xs);background:var(--discovery-bg);color:var(--discovery-fg);font:800 12px/14px var(--font-sans)}
 .ng .ng-empty{padding:0 10px;color:var(--subtle);line-height:19px}
@@ -1121,6 +1122,8 @@ flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .ed-bar:has(.ed-problems){position:static}
 .ed-bar .status{flex:1;min-width:min(220px,100%)}.ed-bar input{width:auto;flex:1;min-width:min(200px,100%);margin:0}
 .ed-problems{margin:4px 0 0;padding-left:16px;color:var(--danger-fg)}
+.ed-go{all:unset;cursor:pointer;vertical-align:top;text-decoration:underline;overflow-wrap:anywhere}
+.ed-go:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .bad-json{border-color:var(--danger)!important}
 
 /* ---- the record type builder: the form, and what modules added beside it (read only) */
@@ -2300,6 +2303,7 @@ function editor(root, boot) {
   let sel = null;  // what the panel edits: { type: "start" | "state" | "work" | "edge" | "do", obj, owner }
   let tab = wf ? "visual" : "toml", lastSent = null, lastRes = null, timer = null, checking = 0;
   let sayers = [];  // the panel's "reads as" lines, refreshed when the hub says the conditions
+  let bad = new Set(), lastShown = null;  // the parts of the model the problems shown are about
 
   const canvas = root.querySelector(".wf-canvas"), panel = root.querySelector("#wf-panel");
   const tomlBox = root.querySelector("#wf-toml"), status = root.querySelector("#wf-status");
@@ -2484,33 +2488,37 @@ function editor(root, boot) {
       return pick;
     };
     chosen.clear(); stages.clear(); marked = null;
+    const flawed = (o) => bad.has(o), ailing = (o) => (flawed(o) ? " — has a problem" : "");
+    const flag = { t: "!", k: "problem" };
     const boxes = [...ns.values()].map((n) => {
       const box = { id: n.id, kind: n.kind, w: n.w, h: n.h };
-      if (n.kind === "start") return Object.assign(box, { pill: true, title: "Enters", on: isSel(n.obj),
-        label: "Where a record enters", pick: can("start", () => choose("start", wf.start), wf.start) });
+      if (n.kind === "start") return Object.assign(box, { pill: true, title: (flawed(n.obj) ? "! " : "") + "Enters", on: isSel(n.obj),
+        label: "Where a record enters" + ailing(n.obj), pick: can("start", () => choose("start", wf.start), wf.start) });
       if (n.kind === "do") {
         const a = n.obj;
-        return Object.assign(box, { mark: { t: "A", k: "automation" }, title: n.tl, lines: n.sl, on: isSel(a),
+        return Object.assign(box, { mark: flawed(a) ? flag : { t: "A", k: "automation" }, title: n.tl, lines: n.sl, on: isSel(a),
           tip: `${stepTitle(a)} — done automatically (${doKind(a)})${a.when ? ", only when " + said(a.when) : ""}`,
-          label: "Automation: " + stepTitle(a), pick: can(keyOf("do", a, n.owner), () => choose("do", a, n.owner), a) });
+          label: "Automation: " + stepTitle(a) + ailing(a), pick: can(keyOf("do", a, n.owner), () => choose("do", a, n.owner), a) });
       }
       const s = n.obj, ends = !outOf(s.id).length, note = automated(s) ? "automated" : ends ? "ends here" : "";
       const ins = n.ins.map((a, k) => ({  // a record already further on enters here, when its condition holds
         h: LINE + STEP * (n.inLines[k].length - 1), lines: n.inLines[k].map((t) => ({ t, s: true })), on: isSel(a),
-        title: `${stepTitle(a)}: a record enters here when ${said(a.when)}`, label: "Enters here: " + stepTitle(a),
+        title: `${stepTitle(a)}: a record enters here when ${said(a.when)}`, label: "Enters here: " + stepTitle(a) + ailing(a),
+        mark: flawed(a) ? flag : undefined,
         pick: can(`in:${s.id}:${k}`, () => choose("do", a, wf.start), a) }));
       const rows = n.rows.map((r) => {
         const w = r.w, ki = r.kind === "gate" ? ["gate", "D"] : r.kind === "task" ? ["task", "T"] : ["automation", "A"];
         const who = det && det.states[s.id] && (det.states[s.id].agents || {})[w.id];  // the agents that could take it, by name
-        return { h: r.h, mark: { t: ki[1], k: ki[0] }, lines: r.lines, ai: r.ai, on: isSel(w) || (!!sel && sel.anchor === w.id),
+        return { h: r.h, mark: flawed(w) ? flag : { t: ki[1], k: ki[0] }, lines: r.lines, ai: r.ai, on: isSel(w) || (!!sel && sel.anchor === w.id),
           title: stepTitle(w) + (w.role ? " · " + roleName(w.role) : "") + (timingOf(w) ? " — " + timingOf(w) : "")
             + (r.ai ? " — an agent here could do it" + (who && who.length ? ": " + who.join(", ") : "") : ""),
-          label: `${ki[0] === "gate" ? "Decision" : ki[0] === "task" ? "Task" : "Automation"}: ${stepTitle(w)}`,
+          label: `${ki[0] === "gate" ? "Decision" : ki[0] === "task" ? "Task" : "Automation"}: ${stepTitle(w)}${ailing(w)}`,
           pick: can(`work:${s.id}:${w.id}`, () => choose("work", w, s), w) };
       });
-      return Object.assign(box, { title: fit(stateName(s.id), n.w - 24 - (note ? textWidth(note, S_FONT) + 8 : 0), N_FONT),
-        note, tone: TONES[s.tone] || "default", rows: [...ins, ...rows], lines: s.work.length ? [] : [ends ? "No work here" : "No work here: it waits"],
-        on: isSel(s), tip: stateName(s.id) + (s.help ? " — " + s.help : ""), label: "State: " + stateName(s.id),
+      const tag = flawed(s) ? "! problem" : note;
+      return Object.assign(box, { title: fit(stateName(s.id), n.w - 24 - (tag ? textWidth(tag, S_FONT) + 8 : 0), N_FONT),
+        note: tag, tone: TONES[s.tone] || "default", rows: [...ins, ...rows], lines: s.work.length ? [] : [ends ? "No work here" : "No work here: it waits"],
+        on: isSel(s), tip: stateName(s.id) + (s.help ? " — " + s.help : ""), label: "State: " + stateName(s.id) + ailing(s),
         connect: !ro, pick: can("state:" + s.id, () => choose("state", s), s) });
     });
     for (const n of ns.values()) if (n.kind === "state") stages.set(n.id, n.obj);
@@ -2520,7 +2528,8 @@ function editor(root, boot) {
       used.add(id);
       wires.push(Object.assign({ id, from, to }, o));
     };
-    const named = (text, tip, label, pick, fn, obj) => ({ text: fit(text, 210, L_FONT), tip, label, pick: can(pick, fn, obj) });
+    const named = (text, tip, label, pick, fn, obj) => ({ text: fit((flawed(obj) ? "! " : "") + text, 210, L_FONT), tip,
+      label: label + ailing(obj), pick: can(pick, fn, obj) });
     // a name alone ("Withdraw the submission") is the same on many ways: what is read aloud says from where to where
     const fromTo = (e, to) => ", from " + stateName(e.from) + (to ? " to " + stateName(to) : ", not going anywhere yet");
     const byId = new Map(boxes.map((b) => [b.id, b]));
@@ -2676,21 +2685,52 @@ function editor(root, boot) {
         if (!agentWork || now.size !== agentWork.size || [...now].some((x) => !agentWork.has(x))) { agentWork = now; fresh = true; }
       }
       if (fresh) { showGraph(); for (const [n, get] of sayers) n.textContent = get(); }
-      showProblems(res.problems || [res.error || "could not check"], res.ends);
+      showProblems(res.problems || [res.error || "could not check"], res.ends, res.places);
       return res;
     } catch (e) {
       checked.textContent = "Could not reach Nova to check the workflow.";
     }
   }
-  function showProblems(problems, ends) {
+  // a problem that is about one part of the workflow is a button that leads to it, and the graph marks that part
+  const about = (at) => (at.length ? selectionAt(at) : { obj: null });  // [] is the workflow's own settings
+  function lead(where) {
+    const now = about(where.at);
+    if (!now) return;
+    if (now.obj) choose(now.type, now.obj, now.owner); else choose(null);
+    const card = marked && graph && graph.focus(marked) ? canvas.querySelector(`[data-pick="${CSS.escape(marked)}"]`) : null;
+    if (card) card.scrollIntoView({ block: "nearest" });
+    const spot = where.param ? `[data-param="${CSS.escape(where.param)}"]` : where.field ? `[data-k="${CSS.escape(where.field)}"]` : null;
+    const ctl = spot && panel.querySelector(`${spot} :is(input:not([disabled]), select, textarea)`);
+    if (!ctl) return focusHeading(false);
+    ctl.focus({ preventScroll: true });
+    ctl.scrollIntoView({ block: "nearest" });
+  }
+  function problemItem(words, where) {
+    if (where && "type" in where) return el("li", {}, "In the record type, not in this workflow: " + words + " ",
+      where.href ? el("a", { href: where.href, target: "_blank" }, "Open the record type") : null);
+    const there = where && tab === "visual" && wf && about(where.at);
+    if (!there) return el("li", {}, words);
+    return el("li", {}, el("button", { type: "button", class: "ed-go", onclick: () => {
+      const now = about(where.at);  // the list may be a moment behind the model: never lead to another part
+      if (now && now.obj === there.obj) lead(where); } }, words));
+  }
+  function showProblems(problems, ends, where) {
+    lastShown = [problems, ends, where];
+    where = where || [];
+    const was = bad;
+    bad = new Set(tab === "visual" && wf ? where.map((w) => w && w.at && (about(w.at) || {}).obj).filter(Boolean) : []);
     checked.textContent = "";
-    if (!problems.length) {
+    if (problems.length && where.length === problems.length && where.every((w) => w && w.needs === "record")) {
+      checked.append(el("span", { class: "loz" }, "one thing to choose"), " ",
+        problemItem("Choose what this workflow is about.", where[0]).firstChild);
+    } else if (!problems.length) {
       checked.append(el("span", { class: "loz success" }, "ready"), " Nova accepts this workflow. Say what changes and propose it.");
       if (ends && ends.length) checked.append(el("div", { class: "muted" }, "Where a record ends: " + ends.join(", ") + ". Nothing starts work there again."));
     } else {
       checked.append(el("span", { class: "loz removed" }, problems.length + (problems.length === 1 ? " problem" : " problems")),
-        el("ul", { class: "ed-problems" }, problems.map((p) => el("li", {}, p))));
+        el("ul", { class: "ed-problems" }, problems.map((p, i) => problemItem(p, where[i]))));
     }
+    if (was.size !== bad.size || [...bad].some((o) => !was.has(o))) showGraph();
   }
 
   // ---- small bound controls
@@ -2700,7 +2740,7 @@ function editor(root, boot) {
       oninput: (ev) => { obj[k] = o.number ? (ev.target.value === "" ? undefined : Number(ev.target.value)) : ev.target.value; changed(false); } };
     if (o.onchange) { delete attrs.oninput; attrs.onchange = (ev) => o.onchange(ev.target.value); }
     const ctl = o.area ? el("textarea", Object.assign({ rows: o.rows || 3 }, attrs)) : el("input", Object.assign({ type: o.number ? "number" : "text" }, attrs));
-    return el("label", {}, label, ctl, o.help ? el("small", {}, o.help) : null, o.says ? saysLine(obj, k) : null);
+    return el("label", { "data-k": k }, label, ctl, o.help ? el("small", {}, o.help) : null, o.says ? saysLine(obj, k) : null);
   }
   function saysLine(obj, k) {  // a condition, in words, under the box it is typed in
     const get = () => (obj[k] ? "Reads as: " + said(obj[k]) : "");
@@ -2713,7 +2753,7 @@ function editor(root, boot) {
     const s = el("select", { onchange: (ev) => { obj[k] = ev.target.value || undefined; if (o.after) o.after(); changed(!!o.rebuild); } },
       o.blank !== undefined ? el("option", { value: "" }, o.blank) : null,
       options.map(([v, t]) => el("option", { value: v, selected: String(obj[k] ?? "") === String(v) ? "selected" : null }, t)));
-    return el("label", {}, label, s, o.help ? el("small", {}, o.help) : null);
+    return el("label", { "data-k": k }, label, s, o.help ? el("small", {}, o.help) : null);
   }
   function checks(label, obj, k, options, o) {
     o = o || {};
@@ -2723,7 +2763,7 @@ function editor(root, boot) {
         const now = new Set(obj[k] || []); ev.target.checked ? now.add(v) : now.delete(v);
         obj[k] = options.map(([x]) => x).filter((x) => now.has(x)).concat([...now].filter((x) => !options.some(([y]) => y === x)));
         changed(false); } }), t)) : el("span", { class: "muted" }, o.none || "none"));
-    return el("label", {}, label, box, o.help ? el("small", {}, o.help) : null);
+    return el("label", { "data-k": k }, label, box, o.help ? el("small", {}, o.help) : null);
   }
   function csv(label, obj, k, o) {
     o = o || {};
@@ -2732,7 +2772,7 @@ function editor(root, boot) {
       o.help ? el("small", {}, o.help) : null);
   }
   function bool(label, obj, k, o) {
-    return el("label", { class: "radio" }, el("input", { type: "checkbox", checked: !!obj[k],
+    return el("label", { class: "radio", "data-k": k }, el("input", { type: "checkbox", checked: !!obj[k],
       onchange: (ev) => { obj[k] = ev.target.checked; changed(!!(o && o.rebuild)); } }), label);
   }
   const TYPES = ["string", "text", "number", "decimal", "boolean", "choice", "list", "date", "datetime", "member"];
@@ -2941,7 +2981,7 @@ function editor(root, boot) {
     const rows = b.inputs.map((f) => {
       const cur = s.params[f.name];
       const ph = f.default !== undefined && f.default !== null ? `default: ${f.default}` : (f.choices ? f.choices.join(" | ") : "");
-      return el("label", {}, el("span", {}, el("code", {}, f.name), " ", el("span", { class: "muted" }, f.type + (f.required ? ", required" : ""))),
+      return el("label", { "data-param": f.name }, el("span", {}, el("code", {}, f.name), " ", el("span", { class: "muted" }, f.type + (f.required ? ", required" : ""))),
         el("input", { type: "text", value: cur === undefined ? "" : String(cur), placeholder: ph,
           oninput: (ev) => { const v = paramValue(f, ev.target.value); if (v === undefined) delete s.params[f.name]; else s.params[f.name] = v; changed(false); } }),
         f.help ? el("small", {}, f.help) : null);
@@ -3381,6 +3421,7 @@ function editor(root, boot) {
       showGraph(); renderPanel(); restart();
     }
     syncTabs();
+    if (lastShown) showProblems(...lastShown);  // buttons in the diagram, plain words beside the text
   }));
   if (tabList) tabList.addEventListener("keydown", (ev) => {
     const i = tabs.indexOf(document.activeElement);
@@ -3401,7 +3442,7 @@ function editor(root, boot) {
   });
   showGraph(); renderPanel(); restart();
   if (boot.problems && boot.problems.length) {
-    showProblems(boot.problems);
+    showProblems(boot.problems, null, boot.places);
     lastSent = JSON.stringify(tab === "toml" || !wf ? { source: tomlBox.value } : { model: wf });
   } else check();
 }

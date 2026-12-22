@@ -366,6 +366,22 @@ def _loops(edges: list[dict], order: list[str], first=None) -> set:
     return out
 
 
+class Problem(str):
+    """A problem of a workflow, in its words, that also knows which part of the document it is about (``place``:
+    ``("state", i)``, ``("work", i, j)``, ``("edge", i)``, ``("do", i, j)`` with ``i`` -1 for ``[start]``, or
+    ``("input",)``), by position, since ids may be missing or twice while someone is writing."""
+
+    def __new__(cls, words: str, place: tuple = ()):
+        self = super().__new__(cls, words)
+        self.place = place
+        return self
+
+
+def placed(problems: list, since: int, *place) -> None:
+    """Say that the problems added after the first ``since`` are about ``place``; one that says where already keeps it."""
+    problems[since:] = [p if isinstance(p, Problem) else Problem(p, place) for p in problems[since:]]
+
+
 def _additions(raw_states: list, raw_edges: list, problems: list[str]) -> tuple[list, list]:
     """What a module adds to a workflow another part of the organization owns (``extends/workflows/<id>.json``,
     appended to its text): new states and edges, and work on a state it has (``[[state]] state = "<id>"`` with its
@@ -480,6 +496,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     if not isinstance(raw_edges, list) or not all(isinstance(e, dict) for e in raw_edges):
         problems.append("edge: a list of edges ([[edge]]), each with its id, from and to")
         return [], {}
+    state_at = [i for i, x in enumerate(raw_states) if "state" not in x]  # positions as written
+    edge_at = [i for i, x in enumerate(raw_edges) if "edge" not in x]
     raw_states, raw_edges = _additions(raw_states, raw_edges, problems)
     acts_only = isinstance(start, dict) and not start.get("to") and bool(start.get("do")) \
         and not raw_states and not raw_edges  # a workflow that only acts (a sweep): it ends once [start] has run
@@ -489,15 +507,19 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         start = {"to": None}
     state_ids = [str(s.get("id", "")) for s in raw_states]
     known = set(state_ids)
-    for sid in state_ids:
+    for i, sid in enumerate(state_ids):
+        since = len(problems)
         if not sid:
             problems.append("state: give every state its id, the value its record's state field takes")
         _plain_id(f"state {sid}", sid, problems)
+        placed(problems, since, "state", state_at[i])
     if len(known) != len(state_ids):
-        problems.append("state: two states share an id")
+        twice = next(i for i, sid in enumerate(state_ids) if sid in state_ids[:i])
+        problems.append(Problem("state: two states share an id", ("state", state_at[twice])))
     edges: list[dict] = []
     edge_ids: set = set()
     for i, e in enumerate(raw_edges):
+        since = len(problems)
         eid = str(e.get("id", ""))
         where = f"edge {eid or i + 1}"
         frm, to = e.get("from"), e.get("to")
@@ -516,6 +538,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         edges.append({"id": eid, "label": str(e.get("label") or eid.replace("-", " ").capitalize()),
                       "from": frm, "to": to, "when": e.get("when") or None, "help": str(e.get("help") or ""),
                       "do": _automations(e, where, problems)})
+        placed(problems, since, "edge", edge_at[i])
     if start.get("to") is not None and start["to"] not in known:
         problems.append(f"start: to {start['to']!r} is not one of the workflow's states")
     entry = {"id": START, "label": str(start.get("label") or "Filed"), "from": None, "to": start.get("to"),
@@ -540,7 +563,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     routes: dict[str, dict] = {}  # automated state -> the step that decides which edge it leaves by
     lands: dict[str, list[str]] = {sid: [] for sid in state_ids}  # state -> steps that may move the record there
     shape_states = []
-    for s in raw_states:
+    for si, s in enumerate(raw_states):
+        since = len(problems)
         sid = str(s.get("id", ""))
         if set(s) - {"id", "label", "tone", "work", "help"}:
             problems.append(f"{state_said(sid)}: a state takes id, label, tone, help and work (what is done there)")
@@ -569,7 +593,8 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         # a state's only task is its edge's move; where there is more work (side by side, or once per person
         # beside another task) the edge's own move step waits for all of it, and no one task moves the record
         alone = len(ws) == 1
-        for w in ws:
+        for wi, w in enumerate(ws):
+            before = len(problems)
             w = dict(w)
             where = f"{state_said(sid)}: work {w.get('title') or w.get('id', '?')}"
             if w.get("kind", "task") not in ("task", "gate", "automation", "wait"):
@@ -603,7 +628,10 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 w["state"], w["on_edge"] = outs[0]["to"], outs[0]["id"]
             if not automated and alone and len(outs) == 1 and w.get("kind", "task") == "task" and not outs[0]["when"]:
                 w["edge_label"] = outs[0]["label"]  # what the button that does it says, as an outcome's label would
+            w["place"] = ("work", state_at[si], wi)
             compiled.append(w)
+            placed(problems, before, *w["place"])
+        placed(problems, since, "state", state_at[si])
         works[sid] = compiled
         shape_states.append({"id": sid, "label": s.get("label"), "tone": s.get("tone"), "help": str(s.get("help") or ""),
                              "work": [w.get("id") for w in compiled], "out": [e["id"] for e in outs],
@@ -614,11 +642,12 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
             rid = ROUTE.format(state=sid)
             routes[sid] = {"id": rid, "title": f"Choose the way out of {names.get(sid, sid)}", "kind": "automation",
                            "route": [[e["id"], e["when"]] for e in outs], "after": [w.get("id") for w in compiled],
-                           "needs": [w.get("id") for w in compiled]}
+                           "needs": [w.get("id") for w in compiled], "place": ("state", state_at[si])}
             for e in outs:
                 e["route"] = f"{rid}.edge == '{e['id']}'"
     # each edge's automations, then the step that moves the record along it
-    for e in [entry, *edges]:
+    for ei, e in enumerate([entry, *edges]):
+        at_edge = edge_at[ei - 1] if ei else -1  # -1: [start]
         frm_works = works.get(e["from"], []) if e["from"] else []
         anchors = [w.get("id") for w in frm_works]
         first = anchors  # what the edge's steps wait for: the work, and the choice of the way out if one is made
@@ -633,8 +662,9 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         e["steps"], e["lands"] = [], [e["to"]] if e["to"] else []
         for j, a in enumerate(e["do"]):
             if not isinstance(a, dict):
-                problems.append(f"edge {e['id']}: do is a list of automations ([[edge.do]])")
+                problems.append(Problem(f"edge {e['id']}: do is a list of automations ([[edge.do]])", ("edge", at_edge)))
                 continue
+            since = len(problems)
             a = dict(a)
             said = e["label"] if e["label"] != e["id"].replace("-", " ").capitalize() else e["id"]   # by its title when it has one
             where = f"edge {said}: automation {a.get('title') or a.get('id', j + 1)}"
@@ -669,7 +699,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                 problems.append(f"{where}: a diversion says when it diverts the record (\"when\": \"...\"); to always "
                                 f"send it there, make it the edge's own to")
             own = a.get("when")
-            a.update(kind="automation", after=first + [d for d in done if not anyway or d in waits or _reads(a, d)],
+            a.update(kind="automation", place=("do", at_edge, j), after=first + [d for d in done if not anyway or d in waits or _reads(a, d)],
                      when=_cond(chosen, own),
                      needs=list(anchors),
                      on_edge=e["id"])
@@ -680,13 +710,15 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
                     lands.setdefault(to, []).append(a.get("id"))
                 if to not in e["lands"]:
                     e["lands"].append(to)
+            placed(problems, since, "do", at_edge, j)
             steps.append(a)
             done.append(a.get("id"))
             e["steps"].append(a.get("id"))
             if on_fail:  # never runs on its own: the engine does it when the automation fails
                 steps.append({"id": FAILED.format(step=a.get("id")), "kind": "automation", "state": on_fail,
                               "title": f"Move to {names.get(on_fail, on_fail)} ({a.get('title') or a.get('id')} failed)",
-                              "after": [a.get("id")], "needs": [a.get("id")], "on_edge": e["id"], "when": "false"})
+                              "after": [a.get("id")], "needs": [a.get("id")], "on_edge": e["id"], "when": "false",
+                              "place": a["place"]})
                 if (e["id"], on_fail) not in loops:
                     lands.setdefault(on_fail, []).append(FAILED.format(step=a.get("id")))
                 if on_fail not in e["lands"]:
@@ -694,7 +726,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         if e["to"]:
             arrive = ARRIVE.format(edge=e["id"])
             steps.append({"id": arrive, "title": f"Move to {names.get(e['to'], e['to'])}", "kind": "automation",
-                          "state": e["to"],
+                          "state": e["to"], "place": ("edge", at_edge) if ei else ("start",),
                           "after": first + done, "needs": list(anchors), "on_edge": e["id"],
                           "when": _cond(chosen, *[f"not ({d})" for d in diverts if d])})
             if (e["id"], e["to"]) not in loops:
@@ -702,12 +734,12 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         e["ends_pass"] = sorted({t for (eid, t) in loops if eid == e["id"]})
     # the work on each state follows every step that may move the record there
     work_steps = []
-    for sid in state_ids:
+    for si, sid in enumerate(state_ids):
         for w in works.get(sid, []):
             w["after"] = list(lands.get(sid, []))
             if not w["after"]:
-                problems.append(f"{state_said(sid)}: no edge leads into it, so its work is never done: add an edge whose "
-                                f"to is {sid!r}, or make it the start's to")
+                problems.append(Problem(f"{state_said(sid)}: no edge leads into it, so its work is never done: add an "
+                                        f"edge whose to is {sid!r}, or make it the start's to", ("state", state_at[si])))
             work_steps.append(w)
     shape = {"start": entry, "states": shape_states, "edges": edges}
     return work_steps + list(routes.values()) + steps, shape
