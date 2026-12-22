@@ -2420,25 +2420,32 @@ function editor(root, boot) {
   const SW = 236, AW = 200, AH = 46, LINE = 19, LINE2 = 32, STEP = 15;  // STEP: a further quiet line
   // the boxes are parts of the page, so their words keep to the page's type scale
   const W_FONT = FONT(12, 500), S_FONT = FONT(12, 500), N_FONT = FONT(14, 600), B_FONT = FONT(12, 600), L_FONT = FONT(12, 600);
+  // what a proposed version adds or changes (boot.marks, nova/web/flow_changes.py): said before the part's name in
+  // the drawing, and in its accessible name
+  const marks = boot.marks || {};
+  const mk = (kind, o) => (marks[kind] || {})[o.id];
+  const marked_ = (m, t) => (m ? m + ": " + t : t);
+  const saidNew = (m, t) => (m ? t + ", " + m.toLowerCase() : t);
   function workLines(w, kind, room) {  // a work's title and who does it: one line when they fit, else two
+    const title = marked_(mk("work", w), stepTitle(w));
     const who = kind === "task" || kind === "gate" ? (w.role ? roleName(w.role) : "") : kind === "wait" ? timingOf(w) || "waits" : "";
-    const one = stepTitle(w) + (who ? " · " + who : "");
+    const one = title + (who ? " · " + who : "");
     if (textWidth(one, W_FONT) <= room) return [{ t: one }];
-    if (!who) return wrapText(stepTitle(w), room, W_FONT, 2).map((t) => ({ t }));
-    return [{ t: fit(stepTitle(w), room, W_FONT) }, { t: fit(who, room, S_FONT), s: true }];
+    if (!who) return wrapText(title, room, W_FONT, 2).map((t) => ({ t }));
+    return [{ t: fit(title, room, W_FONT) }, { t: fit(who, room, S_FONT), s: true }];
   }
   const ACTION_NAMES = { "record.update": "Changes the record", "record.create": "Makes a record", "record.child": "Makes a record under it",
     "record.comment": "Writes a comment", "record.advance": "Moves a record on", "message.send": "Sends a message",
     "notice.send": "Tells people", "workflow.start": "Starts a workflow", "context.set": "Keeps values", "booking.book": "Books a slot" };
   const actionName = (id) => ACTION_NAMES[id] || human(String(id).split(".").pop());  // words, never the action's id
   const doKind = (a) => a.block ? ((cat.blocks || {})[a.block] || {}).title || "a block" : a.action ? actionName(a.action) : "automation";
-  const inWords = (a) => wrapText("↳ enters here when " + said(a.when), SW - 22, S_FONT, 2);
+  const inWords = (a) => wrapText("↳ " + marked_(mk("do", a), "enters here when " + said(a.when)), SW - 22, S_FONT, 2);
   function nodes() {
     const ns = new Map();
     const add = (n) => { while (ns.has(n.id)) n.id += "'"; ns.set(n.id, n); return n; };  // an id typed twice is two boxes
     const entries = new Map(), diverts = [];
     for (const a of wf.start.do) if (routeOnly(a) && stateById(a.to)) (entries.get(a.to) || entries.set(a.to, []).get(a.to)).push(a);
-    add({ id: "@start", kind: "start", obj: wf.start, w: 96, h: 40 });
+    add({ id: "@start", kind: "start", obj: wf.start, w: marks.start ? 156 : 96, h: 40 });
     for (const s of wf.state) {
       const ins = entries.get(s.id) || [], inLines = ins.map(inWords);
       const rows = s.work.map((w) => {
@@ -2459,7 +2466,7 @@ function editor(root, boot) {
           return;
         }
         // its title in whole words on up to three lines, and when it runs (or what does it) on up to two
-        const tl = wrapText(stepTitle(a), AW - 46, B_FONT, 3), sl = wrapText(a.when ? "only when " + said(a.when) : doKind(a), AW - 46, S_FONT, 2);
+        const tl = wrapText(marked_(mk("do", a), stepTitle(a)), AW - 46, B_FONT, 3), sl = wrapText(a.when ? "only when " + said(a.when) : doKind(a), AW - 46, S_FONT, 2);
         ids.push(add({ id: `a:${on}:${a.id}`, kind: "do", obj: a, owner: e, w: AW, h: AH + 15 * (tl.length - 1) + STEP * (sl.length - 1), tl, sl }).id);
       });
       if (e.to && stateById(e.to)) ids.push("s:" + e.to);
@@ -2486,18 +2493,19 @@ function editor(root, boot) {
     chosen.clear(); stages.clear(); marked = null;
     const boxes = [...ns.values()].map((n) => {
       const box = { id: n.id, kind: n.kind, w: n.w, h: n.h };
-      if (n.kind === "start") return Object.assign(box, { pill: true, title: "Enters", on: isSel(n.obj),
-        label: "Where a record enters", pick: can("start", () => choose("start", wf.start), wf.start) });
+      if (n.kind === "start") return Object.assign(box, { pill: true, title: marked_(marks.start, "Enters"), on: isSel(n.obj),
+        label: saidNew(marks.start, "Where a record enters"), pick: can("start", () => choose("start", wf.start), wf.start) });
       if (n.kind === "do") {
         const a = n.obj;
         return Object.assign(box, { mark: { t: "A", k: "automation" }, title: n.tl, lines: n.sl, on: isSel(a),
           tip: `${stepTitle(a)} — done automatically (${doKind(a)})${a.when ? ", only when " + said(a.when) : ""}`,
-          label: "Automation: " + stepTitle(a), pick: can(keyOf("do", a, n.owner), () => choose("do", a, n.owner), a) });
+          label: saidNew(mk("do", a), "Automation: " + stepTitle(a)), pick: can(keyOf("do", a, n.owner), () => choose("do", a, n.owner), a) });
       }
-      const s = n.obj, ends = !outOf(s.id).length, note = automated(s) ? "automated" : ends ? "ends here" : "";
+      const s = n.obj, ends = !outOf(s.id).length;
+      const note = [mk("state", s), automated(s) ? "automated" : ends ? "ends here" : ""].filter(Boolean).join(" · ");
       const ins = n.ins.map((a, k) => ({  // a record already further on enters here, when its condition holds
         h: LINE + STEP * (n.inLines[k].length - 1), lines: n.inLines[k].map((t) => ({ t, s: true })), on: isSel(a),
-        title: `${stepTitle(a)}: a record enters here when ${said(a.when)}`, label: "Enters here: " + stepTitle(a),
+        title: `${stepTitle(a)}: a record enters here when ${said(a.when)}`, label: saidNew(mk("do", a), "Enters here: " + stepTitle(a)),
         pick: can(`in:${s.id}:${k}`, () => choose("do", a, wf.start), a) }));
       const rows = n.rows.map((r) => {
         const w = r.w, ki = r.kind === "gate" ? ["gate", "D"] : r.kind === "task" ? ["task", "T"] : ["automation", "A"];
@@ -2505,12 +2513,12 @@ function editor(root, boot) {
         return { h: r.h, mark: { t: ki[1], k: ki[0] }, lines: r.lines, ai: r.ai, on: isSel(w) || (!!sel && sel.anchor === w.id),
           title: stepTitle(w) + (w.role ? " · " + roleName(w.role) : "") + (timingOf(w) ? " — " + timingOf(w) : "")
             + (r.ai ? " — an agent here could do it" + (who && who.length ? ": " + who.join(", ") : "") : ""),
-          label: `${ki[0] === "gate" ? "Decision" : ki[0] === "task" ? "Task" : "Automation"}: ${stepTitle(w)}`,
+          label: saidNew(mk("work", w), `${ki[0] === "gate" ? "Decision" : ki[0] === "task" ? "Task" : "Automation"}: ${stepTitle(w)}`),
           pick: can(`work:${s.id}:${w.id}`, () => choose("work", w, s), w) };
       });
       return Object.assign(box, { title: fit(stateName(s.id), n.w - 24 - (note ? textWidth(note, S_FONT) + 8 : 0), N_FONT),
         note, tone: TONES[s.tone] || "default", rows: [...ins, ...rows], lines: s.work.length ? [] : [ends ? "No work here" : "No work here: it waits"],
-        on: isSel(s), tip: stateName(s.id) + (s.help ? " — " + s.help : ""), label: "State: " + stateName(s.id),
+        on: isSel(s), tip: stateName(s.id) + (s.help ? " — " + s.help : ""), label: saidNew(mk("state", s), "State: " + stateName(s.id)),
         connect: !ro, pick: can("state:" + s.id, () => choose("state", s), s) });
     });
     for (const n of ns.values()) if (n.kind === "state") stages.set(n.id, n.obj);
@@ -2532,7 +2540,8 @@ function editor(root, boot) {
       const when = e.when ? (auto ? " — when " : " — offered only when ") + said(e.when) : auto ? " — otherwise" : "";
       const more = (auto ? "; taken automatically, with no one's click" : "") + (n ? `; runs ${n} automation${n === 1 ? "" : "s"} on the way` : "");
       const tip = (c.type === "start" ? "where a record enters" : name + when) + more;
-      const label = c.type === "start" ? tip : name + fromTo(e, stateById(e.to) && e.to) + when + more;
+      const m = c.type !== "start" && mk("edge", e);
+      const label = c.type === "start" ? tip : saidNew(m, name + fromTo(e, stateById(e.to) && e.to) + when + more);
       const pickE = () => choose(c.type === "start" ? "start" : "edge", e);
       const pickKey = c.type === "start" ? "start" : "edge:" + e.id;
       const way = c.type === "start" ? "start" : "e:" + e.id, own = way + ":1";  // own: the wire that carries the name
@@ -2549,14 +2558,14 @@ function editor(root, boot) {
       }
       for (let i = 1; i < c.ids.length; i++) {  // its name on its first leg
         wire(way + ":" + i, c.ids[i - 1], c.ids[i], Object.assign({ cond, on, auto },
-          i === 1 && c.type !== "start" ? Object.assign(named(name, tip, label, pickKey, pickE, e), { count: n }) : {}));
+          i === 1 && c.type !== "start" ? Object.assign(named(marked_(m, name), tip, label, pickKey, pickE, e), { count: n }) : {}));
       }
     }
     for (const d of diverts) {  // a way the edge may go instead, when its condition holds
       const tip = `${stepTitle(d.a)}: ${edgeName(d.e)} goes to ${stateName(d.a.to)} instead when ${said(d.a.when)}`;
-      const label = stepTitle(d.a) + fromTo(d.e, d.a.to) + (d.e.to ? " instead of " + stateName(d.e.to) : "") + ", on " + edgeName(d.e) + ", when " + said(d.a.when);
+      const label = saidNew(mk("do", d.a), stepTitle(d.a) + fromTo(d.e, d.a.to) + (d.e.to ? " instead of " + stateName(d.e.to) : "") + ", on " + edgeName(d.e) + ", when " + said(d.a.when));
       wire(`d:${d.e.id}:${d.a.id}`, d.from, d.to, Object.assign({ cond: true, alt: true, on: isSel(d.a) },
-        named(stepTitle(d.a), tip, label, keyOf("do", d.a, d.e), () => choose("do", d.a, d.e), d.a)));
+        named(marked_(mk("do", d.a), stepTitle(d.a)), tip, label, keyOf("do", d.a, d.e), () => choose("do", d.a, d.e), d.a)));
     }
     for (const n of ns.values()) if (n.kind === "do") {  // an automation that sends the record on, or back when it fails
       for (const [k, fail] of [["to", false], ["on_fail", true]]) {

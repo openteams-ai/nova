@@ -558,10 +558,11 @@ def test_a_large_workflow_is_read_stage_by_stage_with_every_stop_named_apart(mon
 def test_two_automations_that_would_go_by_one_name_are_told_apart(firm):  # noqa: F811
     source = firm.workflow("flows-trip")[1]["source"]
     assert '"Make a leg for each row"' in source
-    firm.propose_workflow(firm.member("lee"), source.replace('"Make a leg for each row"', '"Clear the draft"'), "Twice the same")
+    twice = source.replace('"Make a leg for each row"', '"Tidy"').replace('"Clear the draft"', '"Tidy"')  # both changed
+    firm.propose_workflow(firm.member("lee"), twice, "Twice the same")
     got = served(firm, "/workflows/flows-trip", TWICE, 1440, 900)
     assert got.get("error") is None, got.get("error")
-    said = "Automation: Clear the draft, on Make the legs and start from Reviewing legs"
+    said = "Automation: Tidy, changed, on Make the legs and start from Reviewing legs"
     assert got["names"][:2] == [said, said + " (2)"]
 
 

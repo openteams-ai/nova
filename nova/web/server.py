@@ -55,6 +55,7 @@ from ..hub import Denied, Duplicate, HubError, Invalid, NotFound, ProviderMissin
 from ..models import default_model
 from ..store import RUNS_NEWEST, Transient
 
+CHANGES_SHOWN = 6  # of a proposed workflow's changes, before the rest fold
 PROXIED_HEADER = "x-nova-proxied"  # set by the listener when the peer is this machine or a private network (a proxy)
 CLIENT_HEADER = "x-nova-client"  # the address a request came from, as the listener saw it (it overwrites any)
 
@@ -98,7 +99,7 @@ from .structure_pages import StructurePages
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
-from . import source_words
+from . import flow_changes, source_words
 from ..groups import GROUP_TYPE
 from .tapas_pages import NotAdmitted, TapasPages
 from .calendar_pages import CalendarPages
@@ -4459,18 +4460,19 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 '<b class="auto-tag">auto</b> taken with no one\'s click: the record leaves by itself</span>'
                 '<span><b class="n-mark">A 2</b> a way out that runs 2 automations</span></div>')
 
-    def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", version: int = 0) -> str:
+    def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", version: int = 0, marks=None) -> str:
         """The workflow as a node graph (states, the automations on the way, the ways out), read only, drawn by the
         vendored ``nodegraph.js`` from the model the editor's script makes of it; without the script, its states as a
         list. Boxes a person drags stay where they put them, in their browser, for this ``version``. Each state, way out and place a record enters opens a panel of its
         details (``FlowDetails``: built here, from the compiled workflow, and put in the page with the graph). They
         open under the graph: a page has no side column.
-        ``uid`` tells two graphs of one page apart (the proposed versions are drawn under the active one)."""
+        ``uid`` tells two graphs of one page apart (the proposed versions are drawn under the active one).
+        ``marks``: what a proposed version adds or changes (``flow_changes``), said on those parts."""
         data = remarks.loads(source)
         boot = json.dumps({"data": data, "catalog": self._catalog(), "problems": [], "words": condition_words(
                                data, lambda c: cond_words(wf, c, self.hub.record_type).removeprefix("when ")),
                            "old": False, "readonly": True, "agent_work": sorted(self._agent_work(wf)),
-                           "details": self.flow_details(wf), "graph": f"nova.graph.{wf.id}.v{version}"},
+                           "details": self.flow_details(wf), "graph": f"nova.graph.{wf.id}.v{version}", "marks": marks},
                           default=str).replace("</", "<\\/")
         return (f'<div class="wf-view" data-wf-view="{e(uid)}-boot"><div class="wf-split">'
                 f'<div class="flowwrap wf-canvas"></div>'
@@ -4509,9 +4511,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 who = wf.deadline_escalate_to or hub.organization.get("escalation_role")
                 dl.append(("Deadline", e(f"done within {duration_text(wf.deadline)}"
                                          + (f"; if not, {names.get(who, who)} is told" if who else ""))))
-        rows = []
+        rows, proposals = [], []  # a proposal stands under the table: in a cell, a phone cut its words off
         for v in versions:
-            extra = ""
             if v["status"] == "proposed":
                 impact = hub.agent_impact(wid, v["version"])
                 diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
@@ -4532,23 +4533,24 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     withdraw = (f'<form method="post" action="/workflows/{e(wid)}/{v["version"]}/withdraw" class="inline">'
                                 f'<label>Why <input name="reason"></label> <button class="secondary">'
                                 f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
+                words, marks = self._what_changes(v, versions, diff)
                 try:
                     pwf, _ = hub.workflow(wid, v["version"])
                     # drawn as the active one is, and as clickable: an approver reads what each automation does first
-                    pflow = ('<h3>The proposed flow</h3>' + (self._workflow_graph(pwf, v["source"], "", f"v{v['version']}", v["version"])
-                                                             if pwf.shape else self._flow(pwf, legend=False)))
+                    pflow = '<h3>The proposed flow</h3>' + (
+                        self._workflow_graph(pwf, v["source"], "", f"v{v['version']}", v["version"], marks)
+                        if pwf.shape else self._flow(pwf, legend=False))
                 except (NotFound, Invalid):  # a proposal today's rules no longer pass: its text below, no drawing
                     pflow = ""
-                extra = (f'<div class="card"><h3>What changes for agents</h3>'
-                         f'{self.from_chat_note("workflow", wid, v["version"], v["author"])}{impact_html}{pflow}<details><summary>'
-                         f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
-                         f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
+                chat = self.from_chat_note("workflow", wid, v["version"], v["author"])
+                proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}{words}'
+                                 f'<h3>What changes for agents</h3>{impact_html}{pflow}'
+                                 f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
-                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>'
-                        + (f'<tr><td colspan="5">{extra}</td></tr>' if extra else ""))
+                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>')
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
-                    f'<th>Approved by</th></tr>{"".join(rows)}</table></div>')
+                    f'<th>Approved by</th></tr>{"".join(rows)}</table>{"".join(proposals)}</div>')
         main.append(self.retire_section(req, "workflows", wid, wf is not None))
         if wf is None and any(v["status"] == "retired" for v in versions):
             main.insert(0, '<div class="flash warning" role="status"><p>This workflow was retired: it is no longer '
@@ -5527,6 +5529,25 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                         f'<td>{self._event_words(ev, me, memo, raw=raw) if data else ""}</td></tr>')
         return ('<table><tr><th>#</th><th>at</th><th>who</th><th>what</th><th>on</th><th>because</th><th></th></tr>'
                 + "".join(rows) + "</table>")
+
+    def _what_changes(self, v: dict, versions: list[dict], diff: str) -> tuple[str, dict]:
+        """A proposed workflow version against the one in force: the words above its graph, the text's diff folded
+        under them, and the marks of the graph."""
+        active = next((x for x in versions if x["status"] == "active"), None)
+        try:
+            lines, marks = flow_changes.compare(active and active["source"], v["source"], duration_text)
+        except (remarks.TextError, AttributeError, TypeError):  # a text that does not read: only its diff
+            lines, marks = ["This text cannot be compared part by part: read it below."], {}
+        said = ""
+        if active:
+            later = ", which was approved after this one was proposed" if active["version"] > v["version"] else ""
+            said = f'<p class="muted">Compared with v{active["version"]}, the version in force{later}.</p>'
+        items = [f"<li>{e(n)}</li>" for n in lines]
+        more = (f'<details><summary>{len(items) - CHANGES_SHOWN} more</summary><ul>{"".join(items[CHANGES_SHOWN:])}</ul>'
+                '</details>') if len(items) > CHANGES_SHOWN + 1 else ""
+        first = "".join(items[:CHANGES_SHOWN] if more else items)
+        return (f'<div class="wf-changes"><h3>What changes</h3>{said}<ul>{first}</ul>{more}<details><summary>The text, '
+                f'line by line</summary><pre class="diff">{self._diff(diff)}</pre></details></div>', marks)
 
     # ------------------------------------------------------------------------------------------ workflows
     @staticmethod

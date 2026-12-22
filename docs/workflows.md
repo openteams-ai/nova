@@ -395,6 +395,13 @@ then Enter or Space). Its details open in the page's right-hand column on a wide
 narrow one; the graph stays in view with the selection marked. Escape or **Close** puts them away and gives focus back
 to what was selected; selecting the same thing again does too.
 
+Under **Versions**, each proposed version says **What changes** from the version in force, in the order of the flow:
+stages, work, ways out and automations that are new, changed or removed, and settings such as the title or the deadline.
+Its graph says **New** or **Changed** on those parts, in words and in their accessible names; what was removed is only
+in the words. Parts are matched by id, so a part given a new id is one removed and one new; remarks and order are no
+change, except the order of an automated stage's work and ways out and of the automations on a way. The text's diff is
+folded under the words (**The text, line by line**). With no version in force, everything is new and nothing is marked.
+
 What the marks on the graph say:
 
 - **AI** on a piece of work: an active agent of this organization could take it (hover for the agents' names).
