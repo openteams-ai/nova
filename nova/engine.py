@@ -49,7 +49,7 @@ from .states import ARRIVE, FAILED
 from .db import utcnow
 from .store import DuplicateKey, RUNS_NEWEST, RUNS_OLDEST
 from .backends import backend_for, _timeout as engine_timeout
-from .fields import FieldError, coerce, from_run, json_schema
+from .fields import ONCE, FieldError, coerce, from_run, json_schema
 from .pack import taken
 from . import decimals
 
@@ -700,8 +700,8 @@ def act_record_advance(engine, run, step, params, actor):
                 view = engine._build_step_view(actor, item, wrun, wf, wstep)
             except ProviderMissing as exc:
                 return no(f"'{wstep.title}' cannot be checked now, so it is not taken: {exc}", "not-running")
-            problems = guard(values, {**view, "by": {"id": actor["id"], "kind": "automation"}},
-                             **taken(guard, hub=hub)) or []
+            problems = engine._to_refuse(actor, item, guard(values, {**view, "by": {"id": actor["id"], "kind": "automation"}},
+                                                            **taken(guard, hub=hub)) or [])
             if problems:
                 raise Invalid("the answer does not pass the step's checks", problems)
     if edge["to"] == to:  # as a person's finish says it: the move would fail after the step
@@ -6411,6 +6411,30 @@ class Engine:
         self.hub.db.surviving(lambda: self.hub.track.append(member, "item.answer_refused", f"item:{item_id}",
                                                             run_id=item["run_id"], cause=item.get("cause"), data=data))
 
+    # where a take of an item begins or ends: after any of these, whoever answers it has not yet been told what was
+    # wrong. Finishing open work claims it first (``_complete``), so a completion needs no entry of its own
+    TAKE_ENDS = ("item.claimed", "item.released", "item.escalated")
+
+    def _to_refuse(self, member: dict, item: dict, problems: list) -> list:
+        """What of a step's guard's ``problems`` refuses this answer, in the words given to whoever answered. One marked
+        ``ONCE`` (``nova/fields.py``) refuses only an agent, and only while no answer of its has been refused on this
+        take of the item (``TAKE_ENDS``): the first answer is refused with every problem, the mark taken off, and the next
+        with the unmarked ones alone. Whether it was told is read from the track (``item.answer_refused``, which Nova
+        writes itself for every answer of an agent's it refuses, however the answer came), never from the client. A
+        person, a model acting for one and a workflow's own answer are not refused for a marked problem."""
+        if not any(str(p).startswith(ONCE) for p in problems):
+            return problems
+        if member.get("kind") == "agent" and not self._refused_on_this_take(member, item):
+            return [str(p).removeprefix(ONCE) for p in problems]
+        return [p for p in problems if not str(p).startswith(ONCE)]
+
+    def _refused_on_this_take(self, member: dict, item: dict) -> bool:
+        subject, events = f"item:{item['id']}", self.hub.db.events
+        ended = next(iter(events.find({"subject": subject, "action": {"$in": list(self.TAKE_ENDS)}},
+                                      sort=[("seq", -1)], limit=1)), None)
+        return events.count({"subject": subject, "action": "item.answer_refused", "actor": member["id"],
+                             "seq": {"$gt": ended["seq"] if ended else 0}}) > 0
+
     def _picking(self, item_id: str, outcome: str, assign: dict | None, required: bool, member: dict | None = None):
         """While a transition is made: the people chosen for the work it sets going, checked, for ``_route``. A step
         finished with no choice of its own inside a transition already being made (a move on the record's page that
@@ -6473,8 +6497,8 @@ class Engine:
             if guard:  # it sees what the answerer was shown, and who answers (a person or an agent)
                 # a model is not the person a guard may ask for
                 by = {"id": member["id"], "kind": "agent" if acting.is_model(member) else member["kind"]}
-                problems = guard(values, {**ctxview, "by": by},
-                                 **taken(guard, hub=hub)) or []
+                problems = self._to_refuse(member, item, guard(values, {**ctxview, "by": by},
+                                                               **taken(guard, hub=hub)) or [])
                 if problems:
                     raise Invalid("the answer does not pass the step's checks", problems)
             self._require_exit(member, item, step, values.get("outcome"))
@@ -6587,8 +6611,9 @@ class Engine:
             values = {"outcome": outcome, "comment": comment or ""}
             guard = hub.pack.guards.get(step.skill) if step.checked and hub.pack and step.skill else None
             if guard:  # the skill's guard sees the decision as it sees a task's answer, before anything is signed
-                problems = guard(dict(values), {**self.context(member, item_id), "by": {"id": member["id"], "kind": member["kind"]}},
-                                 **taken(guard, hub=hub)) or []
+                problems = self._to_refuse(member, item, guard(
+                    dict(values), {**self.context(member, item_id), "by": {"id": member["id"], "kind": member["kind"]}},
+                    **taken(guard, hub=hub)) or [])
                 if problems:
                     raise Invalid("the answer does not pass the step's checks", problems)
             refused = self._refused_move(run, step, values, member)

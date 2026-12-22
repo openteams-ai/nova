@@ -10,7 +10,8 @@ on, so a refused move can be shown.
 import pytest
 
 from conftest import M, item_for, give_workflow_to, set_access
-from nova import web_access
+from nova import acting, web_access
+from nova.fields import ONCE
 from nova.following import following_of
 
 CHORE = '''id = "Chore"
@@ -485,6 +486,26 @@ def test_a_guard_that_refuses_fails_the_calling_step_in_its_words_and_changes_no
     assert st["state"] == "failed" and "does not pass the step's checks" in st["error"]
     assert "the note must name the room swept" in st["error"]
     assert _status(hub, ref) == "working" and hub.engine.run(_run(hub, ref)["id"])["steps"]["do"]["state"] == "active"
+
+
+def test_a_workflow_s_own_answer_is_not_refused_for_a_problem_to_be_fixed_if_possible(guarded, monkeypatch):
+    hub = guarded  # no one can be asked to fix it, so the calling step does not fail for it
+    monkeypatch.setitem(hub.pack.guards, "workshop-reading-triage", lambda values, ctxview: [ONCE + "the note reads badly"])
+    ref = _chore(hub, hours=2)
+    _go(hub, ref, "working")
+    run = _go(hub, ref, "checking", ANSWER)
+    assert _said(hub, run)["advanced"] is True and _status(hub, ref) == "checking"
+
+
+def test_a_model_acting_for_a_person_is_not_refused_for_one_either(guarded, monkeypatch):
+    hub = guarded  # it is the person, not an agent: nothing on the track would say it had been told
+    monkeypatch.setitem(hub.pack.guards, "workshop-reading-triage", lambda values, ctxview: [ONCE + "the note reads badly"])
+    ref = _chore(hub, hours=2)
+    _go(hub, ref, "working")
+    item = item_for(hub, _run(hub, ref), "do")
+    with acting.acting_for(hub, M(hub, "amara"), "assistant") as held:
+        hub.engine.complete(held, item, {"note": "Swept the yard"})
+    assert _status(hub, ref) == "checking"
 
 
 def test_a_guard_whose_code_is_not_running_leaves_the_work_not_taken(guarded, monkeypatch):

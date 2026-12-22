@@ -682,3 +682,60 @@ def test_an_entity_bomb_in_another_encoding_is_refused(fig):
             '<svg xmlns="http://www.w3.org/2000/svg"><text>&a;</text></svg>').encode("utf-16")
     with pytest.raises(fig.FigureError, match="not UTF-8"):
         fig.clean_svg(bomb)
+
+
+# ------------------------------------------------------------------------------------------------- check: before it is placed
+TINY = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 80" width="680" height="80">'
+        '<text x="20" y="40" font-size="6">Intake desk</text></svg>')
+
+
+def test_check_says_nothing_of_a_figure_that_reads_well(fig):
+    assert fig.check("svg", example_of(fig.GUIDE)) == []
+    assert fig.check("chart", BAR) == [] and fig.check("chart", json.dumps(GANTT)) == []
+
+
+def test_check_gives_why_a_figure_cannot_be_drawn_in_draw_s_words(fig):
+    for kind, source in (("svg", "<svg"), ("chart", "not JSON"), ("photo", "x"), ("svg", None),
+                         ("dot", 'digraph { a [image="x.png"] }')):
+        with pytest.raises(fig.FigureError) as said:
+            fig.draw(kind, source)
+        assert fig.check(kind, source) == [str(said.value)]
+
+
+def test_check_gives_what_is_wrong_with_the_drawing_at_the_width_it_is_placed_at(fig):
+    (said,) = fig.check("svg", TINY)
+    assert said == fig.problems(fig.draw("svg", TINY)["svg"])[0] and "too small to read" in said
+    assert fig.check("svg", TINY, width_pt=1000) == []
+
+
+def test_check_sends_nothing_to_collabora(fig, monkeypatch):
+    def never(*a, **kw):
+        raise AssertionError("a check converts nothing")
+    monkeypatch.setenv("NOVA_COLLABORA_URL", "http://127.0.0.1:1")
+    monkeypatch.setattr(cool, "convert", never)
+    assert fig.check("chart", BAR) == []
+    with pytest.raises(AssertionError, match="converts nothing"):
+        fig.draw("chart", BAR)
+
+
+def test_check_finds_no_fault_in_dot_where_graphviz_is_missing_or_will_not_run(fig, monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert fig.check("dot", "digraph { a -> b }") == []
+    (tmp_path / "dot").write_text("not a program")
+    (tmp_path / "dot").chmod(0o755)
+    assert fig.check("dot", "digraph { a -> b }") == []
+    assert "read a file" in fig.check("dot", 'digraph { a [image="x.png"] }')[0]   # the source's own faults are still said
+
+
+def test_check_raises_for_nothing(fig, monkeypatch):
+    def broken(source):
+        raise KeyError("x")
+    monkeypatch.setattr(fig, "_draw_chart", broken)
+    assert fig.check("chart", BAR) == ["The figure could not be drawn: simplify its source, or give it as another kind of figure."]
+
+
+def test_an_ordinary_dot_graph_with_default_settings_passes_and_a_very_wide_one_is_too_small(fig, need_dot):
+    assert fig.check("dot", 'digraph { "Request received" -> "Triage" -> "Work plan"; "Triage" -> "Ask again" [label="missing"] }') == []
+    assert fig.check("dot", 'digraph { rankdir=LR; node [shape=box]; "Sensor" -> "Edge computer" -> "Store" -> "Dashboard" }') == []
+    wide = "digraph { rankdir=LR; " + " -> ".join(f'"Step number {i}"' for i in range(8)) + " }"
+    assert "too small to read" in fig.check("dot", wide)[0]
