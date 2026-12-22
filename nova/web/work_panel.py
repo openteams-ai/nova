@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import html
 import re
+import textwrap
 
 from .. import clock, schema
 from .. import workflows as wfmod
@@ -527,7 +528,7 @@ class WorkPanel:
             own = any(x.get("id") not in rt.lifecycle["states"] for x in (wf.shape.get("states") or []))
             outline = (f'<details class="lc-moves"{" open" if own else ""}><summary>Its workflow, stage by stage</summary>'
                        f'{self._states_view(wf, marks, me)}</details>')
-        life = f'{self.lifecycle_svg(rt, st, journey)}{self._lifecycle_table(rt, st)}'
+        life = f'{self._lifecycle_drawing(rt, st, journey)}{self._lifecycle_table(rt, st)}'
         if own:
             life = f'<details class="lc-moves"><summary>Its status, as a document</summary>{life}</details>'
         stop = hub.stops_of(me, [rec]).get(ref)
@@ -570,8 +571,8 @@ class WorkPanel:
         return ('<details class="lc-moves"><summary>Every move, in words</summary><div class="tablewrap"><table>'
                 '<tr><th>From</th><th>To</th><th>Button</th><th>Who</th></tr>' + "".join(rows) + "</table></div></details>")
 
-    MAP_W, MAP_H, MAP_GX, MAP_GY = 150, 40, 26, 50
     MAP_START = "\x00start"  # the map's own node for where a record begins: no state has this name
+    MAP_W, MAP_TITLE = 190, 24  # a state's card: its width in the map, and about how many letters a line takes
 
     def lifecycle_graph(self, rt) -> dict:
         """A type's states and moves as the map draws them: ``{"nodes", "edges": {(a, b): [move]}, "start": [state],
@@ -603,19 +604,17 @@ class WorkPanel:
         endings = [s for s in states if s not in leaves and s not in start]
         return {"nodes": states, "edges": edges, "start": start, "endings": endings, "any": anywhere}
 
-    def lifecycle_svg(self, rt, st, journey: dict | None = None) -> str:
-        """The map: states as boxes in rows from where a record starts down to where it ends (``flowmap.layout``:
-        no arrow crosses a box), moves as arrows. Drawn over it, the way this record came (``journey``, from
-        ``Hub.record_journey``): its moves numbered in order and named as History names them (of two moves between
-        the same states, the one it made), the states it has been in solid and the rest faint, where it is now
-        ringed. The moves a person can make from here are in the accent colour and named; moves only its workflow
-        makes are dashed. Every other arrow says what it is when pointed at. A way to an ending (cancelled, entered
-        in error) that many states have is not an arrow from each: the state says it in small words, so the map
-        keeps to the ways a record usually goes."""
-        from . import flowmap
+    def lifecycle_map(self, rt, st, journey: dict | None = None) -> dict:
+        """The map, as the node graph's plain data (``window.NovaNodeGraph``): states as boxes, moves as wires, left
+        to right from where a record starts to where it ends. Drawn over it, the way this record came (``journey``,
+        from ``Hub.record_journey``): its moves numbered in order and named as History names them (of two moves
+        between the same states, the one it made), the states it has not been in quiet, where it is now ringed. The
+        moves a person can make from here are in the accent colour and named; moves only its workflow makes are
+        dashed. Every other wire says what it is when pointed at. A way to an ending (cancelled, entered in error)
+        that many states have is not a wire from each: the state says it, so the map keeps to the ways a record
+        usually goes. What the colour or the line says, the box or the wire also says in words (``label``)."""
         g = self.lifecycle_graph(rt)
         states, edges, START = g["nodes"], dict(g["edges"]), self.MAP_START
-        W, H = self.MAP_W, self.MAP_H
         # the way it came: each change of state in order (a stop only its workflow keeps is no state of the map)
         been = [s for s in (journey or {}).get("stages") or [] if s["kind"] == "lifecycle" and s["state"] in states]
         walked = [s["state"] for s in been]
@@ -652,31 +651,48 @@ class WorkPanel:
             if pair not in drawn:
                 drawn[pair] = list(g["any"].get(pair[1], [])) or edges.get(pair) or []
         # one arrow from Start: to where this record began (else where the type says a record begins); the other
-        # states a record can start in say so when pointed at, and keep their heavier edge
+        # states a record can start in say so when pointed at
         begin = entered or next(iter(g["start"]), None)
         pairs = ([(START, begin)] if begin else []) + list(drawn)
         joined = {x for pair in pairs for x in pair} | set(said) | set(g["any"]) | crowded | visited | {st}
         states = [s for s in states if s in joined]  # a value no move reaches or leaves is no part of the map
-        fed = {b for _, b in pairs}
-        lay = flowmap.layout([START, *states], pairs, [START], last=[s for s in g["endings"] if s not in fed],
-                             w=W, h=H, gx=self.MAP_GX, gy=self.MAP_GY)
         own = self.hub._own_workflow(rt)
-        begin_label = ((getattr(own, "shape", None) or {}).get("start") or {}).get("label") if own else None
-        runs_of = {x["id"]: len(x.get("steps") or []) for x in ((getattr(own, "shape", None) or {}).get("edges") or [])}
-        short = lambda words, n=24: words if len(words) <= n else words[:n - 1] + "…"
-        paths, tags = [], []
-        for (a, b) in pairs:
-            pts = lay["routes"][(a, b)]
+        shape = (getattr(own, "shape", None) or {}) if own else {}
+        begin_label = (shape.get("start") or {}).get("label")
+        runs_of = {x["id"]: len(x.get("steps") or []) for x in shape.get("edges") or []}
+        key = lambda s: "start" if s == START else f"s:{s}"
+        wrap = lambda words, lines: textwrap.wrap(words, self.MAP_TITLE, max_lines=lines, placeholder="…")
+        nodes = [{"id": "start", "kind": "start", "w": 96, "h": 40, "pill": True, "title": "Start",
+                  "label": "Start: where a record begins"}]
+        for s in states:
+            also = [rt.state_label(b) for b in said.get(s, [])]
+            if s in g["any"] and (s not in visited or s == st):
+                note = "from any state"
+            elif also:
+                note = "or: " + ", ".join(also)
+            else:
+                note = ""
+            current, unseen = s == st, bool(journey) and s not in visited
+            heading = wrap(rt.state_label(s), 2) or [s]
+            lines = (wrap(note, 2) if note else []) + (["where it is now"] if current else [])
+            words = [rt.state_label(s), "where it is now" if current else "", note,
+                     "a record can start here" if s in g["start"] else "",
+                     "not been there" if unseen else "been there" if journey and not current else ""]
+            label = "; ".join(x for x in words if x)
+            nodes.append({"id": key(s), "kind": "state", "w": self.MAP_W, "title": heading, "lines": lines,
+                          "h": max(24, 15 * len(heading) + 8) + (15 * len(lines) + 9 if lines else 6),
+                          "tone": self._state_tone(s, rt), "current": current, "dim": unseen and not current,
+                          "label": label, "tip": label})
+        wires = []
+        for a, b in pairs:
+            wire = {"id": f"w{len(wires)}", "from": key(a), "to": key(b)}
+            wires.append(wire)
             if a == START:
                 on = b == entered
-                cls = "lc-edge begin" + (" route" if on else " dim" if journey else "")
-                paths.append(f'<path class="{cls}" d="{flowmap.path_d(pts)}" marker-end="url(#lc-arrow'
-                             f'{"-route" if on else ""})"><title>A {e(self._lower(rt.label))} can start as '
-                             f'{e(rt.state_label(b))}</title></path>')
+                wire.update(trail=on, dim=bool(journey) and not on,
+                            tip=f"A {self._lower(rt.label)} can start as {rt.state_label(b)}")
                 if on and begin_label:
-                    x, y = lay["labels"][(a, b)]
-                    tags.append((0, f'<g class="lc-tag route"><text class="lc-name" x="{x + 8:.1f}" '
-                                    f'y="{y + 3.5:.1f}">{e(short(begin_label))}</text></g>'))
+                    wire.update(text=begin_label, label=f"{begin_label}: where it began, as {rt.state_label(b)}")
                 continue
             moves = drawn[(a, b)]
             auto = bool(moves) and all(t["by"] == "workflow" for t in moves)
@@ -685,73 +701,43 @@ class WorkPanel:
             names = list(dict.fromkeys(t["label"] for t in moves if t.get("label"))) or ["Moved"]
             ran = sum(runs_of.get(t.get("edge"), 0) for t in moves)
             made = took.get((a, b))  # the moves it made here, not the first of the moves between the two
-            cls = "lc-edge" + (" auto" if auto else "") + (" here" if mine else "") + (" route" if came else "") \
-                + (" dim" if journey and not came and not mine else "")
-            mark = "-route" if came else "-here" if mine else ""
-            how = ("its workflow makes it" + (f", running {ran} automation{'s' if ran != 1 else ''}" if ran else "")) \
-                if auto else "made by hand"
-            paths.append(f'<path class="{cls}" d="{flowmap.path_d(pts)}" marker-end="url(#lc-arrow{mark})">'
-                         f'<title>{e(rt.state_label(a))} to {e(rt.state_label(b))}: {e("; ".join(names))} '
-                         f'({e(how)})</title></path>')
-            if came or mine:
-                x, y = lay["labels"][(a, b)]
-                num = ""
-                if came:
-                    nums = ", ".join(str(n) for n in came)
-                    wide = 12 + 6 * len(nums)
-                    num = (f'<rect class="lc-num" x="{x - wide / 2:.1f}" y="{y - 8:.1f}" width="{wide}" height="16" '
-                           f'rx="8"/><text class="lc-num" x="{x:.1f}" y="{y + 3.5:.1f}">{e(nums)}</text>')
-                    x += wide / 2 + 4
-                if made:
-                    ran = sum(runs_of.get(t.get("edge"), 0) for t in moves if t.get("label") in made)
-                words = short("; ".join(made) if made else names[0]) + (f" ⚙{ran}" if ran else "")
-                anchor = "" if came else ' text-anchor="middle"'
-                tags.append((min(came) if came else 10 ** 6,  # read in the order it went, then what is open
-                             f'<g class="lc-tag{" route" if came else " here"}">{num}'
-                             f'<text class="lc-name" x="{x:.1f}" y="{y + 3.5:.1f}"{anchor}>{e(words)}</text></g>'))
-        nodes = []
-        tone = lambda s: self._state_tone(s, rt)
-        sx, sy = lay["pos"][START]
-        nodes.append(f'<g class="lc-begin"><rect x="{sx + W / 2 - 30:.1f}" y="{sy + H - 22:.1f}" width="60" height="22" '
-                     f'rx="11"/><text x="{sx + W / 2:.1f}" y="{sy + H - 7:.1f}">Start</text></g>')
-        for s in states:
-            x, y = lay["pos"][s]
-            also = [rt.state_label(b) for b in said.get(s, [])]
-            if s in g["any"] and (s not in visited or s == st):
-                note = "from any state"
-            elif also:
-                note = "or: " + ", ".join(also)
-            else:
-                note = ""
-            cur = " current" if s == st else ""
-            cls = f"lc-node {tone(s)}" + (" start" if s in g["start"] else "") \
-                + (" dim" if journey and s not in visited else "") + cur
-            name_y = y + (H / 2 + 4 if not note else 17)
-            title = rt.state_label(s) + (" (where it is now)" if cur else "") + (f"; {note}" if note else "") \
-                + ("; a record can start here" if s in g["start"] else "")
-            nodes.append(f'<g class="{cls}"><title>{e(title)}</title><rect x="{x:.1f}" y="{y:.1f}" width="{W}" '
-                         f'height="{H}" rx="4"/><text x="{x + W / 2:.1f}" y="{name_y:.1f}">'
-                         f'{e(short(rt.state_label(s), 22).upper())}</text>'
-                         + (f'<text class="lc-note" x="{x + W / 2:.1f}" y="{y + 31:.1f}">{e(short(note, 30))}</text>'
-                            if note else "") + "</g>")
-        width, height = lay["width"], lay["height"]
-        marker = lambda mid, cls: (
-            f'<marker id="{mid}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" '
-            f'markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="lc-head{cls}"/></marker>')
-        went = (f'; it went {e(", then ".join(rt.state_label(s) for s in walked))}' if len(walked) > 1 else "")
+            runs = lambda n: f"running {n} automation{'s' if n != 1 else ''}"
+            how = ("its workflow makes it" + (f", {runs(ran)}" if ran else "")) if auto else "made by hand"
+            ends = f"{rt.state_label(a)} to {rt.state_label(b)}"
+            wire.update(auto=auto, on=mine and not came, dim=bool(journey) and not came and not mine,
+                        tip=f"{ends}: {'; '.join(names)} ({how})")
+            if not came and not mine:
+                continue
+            if made:
+                ran = sum(runs_of.get(t.get("edge"), 0) for t in moves if t.get("label") in made)
+            text = "; ".join(made) if made else names[0]
+            step = ""
+            if came:
+                nums = [str(n) for n in came]
+                wire["num"] = ", ".join(nums)
+                step = (f"step {nums[0]}" if len(nums) == 1 else
+                        f"steps {', '.join(nums[:-1])} and {nums[-1]}") + " of the way it came"
+            if ran:
+                wire["count"] = ran
+            wire.update(text=text, label=", ".join(x for x in (
+                f"{text}: {ends}", step, "a move you can make from here" if mine else "",
+                "only its workflow makes it" if auto else "", runs(ran) if ran else "") if x))
+        went = f'; it went {", then ".join(rt.state_label(s) for s in walked)}' if len(walked) > 1 else ""
+        label = (f'How {self._lower(rt.label)} records move: {", ".join(rt.state_label(s) for s in states)}{went}; '
+                 f'now {rt.state_label(st)}')
+        return {"nodes": nodes, "edges": wires, "label": label}
+
+    def _lifecycle_drawing(self, rt, st, journey: dict | None = None) -> str:
+        """The map (``lifecycle_map``) where the page's script draws it, with its key."""
+        graph = self.lifecycle_map(rt, st, journey)
         legend = ['<span class="lc-key cur"></span> where it is now']
-        if route:
+        if any(w.get("num") for w in graph["edges"]):
             legend.append('<span class="lc-key came"></span> the way it came, in order')
         legend.append('<span class="lc-key here"></span> a move you can make from here')
         legend.append('<span class="lc-key auto"></span> only its workflow makes it')
-        if journey and any(s not in visited for s in states):
+        if any(w.get("count") for w in graph["edges"]):
+            legend.append('<b class="n-mark">A 2</b> a move that runs 2 automations')
+        if any(n.get("dim") for n in graph["nodes"]):
             legend.append('<span class="lc-key faint"></span> not been there')
-        wide = " data-wide" if width > 640 else ""  # a broad map asks its dialog for room
-        return (f'<div class="lc-wrap"{wide}><svg class="lc-svg" viewBox="0 0 {width:.0f} {height:.0f}" '
-                f'width="{width:.0f}" height="{height:.0f}" style="max-width:{width:.0f}px" role="img" '
-                f'aria-label="How {e(self._lower(rt.label))} records move: '
-                f'{e(", ".join(rt.state_label(s) for s in states))}{went}; now {e(rt.state_label(st))}">'
-                f'<defs>{marker("lc-arrow", "")}{marker("lc-arrow-here", " here")}{marker("lc-arrow-route", " route")}'
-                f'</defs>' + "".join(paths) + "".join(nodes) + "".join(t for _, t in sorted(tags, key=lambda t: t[0]))
-                + "</svg></div>"
-                f'<p class="lc-legend muted small">{" ".join(legend)}</p>')
+        wide = len(graph["nodes"]) > 4  # a broad map asks its dialog for room
+        return self.graph_html(graph, wide=wide) + f'<p class="lc-legend ng-key muted small">{" ".join(legend)}</p>'

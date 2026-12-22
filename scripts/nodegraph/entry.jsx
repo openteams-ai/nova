@@ -35,6 +35,7 @@ const PAD = { top: 52, right: 20, bottom: 24, left: 20 };  // room for the butto
 const NARROW = 700;  // a graph narrower than this has no minimap, a lower box and a smaller first zoom
 // the box's height: at most `fitted` when the whole graph is seen, `long` when only its start is, `narrow` for either
 const HEIGHT = { min: 320, fitted: 760, long: 560, narrow: 440, window: 0.8 };
+const MAP = { w: 160, h: 96, gap: 20 };  // the overview, and the room it takes with its margin
 const NONE = [];
 
 // ---------------------------------------------------------------------------------------------------------- layout
@@ -50,6 +51,7 @@ function textWidth(t, font) {
 function pillWidth(e) {
   if (!e.text) return 0;
   let w = Math.min(PILL_TEXT, textWidth(e.text, `600 12px ${FAMILY}`)) + 20;
+  if (e.num) w += Math.max(16, textWidth(e.num, `800 12px ${FAMILY}`) + 8) + 5;
   if (e.auto) w += textWidth("AUTO", `800 12px ${FAMILY}`) + 5;
   if (e.count) w += 14 + 4 + textWidth(String(e.count), `700 12px ${FAMILY}`) + 5;
   return Math.ceil(w);
@@ -252,23 +254,40 @@ function firstView(nodes, lay, moved, bounds, width) {
   const tall = (zoom, most) => clamp(Math.ceil(bounds.h * zoom) + PAD.top + PAD.bottom, Math.min(HEIGHT.min, most), most);
   const most = within(narrow ? HEIGHT.narrow : HEIGHT.fitted);
   const whole = Math.min((width - PAD.left - PAD.right) / bounds.w, (most - PAD.top - PAD.bottom) / bounds.h);
+  // the current box is never left under the overview, bottom left
+  const uncovered = (view, height) => {
+    const n = nodes.find((x) => x.current);
+    if (!n || narrow) return { height, view };
+    const q = moved[n.id] || lay.at[n.id], left = view.x + q.x * view.zoom, bottom = view.y + (q.y + n.h) * view.zoom;
+    const over = bottom - (height - MAP.h - MAP.gap);
+    return { height, view: left < MAP.w + MAP.gap && over > 0 ? { ...view, y: view.y - over } : view };
+  };
   if (whole >= ZOOM.fit) {
     const height = tall(Math.min(1, whole), most);
-    return { height, view: fitted(bounds, width, height) };
+    return uncovered(fitted(bounds, width, height), height);
   }
   const zoom = narrow ? ZOOM.narrow : ZOOM.wide, height = tall(zoom, within(narrow ? HEIGHT.narrow : HEIGHT.long));
   const where = (n) => moved[n.id] || lay.at[n.id];
-  const first = nodes[0], p = where(first), left = Math.min(...nodes.map((n) => where(n).x));
+  const current = nodes.find((n) => n.current), first = current || nodes[0], p = where(first);
+  let left = Math.min(...nodes.map((n) => where(n).x));
+  const seen = (width - PAD.left - PAD.right) / zoom;
+  if (current && p.x + current.w > left + seen) {  // the current box is further on: open where it is seen, at a column
+    const aim = Math.min(p.x + current.w / 2 - seen / 2, bounds.x + bounds.w - seen);  // in the middle, if it can be
+    const columns = nodes.map((n) => where(n).x).filter((x) => x >= p.x + current.w - seen && x <= p.x);
+    left = columns.length ? columns.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a)) : p.x;
+    // the current box's own column: room before it for the wire that leads in, and no more than the gap between columns
+    if (left === p.x) left = Math.max(aim, p.x - (COLUMNS - 8));
+  }
   let top = Infinity, bottom = -Infinity;  // what the first screenful shows of the flow, to stand in the middle of the box
   for (const n of nodes) {
     const q = where(n);
-    if (!lay.loose.has(n.id) && q.x + n.w / 2 <= left + (width - PAD.left) / zoom) { top = Math.min(top, q.y); bottom = Math.max(bottom, q.y + n.h); }
+    if (!lay.loose.has(n.id) && q.x >= left - 1 && q.x + n.w / 2 <= left + (width - PAD.left) / zoom) { top = Math.min(top, q.y); bottom = Math.max(bottom, q.y + n.h); }
   }
   const room = height - PAD.top - PAD.bottom, middle = PAD.top + room / 2;
   let y = middle - (top + bottom) / 2 * zoom;
-  if ((bottom - top) * zoom > room) y = middle - (p.y + first.h / 2) * zoom;  // too tall: the start in the middle
+  if ((bottom - top) * zoom > room) y = middle - (p.y + first.h / 2) * zoom;  // too tall: the start, or the current box, in the middle
   y = clamp(y, PAD.top - p.y * zoom, height - PAD.bottom - (p.y + first.h) * zoom);
-  return { height, view: { zoom, x: PAD.left - left * zoom, y } };
+  return uncovered({ zoom, x: PAD.left - left * zoom, y }, height);
 }
 
 // positions a person dragged, kept in their browser and only for the same boxes
@@ -309,18 +328,29 @@ function picks(pick, onPick, selected) {
 const Mark = ({ mark }) => <span className={cls("ng-mark", "ki-box", mark.k && "k-" + mark.k)} aria-hidden="true">{mark.t}</span>;
 const Lines = ({ lines }) => lines.map((l, i) => <span key={i} className={cls("ng-l", l.s && "s")}>{l.t ?? l}</span>);
 
+// A card that is one thing: a link (`href`), a button (`pick`), or neither, a named part of the drawing. All three are
+// stops for Tab, so the keyboard goes over the drawing and what it stands on is brought into view.
+function Box({ node: n, own, selected, onPick, children }) {
+  const common = { className: own, "data-node": n.id, title: n.tip, "aria-label": n.label };
+  if (n.href) return <a {...common} href={n.href} draggable={false}>{children}</a>;
+  if (n.pick) return <button {...common} {...picks(n.pick, onPick, selected)}>{children}</button>;
+  return <div {...common} className={cls(own, "ng-still")} role="group" tabIndex={0}>{children}</div>;
+}
+
 const Card = memo(function Card({ data }) {
   const { node: n, selected, onPick, into, out } = data;
-  const own = cls("ng-node", "ng-k-" + n.kind, "ng-tone-" + (n.tone || "default"), n.on && "sel");
+  const own = cls("ng-node", "ng-k-" + n.kind, "ng-tone-" + (n.tone || "default"), n.on && "sel", n.dim && "dim",
+    n.current && "current");
   const title = [].concat(n.title || []);
   let body;
   if (n.pill) {
-    body = <button className={cls(own, "ng-pill")} data-node={n.id} title={n.tip} aria-label={n.label} {...picks(n.pick, onPick, selected)}>
-      <span className="ng-l">{title[0]}</span></button>;
+    body = <Box node={n} own={cls(own, "ng-pill")} selected={selected} onPick={onPick}><span className="ng-l">{title[0]}</span></Box>;
   } else if (!n.rows) {
-    body = <button className={cls(own, "ng-step")} data-node={n.id} title={n.tip} aria-label={n.label} {...picks(n.pick, onPick, selected)}>
-      <span className="ng-head">{n.mark ? <Mark mark={n.mark} /> : null}<span className="ng-titles"><Lines lines={title} /></span></span>
-      <span className="ng-body"><Lines lines={n.lines || NONE} /></span></button>;
+    const lines = n.lines || NONE;
+    body = <Box node={n} own={cls(own, "ng-step", !n.mark && "ng-unmarked")} selected={selected} onPick={onPick}>
+      <span className="ng-head">{n.mark ? <Mark mark={n.mark} /> : null}<span className="ng-titles"><Lines lines={title} /></span>
+        {n.ai ? <span className="ng-ai ai">AI</span> : null}</span>
+      {lines.length ? <span className="ng-body"><Lines lines={lines} /></span> : null}</Box>;
   } else {
     body = <div className={cls(own, "ng-panel")} data-node={n.id} title={n.tip}>
       <button className="ng-head" aria-label={n.label} {...picks(n.pick, onPick, selected)}>
@@ -340,13 +370,17 @@ const Card = memo(function Card({ data }) {
   </>;
 });
 
-const HEADS = ["way", "auto", "alt", "fail", "sel"];
-const headOf = (e) => (e.on ? "sel" : e.fail ? "fail" : e.auto ? "auto" : e.alt || e.muted ? "alt" : "way");
-const kinds = (e) => cls(e.cond && "cond", e.auto && "auto", e.alt && "alt", e.muted && "muted", e.fail && "fail", e.on && "sel");
+const HEADS = ["way", "auto", "alt", "fail", "sel", "trail", "dim"];
+const headOf = (e) => (e.num || e.trail ? "trail" : e.on ? "sel" : e.dim ? "dim" : e.fail ? "fail" : e.auto ? "auto" : e.alt || e.muted ? "alt" : "way");
+const kinds = (e) => cls(e.cond && "cond", e.auto && "auto", e.alt && "alt", e.muted && "muted", e.fail && "fail", e.on && "sel",
+  (e.num || e.trail) && "trail", e.dim && "dim");
 
 const Wire = memo(function Wire({ data }) {
-  return <path className={cls("ng-edge", kinds(data.e))} d={data.d} markerEnd={`url(#${data.head})`} data-from={data.e.from}
-    data-to={data.e.to ?? ""} data-wire={data.e.id} />;
+  return <>
+    <path className={cls("ng-edge", kinds(data.e))} d={data.d} markerEnd={`url(#${data.head})`} data-from={data.e.from}
+      data-to={data.e.to ?? ""} data-wire={data.e.id} />
+    {data.e.tip ? <path className="ng-hit" d={data.d} data-hit={data.e.id}><title>{data.e.tip}</title></path> : null}
+  </>;
 });
 
 // a name on a wire: a part of the drawing of its own, so it can stand in the document after the box its wire leaves
@@ -354,10 +388,14 @@ const Name = memo(function Name({ data }) {
   const { wire: w, selected, onPick } = data;
   const e = w.e, own = cls("ng-label", "nopan", kinds(e));
   const inside = <>
+    {e.num ? <span className="ng-num" aria-hidden={e.label ? "true" : undefined}>{e.num}</span> : null}
     {e.auto ? <span className="auto-t">auto</span> : null}
     {e.count ? <><span className="ng-mark ki-t" aria-hidden="true">A</span><span className="n-t">{e.count}</span></> : null}
     <span className="ng-l">{e.text}</span></>;
-  if (!e.pick) return <span className={own} title={e.tip || e.text} data-wire={e.id}>{inside}</span>;
+  if (!e.pick) {
+    return <span className={own} title={e.tip || e.text} data-wire={e.id} role={e.label ? "img" : undefined}
+      aria-label={e.label}>{inside}</span>;
+  }
   return <button className={own} title={e.tip || e.text} data-wire={e.id} aria-label={e.label || e.tip || e.text}
     {...picks(e.pick, onPick, selected)}>{inside}</button>;
 });
@@ -373,7 +411,7 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
   const [moved, setMoved] = useState(() => kept(storageKey, nodes));
   const [fine] = useState(() => !window.matchMedia("(pointer: coarse)").matches);  // a finger pans; it does not drag boxes
   const zoomKey = useKeyPress(["Meta", "Control"]);
-  const geometry = JSON.stringify([nodes.map((n) => [n.id, n.w, n.h]), edges.map((e) => [e.id, e.from, e.to, e.back, e.text, e.count, e.auto])]);
+  const geometry = JSON.stringify([nodes.map((n) => [n.id, n.w, n.h]), edges.map((e) => [e.id, e.from, e.to, e.back, e.text, e.num, e.count, e.auto])]);
   const lay = useMemo(() => arrange(nodes, edges), [geometry]);
   const { wires, bounds } = draw(nodes, edges, lay, moved);
   const [first, setFirst] = useState(null);
@@ -445,7 +483,7 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
     id: n.id, type: "card", position: moved[n.id] || lay.at[n.id], width: n.w, height: n.h, measured: { width: n.w, height: n.h },
     handles: [{ type: "target", position: Position.Left, x: 0, y: n.h / 2 }, { type: "source", position: Position.Right, x: n.w, y: n.h / 2 }],
     data: { node: n, selected, onPick, into: into.has(n.id), out: out.has(n.id) },
-    className: "ng-tone-" + (n.tone || "default"), domAttributes: none,
+    className: cls("ng-tone-" + (n.tone || "default"), n.current && "current"), domAttributes: none,
   } : {
     id: "ng-name:" + w.e.id, type: "name", position: { x: w.pill.x - w.w / 2, y: w.pill.y - PILL_H / 2 }, width: w.w, height: PILL_H,
     measured: { width: w.w, height: PILL_H }, handles: NONE, draggable: false, zIndex: 1,  // over the boxes
@@ -482,7 +520,7 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
             onClick={() => { setMoved({}); keep(storageKey, nodes, {}); }}>Tidy up</ControlButton>
         </Controls>
         {width >= NARROW ? <MiniMap position="bottom-left" pannable zoomable ariaLabel="Overview of the graph"
-          style={{ width: 160, height: 96 }} nodeClassName={(n) => n.className} nodeBorderRadius={12} /> : null}
+          style={{ width: MAP.w, height: MAP.h }} nodeClassName={(n) => n.className} nodeBorderRadius={12} /> : null}
       </ReactFlow> : null}
       <span className="ng-after" id={`${uid}-after`} tabIndex={-1} ref={after} />
     </div>
