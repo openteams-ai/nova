@@ -328,3 +328,22 @@ def test_the_first_view_shows_the_current_box_however_far_along_it_is(width):
     assert dim[2] and dim[4] == "dashed" and current[3] and current[5] == "3px" and link[0] == "A"
     assert still[:2] == ["BUTTON", None] or still[:2] == ["DIV", "group"]
     assert got["num"][:2] == ["1", "Went, step 1"] and got["trail"]
+
+
+def test_the_overview_never_lies_on_the_current_box():
+    """A current box low in the first column would sit under the overview, bottom left: the view is moved up."""
+    from test_nodegraph_in_browser import played
+    got = played("""run(async () => {
+      const boxes = Array.from({ length: 6 }, (_, i) => ({ id: "f" + i, kind: "do", w: 200, h: 90, title: ["From " + i], label: "From " + i }));
+      boxes.push({ id: "to", kind: "do", w: 200, h: 90, title: ["To"], label: "To" });
+      boxes[0].current = true;  // dagre puts the first lowest
+      boxes.push({ id: "on", kind: "do", w: 200, h: 90, title: ["On"], label: "On" }, { id: "end", kind: "do", w: 200, h: 90, title: ["End"], label: "End" });
+      const edges = boxes.slice(0, 6).map((b) => ({ id: "w" + b.id, from: b.id, to: "to" }));
+      edges.push({ id: "w-on", from: "to", to: "on" }, { id: "w-end", from: "on", to: "end" });  // wide enough to reach the left edge
+      make({ label: "A fan", nodes: boxes, edges });
+      const a = host.querySelector(".react-flow__minimap").getBoundingClientRect(), b = node("f0").getBoundingClientRect();
+      out.under = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      out.across = a.left < b.right && a.right > b.left;  // it is in the overview's part of the width
+      out.seen = inside(node("f0"));
+    });""")
+    assert got == {"under": False, "across": True, "seen": True}
