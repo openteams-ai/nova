@@ -204,16 +204,28 @@ class Wopi:
     @staticmethod
     def _reply_seat(claims: dict, sess: dict) -> bool:
         """Whether the token is an agent's seat for one reply in a comment thread (``Coedit.reply``): what it may do is
-        :meth:`may_reply`, the comment's writer's right to comment, and what it saves is comments only."""
+        :meth:`may_reply`, the comment's writer's right to comment; what it saves is comments only, unless the writer may
+        edit the draft and it carries what people have typed (``_put_file``)."""
         if not claims.get("a"):
             return False
         return bool(((sess.get("coedit") or {}).get(str(claims.get("e"))) or {}).get("reply"))
+
+    def _seat_people(self, claims: dict, sess: dict) -> list[str]:
+        """The people a reply seat found with the document open to edit (``Coedit.reply`` notes them before it saves)."""
+        said = ((sess.get("coedit") or {}).get(str(claims.get("e"))) or {}).get("people") or []
+        found = []
+        for mid in said:
+            m = self.hub.db.members.get(str(mid))
+            if m and m.get("kind") == "person" and m.get("status") == "active":
+                found.append(m["id"])
+        return found
 
     def may_reply(self, member: dict, rec: dict, field: str, *, name: str = "", ctype: str = "") -> bool:
         """Whether the person ``member`` (the writer of a comment in the file) may be answered in it live: they may comment in
         the file. In review that is whoever the review is given to (``may_comment``); otherwise whoever may edit the draft
         (they wrote the comment in a session that let them type), and a record that is locked for any other reason takes
-        no reply. It is the right to comment, never to change the words: a reply seat saves comments only."""
+        no reply. It is the right to comment. A reply seat changes no words; where the writer may edit the draft, its save may
+        carry what people have typed in the session and not saved (``_typed``, ``_put_file``)."""
         if member.get("kind") != "person" or member.get("status") != "active":
             return False
         if self.may_comment(member, rec, field, name=name, ctype=ctype):
@@ -392,8 +404,8 @@ class Wopi:
                reply: bool = False) -> dict | None:
         """Make the session's working copy a version of the record: the attachment now names its blob. ``run_id``: the run
         the member does this work in (an agent's edit, given by a comment that mentions it: ``_acting``). ``reply``: the
-        save is an agent's reply in a comment thread (``Coedit.reply``): comments only, whatever state the record is in, as
-        the agent's own comments-only version (``update_record(..., _reply=True)``)."""
+        save is an agent's reply in a comment thread (``Coedit.reply``) that changed no words: comments only, whatever state
+        the record is in, as the agent's own comments-only version (``update_record(..., _reply=True)``)."""
         work = sess.get("working")
         if not work:
             return None
@@ -465,6 +477,13 @@ class Wopi:
             raise CommentsOnly(COMMENTS_UNREAD)
         if sha(now) != was:
             raise CommentsOnly(COMMENTS_ONLY)
+
+    def _typed(self, sess: dict, new: bytes) -> bool:
+        """Whether the words of ``new`` are not those of the file the session started from (``sess['base']``), or either
+        cannot be read."""
+        was = self._words(sess["base"], sess)
+        ctype = sess.get("contentType") or cool.mime_of(cool.extension(sess["name"]))
+        return was is None or was != filetext.document_words(new, sess["name"], ctype)
 
     def _tell_mentioned(self, member: dict, sess: dict, blob: str) -> None:
         """A save Nova has received (an autosave too, and before it is a version: a save the record then refuses has
@@ -1046,7 +1065,11 @@ class Wopi:
         if len(body) > self.hub.MAX_FILE:
             return self._json(413, {"error": "the file is too large"})
         rtype = sess["ref"].split("/", 1)[0]
-        comments = self.comment_state(rec) or replying  # in review: the state's, so whoever saves, only comments are kept
+        # a reply seat whose comment's writer may edit this draft carries what has been typed in the session and not saved
+        typed = (replying and not self.comment_state(rec) and self.may_edit(
+            acting, rec, sess["field"], name=sess["name"], ctype=sess.get("contentType") or "") and self._typed(sess, body))
+        # in review: the state's, so whoever saves, only comments are kept
+        comments = self.comment_state(rec) or (replying and not typed)
         if comments:
             try:
                 self._check_words(sess, body)
@@ -1055,7 +1078,11 @@ class Wopi:
                 raise
         att = self.hub.add_file(member, rtype, body, sess["name"], sess.get("contentType") or cool.mime_of(
             cool.extension(sess["name"])), _commenting=comments, run_id=run_id)
-        if att["blob"] != sess["base"] and not comments:  # their save changed the file: only then are they an author of what it becomes
+        if typed:   # the words are not the agent's: the people who have the document open to edit are their authors
+            for mid in self._seat_people(claims, sess) or [acting["id"]]:
+                self._join(sess, mid)
+                sess = self.db.get(sess["_id"])
+        elif att["blob"] != sess["base"] and not comments:  # their save changed the file: only then are they an author of what it becomes
             self._join(sess, member["id"])
         modified = _iso(_now())
         editors = [m for m in (sess.get("editors") or []) if m != member["id"]] + [member["id"]]
@@ -1070,7 +1097,7 @@ class Wopi:
                 self.db.update({"_id": sess["_id"]}, {"$set": {"working": None, "editors": []}})
             else:
                 try:
-                    self.commit(member, sess, reason="exit" if exitsave else "save", run_id=run_id, reply=replying)
+                    self.commit(member, sess, reason="exit" if exitsave else "save", run_id=run_id, reply=replying and comments)
                 except HubError as exc:  # it locked, moved on or replaced the file meanwhile: said, never left as a copy
                     self._set_aside(member, sess, str(exc))
                     raise

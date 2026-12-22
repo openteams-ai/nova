@@ -18,7 +18,7 @@ import urllib.parse
 import pytest
 
 from conftest import M, make_doc, dms_org
-from nova import filecomments
+from nova import filecomments, filetext
 from nova.hub import member_ref
 from nova.integrations import collabora as cool
 from nova.integrations import coedit as ce
@@ -405,3 +405,109 @@ def test_a_held_reply_already_in_the_file_under_its_parent_is_noted_and_not_writ
     w.flush_replies(ref)
     assert hub.db.office_replies.get("or-held")["applied"] is True and not hub.db.office_replies.get("or-held").get("why")
     assert len(agent_replies(hub, ref)[0]) == 1 and len(versions_of(hub, ref)) == n
+
+
+# ------------------------------------------------------------------------------------------------ a reply and unsaved typing
+TYPED = "Typed by a person and not saved."
+
+
+def view(w, hub, ref, who, write=True):
+    """``who``'s own view of the file, kept open (its socket)."""
+    me = M(hub, who)
+    sess = w.open(me, ref, "file", hub.read_record(me, ref)["file"]["blob"])
+    token, ttl = w.issue(me, sess["_id"], write=write, origin=w.cool.origin)
+    sock = ce.CoolSocket(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=time.monotonic() + 120)
+    sock.join(f"{w.cool.wopi_base}/wopi/files/{sess['_id']}?access_token={urllib.parse.quote(token)}&access_token_ttl={ttl}")
+    sock.wait(lambda m: False, 2.0, "the lock", required=False)
+    return sock
+
+
+def type_at_end(sock):
+    sock.send_uno(".uno:GoToEndOfDoc")
+    sock.send_uno(".uno:InsertText", {"Text": {"type": "string", "value": " " + TYPED}})
+    sock.settle(1.0)
+
+
+def body_of(hub, ref) -> str:
+    return filetext.document_words(words_of(hub, ref), "Threads.docx", KINDS["docx"])
+
+
+def test_a_reply_after_unsaved_typing_is_saved_with_the_words_and_names_who_wrote_them(hub):
+    """rana has typed and not saved when the agent replies. They may edit the draft, so the reply's save carries the words,
+    and the version names rana beside the agent; jo, who only reads along, is not named. Undo: take ``typed`` as False in
+    ``Wopi._put_file`` and this fails."""
+    gen = stage_file(hub, "docx")
+    hub, w, ref, _ = next(gen)
+    try:
+        hub.wopi = w
+        w.reply_seconds = 90.0
+        parent = filecomments.comments_in(words_of(hub, ref), "docx")[0]["key"]
+        row = file_mention(hub, ref, "Threads.docx", parent, "rana")
+        n = len(versions_of(hub, ref))
+        reader = view(w, hub, ref, "jo", write=False)
+        person = view(w, hub, ref, "rana")
+        try:
+            type_at_end(person)
+            got = w.reply_in_file(M(hub, AGENT), row, WORDS)
+            assert (got["where"], got["saved"]) == ("live", True), got
+            made = versions_of(hub, ref)[n:]
+            assert len(made) == 1 and TYPED in body_of(hub, ref)
+        finally:
+            person.leave()
+            reader.leave()
+        mine = [c for c in filecomments.comments_in(words_of(hub, ref), "docx") if c["text"] == WORDS]
+        assert len(mine) == 1 and mine[0]["parent"] == parent
+        assert made[0]["actor"] == AGENT and not made[0].get("commented")
+        assert sorted(made[0]["authors"]) == sorted(["rana", AGENT])
+        assert "rana" in hub.revision_authors(ref) and "jo" not in hub.revision_authors(ref)
+        assert not (w.db.find_one({"ref": ref}).get("coedit") or {})
+    finally:
+        del hub.wopi
+        gen.close()
+
+
+def test_a_reply_in_review_keeps_no_typed_words(hub):
+    """The writer may only comment, so a save with changed words is refused as before: the reply is in the session and not
+    saved. It holds what was so before this: Nova's other bars on a document in review stand behind ``typed``."""
+    from test_dms_control import approval
+    gen = stage_file(hub, "docx")
+    hub, w, ref, _ = next(gen)
+    try:
+        hub.wopi = w
+        w.reply_seconds = 90.0
+        parent = filecomments.comments_in(words_of(hub, ref), "docx")[0]["key"]
+        row = file_mention(hub, ref, "Threads.docx", parent, "amara")
+        hub.update_record(M(hub, "rana"), ref, {"status": "review"})
+        hub.engine.claim(M(hub, "amara"), approval(hub, ref)["id"])
+        n = len(versions_of(hub, ref))
+        person = view(w, hub, ref, "amara")
+        try:
+            type_at_end(person)
+            got = w.reply_in_file(M(hub, AGENT), row, WORDS)
+            assert (got["where"], got["saved"]) == ("live", False) and "only comments are kept" in got["why"], got
+            assert len(versions_of(hub, ref)) == n and TYPED not in body_of(hub, ref)
+        finally:
+            person.leave()
+    finally:
+        del hub.wopi
+        gen.close()
+
+
+def test_a_view_that_only_reads_is_not_counted_among_the_people_editing():
+    """Undo: drop the ``readonly`` test in ``Coedit._editing_views`` and this fails."""
+    views = [{"userid": "rana", "readonly": "0"}, {"userid": "liam", "readonly": "1"}]
+    sock = type("S", (), {"log": ["viewinfo: []", "viewinfo: " + json.dumps(views), "statechanged: x"]})
+    assert ce.Coedit._editing_views(sock) == ["rana"]
+
+
+def test_an_agent_with_internet_access_replies_in_no_open_session(ready, monkeypatch):
+    """It reads outside words, so it takes no seat. Undo: drop the ``is_web_agent`` refusal in ``Coedit.allow_reply`` and this
+    fails."""
+    hub, ref, blob, w = ready
+    row, after = asked_in_file(hub, w, ref, blob)
+    open_it(w, hub, ref)
+    monkeypatch.setattr(hub, "is_web_agent", lambda m: bool(m) and m["id"] == AGENT)
+    with pytest.raises(ce.EditRefused, match="reads outside words"):
+        ce.Coedit(w).allow_reply({"mention": row["id"], "author": AGENT})
+    got = w.reply_in_file(M(hub, AGENT), row, WORDS)
+    assert got["where"] != "live" and w.reply_transport.seats == [], got

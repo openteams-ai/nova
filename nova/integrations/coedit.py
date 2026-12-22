@@ -56,6 +56,10 @@ people have the file open, the seat joins, finds the parent comment in the list 
 ``.uno:ReplyComment`` with the parent's ``Id`` and the words, reads back the ``comment`` Add that names the parent, and saves.
 The authority is the comment writer's right to comment (``Wopi.may_reply``), not to edit: a document in review takes a reply,
 track changes are left alone, and the save is the agent's comments-only version (``Wopi.commit(..., reply=True)``).
+The seat's save carries the whole document, with what people have typed and not saved. Where the writer may edit the draft
+the save is kept with those words, and the version names as its authors the people who have the document open to edit
+(``viewinfo:``; Collabora does not say who typed) and the agent. In review the writer may only comment: a save with changed
+words is refused, as before, and the reply stays in the session.
 
 **One fill-in field** (:meth:`Coedit.fill_blank`). In the open session of a Word file, the content control with a given tag is
 filled when it holds exactly the mark its caller names, and nothing else: the mark, the field's title and a drop-down's
@@ -1034,7 +1038,8 @@ class Coedit:
         """Send the agent's answer ``reply`` (``{mention, author, ref, field, name, parent, text}``, as ``office_replies`` holds
         it) into the open session as a reply under its parent comment, save, and leave. Returns ``{live, saved, why}``:
         ``live``: the reply was added in the session and read back (people in the session have it); ``saved``: it is also
-        the agent's comments-only version of the record; ``why``: in words, when either did not happen. Nothing is joined
+        a version of the record (the agent's comments-only one, or, when people had typed and the comment's writer may edit,
+        one that names them as authors beside the agent); ``why``: in words, when either did not happen. Nothing is joined
         when the agent may not answer: ``why`` says so."""
         out = {"live": False, "saved": False, "why": "", "edit": ""}
         try:
@@ -1065,6 +1070,8 @@ class Coedit:
             hub.track.append(who, "coedit.replied", ed.ref, run_id=run, data={**base, "parent": reply["parent"]})
             try:
                 self._alive(ed, sock)
+                sock.settle(SETTLE_SECONDS)
+                w.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}.people": self._editing_views(sock)}})
                 self._save(ed, sock, {"applied": 1})
                 out["saved"] = True
                 self._noted(ed, reply)
@@ -1079,6 +1086,17 @@ class Coedit:
         finally:
             self._leave(ed, sock)
         return out
+
+    @staticmethod
+    def _editing_views(sock) -> list[str]:
+        """The members who have the document open to edit, as the editor last told (``viewinfo:``)."""
+        for m in reversed(sock.log):
+            if m.startswith("viewinfo:"):
+                try:
+                    return sorted({str(v["userid"]) for v in json.loads(m[len("viewinfo:"):]) if str(v.get("readonly")) != "1"})
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    return []
+        return []
 
     def _is_there(self, sock, ed: Edit, parent: str, reply: dict) -> bool:
         """Whether the session lists the reply (the agent's, under ``parent``, with its words) now: asked once, past the limit."""
