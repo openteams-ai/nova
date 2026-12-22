@@ -4,7 +4,9 @@ An SBIR submission (``SbirPackage``) is a package of the submission template's d
 to the analyst is shown one chunk of the first document that has fields left (document control's ``dms-next-to-fill`` provider,
 which comes from ``package_fields.next_to_fill``: at most 30 fields, or 24,000 characters of form), the topic, the month's kept
 review and a digest of what the package already says, and answers each field it was shown as a line ``TAG | value``. A line
-``TAG |`` with nothing after the bar says it cannot answer that field from what it was shown.
+``TAG |`` with nothing after the bar says what it was shown does not give the answer. Its ``notes``, one line for each question
+(``TAG, TAG | missing, decision or check | the words``, read by ``notes_of``), say why a field is empty, what a person has to
+decide and what to check; they become comments in the document, at the fields.
 
 What it holds: ``guard_fill`` (``GUARDS["openteams-sbir-fill"]``: the hard rules on what the analyst hands in), ``fill_standin``
 (``STANDINS["openteams-sbir-fill"]``: the model-free analyst, so the tests and a demo run with no model) and ``act_fill_document``
@@ -15,22 +17,32 @@ words (no ``[[`` ever reaches a Word file) and ``act_fill_document`` keeps, for 
 of the company's documents, and the month's kept review), by the key each goes by; the form and the document's history say them
 beside the field, or that none was named. One it was not shown is dropped and named in the chunk's comment, never a refusal.
 
+Notes (dms 74): a field is left empty only when what was shown does not give the answer, and every field left empty says why in the
+document itself. ``guard_fill`` refuses an agent's answer that leaves a field empty with no note (a person's hand-in needs none).
+``act_fill_document`` hands the notes to ``fill_document``, each led by what it is (:data:`KINDS`), and adds Nova's own: an answer
+the document refused (:data:`UNFIT`), a field left marked that no note covers (:data:`UNEXPLAINED`), and a value that talks about the
+draft or its own length (:data:`SELF_TALK`), which is still written and gets a note to check it. When nothing is left to fill, one
+comment on the submission counts, for each document, the fields left for a person and the comments there by kind.
+
 Definitions (dms 66): when the template the package was made from holds a definitions workbook, the form says on each field's line what
 goes in it, its example, kind, limit, choices and source, and leaves out the fields the template says a person answers (the analyst
 leaves them alone). ``guard_fill`` holds each answer to its field's kind, limit and choices (``field_definitions.value_problems``),
 refusing in words that name the tag; a package with no definitions is checked as it always was. ``act_fill_document`` marks a
-person's fields ``{REQUIRES INPUT}`` (``fill_document`` with ``mark`` never writes one) and names them in the comment, and, when
-no field is left for the analyst and only a person's are, marks them in every draft document, those the loop never reached too.
+person's fields ``{REQUIRES INPUT}`` (``fill_document`` with ``mark`` never writes one; dms comments each) and, when no field is left
+for the analyst and only a person's are, marks them in every draft document, those the loop never reached too.
 
 The action writes only the answers of the chunk it works out again itself, into that one draft document, each unanswered field
-marked ``{REQUIRES INPUT}`` in red for a person, the document's history saying the analyst agent filled them; and, when the analyst
-named what it could not establish, a comment on the submission, written by the workflow (the analyst agent only answers: Nova
-writes what it says). Nothing is made, moved or released by it. A field a person or an
+marked ``{REQUIRES INPUT}`` in red for a person, the document's history saying the analyst agent filled them; and, when there is
+something about the chunk as a whole (its ``gaps``, a citation or a figure left out, a note that could not be placed), a comment on
+the submission, written by the workflow (the analyst agent only answers: Nova writes what it says). Nothing is made, moved or
+released by it. A field a person or an
 earlier pass filled is never written over. When a chunk is shown and it writes and marks nothing, it raises in words, so the
 workflow's ``on_fail`` takes the run to the SME and it never loops; with no chunk left (a template with no fields) it writes nothing
 and the run goes on to the SME at once."""
 
 import re
+
+from nova import filecomments
 
 MARK = "{REQUIRES INPUT}"
 FIELD_TAG = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:-]{0,99}$")
@@ -41,6 +53,23 @@ HTML = re.compile(r"</?[A-Za-z!?][^>]*>")
 MAX_FIELD = 4000     # characters of one answer
 MAX_SHEET = 1000     # characters of one answer for a workbook's ``fill_`` name
 MAX_GAPS = 4000
+MAX_NOTE = 800       # characters of one note's words
+ANSWER_SHOWN = 200   # characters of a refused answer that its note quotes
+# a note's kind, and the words that lead its comment in the document (the closing comment counts the comments by these)
+KINDS = {"missing": "Information missing", "decision": "Decision needed", "check": "Please check"}
+UNFIT = "The answer given does not fit this field: "
+UNEXPLAINED = "Left empty, and no reason was given."
+CLOSING = "Filling is done"   # how the closing comment of a fill begins
+# words that show a value talking to the reader of a draft, not to the agency: about the topic's text or about its own length. Kept
+# small on purpose: a false alarm costs a person more than one missed costs, so "the rate limit of 100 requests" is not one
+SELF_TALK = tuple(re.compile(p, re.I) for p in (
+    r"\([^()]*\babout\s+\d[\d,]*\s*(?:characters?|words?)\b[^()]*\)",
+    r"\(\s*limit\s+\d[\d,]*[^()]*\)",
+    r"\blimit(?:\s+of)?\s+\d[\d,]*\s*(?:characters|words)\b",
+    r"\b(?:character|word)\s+limit(?:\s+of|\s+is|:)?\s+\d[\d,]*",
+    r"\bthe topic (?:states|says|names|asks|cites|requires)\b",
+    r"\bthe solicitation (?:states|says)\b",
+    r"\bno proprietary information\b"))
 MAX_LEFT_OUT = 12    # documents named, in the chunk's comment, that the visit was not shown (the rest is a count)
 FILLED_BY = "Filled by the analyst agent"
 PROVIDER = "provider:dms-next-to-fill"
@@ -85,6 +114,51 @@ def answers_of(raw) -> tuple[list[tuple[str, str, list[str]]], list[str]]:
         else:
             out.append((tag, *lift(value)))
     return out, bad
+
+
+def _note_words(text) -> str:
+    """A note's words as they are written in a document: on one line, a ``[[DOC-12]]`` kept as its key (no ``[[`` ever reaches a
+    file) and no ``@``, so a note mentions nobody."""
+    words = scripts.sbir_guards.DOC_LINK.sub(lambda m: f" {m.group(1)} ", str(text or ""))   # noqa: F821
+    words = words.replace("[[", " ").replace("]]", " ").replace("@", "")
+    return re.sub(r"\s+([.,;:!?])", r"\1", _one(words))
+
+
+def notes_of(raw, empty=()) -> tuple[list[dict], list[str]]:
+    """The analyst's ``notes`` (a list of lines, or text of them) as ``([{"keys": [tag, ...], "kind", "words"}], lines that do not
+    read)``. A line is ``TAG, TAG | kind | the words``; tags are separated by commas or semicolons, the one that asks the question
+    first. ``kind`` is a key of :data:`KINDS`; when it is missing or is none of them, everything after the tags is the words, and
+    the kind is ``missing`` when one of the tags is in ``empty`` (the fields left empty), else ``check``."""
+    empty = {str(t).casefold() for t in empty}
+    out, bad = [], []
+    for line in raw if isinstance(raw, list) else str(raw or "").splitlines():
+        text = str(line or "").strip().lstrip("-*").strip()
+        if not text:
+            continue
+        first, sep, rest = text.partition("|")
+        tags = [t.strip().strip("`").strip() for t in re.split(r"[,;]", first)]
+        tags = list(dict.fromkeys(t for t in tags if t))
+        if not sep or not tags or not all(FIELD_TAG.match(t) for t in tags):
+            bad.append(text[:80])
+            continue
+        word, _, words = rest.partition("|")
+        kind = word.strip().strip("*`:. ").casefold()
+        if kind not in KINDS:
+            kind, words = "missing" if any(t.casefold() in empty for t in tags) else "check", rest
+        out.append({"keys": tags, "kind": kind, "words": _note_words(words)})
+    return out, bad
+
+
+def _as_shown(keys: list[str], shown: list[str]) -> list[str]:
+    """Those of ``keys`` that name a field of the chunk, spelled as the form spells it, in the note's order."""
+    folded = {t.casefold(): t for t in shown}
+    return list(dict.fromkeys(folded[k.casefold()] for k in keys if k.casefold() in folded))
+
+
+def _self_talk(value: str) -> str:
+    """The first words of ``value`` that talk about the draft or its own length (:data:`SELF_TALK`), or empty."""
+    hits = [m for p in SELF_TALK if (m := p.search(value))]
+    return min(hits, key=lambda m: m.start()).group(0) if hits else ""
 
 
 def _placeholder(value: str) -> bool:
@@ -138,11 +212,13 @@ def _is_sheet(hub, shown: dict) -> bool:
 # ------------------------------------------------------------------------------------------------------------ guard
 def guard_fill(values, ctx, hub=None):
     """``GUARDS["openteams-sbir-fill"]``: what the analyst hands in for one chunk (``fields``: one ``TAG | value`` line for each tag
-    it was shown, ``provider:dms-next-to-fill``'s ``tags`` in ``ctx["context"]``; ``gaps``). Refused, in words naming the tags: a
+    it was shown, ``provider:dms-next-to-fill``'s ``tags`` in ``ctx["context"]``; ``notes``; ``gaps``). Refused, in words naming the tags: a
     line that does not read, a tag missing, a tag it was not shown, a tag given twice, a placeholder ({REQUIRES INPUT}, TBD, TODO,
     "to be confirmed", [...], or the form's own guidance words: an answer that is a field's guidance, or begins with the words of one that was cut short), an address or HTML, an answer too long (4,000 characters, 1,000 for
-    a workbook's ``fill_`` name). A line ``TAG |`` with no value is the way to say it cannot answer, and is allowed. A person's
-    decision on the step (``outcome``) has no rule of its own."""
+    a workbook's ``fill_`` name). A line ``TAG |`` with no value is the way to say what it was shown does not give the answer, and
+    is allowed with a note: a field left empty that no note covers is refused, unless a person hands the chunk in (``ctx["by"]``).
+    Of the notes: a line that does not read, one with no words, one for no field it was shown, one over :data:`MAX_NOTE` characters
+    and one holding an address or HTML. A person's decision on the step (``outcome``) has no rule of its own."""
     if "outcome" in (values or {}):
         return []
     shown = _shown(ctx)
@@ -209,11 +285,54 @@ def guard_fill(values, ctx, hub=None):
         problems.append("leave out HTML (a tag between < and >): write plain words: " + ", ".join(tagged[:10]))
     if long:
         problems.append(f"an answer is at most {limit} characters: shorten " + ", ".join(long[:10]))
+    person = str(((ctx or {}).get("by") or {}).get("kind") or "") == "person"
+    problems += _note_problems(values.get("notes"), tags, [t for t in tags if seen.get(t) == ""], person)
     gaps = str(values.get("gaps") or "")
     if len(gaps) > MAX_GAPS:
         problems.append(f"gaps is longer than {MAX_GAPS} characters: say what you could not establish in a few sentences")
     if ADDRESS.search(gaps) or HTML.search(gaps):
         problems.append("gaps holds a web address or HTML: say it in plain words")
+    return problems
+
+
+def _note_problems(raw, tags: list[str], empty: list[str], person: bool) -> list[str]:
+    """What the guard refuses of the ``notes`` of a chunk whose fields are ``tags``, ``empty`` of them left empty. A person who
+    hands a chunk in owes no note."""
+    notes, bad = notes_of(raw, empty)
+    problems = []
+    if bad:
+        problems.append("each line of notes is TAG, TAG | kind | the words, the kind being missing, decision or check; these do not read: "
+                        + "; ".join(bad[:5]))
+    silent, unshown, long, addresses, tagged, covered = [], [], [], [], [], set()
+    for n in notes:
+        mine = _as_shown(n["keys"], tags)
+        named = ", ".join(mine or n["keys"])
+        if not mine:
+            unshown.append(named)
+        elif not n["words"]:
+            silent.append(named)
+        else:
+            covered.update(mine)
+        if len(n["words"]) > MAX_NOTE:
+            long.append(named)
+        if ADDRESS.search(n["words"]):
+            addresses.append(named)
+        if HTML.search(n["words"]):
+            tagged.append(named)
+    if unshown:
+        problems.append("these notes are for no field you were shown: give each note the tags of fields in the form: " + "; ".join(unshown[:10]))
+    if silent:
+        problems.append("these notes have no words: say what is missing, what is to be decided or what to check: " + "; ".join(silent[:10]))
+    if long:
+        problems.append(f"a note is at most {MAX_NOTE} characters: shorten the note for " + "; ".join(long[:10]))
+    if addresses:
+        problems.append("leave web addresses (http, www) out of notes: say where to look in words: " + "; ".join(addresses[:10]))
+    if tagged:
+        problems.append("leave HTML (a tag between < and >) out of notes: write plain words: " + "; ".join(tagged[:10]))
+    blank = [t for t in empty if t not in covered]
+    if blank and not person:
+        problems.append("say why each field you left empty is empty, with a line of notes (TAG | missing | the words, or TAG | decision | "
+                        "the words); no note for: " + ", ".join(blank[:15]) + (f" and {len(blank) - 15} more" if len(blank) > 15 else ""))
     return problems
 
 
@@ -314,14 +433,14 @@ def fill_standin(ctx):
     ``tags``): the topic's own value where the tag names one (its number, title, solicitation, agency, close date, program, phase),
     a number for a rate, price, cap, duration, fringe or G&A, and otherwise a short plain sentence naming the field. It leaves
     nothing empty, so a walk reaches the SME with every field filled; a test that wants the empty case passes its own stand-in.
-    ``{"answer": {"fields": [<TAG | value>], "gaps": ""}, "reason": ...}``. When it was shown no field (a template with none, or a
+    ``{"answer": {"fields": [<TAG | value>], "notes": [], "gaps": ""}, "reason": ...}``. When it was shown no field (a template with none, or a
     submission with every field filled), it answers with no lines: the step is done, and the submission goes on to the SME."""
     tags = [str(t) for t in _shown(ctx).get("tags") or []]
     if not tags:
-        return {"answer": {"fields": [], "gaps": ""}, "reason": "no fields were shown, so there is nothing to fill"}
+        return {"answer": {"fields": [], "notes": [], "gaps": ""}, "reason": "no fields were shown, so there is nothing to fill"}
     facts = _topic_facts(ctx)
     shown = _shown(ctx)
-    return {"answer": {"fields": [f"{t} | {_defined(shown, t, _answer(t, facts))}" for t in tags], "gaps": ""},
+    return {"answer": {"fields": [f"{t} | {_defined(shown, t, _answer(t, facts))}" for t in tags], "notes": [], "gaps": ""},
             "reason": "answered from the topic's own words, and with plain sentences where it says nothing"}
 
 
@@ -362,41 +481,110 @@ def _sources(engine, run, cited: dict[str, list[str]], step=None) -> tuple[dict[
 
 
 # ------------------------------------------------------------------------------------------------------ a person's fields
-MAX_PERSON = 40   # a person's fields named in a comment (the rest is a count)
-
-
-def _person_fields(hub, pkg: str) -> list[tuple[str, str]]:
-    """The fields of the package's draft documents that the template's definitions say a person answers and are not filled yet:
-    ``[(the document's key, the field's title)]``, in the package's order; none for a package with no definitions."""
-    lib = _lib(hub)
-    defs = lib.definitions_of(hub, pkg)
-    out = []
-    for ref, doc in (lib.package_documents(hub, pkg) if defs else []):
-        if doc.get("status") == "draft":
-            out += [(hub.key_of(ref) or ref, f["title"]) for f in lib.document_fields(hub, doc) or []
-                    if f["state"] != "filled" and (d := lib.definition_of(defs, f["key"])) and d["by"] == "person"]
-    return out
-
-
-def _named(fields: list[tuple[str, str]]) -> str:
-    """A person's fields in words, by document: ``DOC-1: A, B; DOC-2: C``, at most :data:`MAX_PERSON` of them and a count of the rest."""
-    by: dict[str, list[str]] = {}
-    for doc, title in fields[:MAX_PERSON]:
-        by.setdefault(doc, []).append(_plain(title) or "a field")
-    more = f" and {len(fields) - MAX_PERSON} more" if len(fields) > MAX_PERSON else ""
-    return "; ".join(f"{doc}: {', '.join(titles)}" for doc, titles in by.items()) + more
-
-
-def _mark_persons(hub, engine, run, actor, ref: str) -> list[tuple[str, str]]:
+def _mark_persons(hub, run, actor, ref: str) -> int:
     """When no field is left for the analyst and only a person's are (the template's definitions), mark every one of them
     ``{REQUIRES INPUT}``, in every draft document of the package, those the loop never reached too (a document with only a person's
-    fields is never a chunk). Returns what is left for a person: every such field, by document and title; none when a field is still
-    left for the analyst (a later pass marks them) or the package has no definitions."""
+    fields is never a chunk); dms comments each. Returns how many fields are left for a person: none when a field is still left
+    for the analyst (a later pass marks them) or the package has no definitions."""
     lib = _lib(hub)
     if lib.next_to_fill(hub, ref) is not None or not lib.person_left(hub, ref):
-        return []
-    lib.fill_package(hub, actor, ref, {}, mark=True, run_id=run.get("id"))   # nothing to write: it only marks the fields of a person
-    return _person_fields(hub, ref)
+        return 0
+    lib.fill_package(hub, actor, ref, {}, mark=True, run_id=run.get("id"), notes=[])   # nothing to write: it marks a person's fields
+    return lib.person_left(hub, ref)
+
+
+# ------------------------------------------------------------------------------------------------------------ notes
+def _notes(hub, doc: dict, shown: list[str], values: dict[str, str], raw, by_person: bool) -> list[dict]:
+    """The notes to write into the chunk's document, ``[{"keys", "text"}]``: the analyst's (or the person's) own for fields of this
+    chunk, each led by what it is, then Nova's. Worked out before the write, on a copy of the file, so that answers, marks and
+    comments are all one version: an answer the document would refuse, a field that would be left marked with no note (never
+    asked of a person), and a value of an agent's that talks about the draft or its own length."""
+    lib = _lib(hub)
+    got = lib._file(hub, doc)
+    would = set(lib.fill_file(*got, values, mark=set(shown))[2]) if got else set()   # the fields that will be left marked
+    notes, covered = [], set()
+    for n in notes_of(raw, [t for t in shown if t not in values])[0]:
+        keys = _as_shown(n["keys"], shown)
+        if keys and n["words"]:
+            notes.append({"keys": keys, "text": f"{KINDS[n['kind']]}: {n['words']}"})
+            covered.update(keys)
+    for tag in shown:
+        value = _note_words(values.get(tag))
+        if tag in would and tag in values:
+            cut = value[:ANSWER_SHOWN] + ("\u2026" if len(value) > ANSWER_SHOWN else "")
+            notes.append({"keys": [tag], "text": UNFIT + cut})
+        elif tag in would:
+            if not by_person and tag not in covered:
+                notes.append({"keys": [tag], "text": UNEXPLAINED})
+        elif not by_person and (found := _self_talk(value)):
+            notes.append({"keys": [tag], "text": f"{KINDS['check']}: this value talks about the draft or its own length "
+                                                 f"(\"{found}\"). Take those words out if they are not meant for the agency."})
+    return notes
+
+
+def _unplaced(notes: list) -> str:
+    """The words of the notes that could not be put in the document, each with its fields, so that no reason is lost."""
+    said = []
+    for n in notes:
+        keys = ", ".join(n.get("keys") or []) if isinstance(n, dict) else ""
+        text = str(n.get("text") or "") if isinstance(n, dict) else str(n)
+        said.append(f"{keys}: {text}" if keys else text)
+    return ("Notes that could not be placed in the document. " + " ".join(said)) if said else ""
+
+
+# ------------------------------------------------------------------------------------------------------------ closing
+def _counted(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+# the comments that say why a field is left for a person: how each begins, and the words that count them
+WHY_LEFT = ((KINDS["missing"] + ":", "question with information missing", "questions with information missing"),
+            (KINDS["decision"] + ":", "decision needed", "decisions needed"),
+            (UNFIT.strip(), "answer that did not fit", "answers that did not fit"),
+            (UNEXPLAINED, "with no reason given", "with no reason given"))
+
+
+def _closing(hub, ref: str) -> str:
+    """The closing comment's words: for each document of the submission, how many fields are left for a person, why, and how many
+    comments ask to check a value; a document with neither is left out. All of it is read from the files themselves: the fields
+    left, and of those the ones the template says a person answers, through document control; why, by the lead of each comment
+    (a line of one: a workbook keeps two notes on one cell as one). Empty when the package has no field at all (there was
+    nothing to fill)."""
+    lib = _lib(hub)
+    lines, fields_in_all = [], 0
+    for docref, doc in lib.package_documents(hub, ref):
+        got = lib._file(hub, doc)
+        if not got:
+            continue
+        fields = lib.file_fields(*got) or []
+        fields_in_all += len(fields)
+        left = [f["key"] for f in fields if f["state"] != "filled"]
+        said = [line for c in filecomments.comments_in(*got) for line in str(c.get("text") or "").split("\n")]
+        check = sum(1 for t in said if t.startswith(KINDS["check"] + ":"))
+        parts = []
+        if left:
+            defs = lib.definitions_of_document(hub, doc)
+            theirs = sum(1 for k in left if (d := lib.definition_of(defs, k)) and d["by"] == "person")
+            why = [f"{theirs} the template says a person answers"] if theirs else []
+            why += [_counted(n, one, many) for lead, one, many in WHY_LEFT if (n := sum(1 for t in said if t.startswith(lead)))]
+            parts.append(_counted(len(left), "field", "fields") + " left for a person" + (f" ({', '.join(why)})" if why else ""))
+        if check:
+            parts.append(f"{check} to check")
+        if parts:
+            lines.append(f"{hub.key_of(docref) or docref}: {', '.join(parts)}.")
+    if not fields_in_all:
+        return ""
+    return f"{CLOSING}. {' '.join(lines)}" if lines else f"{CLOSING}: every field is filled, and there is nothing to check."
+
+
+def _close(engine, run, ref: str, once: bool = False) -> str:
+    """Comment the closing count on the submission (:func:`_closing`): Nova's own words, so not marked as from outside, and naming
+    nobody. With ``once``, not when the submission already has one (a pass that found nothing to fill says nothing again).
+    What to add to the step's summary."""
+    if once and any(str(c.get("body") or "").startswith(CLOSING) for c in engine.hub.db.live_comments.find({"ref": ref})):
+        return ""
+    words = _closing(engine.hub, ref)
+    return _comment(engine, run, ref, words, by_person=True, says=" A count of what is left is a comment on the submission.") if words else ""
 
 
 # ------------------------------------------------------------------------------------------------------------ action
@@ -405,12 +593,15 @@ def act_fill_document(engine, run, step, params, actor):
     ``sbir_hooks.py``). It works out the chunk the analyst was shown again (document control's ``package_fields.next_to_fill``), and
     writes each answered field of it, and only those, into that one draft document (``fill_document``), each field the analyst
     left empty marked ``{REQUIRES INPUT}`` in red, the document's history saying the analyst agent filled them. What a field
-    already holds is never written over. What it could not establish (``gaps``) is a comment on the submission, one for each chunk
-    that has gaps, written by the workflow itself (the analyst agent is a web agent: Nova refuses it a comment), and marked as words
-    written after reading words from outside when an agent said them (a person's hand-in says "what is still not known", and names no agent).
-    When no chunk is left (a template with no fields), it writes nothing and says so: the workflow's next step finds nothing left and goes on to the SME. It
-    raises, in words, when a chunk is shown and it writes and marks nothing (the chunk is already as the answers would make it), so
-    the workflow's ``on_fail`` takes the run to the SME and the run never loops. A ``[[DOC-12]]`` in an answer is taken out of the words
+    already holds is never written over. The notes (:func:`_notes`) are written into the document by the same call, each a comment
+    at its first field, by the name of whoever answered. What concerns the chunk as a whole (``gaps``), a citation or a figure
+    left out and a note that could not be placed are one comment on the submission, written by the workflow itself (the analyst
+    agent is a web agent: Nova refuses it a comment), and marked as words written after reading words from outside when an agent
+    said them (a person's hand-in says "what is still not known", and names no agent). When nothing is left to fill, the closing
+    comment counts what is left for a person (:func:`_close`). When no chunk is left to begin with (a template with no fields),
+    it writes nothing and says so: the workflow's next step finds nothing left and goes on to the SME. It raises, in words, when a
+    chunk is shown and it writes and marks nothing (the chunk is already as the answers would make it), so the workflow's
+    ``on_fail`` takes the run to the SME and the run never loops. A ``[[DOC-12]]`` in an answer is taken out of the words
     (``answers_of``) and kept as the field's source when the visit was shown that document (``_sources``): the fill-in form and the
     document's history say it beside the field, by the name of whoever answered; one it was not shown is dropped, named in the comment.
     ``{"written": n, "marked": m, "document": "Document/<id>", "summary"}``."""
@@ -426,12 +617,11 @@ def act_fill_document(engine, run, step, params, actor):
     lib = _lib(hub)
     chunk = lib.next_to_fill(hub, ref)
     if not chunk:   # a template with no fields, or every field filled: nothing to write, and the submission goes on to the SME
-        with hub.db:   # only a person's fields left (the template's definitions): marked in every document, and named
-            left = _mark_persons(hub, engine, run, actor, ref)
-        if left:
-            _comment(engine, run, ref, f"{key}: for a person to answer: {_named(left)}.", by_person=True, says="")
+        with hub.db:   # only a person's fields left (the template's definitions): marked in every document
+            left = _mark_persons(hub, run, actor, ref)
+        said = _close(engine, run, ref, once=True)
         return {"written": 0, "marked": 0, "document": "", "summary": f"No field of {key} is left to fill."
-                + (f" {len(left)} field(s) are for a person to answer, marked {MARK} in red." if left else "")}
+                + (f" {left} field(s) are for a person to answer, marked {MARK} in red." if left else "") + said}
     shown = [str(f["key"]) for f in chunk["fields"]]
     pairs, _ = answers_of(params.get("fields"))
     given: dict[str, str] = {}
@@ -449,38 +639,37 @@ def act_fill_document(engine, run, step, params, actor):
         raise ValueError(f"The document {docref} of the chunk is gone")
     agent = _one(params.get("agent")) or "the analyst agent"
     said = f"Filled by {agent}" if str(params.get("by_kind") or "") == "person" else FILLED_BY
+    notes = _notes(hub, doc, shown, values, params.get("notes"), by_person)
     with hub.db:   # a document that cannot be written leaves the submission as it was
-        if by_person:   # their own words: said as they always were ("Filled by <person>"), with no source to name
-            got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said)
-        else:
-            got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said, source=sources, by=agent)
+        got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said,
+                                source="" if by_person else sources,   # a person's words are said as they always were, with no source
+                                by=agent, notes=notes)
         written, marked = len((got or {}).get("filled") or []), len((got or {}).get("marked") or [])
         if not written and not marked:
             raise ValueError(f"Nothing could be written into {chunk.get('key') or docref}: the analyst's answers changed none of its fields")
         person = list((got or {}).get("person") or [])   # this document's fields the template says a person answers: marked, never written
-        left = _mark_persons(hub, engine, run, actor, ref)   # the last chunk: a person's fields in every document are marked too
+        _mark_persons(hub, run, actor, ref)   # the last chunk: a person's fields in every document are marked too
+        unplaced = _unplaced(list((got or {}).get("unplaced") or []))
     drew, refused = "", ""
     if str(params.get("figures") or "").strip() and not by_person:   # figures the analyst drew: data, checked by document control
         drew, refused = _draw_figures(engine, run, step, actor, docref, params.get("figures"))
-    gaps = str(params.get("gaps") or "").strip()
+    gaps = str(params.get("gaps") or "").replace("@", "").strip()   # a comment that names nobody
     left_out = ""
     if dropped:   # a citation of a document it was not shown: no source, and said once beside the gaps (at most MAX_LEFT_OUT names)
         more = f" and {len(dropped) - MAX_LEFT_OUT} more" if len(dropped) > MAX_LEFT_OUT else ""
         left_out = f"{agent} named documents it was not shown, so they are left out as sources: " + ", ".join(dropped[:MAX_LEFT_OUT]) + more + "."
     name = chunk.get("key") or docref
-    for_person = ""   # what the template says a person answers: all that is left when the loop ends, else this document's
-    if left:
-        for_person = f"for a person to answer: {_named(left)}."
-    elif person:
-        for_person = f"for a person to answer: {_named([(name, t) for t in person])}."
     commented = ""
-    if gaps or left_out or for_person or refused:
+    if gaps or left_out or refused or unplaced:
+        heading = "what is still not known" if by_person else "what the analyst agent could not establish"
         commented = _comment(engine, run, ref, " ".join(x for x in (
-            f"{name}: {'what is still not known' if by_person else 'what the analyst agent could not establish'}. {gaps}"[:MAX_GAPS + 200] if gaps else f"{name}:",
-            left_out, for_person, refused) if x), by_person=by_person or not (gaps or left_out),
+            f"{name}: {heading}. {gaps}"[:MAX_GAPS + 200] if gaps else f"{name}:", left_out, refused, unplaced) if x),
+            by_person=by_person or not (gaps or left_out or unplaced),   # only Nova's own words are not marked as from outside
             says=" Its gaps are a comment on the submission." if gaps else " The documents left out are a comment on the submission."
-            if left_out else " The fields for a person to answer are a comment on the submission." if for_person
-            else " The figures left for a person are a comment on the submission.")
+            if left_out else " The figures left for a person are a comment on the submission." if refused
+            else " The notes that could not be placed are a comment on the submission.")
+    if lib.next_to_fill(hub, ref) is None:   # nothing is left to fill: one count of what is left for a person
+        commented += _close(engine, run, ref)
     unanswered = marked - len(person) if person else marked
     return {"written": written, "marked": marked, "document": docref,
             "summary": f"Wrote {written} field(s) of {name} in {key}" + (f", and {drew}" if drew else "")
@@ -510,4 +699,4 @@ def _comment(engine, run, ref: str, words: str, by_person: bool, says: str) -> s
         live_of(engine.hub).comment(engine.automation_actor(run), ref, words, run=str(run.get("id") or ""), outside=not by_person)
         return says
     except (Denied, Invalid, NotFound):
-        return " Its gaps could not be written as a comment."
+        return " A comment on the submission could not be written."

@@ -1,7 +1,11 @@
 """Fixes of the re-walk of the SBIR submission, lane "fill": the analyst agent's skill (a missing fact is no reason to pass a chunk up),
-the gaps comment of a person's hand-in, and the stand-in topic feed (a second month gets topics of its own)."""
+the gaps comment of a person's hand-in, and the stand-in topic feed (a second month gets topics of its own). And the fill rule
+(#363, #360): a field is left empty only when what the analyst was shown does not give the answer, every field left empty says why in
+the document itself, and one closing comment counts what is left for a person."""
+import importlib.util
 import json
 import re
+import types
 from datetime import datetime
 
 from test_dms_templates import document_xml, fake  # noqa: F401 - fake: a Collabora that reads and fills
@@ -10,6 +14,7 @@ from test_openteams_sbir_submission import (  # noqa: F401
     AGENT, PERSONS, _given_up, accepted, accepted_defined, analyst_leaving, chunks_of, comments_on, documents_of, fill_loop, left_of,
     package_docs, pf, read, running, states_of, word_field,
 )
+from nova import filecomments
 
 
 # ----------------------------------------------------------------------------------------------------------- the skill
@@ -20,17 +25,55 @@ def _instructions() -> str:
 
 def test_the_fill_skill_says_missing_data_is_no_reason_to_escalate_and_a_field_carries_its_guidance():
     """The core prompt tells every agent to pass work up when data is missing; the skill must say that does not hold here, say what
-    to do instead (leave the tag empty, list it in gaps), and name the guidance key of a field. Undo: take either
+    to do instead (leave the tag empty and say why in a note), and name the guidance key of a field. Undo: take either
     "NOT A REASON TO ESCALATE" paragraph, or the word guidance, out of the skill and this fails."""
     text = _instructions()
     assert "MISSING DATA IS NOT A REASON TO ESCALATE" in text
-    assert "TAG |" in text and "gaps" in text                                   # the empty value and where it is said
+    assert "TAG |" in text and "say in a note what is missing and where you looked" in text   # the empty value and where it is said
     assert "weak fit" in text                                                    # a topic that fits badly is no reason either
     assert "guidance key" in text and "template's own instructions" in text
-    assert "A JUDGEMENT THE ORGANIZATION RESERVES TO ITS PEOPLE IS NOT A REASON TO ESCALATE EITHER" in text
-    assert "a decision for the subject-matter expert" in text and "a price cap in the" in text   # left empty and named; a figure that is a fact is filled
+    assert "neither is a field that needs a person's decision" in text
     assert "only when the data contradicts itself or looks suspicious" in text                  # what a chunk is passed up for
-    assert "only for these" not in text and "a price to quote, a claim about eligibility" in text.split("Escalate (set")[0]   # not in the escalate list
+
+
+def test_the_fill_skill_keeps_no_kind_of_field_from_an_answer_the_documents_give_and_says_that_over_the_general_rule():
+    """The core prompt tells every agent not to make the judgements reserved to people. The skill no longer keeps a commitment, an
+    eligibility claim or a choice of person for a person: it says a field is left empty only when what was shown does not give the
+    answer, names those kinds, says it holds over that general rule, and asks for one note for each question and no remark in a
+    value. Undo: put the "A JUDGEMENT THE ORGANIZATION RESERVES TO ITS PEOPLE" paragraph back, or take the new one out, and
+    this fails."""
+    text = _instructions()
+    assert "A JUDGEMENT THE ORGANIZATION RESERVES" not in text and "judgements the organization reserves" not in text
+    assert "a decision for the subject-matter expert" not in text
+    assert "A FIELD IS LEFT EMPTY ONLY WHEN WHAT YOU WERE SHOWN DOES NOT GIVE THE ANSWER. When it does give the answer, write it" in text
+    assert ("whatever kind of field it is: a commitment, a certification, an eligibility, legal or security statement, or a choice "
+            "of person included.") in text
+    assert "This holds here over any general rule you were given about judgements reserved to people: you sign nothing" in text
+    assert "one answer is supported and no other" in text and "name the candidates in its note" in text
+    assert "Never guess" in text and "Never fill a number the documents do not give" in text
+    assert "TAG, TAG | kind | the words" in text and all(f" {k}: " in text for k in ("missing", "decision", "check"))
+    assert "Every tag you left empty is in exactly one missing or decision line" in text
+    assert "it never mentions the topic's text, the template, the documents, the draft, or its own length" in text
+    assert "Remarks go in notes, never in a value" in text
+    assert "gaps is only for what concerns the chunk as a whole" in text
+    assert not [p for p in ("name it in gaps", "name the missing fact in gaps", "facts listed in gaps", "In gaps, say what you could not")
+                if p in text]
+    out = {o["name"]: o for o in json.loads((OVERLAY / "skills" / "openteams-sbir-fill.json").read_text())["output"]}
+    assert out["notes"]["type"] == "list" and not out["notes"].get("required")
+
+
+def test_the_fill_skill_asks_each_note_to_be_where_a_reader_can_start_from():
+    """A person takes up each blank from its note: a "missing" one ends with what would settle it, a "decision" one with one
+    question answerable in a sentence, with the candidates; one note covers the blanks that wait on the same question and only
+    those. The skill promises nothing about what happens after an answer. Undo: take any of these out of the notes paragraph."""
+    text = _instructions()
+    assert "where you looked, and end with what would settle it." in text
+    assert ("end with one clear question the reader can answer in a sentence, with the candidates when there are some.") in text
+    assert "The fields that wait on the same question share one line" in text
+    assert "and only those: fields that wait on different questions get separate lines." in text
+    assert "DOC-12 shows two CVs that fit: Ana Roy and Ben Cole. Which of them?" in text
+    assert "A current rate sheet would settle it." in text
+    assert not re.search(r"\b(you|the agent|Nova) will (reply|answer|fill)\b", text)
 
 
 def test_the_fill_skill_says_to_cite_each_document_in_double_brackets_and_that_nova_takes_them_out():
@@ -125,7 +168,7 @@ def citing(firm, monkeypatch, cites: dict[int, str]) -> dict:
             first.update(tags=[str(t) for t in shown["tags"]], document=shown["document"])
         mine = bool(first) and shown["document"] == first["document"]
         lines = [f"{line} {cites[n]}" if mine and n in cites else line for n, line in enumerate(out["answer"]["fields"])]
-        return {**out, "answer": {"fields": lines, "gaps": ""}}
+        return {**out, "answer": {**out["answer"], "fields": lines}}
     monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", standin)
     return first
 
@@ -317,21 +360,23 @@ def test_an_answer_against_its_field_s_kind_or_limit_is_refused_naming_the_tag(f
     assert checked == {"workbook", "cover"}
 
 
-def test_a_person_s_fields_are_marked_and_named_in_the_gaps_comment_with_the_analyst_s_own_gaps(firm):
-    """The first chunk's pass names the person's field of its own document ("for a person to answer: DOC-n: Approval") beside the analyst's
-    gaps, and marks it; the documents the loop has not reached are left as they are until it ends. Undo: take ``person`` out of the
-    comment, or mark the other documents' fields at every pass, and this fails."""
+def test_a_person_s_fields_are_marked_with_a_comment_in_the_document_and_not_listed_on_the_submission(firm):
+    """The first chunk's pass marks the person's field of its own document and the document holds a comment at it; the submission's
+    comment says the analyst's own gaps and lists no field, and the documents the loop has not reached are left as they are. Undo:
+    fill without ``notes`` in ``act_fill_document``, put the list back into the comment, or mark the other documents' fields at
+    every pass, and this fails."""
     ref = accepted_defined(firm)["DEMO-C01-01"]
     run = running(firm, ref)
     shown = firm.pack.providers["dms-next-to-fill"](firm.engine, run, None, firm.member(AGENT))
     assert shown["document_key"] and shown["tags"] == ["budget_note"]                  # the budget note first: it has a person's field and more chunks follow
     ctx = {"context": {"provider:dms-next-to-fill": shown}}
     out = firm.pack.standins["openteams-sbir-fill"](ctx)["answer"]
-    firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": out["fields"], "gaps": "Nothing was shown of the note."},
-                                                      firm.engine.automation_actor(run))
-    key = shown["document_key"]
+    firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": out["fields"], "notes": [],
+                                                      "gaps": "Nothing was shown of the note."}, firm.engine.automation_actor(run))
     said = [c["body"] for c in comments_on(firm, ref) if "Nothing was shown of the note." in c["body"]]
-    assert len(said) == 1 and said[0].endswith(f"for a person to answer: {key}: Approval.")
+    assert len(said) == 1 and said[0].endswith("Nothing was shown of the note.")
+    assert not [c for c in comments_on(firm, ref) if "for a person to answer" in c["body"] or c["body"].startswith("Filling is done")]
+    assert len(file_comments(firm, shown["document"])) == 1                            # at the person's field
     states = states_of(firm, ref)
     assert states[("Budget note", "approval")] == "marked"
     assert states[("Certifications", "signer")] == "guidance" and states[("Cover sheet", "pi_name")] == "guidance"      # not reached yet
@@ -352,15 +397,16 @@ def test_a_package_with_no_definitions_is_checked_and_filled_as_before(firm):
     assert left_of(firm, ref) == {} and not [c for c in comments_on(firm, ref) if "for a person to answer" in c["body"]]
 
 
-def test_the_fill_skill_points_the_analyst_to_each_field_s_definition_and_keeps_the_prose_list_as_the_fallback():
-    """The skill names what a definition holds (what goes in it, example, kind, limit, choices, source), says to leave alone the fields the
-    template says a person answers, and still lists the judgements reserved to people for a template with no definitions. Undo: take the
-    definition paragraph, or the fallback list, out of the skill and this fails."""
+def test_the_fill_skill_points_the_analyst_to_each_field_s_definition_and_keeps_no_field_back_without_one():
+    """The skill names what a definition holds (what goes in it, example, kind, limit, choices, source) and says to leave alone the
+    fields the template says a person answers; with no definition shown, no kind of field is kept for a person. Undo: take the
+    definition paragraph out of the skill, or list the judgements reserved to people again, and this fails."""
     text = _instructions()
     assert "each field's line says so after its title: what goes in it, an example, its kind" in text and "its limit" in text
     assert "its choices and its source" in text and "Nova refuses an answer that does not fit" in text
     assert "The fields the template says a person answers are not in your chunk: leave them alone" in text
-    assert "When no definition is shown" in text and "a price to quote, a claim about eligibility, or a legal or security statement" in text
+    assert "give no line and no note for them" in text
+    assert "When no definition is shown, no kind of field is kept for a person" in text
 
 
 def test_the_overlay_names_the_group_that_starts_refreshing_a_template_s_field_list(firm):
@@ -370,6 +416,250 @@ def test_the_overlay_names_the_group_that_starts_refreshing_a_template_s_field_l
     assert pack["access"]["workflows"]["dms-template-definitions"] == {"start": ["document-author"]}
     assert pack["access"]["workflows"]["dms-template"]["exits"]["send"] == ["document-author"]
     assert firm.workflow("dms-template-definitions")[0].id == "dms-template-definitions"
+
+
+# ------------------------------------------------------------------------------------- why a field is left, in the document (#360)
+def _module():
+    """``sbir_fill`` on its own, for what it does with text and a form alone."""
+    def load(name, as_name):
+        spec = importlib.util.spec_from_file_location(as_name, OVERLAY / "scripts" / f"{name}.py")
+        return spec, importlib.util.module_from_spec(spec)
+    guards_spec, guards = load("sbir_guards", "sbir_guards_alone")
+    guards_spec.loader.exec_module(guards)
+    spec, mod = load("sbir_fill", "sbir_fill_alone")
+    mod.scripts = types.SimpleNamespace(sbir_guards=guards)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _form(*tags, by="agent"):
+    ctx = {"context": {"provider:dms-next-to-fill": {"tags": list(tags), "form": "Document S-1 (invented)."}}}
+    return {**ctx, "by": {"id": "someone", "kind": by}}
+
+
+def test_notes_of_reads_the_tags_the_kind_and_the_words_and_is_tolerant_of_a_missing_kind():
+    """Tags by comma or semicolon, the kind in any case; with no kind (or another word) the rest is the words, "missing" when a tag
+    of the line is empty and "check" when none is; a citation stays as its key and no "@" is left. Undo: require the kind, or keep
+    the words' brackets or "@", and this fails."""
+    got, bad = _module().notes_of(["- pi_name, pi_title | Decision | Who leads it? [[DOC-12]] shows two, ask @dana.",
+                                   "rate; start | The rate card | and the calendar do not say.",
+                                   "abstract | Claims a first; verify it.",
+                                   "`eligibility` | **check** | The statement commits the firm.",
+                                   "signer | missing", "no bar here", "two words | missing | x"], empty={"rate"})
+    assert got == [{"keys": ["pi_name", "pi_title"], "kind": "decision", "words": "Who leads it? DOC-12 shows two, ask dana."},
+                   {"keys": ["rate", "start"], "kind": "missing", "words": "The rate card | and the calendar do not say."},
+                   {"keys": ["abstract"], "kind": "check", "words": "Claims a first; verify it."},
+                   {"keys": ["eligibility"], "kind": "check", "words": "The statement commits the firm."},
+                   {"keys": ["signer"], "kind": "missing", "words": ""}]
+    assert bad == ["no bar here", "two words | missing | x"]
+
+
+def test_a_blank_with_no_note_is_refused_naming_the_tag_and_a_person_s_hand_in_needs_none():
+    """An agent's empty field that no note covers is refused in words that name the tag; a note with no words covers nothing; one note
+    over several tags covers each; a person who hands the chunk in owes none; a chunk with no field needs none. Undo: leave the
+    coverage rule out of ``_note_problems``, or ask it of a person, and this fails."""
+    guard = _module().guard_fill
+    values = {"fields": ["lead |", "hours |", "city | Halifax"], "gaps": ""}
+    said = " ".join(guard(values, _form("lead", "hours", "city")))
+    assert "say why each field you left empty is empty" in said and said.endswith("no note for: lead, hours")
+    one = guard({**values, "notes": ["lead | decision | Who leads it is not recorded."]}, _form("lead", "hours", "city"))
+    assert len(one) == 1 and one[0].endswith("no note for: hours")
+    hollow = " ".join(guard({**values, "notes": ["lead, hours | decision |"]}, _form("lead", "hours", "city")))
+    assert "have no words" in hollow and "no note for: lead, hours" in hollow
+    assert guard({**values, "notes": ["lead, hours | decision | Who leads it, and for how long, is not recorded."]},
+                 _form("lead", "hours", "city")) == []
+    assert guard(values, _form("lead", "hours", "city", by="person")) == []
+    assert guard({"fields": [], "gaps": ""}, _form()) == []
+
+
+def test_the_notes_are_held_to_plain_short_words_about_fields_that_were_shown():
+    """A line that does not read, a note for no field shown, one over 800 characters, an address and HTML are each refused naming
+    the tag; a note that names one shown tag among others is taken. Undo: take any of these out of ``_note_problems``."""
+    guard = _module().guard_fill
+
+    def said(note):
+        return " ".join(guard({"fields": ["city | Halifax"], "notes": [note], "gaps": ""}, _form("city")))
+    assert "these do not read: city is wrong" in said("city is wrong")
+    assert "for no field you were shown" in said("county | check | Look again.") and "county" in said("county | check | Look again.")
+    assert "a note is at most 800 characters: shorten the note for city" in said("city | check | " + "x" * 801)
+    assert said("city | check | " + "x" * 800) == ""
+    assert "web addresses" in said("city | check | See www.example.invalid.") and "city" in said("city | check | See www.example.invalid.")
+    assert "leave HTML" in said("city | check | <b>Look</b> again.")
+    assert said("county, city | check | Look again.") == ""
+
+
+def test_the_words_that_show_a_value_talking_about_the_draft_are_few_and_plain():
+    """What ``SELF_TALK`` finds, and the ordinary proposal words it leaves alone. Undo: loosen a pattern to "about N" or "limit N"
+    anywhere and the second list fails; drop one and the first does."""
+    found = _module()._self_talk
+    for value, words in (("Our plan (about 400 characters).", "(about 400 characters)"),
+                         ("Short form (kept to about 1,200 words here).", "(kept to about 1,200 words here)"),
+                         ("Summary (limit 3000).", "(limit 3000)"),
+                         ("Held to the limit of 500 words.", "limit of 500 words"),
+                         ("Character limit: 2000 was kept.", "Character limit: 2000"),
+                         ("As the topic states, sensing matters.", "the topic states"),
+                         ("The Topic requires a prototype.", "The Topic requires"),
+                         ("The solicitation says Phase I is six months.", "The solicitation says"),
+                         ("This abstract holds no proprietary information.", "no proprietary information")):
+        assert found(value) == words, value
+    for value in ("The sensor draws about 400 milliwatts (about 2 hours of flight).",
+                  "A rate limit of 100 requests a second keeps the link stable.",
+                  "Payload is held under the weight limit 25 kg for small aircraft.",
+                  "The topic of this study is corrosion, and the solicitation closes in March.",
+                  "Our team wrote 3 reports of 400 words each."):
+        assert found(value) == "", value
+
+
+def file_comments(firm, doc) -> list[dict]:
+    """The comments in a document's own file: ``[{"author", "text", ...}]``."""
+    held = read(firm, doc)["file"]
+    return filecomments.comments_in(firm.db.get_file(held["blob"])[0], held["name"].rsplit(".", 1)[-1].lower())
+
+
+def closing_of(firm, ref) -> list[dict]:
+    return [c for c in comments_on(firm, ref) if c["body"].startswith("Filling is done")]
+
+
+def answering(firm, monkeypatch, values: dict, notes: list, gaps: str = ""):
+    """The stand-in analyst, except that each tag of ``values`` is answered with its words (``""``: left empty) and each chunk hands in
+    the lines of ``notes`` whose first tag it was shown."""
+    real = firm.pack.standins["openteams-sbir-fill"]
+
+    def standin(ctx):
+        out = real(ctx)
+        shown = [str(t) for t in ctx["context"]["provider:dms-next-to-fill"]["tags"]]
+        lines = [f"{t} | {values[t]}" if t in values else line for t, line in zip(shown, out["answer"]["fields"])]
+        mine = [n for n in notes if re.split(r"[,|]", n)[0].strip() in shown]
+        return {**out, "answer": {"fields": lines, "notes": mine, "gaps": gaps}}
+    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", standin)
+
+
+NOTES = ["abstract | check | The claim of a first is not in any document: verify it.",
+         "pi_name | decision | Who leads the project? Two people have led similar work: Ana Roy or Ben Cole?",
+         "rate, start | missing | No rate card or calendar was shown. A current rate sheet would settle it."]
+ABSTRACT = "We survey sites with small aircraft."
+
+
+def filled_with_notes(firm, monkeypatch) -> tuple[str, dict]:
+    """A submission of the fielded template filled with ``NOTES``: ``(its ref, {document title: ref})``."""
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    answering(firm, monkeypatch, {"abstract": ABSTRACT, "pi_name": "", "rate": "", "start": ""}, NOTES)
+    fill_loop(firm, ref)
+    return ref, package_docs(firm, ref)
+
+
+def test_a_missing_a_decision_and_a_check_note_are_each_a_comment_in_the_file_by_the_agent(firm, monkeypatch):
+    """Each note is read back from its document with the lead of its kind and the agent's name; the note over two tags is one comment;
+    the value holds none of the remark. Undo: leave ``notes`` out of the edge's params or out of the call to ``fill_document``, or
+    write a note's words into the value, and this fails."""
+    ref, docs = filled_with_notes(firm, monkeypatch)
+    agent = firm.member(AGENT)["name"]
+    cover, cost = file_comments(firm, docs["Cover sheet"]), file_comments(firm, docs["Cost workbook"])
+    assert sorted(c["text"] for c in cover) == [
+        "Decision needed: Who leads the project? Two people have led similar work: Ana Roy or Ben Cole?",
+        "Please check: The claim of a first is not in any document: verify it."]
+    assert len(cost) == 1 and cost[0]["text"].startswith("Information missing: No rate card or calendar was shown.")
+    assert "Also:" in cost[0]["text"]
+    assert {c["author"] for c in cover + cost} == {agent}
+    held = words_of(firm, docs["Cover sheet"])["abstract"]
+    assert held == ABSTRACT and "verify" not in word_field(firm, docs["Cover sheet"], "abstract")
+    assert not [c for c in comments_on(firm, ref) if "rate card" in c["body"] or "Who leads" in c["body"]]   # in the files, not repeated
+
+
+def test_one_closing_comment_counts_by_document_what_is_left_for_a_person_and_is_written_once(firm, monkeypatch):
+    """When nothing is left to fill, one comment of Nova's own counts, for each document, the fields left and why, and what to check;
+    it names nobody and is not marked as from outside; a pass that finds nothing to fill adds no second one. Undo: write it at
+    every chunk, or again in the no-chunk path, and this fails."""
+    ref, docs = filled_with_notes(firm, monkeypatch)
+    closing = closing_of(firm, ref)
+    cover, cost = firm.key_of(docs["Cover sheet"]), firm.key_of(docs["Cost workbook"])
+    assert len(closing) == 1
+    body = closing[0]["body"]
+    assert f"{cover}: 1 field left for a person (1 decision needed), 1 to check." in body
+    assert f"{cost}: 2 fields left for a person (1 question with information missing)." in body
+    assert not closing[0].get("outside") and "@" not in body and closing[0]["by"].startswith("workflow:")
+    run = {"id": "run-late", "workflow_id": "openteams-sbir-submission", "record": ref, "started_by": "priya"}
+    firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": [], "gaps": ""}, firm.member(AGENT))
+    assert len(closing_of(firm, ref)) == 1
+
+
+def test_a_submission_with_nothing_left_says_so_in_one_sentence(firm):
+    """Every field filled and nothing to check: one plain sentence. Undo: list the documents with none left, or write nothing."""
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    fill_loop(firm, ref)
+    assert [c["body"] for c in closing_of(firm, ref)] == ["Filling is done: every field is filled, and there is nothing to check."]
+
+
+def chunk_answers(firm, ref, rounds=10):
+    """Each chunk of the submission in turn with the stand-in's answers, for a caller that hands them to the action itself."""
+    for _ in range(rounds):
+        shown = firm.pack.providers["dms-next-to-fill"](firm.engine, running(firm, ref), None, firm.member(AGENT))
+        if not shown["found"]:
+            return
+        yield firm.pack.standins["openteams-sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]
+
+
+def test_a_refused_answer_and_a_blank_nobody_explained_get_nova_s_own_words_in_the_file(firm):
+    """A sentence for a rate is refused by the workbook: the field is marked and its comment quotes the answer, cut to 200
+    characters; a field left empty that no note covers says so. Given to the action itself, past the guard. Undo: leave either
+    out of ``_notes``."""
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    given = {"rate": "Ask the finance lead @dana " + "x" * 300, "start": ""}
+    for out in chunk_answers(firm, ref):
+        lines = [f"{t} | {given.get(t, v)}" for t, v in (line.split(" | ", 1) for line in out["fields"])]
+        run = running(firm, ref)
+        firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": lines, "notes": [], "gaps": ""},
+                                                          firm.engine.automation_actor(run))
+    docs = package_docs(firm, ref)
+    said = sorted(c["text"] for c in file_comments(firm, docs["Cost workbook"]))
+    assert len(said) == 2 and said[0] == "Left empty, and no reason was given."
+    assert said[1].startswith("The answer given does not fit this field: Ask the finance lead dana xxx") and said[1].endswith("x\u2026")
+    assert len(said[1]) == len("The answer given does not fit this field: ") + 201
+    key = firm.key_of(docs["Cost workbook"])
+    assert f"{key}: 2 fields left for a person (1 answer that did not fit, 1 with no reason given)." in closing_of(firm, ref)[0]["body"]
+
+
+def test_a_value_that_talks_about_its_own_length_is_written_and_flagged(firm, monkeypatch):
+    """The value goes into the field as it was given, and a note asks to check it, quoting the words found. Undo: leave the
+    ``SELF_TALK`` check out of ``_notes``."""
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    answering(firm, monkeypatch, {"abstract": "We survey sites (about 40 characters)."}, [])
+    fill_loop(firm, ref)
+    cover = package_docs(firm, ref)["Cover sheet"]
+    assert words_of(firm, cover)["abstract"] == "We survey sites (about 40 characters)."
+    said = [c["text"] for c in file_comments(firm, cover)]
+    assert len(said) == 1 and said[0].startswith("Please check: this value talks about the draft or its own length")
+    assert '"(about 40 characters)"' in said[0]
+
+
+def test_a_note_that_could_not_be_placed_is_said_on_the_submission(firm, monkeypatch):
+    """A note ``fill_document`` hands back as unplaced goes into the submission's comment with its field, marked as from outside, so no
+    reason is lost. Undo: leave ``unplaced`` out of the comment."""
+    lib = pf(firm)
+    real = lib.fill_document
+
+    def unplacing(*args, notes=None, **kwargs):
+        got = real(*args, notes=[], **kwargs)
+        return {**got, "unplaced": list(notes or [])} if got else got
+    monkeypatch.setattr(lib, "fill_document", unplacing)
+    ref, _ = filled_with_notes(firm, monkeypatch)
+    said = [c for c in comments_on(firm, ref) if "could not be placed" in c["body"]]
+    assert len(said) == 2 and all(c["outside"] for c in said)
+    together = " ".join(c["body"] for c in said)
+    assert "pi_name: Decision needed: Who leads the project?" in together and "rate, start: Information missing: No rate card" in together
+
+
+def test_a_person_s_hand_in_needs_no_note_and_nova_puts_none_in_their_name(firm):
+    """The SME hands in an escalated chunk with a field left empty and no notes: it is taken, the field is marked and no comment says
+    "no reason was given" under their name. Undo: ask a person for notes, or add the unexplained note for one."""
+    ref, iid = _given_up(firm)
+    shown = firm.pack.providers["dms-next-to-fill"](firm.engine, running(firm, ref), None, firm.member("chloe"))
+    answers = firm.pack.standins["openteams-sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
+    first = shown["tags"][0]
+    firm.engine.complete(firm.member("chloe"), iid, {"fields": [f"{first} |", *answers[1:]], "gaps": ""})
+    doc = shown["document"]
+    states = {f["key"]: f["state"] for f in pf(firm).document_fields(firm, read(firm, doc))}
+    assert states[first] == "marked" and file_comments(firm, doc) == []
 
 
 # ------------------------------------------------------------------------------------------------ figures the analyst draws (dms 69)

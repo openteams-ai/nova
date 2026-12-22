@@ -1620,7 +1620,8 @@ def test_the_month_s_folders_are_made_once_and_found_again_by_what_nova_remember
 
 
 def leaving_empty(h, monkeypatch, *tags):
-    """The stand-in analyst, except that it says it cannot answer the fields of ``tags`` (a line ``TAG |`` with nothing after the bar)."""
+    """The stand-in analyst, except that it says it cannot answer the fields of ``tags`` (a line ``TAG |`` with nothing after the bar),
+    with a note that says why."""
     real = h.pack.standins["openteams-sbir-fill"]
 
     def standin(ctx):
@@ -1628,6 +1629,8 @@ def leaving_empty(h, monkeypatch, *tags):
         fields = (out.get("answer") or {}).get("fields")
         if fields:
             out["answer"]["fields"] = [f"{f.split(' | ')[0]} |" if f.split(" | ")[0] in tags else f for f in fields]
+            empty = [f.split(" | ")[0] for f in fields if f.split(" | ")[0] in tags]
+            out["answer"]["notes"] = [f"{', '.join(empty)} | missing | The documents shown do not say this (invented)."] if empty else []
         return out
     monkeypatch.setitem(h.pack.standins, "openteams-sbir-fill", standin)
 
