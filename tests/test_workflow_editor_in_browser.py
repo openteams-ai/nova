@@ -89,13 +89,14 @@ class Driven:
         self.settle()
         self.run("new Promise((go) => setTimeout(go, 50))")  # the drag's own guard against the click that ends it is let go
 
-    def swipe(self, start: tuple, end: tuple) -> None:
-        """One finger down at ``start``, along to ``end``, and up."""
+    def swipe(self, *path: tuple) -> None:
+        """One finger down at the first point of ``path``, along through the others, and up."""
         def touch(kind, x=None, y=None):
             self.call("Input.dispatchTouchEvent", type=kind, touchPoints=[] if x is None else [{"x": x, "y": y}])
-        touch("touchStart", *start)
-        for i in range(1, 9):
-            touch("touchMove", start[0] + (end[0] - start[0]) * i / 8, start[1] + (end[1] - start[1]) * i / 8)
+        touch("touchStart", *path[0])
+        for start, end in zip(path, path[1:]):
+            for i in range(1, 9):
+                touch("touchMove", start[0] + (end[0] - start[0]) * i / 8, start[1] + (end[1] - start[1]) * i / 8)
         touch("touchEnd")
         self.settle()
 
@@ -345,6 +346,11 @@ def test_add_offers_what_fits_and_the_new_card_is_in_view_without_the_graph_jump
 def test_delete_removes_the_card_the_focus_is_on_after_asking_and_never_while_typing(hub):
     with editing(hub) as page:
         start = model(page)
+        page.click(pick("edge:rejected"))
+        page.click("#wf-panel textarea")                                                 # nor in a box of several lines
+        page.key("Delete")
+        page.key("Backspace")
+        assert not page.run("!!document.querySelector('dialog[open]')") and len(ways(page)) == 3
         page.click(card("s:doing"))
         page.click("#wf-panel input")                                                   # Delete and Backspace in a text box
         page.key("a", CTRL)
@@ -571,7 +577,10 @@ def test_at_a_phone_s_width_a_finger_pans_draws_a_wire_and_adds_and_nothing_scro
         page.until(f"document.querySelector('#wf-canvas .react-flow__viewport').style.transform !== {json.dumps(before)}")
         fit(page)
         n = len(ways(page))
-        page.swipe(page.at(out_port("s:doing")), page.at(card("s:closed")))              # from a port: a wire
+        x, y = page.at(out_port("s:doing"))                                              # from a port: a wire, even one
+        scrolled = page.run("scrollY")                                                   # that sets off straight down
+        page.swipe((x, y), (x, y + 60), page.at(card("s:closed")))
+        assert page.run("scrollY") == scrolled
         page.until(f"{FOCUS}.matches('#wf-panel h2')")
         assert len(ways(page)) == n + 1 and ways(page)[1][2:] == ("doing", "closed")
         page.click(".ed-add summary")
