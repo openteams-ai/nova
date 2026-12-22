@@ -66,11 +66,11 @@ def test_no_pill_or_diagram_label_is_faded_with_opacity():
     """A faded copy of a pill was 2.6-3.5:1; the quiet state is the quiet surface and text, so it keeps its contrast."""
     faded = [sel for sel, body in _rules(CSS)
              if re.search(r"(?<![-\w])opacity:\s*(?!1\b)\.?\d", body)
-             and re.search(r"\.loz\b|\.lc-node|\.lc-edge|\.lc-key|\.fl-node|\.wfs-came|\.wf-state|\.subtasks|\.thread\.resolved", sel)]
+             and re.search(r"\.loz\b|\.ng-node|\.ng-edge|\.ng-label|\.ng-num|\.lc-key|\.fl-node|\.wfs-came|\.wf-state|\.subtasks|\.thread\.resolved", sel)]
     # a state being dragged or waiting for the server is not a state of the work; the others must hold their contrast
     assert not [s for s in faded if "dragging" not in s and "pending" not in s], faded
-    assert "fill:var(--link)" in CSS and ".lc-node.current rect{stroke:var(--link)" in CSS   # a ring the dark theme can see
-    assert ".lc-node.dim rect{fill:var(--sunken)" in CSS and ".fl-node.st-skipped rect.box{fill:var(--sunken)" in CSS
+    assert "fill:var(--link)" in CSS and ".ng .ng-node.current{border:3px solid var(--link)" in CSS   # a ring the dark theme can see
+    assert ".ng .ng-node.dim{background:var(--sunken)" in CSS and ".fl-node.st-skipped rect.box{fill:var(--sunken)" in CSS
 
 
 def test_a_focused_thing_is_never_under_the_sticky_bar():
@@ -381,7 +381,7 @@ def test_the_live_editors_status_is_never_hidden():
 
 
 def test_a_state_you_have_not_reached_and_a_quiet_route_do_not_look_like_the_ones_that_count():
-    dim = _rule(CSS, ".lc-edge.dim")
+    dim = _rule(CSS, ".ng .ng-edge.dim")
     assert "stroke-dasharray" in dim and "stroke:var(--subtle)" in dim
     unseen = _rule(CSS, ".lc-moves .wf-state:not(.visited)>.wf-state-head .loz")
     assert "border:1px dashed var(--border-bold)" in unseen and "background:transparent" in unseen and "color:var(--subtle)" in unseen

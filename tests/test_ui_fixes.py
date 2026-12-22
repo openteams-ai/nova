@@ -1,7 +1,7 @@
 """The record's lifecycle on the page: the diagram lights only the moves from where it is, and the side panel makes
 only the forward move loud."""
 
-import html
+import json
 import re
 import threading
 import urllib.request
@@ -10,21 +10,14 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from conftest import M
+from live_page import graphs_in
 from nova.web.assets import JS
 from nova.web.server import App, make_handler
 
 
-def _here_paths(svg):
-    return re.findall(r'<path class="lc-edge[^"]*\bhere\b[^"]*" d="([^"]+)"', svg)
-
-
-def _boxes(svg):
-    """Each state's box on the map: ``{title: (x, y, w, h)}``."""
-    out = {}
-    for title, x, y, w, h in re.findall(r'<g class="lc-node [^"]*"><title>([^<]*)</title><rect x="([\d.]+)" '
-                                        r'y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"', svg):
-        out[html.unescape(title).split(";")[0].replace(" (where it is now)", "")] = tuple(map(float, (x, y, w, h)))
-    return out
+def _nodes(graph):
+    """The map's boxes by their state's id (the Start by ``start``)."""
+    return {n["id"].removeprefix("s:"): n for n in graph["nodes"]}
 
 
 def test_the_map_lights_only_the_moves_that_leave_the_current_state(hub):
@@ -32,38 +25,36 @@ def test_the_map_lights_only_the_moves_that_leave_the_current_state(hub):
     rt = hub.record_type("Visit")
     g = app.lifecycle_graph(rt)
     for st in ("planned", "arrived", "triaged"):
-        svg = app.lifecycle_svg(rt, st)
-        node = re.search(r'<g class="lc-node [^"]*current"><title>[^<]*</title><rect x="([\d.]+)" y="([\d.]+)" '
-                         r'width="([\d.]+)" height="([\d.]+)"', svg)
-        fx, fy, w, h = (float(v) for v in node.groups())
-        # one lit arrow per state a person can move it to from here, among the moves the map draws as arrows
+        drawn = app.lifecycle_map(rt, st)
+        # one lit wire per state a person can move it to from here, among the moves the map draws as wires
         mine = {b for (a, b), moves in g["edges"].items() if a == st and any(t["by"] != "workflow" for t in moves)}
-        paths = _here_paths(svg)
-        assert paths and len(paths) <= len(mine), st
-        for d in paths:  # each leaves the current state's own box, by its top or its bottom
-            x1, y1 = (float(v) for v in re.match(r"M([\d.]+),([\d.]+)", d).groups())
-            assert fx <= x1 <= fx + w and y1 in (fy, fy + h), (st, d)
-        assert "lc-edge auto here" not in svg  # a move only its workflow makes is never "from here"
+        lit = [w for w in drawn["edges"] if w.get("on")]
+        assert lit and len(lit) <= len(mine), st
+        for w in lit:  # each leaves the current state's own box, is named, and says what it is
+            assert w["from"] == f"s:{st}" and w["text"] and "a move you can make from here" in w["label"], (st, w)
+            assert not w["auto"], (st, w)  # a move only its workflow makes is never "from here"
 
 
 def test_the_map_has_one_start_and_no_arrow_from_every_state_into_where_a_workflow_starts(hub):
-    """A workflow may start a visit in several states. That is one Start with one arrow, not an arrow from every
+    """A workflow may start a visit in several states. That is one Start with one wire, not a wire from every
     state into each of them (which is how the type's moves say it, and what made the old picture a thicket)."""
     app = App(hub, dev=False)
     rt = hub.record_type("Visit")
     entries = [t for t in rt.lifecycle["transition"] if t.get("entry")]
     assert sum(len(t["from"]) for t in entries) > 20  # the thicket: what the type's moves hold
-    svg = app.lifecycle_svg(rt, "planned")
-    assert svg.count('class="lc-edge begin') == 1 and svg.count(">Start</text>") == 1
-    assert len(re.findall(r'<path class="lc-edge', svg)) < 30
-    assert "from any state" in svg  # a move from anywhere is said on its target, not drawn from everywhere
-    assert "or: Cancelled" in svg  # an ending many states share is said on each, not an arrow from each
+    drawn = app.lifecycle_map(rt, "planned")
+    assert len([w for w in drawn["edges"] if w["from"] == "start"]) == 1
+    assert [n["title"] for n in drawn["nodes"] if n["kind"] == "start"] == ["Start"]
+    assert len(drawn["edges"]) < 30
+    said = [" ".join(n["lines"]) for n in drawn["nodes"] if n.get("lines")]
+    assert any("from any state" in x for x in said)  # a move from anywhere is said on its target, not drawn from everywhere
+    assert any("or: Cancelled" in x for x in said)  # an ending many states share is said on each, not a wire from each
     table = app._lifecycle_table(rt, "planned")
     assert table.count("<tr") < 45  # and the table of moves leaves the entry out too
 
 
-def test_every_installed_type_s_map_draws_with_no_box_on_another(hub):
-    import xml.etree.ElementTree as ET
+def test_every_installed_type_s_map_has_one_current_box_and_wires_between_boxes_it_has(hub):
+    """(That no box lies on another is the drawing's, tests/test_run_map_in_browser.py.)"""
     app = App(hub, dev=False)
     drawn = 0
     for rt in hub.record_types().values():
@@ -71,49 +62,54 @@ def test_every_installed_type_s_map_draws_with_no_box_on_another(hub):
         if not lc or not lc.get("states"):
             continue
         for st in lc["states"]:
-            svg = app.lifecycle_svg(rt, st)
-            picture = svg.split("</svg>", 1)[0].split("<svg", 1)[1]
-            ET.fromstring("<svg" + picture + "</svg>")  # well formed
-            assert len(re.findall(r'<g class="lc-node [^"]*current"', svg)) == 1, (rt.id, st)
-            boxes = list(_boxes(svg).values())
-            for n, (x, y, w, h) in enumerate(boxes):
-                for (x2, y2, w2, h2) in boxes[n + 1:]:
-                    assert x + w <= x2 or x2 + w2 <= x or y + h <= y2 or y2 + h2 <= y, (rt.id, st)
+            got = app.lifecycle_map(rt, st)
+            ids = [n["id"] for n in got["nodes"]]
+            assert len(ids) == len(set(ids)), (rt.id, st)
+            assert [n["id"] for n in got["nodes"] if n.get("current")] == [f"s:{st}"], (rt.id, st)
+            assert all(w["from"] in ids and w["to"] in ids for w in got["edges"]), (rt.id, st)
+            json.dumps(got)
             drawn += 1
     assert drawn > 20
 
 
 def test_the_map_draws_the_way_a_record_came_over_its_workflow(hub):
     """The record's own journey on the map: its moves numbered in order and named, where it began, the states it has
-    not been in faint, where it is now ringed."""
+    not been in quiet, where it is now ringed."""
     from test_journey import _visit
     run, ref = _visit(hub)
     app = App(hub, dev=False)
     rt = hub.record_type("Visit")
     amara = M(hub, "amara")
     journey = hub.record_journey(amara, ref)
-    svg = app.lifecycle_svg(rt, "onleave", journey)
-    assert re.findall(r'<text class="lc-num"[^>]*>([^<]+)</text>', svg) == ["1", "2", "3", "4", "5", "6"]
-    names = [html.unescape(n) for n in re.findall(r'<g class="lc-tag route">.*?<text class="lc-name"[^>]*>([^<]+)<',
-                                                    svg)]
-    assert names[0] == "Asked for"  # where it began: its workflow's entry, by its own name
+    drawn = app.lifecycle_map(rt, "onleave", journey)
+    numbered = sorted((w for w in drawn["edges"] if w.get("num")), key=lambda w: int(w["num"]))
+    assert [w["num"] for w in numbered] == ["1", "2", "3", "4", "5", "6"]
+    begin = next(w for w in drawn["edges"] if w["from"] == "start")
+    assert begin["trail"] and begin["text"] == "Asked for"  # where it began: its workflow's entry, by its own name
+    names = [begin["text"]] + [w["text"] for w in numbered]
     assert names[1].startswith("An ordinary slot is fine") and names[2].startswith("Booked")
     assert names[3:] == ["Check in", "Mark triaged", "Start the visit", "Customer stepped out"]
-    assert "⚙" in names[2]  # a move that ran automations says how many
-    assert svg.count('class="lc-edge route') + svg.count(' route"') >= 6 and "lc-edge begin route" in svg
-    faint = re.findall(r'<g class="lc-node [^"]* dim"><title>([^<;]+)', svg)
-    assert "Note being drafted" in faint and "No-show" in faint and "Booked" not in faint
-    assert re.search(r'<g class="lc-node [a-z]+ current"><title>Customer stepped out \(where it is now\)', svg)
-    assert 'aria-label="How visit records move:' in svg and "it went Being read, then Requested" in svg
+    assert numbered[1]["count"] > 1 and "automation" in numbered[1]["label"]  # a move that ran automations says how many
+    assert "step 1 of the way it came" in numbered[0]["label"] and "step 6 of the way it came" in numbered[5]["label"]
+    nodes = _nodes(drawn)
+    faint = {n["title"][0] for n in nodes.values() if n.get("dim")}
+    assert {"Note being drafted", "No-show"} <= faint and "Booked" not in faint
+    assert all("not been there" in n["label"] for n in nodes.values() if n.get("dim"))
+    assert nodes["onleave"]["current"] and nodes["onleave"]["tone"]
+    assert nodes["onleave"]["label"].startswith("Customer stepped out; where it is now")
+    assert "where it is now" in nodes["onleave"]["lines"]  # in words, not by the ring alone
+    assert drawn["label"].startswith("How visit records move:") and "it went Being read, then Requested" in drawn["label"]
     # the dialog: the map, the moves in words, and its workflow stage by stage with the way it came marked
     page = app.page_record_workflow({"me": amara, "query": {}, "path": f"/records/{ref}/workflow", "headers": {}},
                                     *ref.split("/", 1))
     page = page if isinstance(page, str) else str(page)
+    assert graphs_in(page) == [drawn] and "where it is now</p>" not in page
     assert "the way it came is numbered" in page and "Its workflow, stage by stage" in page
     assert '<span class="wf-mark now">it is here</span>' not in page  # stepped out is the type's state, not a stage
     assert page.count('<span class=wf-mark>taken</span>') >= 2 and '<span class="wf-mark">been here</span>' in page
     jo = hub.record_journey(M(hub, "jo"), ref)  # who may not see the workflow's steps still sees where it went
-    assert re.findall(r'<text class="lc-num"[^>]*>([^<]+)</text>', app.lifecycle_svg(rt, "onleave", jo))[-1] == "6"
+    seen = [w["num"] for w in app.lifecycle_map(rt, "onleave", jo)["edges"] if w.get("num")]
+    assert max(seen, key=int) == "6"
 
 
 def test_only_the_forward_move_is_primary(hub):
