@@ -111,7 +111,8 @@ def test_the_editor_opens_a_workflow_as_states(hub, server):  # noqa: F811
     assert code == 200
     boot = json.loads(re.search(r'id="wf-boot">(.*?)</script>', page, re.S).group(1))
     assert boot["data"]["start"]["to"] and boot["data"]["state"] and not boot["old"]
-    assert 'data-add="state"' in page and 'name="model"' in page and 'id="wf-old"' not in page
+    assert 'class="menu-pop ed-add"' in page and "data-undo" in page and 'name="model"' in page and 'id="wf-old"' not in page
+    assert "/static/vendor/nodegraph.js?v=" in page   # drawn by the node graph, as the workflow's own page is
     seen = _text(page)
     assert "input." not in seen and "==" not in seen
     # the editor's script edits states and edges, never a list of steps
@@ -175,7 +176,7 @@ def test_a_state_added_between_two_others_passes_check(hub, server):  # noqa: F8
                      {"id": "back", "label": "Send it back", "from": "review", "to": "draft"}]
     res = json.loads(call(server, "POST", "/api/workflows/check", token(hub, "jo"), body={"model": model})[1])
     assert res["ok"], res["problems"]
-    assert "function place(" in JS and "place(edge)" in JS   # the editor moves it after the state its first way comes from
+    assert "function place(" in JS and "place(e);" in JS   # the editor moves it after the state its first way comes from
 
 
 def test_a_state_without_a_way_in_says_what_to_do():

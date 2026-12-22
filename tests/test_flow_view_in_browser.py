@@ -170,7 +170,8 @@ def served(hub, path, script, width, height, *, who="lee", graph=True):
     page = page.replace('<link rel="stylesheet" href="/static/app.css">', "<style>" + app_css() + "</style>")
     page = page.replace('<script src="/static/app.js" defer></script>', "")
     page, drawn = SCRIPT_TAG.subn("", page)
-    assert drawn == ("data-wf-view" in page), "a page with a graph to read asks for the graph's script, and no other does"
+    graphed = "data-wf-view" in page or 'id="wf-editor"' in page
+    assert drawn == graphed, "a page with a graph to read or edit asks for the graph's script, and no other does"
     bundle = BUNDLE.read_text(encoding="utf-8") if drawn and graph else ""
     assert "</script" not in bundle and "<!--" not in bundle  # it can stand in a page as it is
     out = ("<pre id=out></pre><script>const out = {}; window.onerror = (m, u, l) => { out.error = String(m) + ' @' + l;"
@@ -568,8 +569,8 @@ ACTION_FORM = SCRIPT + """
 const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
 (async () => {
   try {
-    await until(() => document.querySelector("#wf-visual g.wf-node.k-start"), "the editor's graph");
-    click(document.querySelector("#wf-visual g.wf-node.k-start"));
+    await until(() => document.querySelector("#wf-visual [data-pick=start]"), "the editor's graph");
+    click(document.querySelector("#wf-visual [data-pick=start]"));
     const panel = document.getElementById("wf-panel");
     await until(() => [...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)), "the start panel");
     click([...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)));
@@ -636,8 +637,8 @@ KEEPING = SCRIPT + """
 const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
 (async () => {
   try {
-    await until(() => document.querySelector("#wf-visual g.wf-node.k-start"), "the editor's graph");
-    click(document.querySelector("#wf-visual g.wf-node.k-start"));
+    await until(() => document.querySelector("#wf-visual [data-pick=start]"), "the editor's graph");
+    click(document.querySelector("#wf-visual [data-pick=start]"));
     const panel = document.getElementById("wf-panel");
     await until(() => [...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)), "the start panel");
     click([...panel.querySelectorAll("button")].find((b) => /Automation on the way in/.test(b.textContent)));

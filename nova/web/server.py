@@ -4355,7 +4355,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         boot = json.dumps({"data": data if visual else None, "catalog": self._catalog(req["me"]), "problems": problems or [],
                            "words": condition_words(data) if visual else {}, "old": old,
                            "agent_work": self._draft_agent_work(source) if visual else [],
-                           "locked_id": bool(wid)}, default=str).replace("</", "<\\/")
+                           "locked_id": bool(wid), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
+                          default=str).replace("</", "<\\/")
         title = "Create workflow"
         crumbs = [("/workflows", "Workflows")]
         name = data.get("title", wid) if isinstance(data, dict) else wid
@@ -4373,13 +4374,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             f'<button type="button" data-tab="visual" class="{"on" if visual else ""}">Diagram</button>'
             f'<button type="button" data-tab="toml" class="{"" if visual else "on"}">Text</button></div>'
             f'<div id="wf-visual"{"" if visual else " hidden"}><div class="ed"><div>'
-            '<div class="ed-tools"><button type="button" data-add="state">+ State</button>'
+            '<div class="ed-tools"><details class="menu-pop ed-add"><summary class="btn secondary">Add</summary><ul></ul></details>'
+            '<button type="button" class="secondary" data-undo aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo</button>'
+            '<button type="button" class="secondary" data-redo aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" disabled>Redo</button>'
             '<span class="muted" style="font-size:12px">Select a stage, its work, an automation or a way out to change '
-            'it. Drag from a state\'s handle onto another state to add a way out.</span></div>'
+            'it. Drag from the port on a stage\'s right onto a stage to add a way out. Delete removes what is selected.</span></div>'
             '<div class="flowwrap wf-canvas" id="wf-canvas"></div>'
-            '<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
-            'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
-            f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span></div></div>'
+            f'{self._graph_legend()}</div>'
             '<div class="ed-panel" id="wf-panel"></div></div></div>'
             f'<div id="wf-text"{" hidden" if visual else ""}><textarea id="wf-toml" class="code" rows="30" '
             f'spellcheck="false" aria-label="Workflow text">{"" if visual else e(source)}</textarea></div>'
@@ -4389,7 +4390,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             '<button>Propose change</button></form></div>'
             f'<noscript><p>The diagram editor needs JavaScript. <a href="?plain=1">Edit the text instead.</a></p></noscript>'
             f'<script type="application/json" id="wf-boot">{boot}</script>')
-        return self.layout(req, title, body, crumbs=crumbs)
+        return self.layout(req, title, body, crumbs=crumbs, scripts=("nodegraph.js",))
 
     def post_propose(self, req):
         f = self.form(req)
@@ -4447,6 +4448,15 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         except Exception:  # noqa: BLE001 - its problems are said by the check, not here
             return []
 
+    def _graph_legend(self) -> str:
+        """The key under a workflow's graph, on its page and in its editor."""
+        return ('<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
+                'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
+                f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span>'
+                '<span><svg class="key-auto" width="26" height="8" viewBox="0 0 26 8" aria-hidden="true"><path d="M1 4h24"/></svg> '
+                '<b class="auto-tag">auto</b> taken with no one\'s click: the record leaves by itself</span>'
+                '<span><b class="n-mark">A 2</b> a way out that runs 2 automations</span></div>')
+
     def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", version: int = 0) -> str:
         """The workflow as a node graph (states, the automations on the way, the ways out), read only, drawn by the
         vendored ``nodegraph.js`` from the model the editor's script makes of it; without the script, its states as a
@@ -4466,12 +4476,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'</aside></div><div class="visually-hidden" role="status" aria-live="polite" data-wf-say></div>'
                 '<p class="muted wf-hint">Select a stage, a way out or an automation to see what it does. Drag to look '
                 'around; pinch, or Ctrl or ⌘ and scroll, to zoom.</p>'
-                '<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
-                'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
-                f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span>'
-                '<span><svg class="key-auto" width="26" height="8" viewBox="0 0 26 8" aria-hidden="true"><path d="M1 4h24"/></svg> '
-                '<b class="auto-tag">auto</b> taken with no one\'s click: the record leaves by itself</span>'
-                '<span><b class="n-mark">A 2</b> a way out that runs 2 automations</span></div></div>'
+                f'{self._graph_legend()}</div>'
                 f'<noscript>{fallback}</noscript><script type="application/json" id="{e(uid)}-boot">{boot}</script>')
 
     def page_workflow(self, req, wid):

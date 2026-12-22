@@ -197,18 +197,6 @@ def test_a_form_in_parts_puts_next_on_the_row_of_its_other_buttons():
     assert re.search(r"\.filters \.tab-next\{margin-top:0\}", CSS)
 
 
-def test_a_workflow_diagram_opens_scrolled_to_its_drawing_not_to_the_empty_margin_beside_it():
-    """The drawing's first screen (a narrow column; the ways back run in lanes far down) sat at the far right of a box that opened at its
-    left edge. The read-only diagram's script scrolls the box to what is drawn in its first screen: centred when that is narrower than the
-    box, from its left edge when not, and to a stage marked aria-current."""
-    shows = JS.split("function showDrawing()", 1)[1].split("if (ro) { redraw();", 1)[0]
-    assert re.search(r"querySelectorAll\(\"path,rect,text,circle\"\)", shows) and re.search(r"r\.bottom < box\.top \|\| r\.top > box\.bottom", shows)
-    assert re.search(r"hi - lo < canvas\.clientWidth \? canvas\.scrollLeft \+ \(lo \+ hi\) / 2 - box\.left - canvas\.clientWidth / 2", shows)
-    assert re.search(r": canvas\.scrollLeft \+ lo - box\.left - 8", shows)
-    assert 'canvas.querySelector("[aria-current]")' in shows and "canvas.scrollTop +=" in shows
-    assert re.search(r"if \(ro\) \{ redraw\(\); showDrawing\(\); return; \}", JS)    # at the open, after the drawing is made
-
-
 def _fit() -> str:
     """The strip script's layout function (it runs for each strip box)."""
     return JS.split("function fit(ol)", 1)[1].split("var wide = new WeakMap()", 1)[0]
