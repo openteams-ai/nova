@@ -6,6 +6,7 @@ import re
 import shutil
 import stat
 import struct
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -466,3 +467,218 @@ def test_a_real_collabora_makes_the_png(fig, monkeypatch):
     cool.reset_conversion()
     out = fig.draw("chart", GANTT)
     assert out["note"] == "" and out["png"][:8] == b"\x89PNG\r\n\x1a\n"
+
+
+# ------------------------------------------------------------------------------------------------------------------ problems
+def drawing(body: str, attrs: str = 'viewBox="0 0 680 200" width="680" height="200" font-family="Helvetica, Arial, sans-serif"') -> bytes:
+    return f'<svg xmlns="http://www.w3.org/2000/svg" {attrs}>{body}</svg>'.encode()
+
+
+def label(words_: str, x=340, y=100, size=14, more="") -> str:
+    return f'<text x="{x}" y="{y}" font-size="{size}" {more}>{words_}</text>'
+
+
+def box(x, y, w, h=60, more='fill="#eef3fb"') -> str:
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" {more}/>'
+
+
+MIDDLE = 'text-anchor="middle"'
+TOO_SMALL, PAST, WIDER, ON_TOP = "too small to read", "reaches past", "wider than the box", "on top of each other"
+
+
+def test_the_guides_example_passes_the_check(fig):
+    assert fig.problems(example_of(fig.GUIDE).encode()) == []
+
+
+HARD_CHARTS = [BAR, LINE, GANTT,
+               xy("bar", [f"2027-{i // 28 + 1:02d}-{i % 28 + 1:02d}" for i in range(60)], *[[(-1) ** i * i for i in range(60)]] * 6),
+               xy("line", [f"W{i}" for i in range(60)], *[[i * k for i in range(60)] for k in range(6)]),
+               xy("line", ["only"], [5], [5], [5]), xy("bar", ["a", "b"], [1e308, -1e308]), xy("bar", ["a", "b"], [0, 0]),
+               xy("bar", ["Replacement of worn planking below the waterline", "x" * 300, "WWWWW mmmm " * 9], [-3, -2, -1],
+                  [1234567, 0.5, 99], title="A long title " * 30, y_label="A long axis label " * 30),
+               {"type": "line", "x": ["a", "b"], "series": [{"name": "W" * 250, "values": [1, 2]}, {"name": "m " * 99, "values": [1, 2]}]},
+               {"type": "gantt", "tasks": [{"name": "A long task name " * 12, "start": i + 1, "end": i + 2, "group": "W" * 90,
+                                            "milestone": i % 3 == 0} for i in range(60)]},
+               {"type": "gantt", "tasks": [{"name": "Far", "start": 1, "end": 100_000}]},
+               {"type": "gantt", "tasks": [{"name": "All of time", "start": "0001-01-01", "end": "9999-12-31"}]},
+               *[{"type": "gantt", "tasks": [{"name": "A", "start": "2026-12-30", "end": end},
+                                             {"name": "B", "at": end, "milestone": True}]}
+                 for end in ("2026-12-30", "2027-01-09", "2027-03-20", "2027-12-31", "2031-05-05", "2090-01-01")]]
+
+
+@pytest.mark.parametrize("spec", HARD_CHARTS, ids=range(len(HARD_CHARTS)))
+def test_novas_own_charts_pass_the_check(fig, spec):
+    assert fig.problems(fig.draw("chart", spec)["svg"]) == []
+
+
+def test_charts_keep_their_text_apart_even_measured_at_full_width(fig, monkeypatch):
+    monkeypatch.setattr(fig, "_narrow_factor", lambda family: 1.0)    # the check's own allowance taken away
+    for spec in HARD_CHARTS:
+        assert fig.problems(fig.draw("chart", spec)["svg"]) == [], spec
+
+
+def test_text_too_small_on_the_page_is_named_with_the_size_to_use(fig):
+    [said] = fig.problems(drawing(label("Tiny note", size=9)))
+    assert TOO_SMALL in said and '"Tiny note"' in said and "6.2 pt" in said and "at least 12" in said
+    assert fig.problems(drawing(label("Fine note", size=12))) == []
+    # the width on the page decides, and so does the canvas
+    assert fig.problems(drawing(label("Fine note", size=12)), width_pt=234)
+    assert fig.problems(drawing(label("x", size=12), 'viewBox="0 0 1400 200"'))
+    assert fig.problems(drawing(label("x", x=20, size=9), 'viewBox="0 0 300 200"')) == []
+
+
+@pytest.mark.parametrize("body", [
+    '<g font-size="9"><text x="10" y="20">Note</text></g>',
+    '<g style="font-size: 9px"><text x="10" y="20">Note</text></g>',
+    '<g transform="scale(0.5)">' + label("Note", size=16) + "</g>",
+    '<g transform="translate(5 5) scale(0.6,0.6) rotate(0)">' + label("Note", size=14) + "</g>",
+    '<g font-size="14"><text x="10" y="20"><tspan font-size="60%">Note</tspan></text></g>',
+    '<text x="10" y="20" font-size="6.5pt">Note</text>'])
+def test_a_small_size_is_found_however_it_is_given(fig, body):
+    [said] = fig.problems(drawing(body))
+    assert TOO_SMALL in said and '"Note"' in said
+
+
+def test_a_graphviz_drawing_is_judged(fig):
+    wide = drawing('<g transform="scale(1 1) rotate(0) translate(4 112)"><g><title>n</title>'
+                   '<text text-anchor="middle" x="27" y="-90" font-family="Times,serif" font-size="14.00">A node</text></g></g>',
+                   'width="2000pt" height="120pt" viewBox="0.00 0.00 2000.00 120.00"')
+    [said] = fig.problems(wide)
+    assert TOO_SMALL in said and '"A node"' in said
+
+
+@pytest.mark.parametrize("body,edge", [
+    (label("A label that runs off the side", x=600), "right"),
+    (label("A label that starts before the picture", x=30, more=MIDDLE), "left"),
+    (label("Ending too soon to fit", x=60, more='text-anchor="end"'), "left"),
+    (label("Above", y=2), "top"), (label("Below", y=205), "bottom"),
+    ('<g text-anchor="middle">' + label("Inherited middle anchor", x=660) + "</g>", "right"),
+    ('<g transform="translate(500 0)">' + label("Moved off the canvas", x=120) + "</g>", "right")])
+def test_text_outside_the_picture_is_found(fig, body, edge):
+    [said] = fig.problems(drawing(body))
+    assert PAST in said and edge in said
+
+
+def test_the_room_beside_a_viewbox_of_another_shape_counts_as_the_picture(fig):
+    wide = 'viewBox="0 0 100 100" width="680" height="100" font-size="12"'
+    assert fig.problems(drawing(label("beside the box", x=120, y=50, size=12), wide), width_pt=4000) == []
+
+
+def test_a_label_wider_than_its_box_is_found(fig):
+    words_ = "Review and approval queue"
+    [said] = fig.problems(drawing(box(280, 70, 120) + label(words_, y=105, more=MIDDLE)))
+    assert WIDER in said and words_ in said and "units wide" in said
+    assert fig.problems(drawing(box(240, 70, 200) + label(words_, y=105, more=MIDDLE))) == []
+    # measured on the narrow side: a label that just fills its box passes
+    exact = fig._width(words_, 14)
+    assert fig.problems(drawing(box(340 - exact / 2, 70, exact) + label(words_, y=105, more=MIDDLE))) == []
+    # tspans: each line is measured by itself
+    two = f'<text x="340" y="95" font-size="14" {MIDDLE}><tspan x="340">Short</tspan><tspan x="340" dy="18">{words_}</tspan></text>'
+    [said] = fig.problems(drawing(box(280, 70, 120) + two))
+    assert WIDER in said and words_ in said and "Short" not in said
+    assert fig.problems(drawing(box(240, 70, 200) + two)) == []
+
+
+def test_only_the_box_the_label_sits_in_is_judged(fig):
+    words_ = "A heading across the panel"
+    panel = box(20, 10, 640, 180, 'fill="none" stroke="#c9d1da"')
+    assert fig.problems(drawing(panel + box(40, 100, 90) + label(words_, x=40, y=40))) == []      # above the small box
+    assert WIDER in fig.problems(drawing(panel + box(300, 70, 80) + label(words_, y=105, more=MIDDLE)))[0]
+    assert fig.problems(drawing(label(words_, y=105, more=MIDDLE) + box(300, 70, 80, more='fill="none" stroke="#000"'))) == []
+    assert fig.problems(drawing(box(300, 70, 80, more='fill="none"') + label(words_, y=105, more=MIDDLE))) == []   # unseen
+    assert fig.problems(drawing(box(330, 90, 12, 20) + label(words_, x=334, y=104))) == []         # a swatch, not a box
+
+
+def test_labels_on_top_of_each_other_are_found(fig):
+    [said] = fig.problems(drawing(label("First label", x=100) + label("Second label", x=140, y=104)))
+    assert ON_TOP in said and '"First label"' in said and '"Second label"' in said
+    lines = label("Line one", x=100, y=100) + label("Line two", x=100, y=114) + label("Beside", x=180, y=100)
+    assert fig.problems(drawing(lines)) == []
+    halo = label("Outlined", more='stroke="#fff" stroke-width="3"') + label("Outlined")
+    assert fig.problems(drawing(halo)) == []
+    stacked = '<text x="100" y="100" font-size="14"><tspan x="100">one above</tspan><tspan x="100">the other</tspan></text>'
+    assert ON_TOP in fig.problems(drawing(stacked))[0]
+
+
+@pytest.mark.parametrize("body", [
+    '<g transform="rotate(-90 20 100)">' + label("Turned", x=900, size=4) + "</g>",
+    label("Turned", x=900, size=4, more='transform="rotate(45)"'),
+    label("Skewed", x=900, size=4, more='transform="skewX(10)"'),
+    label("Mirrored", x=900, size=4, more='transform="scale(-1 1)"'),
+    label("Turned letters", x=900, size=4, more='rotate="30"'),
+    '<text x="900" font-size="4">Before<textPath href="#p">On a path</textPath></text>',
+    '<defs>' + label("Never drawn", x=900, size=4) + "</defs>",
+    label("Hidden", x=900, size=4, more='display="none"'), label("Hidden", x=900, size=4, more='visibility="hidden"'),
+    '<svg x="10">' + label("Nested", x=900, size=4) + "</svg>",
+    '<style>.big { font-size: 20px }</style>' + label("Styled", x=900, size=4, more='class="big"'),
+    '<use href="#x" x="900"/><path d="M900 0H999"/>',
+    label("Sized by a word", x=900, size="small"),
+    label("Placed by a share", x="200%", size=14),
+    label("Set wide or narrow", x=900, more='textLength="10"'),
+    label("Tracked", x=660, more='letter-spacing="-3"'),
+    '<text x="900" y="100" font-size="4">' + "<tspan>w</tspan>" * 201 + "</text>"])      # a text of endless parts
+def test_what_cannot_be_measured_surely_passes(fig, body):
+    assert fig.problems(drawing(body)) == []
+
+
+def test_at_most_six_problems_and_each_short(fig):
+    long = "An extremely long label " * 10
+    body = "".join(label(f"{i} {long}", x=600, y=10 + i, size=5) for i in range(40))
+    said = fig.problems(drawing(body))
+    assert len(said) == 6 and {kind for kind in (TOO_SMALL, PAST, ON_TOP) if any(kind in s for s in said)} == {TOO_SMALL, PAST, ON_TOP}
+    assert all(len(part) <= 60 for s in said for part in s.split('"')[1::2])
+
+
+@pytest.mark.parametrize("svg", [
+    b"", b"not svg", b"<svg", None, 7, b'<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>',
+    drawing(label("x", x="NaN", y="inf", size="nan"), 'viewBox="0 0 nan 1e999"'),
+    drawing(label("x", x="1e308", y="-1e308", size="1e308"), 'viewBox="0 0 1e-320 1e-320" width="1e9"'),
+    drawing(label("x", size=-4) + label("y", size=0)),
+    drawing(box("a", 1, "nan") + '<rect/><text/><text><tspan/></text>' + label("x", more='transform="scale(1e999)"')),
+    drawing(label("x", more='transform="translate(,,) junk"')), drawing(label("no size anywhere", size=14), ""),
+    drawing("<g>" * 5000 + label("deep") + "</g>" * 5000),
+    drawing("<g>" * 150 + label("deep") + "</g>" * 150),
+    drawing("<text>" + "<tspan>" * 150 + "deep" + "</tspan>" * 150 + "</text>")])
+def test_the_check_never_raises(fig, svg):
+    assert isinstance(fig.problems(svg), list)
+    assert isinstance(fig.problems(svg, width_pt=float("nan")), list) and isinstance(fig.problems(svg, width_pt=0), list)
+
+
+def test_the_check_is_quick_on_a_large_drawing(fig):
+    body = box(0, 0, 500) * 3000 + label("x" * 200) * 3000 + "<text>" + "y" * 500_000 + "</text>"
+    started = time.monotonic()
+    assert len(fig.problems(drawing(body))) <= 6
+    assert time.monotonic() - started < 10
+
+
+@pytest.mark.parametrize("body,attrs", [
+    ('<g transform="' + "a" * 60_000 + '"><text x="1" y="9">x</text></g>', 'viewBox="0 0 10 10"'),
+    ('<text x="1' + " " * 60_000 + 'q" y="9" font-size="12' + " " * 60_000 + 'q">x</text>', 'width="1' + " " * 60_000 + 'q"'),
+    ("<text>" + '<tspan x="1">' + "y" * 9 + "</tspan>" + "<tspan>word </tspan>" * 60_000 + "</text>", 'viewBox="0 0 10 10"')])
+def test_long_odd_values_do_not_hold_the_check_up(fig, body, attrs):
+    started = time.monotonic()
+    assert isinstance(fig.problems(drawing(body, attrs)), list)
+    fig._print_copy(fig.clean_svg(drawing(body, attrs)))
+    assert time.monotonic() - started < 10
+
+
+def test_the_check_looks_at_so_many_texts_and_no_more(fig):
+    assert fig.problems(drawing(label("Fine") * 600 + label("Tiny", x=10, size=4))) == []
+
+
+def test_the_check_works_on_the_cleaned_drawing(fig):
+    tiny = drawing(label("Never read", size=4))
+    assert fig.problems(tiny) and fig.problems(b"<!DOCTYPE svg>" + tiny) == []      # what the cleaner refuses is not read
+
+
+def test_an_svg_nested_without_end_is_refused_in_words(fig):
+    with pytest.raises(fig.FigureError, match="more than 200 deep"):
+        fig.draw("svg", drawing("<g>" * 5000 + "</g>" * 5000).decode())
+    assert fig.draw("svg", drawing("<g>" * 150 + "</g>" * 150).decode())["svg"]
+
+
+def test_an_entity_bomb_in_another_encoding_is_refused(fig):
+    bomb = ('<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa">]>'
+            '<svg xmlns="http://www.w3.org/2000/svg"><text>&a;</text></svg>').encode("utf-16")
+    with pytest.raises(fig.FigureError, match="not UTF-8"):
+        fig.clean_svg(bomb)

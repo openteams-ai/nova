@@ -11,7 +11,10 @@ Three kinds of source:
   point inside the file, and outside ``url()`` references. A document type declaration is refused, so no entity can expand.
 
 Every SVG that comes back, whatever its source, has been through the cleaner. Standard library only; the PNG comes from
-Collabora's conversion (nova.integrations.collabora.convert)."""
+Collabora's conversion (nova.integrations.collabora.convert), sized for print.
+
+:data:`GUIDE` says how a figure should look, and is what an agent reads before it writes one; :func:`problems` says what is
+wrong with a drawn one."""
 
 import json
 import math
@@ -29,6 +32,7 @@ KINDS = ("dot", "chart", "svg")
 DOT_TIMEOUT = 10.0          # seconds ``dot`` may take before it is stopped
 MAX_DOT_SOURCE = 100_000    # bytes of DOT
 MAX_SVG_SOURCE = 2_000_000  # bytes of SVG taken in (and of SVG ``dot`` may give back)
+MAX_SVG_DEPTH = 200         # elements inside elements
 MAX_CHART_SOURCE = 100_000  # bytes of chart spec
 MAX_POINTS = 60             # x labels in a bar or line chart, tasks in a Gantt chart
 MAX_SERIES = 6
@@ -113,6 +117,8 @@ def clean_svg(source: bytes | str) -> bytes:
         raise FigureError("The SVG is empty.")
     if len(data) > MAX_SVG_SOURCE:
         raise FigureError(f"The SVG is larger than {MAX_SVG_SOURCE // 1_000_000} MB.")
+    if b"\x00" in data:     # UTF-16 or UTF-32, in which the check below would not see a declaration
+        raise FigureError("The SVG is not UTF-8 text.")
     if re.search(rb"<!\s*(DOCTYPE|ENTITY)", data, re.I):
         raise FigureError("The SVG has a document type declaration or an entity, which is not accepted: remove the DOCTYPE line.")
     try:
@@ -121,6 +127,13 @@ def clean_svg(source: bytes | str) -> bytes:
         raise FigureError(f"This is not well-formed SVG: {e}.") from None
     if root.tag != f"{{{SVG_NS}}}svg":
         raise FigureError("This is not an SVG document: its top element must be <svg xmlns=\"http://www.w3.org/2000/svg\">.")
+    level = [root]
+    for _ in range(MAX_SVG_DEPTH):     # before anything walks the tree by calling itself
+        level = [child for el in level for child in el]
+        if not level:
+            break
+    if level:
+        raise FigureError(f"The SVG nests elements more than {MAX_SVG_DEPTH} deep, which is not accepted.")
     _clean_tree(root)
     ET.register_namespace("", SVG_NS)
     ET.register_namespace("xlink", XLINK_NS)
@@ -785,6 +798,7 @@ _UNITS = {"": 1.0, "px": 1.0, "pt": 4 / 3, "pc": 16.0, "in": 96.0, "cm": 96 / 2.
 _NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
 _LENGTH = re.compile(rf"\s*({_NUMBER})\s*(px|pt|pc|in|cm|mm)?\s*")
 _HUGE = 1e7      # no drawing is measured in more units than this
+_LONGEST = 64    # characters of one length; a longer one is not read (nor matched: the source is untrusted)
 
 
 def _number(s) -> float | None:
@@ -798,7 +812,7 @@ def _number(s) -> float | None:
 
 def _length(s) -> float | None:
     """A width or height in pixels; None for a share (``100%``) or anything else not known."""
-    m = _LENGTH.fullmatch(s or "")
+    m = _LENGTH.fullmatch(s) if s and len(s) <= _LONGEST else None
     v = _number(m.group(1)) if m else None
     return v * _UNITS[m.group(2) or ""] if v is not None and v > 0 else None
 
@@ -833,6 +847,329 @@ def _print_copy(svg: bytes) -> bytes:
         root.set("style", ";".join(d for d in root.get("style").split(";")
                                    if d.split(":")[0].strip().lower() not in ("width", "height")))
     return ET.tostring(root, encoding="utf-8")
+
+
+# ------------------------------------------------------------------------------------------------------------------ check
+# What can be measured surely in a drawing, said in words an agent can act on. Everything not understood passes: a wrong
+# refusal is worse than a miss. So the width of text is taken on the narrow side, and rotated text, paths, ``use``, nested
+# drawings and styles from a <style> element are left alone.
+MIN_PRINT_PT = 7.9          # text smaller than this on the page is said to be too small
+MAX_PROBLEMS = 6
+_CHECK_DEPTH = 64
+_CHECK_ITEMS = 600          # texts, lines of text and rects looked at
+_CHECK_CHARS = 2000         # characters of one run of text that are measured
+_CHECK_RUNS = 200           # runs of one <text>; one with more is left alone
+_CHECK_TRANSFORM = 500      # characters of one transform
+_STYLED = re.compile(r"font|text-anchor|transform|display|visibility|spacing|writing-mode|baseline", re.I)
+_TRANSFORM = re.compile(r"[\s,]*([A-Za-z]+)\s*\(([^()]*)\)")
+_INHERITED = ("font-size", "font-family", "text-anchor", "visibility", "fill", "stroke", "letter-spacing", "word-spacing",
+              "writing-mode", "direction", "dominant-baseline")
+_OWN = ("display", "opacity", "font", "font-stretch", "baseline-shift", "alignment-baseline", "transform")
+_SANS = ("helvetica", "arial", "liberation sans", "dejavu sans", "verdana", "sans-serif")
+
+
+def _declared(el) -> dict:
+    """What ``el`` says about its look: its attributes, and over them its ``style``."""
+    got = {k: el.get(k) for k in _INHERITED + _OWN if el.get(k) is not None}
+    for part in (el.get("style") or "").split(";"):
+        name, sep, value = part.partition(":")
+        if sep and name.strip().lower() in _INHERITED + _OWN:
+            got[name.strip().lower()] = value.replace("!important", "").strip()
+    return got
+
+
+def _font_size(value: str, outer: float | None) -> float | None:
+    value = value.strip()
+    if value.endswith(("em", "%")):
+        n = _number(value.rstrip("em%"))
+        return None if n is None or outer is None else outer * n / (100 if value.endswith("%") else 1)
+    return _length(value)
+
+
+def _look(el, outer: dict) -> tuple[dict, dict]:
+    """``(the look el hands on, what it declares itself)``."""
+    own = _declared(el)
+    look = {**outer, **{k: v.strip() for k, v in own.items() if k in _INHERITED and v.strip() != "inherit"}}
+    if "font-size" in own and own["font-size"].strip() != "inherit":
+        look["size"] = _font_size(own["font-size"], outer["size"])
+    if "font" in own:
+        look["size"] = None
+    return look, own
+
+
+def _moved(at: tuple, text: str) -> tuple | None:
+    """``at`` (scale x, scale y, move x, move y) followed by the ``transform`` ``text``; None when it does more than move
+    and scale."""
+    if len(text) > _CHECK_TRANSFORM:
+        return None
+    sx, sy, tx, ty = at
+    end = 0
+    for m in _TRANSFORM.finditer(text):
+        if m.start() != end:
+            return None
+        end = m.end()
+        name, args = m.group(1), [_number(a) for a in re.split(r"[\s,]+", m.group(2).strip()) if a]
+        if None in args:
+            return None
+        if name == "translate" and len(args) in (1, 2):
+            a, d, e, f = 1.0, 1.0, args[0], args[1] if len(args) == 2 else 0.0
+        elif name == "scale" and len(args) in (1, 2):
+            a, d, e, f = args[0], args[-1], 0.0, 0.0
+        elif name == "rotate" and len(args) in (1, 3) and args[0] == 0:
+            continue
+        elif name == "matrix" and len(args) == 6 and args[1] == 0 and args[2] == 0:
+            a, d, e, f = args[0], args[3], args[4], args[5]
+        else:
+            return None
+        sx, sy, tx, ty = sx * a, sy * d, tx + sx * e, ty + sy * f
+    if text[end:].strip(" \t\r\n,") or not (1e-6 < sx < 1e6 and 1e-6 < sy < 1e6):   # mirrored or flattened: left alone
+        return None
+    return sx, sy, tx, ty
+
+
+def _coord(value: str | None, default: float = 0.0) -> float | None:
+    """One coordinate; None for a list, a share or anything else not known."""
+    if value is None:
+        return default
+    m = _LENGTH.fullmatch(value) if len(value) <= _LONGEST else None
+    v = _number(m.group(1)) if m else None
+    return None if v is None else v * _UNITS[m.group(2) or ""]
+
+
+def _narrow_factor(family: str) -> float:
+    """What the Helvetica widths are multiplied by for ``family``: under 1, so that text is never taken for wider."""
+    first = family.split(",")[0].strip().strip("'\"").lower()
+    if "narrow" in first or "condensed" in first:
+        return .72
+    return .95 if first in _SANS else .85
+
+
+class _Text:
+    """The runs of one <text>, laid out as far as it can be done surely."""
+
+    def __init__(self, el, look: dict):
+        self.runs: list[dict] = []
+        self.chunks: list[dict] = []
+        self.skip = False           # not to be judged at all (rotated, on a path)
+        self.placed = True          # where it stands is known
+        self._space = True
+        self.y = 0.0
+        self._start(el, look, first=True)
+        self._walk(el, look, 0)
+        if self.runs:
+            last = self.runs[-1]
+            kept = last["text"].rstrip()
+            if kept != last["text"]:
+                cut = _width(last["text"][len(kept):], last["size"]) * last["factor"]
+                self.chunks[last["chunk"]]["pen"] -= cut
+                last["text"], last["width"] = kept, last["width"] - cut
+
+    def _start(self, el, look: dict, first: bool = False) -> None:
+        """Take in the place ``el`` (the <text> or a tspan) asks for."""
+        x, y, dx, dy = (_coord(el.get(n), None) if el.get(n) is not None else None for n in ("x", "y", "dx", "dy"))
+        if any(el.get(n) is not None and v is None for n, v in (("x", x), ("y", y), ("dx", dx), ("dy", dy))):
+            self.placed = False
+        if first or x is not None:
+            self.chunks.append({"x": x or 0.0, "anchor": look.get("text-anchor", "start"), "pen": 0.0})
+        chunk = self.chunks[-1]
+        if y is not None:
+            if x is None and chunk["pen"]:      # a new line that goes on from where the last one ended: not surely known
+                self.placed = False
+            self.y = y
+        if dx:
+            chunk["x" if not chunk["pen"] else "pen"] += dx
+        self.y += dy or 0.0
+
+    def _walk(self, el, look: dict, depth: int) -> None:
+        if el.get("rotate") is not None:
+            self.skip = True
+        if el.get("textLength") is not None or look.get("letter-spacing", "normal") not in ("normal", "0") \
+                or look.get("word-spacing", "normal") not in ("normal", "0") \
+                or look.get("writing-mode", "lr") not in ("lr", "lr-tb", "horizontal-tb") \
+                or look.get("direction", "ltr") != "ltr" \
+                or look.get("dominant-baseline", "auto") not in ("auto", "alphabetic"):
+            self.placed = False
+        own = _declared(el)
+        if own.get("font-stretch", "normal") != "normal" or own.get("baseline-shift", "0") not in ("0", "baseline") \
+                or "alignment-baseline" in own:
+            self.placed = False
+        self._emit(el.text, el, look)
+        for child in el:
+            tag = _local(child.tag)
+            if tag in ("tspan", "a") and depth < 16:
+                inner, said = _look(child, look)
+                if said.get("display") != "none" and inner.get("visibility") != "hidden":
+                    self._start(child, inner)
+                    self._walk(child, inner, depth + 1)
+            elif tag not in ("title", "desc"):
+                self.skip = True
+            self._emit(child.tail, el, look)
+
+    def _emit(self, text: str | None, el, look: dict) -> None:
+        if not text:
+            return
+        if el.get("{http://www.w3.org/XML/1998/namespace}space") != "preserve":
+            text = re.sub(r"[ \t\r\n]+", " ", text)
+            if self._space:
+                text = text.lstrip(" ")
+        if not text or len(self.runs) >= _CHECK_RUNS:
+            self.skip = self.skip or bool(text)
+            return
+        self._space = text.endswith(" ")
+        size = look["size"]
+        if size is None:
+            self.placed = False
+            return
+        chunk = self.chunks[-1]
+        factor = _narrow_factor(look.get("font-family", ""))
+        width = _width(text[:_CHECK_CHARS], size) * factor
+        self.runs.append({"chunk": len(self.chunks) - 1, "at": chunk["pen"], "width": width, "y": self.y, "size": size,
+                          "factor": factor, "text": text[:_CHECK_CHARS]})
+        chunk["pen"] += width
+
+    def lines(self) -> list[dict]:
+        """The runs that share a place and a baseline, as one box each, in the text's own units."""
+        out: dict = {}
+        for r in self.runs:
+            chunk = self.chunks[r["chunk"]]
+            shift = {"middle": -.5, "end": -1.0}.get(chunk["anchor"], 0.0) * chunk["pen"]
+            x0 = chunk["x"] + shift + r["at"]
+            line = out.setdefault((r["chunk"], round(r["y"], 1)), {"x0": x0, "x1": x0, "y": r["y"], "size": 0.0,
+                                                                   "anchor": chunk["x"], "text": ""})
+            line["x0"], line["x1"] = min(line["x0"], x0), max(line["x1"], x0 + r["width"])
+            line["size"] = max(line["size"], r["size"])
+            line["text"] += r["text"]
+        return [line for line in out.values() if line["text"].strip()]
+
+
+def _collect(el, look: dict, at: tuple, depth: int, found: dict) -> None:
+    """The lines of text and the rects under ``el``, in the drawing's units and in the order they are painted."""
+    for child in el:
+        found["seen"] += 1
+        tag = _local(child.tag)
+        if child.tag != f"{{{SVG_NS}}}{tag}" or tag not in ("g", "a", "text", "rect"):
+            continue
+        inner, own = _look(child, look)
+        if own.get("display") == "none" or own.get("opacity") == "0":
+            continue
+        here = _moved(at, own["transform"]) if "transform" in own else at
+        if here is None:
+            continue
+        sx, sy, tx, ty = here
+        if tag in ("g", "a"):
+            if depth < _CHECK_DEPTH:
+                _collect(child, inner, here, depth + 1, found)
+        elif inner.get("visibility") == "hidden":
+            continue
+        elif tag == "rect":
+            x, y, w, h = (_coord(child.get(n)) for n in ("x", "y", "width", "height"))
+            unseen = inner.get("fill") == "none" and inner.get("stroke", "none") == "none"
+            if None in (x, y, w, h) or w <= 0 or h <= 0 or unseen or len(found["rects"]) >= _CHECK_ITEMS:
+                continue
+            found["rects"].append({"order": found["seen"], "x0": tx + sx * x, "x1": tx + sx * (x + w),
+                                   "y0": ty + sy * y, "y1": ty + sy * (y + h)})
+        elif found["texts"] < _CHECK_ITEMS:
+            found["texts"] += 1
+            text = _Text(child, inner)
+            if text.skip:
+                continue
+            for line in text.lines()[: _CHECK_ITEMS - len(found["lines"])]:
+                size = line["size"] * sy
+                base = ty + sy * line["y"]
+                found["lines"].append({
+                    "order": found["seen"], "label": " ".join(line["text"].split()), "size": size, "unit": sy,
+                    "placed": text.placed, "x0": tx + sx * line["x0"], "x1": tx + sx * line["x1"],
+                    "ax": tx + sx * line["anchor"], "base": base, "y0": base - .7 * size, "y1": base + .15 * size})
+
+
+def _canvas(root) -> tuple[float, float, float, float] | None:
+    """The part of the drawing's own units that the picture shows, ``(x, y, width, height)``, or None when not known."""
+    if (root.get("preserveAspectRatio") or "xMidYMid meet").split() not in (["xMidYMid"], ["xMidYMid", "meet"]):
+        return None
+    box, w, h = _view_box(root), _length(root.get("width")), _length(root.get("height"))
+    if not box:
+        return (0.0, 0.0, w, h) if w and h else None
+    x, y, vw, vh = box
+    if w and h:      # a viewBox of another shape is centred, with room beside it
+        scale = min(w / vw, h / vh)
+        x, y, vw, vh = x - (w / scale - vw) / 2, y - (h / scale - vh) / 2, w / scale, h / scale
+    return x, y, vw, vh
+
+
+def _quoted(label: str) -> str:
+    return f'"{label if len(label) <= 60 else label[:59].rstrip() + "…"}"'
+
+
+def _judge(root, width_pt: float) -> list[str]:
+    if any(_local(e.tag) == "style" and _STYLED.search("".join(e.itertext())) for e in root.iter()):
+        return []      # a style sheet may say otherwise than the attributes do
+    look, own = _look(root, {"size": 16.0})
+    if "transform" in own or own.get("display") == "none":
+        return []
+    found = {"seen": 0, "texts": 0, "lines": [], "rects": []}
+    _collect(root, look, (1.0, 1.0, 0.0, 0.0), 0, found)
+    lines, rects, canvas = found["lines"], found["rects"], _canvas(root)
+    tol = max(canvas[2], canvas[3]) * .003 if canvas else 2.0
+    small, outside, boxed, met = [], [], [], []
+    for line in lines:
+        label = _quoted(line["label"])
+        if canvas:
+            x, y, w, h = canvas
+            points = line["size"] * width_pt / w
+            if 0 < points < MIN_PRINT_PT:
+                need = math.ceil(8 * w / width_pt / line["unit"] * 2) / 2
+                small.append(f"The text {label} would print at {points:.1f} pt, too small to read: give it a font size of at "
+                             f"least {need:g}, or make the drawing narrower.")
+        if not line["placed"]:
+            continue
+        if canvas:
+            past = [side for side, over in (("left", x - line["x0"]), ("right", line["x1"] - x - w),
+                                            ("top", y - line["y0"]), ("bottom", line["y1"] - y - h)) if over > tol]
+            if past:
+                outside.append(f"The text {label} reaches past the {' and '.join(past)} edge of the picture: move it "
+                               f"inside, shorten it or break it into two lines.")
+        holding = [r for r in rects if r["order"] < line["order"]
+                   and r["x0"] <= line["ax"] <= r["x1"] and r["y0"] - tol <= line["y0"] and line["y1"] <= r["y1"] + tol
+                   and r["x1"] - r["x0"] >= 1.5 * line["size"]
+                   and not (canvas and (r["x1"] - r["x0"]) * (r["y1"] - r["y0"]) >= .9 * canvas[2] * canvas[3])]
+        if holding:
+            box = min(holding, key=lambda r: (r["x1"] - r["x0"]) * (r["y1"] - r["y0"]))
+            if line["x0"] < box["x0"] - tol or line["x1"] > box["x1"] + tol:
+                boxed.append(f"The text {label} is wider than the box it sits in: make the box at least "
+                             f"{math.ceil(line['x1'] - line['x0'] + 24)} units wide, shorten the text or break it into two "
+                             f"lines.")
+    placed = sorted((line for line in lines if line["placed"]), key=lambda line: line["y0"])
+    for i, a in enumerate(placed):
+        for b in placed[i + 1:]:
+            if b["y0"] >= a["y1"] or len(met) >= MAX_PROBLEMS:
+                break
+            size = min(a["size"], b["size"])
+            if min(a["x1"], b["x1"]) - max(a["x0"], b["x0"]) <= tol or min(a["y1"], b["y1"]) - b["y0"] <= .25 * size:
+                continue
+            if a["label"] == b["label"] and abs(a["x0"] - b["x0"]) <= .3 * size and abs(a["base"] - b["base"]) <= .3 * size:
+                continue        # the same words drawn twice, for an outline or a shadow
+            met.append(f"The texts {_quoted(a['label'])} and {_quoted(b['label'])} are on top of each other: move one of "
+                       f"them or shorten it.")
+    # a few of each kind, so that one kind does not crowd out the others
+    kinds = [list(dict.fromkeys(k)) for k in (small, outside, boxed, met)]
+    out = []
+    while len(out) < MAX_PROBLEMS and any(kinds):
+        for kind in kinds:
+            if kind and len(out) < MAX_PROBLEMS:
+                out.append(kind.pop(0))
+    return out
+
+
+def problems(svg: bytes, width_pt: float = 468) -> list[str]:
+    """What is wrong with a drawing placed ``width_pt`` points wide (the text width of a page, unless said), in words an
+    agent can act on, at most :data:`MAX_PROBLEMS`: text too small to read, text outside the picture, a label wider than
+    its box, two labels on top of each other. An empty list when nothing is surely wrong; it raises for nothing."""
+    try:
+        if not (isinstance(width_pt, (int, float)) and 0 < width_pt < _HUGE):
+            width_pt = 468
+        return _judge(ET.fromstring(clean_svg(svg)), float(width_pt))
+    except Exception:  # noqa: BLE001 - what cannot be read cannot be judged: draw() says what is wrong with it
+        return []
 
 
 # ------------------------------------------------------------------------------------------------------------------- draw
