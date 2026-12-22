@@ -60,7 +60,7 @@ def test_the_package_s_own_why_withdraw_it_is_kept_off_the_submission_and_still_
 def _fill_run_on(firm, ref, who):
     """A person's open "Fill in its fields" on the submission's document that still has a field marked for a person: work on a document
     that nothing else would close."""
-    doc = next(d for d in documents_of(firm, ref) if read(firm, d).get("to_fill") or pf(firm).has_unfilled(firm, read(firm, d)))
+    doc = next(d for d in documents_of(firm, ref) if pf(firm).has_unfilled(firm, read(firm, d)))
     return firm.engine.start(firm.member(who), "dms-document-fill", record=doc), doc
 
 

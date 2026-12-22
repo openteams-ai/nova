@@ -75,14 +75,13 @@ def test_a_dotx_becomes_a_docx_draft_and_an_xltx_an_xlsx_draft_still_to_fill_and
     cover, cost = made[("Cover letter",)], made[("Volume 2", "Cost volume")]
     assert cover["file"]["name"] == "Cover letter.docx" and cover["file"]["contentType"].endswith("wordprocessingml.document")
     assert cost["file"]["name"] == "Cost.xlsx" and cost["file"]["contentType"].endswith("spreadsheetml.sheet")
-    assert cover["to_fill"] is True and cost["to_fill"] is True
+    assert "to_fill" not in cover and "to_fill" not in cost   # which have fields left is read from their files
     assert sorted(got["to_fill"]) == sorted(f"Document/{r['id']}" for r in (cover, cost))
     flipped = h.db.get_file(cover["file"]["blob"])[0]
     assert "wordprocessingml.document.main+xml" in content_type_of(flipped)
     assert "template.main+xml" not in content_type_of(flipped)
     assert "template.main+xml" in content_type_of(h.db.get_file(blob_of(h, t["cover"]))[0])   # the template's own file is as it was
     assert "spreadsheetml.sheet.main+xml" in content_type_of(h.db.get_file(cost["file"]["blob"])[0])
-    assert not made[("Volume 1", "Technical volume")].get("to_fill") and not made[("Volume 1", "Annexes", "Annex A")].get("to_fill")
     # the same template used twice flips to the same bytes
     _, again = use(h, t["template"], "Twice")
     assert tree_of(h, again["package"])[("Cover letter",)]["file"]["blob"] == cover["file"]["blob"]
@@ -411,7 +410,7 @@ def test_what_is_made_never_says_copy_in_its_words_comments_or_labels(dms, monke
         texts += list(strings(json.loads((here / name).read_text())))
     for name in ("types/Document.json", "types/DocumentFolder.json"):
         data = json.loads((here / name).read_text())
-        texts += [f.get(k, "") for f in data["field"] if f["name"].startswith("made_from") or f["name"] == "to_fill"
+        texts += [f.get(k, "") for f in data["field"] if f["name"].startswith("made_from")
                   for k in ("label", "help")]
     texts.append(h.package_words(M(h, "sam"), t["cover"], read(h, t["cover"]), h.record_type("Document")) or "")
     assert len(texts) > 40 and not [x for x in texts if re.search(r"\bcop(y|ies|ied|ying)\b", x, re.I)]

@@ -13,7 +13,7 @@ from pathlib import Path
 
 FONT_DIR = Path(__file__).parent / "fonts"
 VENDOR_DIR = Path(__file__).parent / "vendor"
-VENDOR_SCRIPTS = ("codemirror.js",)  # vendored scripts (nova/web/vendor/README.md): each is loaded only by a page that asks
+VENDOR_SCRIPTS = ("codemirror.js", "nodegraph.js")  # vendored scripts (nova/web/vendor/README.md): each is loaded only by a page that asks
 
 
 def vendor_scripts() -> dict[str, bytes]:
@@ -918,6 +918,7 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wf-canvas{padding:8px;min-height:160px}
 .wf-view .wf-canvas{max-height:min(80vh,760px)}  /* a tall diagram scrolls down and across inside its own box: its scrollbars are in reach */.wf-canvas svg{margin:0}
 /* a workflow's page: the graph read only, and the details of what is selected beside it (under it on a narrow page) */
+.wf-view .wf-canvas{padding:0;overflow:hidden}
 .wf-split{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 .wf-hint{margin:6px 4px 0;font-size:13px}
 .wf-detail{scroll-margin-top:64px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:4px 16px 12px;min-width:0;overflow-wrap:anywhere}
@@ -970,6 +971,79 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wf-elabel.muted,.wf-elabel.fail{cursor:default}.wf-elabel.fail rect{stroke:var(--danger)}.wf-elabel.fail text{fill:var(--danger)}
 .wf-elabel.sel>rect:first-of-type,.wf-elabel:focus-visible>rect:first-of-type{stroke:var(--brand);stroke-width:2;fill:var(--selected-bg)}.wf-elabel:focus{outline:none}
 .wf-drag{pointer-events:none}
+/* ---- a workflow's page: the node graph (scripts/nodegraph). Its own stylesheet is layered, so these rules win */
+.ng{scroll-margin-top:64px;background:var(--sunken);color:var(--fg);--xy-background-color:transparent;--xy-background-pattern-color:var(--border);
+--xy-minimap-background-color:var(--surface);--xy-minimap-mask-background-color:color-mix(in srgb,var(--sunken) 65%,transparent);
+--xy-minimap-node-background-color:var(--border-bold);--xy-controls-button-background-color:var(--surface);
+--xy-controls-button-background-color-hover:var(--neutral-hover);--xy-controls-button-color:var(--fg);
+--xy-controls-button-color-hover:var(--fg);--xy-controls-button-border-color:var(--border);
+--xy-attribution-background-color:var(--surface)}
+.wf-view .ng svg{margin:0}
+/* React Flow places its panels by the classes top, left and right: "top" is also the top bar's */
+.ng .react-flow__panel{position:absolute;z-index:5;height:auto;padding:0;gap:0;border-bottom:0}
+.ng .react-flow__attribution{padding:2px 4px;background:var(--surface)}.ng .react-flow__attribution a{color:var(--subtle)}
+.ng .react-flow__controls{display:flex;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:var(--shadow-bar);overflow:hidden}
+.ng .react-flow__controls-button{width:auto;min-width:32px;height:30px;margin:0;padding:0 8px;border-radius:0;font:600 12px/16px var(--font-sans)}
+.ng .react-flow__controls-button:hover{color:var(--fg)}
+.ng .react-flow__controls-button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ng .react-flow__minimap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden}
+.ng .react-flow__minimap-node.ng-tone-inprogress{fill:var(--loz-inprogress-fg)}.ng .react-flow__minimap-node.ng-tone-moved{fill:var(--loz-moved-fg)}
+.ng .react-flow__minimap-node.ng-tone-success{fill:var(--loz-success-fg)}.ng .react-flow__minimap-node.ng-tone-removed{fill:var(--loz-removed-fg)}
+/* a box: a title bar in its tone, its rows under it, a port on each side */
+.ng .ng-node{box-sizing:border-box;width:100%;height:100%;margin:0;padding:0;display:flex;flex-direction:column;align-items:stretch;
+justify-content:flex-start;gap:0;background:var(--raised);color:var(--fg);border:1px solid var(--border-bold);border-radius:var(--radius-md);
+box-shadow:var(--shadow-bar);font:500 12px/16px var(--font-sans);text-align:left;pointer-events:all;cursor:pointer}
+.ng .ng-head{box-sizing:border-box;width:100%;margin:0;border:0;border-radius:var(--radius-sm) var(--radius-sm) 0 0;
+background:var(--loz-default-bg);color:var(--loz-default-fg);display:flex;align-items:center;justify-content:flex-start;gap:8px;text-align:left}
+.ng .ng-tone-inprogress .ng-head{background:var(--loz-inprogress-bg);color:var(--loz-inprogress-fg)}
+.ng .ng-tone-moved .ng-head{background:var(--loz-moved-bg);color:var(--loz-moved-fg)}
+.ng .ng-tone-success .ng-head{background:var(--loz-success-bg);color:var(--loz-success-fg)}
+.ng .ng-tone-removed .ng-head{background:var(--loz-removed-bg);color:var(--loz-removed-fg)}
+.ng .ng-panel>.ng-head{height:32px;flex:none;padding:0 10px 0 11px;font:600 14px/20px var(--font-sans);cursor:pointer}
+.ng .ng-note{margin-left:auto;font:500 12px/16px var(--font-sans);white-space:nowrap}
+.ng .ng-l{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ng .ng-panel>.ng-body{padding-top:5px}
+.ng .ng-row{box-sizing:border-box;display:flex;align-items:flex-start;gap:5px;margin:0 3px;padding:1px 6px 0;border-radius:var(--radius-sm);
+overflow:hidden;cursor:pointer}
+.ng .ng-row:hover{background:var(--neutral-hover)}.ng .ng-row.sel{background:var(--selected-bg);box-shadow:inset 0 0 0 1px var(--brand)}
+.ng .ng-text{flex:1;min-width:0}.ng .ng-l.s{color:var(--subtle)}
+.ng .ng-row.plain .ng-text{line-height:15px}.ng .ng-row.plain .ng-l+.ng-l{padding-left:10px}
+.ng .ng-mark{flex:none;width:14px;height:14px;border-radius:var(--radius-xs);background:var(--ki-automation);color:var(--ki-fg);
+font:700 12px/14px var(--font-sans);text-align:center}
+.ng .ng-mark.k-task{background:var(--ki-task)}.ng .ng-mark.k-gate{background:var(--ki-gate)}
+.ng .ng-ai{flex:none;padding:0 4px;border-radius:var(--radius-xs);background:var(--discovery-bg);color:var(--discovery-fg);font:800 12px/14px var(--font-sans)}
+.ng .ng-empty{padding:0 10px;color:var(--subtle);line-height:19px}
+/* an automation: a smaller card of the same kind, all of it one button */
+.ng .ng-step:hover{background:var(--raised-hover);color:var(--fg)}
+.ng .ng-step>.ng-head{flex:none;align-items:flex-start;padding:4px 6px 2px 8px;font:600 12px/15px var(--font-sans)}
+.ng .ng-step .ng-mark{width:18px;height:18px;line-height:18px;margin-top:0}
+.ng .ng-titles{flex:1;min-width:0}
+.ng .ng-step>.ng-body{display:block;padding:3px 8px 0 34px;color:var(--subtle);font-weight:500;line-height:15px}
+.ng .ng-pill{justify-content:center;align-items:center;border-radius:var(--radius-pill);background:var(--neutral);font:700 14px/20px var(--font-sans)}
+.ng .ng-node.sel{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand)}
+.ng .ng-port{width:11px;height:11px;min-width:0;min-height:0;border-radius:50%;border:2px solid var(--border-bold);background:var(--surface);cursor:default}
+.ng .ng-port.unused{visibility:hidden}
+.ng .react-flow__node:has(>.ng-node.sel)>.ng-port{border-color:var(--brand)}
+/* the wires, coloured by what takes them; dashed: only when its condition holds; dotted: with no one's click */
+.ng .ng-edge{fill:none;stroke:var(--ki-gate);stroke-width:2}
+.ng .ng-edge.cond{stroke-dasharray:6 4}
+.ng .ng-edge.auto{stroke:var(--ki-automation);stroke-width:2.4;stroke-dasharray:1.5 5;stroke-linecap:round}
+.ng .ng-edge.alt,.ng .ng-edge.muted{stroke:var(--ki-notice)}
+.ng .ng-edge.fail{stroke:var(--danger)}
+.ng .ng-edge.sel{stroke:var(--brand);stroke-width:3.5}
+.ng-head.way path{fill:var(--ki-gate)}.ng-head.auto path{fill:var(--ki-automation)}.ng-head.alt path{fill:var(--ki-notice)}
+.ng-head.fail path{fill:var(--danger)}.ng-head.sel path{fill:var(--brand)}
+/* a way out's name, on its wire */
+.ng .ng-label{box-sizing:border-box;width:100%;height:22px;margin:0;padding:0 8px;display:flex;
+align-items:center;justify-content:center;gap:5px;background:var(--surface);color:var(--fg);border:1px solid var(--border-bold);
+border-radius:var(--radius-pill);font:600 12px/16px var(--font-sans);white-space:nowrap;pointer-events:all}
+.ng button.ng-label:hover{background:var(--neutral-hover);color:var(--fg)}
+.ng .ng-label.auto{border-style:dotted;border-width:2px}.ng .ng-label.alt{border-color:var(--ki-notice);border-style:dashed}
+.ng .ng-label.muted{color:var(--subtle);font-weight:500}.ng .ng-label.fail{border-color:var(--danger);color:var(--danger)}
+.ng .ng-label.sel{border:2px solid var(--brand);background:var(--selected-bg);color:var(--fg)}
+.ng .ng-label .auto-t{color:var(--subtle);font-weight:800;text-transform:uppercase}
+.ng .ng-label .n-t{margin-left:-1px;color:var(--subtle);font-weight:700}
+.ng [data-pick]:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* ---- a lifecycle drawn: states as boxes, moves as arrows */
 .wf-states{display:flex;flex-direction:column;gap:12px;margin:8px 0 16px}
 .wf-state{border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;background:var(--surface)}
@@ -1047,6 +1121,7 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .fl-node .ai{fill:var(--discovery-bg)}.fl-node text.ai-t{fill:var(--discovery-fg);font-size:9px;font-weight:800}
 .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;line-height:16px;color:var(--subtle);margin:8px 4px}
 .legend span{display:inline-flex;align-items:center;gap:4px}
+.legend .ki{display:inline-grid;gap:0}  /* a key's letter stands in the middle of its badge */
 .board-legend{margin:8px 4px;font-size:12px;color:var(--subtle)}.board-legend ul{display:flex;flex-wrap:wrap;gap:6px 16px;margin:6px 0;padding:0}
 .board-legend li{display:inline-flex;align-items:center;gap:4px}
 
@@ -2369,7 +2444,9 @@ function editor(root, boot) {
   // enters by one it is said on the state it enters. Select anything to change it; drag from a state's handle onto
   // another state to add a way out between them.
   const SW = 236, AW = 200, AH = 46, GX = 28, GY = 58, PAD = 20, LINE = 19, LINE2 = 32, LANE = 16;
-  const W_FONT = FONT(12, 500), S_FONT = FONT(11, 500), N_FONT = FONT(13, 600), B_FONT = FONT(12, 600), L_FONT = FONT(11, 600);
+  // the read-only graph's boxes are parts of the page, so their words keep to the page's type scale
+  const W_FONT = FONT(12, 500), S_FONT = FONT(ro ? 12 : 11, 500), N_FONT = FONT(ro ? 14 : 13, 600), B_FONT = FONT(12, 600),
+    L_FONT = FONT(ro ? 12 : 11, 600), STEP = ro ? 15 : 13;  // STEP: a further quiet line
   function workLines(w, kind, room) {  // a work's title and who does it: one line when they fit, else two
     const who = kind === "task" || kind === "gate" ? (w.role ? roleName(w.role) : "") : kind === "wait" ? timingOf(w) || "waits" : "";
     const one = stepTitle(w) + (who ? " · " + who : "");
@@ -2395,7 +2472,7 @@ function editor(root, boot) {
         const lines = workLines(w, kind, SW - 29 - (ai ? 40 : 10));
         return { w, kind, ai, lines, h: lines.length > 1 ? LINE2 : LINE };
       });
-      const h = 38 + inLines.reduce((t, l) => t + LINE + 13 * (l.length - 1), 0)
+      const h = 38 + inLines.reduce((t, l) => t + LINE + STEP * (l.length - 1), 0)
         + (rows.length ? rows.reduce((t, r) => t + r.h, 0) : LINE) + 14;
       add({ id: "s:" + s.id, kind: "state", obj: s, w: SW, h, rows, ins, inLines });
     }
@@ -2410,7 +2487,7 @@ function editor(root, boot) {
         const id = `a:${type}:${at}:${i}`;
         // its title in whole words on up to three lines, and when it runs (or what does it) on up to two
         const tl = wrapText(stepTitle(a), AW - 46, B_FONT, 3), sl = wrapText(a.when ? "only when " + said(a.when) : doKind(a), AW - 46, S_FONT, 2);
-        add({ id, kind: "do", obj: a, owner: e, w: AW, h: AH + 15 * (tl.length - 1) + 13 * (sl.length - 1), tl, sl });
+        add({ id, kind: "do", obj: a, owner: e, w: AW, h: AH + 15 * (tl.length - 1) + STEP * (sl.length - 1), tl, sl });
         ids.push(id);
       });
       if (e.to && stateById(e.to)) ids.push("s:" + e.to);
@@ -2456,7 +2533,119 @@ function editor(root, boot) {
     });
     return { back, width: W + 2 * PAD, height: y - GY + PAD };
   }
+  // ---- read only: the graph is drawn by the node graph component (window.NovaNodeGraph, a vendored script the page asks
+  // for): nodes() is the model and the sizes of the boxes, graphData() says it in plain data, and the component lays it
+  // out, draws it and says what was picked
+  let graph = null;
+  const chosen = new Map();  // what a pick of the graph does
+  function graphData() {
+    const { ns, chains, diverts } = nodes(), { back } = layout(ns, chains, diverts);
+    const isSel = (o) => !!sel && sel.obj === o;
+    const edgeOn = (e) => isSel(e) || (!!sel && sel.type === "do" && sel.owner === e);
+    const can = (pick, fn) => { chosen.set(pick, fn); return pick; };
+    chosen.clear();
+    const boxes = [...ns.values()].map((n) => {
+      const box = { id: n.id, kind: n.kind, w: n.w, h: n.h };
+      if (n.kind === "start") return Object.assign(box, { pill: true, title: "Enters", on: isSel(n.obj),
+        label: "Where a record enters", pick: can("start", () => choose("start", wf.start)) });
+      if (n.kind === "do") {
+        const a = n.obj;
+        return Object.assign(box, { mark: { t: "A", k: "automation" }, title: n.tl, lines: n.sl, on: isSel(a),
+          tip: `${stepTitle(a)} — done automatically (${doKind(a)})${a.when ? ", only when " + said(a.when) : ""}`,
+          label: "Automation: " + stepTitle(a), pick: can(keyOf("do", a, n.owner), () => choose("do", a, n.owner)) });
+      }
+      const s = n.obj, ends = !outOf(s.id).length, note = automated(s) ? "automated" : ends ? "ends here" : "";
+      const ins = n.ins.map((a, k) => ({  // a record already further on enters here, when its condition holds
+        h: LINE + STEP * (n.inLines[k].length - 1), lines: n.inLines[k].map((t) => ({ t, s: true })), on: isSel(a),
+        title: `${stepTitle(a)}: a record enters here when ${said(a.when)}`,
+        pick: can(`in:${s.id}:${k}`, () => choose("do", a, wf.start)) }));
+      const rows = n.rows.map((r) => {
+        const w = r.w, ki = r.kind === "gate" ? ["gate", "D"] : r.kind === "task" ? ["task", "T"] : ["automation", "A"];
+        const who = det && det.states[s.id] && (det.states[s.id].agents || {})[w.id];  // the agents that could take it, by name
+        return { h: r.h, mark: { t: ki[1], k: ki[0] }, lines: r.lines, ai: r.ai, on: isSel(w) || (!!sel && sel.anchor === w.id),
+          title: stepTitle(w) + (w.role ? " · " + roleName(w.role) : "") + (timingOf(w) ? " — " + timingOf(w) : "")
+            + (r.ai ? " — an agent here could do it" + (who && who.length ? ": " + who.join(", ") : "") : ""),
+          pick: can(`work:${s.id}:${w.id}`, () => choose("work", w, s)) };
+      });
+      return Object.assign(box, { title: fit(stateName(s.id), n.w - 24 - (note ? textWidth(note, S_FONT) + 8 : 0), N_FONT),
+        note, tone: TONES[s.tone] || "default", rows: [...ins, ...rows], lines: s.work.length ? [] : [ends ? "No work here" : "No work here: it waits"],
+        on: isSel(s), tip: stateName(s.id) + (s.help ? " — " + s.help : ""), label: "State: " + stateName(s.id),
+        pick: can("state:" + s.id, () => choose("state", s)) });
+    });
+    const wires = [];
+    const wire = (from, to, o) => wires.push(Object.assign({ id: "w" + wires.length, from, to,
+      back: from === to || back.has(from + ">" + to) }, o));
+    const named = (text, tip, label, pick, fn) => ({ text: fit(text, 210, L_FONT), tip, label, pick: can(pick, fn) });
+    // a name alone ("Withdraw the submission") is the same on many ways: what is read aloud says from where to where
+    const fromTo = (e, to) => ", from " + stateName(e.from) + (to ? " to " + stateName(to) : ", not going anywhere yet");
+    const byId = new Map(boxes.map((b) => [b.id, b]));
+    for (const c of chains) {
+      const e = c.e, from = c.type === "start" ? null : stateById(e.from), auto = !!from && automated(from);
+      const cond = c.type !== "start" && !!e.when, on = edgeOn(e);
+      const name = c.type === "start" ? e.label || "Filed" : edgeName(e);
+      const n = c.type !== "start" ? e.do.length : 0;  // what it runs
+      const when = e.when ? (auto ? " — when " : " — offered only when ") + said(e.when) : auto ? " — otherwise" : "";
+      const more = (auto ? "; taken automatically, with no one's click" : "") + (n ? `; runs ${n} automation${n === 1 ? "" : "s"} on the way` : "");
+      const tip = (c.type === "start" ? "where a record enters" : name + when) + more;
+      const label = c.type === "start" ? tip : name + fromTo(e, stateById(e.to) && e.to) + when + more;
+      const pickE = () => choose(c.type === "start" ? "start" : "edge", e);
+      const pickKey = c.type === "start" ? "start" : "edge:" + e.id;
+      const own = "w" + wires.length;  // the wire that carries the name
+      for (const id of c.ids) {  // its automations are read after the state it leaves, way by way
+        const box = byId.get(id);
+        if (box.kind !== "do") continue;
+        box.after = c.ids[0]; box.way = own;
+        box.label += c.type === "start" ? ", on the way a record enters" : ", on " + name + " from " + stateName(e.from);
+      }
+      if (c.ids.length === 1) {  // nowhere to go yet: a stub, still named and selectable
+        wire(c.ids[0], null, Object.assign({ cond: true, on },
+          c.type !== "start" ? Object.assign(named(name + " → ?", tip + " (choose where it goes)", label + " (choose where it goes)", pickKey, pickE), { auto, count: n }) : {}));
+        continue;
+      }
+      for (let i = 1; i < c.ids.length; i++) {  // its name on its first leg
+        wire(c.ids[i - 1], c.ids[i], Object.assign({ cond, on, auto },
+          i === 1 && c.type !== "start" ? Object.assign(named(name, tip, label, pickKey, pickE), { count: n }) : {}));
+      }
+    }
+    for (const d of diverts) {  // a way the edge may go instead, when its condition holds
+      const tip = `${stepTitle(d.a)}: ${edgeName(d.e)} goes to ${stateName(d.a.to)} instead when ${said(d.a.when)}`;
+      const label = stepTitle(d.a) + fromTo(d.e, d.a.to) + (d.e.to ? " instead of " + stateName(d.e.to) : "") + ", on " + edgeName(d.e) + ", when " + said(d.a.when);
+      wire(d.from, d.to, Object.assign({ cond: true, alt: true, on: isSel(d.a) },
+        named(stepTitle(d.a), tip, label, keyOf("do", d.a, d.e), () => choose("do", d.a, d.e))));
+    }
+    for (const n of ns.values()) if (n.kind === "do") {  // an automation that sends the record on, or back when it fails
+      for (const [k, fail] of [["to", false], ["on_fail", true]]) {
+        if (!n.obj[k] || !stateById(n.obj[k])) continue;
+        wire(n.id, "s:" + n.obj[k], { fail, cond: true, muted: !fail, text: fail ? "if it fails" : "sends it on",
+          tip: (fail ? "if it fails, to " : "and sends it to ") + stateName(n.obj[k]) });
+      }
+    }
+    const heard = new Map();  // two stops never go by one name: a second of the same says it is the second
+    for (const o of [...boxes, ...wires]) if (o.pick && o.label) {
+      const k = (heard.get(o.label) || 0) + 1;
+      heard.set(o.label, k);
+      if (k > 1) o.label += ` (${k})`;
+    }
+    return { nodes: boxes, edges: wires };
+  }
+  function showGraph() {
+    if (!wf) return;
+    try {
+      if (!window.NovaNodeGraph) throw new Error("the node graph's script is not there");
+      const props = Object.assign(graphData(), { selected: sel ? sel.key : null,
+        label: "The workflow as a graph: its states, the automations on the way, and the ways out" });
+      if (graph) graph.update(props);
+      else graph = window.NovaNodeGraph.create(canvas, Object.assign(props, { storageKey: boot.graph || null,
+        onPick: (pick, how) => { const fn = chosen.get(pick); if (!fn) return; viaKey = !!(how && how.keyboard); fn(); viaKey = false; } }));
+    } catch (err) {
+      console.error(err);
+      graph = null;
+      canvas.textContent = "";
+      canvas.append(el("p", { class: "muted" }, "The graph could not be loaded. Reload the page to try again."));
+    }
+  }
   function redraw() {
+    if (ro) { showGraph(); return; }
     canvas.textContent = "";
     if (!wf) return;
     const { ns, chains, diverts } = nodes(), { back, width, height } = layout(ns, chains, diverts);
@@ -2749,6 +2938,8 @@ function editor(root, boot) {
       canvas.scrollTop += r.top + r.height / 2 - box.top - canvas.clientHeight / 2;
     }
   }
+  // the boxes are sized by their words as measured: once the fonts are in, measure and draw them again
+  if (ro && document.fonts) Promise.all([W_FONT, S_FONT, N_FONT].map((f) => document.fonts.load(f))).then(() => redraw(), () => {});
   if (ro) { redraw(); showDrawing(); return; }
   function changed(rebuild) {
     dirty = true;

@@ -1930,6 +1930,15 @@ the words its answer is said in all use them. Where the run holds none, the task
 output, as it would without it. The task's whole answer is then `{{<work>}}`: an edge hands it on as one value. Only a task
 says it, never a decision, a block or an automation.
 
+`"fields_from": "provider:<name>.<key>"` names a data provider instead: the specs are what it says each time the form is shown
+and when the answer is checked, so they follow what changed meanwhile (dms's `"provider:dms-document-fields.form"` reads the
+document's file). A spec may be `"hidden": true` (sent back as it came, not asked) and may name a `"group"`: the dialog folds
+the fields of a group under its name, after the others.
+
+**A note a type no longer has (`dropped_notes`).** A record type that drops a `note` field says so, `"dropped_notes":
+["to_fill"]`: a signature covers a record that still holds it as if it did not, and a type under it that still narrows the
+field adds none.
+
 **A warning before the work (`warn`).** A task or a decision may name a data provider (`"warn": "dms-still-to-fill"`, a
 module's `PROVIDERS` entry, called as a `provider:` context entry is). What it returns, a line or a list of lines, is shown
 above the step's form in its dialog and on the record's page: its first line says what it is, any more are what it is

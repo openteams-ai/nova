@@ -1,7 +1,7 @@
 {
-  "version": "35",
+  "version": "37",
   "base": "base",
-  "requires": ["dms>=66"],
+  "requires": ["dms>=74"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -37,8 +37,9 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.77",
+    "requires_core": "1.80",
     "changes": [
+      "37: the analyst's fill skill no longer keeps any kind of field for a person (#363): a field is left empty only when what it was shown does not give the answer, and it writes a commitment, a certification, an eligibility, legal or security statement or a choice of person when the documents give one answer and no other. Every field left empty says why in the document (#360): the new output notes, one line for each question (TAG, TAG | missing, decision or check | the words), which openteams.sbir-fill-document writes into the Word or Excel file as comments at the fields, with Nova's own for an answer the document refused, a blank with no reason and a value that talks about the draft or its own length. The fill's guard refuses an agent's empty field that no note covers; a person's hand-in needs no note. gaps is only for what concerns a chunk as a whole. The submission's comment for a chunk no longer lists the fields for a person; when nothing is left to fill, one comment counts, for each document, the fields left for a person and the comments there by kind. Needs dms 74 and core 1.80. No stored data changes.",
       "35: the solicitation analyst reads as much of the solicitation's file as its model's window holds (was the first 60,000 characters, and at most 50 pages of a PDF). What still does not fit is named to it (left_out: a page range, or a character range) and it lists it under gaps. The 60,000-character limit on the profile it writes is unchanged. Needs core 1.77. No stored data changes.",
       "34: the analyst's fill skill says when to draw a figure and how (part of #210, dms 69): a picture field (tag begins fig_) is answered in the new optional figures output, one JSON object keyed by its tag with kind and source and caption; dot (Graphviz) for block diagrams, architecture and flows, chart (a bar, line or gantt spec) for numbers and schedules, svg only when neither fits, and never invented data. The submission's fill step has the figures field, and openteams.sbir-fill-document draws them (dms.fill-document) into the picture fields of the chunk's document, after the fields' words are written: a refused figure never stops the words and is named in the comment on the submission, for a person to make. No stored data changes.",
       "33: the fill's check of the documents an answer cites reads what the visit was shown through the core's public engine.sources_shown (core 1.66), no longer the engine's private state; nothing a person sees changes.",

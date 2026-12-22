@@ -10,15 +10,17 @@ the refusal names each document by its key and title and each field by its title
 dms 22 (the provider dms-still-to-fill). From dms 66 a package made from a template that holds a definitions workbook
 (``field_definitions.py``) reads each field's definition in filling: a field defined as not required does not hold the package
 back, a chunk carries each field's definition, and a field defined as answered by a person is not asked of a model and is
-marked for a person. A package whose template holds none works as before. Standard library only."""
+marked for a person. A package whose template holds none works as before. Filling may also leave comments at fields
+(dms 74: :func:`fill_document` with ``notes``): a Word comment at the field, a note on a workbook's cell. Standard library
+only."""
 
-import hashlib
 import json
 import re
 import zipfile
 from html import unescape
 
-from nova import keylinks, schema
+from nova import clock, filecomments, keylinks, schema
+from nova.store import ASC
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -182,8 +184,8 @@ def document_fields(hub, doc: dict) -> list[dict] | None:
 
 
 def has_unfilled(hub, doc: dict) -> bool:
-    """Whether a Document's own file (Word or workbook) has a field still to fill, read from the file itself: what a person
-    attached after the document was made says so though its ``to_fill`` flag was never set."""
+    """Whether a Document's own file (Word, workbook or presentation) has a field still to fill, read from the file as it is
+    now, however it came to hold what it holds."""
     return any(f["state"] != "filled" for f in document_fields(hub, doc) or [])
 
 
@@ -646,58 +648,50 @@ def fill_file(data: bytes, ext: str, values: dict, mark=False) -> tuple[bytes, l
     return data, [], []
 
 
-def _digest(words) -> str:
-    return hashlib.sha1(" ".join(str(words or "").split()).encode("utf-8")).hexdigest()[:12]
+def held_words(data: bytes, ext: str) -> dict[str, str]:
+    """What each filled field of a file holds now (its words, a line for each paragraph, by key): a field that is empty, shows the
+    template's guidance or is marked {REQUIRES INPUT} is left out."""
+    try:
+        if ext == "docx":
+            return lib.templates._held_words(data)   # noqa: F821
+        words = lib.xlsx_fill.field_words(data) if ext == "xlsx" else lib.pptx_fill.field_words(data, lines=True)   # noqa: F821
+        filled = {f["key"] for f in file_fields(data, ext) or [] if f["state"] == "filled"}
+        return {k: lib.word_controls.kept_lines(w) for k, w in words.items() if k in filled}   # noqa: F821
+    except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):   # noqa: F821
+        return {}
 
 
-def _prefilled_lines(doc: dict) -> dict[str, tuple[str, str, str]]:
-    """``prefilled`` as ``{key: (source, digest, who)}``: a line is ``key<TAB>source`` and, for a Word field, ``<TAB>digest`` of the
-    words Nova wrote (a line from before has none); a field a member filled from what it read has a fourth column, ``<TAB>who``,
-    the member's own name (``source`` is then the documents it came from, or empty when it named none)."""
+def nova_writes(hub, ref: str) -> dict[str, dict]:
+    """The latest write by which Nova filled each field of a document from sources, by key: ``{"from", "by", "blob"}``,
+    ``blob`` being the file that write made. Read from the document's history (the ``wrote`` of its ``record.updated``
+    events): nothing of it is kept on the record."""
     out = {}
-    for line in str((doc or {}).get("prefilled") or "").splitlines():
-        key, _, rest = line.partition("\t")
-        src, _, rest = rest.partition("\t")
-        digest, _, who = rest.partition("\t")
-        if key.strip():
-            out[key.strip()] = (src.strip(), digest.strip(), who.strip())
+    for e in hub.db.events.find({"action": "record.updated", "subject": {"$in": hub.refs_of(ref)},
+                                 "data.wrote": {"$exists": True}}, sort=[("seq", ASC)]):
+        wrote = e["data"]["wrote"]
+        for key, said in (wrote.get("fields") or {}).items():
+            out[key] = {"from": said.get("from") or "", "by": said.get("by") or "", "blob": wrote.get("blob") or ""}
     return out
 
 
-def _prefilled_text(held: dict[str, tuple[str, str, str]]) -> str:
-    return "\n".join(f"{k}\t{src}" + (f"\t{dg}" if dg or who else "") + (f"\t{who}" if who else "") for k, (src, dg, who) in held.items())
-
-
-def prefilled_of(doc: dict) -> dict[str, str]:
-    """The fields Nova filled when the document was made, by key, each with where its words came from (``prefilled``: a line
-    ``key<TAB>source`` for each)."""
-    return {k: src for k, (src, _, _) in _prefilled_lines(doc).items()}
-
-
-def prefilled_by(doc: dict) -> dict[str, str]:
-    """The fields a member filled from what it read, by key, each with the member's name (the fourth column of a ``prefilled``
-    line). A field filled when the document was made, and one from before, are not in it."""
-    return {k: who for k, (_, _, who) in _prefilled_lines(doc).items() if who}
-
-
-def still_prefilled(doc: dict, data: bytes) -> dict[str, str]:
-    """:func:`prefilled_of`, less the fields a person has changed since Nova filled them (a Word field holding other words than
-    the ones Nova wrote, by the digest kept with the line): the fill-in form says "Filled from ..." only of what is still
-    Nova's. A line with no digest (from before, or a workbook's) is kept."""
-    now = lib.templates._held_words(data)   # noqa: F821
-    return {k: src for k, (src, dg, _) in _prefilled_lines(doc).items() if not dg or _digest(now.get(k)) == dg}
-
-
-def unmark_written(doc: dict, data: bytes, values: dict) -> str | None:
-    """``prefilled`` once a person has written ``values`` (a fill-in, by tag): each field they gave words different from what the
-    field held (what Nova filled) loses its mark. None when no mark is lost."""
-    held = _prefilled_lines(doc)
-    now = lib.templates._held_words(data)   # noqa: F821
-    lost = [k for k in held if k in values and " ".join(str(values[k] or "").split())
-            and " ".join(str(values[k]).split()) != now.get(k)]
-    if not lost:
-        return None
-    return _prefilled_text({k: v for k, v in held.items() if k not in lost})
+def still_filled(hub, ref: str, doc: dict) -> dict[str, dict]:
+    """:func:`nova_writes`, less the fields that no longer hold the words that write put there (a person has changed
+    them): what the fill-in form says "Filled from ..." of. Each is ``{"from", "by"}``."""
+    got = _file(hub, doc)
+    writes = nova_writes(hub, ref) if got else {}
+    if not writes:
+        return {}
+    now = held_words(*got)
+    then: dict[str, dict] = {}
+    out = {}
+    for key, said in writes.items():
+        blob = said["blob"]
+        if blob not in then:
+            file = hub.db.get_file(blob)
+            then[blob] = held_words(file[0], got[1]) if file else {}
+        if key in now and then[blob].get(key) == now[key]:
+            out[key] = {"from": said["from"], "by": said["by"]}
+    return out
 
 
 MAX_SOURCES = 12     # documents named for one field
@@ -705,7 +699,7 @@ SOURCE_CHARS = 80    # characters of one document's key or of a member's name
 
 
 def _said(text, limit: int = SOURCE_CHARS) -> str:
-    """One short line, with no tab and no ``[[`` or ``]]``, for a name kept in a ``prefilled`` line or said in a note."""
+    """One short line, with no tab and no ``[[`` or ``]]``, for a name kept in the history or said in a note."""
     return " ".join(str(text or "").replace("[", " ").replace("]", " ").split())[:limit].strip()
 
 
@@ -720,19 +714,155 @@ def _and(words: list[str]) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1] if words else ""
 
 
+# ------------------------------------------------------------------------------------------------------------ comments
+def _note_field(key, fields: dict, ext: str) -> str | None:
+    """The field of ``fields`` a note names by ``key``: by its own key, else ignoring case, and a workbook's name or a
+    presentation's shape with or without ``fill_``; None when the file has no such field."""
+    key = str(key or "").strip()
+    if key in fields:
+        return key
+    plain = (lambda t: t.casefold()) if ext == "docx" else _folded
+    return next((k for k in fields if plain(k) == plain(key)), None)
+
+
+def _comment_text(words: str, others: list[str]) -> str:
+    """A comment's words, with a last line naming the other fields it is about (at most :data:`LISTED`, then how many
+    more); the words are cut, never that line, when both do not fit one comment."""
+    words = filecomments.clean(words)
+    if not words or not others:
+        return words
+    more = len(others) - LISTED
+    also = "Also: " + ", ".join(others[:LISTED]) + (f" and {more} more" if more > 0 else "")
+    also = also[:filecomments.MAX_WORDS // 2]
+    return words[:filecomments.MAX_WORDS - len(also) - 1].rstrip() + "\n" + also
+
+
+def _asked(note, fields: dict, ext: str) -> tuple[list[str], str]:
+    """The fields of the file a note names, once each and in its order, and its words."""
+    if not isinstance(note, dict):
+        return [], ""
+    keys = note.get("keys")
+    keys = [keys] if isinstance(keys, str) else keys if isinstance(keys, (list, tuple)) else []
+    found = list(dict.fromkeys(k for k in (_note_field(x, fields, ext) for x in keys) if k))
+    return found, filecomments.clean(note.get("text"))
+
+
+def _word_notes(data: bytes, asked: list, by: str, when: str) -> tuple[bytes, int, list[int], list[dict]]:
+    """``(file, comments added, the places in ``asked`` that could not be placed, the keys)`` of a Word document: each of
+    ``asked`` (``(fields, words, titles by field)``) a comment at the first of its fields that can hold one. The keys are
+    ``{"key": the comment's, "keys": [the note's fields]}`` of each comment added."""
+    flat, wc = lib.office_flip, lib.word_controls   # noqa: F821
+    zf = flat.open_zip(data)
+    main = flat.main_part(zf, "word/document.xml")
+    if main != "word/document.xml":
+        return data, 0, list(range(len(asked))), []
+    xml = flat.xml_text(zf, main) or ""
+    controls = wc.scan(xml)
+    placed, lost = [], []   # (control's place among the controls, words, the note's fields)
+    for i, (keys, words, titles) in enumerate(asked):
+        got = next(((c, k) for k in keys for c in controls
+                    if wc.is_field(c) and c.tag == k and wc.add_comment(xml, c, 0) is not None), None)
+        if got is None or not words:
+            lost.append(i)
+            continue
+        c, key = got
+        placed.append((c.index, _comment_text(words, [titles[k] for k in keys if k != key]), keys))
+    if not placed:
+        return data, 0, lost, []
+    initials = "".join(w[0] for w in by.split()[:2]).upper()
+    changed, ids = filecomments.docx_comments(zf, by, initials, when, [t for _, t, _ in placed])
+    for (index, _, _), cid in zip(placed, ids):
+        xml = wc.add_comment(xml, wc.scan(xml)[index], cid)   # a mark adds no control, so each keeps its place
+    changed[main] = xml.encode("utf-8")
+    made = filecomments.rewrite(data, changed)
+    got = [{"key": key, "keys": keys} for key, (_, _, keys) in zip(filecomments.keys_of(made, ids), placed) if key]
+    return made, len(placed), lost, got
+
+
+def _sheet_notes(data: bytes, asked: list, by: str) -> tuple[bytes, int, list[int]]:
+    """:func:`_word_notes` of a workbook: a note on the first cell of the first of a note's fields whose cell has none.
+    Two of ``asked`` that fall on one cell are one note there."""
+    xf = lib.xlsx_fill   # noqa: F821
+    cells: dict[str, tuple[str, str]] = {}
+    for fd in xf.Book(data).fields:
+        if not fd.problem and fd.rect:
+            cells.setdefault(fd.alias, (fd.part, xf.cell_ref(fd.rect[0], fd.rect[1])))
+    taken = filecomments.noted_cells(data, [part for part, _ in cells.values()])
+    mine: dict[tuple[str, str], str] = {}
+    at, lost = {}, []
+    for i, (keys, words, titles) in enumerate(asked):
+        for key in keys:
+            cell = cells.get(key)
+            if cell is None or cell in taken or not words:
+                continue
+            text = _comment_text(words, [titles[k] for k in keys if k != key])
+            if cell in mine:
+                text = f"{mine[cell]}\n\n{text}"
+                if len(text) > filecomments.MAX_WORDS:
+                    continue
+            mine[cell], at[i] = text, cell
+            break
+        else:
+            lost.append(i)
+    if not mine:
+        return data, 0, lost
+    made, skipped = filecomments.add_cell_notes(data, [(part, ref, text) for (part, ref), text in mine.items()], by)
+    lost += [i for i, cell in at.items() if cell in skipped]
+    return made, len(mine) - len(skipped), sorted(lost)
+
+
+def _write_notes(data: bytes, ext: str, notes: list, fields: dict, by: str) -> tuple[bytes, int, list, list[dict]]:
+    """``(file, comments added, the notes not placed, the Word comments' keys)``: ``notes`` (``{"keys": [...], "text": words}``) written into the
+    file as comments by ``by``. ``fields``: the file's own, by key (:func:`file_fields`). A presentation takes none."""
+    titles = {k: f["title"] for k, f in fields.items()}
+    asked = [(*_asked(n, fields, ext), titles) for n in notes]
+    flat = lib.office_flip   # noqa: F821
+    keys: list[dict] = []   # a workbook's notes have no key a reply can go to
+    try:
+        if ext == "docx":
+            made, added, lost, keys = _word_notes(data, asked, by, clock.real().strftime("%Y-%m-%dT%H:%M:%S"))
+        elif ext == "xlsx":
+            made, added, lost = _sheet_notes(data, asked, by)
+        else:
+            return data, 0, list(notes), []
+    except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):
+        return data, 0, list(notes), []
+    return made, added, [notes[i] for i in lost], keys
+
+
+def _person_note(keys: list[str]) -> dict:
+    """The one comment on the fields the template says a person answers."""
+    return {"keys": keys, "text": f"The template says a person answers {'this field' if len(keys) == 1 else 'these fields'}."}
+
+
 def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=False, run_id=None,
-                  said: str = "Filled", source: str | dict = "", by: str = "") -> dict | None:
+                  said: str = "Filled", source: str | dict = "", by: str = "", notes: list | None = None) -> dict | None:
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
-    filled and what is marked, by field title. ``to_fill`` says whether any field is still unfilled. None when the document
+    filled and what is marked, by field title. None when the document
     is not a draft, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`).
     With ``mark``, a field the template's definitions say a person answers (dms 66) is never written from ``values`` and is marked
     like an unknown, and its title is named after the marks in the history and in ``person`` of the answer (only when there is one).
 
     ``source`` is where the words came from: one text for every field this call fills (the fill-in form says "Filled from
-    ..." beside each), or a dict by tag, ``{tag: [key, ...]}``, the documents each field was written from. With a dict, every
-    field this call fills keeps a ``prefilled`` line naming ``by`` (the member who wrote it; the actor's name when none is
-    given) and its documents, or none; the form says "Filled by <by> from DOC-12 and DOC-31" or "Written by <by>, no document
-    named", and so does the document's history (``said`` is then not used). A line goes when a person changes the field's words."""
+    ..." beside each), or a dict by tag, ``{tag: [key, ...]}``, the documents each field was written from. With a dict the
+    write names ``by`` (the member who wrote it; the actor's name when none is given) and each field's documents, or none;
+    the form says "Filled by <by> from DOC-12 and DOC-31" or "Written by <by>, no document named", and so does the
+    document's history (``said`` is then not used). This is kept on the history event of the write (``nova_writes``), never
+    on the record, and the form stops saying it once the field's words are changed.
+
+    ``notes`` (dms 74): ``[{"keys": [field key, ...], "text": words}]``, comments to leave in the file after the values and
+    marks are written, each ONE comment by ``by`` (the actor's name when none is given) at the first of its keys that is a
+    field of the file and can hold one: a Word comment at a field of the document's body (not a header, a footer, a text
+    box or table cells), a note on the first cell of a workbook's name (one that has no note yet; two notes of one call on
+    one cell are one). A note about more than one field ends ``Also: <title>, ...``. With ``notes`` given (``[]`` too),
+    the fields this call marks that a person answers get one comment saying so. It is all one new version, made also when
+    only comments are added, and the history says how many. The answer then holds ``noted`` (the comments added, the
+    person's included), ``unplaced`` (the notes given that could not be placed: all of them for a presentation) and
+    ``note_keys``: for each comment added to a Word file (the person's too), ``{"key": the comment's key as
+    ``filecomments.comments_in`` gives it, "keys": [the note's fields that are in the file]}``; empty for a workbook. When
+    nothing changes but a note could not be placed, no version is written and the answer still says ``unplaced``; a
+    document that is not filled at all (not a draft, no file) answers None, its notes placed nowhere. ``notes=None``
+    writes no comment."""
     if doc.get("status") != "draft":
         return None
     got = _file(hub, doc)
@@ -749,8 +879,19 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
             values = {k: v for k, v in (values or {}).items() if _folded(k) not in left_to}
             mark = mark if mark is True else set(mark) | person   # marked as an unknown is: the same path
     made, filled, marked = fill_file(data, ext, values, mark=mark)
+    who = _said(by) or _said((actor or {}).get("name") or (actor or {}).get("id")) or "Nova"
+    noted, unplaced, note_keys = 0, [], []
+    if notes is not None:
+        fields = {f["key"]: f for f in file_fields(made, ext) or []}
+        theirs = [k for k in marked if k in person]
+        mine = [_person_note(theirs)] if theirs else []
+        made, noted, lost, note_keys = _write_notes(made, ext, list(notes) + mine, fields, who)
+        unplaced = [n for n in lost if not any(n is m for m in mine)]
     if made == data:
-        return None
+        if not unplaced:
+            return None
+        return {"reference": ref, "filled": [], "marked": [], "noted": 0, "unplaced": unplaced, "note_keys": [],
+                "left": sum(1 for f in before.values() if f["state"] != "filled")}
     att = doc["file"]
     new = hub.add_file(actor, "Document", made, att.get("name") or f"{hub.short_title(doc)}.{ext}",
                        {"docx": DOCX, "xlsx": XLSX, "pptx": PPTX}[ext])
@@ -760,7 +901,6 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
         return ", ".join(before[k]["title"] if k in before else k for k in keys)
     words = []
     by_field = isinstance(source, dict)
-    who = _said(by) or _said((actor or {}).get("name") or (actor or {}).get("id")) or "Nova"
     named = {k: _sources_of(source.get(k)) for k in filled} if by_field else {}
     if filled and by_field:   # fields written from the same documents are said together, in the order they were filled
         for keys in dict.fromkeys(tuple(named[k]) for k in filled):
@@ -774,32 +914,42 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     for_person = [k for k in marked if k in person]   # of those, what the template says only a person answers
     if for_person:
         words.append(f"The template says a person answers: {titles(for_person)}.")
-    more = {}
+    if noted:
+        words.append(f"Added {noted} comment{'' if noted == 1 else 's'} in the file.")
+    wrote = None
     if (source or by_field) and filled:   # where the words Nova wrote came from, for the form that asks for the rest
-        held = _prefilled_lines(doc)
-        written = lib.templates._held_words(made) if ext == "docx" else {}   # noqa: F821 - what Nova wrote, to tell a person's change
-        held.update({k: ((_and(named[k]) if by_field else source), _digest(written[k]) if k in written else "", who if by_field else "")
-                     for k in filled})
-        more = {"prefilled": _prefilled_text(held)}
+        wrote = {"blob": new["blob"], "fields": {k: {"from": _and(named[k]) if by_field else source,
+                                                     "by": who if by_field else ""} for k in filled}}
     comment, comment_links = keylinks.join(words)
-    hub.update_record(actor, ref, {"file": new, "to_fill": bool(left), **more}, run_id=run_id, comment=comment,
-                      comment_links=comment_links)
+    hub.update_record(actor, ref, {"file": new}, run_id=run_id, comment=comment, comment_links=comment_links,
+                      wrote=wrote)
     return {"reference": ref, "filled": [before[k]["title"] if k in before else k for k in filled],
             "marked": [before[k]["title"] if k in before else k for k in marked], "left": len(left),
-            **({"person": [before[k]["title"] for k in for_person]} if for_person else {})}
+            **({"person": [before[k]["title"] for k in for_person]} if for_person else {}),
+            **({"noted": noted, "unplaced": unplaced, "note_keys": note_keys} if notes is not None else {})}
 
 
 def fill_package(hub, actor: dict, pkg: str, values: dict, mark=False, run_id=None,
-                 said: str = "Filled", source: str = "") -> dict:
+                 said: str = "Filled", source: str = "", notes: list | None = None) -> dict:
     """Fill every draft document in the package from ``values`` (one map for all of them, by tag or ``fill_`` name), each as
-    :func:`fill_document`. ``{documents: [what each said], filled: n, marked: n}``."""
-    done = []
+    :func:`fill_document`. ``{documents: [what each said], filled: n, marked: n}``. ``notes`` go to every document as
+    ``values`` do (each document that has a note's field gets it); given (``[]`` too), the answer also holds ``noted``
+    (the comments added in all) and ``unplaced`` (the notes no document took)."""
+    done, noted, placed = [], 0, set()
     for ref, doc in package_documents(hub, pkg):
-        got = fill_document(hub, actor, ref, doc, values, mark=mark, run_id=run_id, said=said, source=source)
-        if got:
-            done.append({**got, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc)})
+        got = fill_document(hub, actor, ref, doc, values, mark=mark, run_id=run_id, said=said, source=source, notes=notes)
+        if not got:
+            continue
+        if notes is not None:
+            lost = got.pop("unplaced")
+            placed |= {i for i, n in enumerate(notes) if not any(n is m for m in lost)}
+            noted += got["noted"]
+            if not (got["filled"] or got["marked"] or got["noted"]):
+                continue   # it took none of the notes and nothing else changed
+        done.append({**got, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc)})
     return {"documents": done, "filled": sum(len(d["filled"]) for d in done),
-            "marked": sum(len(d["marked"]) for d in done)}
+            "marked": sum(len(d["marked"]) for d in done),
+            **({"noted": noted, "unplaced": [n for i, n in enumerate(notes) if i not in placed]} if notes is not None else {})}
 
 
 def unfilled_fields(hub, pkg: str, required_only: bool = False) -> list[dict]:

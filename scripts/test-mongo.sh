@@ -17,12 +17,11 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
   # NOVA_TEST_MONGO_TMPFS=1: the data in memory instead. Commits then wait on no disk (under WSL the disk is what keeps
   # the shards idle), at the cost of memory the kernel cannot drop. Applies when the container is (re)created.
   mem=""; [ -n "${NOVA_TEST_MONGO_TMPFS:-}" ] && mem="--tmpfs /data/db"
-  # The container's memory is capped (NOVA_TEST_MONGO_MEMORY, default 3g; "0" for no cap), so a server that grew (the
-  # oplog and cache of hundreds of leftover databases once held 5 GB) cannot push the machine into swap. With the
-  # data on a tmpfs the cap would count the data too, so then no cap unless NOVA_TEST_MONGO_MEMORY is set.
-  limit=${NOVA_TEST_MONGO_MEMORY:-}
-  [ -z "$limit" ] && [ -z "${NOVA_TEST_MONGO_TMPFS:-}" ] && limit=3g
-  [ -n "$limit" ] && [ "$limit" != 0 ] && mem="$mem --memory $limit --memory-swap $limit"
+  # No memory limit unless NOVA_TEST_MONGO_MEMORY asks for one (such as 6g): at a limit the kernel kills mongod, and every
+  # run using it loses its databases (a 3 GB default did that to a full run on 2026-12-22). What the server holds is kept
+  # small by the cache and oplog sizes here, and by test-parallel.sh dropping stale databases.
+  limit=${NOVA_TEST_MONGO_MEMORY:-0}
+  [ "$limit" != 0 ] && mem="$mem --memory $limit --memory-swap $limit"
   # localLogicalSessionTimeoutMinutes: the server drops a session idle this long on the wall clock, while pymongo
   # judges a pooled session's age with a monotonic clock that stands still while the machine is suspended. After a
   # long suspend the server had reaped sessions the client still reused (error 11601 "operation was interrupted").

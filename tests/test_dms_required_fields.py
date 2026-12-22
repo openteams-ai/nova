@@ -214,12 +214,11 @@ def test_words_written_over_the_red_mark_through_the_fill_in_lose_the_red_and_th
 
 
 def test_a_file_attached_to_a_document_made_by_hand_is_read_for_its_own_fields_so_fill_in_is_offered_and_the_approval_warns(dms, monkeypatch):
-    """S6: a document nobody made from a template has no ``to_fill`` flag; a Word file with an empty field attached to it is read
+    """S6: a Word file with an empty field attached to a document nobody made from a template is read
     for what it holds, as the package checklist reads it, so the page does not say there is nothing to fill."""
     h = dms
     monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:1")   # set up: the guard asks, it never calls
     d = ref(doc(h, "sam", "Brief", space(h, "Work"), ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
-    assert not read(h, d).get("to_fill")
     mod = next(m for m in h.pack.modules if m.id == "dms").module
     assert mod.lib.package_fields.has_unfilled(h, read(h, d))
     asked = {"run": {"record": d}, "by": {"id": "sam"}}
@@ -231,14 +230,13 @@ def test_a_file_attached_to_a_document_made_by_hand_is_read_for_its_own_fields_s
 
 
 def test_a_drafts_page_offers_fill_in_its_fields_and_names_the_fields_when_the_file_attached_has_an_empty_one(dms, server, monkeypatch):
-    """S6: ``to_fill`` is set only for a copy made from a template; the page read the file for the warning but its button
-    waited on the flag, so after an attach the person was told to use a button that was not there. The page offers it
+    """S6: the page once read the file for the warning but its button waited on a flag set only for a copy made from a
+    template, so after an attach the person was told to use a button that was not there. The page offers it
     (``trigger.offer_by_guard``) whenever the draft's own file has a field left, and a card names the field."""
     h = dms
     monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", "http://127.0.0.1:1")   # set up: the guard asks, it never calls
     one = ref(doc(h, "sam", "Brief", space(h, "Work"), ("Brief.docx", docx(para("Client: ", sdt(1, "client", "Client"))))))
     none = ref(doc(h, "sam", "Notes", space(h, "Work"), ("Notes.docx", docx(para("Only words, no fields.")))))
-    assert not read(h, one).get("to_fill")
     tok = token(h, "sam")
     code, page = call(server, "GET", f"/records/{one}", tok)
     assert code == 200 and 'name="_workflow" value="dms-document-fill"' in page and f'name="_record" value="{one}"' in page
@@ -295,11 +293,31 @@ def filled_by_a_member(h, pkg: str, sources: dict, values: dict | None = None):
     return ref_, read(h, ref_)
 
 
+def edit_file(h, ref_: str, old: bytes, new: bytes) -> None:
+    """A person edits the document's file themselves (as a save from the office editor does): a new version, no write of Nova's."""
+    data = file_of(h, ref_)
+    with zipfile.ZipFile(io.BytesIO(data)) as zin, io.BytesIO() as out:
+        with zipfile.ZipFile(out, "w") as zout:
+            for n in zin.namelist():
+                body = zin.read(n)
+                zout.writestr(n, body.replace(old, new) if n == "word/document.xml" else body)
+        edited = out.getvalue()
+    assert edited != data
+    sam = M(h, "sam")
+    h.update_record(sam, ref_, {"file": h.add_file(sam, "Document", edited, "Cover.docx",
+                                                   "application/vnd.openxmlformats-officedocument.wordprocessingml.document")})
+
+
+def sources(h, ref_: str) -> dict:
+    """Where the words Nova filled and nobody has changed came from, by key."""
+    return dlib(h).package_fields.still_filled(h, ref_, read(h, ref_))
+
+
 def form_of(h, ref_: str) -> dict:
     """What the fill-in form says of each field of the draft, by label (``dms.document-fields``, the action behind it)."""
     run = {"id": "run-form", "workflow_id": "an-edge", "record": ref_, "started_by": "sam"}
     got = dlib(h).templates.act_document_fields(h.engine, run, None, {"document": ref_}, M(h, "sam"))
-    return {f["label"]: f for f in got["form"]}
+    return {f["label"]: f for f in got["form"] if not f.get("hidden")}
 
 
 def test_two_sources_are_shown_on_the_fill_in_form_and_in_the_documents_history_and_a_field_with_none_says_so(dms, fake):
@@ -318,8 +336,8 @@ def test_two_sources_are_shown_on_the_fill_in_form_and_in_the_documents_history_
     said = " ".join(str(e.get("data")) for e in h.db.events.find({"subject": ref_}))
     assert f"Filled by {AGENT} from DOC-12 and DOC-31: Client." in said
     assert f"Written by {AGENT}, no document named: Theme." in said
-    pf = dlib(h).package_fields
-    assert pf.prefilled_by(rec) == {"client": AGENT, "theme": AGENT} and pf.prefilled_of(rec) == {"client": "DOC-12 and DOC-31", "theme": ""}
+    assert sources(h, ref_) == {"client": {"from": "DOC-12 and DOC-31", "by": AGENT}, "theme": {"from": "", "by": AGENT}}
+    assert "prefilled" not in rec and "to_fill" not in rec
 
 
 def test_fields_written_from_the_same_documents_are_said_together_and_three_documents_read_as_a_list(dms):
@@ -330,50 +348,31 @@ def test_fields_written_from_the_same_documents_are_said_together_and_three_docu
     assert f"Filled by {AGENT} from DOC-1, DOC-2 and DOC-3: Client, Theme." in said and said.count("from DOC-1, DOC-2 and DOC-3") == 1
 
 
-def test_a_line_goes_when_a_person_changes_the_fields_words_and_the_others_stay(dms, fake):
-    """A person's words in a field are theirs: its line, its sources and its name go (through the fill-in and through an edit of the
-    file); the field Nova's member wrote still says where it came from. Undo: keep the line of a changed field and this fails."""
+def test_a_field_stops_saying_where_it_came_from_when_a_person_changes_its_words_and_the_others_keep_saying(dms, fake):
+    """A person's words in a field are theirs: after an edit of the file (no write of Nova's) its source and name are no longer
+    said; the field nobody touched still says where it came from. Undo: say the history's sources whatever the file holds."""
     fake()
     h = dms
     pkg = made(h)
-    ref_, rec = filled_by_a_member(h, pkg, {"client": ["DOC-12"], "theme": []})
-    pf = dlib(h).package_fields
-    data = file_of(h, ref_)
-    assert pf.unmark_written(rec, data, {"client": "Acme (invented)"}) is None                    # the same words: still Nova's
-    text = pf.unmark_written(rec, data, {"client": "Someone else (invented)"})
-    assert text is not None and set(pf.prefilled_by({"prefilled": text})) == {"theme"}            # the line, with its name, is gone
-    with zipfile.ZipFile(io.BytesIO(data)) as zin, io.BytesIO() as out:                            # a person edits the file itself
-        with zipfile.ZipFile(out, "w") as zout:
-            for n in zin.namelist():
-                body = zin.read(n)
-                zout.writestr(n, body.replace(b"Acme (invented)", b"Edited by hand") if n == "word/document.xml" else body)
-        edited = out.getvalue()
-    assert set(pf.still_prefilled(rec, edited)) == {"theme"} and set(pf.still_prefilled(rec, data)) == {"client", "theme"}
-    sam = M(h, "sam")
-    h.update_record(sam, ref_, {"file": h.add_file(sam, "Document", edited, "Cover.docx",
-                                                   "application/vnd.openxmlformats-officedocument.wordprocessingml.document")})
+    ref_, _ = filled_by_a_member(h, pkg, {"client": ["DOC-12"], "theme": []})
+    assert set(sources(h, ref_)) == {"client", "theme"}
+    edit_file(h, ref_, b"Acme (invented)", b"Edited by hand")
+    assert set(sources(h, ref_)) == {"theme"}
     form = form_of(h, ref_)
     assert "Filled" not in form["Client"]["help"] and "Written" not in form["Client"]["help"]   # no longer said to be Nova's
     assert form["Theme"]["help"].startswith(f"Written by {AGENT}, no document named")
 
 
-def test_a_line_with_one_source_and_no_name_still_reads_as_it_did(dms):
-    """A line kept before (key, source, digest) or a package's one source for every field reads as before: "Filled from ...", with no
-    name. Undo: say "Filled by" for a line that has no name and this fails."""
+def test_one_source_for_every_field_and_no_name_is_said_as_filled_from(dms, fake):
+    """A package's one source for every field reads "Filled from ...", with no name. Undo: say "Filled by" for a field with no name."""
+    fake()
     h = dms
-    pf, lib = dlib(h).package_fields, dlib(h)
-    old = {"prefilled": "client\tDOC-12\nrate\t\nlead\tJOB-4\tabcdef123456"}
-    assert pf.prefilled_of(old) == {"client": "DOC-12", "rate": "", "lead": "JOB-4"} and pf.prefilled_by(old) == {}
-    fields = [{"tag": t, "name": f"f{i}", "kind": "text", "times": 1, "guidance": ""} for i, t in enumerate(("client", "rate"))]
-    one, two = lib.templates._form(fields, {}, {"client": {"from": "DOC-12", "words": "Acme"}, "rate": {"from": "", "words": "90"}})
-    assert one["help"].startswith("Filled from DOC-12: change it here if it is not right.")
-    assert two["help"].startswith("Filled when the document was made: change it here if it is not right.")
+    pf = dlib(h).package_fields
     pkg = made(h)
     ref_, record = docs_of(h, pkg)["Cover letter"]
-    pf.fill_document(h, M(h, "sam"), ref_, record, {"client": "Acme (invented)"}, source="DOC-12", said="Filled from DOC-12", run_id="run-old")   # one source for all
-    after = read(h, ref_)
-    assert pf.prefilled_of(after) == {"client": "DOC-12"} and pf.prefilled_by(after) == {}
-    assert after["prefilled"].startswith("client\tDOC-12\t") and after["prefilled"].count("\t") == 2     # the line is the one it always was
+    pf.fill_document(h, M(h, "sam"), ref_, record, {"client": "Acme (invented)"}, source="DOC-12", said="Filled from DOC-12", run_id="run-old")
+    assert sources(h, ref_) == {"client": {"from": "DOC-12", "by": ""}}
+    assert form_of(h, ref_)["Client"]["help"].startswith("Filled from DOC-12: change it here if it is not right.")
 
 
 # ======================================================================================== the template's field definitions (dms 66)

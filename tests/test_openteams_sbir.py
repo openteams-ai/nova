@@ -480,7 +480,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=66"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=74"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
@@ -1621,7 +1621,8 @@ def test_the_month_s_folders_are_made_once_and_found_again_by_what_nova_remember
 
 
 def leaving_empty(h, monkeypatch, *tags):
-    """The stand-in analyst, except that it says it cannot answer the fields of ``tags`` (a line ``TAG |`` with nothing after the bar)."""
+    """The stand-in analyst, except that it says it cannot answer the fields of ``tags`` (a line ``TAG |`` with nothing after the bar),
+    with a note that says why."""
     real = h.pack.standins["openteams-sbir-fill"]
 
     def standin(ctx):
@@ -1629,6 +1630,8 @@ def leaving_empty(h, monkeypatch, *tags):
         fields = (out.get("answer") or {}).get("fields")
         if fields:
             out["answer"]["fields"] = [f"{f.split(' | ')[0]} |" if f.split(" | ")[0] in tags else f for f in fields]
+            empty = [f.split(" | ")[0] for f in fields if f.split(" | ")[0] in tags]
+            out["answer"]["notes"] = [f"{', '.join(empty)} | missing | The documents shown do not say this (invented)."] if empty else []
         return out
     monkeypatch.setitem(h.pack.standins, "openteams-sbir-fill", standin)
 
@@ -1745,8 +1748,8 @@ def test_the_fill_in_form_is_in_words_labels_are_field_titles_and_a_known_value_
     assert lib.templates.field_title("submission_key") == "Submission key"
     fields = [{"tag": "submission_key", "name": "f1", "kind": "text", "times": 1, "guidance": "The submission's number"},
               {"tag": "pi_name", "name": "f2", "kind": "text", "times": 1, "guidance": "Name the investigator"}]
-    form = lib.templates._form(fields, {}, {"submission_key": {"from": "SBIR-12", "words": "SBIR-12"}})
-    one, two = form
+    form = lib.templates._form(fields, {}, {"submission_key": "SBIR-12"}, {"submission_key": {"from": "SBIR-12", "by": ""}})
+    two, one = form                                                                            # the unfilled field is asked first
     assert one["label"] == "Submission key" and two["label"] == "Pi name"                      # the field's title, not its tag
     assert one["help"].startswith("Filled from SBIR-12: change it here if it is not right.") and one["default"] == "SBIR-12"
     assert two["help"].startswith("The template shows: Name the investigator.") and "default" not in two

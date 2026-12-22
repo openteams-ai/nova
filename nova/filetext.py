@@ -256,6 +256,48 @@ def docx_controls(data: bytes) -> list[dict]:
     return found
 
 
+def docx_control_colours(data: bytes) -> dict[tuple[str, str], int]:
+    """The text colour (``0xRRGGBB``) of the first words of each fill-in field in the body of a Word file, by ``(tag, id)``,
+    read with the guarded XML reading above. A field whose words have no colour of their own is left out."""
+    W = "{%s}" % _W
+    found: dict[tuple[str, str], int] = {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            root = _xml(zf, "word/document.xml") if "word/document.xml" in zf.namelist() else None
+            for sdt in root.iter(W + "sdt") if root is not None else ():
+                pr, content = sdt.find(W + "sdtPr"), sdt.find(W + "sdtContent")
+                if pr is None or content is None:
+                    continue
+                run = next((r for r in content.iter(W + "r") if any(t.text for t in r.findall(W + "t"))), None)
+                colour = run.find(f"{W}rPr/{W}color") if run is not None else None
+                value = colour.get(W + "val") or "" if colour is not None else ""
+                if re.fullmatch(r"[0-9A-Fa-f]{6}", value):
+                    said = [pr.find(W + name) for name in ("tag", "id")]
+                    found[tuple((el.get(W + "val") or "") if el is not None else "" for el in said)] = int(value, 16)
+    except Exception:  # noqa: BLE001 - an unreadable file has none
+        return {}
+    return found
+
+
+def docx_outside_controls(data: bytes) -> list[tuple[str, str, str]]:
+    """The fill-in fields of a Word file that are not in its body, each as ``(where, tag, id)``, ``where`` being ``header``,
+    ``footer``, ``footnotes`` or ``endnotes``, read with the guarded XML reading above. Anything that is not a readable Word
+    file gives none."""
+    W = "{%s}" % _W
+    found: list[tuple[str, str, str]] = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            for part in sorted(zf.namelist()):
+                where = re.fullmatch(r"word/(header|footer|footnotes|endnotes)\d*\.xml", part)
+                root = _xml(zf, part) if where else None
+                for pr in root.iter(W + "sdtPr") if root is not None else ():
+                    said = [pr.find(W + name) for name in ("tag", "id")]
+                    found.append((where.group(1), *((el.get(W + "val") or "") if el is not None else "" for el in said)))
+    except (zipfile.BadZipFile, OSError, ValueError):
+        return []
+    return found[:MAX_CONTROLS]
+
+
 # ------------------------------------------------------------------------------------- Excel and PowerPoint (OOXML)
 def _is_xlsx(ext: str, ctype: str) -> bool:
     return ext in XLSX or any(t in ctype for t in _XLSX_TYPES)
@@ -1106,6 +1148,32 @@ def _xlsx_formulas(zf: zipfile.ZipFile) -> list[str]:
         for f in root.iter(S + "f") if root is not None else ():
             out.append(_squash(f.text or ""))
     return out
+
+
+def xlsx_entered(data: bytes) -> dict[tuple[str, str], str] | None:
+    """What was entered in each cell of a workbook, ``{(sheet, cell): value or =formula}``, for telling which cells a save
+    changed: a formula's cell is its formula, whatever value it gave. None when the workbook cannot be read."""
+    S = "{%s}" % _S
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            book = _xml(zf, "xl/workbook.xml")
+            if book is None:
+                return None
+            rels = _rels(zf, "xl/workbook.xml")
+            shared = _shared_strings(zf, next((p for t, p in rels.values() if t.endswith("/sharedStrings")),
+                                              "xl/sharedStrings.xml"))
+            out = {}
+            for sheet in book.iter(S + "sheet"):
+                target = rels.get(sheet.get("{%s}id" % _R) or "")
+                root = _xml(zf, target[1]) if target else None
+                for c in root.iter(S + "c") if root is not None else ():
+                    f = c.find(S + "f")
+                    entered = "=" + _squash(f.text or "") if f is not None else _cell_text(c, shared)
+                    if entered:
+                        out[(sheet.get("name") or "", c.get("r") or "")] = entered
+            return out
+    except (zipfile.BadZipFile, ValueError, OSError):
+        return None
 
 
 def document_words(data: bytes, name: str = "", content_type: str = "") -> str | None:

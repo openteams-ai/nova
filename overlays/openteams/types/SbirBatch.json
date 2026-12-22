@@ -164,10 +164,6 @@
       "show": false
     },
     {
-      "name": "to_fill",
-      "show": false
-    },
-    {
       "name": "period",
       "label": "Month",
       "by": "workflow",

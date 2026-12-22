@@ -12,8 +12,7 @@
     "A Word draft's fill-in fields, a workbook draft's fill_ cells or a presentation draft's fill_ shapes, may be empty, still hold the template's guidance, or be marked {REQUIRES INPUT}. Its owner,",
     "or anyone who may write documents, starts this on it: a person, or an agent in the group, supplies the value of each",
     "field, Nova has Collabora fill a Word draft's own file (a workbook's named cells and a presentation's fill_ shapes Nova writes itself; a table of rows is left to",
-    "the office editor), and the document then holds the words and is no longer marked as having",
-    "fields to fill, once none is left. Its review and release go on as for any draft."
+    "the office editor), and the document then holds the words. Its review and release go on as for any draft."
   ],
   "record": "Document",
   "trigger": {
@@ -22,7 +21,7 @@
       "field left to fill, it is a template, the person starting it is not its keeper and may not write documents, or (a Word file)",
       "Collabora is not set up (the start guard: no run is made).",
       "where: only a draft. Which draft has fields still to fill is read from its file, however the file came (made from a template,",
-      "attached, or saved in the office editor), and not from to_fill, which only a copy made from a template carries:",
+      "attached, or saved in the office editor):",
       "offer_by_guard makes the page offer the start only where the guard would let this person start it"
     ],
     "where": "record.status == 'draft'",
@@ -33,18 +32,7 @@
   },
   "start": {
     "to": "supplying",
-    "label": "Fill-in started",
-    "do": [
-      {
-        "remark": "the document's own fields and words, read once when it starts: what the doer is given and what the answer is held to",
-        "id": "fields",
-        "title": "Read the document's fields",
-        "action": "dms.document-fields",
-        "params": {
-          "document": "{{run.record}}"
-        }
-      }
-    ]
+    "label": "Fill-in started"
   },
   "state": [
     {
@@ -55,8 +43,8 @@
         {
           "remark": [
             "assign_to: the person who started the fill-in supplies the values (named, not the role's queue); the role only limits who may be picked, and an agent that holds it and the skill may still take it. role: a document author. fields_from: the form asks each of the",
-            "document's own fill-in fields on its own, labelled by its title in Word, with what it holds or shows now in words below it (read by the start's",
-            "fields action); a document whose fields could not be listed is asked as the skill's one JSON object. The answer is",
+            "document's own fill-in fields on its own, labelled by its title in Word, with its box holding the words the file holds now (read from the file each",
+            "time the form is shown, by the provider dms-document-fields); a document whose fields could not be listed is asked as the skill's one JSON object. The answer is",
             "held to the document's fields (dms-document-values guard)."
           ],
           "id": "supply",
@@ -68,12 +56,13 @@
           "due": "5d",
           "escalate_to": "document-controller",
           "people_role": "document-author",
-          "context": ["record:documents", "fields"],
-          "fields_from": "fields.form",
+          "context": ["record:documents", "provider:dms-document-fields"],
+          "fields_from": "provider:dms-document-fields.form",
           "instructions": [
             "Write the words for each of the document's fill-in fields: each is asked on its own, by its title in the document, with",
-            "what it holds or shows now, and where Nova filled it from, below it. A field that appears more than once gets the same words each time; a field left",
-            "empty stays as it is, still to fill. Pictures and check boxes are not filled."
+            "what it shows, and where Nova filled it from, below it. A field that already holds words starts with them, under Already filled.",
+            "A field that appears more than once gets the same words each time; a box left empty or unchanged writes nothing.",
+            "Pictures and check boxes are not filled."
           ]
         }
       ]

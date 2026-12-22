@@ -216,6 +216,28 @@ def test_the_agents_token_is_for_one_edit_and_ends_with_it(stage, monkeypatch):
     assert w.verify(token, "another-file") is None        # and it was never for another file
 
 
+def test_a_seat_that_has_left_releases_its_lock_and_does_nothing_else(stage):
+    """Collabora unlocks with the seat's token after the seat has left, when the edit is over. Refused, the lock would stand and
+    the next seat would be given the file read only. Undo: drop the ``UNLOCK`` branch in ``Wopi.handle`` and this fails."""
+    hub, w, host, ref, row = stage
+    ed = ce.Coedit(w).allow(row["id"])
+    w.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}": {"mention": row["id"], "by": AGENT}}})
+    token, _ = w.issue(ed.agent, ed.sess["_id"], write=True, origin=w.cool.origin, mention=row["id"], edit=ed.id)
+    path = f"/wopi/files/{ed.sess['_id']}"
+
+    def call(override, contents=False, **headers):
+        p = path + ("/contents" if contents else "")
+        return w.handle("POST", p, {"access_token": token}, {"x-wopi-override": override, **headers}, b"", p)[0]
+    w.cool.discovery = lambda: None        # (no proof keys: these calls are made here, not by Collabora)
+    assert call("LOCK", **{"x-wopi-lock": "seat"}) == 200
+    w.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})        # the seat has left
+    assert [call(op, **{"x-wopi-lock": "seat"}) for op in ("LOCK", "REFRESH_LOCK", "PUT_USER_INFO")] == [403, 403, 403]
+    assert call("PUT", contents=True) == 403
+    assert call("UNLOCK", **{"x-wopi-lock": "another"}) == 409 and w.db.get(ed.sess["_id"])["lock"]
+    assert call("UNLOCK", **{"x-wopi-lock": "seat"}) == 200 and w.db.get(ed.sess["_id"])["lock"] is None
+    assert len(versions(hub, ref)) == 1
+
+
 def test_a_step_that_does_not_match_is_reported_and_not_guessed(stage):
     hub, w, host, ref, row = stage
     steps = [replace("approve every request within a week", "x"), replace(), {"op": "insert", "after": "Visitors", "text": "!"},
