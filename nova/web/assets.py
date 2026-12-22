@@ -972,7 +972,7 @@ color:var(--subtle)}.col>header .col-name{font-size:14px;line-height:20px;color:
 .wf-elabel.sel>rect:first-of-type,.wf-elabel:focus-visible>rect:first-of-type{stroke:var(--brand);stroke-width:2;fill:var(--selected-bg)}.wf-elabel:focus{outline:none}
 .wf-drag{pointer-events:none}
 /* ---- a workflow's page: the node graph (scripts/nodegraph). Its own stylesheet is layered, so these rules win */
-.ng{background:var(--sunken);color:var(--fg);--xy-background-color:transparent;--xy-background-pattern-color:var(--border);
+.ng{scroll-margin-top:64px;background:var(--sunken);color:var(--fg);--xy-background-color:transparent;--xy-background-pattern-color:var(--border);
 --xy-minimap-background-color:var(--surface);--xy-minimap-mask-background-color:color-mix(in srgb,var(--sunken) 65%,transparent);
 --xy-minimap-node-background-color:var(--border-bold);--xy-controls-button-background-color:var(--surface);
 --xy-controls-button-background-color-hover:var(--neutral-hover);--xy-controls-button-color:var(--fg);

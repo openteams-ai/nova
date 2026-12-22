@@ -428,6 +428,8 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
     const now = flow.getViewport();
     flow.setViewport({ zoom: now.zoom, x: now.x + (v.left + v.width / 2) - (r.left + r.width / 2),
       y: now.y + (v.top + v.height / 2) - (r.top + r.height / 2) });
+    // the browser has already scrolled the page to where it was, maybe past the graph: bring the graph back too
+    box.current.scrollIntoView({ block: "nearest" });
   };
 
   const settle = (id, position) => {

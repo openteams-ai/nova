@@ -383,3 +383,31 @@ def test_a_name_on_a_wire_follows_its_box_stays_over_the_boxes_and_is_not_dragge
     });""")
     assert got["map"] == 4 and got["still"] and got["followed"] > 20
     assert got["under"] and got["top"], got
+
+
+def test_what_the_keyboard_reaches_far_down_the_drawing_is_on_the_screen_and_not_only_in_the_box():
+    """The browser scrolls the page to where the focused thing is when focus moves; the graph then pans it back into
+    its box, which the page has by then scrolled past. The page has to come back to the box too."""
+    got = played("""run(async () => {
+      host.before(Object.assign(document.createElement("div"), { style: "height:900px" }));
+      host.after(Object.assign(document.createElement("div"), { style: "height:3000px" }));
+      const g = chain(2);
+      for (let i = 0; i < 40; i++) {
+        g.nodes.push({ id: "end" + i, kind: "do", w: 200, h: 50, title: ["End " + i], lines: [], pick: "end" + i, label: "End " + i });
+        g.edges.push({ id: "e" + i, from: "n1", to: "end" + i });
+      }
+      make(g);
+      host.scrollIntoView({ block: "center" });
+      const shown = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight && inside(el); };
+      out.start = shown(node("n0"));
+      const last = [...host.querySelectorAll(".react-flow__node")].sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top)[0];
+      out.below = last.getBoundingClientRect().top > window.innerHeight;  // before: off the screen, not only out of the box
+      for (const el of [last, node("n0")]) {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+        el.querySelector("[data-pick]").focus();  // as Tab does it: the page scrolls to it
+        await wait(100);
+        (out.reached = out.reached || []).push(shown(el));
+      }
+    });""", width=360)
+    assert got["start"] and got["below"]
+    assert got["reached"] == [True, True]

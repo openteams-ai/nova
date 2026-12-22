@@ -332,6 +332,34 @@ def test_the_submission_workflow_s_many_automations_and_ways_back_are_drawn_clea
     assert sum(ln["to"] == "s:template-missing" and ln["from"].startswith("a:") for ln in got["lines"]) >= 3  # its ways back
 
 
+EVERY_STOP = SCRIPT + """
+(async () => {
+  try {
+    await until(() => document.querySelector("[data-wf-view] .wf-canvas .ng-node"), "the graph");
+    const stops = [...document.querySelectorAll("[data-wf-view] .ng [data-pick]")], header = document.querySelector("header.top").offsetHeight;
+    out.stops = stops.length; out.lost = [];
+    for (const n of stops) {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      n.focus();  // as Tab does it: the page scrolls to it
+      await wait(20);
+      const r = n.getBoundingClientRect(), v = n.closest(".ng").getBoundingClientRect();
+      if (r.top < Math.max(header, v.top) - 1 || r.bottom > Math.min(window.innerHeight, v.bottom) + 1 || r.right <= v.left || r.left >= v.right)
+        out.lost.push([n.getAttribute("aria-label"), Math.round(r.top), Math.round(r.bottom)]);
+    }
+  } catch (e) { out.error = String(e); }
+  document.getElementById("out").textContent = JSON.stringify(out);
+})();
+"""
+
+
+def test_every_stop_of_the_submission_workflow_is_on_a_phone_s_screen_when_the_keyboard_reaches_it(monkeypatch):
+    hub = openteams_org(monkeypatch)
+    who = next(m["id"] for m in hub.members("person") if hub.is_policy_owner(m))
+    got = served(hub, "/workflows/openteams-sbir-submission", EVERY_STOP, 390, 844, who=who)
+    assert got.get("error") is None, got.get("error")
+    assert got["stops"] > 60 and not got["lost"], got["lost"]
+
+
 NO_GRAPH = SCRIPT + """
 (async () => {
   try {
