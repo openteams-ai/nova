@@ -235,6 +235,15 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
     if state.get("until") and _instant(hub, now) < datetime.fromisoformat(state["until"]):
         return {"batch": ref, "waiting": state["until"]}
     state.pop("until", None)
+    if not state.get("csv_failed"):   # the website's CSV first: one read has every topic; the API (below) is the second try
+        try:
+            built = build(hub, cfg, batch, src.fetch_export(src.connect_site(hub, cfg, ACTOR), cfg), by_agency=True)
+        except Exception as exc:  # noqa: BLE001 - any failure of this route (outside or a file of an odd shape) sends the batch to the API
+            state["csv_failed"] = why(exc)
+        else:
+            out = write(hub, ACTOR, ref, built)
+            _save(hub, {k: v for k, v in _load(hub).items() if k != batch["id"]})
+            return {"batch": ref, "source": "csv", **out}
     try:
         page = src.fetch_page(src.connect(hub, cfg, ACTOR), agencies[state["agency"]], state["start"], state["rows"])
         state["found"] = [*state["found"], *src.narrow(cfg, page, by_agency=False)]

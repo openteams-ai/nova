@@ -1,5 +1,5 @@
 {
-  "version": "41",
+  "version": "42",
   "base": "base",
   "requires": ["dms>=74"],
   "leave_out": {
@@ -39,6 +39,7 @@
     "escalation_role": "director",
     "requires_core": "1.85",
     "changes": [
+      "42: collection reads SBIR.gov's website first (part of #125): the Download button of the topic search, submitted through the hub's public outside client (a form declared on /topics, nothing else posted), gives the open topics of the agencies followed as one CSV, read like an attached export. A website that refuses, or answers with something that is not a topic export, is remembered for the batch and the public API is asked instead, in the same tick; the attached export stays the last way. The demo's stand_in setting is unchanged. No stored data changes.",
       "41: every fill chunk is given the company's bid workbook, so the analyst stops searching for the same facts again in each chunk (part of #269, dms 67). A new provider (openteams-sbir-facts, in the fill step's context) reads the released Document the dms setting facts_workbook names, as the submission's SME may read it, and gives the Company Profile and Compliance tabs whole (a compliance item with no status is shown as Unknown), the Past Performance rows whose verification status is Verified, and those marked Verify paper with a mark that says to flag them (Gap, Unverified, empty and any other status never reach a chunk), the Capability Statements whose backing past-performance rows are given, and the Read Me tab's rules. Each tab is held to a cap and says what was left out. The fill skill says the facts are given, not to be searched for again, to follow the workbook's rules, to flag a Verify paper row in gaps and never to read Unknown as Yes. Nothing is given when no workbook is named or released. No stored data changes. A Verify paper row a field rests on gets a check note at that field (openteams 37's notes).",
       "40: assigning a batch's topics in its Word document is the overlay's own (part of #341, dms 77): the table of topics with an Assignee drop-down of people, and the reading of the choices back, are the actions openteams.sbir-write-table and openteams.sbir-read-assignees (scripts/sbir_tables.py), declared in ACTION_PARAMS, no longer dms.write-table and dms.read-table-choices; the batch workflow, SbirBatch and the scripts name them. Nothing the lead sees changes. Stored data is unchanged: batches keep their tables, and the next accept reads them with the new action.",
       "39: every SBIR action declares its parameters (part of #28, core 1.85): the workflow editor shows a typed form for each openteams.sbir-* action instead of a JSON box, and a step that gives one a parameter it does not have, leaves out one it needs or writes one of the wrong type is refused when the workflow is written. Actions that take none declare an empty list. No stored data changes.",
