@@ -75,7 +75,7 @@ thing was done, brings it into view).
   flow and read last.
 - At first the whole graph is seen when that needs a zoom of at least 0.75; else it opens at its start at zoom 1 (0.8 in
   a box narrower than 700 px), no card cut at the left, in a box at most 560 px high (440 px when narrow). An edited
-  graph's box is always that high.
+  graph's box is always that high, and its columns are closer when few ways go back (from 40 px, for 80).
 - `storageKey`: where the positions of boxes a person dragged are kept (the browser's `localStorage`, used only while
   the node ids are the same). "Tidy up" clears them. Nothing is sent anywhere.
 
@@ -100,4 +100,4 @@ d3-* modules and their types) are pinned by the lockfile.
 
 The file's SHA-256 (a test holds it to the file):
 
-sha256 (nodegraph.js): c3d29cb8a1d1fdf452d1fd66d1dd86ce60efe8f4983d47cb63455ad01268844d
+sha256 (nodegraph.js): 8a251206896304de5c3ac9d7df20ab3958e089897181945b7a4be09cd1c42e7b

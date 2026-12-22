@@ -4462,12 +4462,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def _graph_legend(self, more: str = "") -> str:
         """The key under a workflow's graph, on its page and in its editor."""
-        return ('<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
+        return ('<details class="legend-fold" open><summary>What the marks mean</summary>'
+                '<div class="legend"><span><span class="ki task">T</span> task</span><span><span class="ki gate">D</span> '
                 'decision (signed)</span><span><span class="ki automation">A</span> automation: a stage of its own on the '
                 f'way</span>{self.AGENT_KEY}<span>- - - only when its condition holds</span>'
                 '<span><svg class="key-auto" width="26" height="8" viewBox="0 0 26 8" aria-hidden="true"><path d="M1 4h24"/></svg> '
                 '<b class="auto-tag">auto</b> taken with no one\'s click: the record leaves by itself</span>'
-                f'<span><b class="n-mark">A 2</b> a way out that runs 2 automations</span>{more}</div>')
+                f'<span><b class="n-mark">A 2</b> a way out that runs 2 automations</span>{more}</div></details>')
 
     def _workflow_graph(self, wf, source: str, fallback: str, uid: str = "wf", version: int = 0, marks=None) -> str:
         """The workflow as a node graph (states, the automations on the way, the ways out), read only, drawn by the

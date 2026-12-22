@@ -33,6 +33,7 @@ const OWN_CSS = `
 `;
 
 const COLUMNS = 80;  // dagre's gap between ranks; it gives half of it to the gap on each side of a wire's name
+const TIGHT = 40;  // the least of that gap in a graph that is drawn in, so a small one is seen whole
 const PILL_H = 22, PILL_TEXT = 210, PORT = 6, LANE = 30, STUB = "\u0000stub:";
 const ZOOM = { min: 0.1, max: 2, fit: 0.75, wide: 1, narrow: 0.8 };  // fit: the least zoom the whole graph is opened at
 const PAD = { top: 52, right: 20, bottom: 24, left: 20 };  // room for the buttons above the drawing
@@ -79,16 +80,18 @@ function waysBack(nodes, edges) {
 // Where everything goes. The ways forward are laid out by dagre, each with room for its name; the ways back are not
 // counted. Columns are dagre's ranks: a wire runs straight across each column it passes (where dagre kept room for
 // it) and turns only in the gaps between columns, so it never runs through a box.
-function arrange(nodes, edges) {
+function arrange(nodes, edges, tight) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const real = edges.filter((e) => byId.has(e.from) && (e.to == null || byId.has(e.to)));
   const back = waysBack(nodes, real);
+  // `tight`: each way back keeps 7 px of a gap to itself, whichever gap it takes, up to the usual width
+  const between = tight ? clamp(24 + 14 * back.size, TIGHT, COLUMNS) : COLUMNS;
   // a box no wire leads to or leaves is not part of the flow: it stands under it (the first box is the start, and stays)
   const wired = new Set(real.flatMap((e) => [e.from, e.to]));
   const loose = new Set(nodes.filter((n, i) => i && !wired.has(n.id)).map((n) => n.id));
   const flowing = nodes.filter((n) => !loose.has(n.id));
   const g = new dagre.graphlib.Graph({ multigraph: true });
-  g.setGraph({ rankdir: "LR", nodesep: 28, edgesep: 24, ranksep: COLUMNS });
+  g.setGraph({ rankdir: "LR", nodesep: 28, edgesep: 24, ranksep: between });
   g.setDefaultEdgeLabel(() => ({}));
   for (const n of flowing) g.setNode(n.id, { width: n.w, height: n.h });
   const pills = new Map(real.map((e) => [e.id, pillWidth(e)]));
@@ -136,7 +139,7 @@ function arrange(nodes, edges) {
   const many = new Map();  // how many wires go up or down each gap: they share its width
   for (const gap of gaps.flat()) many.set(gap, (many.get(gap) || 0) + 1);
   const taken = new Map();
-  const place = (gap) => { const k = taken.get(gap) || 0; taken.set(gap, k + 1); return 6 + (COLUMNS / 2 - 12) * (k + 0.5) / many.get(gap); };
+  const place = (gap) => { const k = taken.get(gap) || 0; taken.set(gap, k + 1); return 6 + (between / 2 - 12) * (k + 0.5) / many.get(gap); };
   const ways = returns.map((e, i) => {
     const a = column[e.from], b = column[e.to], xo = a.hi + place(gaps[i][0]), xi = b.lo - place(gaps[i][1]);
     const mid = (xo + xi) / 2, half = pills.get(e.id) / 2;
@@ -433,7 +436,7 @@ function Graph({ nodes, edges, label, skip = "Skip the graph", selected, onPick,
   const [fine] = useState(() => !window.matchMedia("(pointer: coarse)").matches);  // a finger pans; it does not drag boxes
   const zoomKey = useKeyPress(["Meta", "Control"]);
   const geometry = JSON.stringify([nodes.map((n) => [n.id, n.w, n.h]), edges.map((e) => [e.id, e.from, e.to, e.back, e.text, e.num, e.count, e.auto])]);
-  const lay = useMemo(() => arrange(nodes, edges), [geometry]);
+  const lay = useMemo(() => arrange(nodes, edges, editing), [geometry]);
   const { wires, bounds } = draw(nodes, edges, lay, moved);
   const [first, setFirst] = useState(null);
 
