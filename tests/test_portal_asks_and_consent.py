@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+import station
+
 from conftest import item_for, snapshot_hub
 from nova import schema
 from nova import visibility
@@ -413,7 +415,7 @@ def test_the_hub_says_where_its_data_stays_or_who_works_on_it():
     pack = load(PACK)
     app = app_of(pack)
     assert app._residency_line(pack.organization) == "data stays in Canada" and app._residency_notice() == ""
-    pack = load(str(ROOT / "overlays" / "openteams"))
+    pack = load(str(station.OVERLAY))
     app = app_of(pack)
     assert app._residency_line(pack.organization) == ""   # it names no place, so it claims none
     assert app._residency_line({"data_residency": "Canada"}) == "data is kept in Canada"   # a hosted model is listed
