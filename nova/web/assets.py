@@ -1065,13 +1065,9 @@ font:800 12px/16px var(--font-sans);text-align:center}
 .wf-edge{margin:8px 0}.wf-edge-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .wf-edge-name{font-weight:600;border:1px solid var(--border-bold);border-radius:var(--radius-md);padding:1px 8px;background:var(--raised)}
 .wf-arrow{color:var(--subtle)}.wf-cond{font-size:12px;margin-top:4px}.wf-cond code,.wf-state code{font-size:11px;word-break:break-word}
-.wf-edit{margin:0}.wf-edit .wf-state.sel{border-color:var(--brand)}
-.wf-pick{font:inherit;color:inherit;background:none;border:1px solid transparent;border-radius:var(--radius-md);padding:1px 4px;cursor:pointer;text-align:left;line-height:inherit}
-.wf-pick:hover{border-color:var(--border-bold)}.wf-pick.sel{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
-.wf-pick.wf-edge-name{font-weight:600;border-color:var(--border-bold);background:var(--raised)}
 .wf-work{list-style:none;margin:8px 0 0;padding:0;font-size:13px}.wf-work li,.wf-do li{margin:2px 0}
-.wf-add button{font-size:12px;padding:0 6px}.wf-says{display:block;color:var(--subtle)}
-.wf-do{padding-left:12px}.wf-steps{margin-top:8px}.wf-steps summary{cursor:pointer;color:var(--subtle)}
+.wf-says{display:block;color:var(--subtle)}
+.wf-do{padding-left:12px}
 dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 .lc-key.came{height:0;border-top:3px solid var(--fg)}.lc-key.faint{background:var(--sunken);border:1px dashed var(--border-bold)}
 .wf-mark{font-size:12px;line-height:16px;color:var(--subtle);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0 4px}
@@ -1093,18 +1089,6 @@ dialog.form-modal.wide{width:min(1120px,calc(100vw - 32px))}
 /* ---- workflow diagram */
 .flowwrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:auto}
 .flowwrap svg{display:block;margin:0 auto}
-.fl-edge{fill:none;stroke:var(--border-bold);stroke-width:1.6}.fl-edge.cond{stroke-dasharray:5 4}
-.fl-arrowhead{fill:var(--border-bold)}
-.fl-node rect{fill:var(--raised);stroke:var(--border-bold);stroke-width:1.4}
-.fl-node .bar{stroke:none}.fl-node.k-task .bar{fill:var(--ki-task)}.fl-node.k-gate .bar{fill:var(--ki-gate)}
-.fl-node.k-automation .bar{fill:var(--ki-automation)}
-.fl-node text{fill:var(--fg);font:600 12px var(--font-sans)}.fl-node text.k{fill:var(--subtlest);font-size:10px;font-weight:700}
-.fl-node text.s{fill:var(--subtlest);font-size:11px;font-weight:500}
-.fl-node.st-done rect.box{fill:var(--success-bg);stroke:var(--success)}.fl-node.st-active rect.box{fill:var(--selected-bg);stroke:var(--brand)}
-.fl-node.st-failed rect.box{fill:var(--danger-bg);stroke:var(--danger)}.fl-node.st-skipped rect.box{fill:var(--sunken);stroke-dasharray:4 3}.fl-node.st-skipped text{fill:var(--subtle)}
-.fl-node.sel rect.box{stroke:var(--brand);stroke-width:2.6}.fl-node.click{cursor:pointer}.fl-node.click:hover rect.box{stroke:var(--brand)}
-.fl-node:focus-visible{outline:2px solid var(--focus)}
-.fl-node .ai{fill:var(--discovery-bg)}.fl-node text.ai-t{fill:var(--discovery-fg);font-size:9px;font-weight:800}
 .legend-fold summary{min-height:32px;margin:0 4px;font-size:12px;line-height:32px;color:var(--subtle);cursor:pointer}
 @media (min-width:641px){.legend-fold summary{display:none}}
 .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:12px;line-height:16px;color:var(--subtle);margin:8px 4px}
@@ -1306,7 +1290,6 @@ ICONS = {
 JS = r"""
 (function () {
 "use strict";
-const SVGNS = "http://www.w3.org/2000/svg";
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -1319,12 +1302,6 @@ function el(tag, attrs, ...kids) {
   }
   for (const c of kids.flat(3)) if (c !== null && c !== undefined && c !== false)
     n.append(c.nodeType ? c : document.createTextNode(String(c)));
-  return n;
-}
-function sv(tag, attrs, text) {
-  const n = document.createElementNS(SVGNS, tag);
-  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
-  if (text !== undefined) n.textContent = text;
   return n;
 }
 let measureCtx;
@@ -1366,81 +1343,6 @@ function wrapText(t, w, font, max) {  // t in lines of whole words, at most max 
   return lines;
 }
 const FONT = (size, weight) => `${weight} ${size}px 'Geist Variable', system-ui, sans-serif`;
-
-// ------------------------------------------------------------------ workflow diagram
-function columns(steps) {
-  const byId = new Map(steps.map((s) => [s.id, s]));
-  const depth = new Map(), busy = new Set();
-  const d = (s) => {
-    if (depth.has(s.id)) return depth.get(s.id);
-    if (busy.has(s.id)) return 0;  // a loop: the server reports it; just draw something
-    busy.add(s.id);
-    let v = 0;
-    for (const a of s.after || []) { const p = byId.get(a); if (p) v = Math.max(v, d(p) + 1); }
-    busy.delete(s.id); depth.set(s.id, v);
-    return v;
-  };
-  steps.forEach(d);
-  const cols = [];
-  for (const s of steps) (cols[depth.get(s.id)] = cols[depth.get(s.id)] || []).push(s);
-  return cols.filter(Boolean);
-}
-let flowSeq = 0;
-function drawFlow(svg, data, opts) {
-  opts = opts || {};
-  const steps = data.steps || [], states = data.states || {}, links = data.links || {};
-  svg.textContent = "";
-  const W = 190, H = 60, GX = 54, GY = 14, P = 14;
-  const cols = columns(steps), pos = new Map();
-  const rows = Math.max(1, ...cols.map((c) => c.length));
-  const height = P * 2 + rows * H + (rows - 1) * GY;
-  cols.forEach((col, i) => {
-    const ch = col.length * H + (col.length - 1) * GY, y0 = P + (height - 2 * P - ch) / 2;
-    col.forEach((s, j) => pos.set(s.id, { x: P + i * (W + GX), y: y0 + j * (H + GY) }));
-  });
-  const width = Math.max(240, P * 2 + cols.length * W + Math.max(0, cols.length - 1) * GX);
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  svg.setAttribute("width", width); svg.setAttribute("height", height);
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Workflow diagram: " + steps.map((s) => s.title).join(", "));
-  const mid = "arr" + (++flowSeq);
-  const defs = sv("defs"), mk = sv("marker", { id: mid, viewBox: "0 0 10 10", refX: "9", refY: "5",
-    markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" });
-  mk.append(sv("path", { d: "M0 0L10 5L0 10z", class: "fl-arrowhead" })); defs.append(mk); svg.append(defs);
-  for (const s of steps) for (const a of s.after || []) {
-    const p = pos.get(a), q = pos.get(s.id);
-    if (!p || !q) continue;
-    const x1 = p.x + W, y1 = p.y + H / 2, x2 = q.x - 2, y2 = q.y + H / 2, c = Math.max(24, (x2 - x1) / 2);
-    const path = sv("path", { d: `M${x1} ${y1}C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}`,
-      class: "fl-edge" + (s.when ? " cond" : ""), "marker-end": `url(#${mid})` });
-    if (s.when) path.append(sv("title", {}, "only " + s.when));
-    svg.append(path);
-  }
-  for (const s of steps) {
-    const { x, y } = pos.get(s.id), st = states[s.id];
-    const clickable = !!(opts.onSelect || links[s.id]);
-    const g = sv("g", { class: `fl-node k-${s.kind} ${st ? "st-" + st : ""} ${opts.selected === s.id ? "sel" : ""} ${clickable ? "click" : ""}`,
-      tabindex: clickable ? "0" : "-1" });
-    g.append(sv("title", {}, `${s.title} (${s.kind}${s.role ? ", " + (s.role_label || s.role) : ""})${s.action ? " — runs " + s.action : ""}${s.when ? " — only " + s.when : ""}${s.timing ? " — " + s.timing : ""}`));
-    g.append(sv("rect", { x, y, width: W, height: H, rx: 7, class: "box" }));
-    g.append(sv("rect", { x, y: y + 6, width: 4, height: H - 12, rx: 2, class: "bar" }));
-    const kind = (s.kind === "gate" ? "decision" : s.kind).toUpperCase();
-    g.append(sv("text", { x: x + 14, y: y + 18, class: "k" }, fit(kind + ((s.role_label || s.role) ? " · " + (s.role_label || s.role) : ""), W - 22 - (s.agents_may ? 34 : 0), FONT(10, 700))));
-    g.append(sv("text", { x: x + 14, y: y + 36 }, fit(s.title || s.id, W - 22, FONT(12, 600))));
-    g.append(sv("text", { x: x + 14, y: y + 52, class: "s" }, st ? st : fit(s.when || s.timing || "", W - 22, FONT(11, 500))));
-    if (s.agents_may) {
-      g.append(sv("rect", { x: x + W - 30, y: y + 7, width: 22, height: 14, rx: 3, class: "ai" }));
-      g.append(sv("text", { x: x + W - 25, y: y + 18, class: "ai-t" }, "AI"));
-    }
-    if (clickable) {
-      const go = () => (opts.onSelect ? opts.onSelect(s.id) : NovaPfx.go(links[s.id]));
-      g.addEventListener("click", (ev) => { ev.stopPropagation(); go(); });
-      g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } });
-    }
-    svg.append(g);
-  }
-}
-window.drawFlow = drawFlow;
 
 // ------------------------------------------------------------------ confirmation dialog (instead of confirm())
 let dlg = null;
@@ -2300,6 +2202,7 @@ function mdEditor(area) {
 // selected. The hub writes the text (nova/web/workflow_editor.py): the model is sent to be checked, shown in
 // the text tab, and proposed. A workflow in the old form (a list of steps) is never opened here, and never converted.
 const TONES = { waiting: "default", active: "inprogress", attention: "moved", done: "success", ended: "removed" };
+let flowSeq = 0;  // for the ids of the details panels, one count for the page
 function editor(root, boot) {
   boot = boot || JSON.parse(document.getElementById("wf-boot").textContent);
   const cat = boot.catalog, ro = !!boot.readonly;  // read only: the workflow's own page draws the graph, nothing more
@@ -8056,7 +7959,7 @@ import re  # noqa: E402
 
 TYPE_SCALE = (12, 14, 16, 20, 24, 32)
 _RADII = {1: "xs", 2: "xs", 6: "sm", 7: "sm", 8: "md", 9: "pill", 10: "", 16: "pill", 999: "pill"}
-_SVG_PART = re.compile(r"^(?:text(?:[.:\[].*)?|\.(?:lc-\w+|fl-\w+|st-svg|tl-tick|tl-band|tl-todaylabel|tl-name"
+_SVG_PART = re.compile(r"^(?:text(?:[.:\[].*)?|\.(?:lc-\w+|st-svg|tl-tick|tl-band|tl-todaylabel|tl-name"
                        r"|vl-tick|vl-label)\b.*)$")
 
 
