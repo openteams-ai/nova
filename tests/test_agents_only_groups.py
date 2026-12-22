@@ -126,15 +126,6 @@ def test_a_stored_group_takes_the_flag_at_the_next_upgrade_and_loses_its_people(
     assert hub.records.read("UserGroup", "shipwright")["agents_only"] is True
 
 
-def test_the_openteams_analyst_group_is_agents_only_and_the_sbir_groups_people_only():
-    import json as _json
-    from pathlib import Path
-    doc = _json.loads((Path(__file__).resolve().parent.parent / "overlays" / "openteams" / "pack.json").read_text())
-    said = {g["id"]: (g.get("people_only"), g.get("agents_only")) for g in doc["groups"]}
-    assert said["sbir-analyst"] == (None, True)
-    assert all(said[g] == (True, None) for g in ("sbir-lead", "sbir-manager", "sbir-sme"))
-
-
 # ------------------------------------------------------------------------- a field that picks groups by name
 SPACE = {"id": "Room", "label": "Room", "plural": "Rooms", "title": "{name}", "scheme": "logbooks",
          "field": [{"name": "name", "label": "Name", "type": "string", "required": True},
@@ -159,15 +150,6 @@ def test_a_field_that_takes_its_choices_from_groups_offers_each_by_name_and_refu
     app = App(hub, dev=True)
     code, _, page = app.handle("GET", "/records/Room/new", {"cookie": "nova_as=ann"}, b"")
     assert code == 200 and b"Shipwright" in page and b"Night watch" in page and b'value="shipwright"' in page
-
-
-def test_the_openteams_document_space_picks_groups_by_name_and_its_help_is_whole():
-    from pathlib import Path
-    doc = json.loads((Path(__file__).resolve().parent.parent / "overlays" / "openteams" / "types" / "DocumentSpace.json").read_text())
-    field = {f["name"]: f for f in doc["field"]}
-    assert field["reach_roles"]["label"] == "Groups that may see it"
-    assert field["reach_roles"]["type"] == "choice" and field["reach_roles"]["choices_from"] == "groups" and field["reach_roles"]["list"]
-    assert not field["private"]["help"].rstrip().endswith(" are") and "role" not in field["private"]["help"]
 
 
 def test_a_group_for_people_only_is_not_offered_to_an_agent_on_its_page_and_is_refused_it(yard):

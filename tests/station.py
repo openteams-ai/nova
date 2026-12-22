@@ -56,17 +56,36 @@ def install_with_people(hub, name: str = NAME):
     add_people(hub)
 
 
-def build(h):
-    """The station as its tests find it: its people, Jacob (who holds nothing of it), the scout on the stand-in model, the
-    private records space and the open one with one ordinary document in it."""
-    install_with_people(h)
+def spaces(h) -> str:
+    """The private records space and the open one with one ordinary document in it: the open space's ref."""
     priya = h.member("priya")
-    h._create_member(priya, {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})
-    h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["station-brief", "station-fill"]}})
+    home = h.create_record(priya, "DocumentSpace", {"name": COMPANY})   # made first: a document with no place goes here
     h.create_record(priya, "DocumentSpace", {"name": SECRET, "private": True, "reach_roles": [LEAD, MANAGER, MEMBER, AGENT]})
-    home = h.create_record(priya, "DocumentSpace", {"name": COMPANY})
     make_doc(h, priya, {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
                         "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
+    return f"DocumentSpace/{home['id']}"
+
+
+def build(h):
+    """The station as its tests find it: its people, Jacob (who holds nothing of it), the scout on the stand-in model and the
+    two spaces."""
+    install_with_people(h)
+    h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})
+    h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["station-brief", "station-fill"]}})
+    spaces(h)
+
+
+def org(monkeypatch):
+    """The station with its people and spaces, the scout on the model the overlay names and no internet switch in the
+    environment (a test of the internet's two keys sets its own), under one snapshot key."""
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    monkeypatch.delenv(web_access.ENV, raising=False)
+    web_access.forget_tools()
+
+    def make(h):
+        install_with_people(h)
+        spaces(h)
+    return snapshot_hub("station:org", NAME, make)
 
 
 @pytest.fixture
@@ -80,14 +99,14 @@ def firm(monkeypatch):
 
 @pytest.fixture
 def web(firm):
-    """The station's web app, served."""
+    """The station's web app, served: its address."""
     import threading
     from http.server import ThreadingHTTPServer
 
     from nova.web.server import App, make_handler
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(firm)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    yield httpd
+    yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
     httpd.server_close()
 
@@ -137,7 +156,7 @@ def brief_item(h, step="review", ref: str | None = None):
 
 def released_template(h, where: str = SECRET) -> str:
     """A released template "Site pack template" holding one Word volume with a field, in the space ``where``."""
-    from dmstree import doc, ref, release as release_template, template
+    from dmstree import doc, ref, template
     from test_dms_templates import docx, para, sdt
     t = template(h, "priya", "Site pack template", space(h, where))
     doc(h, "priya", "Technical volume", t, ("Technical volume.docx", docx(para("Objective: ", sdt(1, "objective", "Objective")))))

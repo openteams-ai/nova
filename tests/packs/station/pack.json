@@ -79,7 +79,7 @@
     {
       "id": "scout",
       "agents_only": true,
-      "name": "Scout",
+      "name": "GIS scout",
       "description": "For the agent that drafts briefings and fills packs from the released documents. Give it only to an agent with internet access; it can only fetch."
     },
     {
