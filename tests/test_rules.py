@@ -5660,15 +5660,17 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
     assert walked >= 4 and set(STANDARD_CODES) <= {tid for tid, _, _ in types}  # dms's own four workflows' types, and the overlays'
     # the exception is that narrow: with the agent's drafting steps made to read a stranger's words (the station's own read
     # only its documents), only the stops where a person alone reads such a draft qualify; the stop after that decision and
-    # the states worked by nobody do not
+    # the states worked by nobody do not, nor a stop a send back also leads into (the pack's "With the QA reader")
     for wid, drafting, stops in (("station-brief", ("review", "redo"), {"deciding", "deciding-again"}),
-                                 ("station-pack", ("fill",), {"with-writer"})):
+                                 ("station-pack", ("fill",), set())):
         doc = remarks.loads((station.OVERLAY / "workflows" / f"{wid}.json").read_text())
         for state in doc["state"]:
             for work in state.get("work", []):
                 if work["id"] in drafting:
                     work["context"] = [*work.get("context", []), "provider:station-strangers"]
         wf = parse(remarks.dumps(doc))
+        for st in wf.steps:
+            st._resolve = flows[wid].steps[0]._resolve       # who takes the work: as the station's access lists say
         stranger = SimpleNamespace(outside_read={"station-strangers": "words from outside"}, outside={})
         states = {st["id"] for st in wf.shape["states"]}
         assert _stops_that_decide_on_a_draft(wf, stranger, states) == stops, wid

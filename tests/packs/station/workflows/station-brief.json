@@ -166,14 +166,9 @@
       ]
     },
     {
-      "id": "closed",
+      "id": "released",
       "label": "Closed",
       "tone": "done"
-    },
-    {
-      "id": "dropped",
-      "label": "Dropped",
-      "tone": "ended"
     }
   ],
   "edge": [
@@ -211,13 +206,13 @@
       "id": "close",
       "label": "Close it",
       "from": "closing",
-      "to": "closed"
+      "to": "released"
     },
     {
       "id": "drop",
       "label": "Drop it",
       "from": "closing",
-      "to": "dropped"
+      "to": "released"
     }
   ]
 }
