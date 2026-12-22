@@ -172,7 +172,7 @@ class Seats:
                 self.token = dict(urllib.parse.parse_qsl(url.query))["access_token"]
                 self.q: list[str] = []
                 self.kind = "text"
-                self.log = ['status: {"type": "text"}']
+                self.log = ['status: {"type": "text"}', ce.MODIFIED + "false"]
                 code, _, self.data = seats.wopi("GET", self.fid, self.token, contents=True)
                 assert code == 200, code
                 self.ext = cool.extension(seats.w.db.get(self.fid)["name"])

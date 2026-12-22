@@ -111,6 +111,7 @@ UNDO_SECONDS = 10.0      # taking the steps back after a stop
 TEXT_KINDS = {"docx", "doc", "odt", "rtf"}  # what Writer opens
 SHEET_KINDS = {"xlsx", "ods"}               # what Calc opens: edited with set steps, a comment on each cell changed
 CELL_REPLY = 5.0         # the editor says which cell it went to
+MODIFIED = "statechanged: .uno:ModifiedStatus="   # whether the document holds changes nobody has saved
 LIST_SECONDS = 10.0      # the editor's list of the comments of the document
 REPLY_SECONDS = 60.0     # a reply, from the first join to the leave
 MAX_TEXT_READ = 4 * 1024 * 1024  # the words of a document read back for a check
@@ -658,6 +659,37 @@ class Coedit:
         sock.leave()
         self.wopi.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})
 
+    # -------------------------------------------------------------------------------------------- whose words a save carries
+    def _note(self, ed: Edit, **seen) -> None:
+        """Keep what the seat has seen in the session's entry for this edit, where ``Wopi._put_file`` reads it."""
+        self.wopi.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}.{k}": v for k, v in seen.items()}})
+
+    def _reading(self, ed: Edit, sock) -> None:
+        """After joining and before the seat changes anything: whether the session holds changes nobody has saved, and who
+        has it open to edit. Only then are those people authors of what the seat saves (``Wopi._carries``). The editor tells
+        a view that joins (``ModifiedStatus``), and tells it again when a person's change makes it so; not told counts as
+        unsaved. An autosave clears it: what it took is in Nova by then, with the person whose token carried it named. But a
+        save Collabora made with the seat's own token before this reading named nobody (``early``): it counts as unsaved.
+
+        Changes made after this reading are told apart from the seat's own by what is saved: a reply changes no words, a
+        fill writes only its value over its mark, a cell edit only its cells, and a text edit compares the words it reads
+        before each step and before the save with the words it left (:meth:`_watch`). Not seen: a change of formatting alone
+        made after the reading, and, in a text edit, words typed after it in a header, a footer or a footnote."""
+        sock.settle(SETTLE_SECONDS)      # what the editor has to say of the latest typing is taken in
+        sock.wait(lambda m: m.startswith(MODIFIED), CELL_REPLY, "whether it is saved", required=False)
+        told = next((m for m in reversed(sock.log) if m.startswith(MODIFIED)), "")
+        entry = ((self.wopi.db.get(ed.sess["_id"]) or {}).get("coedit") or {}).get(ed.id) or {}
+        self._note(ed, unsaved=bool(entry.get("early")) or told != MODIFIED + "false", views=self._editing_views(sock))
+
+    @staticmethod
+    def _watch(sock, words: str) -> None:
+        """The words as a text edit reads them before it changes them, or before it saves: other than it last left them
+        (``sock.left``), a person has changed them (``sock.person``)."""
+        words = words.replace(ZWJ, "")
+        if getattr(sock, "left", words) != words:
+            sock.person = True
+        sock.left = words
+
     # -------------------------------------------------------------------------------------------- the edit
     def edit(self, mention_id: str, plan) -> dict:
         """Apply ``plan`` to the document the mention is about, as tracked changes by the mentioned agent, then save and
@@ -680,6 +712,10 @@ class Coedit:
             book = state["kind"] == "spreadsheet"
             if not state["text"] and not book:
                 raise Stopped("kind", "Collabora did not open this as a text document or a workbook, which is all the agent edits")
+            if not book:   # read before the flag is: what is typed before this read makes the flag, what is typed after it differs
+                self._watch(sock, self._words(sock))
+            self._reading(ed, sock)
+            cells: list[list[str]] = []   # the cells set, for a workbook
             if not book:   # (a workbook has no change tracking: its cells carry a comment each)
                 track_was = state["track"]
                 if track_was is None:
@@ -693,6 +729,8 @@ class Coedit:
                     undo = self._apply(sock, who, st)
                     out.update(applied=True, why="")
                     done.append(undo)
+                    if st["op"] == "set":
+                        cells.append([st.get("sheet") or self._sheets(sock)[0][0], st["cell"]])
                 except StepNotApplied as exc:
                     out.update(applied=False, why=str(exc))
                 result["steps"].append(out)
@@ -704,6 +742,10 @@ class Coedit:
                 self._set_track(sock, False)
                 track_was = None  # put back
             if result["applied"]:
+                if book:
+                    self._note(ed, cells=cells)
+                else:
+                    self._watch(sock, self._words(sock))
                 self._save(ed, sock, result)
         except Stopped as exc:
             result["stopped"] = exc.why
@@ -760,6 +802,7 @@ class Coedit:
             if not self._read_state(sock)["text"]:
                 raise Stopped("kind", "Collabora did not open this as a text document")
             self._alive(ed, sock)
+            self._reading(ed, sock)
             try:
                 self._write_blank(ed, sock, blank, written)
                 result["applied"] = True
@@ -769,6 +812,7 @@ class Coedit:
             if result["applied"]:
                 self._alive(ed, sock)
                 saved = {"applied": 1}
+                self._note(ed, filled={"mark": blank.mark, "value": blank.value, "n": len(written)})
                 self._save(ed, sock, saved)
                 result.update(saved=True, version=saved["version"])
         except Stopped as exc:
@@ -1038,9 +1082,9 @@ class Coedit:
         """Send the agent's answer ``reply`` (``{mention, author, ref, field, name, parent, text}``, as ``office_replies`` holds
         it) into the open session as a reply under its parent comment, save, and leave. Returns ``{live, saved, why}``:
         ``live``: the reply was added in the session and read back (people in the session have it); ``saved``: it is also
-        a version of the record (the agent's comments-only one, or, when people had typed and the comment's writer may edit,
-        one that names them as authors beside the agent); ``why``: in words, when either did not happen. Nothing is joined
-        when the agent may not answer: ``why`` says so."""
+        a version of the record (the agent's comments-only one, or, when it carries words people typed and the comment's
+        writer may edit, one that names the people who have it open to edit as authors beside the agent: :meth:`_reading`);
+        ``why``: in words, when either did not happen. Nothing is joined when the agent may not answer: ``why`` says so."""
         out = {"live": False, "saved": False, "why": "", "edit": ""}
         try:
             ed = self.allow_reply(reply)
@@ -1058,6 +1102,7 @@ class Coedit:
             if not state["text"]:
                 raise Stopped("kind", "Collabora did not open this as a text document")
             parent = self._parent_in(sock, ed, reply["parent"])
+            self._reading(ed, sock)
             at = sock.send_uno(".uno:ReplyComment", {"Id": _s(str(parent)), "Text": _s(reply["text"])})
             try:
                 sock.wait(lambda m: _added_reply(m, reply["text"], parent), STEP_SECONDS, "the reply to be added", since=at)
@@ -1071,7 +1116,6 @@ class Coedit:
             try:
                 self._alive(ed, sock)
                 sock.settle(SETTLE_SECONDS)
-                w.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}.people": self._editing_views(sock)}})
                 self._save(ed, sock, {"applied": 1})
                 out["saved"] = True
                 self._noted(ed, reply)
@@ -1219,6 +1263,7 @@ class Coedit:
         quote, words = OPS[op]
         passage, new = st[quote], st[words]
         before = self._words(sock)
+        self._watch(sock, before)
         n = before.count(passage)
         if n != 1:
             raise StepNotApplied("the passage is not in the document" if n == 0
@@ -1255,6 +1300,7 @@ class Coedit:
         elif after != expect:
             self._undo(sock, 1)
             raise StepNotApplied("the editor did not make the change that was asked, so it was taken back")
+        sock.left = expect.replace(ZWJ, "")
         return 1
 
     # -------------------------------------------------------------------------------------------- a cell of a workbook
@@ -1427,6 +1473,7 @@ class Coedit:
         if self._words(sock).replace(ZWJ, "") != expect:
             self._back_to(sock, before, made + 1)
             raise StepNotApplied("the editor did not make the row that was asked, so it was taken back")
+        sock.left = expect
         return made
 
     def _back_to(self, sock, before: str, most: int) -> None:
@@ -1463,6 +1510,7 @@ class Coedit:
         w, hub = self.wopi, self.hub
         if time.monotonic() >= sock.deadline:
             raise Stopped("time", "the time allowed for this edit ran out")
+        self._note(ed, later=self._editing_views(sock), changed=bool(getattr(sock, "person", False)))
         sess = w.db.get(ed.sess["_id"])
         counted = int(sess.get("saves") or 0)
         was = self._version(ed)

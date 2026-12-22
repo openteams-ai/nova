@@ -1150,6 +1150,32 @@ def _xlsx_formulas(zf: zipfile.ZipFile) -> list[str]:
     return out
 
 
+def xlsx_entered(data: bytes) -> dict[tuple[str, str], str] | None:
+    """What was entered in each cell of a workbook, ``{(sheet, cell): value or =formula}``, for telling which cells a save
+    changed: a formula's cell is its formula, whatever value it gave. None when the workbook cannot be read."""
+    S = "{%s}" % _S
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            book = _xml(zf, "xl/workbook.xml")
+            if book is None:
+                return None
+            rels = _rels(zf, "xl/workbook.xml")
+            shared = _shared_strings(zf, next((p for t, p in rels.values() if t.endswith("/sharedStrings")),
+                                              "xl/sharedStrings.xml"))
+            out = {}
+            for sheet in book.iter(S + "sheet"):
+                target = rels.get(sheet.get("{%s}id" % _R) or "")
+                root = _xml(zf, target[1]) if target else None
+                for c in root.iter(S + "c") if root is not None else ():
+                    f = c.find(S + "f")
+                    entered = "=" + _squash(f.text or "") if f is not None else _cell_text(c, shared)
+                    if entered:
+                        out[(sheet.get("name") or "", c.get("r") or "")] = entered
+            return out
+    except (zipfile.BadZipFile, ValueError, OSError):
+        return None
+
+
 def document_words(data: bytes, name: str = "", content_type: str = "") -> str | None:
     """The words a document says, for telling whether a save changed them: its body and tables, its headers and footers
     (each distinct one once: an editor may write them again under other part names), footnotes and endnotes, and, of a

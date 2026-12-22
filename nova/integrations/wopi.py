@@ -31,6 +31,10 @@ makes nobody one), until the last of them leaves. They are named in
 the version's comment and are its ``authors``, so a review that is "not by the record's editors" excludes each of
 them, whoever's save it was. Opening a document to read (Open) makes nobody an author.
 
+An agent's seat (``coedit.py``) saves the whole session too. The people who have the document open to edit are authors of
+what it saves, beside the agent, only when it holds changes that are not the seat's own: the session had unsaved changes
+when the seat read it, or a person has typed since (``Coedit._reading``, :meth:`Wopi._carries`). Else the agent alone is.
+
 **Comments in the file.** A comment may be written in the document itself (Collabora's own comments), and a mention in one
 is a link to the member's page (in a spreadsheet or a presentation, which hold no link, the words ``@<name>``, read against the
 members the editor offers for the record: a name that is no one, or more than one, sends nothing and is noted on the track as
@@ -113,6 +117,24 @@ def _b64(b: bytes) -> str:
 
 def _unb64(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def only_replaced(was: str, now: str, old: str, new: str, most: int) -> bool:
+    """Whether ``now`` is ``was`` with at most ``most`` of its ``old`` written as ``new``, and nothing else changed."""
+    longer = len(new) - len(old)       # so a place in ``was`` and the number written so far give the place in ``now``
+    reached: dict[int, set[int]] = {0: {0}}
+    for i in range(len(was) + 1):
+        for used in reached.pop(i, ()):
+            j = i + used * longer
+            if i == len(was):
+                if j == len(now):
+                    return True
+                continue
+            if 0 <= j < len(now) and was[i] == now[j]:
+                reached.setdefault(i + 1, set()).add(used)
+            if used < most and old and was.startswith(old, i) and now.startswith(new, j):
+                reached.setdefault(i + len(old), set()).add(used + 1)
+    return False
 
 
 def _now() -> datetime:
@@ -210,9 +232,10 @@ class Wopi:
             return False
         return bool(((sess.get("coedit") or {}).get(str(claims.get("e"))) or {}).get("reply"))
 
-    def _seat_people(self, claims: dict, sess: dict) -> list[str]:
-        """The people a reply seat found with the document open to edit (``Coedit.reply`` notes them before it saves)."""
-        said = ((sess.get("coedit") or {}).get(str(claims.get("e"))) or {}).get("people") or []
+    def _seat_people(self, seat: dict) -> list[str]:
+        """The people an agent's seat found with the document open to edit, when it read the session and just before it
+        saved (``seat``: its entry in ``sess["coedit"]``)."""
+        said = dict.fromkeys([*(seat.get("views") or []), *(seat.get("later") or [])])
         found = []
         for mid in said:
             m = self.hub.db.members.get(str(mid))
@@ -478,12 +501,36 @@ class Wopi:
         if sha(now) != was:
             raise CommentsOnly(COMMENTS_ONLY)
 
-    def _typed(self, sess: dict, new: bytes) -> bool:
-        """Whether the words of ``new`` are not those of the file the session started from (``sess['base']``), or either
-        cannot be read."""
-        was = self._words(sess["base"], sess)
+    def _typed(self, sess: dict, new: bytes, since: str = "") -> bool:
+        """Whether the words of ``new`` are not those of the file the session started from (``sess['base']``; ``since``: of
+        that blob instead), or either cannot be read."""
+        was = self._words(since or sess["base"], sess)
         ctype = sess.get("contentType") or cool.mime_of(cool.extension(sess["name"]))
         return was is None or was != filetext.document_words(new, sess["name"], ctype)
+
+    def _carries(self, sess: dict, seat: dict, body: bytes, replying: bool) -> bool:
+        """Whether the file an agent's seat saves holds changes that are not the seat's own: the session had unsaved changes
+        when the seat read it, before changing anything (``Coedit._reading``); the seat has since seen the document's words
+        change by other than its commands (``changed``); or the saved file differs from the last saved one by more than
+        what the seat did (a reply changes no words, a fill writes its value over its mark, a cell edit writes its cells)."""
+        if seat["unsaved"] or seat.get("changed"):
+            return True
+        last = sess.get("working") or sess["base"]
+        if replying:
+            return self._typed(sess, body, last)
+        fill, cells = seat.get("filled"), seat.get("cells")
+        if fill is None and cells is None:
+            return False
+        got = self.hub.db.get_file(last)
+        if fill is not None:
+            was, now = self._words(last, sess), filetext.document_words(body, sess["name"], sess.get("contentType") or "")
+            squash = lambda t: " ".join(t.split())  # noqa: E731 - as ``document_words`` squashes
+            return was is None or now is None or not only_replaced(was, now, squash(fill["mark"]), squash(fill["value"]),
+                                                                  fill["n"])
+        was, now = filetext.xlsx_entered(got[0]) if got else None, filetext.xlsx_entered(body)
+        mine = {tuple(c) for c in cells}
+        return was is None or now is None or ({k: v for k, v in was.items() if k not in mine}
+                                              != {k: v for k, v in now.items() if k not in mine})
 
     def _tell_mentioned(self, member: dict, sess: dict, blob: str) -> None:
         """A save Nova has received (an autosave too, and before it is a version: a save the record then refuses has
@@ -1022,6 +1069,7 @@ class Wopi:
             return self._json(409, {"error": "the file is locked"}, {"X-WOPI-Lock": held})
         rec = self.hub.read_record(acting, sess["ref"])
         asked = acting is not member  # an agent asked in a comment (``_acting``): it edits a draft, and comments in no review
+        seat = ((sess.get("coedit") or {}).get(str(claims.get("e"))) or {}) if claims.get("a") else None
         replying = self._reply_seat(claims, sess)  # ... or it answers a comment, which a review takes too: comments only
         if replying:
             refused = not (claims.get("w") and not sess.get("in_force") and self.may_reply(
@@ -1078,8 +1126,13 @@ class Wopi:
                 raise
         att = self.hub.add_file(member, rtype, body, sess["name"], sess.get("contentType") or cool.mime_of(
             cool.extension(sess["name"])), _commenting=comments, run_id=run_id)
-        if typed:   # the words are not the agent's: the people who have the document open to edit are their authors
-            for mid in self._seat_people(claims, sess) or [acting["id"]]:
+        if seat is not None and "unsaved" not in seat:
+            # Collabora's own save with the seat's token before the seat has read the session (an autosave): it holds what
+            # people typed, which the reading would no longer show
+            self.db.update({"_id": sess["_id"]}, {"$set": {f"coedit.{claims['e']}.early": True}})
+        if seat and "unsaved" in seat and not comments and self._carries(sess, seat, body, replying):
+            # not all of it is the agent's: the people who have the document open to edit are authors beside it
+            for mid in self._seat_people(seat) or [acting["id"]]:
                 self._join(sess, mid)
                 sess = self.db.get(sess["_id"])
         elif att["blob"] != sess["base"] and not comments:  # their save changed the file: only then are they an author of what it becomes
