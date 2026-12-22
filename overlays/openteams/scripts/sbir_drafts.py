@@ -1,5 +1,5 @@
 """The model-free review: ``STANDINS["openteams-sbir-review"]``, and the reading that comes before it and before the fill's
-(``STANDINS["research:openteams-sbir-review"]``, ``["research:openteams-sbir-fill"]``), so the tests and a demo run with no model. The
+(``STANDINS["research:openteams-sbir-review"]``, ``["research:openteams-sbir-fill"]``), so the tests run with no model. The
 review is written from what the step was shown (the topics' text) and what its sources tools found (the company's controlled documents in
 force) by counting the words a topic and a document share: a plain, honest scripted draft that says it was written without a model, built to pass the same hard rules a model's must.
 The fill's own stand-in is ``sbir_fill.fill_standin``."""
@@ -96,7 +96,7 @@ def review_standin(ctx):
             strong.append(t["number"])
         sections.append(f"### {t['number']}: {t['title']}\n\nFit: {fit}. The topic's text and the company's documents: {why}{cite}"
                         + (f"\n\nTopic page: {t['link']}" if t["link"] else ""))
-    gaps = ("Written without a model (a demo's stand-in): the fit counts shared words and reads no further."
+    gaps = ("Written without a model (the stand-in): the fit counts shared words and reads no further."
             + (" No controlled document in force was found, so nothing shows what the company has done and every topic reads as weak." if not docs else ""))
     body = (f"This month holds {len(topics)} new topic(s); {len(strong)} fit the company's own documents strongly"
             f"{': ' + ', '.join(strong) if strong else ''}.\n\n## Topics\n\n" + "\n\n".join(sections)

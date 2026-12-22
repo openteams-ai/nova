@@ -119,7 +119,7 @@ def verify(conf: Path, hostport: str) -> bool:
     return ok
 
 
-def reset_demo(conf: Path, hostport: str) -> None:
+def reset_database(conf: Path, hostport: str) -> None:
     """Drop Nova's database and its anchors (root only), and make the anchors collection again. The users stay."""
     c = client(conf, hostport, "root", "mongo-root")
     db = database(conf)
@@ -140,7 +140,7 @@ def main() -> int:
         make_users(conf, hostport)
         return 0
     if cmd == "reset":
-        reset_demo(conf, hostport)
+        reset_database(conf, hostport)
         return 0
     if cmd == "verify":
         return 0 if verify(conf, hostport) else 1

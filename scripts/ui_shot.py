@@ -1,4 +1,4 @@
-"""Screenshots of a scratch Nova (scripts/ui-instance.sh), signed in as a demo member, to look at a UI change.
+"""Screenshots of a scratch Nova (scripts/ui-instance.sh), signed in as a member, to look at a UI change.
 
     <python with playwright> scripts/ui_shot.py --base http://127.0.0.1:<port> <member> <out-dir> <path> [<path> ...]
         [--width 1280] [--height 800] [--dark] [--full] [--wait 1500]

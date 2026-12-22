@@ -1,8 +1,7 @@
-"""An overlay's ``scripts/``: automation scripts and a demo script, code reviewed by digest like a module's. A changed
+"""An overlay's ``scripts/``: automation scripts, code reviewed by digest like a module's. A changed
 script is not run until a policy owner reviews it and another upgrades to it (Nova goes on running the copy in force,
 which it keeps in its database); its hooks (the tables a module's pack.py
-declares) join the organization's under the overlay's own name; ``init --demo`` runs the required modules' demos, then the
-overlay's. The fixture: an overlay "harbour", a copy of tests/packs/thin-root (over the kit module in tests/packs/thin-modules)."""
+declares) join the organization's under the overlay's own name. The fixture: an overlay "harbour", a copy of tests/packs/thin-root (over the kit module in tests/packs/thin-modules)."""
 
 import shutil
 from pathlib import Path
@@ -10,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from conftest import M
-from nova import overlay_scripts
 from nova import pack as packmod
 from nova.hub import Denied, Hub
 
@@ -27,26 +25,11 @@ ACTIONS = {"harbour.hello": act_hello}
 TICKS = {"harbour.nightly": {"every": 60, "run": lambda hub, now: None, "name": "Nightly"}}
 CHECKS = {"harbour.never": lambda rec, *a, **k: []}
 '''
-DEMO = '''
-DEMO_REPLACES = ("kit",)
-
-
-def demo(hub):
-    hub.db.set_setting("harbour_demo", [*(hub.db.get_setting("harbour_demo") or []), "overlay"])
-'''
-KIT_DEMO = '''
-
-def demo(hub):
-    hub.db.set_setting("harbour_demo", [*(hub.db.get_setting("harbour_demo") or []), "kit"])
-'''
-
-
 @pytest.fixture(autouse=True)
 def modules_on_offer(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     mods = tmp_path / "modules"
     shutil.copytree(HERE / "thin-modules", mods, ignore=IGNORE)
-    (mods / "kit" / "pack.py").write_text((mods / "kit" / "pack.py").read_text() + KIT_DEMO)
     monkeypatch.setattr(packmod, "MODULES_DIR", mods)
 
 
@@ -63,11 +46,11 @@ def _overlay(tmp_path, scripts: dict | None = None) -> Path:
 def test_scripts_are_part_of_the_overlay_s_code_hash_and_its_hooks_join_the_organization(tmp_path):
     plain = packmod.load(str(_overlay(tmp_path)))
     shutil.rmtree(tmp_path / "overlays")
-    d = _overlay(tmp_path, {"automate.py": AUTOMATE, "demo.py": DEMO})
+    d = _overlay(tmp_path, {"automate.py": AUTOMATE, "helpers.py": "ANSWER = 42\n"})
     p = packmod.load(str(d))
     assert plain.module_sha256 == "" and p.module_sha256 and p.module_sha256 != plain.module_sha256
     assert {"harbour.hello"} <= set(p.actions) and "harbour.nightly" in p.ticks and "harbour.never" in p.checks
-    assert p.scripts.demo.demo and overlay_scripts.demo_of(p) is not None
+    assert p.scripts.helpers.ANSWER == 42
     # an overlay's scripts are read without running them too (to list, review or plan it)
     read = packmod.load(str(d), run_code=False)
     assert read.scripts is None and read.module_sha256 == p.module_sha256 and not read.actions
@@ -195,37 +178,6 @@ def test_scripts_are_python_files_with_python_names(tmp_path):
     (d / "pack.py").write_text("x = 1\n")
     with pytest.raises(ValueError, match="its own code is scripts/"):
         packmod.load(str(d), run_code=False)
-
-
-def test_init_with_demo_runs_the_modules_demos_then_the_overlay_s(tmp_path):
-    d = _overlay(tmp_path, {"demo.py": 'def demo(hub):\n    hub.db.set_setting("harbour_demo", '
-                                      '[*(hub.db.get_setting("harbour_demo") or []), "overlay"])\n'})
-    hub = Hub(tmp_path / "state", pack=str(d))
-    hub.install(str(d), demo=True)
-    assert hub.db.get_setting("harbour_demo") == ["kit", "overlay"]
-
-
-def test_without_demo_no_demo_runs(tmp_path):
-    d = _overlay(tmp_path, {"demo.py": DEMO})
-    hub = Hub(tmp_path / "state", pack=str(d))
-    hub.install(str(d))
-    assert hub.db.get_setting("harbour_demo") is None
-
-
-def test_the_overlay_demo_can_replace_a_module_s(tmp_path):
-    d = _overlay(tmp_path, {"demo.py": DEMO})
-    hub = Hub(tmp_path / "state", pack=str(d))
-    hub.install(str(d), demo=True)
-    assert hub.db.get_setting("harbour_demo") == ["overlay"]  # DEMO_REPLACES = ("kit",): the kit's own is not run
-
-
-def test_a_demo_script_is_reviewed_like_the_rest(tmp_path):
-    d = _overlay(tmp_path, {"demo.py": DEMO})
-    state = tmp_path / "state"
-    Hub(state, pack=str(d)).install(str(d), demo=True)
-    (d / "scripts" / "demo.py").write_text(DEMO + "\n# changed\n")
-    again = Hub(state)
-    assert again.pack_problem is None and (again.pack.dir / "scripts" / "demo.py").read_text() == DEMO  # not the change
 
 
 OUTSIDE_AND_UNREAD = '''

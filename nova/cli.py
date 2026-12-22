@@ -1,6 +1,6 @@
 """nova: set up an organization, serve it, run its agents, check its track.
 
-    nova init --overlay <name or path> --demo   an overlay by example name or path
+    nova init --overlay <name or path>          an overlay by example name or path
     nova init --overlay <name or path> --owner "Name"   the same, with the first owner named (installs without Tapas)
     nova overlay status|review|upgrade           the installed overlay, under change control
     nova serve --dev                             web + API on http://127.0.0.1:8200/
@@ -14,12 +14,12 @@
     nova analytics --as daniel --days 30        where time goes in each workflow (a policy owner)
     nova backup /backups/2026-11-21              a consistent copy of the database, its files and the anchors (not the secret)
     nova restore /backups/2026-11-21 --force     put a backup back; then `track restored` records what was lost
-    nova seed save /seeds/demo                   the whole state as a seed: no secret, no anchors, a manifest of versions
-    nova seed save --hdf5 /seeds/demo.h5         the same seed as one HDF5 file
-    nova seed load /seeds/demo --database demo   a seed into a new, empty database; the track is sealed under this hub's secret
-    nova init --overlay <name or path> --seed /seeds/demo   init from a seed
-    nova seed check /seeds/demo.h5               show a seed is whole, without a database
-    nova seed convert /seeds/demo /seeds/demo.h5   a directory seed into an HDF5 file, or back
+    nova seed save /seeds/org                   the whole state as a seed: no secret, no anchors, a manifest of versions
+    nova seed save --hdf5 /seeds/org.h5         the same seed as one HDF5 file
+    nova seed load /seeds/org --database org   a seed into a new, empty database; the track is sealed under this hub's secret
+    nova init --overlay <name or path> --seed /seeds/org   init from a seed
+    nova seed check /seeds/org.h5               show a seed is whole, without a database
+    nova seed convert /seeds/org /seeds/org.h5   a directory seed into an HDF5 file, or back
     nova export --as daniel --type Client --format csv --out clients.csv  every record of a type (a policy owner)
     nova export --as daniel --all --out /exports/2026-11-21  the whole hub: one .ndjson per type and a manifest
     nova owners recover --grant sophie           the server holder grants policy_owner when too few are left
@@ -174,8 +174,6 @@ def cmd_init(args):
             raise SystemExit(str(exc)) from None
     if seed_dir:
         from . import seed as seedmod
-        if args.demo:
-            raise SystemExit("a seed holds its own records: pass --seed or --demo, not both")
         if getattr(args, "owner", None):
             raise SystemExit("a seed holds its own people: pass --seed or --owner, not both (`nova seed load --owner` links one)")
         pin = seedmod.pin_asked(args)
@@ -201,7 +199,7 @@ def cmd_init(args):
         seedmod.load(args, Path(seed_dir), manifest, path, pinned=pin is not None)
         return
     hub = build_hub(args, pack=path, access_warnings=False)
-    hub.install(path, demo=args.demo)
+    hub.install(path)
     hub.db.set_setting("overlay", hub.db.get_setting("pack"))  # alongside `pack`: later commands know the overlay
     if getattr(args, "owner", None):  # an install without Tapas: the first owner is named here, by the installer
         try:
@@ -214,7 +212,7 @@ def cmd_init(args):
     print(f"{p.get('name')} is set up in the database {name} (state in {sd}/) with the {overlay} "
           f"overlay: "
           f"{len(hub.members())} members, "
-          f"{len(hub.workflows())} workflows" + (", demo records and work" if args.demo else "") + ".")
+          f"{len(hub.workflows())} workflows.")
     anchors = hub.track.anchors
     if kept:
         print(f"The anchors of the track it replaced are kept in {kept}; the new track's start afresh in {anchors}.")
@@ -225,8 +223,6 @@ def cmd_init(args):
     if web_access.unread_list(hub.pack):
         print("This organization's code names text strangers wrote, and what may send an agent's words unread:")
         _say_unread(web_access.unread_list(hub.pack))
-    if args.demo:
-        print("Next: `nova agents run` to let the agents work, then `nova serve --dev`.")
 
 
 def cmd_serve(args):
@@ -1012,12 +1008,7 @@ def cmd_module_install(args):
     if not actor:
         raise SystemExit(f"there is no member {args.as_member}")
     out = hub.install_module(actor, args.name, _alone(hub, args))
-    if args.demo:
-        m = next(x for x in hub.pack.modules if x.id == out["module"])
-        fn = getattr(m.module, "demo", None) if m.module else None
-        if fn:
-            fn(hub)
-    print(f"installed {out['module']} version {out['version']}" + (" with its demo data" if args.demo else ""))
+    print(f"installed {out['module']} version {out['version']}")
     _say_unread(out.get("unread"))
     print(LIVE_HINT)
 
@@ -1482,7 +1473,6 @@ def main(argv=None):
     p.add_argument("--overlay", help="the overlay to set up: a directory holding one, or the name of an example "
                                      "under overlays/ (required without --seed; with it, run this one in place of the "
                                      "seed's own)")
-    p.add_argument("--demo", action="store_true", help="add the overlay's demo records and start some work")
     p.add_argument("--owner", metavar="NAME",
                    help="the first owner's name, for an install without Tapas (under Tapas the first visit by NOVA_TAPAS_OWNER "
                         "makes the first owner): a person who is a policy owner and member admin and holds the organization's "
@@ -1761,7 +1751,6 @@ def main(argv=None):
     p = mo.add_parser("install", help="install a module; a policy owner does it, and the track records who")
     p.add_argument("name")
     p.add_argument("--as", dest="as_member", required=True, help="the policy owner installing it")
-    p.add_argument("--demo", action="store_true", help="also load the module's demo data")
     p.add_argument("--alone", metavar="REASON", help="as the organization's owner, put it into force on your own review, "
                                                       "giving the reason (kept on the track)")
     p.set_defaults(fn=cmd_module_install)

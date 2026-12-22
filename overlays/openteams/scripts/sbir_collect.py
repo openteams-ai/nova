@@ -260,7 +260,7 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
 
 def collect(hub, now) -> dict:
     """``TICKS["openteams.sbir-collect"]``: for the oldest batch that is waiting (a draft, nothing read, no error), the next page from
-    SBIR.gov, or (a demo's ``stand_in``) the invented topics at once."""
+    SBIR.gov, or (``stand_in``) the invented topics at once."""
     waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None)
                       if b.get("status") == "draft" and not b.get("snapshot") and not b.get("fetch_error")),
                      key=lambda b: (str(b.get("period") or ""), b["id"]))

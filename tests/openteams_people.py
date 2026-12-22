@@ -109,11 +109,7 @@ def add_people(hub, *, only=None):
             hub.authz.write([("organization:main", "owner", member_ref(m["id"]))])
 
 
-def install_with_people(hub, name="openteams", *, demo=False):
-    """``hub.install`` of the overlay, then its old people, then (``demo``) the overlay's demo script, in the order the install
-    once did them."""
-    from nova import overlay_scripts
+def install_with_people(hub, name="openteams"):
+    """``hub.install`` of the overlay, then its old people, in the order the install once did them."""
     hub.install(name)
     add_people(hub)
-    if demo:
-        overlay_scripts.run_demo(hub.pack, hub)

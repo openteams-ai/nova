@@ -53,13 +53,10 @@ def _order(subj, text, dosage, qty, unit, repeats, days, authored, gp="amara"):
             "requester": {"reference": f"Practitioner/{gp}"}}
 
 
-def build(hub, overlay: str, *, demo_flag: bool = False):
-    """The workshop organization installed (no demo), then document control's test data and fictional customers with some
+def build(hub, overlay: str):
+    """The workshop organization installed, then document control's test data and fictional customers with some
     work in progress, so every inbox has something in it."""
     global scripts
-    if demo_flag:  # only the tests of the demo's own behaviour (removed with it): the hub as ``install(demo=True)`` makes it
-        hub.install(overlay, demo=True)
-        return
     hub.install(overlay)
     scripts = hub.pack.scripts
     if any(m.id == "dms" for m in hub.pack.modules):

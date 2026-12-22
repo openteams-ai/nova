@@ -130,7 +130,7 @@ def test_an_older_track_is_in_force_verifies_and_is_read_by_its_old_kinds(module
     hub = Hub(state)
     assert hub.pack_problem is None and hub._pack_in_force() is not None  # read from practice.installed
     assert hub.pack.organization["name"] == "Shopfront" and not hub.module_problems
-    assert hub.is_demo() is False and hub.track.verify()["ok"]
+    assert hub.track.verify()["ok"]
     # what the hub writes from now on is under the new kind, after the old ones, and the chain still holds
     owner = hub.member("ola")
     hub.set_organization(owner, {"phone": "902-555-0100"})

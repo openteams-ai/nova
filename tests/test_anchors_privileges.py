@@ -45,7 +45,7 @@ def test_a_cut_track_is_detected_by_anchors_only_the_insert_user_can_write(ancho
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv("NOVA_ANCHORS", anchors_url)
     hub = Hub(tmp_path / "state", pack=workshop_overlay())
-    hub.install(workshop_overlay(), demo=False)
+    hub.install(workshop_overlay())
     before = len(hub.track.anchors.lines())
     hub.track.anchor()
     head = hub.track.verify()["head"]["seq"]

@@ -4658,7 +4658,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         jar = cookies.SimpleCookie(req["headers"].get("cookie", ""))
         if "nova_session" in jar:
             self.hub.end_session(jar["nova_session"].value)
-        # the demo's sign-in-as cookie too: else the next visit is signed in again as the same member
+        # the session cookie too: else the next visit is signed in again as the same member
         raise Redirect("/login", ["nova_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict",
                                   "nova_as=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"])
 

@@ -74,7 +74,7 @@ def workshop(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_ALLOW_EXTERNAL_MODELS", raising=False)
     def build(hub):
-        hub.install(workshop_overlay(), demo=False)
+        hub.install(workshop_overlay())
         pat = hub.records.create("Customer", {"name": [{"given": ["Ellen"], "family": "MacLeod"}],
                                              "birthDate": "1958-03-14"})
         visit = hub.records.create("Visit", {"status": "finished",

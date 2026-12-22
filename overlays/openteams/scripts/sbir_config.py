@@ -4,7 +4,7 @@ The organization's table, as an overlay sets it::
 
     [organization.sbir]
     name = "SBIR"                                     # what the organization calls this work: begins each batch's title ("SBIR topics: December 2026"); "SBIR" when none
-    stand_in = false                                  # true in a demo: no network, invented topics
+    stand_in = false                                  # true: no network, invented topics (tests)
     api = "https://api.www.sbir.gov/public/api"       # SBIR.gov's public API (no key)
     agencies = ["DOE", "NSF", "NASA"]                 # only until the organization has an Agency record: then its records (not retired) are the agencies followed
     programs = ["SBIR", "STTR"]                       # empty: both
@@ -18,7 +18,7 @@ The organization's table, as an overlay sets it::
     summary_template = "SBIR monthly summary template"      # the title of the Word template (a controlled document marked as a template, kept directly in the templates space) a batch's own Word file is made from: its latest released revision, found by title wherever it is kept (see sbir_templates.py)
 
 Nothing here reads the network. The agencies followed are the organization's Agency records that are not retired (each by its code, else its
-name), once it has any; the setting lists them only until then (the demo makes a record for each)."""
+name), once it has any; the setting lists them only until then (a person makes a record for each)."""
 
 import re
 import unicodedata

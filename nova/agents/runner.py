@@ -1327,7 +1327,7 @@ class AgentRunner:
 
 
 def run_all_local(hub, gateway: ModelGateway | None = None, *, rounds: int = 5, log=print) -> int:
-    """Let every active agent work its inbox until nothing is left (demos and tests)."""
+    """Let every active agent work its inbox until nothing is left (tests)."""
     gateway = gateway or hub.models
     total = 0
     for _ in range(rounds):

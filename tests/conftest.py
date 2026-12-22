@@ -689,9 +689,9 @@ def tree_org(h):
     h.set_roles(M(h, "rana"), "sam", ["document-author"])
 
 
-def _workshop(h, demo_flag=False):
+def _workshop(h):
     from builders import workshop
-    workshop.build(h, workshop_overlay(), demo_flag=demo_flag)
+    workshop.build(h, workshop_overlay())
 
 
 def _worked(h):
@@ -725,20 +725,12 @@ def hub(monkeypatch, request):
         h = snapshot_hub("worked", workshop_overlay(), _worked)
         h._test_worked = True
         return h
-    if "demo_flagged" in request.fixturenames:  # a test of the demo's own behaviour: the hub set up as a demo
-        return snapshot_hub("demo-flagged", workshop_overlay(), lambda h: _workshop(h, demo_flag=True))
     return snapshot_hub("workshop", workshop_overlay(), _workshop)
 
 
 @pytest.fixture
-def demo_flagged():
-    """Ask for it to have ``hub`` set up as a demo (``install(demo=True)``). Only for the tests of the demo's own
-    behaviour (its picker, its passphrases): they go when the demo does."""
-
-
-@pytest.fixture
 def worked(hub):
-    """The demo hub after every agent has worked its inbox once."""
+    """The hub after every agent has worked its inbox once."""
     assert getattr(hub, "_test_worked", False)
     return hub
 

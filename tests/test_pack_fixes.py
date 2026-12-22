@@ -66,7 +66,7 @@ def _tiny(mods, name, version="1", requires=()):
     (mods / name / "types" / f"{type_id}.json").write_text(json.dumps({
         "id": type_id, "key": "TY" + type_id[-1].upper(), "label": type_id, "plural": type_id + "s", "scheme": name,
         "title": "{name}", "field": [{"name": "name", "required": True}]}))
-    (mods / name / "pack.py").write_text("def demo(hub) -> None:\n    return None\n")
+    (mods / name / "pack.py").write_text("X = 1\n")
     return type_id
 
 

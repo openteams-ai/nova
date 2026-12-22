@@ -205,8 +205,6 @@ def test_init_with_a_seed_sets_up_from_it_and_verifies(seeded, monkeypatch, tmp_
     monkeypatch.setenv("NOVA_SECRET", SECRET_TWO)
     monkeypatch.setenv("NOVA_DATABASE_NAME", name)
     state = tmp_path / "state-init"
-    with pytest.raises(SystemExit):  # a seed holds its own records
-        _run("--state", str(state), "init", "--overlay", workshop_overlay(), "--seed", str(seeded["seed"]), "--demo")
     _run("--state", str(state), "init", "--overlay", workshop_overlay(), "--seed", str(seeded["seed"]))
     assert "track verifies" in capsys.readouterr().out
     hub = Hub(state)

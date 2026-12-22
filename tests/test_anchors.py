@@ -171,7 +171,7 @@ def test_as_a_tapas_app_the_secret_comes_from_the_environment_and_no_file_is_wri
 def test_a_cut_track_is_detected_with_anchors_in_mongo(tmp_path, anchors_url):
     state = tmp_path / "state"
     hub = Hub(state, pack=workshop_overlay())
-    hub.install(workshop_overlay(), demo=False)
+    hub.install(workshop_overlay())
     assert isinstance(hub.track.anchors, MongoAnchors) and not (state / "track.anchors").exists()
     hub.track.anchor()
     head = hub.track.verify()["head"]["seq"]
@@ -184,7 +184,7 @@ def test_a_cut_track_is_detected_with_anchors_in_mongo(tmp_path, anchors_url):
 
 def test_set_aside_in_mongo_keeps_every_line_and_starts_the_new_ones_afresh(tmp_path, anchors_url):
     hub = Hub(tmp_path / "state", pack=workshop_overlay())
-    hub.install(workshop_overlay(), demo=False)
+    hub.install(workshop_overlay())
     hub.track.anchor()
     before = _raw(anchors_url)
     kept = hub.track.set_aside()
@@ -199,7 +199,7 @@ def test_set_aside_in_mongo_keeps_every_line_and_starts_the_new_ones_afresh(tmp_
 
 def test_a_marker_not_sealed_for_its_place_ends_nothing(tmp_path, anchors_url):
     hub = Hub(tmp_path / "state", pack=workshop_overlay())
-    hub.install(workshop_overlay(), demo=False)
+    hub.install(workshop_overlay())
     hub.track.anchor()
     hub.track.anchors.append({"aside": "2026-01-01T00:00:00Z", "mac": "forged"})  # someone with the insert right
     assert hub.track.has_anchors()

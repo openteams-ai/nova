@@ -463,16 +463,15 @@ def test_nova_serve_says_why_it_will_not_start(monkeypatch, tmp_path, capsys, ta
     assert "NOVA_PUBLIC_URL" in str(exc.value)
 
 
-def test_a_hub_that_is_not_a_demo_is_not_served_in_path_mode(fresh, hub, demo_flagged, monkeypatch, capsys):
-    """In path mode every app on the host shares one origin: no organization is accepted there unasked (a demo's no longer)."""
-    assert fresh.is_demo() is False and hub.is_demo() is True
+def test_a_hub_is_not_served_in_path_mode_unasked(fresh, hub, monkeypatch, capsys):
+    """In path mode every app on the host shares one origin: no organization is accepted there unasked."""
     monkeypatch.delenv("NOVA_SHARED_ORIGIN_OK", raising=False)
     monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/o/nova")
     with pytest.raises(tapas.StartupError) as exc:
         tapas.check_start(fresh)
     assert "NOVA_SHARED_ORIGIN_OK" in str(exc.value) and "/u/o/nova" in str(exc.value)
     tapas.check_start(fresh, serving=False)  # building the app alone does not ask for it
-    with pytest.raises(tapas.StartupError):  # a demo is no exception any more
+    with pytest.raises(tapas.StartupError):  # no organization is an exception
         tapas.check_start(hub)
     monkeypatch.setenv("NOVA_PUBLIC_URL", "https://o-nova.apps.example.org/")  # subdomain mode: no path
     tapas.check_start(fresh)
