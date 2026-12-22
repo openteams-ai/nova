@@ -173,9 +173,9 @@ Where Nova looks, for `nova init --overlay <name or path>`:
   `NOVA_OVERLAYS` names (a path list, separated as `PATH` is; set, it replaces `overlays/`). A name found in more
   than one place is refused, not picked: pass the path of the one meant.
 
-A hub remembers the directory it was installed from. If that directory has gone (the overlay moved into your
-repository), the hub finds the overlay again by its name and runs it only if its files are the ones put into force;
-others wait for review and upgrade as any change on disk does.
+A hub keeps the overlay's files in its database and runs that copy, so the directory it was installed from may change,
+move or be deleted: a change there is used only after review and upgrade ([Where an installed overlay
+lives](overlays.md#where-an-installed-overlay-lives)).
 
 Useful `organization` settings:
 
@@ -410,8 +410,8 @@ write by that agent as before: the exception is open only while it answers an op
 (`Hub.web_barred`, `Hub.web_file_reply`), and over HTTP only `POST /api/mentions/<id>/reply`.
 
 **Pinned, and what an older overlay must do.** `internet` is pinned with the overlay's other settings, so editing it in the files
-changes nothing in force: `nova overlay review` and `nova overlay upgrade` (two policy owners) put it in force, and until then the
-hub says the overlay "changed on disk" and lists `internet` among the changed settings. It holds names only (agents, hosts,
+changes nothing in force: `nova overlay review` and `nova overlay upgrade` (two policy owners) put it in force, and until then
+`nova overlay status` says the folder differs from what is in force and lists `internet` among the changed settings. It holds names only (agents, hosts,
 environment variable names), never a secret. A hub made before it was pinned pins, at its first open, the files that are the
 ones put into force; if the files differ from those, its web agents stay web agents with no internet tool, and the search,
 the domains and the servers wait for review and upgrade. An overlay written for an earlier core with an empty `tools` list must
@@ -1007,8 +1007,8 @@ Once an overlay or module is installed, the organization owns its definitions. T
 organization's own later versions win. To ship a newer overlay or module to a Nova install that is running:
 
 ```sh
-nova overlay status                         # is the overlay on disk the one in force?
-nova overlay review --as rana               # one policy owner signs that they reviewed it
+nova overlay status                         # does the overlay's folder differ from what is in force?
+nova overlay review [<folder>] --as rana    # one policy owner signs that they reviewed it
 nova overlay upgrade --as dr-amara          # another puts it in force
 
 nova module plan dms                        # how the module on disk differs from what the organization runs

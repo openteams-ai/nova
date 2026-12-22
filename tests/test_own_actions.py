@@ -615,3 +615,14 @@ def test_check_says_a_set_a_create_and_a_comment_the_code_returns_and_did_not_de
     # no comment, or one that is None, is not a write
     quiet = _code("def run(input):", "    return {'set': {}, 'comment': None}")
     assert hub.check_action(action(code=quiet, reads=[], writes={}, params=[])).id == "tidy-note"
+
+
+def test_check_reads_only_what_run_returns_as_what_it_writes(hub):
+    """A new record's own fields, and a table that is not the answer, may be called ``comment`` or ``set``."""
+    fine = _code("def helper():", "    return {'comment': 'not the answer'}", "def run(input):",
+                 "    row = {'comment': 'x', 'set': {'nothing': 1}}",
+                 "    return {'create': [{'type': 'Task', 'data': {'comment': row['comment'], 'set': {'nothing': 1}}}]}")
+    assert hub.check_action(action(code=fine, reads=[], writes={"create": ["Task"]}, params=[])).id == "tidy-note"
+    named = _code("def run(input):", "    out = {'set': {'priority': 'high'}}", "    return out")
+    found = problems(hub, action(code=named, reads=[], writes={}, params=[]))
+    assert found == ["code: line 2: it sets priority, which is not in writes.set (add it to writes.set)"]

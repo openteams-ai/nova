@@ -12,11 +12,19 @@ than :data:`MAX_PARTS` parts, or holding more than :data:`MAX_COMMENTS` comments
 A spreadsheet's and a presentation's comments are read too (``xlsx``, ``ods``, ``pptx``, ``odp``), but Collabora writes no
 link in them, and no reply: a mention there is the plain words ``@<name>`` that the person typed, and :func:`named` reads
 it against the members offered for the record. :data:`READ_KINDS` is the one list of the kinds whose comments Nova reads.
+
+Nova also writes comments: a reply in a thread (:func:`add_reply`), new comments in a Word file (:func:`docx_comments`,
+whose places in the document the caller marks) and notes on the cells of a workbook (:func:`add_cell_notes`). The words
+given to the last two may be a model's: they are escaped, their control characters are taken out and each is cut at
+:data:`MAX_WORDS` characters.
 """
 
 from __future__ import annotations
 
+import copy
+import datetime
 import hashlib
+import html
 import io
 import posixpath
 import re
@@ -505,92 +513,221 @@ def add_reply(data: bytes, ext: str, parent_key: str, author: str, initials: str
         paras = [p.strip() for p in str(text).splitlines() if p.strip()] or [str(text).strip() or "."]
         date = date[:19]
         changed = (_docx_reply if ext == "docx" else _odt_reply)(zf, parent, thread, author, initials, date, paras)
-        out = io.BytesIO()
-        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as nz:
-            for info in zf.infolist():
-                nz.writestr(info, changed.pop(info.filename, None) if info.filename in changed else zf.read(info))
-            for name, blob in changed.items():
-                nz.writestr(name, blob)
-    return out.getvalue(), _hash(author, date + ("Z" if ext == "docx" else ""), parent_key)
+    return rewrite(data, changed), _hash(author, date + ("Z" if ext == "docx" else ""), parent_key)
+
+
+def rewrite(data: bytes, changed: dict[str, bytes]) -> bytes:
+    """The package with the parts in ``changed`` (name: bytes) swapped, or added when it has none of that name; every
+    other part is copied as it is, in its place."""
+    new = dict(changed)
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as zf, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as nz:
+        for info in zf.infolist():
+            nz.writestr(copy.copy(info), new.pop(info.filename) if info.filename in new else zf.read(info))
+        for name, blob in new.items():
+            nz.writestr(name, blob)
+    return out.getvalue()
 
 
 def _esc(s: str) -> str:
     return xml_escape(s, {'"': "&quot;"})
 
 
+_CONTROLS = re.compile("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f\\ud800-\\udfff\\ufffe\\uffff]")
+
+
+def clean(text) -> str:
+    """Words as a comment may hold them: no control character (tabs and line breaks stay), at most :data:`MAX_WORDS`
+    characters."""
+    s = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    return _CONTROLS.sub("", s).strip()[:MAX_WORDS].rstrip()
+
+
 def _part(zf: zipfile.ZipFile, name: str) -> str | None:
     try:
-        return zf.read(name).decode("utf-8")
+        return zf.read(name).decode("utf-8-sig")
     except KeyError:
         return None
 
 
-def _docx_reply(zf, parent, thread, author, initials, date, paras) -> dict:
-    changed: dict = {}
-    comments = _part(zf, "word/comments.xml")
-    doc = _part(zf, "word/document.xml")
-    if comments is None or doc is None or not parent.get("_para"):
-        raise ValueError("the comment it answers cannot be found in the file")
-    used = set(re.findall(r'w14:paraId="([0-9A-Fa-f]{8})"', comments + doc))
-    n = max([int(i) for i in re.findall(r'<w:comment\b[^>]*?\bw:id="(\d+)"', comments)] + [-1]) + 1
-    pid = 0x4E6F7600
-    new_ids = []
-    for _ in paras:
-        while f"{pid:08X}" in used:
-            pid += 1
-        used.add(f"{pid:08X}")
-        new_ids.append(f"{pid:08X}")
-    body = "".join(
-        f'<w:p w14:paraId="{new_ids[i]}">' + ("<w:r><w:annotationRef/></w:r>" if i == 0 else "")
-        + f'<w:r><w:t xml:space="preserve">{_esc(p)}</w:t></w:r></w:p>' for i, p in enumerate(paras))
-    mine = (f'<w:comment w:id="{n}" w:author="{_esc(author)}" w:date="{_esc(date)}Z" w:initials="{_esc(initials)}">'
-            f'{body}</w:comment>')
-    head = re.search(r"<w:comments\b[^>]*>", comments)
-    if head is None or "</w:comments>" not in comments:
+def _into(xml: str, local: str, child) -> str | None:
+    """``xml`` with ``child(prefix)`` as the last child of its element ``local`` (under whatever prefix; one that closes
+    itself is opened); None when it has no such element."""
+    found = list(re.finditer(rf"</((?:[A-Za-z_][\w.-]*:)?){local}\s*>", xml))
+    if found:
+        m = found[-1]
+        return xml[:m.start()] + child(m.group(1)) + xml[m.start():]
+    m = re.search(rf"<((?:[A-Za-z_][\w.-]*:)?){local}(?=[\s/>])([^<>]*?)/>", xml)
+    if m is None:
+        return None
+    p = m.group(1)
+    return xml[:m.start()] + f"<{p}{local}{m.group(2)}>{child(p)}</{p}{local}>" + xml[m.end():]
+
+
+def _new_id(rels: str) -> str:
+    taken = set(re.findall(r"""\bId\s*=\s*["']([^"']*)["']""", rels))
+    k = 1
+    while f"rId{k}" in taken:
+        k += 1
+    return f"rId{k}"
+
+
+_OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+_MS_REL = "http://schemas.microsoft.com/office/2011/relationships/"
+_WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml."
+
+
+def _declare(zf, changed: dict, part: str, content_type: str, rel_type: str) -> None:
+    """A new part of a Word document put in the content types and in the document's relationships, each once."""
+    def held(name):
+        return changed[name].decode() if name in changed else _part(zf, name)
+    ct, rels = held("[Content_Types].xml"), held("word/_rels/document.xml.rels")
+    if ct is None:
+        raise ValueError("the file could not be written")
+    if rels is None:  # a document that related to nothing until now
+        rels = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{_PKG}"></Relationships>'
+    if f'PartName="/{part}"' not in ct:
+        ct = _into(ct, "Types", lambda p: f'<{p}Override PartName="/{part}" ContentType="{content_type}"/>')
+    if not re.search(rf'Type="{re.escape(rel_type)}"', rels):
+        rid = _new_id(rels)
+        rels = _into(rels, "Relationships",
+                     lambda p: f'<{p}Relationship Id="{rid}" Type="{rel_type}" Target="{posixpath.basename(part)}"/>')
+    if ct is None or rels is None:
+        raise ValueError("the file could not be written")
+    changed["[Content_Types].xml"] = ct.encode()
+    changed["word/_rels/document.xml.rels"] = rels.encode()
+
+
+def _with_w14(comments: str) -> str:
+    """The comments part with the ``w14`` namespace (of a paragraph's id) declared, and said to be one a reader may
+    ignore."""
+    head = re.search(r"<w:comments(?=[\s/>])[^<>]*?(?=/?>)", comments)
+    if head is None:
         raise ValueError("the file's comments could not be read")
     start = head.group(0)
-    if "xmlns:w14=" not in start:
-        start2 = start[:-1] + f' xmlns:w14="{_W14}">'
-        comments = comments.replace(start, start2, 1)
-    changed["word/comments.xml"] = comments.replace("</w:comments>", mine + "</w:comments>", 1).encode()
-    last = new_ids[-1]
-    # commentsExtended.xml: the link to the parent (created, with its type and its relationship, when the file has none)
-    link = f'<w15:commentEx w15:paraId="{last}" w15:paraIdParent="{parent["_para"]}" w15:done="0"/>'
+    if "xmlns:w14=" in start:
+        return comments
+    start += f' xmlns:w14="{_W14}"'
+    if "mc:Ignorable=" in start:
+        start = re.sub(r'mc:Ignorable="([^"]*)"', lambda m: f'mc:Ignorable="{(m.group(1) + " w14").strip()}"', start)
+    else:
+        if "xmlns:mc=" not in start:
+            start += ' xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+        start += ' mc:Ignorable="w14"'
+    return comments[:head.start()] + start + comments[head.end():]
+
+
+def _docx_add(zf, author: str, initials: str, items: list[tuple[list[str], str, str]]) -> tuple[dict, list[tuple[int, str]]]:
+    """One more comment for each of ``items`` (``(paragraphs, the paraId of the comment it replies to or '', its date)``),
+    in the comment parts: ``(changed parts, [(w:id, paraId)])``. The comments part, and ``commentsExtended.xml``, are created
+    with their type and relationship when the file has none; ``commentsIds.xml`` and ``commentsExtensible.xml`` are
+    added to when it has them. ``word/document.xml`` is not touched: the places are the caller's."""
+    doc = _part(zf, "word/document.xml")
+    if doc is None:
+        raise ValueError("the file could not be read")
+    elsewhere = [path for t, path in filetext._rels(zf, "word/document.xml").values()
+                 if t == _OFFICE_REL + "comments" and path != "word/comments.xml"]
+    if elsewhere:
+        raise ValueError("the file's comments could not be read")
+    changed: dict = {}
+    comments = _part(zf, "word/comments.xml")
+    if comments is None:
+        comments = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                    '<w:comments xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+                    f'xmlns:w="{_W}" xmlns:w14="{_W14}" mc:Ignorable="w14"></w:comments>')
+        _declare(zf, changed, "word/comments.xml", _WORD_TYPE + "comments+xml", _OFFICE_REL + "comments")
+    used = set(re.findall(r'w14:paraId="([0-9A-Fa-f]{8})"', comments + doc))
+    taken = re.findall(r'<w:comment\b[^<>]*?\bw:id="(\d+)"', comments)
+    taken += re.findall(r'<w:comment(?:RangeStart|RangeEnd|Reference)\b[^<>]*?\bw:id="(\d+)"', doc)
+    n = max([int(i) for i in taken] + [-1]) + 1
+    pid = 0x4E6F7600
+    made: list[tuple[int, str]] = []
+    body, links, ids, extensible = [], [], [], []
+    for paras, parent, date in items:
+        new_ids = []
+        for _ in paras:
+            while f"{pid:08X}" in used:
+                pid += 1
+            used.add(f"{pid:08X}")
+            new_ids.append(f"{pid:08X}")
+        words = "".join(
+            f'<w:p w14:paraId="{new_ids[i]}">' + ("<w:r><w:annotationRef/></w:r>" if i == 0 else "")
+            + f'<w:r><w:t xml:space="preserve">{_esc(p)}</w:t></w:r></w:p>' for i, p in enumerate(paras))
+        body.append(f'<w:comment w:id="{n}" w:author="{_esc(author)}" w:date="{_esc(date)}Z" w:initials="{_esc(initials)}">'
+                    f'{words}</w:comment>')
+        last = new_ids[-1]
+        up = f' w15:paraIdParent="{parent}"' if parent else ""
+        links.append(f'<w15:commentEx w15:paraId="{last}"{up} w15:done="0"/>')
+        ids.append(f'<w16cid:commentId w16cid:paraId="{last}" w16cid:durableId="{last}"/>')
+        extensible.append(f'<w16cex:commentExtensible w16cex:durableId="{last}" w16cex:dateUtc="{_esc(date)}Z"/>')
+        made.append((n, last))
+        n += 1
+    comments = _into(_with_w14(comments), "comments", lambda p: "".join(body))
+    if comments is None:
+        raise ValueError("the file's comments could not be read")
+    changed["word/comments.xml"] = comments.encode()
+    # commentsExtended.xml: whether each is resolved, and the link to a parent
     ext_xml = _part(zf, "word/commentsExtended.xml")
     if ext_xml is None:
         changed["word/commentsExtended.xml"] = (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<w15:commentsEx xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
-            f'xmlns:w15="{_W15}" mc:Ignorable="w15">{link}</w15:commentsEx>').encode()
-        ct = _part(zf, "[Content_Types].xml")
-        rels = _part(zf, "word/_rels/document.xml.rels")
-        if ct is None or rels is None:
-            raise ValueError("the file could not be written")
-        changed["[Content_Types].xml"] = ct.replace("</Types>", '<Override PartName="/word/commentsExtended.xml" ContentType='
-                                                    '"application/vnd.openxmlformats-officedocument.wordprocessingml.'
-                                                    'commentsExtended+xml"/></Types>', 1).encode()
-        k = 1
-        while f'Id="rId{k}"' in rels:
-            k += 1
-        changed["word/_rels/document.xml.rels"] = rels.replace(
-            "</Relationships>", f'<Relationship Id="rId{k}" Type="http://schemas.microsoft.com/office/2011/relationships/'
-            'commentsExtended" Target="commentsExtended.xml"/></Relationships>', 1).encode()
+            f'xmlns:w15="{_W15}" mc:Ignorable="w15">{"".join(links)}</w15:commentsEx>').encode()
+        _declare(zf, changed, "word/commentsExtended.xml", _WORD_TYPE + "commentsExtended+xml", _MS_REL + "commentsExtended")
     else:
-        close = re.search(r"</(\w+):commentsEx>", ext_xml)
-        if close is None:
+        ext_xml = _into(ext_xml, "commentsEx", lambda p: "".join(links).replace("w15:", p or "w15:"))
+        if ext_xml is None:
             raise ValueError("the file's comments could not be read")
-        changed["word/commentsExtended.xml"] = ext_xml.replace(
-            close.group(0), link.replace("w15:", close.group(1) + ":") + close.group(0), 1).encode()
-    ids = _part(zf, "word/commentsIds.xml")
-    if ids is not None and "</w16cid:commentsIds>" in ids:
-        changed["word/commentsIds.xml"] = ids.replace(
-            "</w16cid:commentsIds>", f'<w16cid:commentId w16cid:paraId="{last}" w16cid:durableId="{last}"/></w16cid:commentsIds>',
-            1).encode()
-    cex = _part(zf, "word/commentsExtensible.xml")
-    if cex is not None and "</w16cex:commentsExtensible>" in cex:
-        changed["word/commentsExtensible.xml"] = cex.replace(
-            "</w16cex:commentsExtensible>", f'<w16cex:commentExtensible w16cex:durableId="{last}" '
-            f'w16cex:dateUtc="{_esc(date)}Z"/></w16cex:commentsExtensible>', 1).encode()
+        changed["word/commentsExtended.xml"] = ext_xml.encode()
+    for name, close, more in (("word/commentsIds.xml", "</w16cid:commentsIds>", ids),
+                              ("word/commentsExtensible.xml", "</w16cex:commentsExtensible>", extensible)):
+        held = _part(zf, name)
+        if held is not None and close in held:
+            changed[name] = held.replace(close, "".join(more) + close, 1).encode()
+    return changed, made
+
+
+def docx_comments(zf: zipfile.ZipFile, author: str, initials: str, date: str, texts: list[str]) -> tuple[dict[str, bytes], list[int]]:
+    """New comments by ``author`` from ``date`` (``YYYY-MM-DDTHH:MM:SS``, UTC) for a Word file, one for each of ``texts``,
+    none a reply and none resolved. A comment's key is its author, its date to the second and its parent
+    (:func:`comments_in`), so each gets a second of its own: ``date`` for the first and on from there, past every second
+    a comment of ``author`` already in the file has: ``(changed, ids)``, ``changed`` the parts to write (:func:`rewrite`) and ``ids`` the
+    ``w:id`` of each, in order. ``word/document.xml`` is not touched: the caller marks in it where each one is
+    (``commentRangeStart``, ``commentRangeEnd`` and a reference), or Word does not show it. A line of a text is a
+    paragraph of its comment; see :func:`clean`. ``ValueError`` when the file cannot be written."""
+    if not texts:
+        return {}, []
+    if len(zf.infolist()) > MAX_PARTS:
+        raise ValueError("the file could not be read")
+    author = clean(author)
+    there = filetext._xml(zf, "word/comments.xml")
+    if there is None and "word/comments.xml" in zf.namelist():
+        raise ValueError("the file's comments could not be read")
+    used = {(c.get("{%s}date" % _W) or "")[:19] for c in (there.iter("{%s}comment" % _W) if there is not None else ())
+            if c.get("{%s}author" % _W) == author}
+    when = datetime.datetime.strptime(str(date)[:19], "%Y-%m-%dT%H:%M:%S")
+    items = []
+    for t in texts:
+        while when.isoformat() in used:
+            when += datetime.timedelta(seconds=1)
+        used.add(when.isoformat())
+        items.append(([p.strip() for p in clean(t).splitlines() if p.strip()] or ["."], "", when.isoformat()))
+    changed, made = _docx_add(zf, author, clean(initials), items)
+    return changed, [n for n, _ in made]
+
+
+def keys_of(data: bytes, ids: list[int]) -> list[str]:
+    """The key :func:`comments_in` gives each comment of a Word file, by its ``w:id``; '' for one it does not read."""
+    keys = {c["_id"]: c["key"] for c in comments_in(data, "docx")}
+    return [keys.get(str(i), "") for i in ids]
+
+
+def _docx_reply(zf, parent, thread, author, initials, date, paras) -> dict:
+    doc = _part(zf, "word/document.xml")
+    if _part(zf, "word/comments.xml") is None or doc is None or not parent.get("_para"):
+        raise ValueError("the comment it answers cannot be found in the file")
+    paras = [_CONTROLS.sub("", p) for p in paras]
+    changed, [(n, _)] = _docx_add(zf, _CONTROLS.sub("", author), _CONTROLS.sub("", initials), [(paras, parent["_para"], date)])
     # the reference, after the last of its thread's
     best = -1
     for c in thread:
@@ -645,3 +782,268 @@ def _odt_reply(zf, parent, thread, author, initials, date, paras) -> dict:
     for start, end, new in sorted(edits, key=lambda e: -e[0]):
         content = content[:start] + new + content[end:]
     return {"content.xml": content.encode()}
+
+
+# ---------------------------------------------------------------------------------------- writing notes on cells
+_SHEET_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"
+_VML_TYPE = "application/vnd.openxmlformats-officedocument.vmlDrawing"
+_CELL = re.compile(r"[A-Z]{1,3}[1-9][0-9]{0,6}")
+_XML_TAGS = re.compile(r"""<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|<(/?)([^\s/>!?]+)((?:[^>"']|"[^"]*"|'[^']*')*?)(/?)>""", re.S)
+# the children of a worksheet that come after its ``legacyDrawing``
+_AFTER_LEGACY = {"legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst"}
+_VML_NS = (("v", "urn:schemas-microsoft-com:vml"), ("o", "urn:schemas-microsoft-com:office:office"),
+           ("x", "urn:schemas-microsoft-com:office:excel"))
+_NOTE_SHAPE_TYPE = ('<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe">'
+                    '<v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>')
+
+
+def _cell_of(ref: str) -> tuple[int, int]:
+    """``(column, row)`` of ``B7``, each from 1."""
+    letters = ref.rstrip("0123456789")
+    col = 0
+    for ch in letters:
+        col = col * 26 + ord(ch) - 64
+    return col, int(ref[len(letters):])
+
+
+def _notes_part(zf, sheet: str) -> str | None:
+    return next((path for t, path in filetext._rels(zf, sheet).values() if t.endswith("/comments")), None)
+
+
+def _refs_noted(zf, part: str | None) -> set[str]:
+    if part is None or part not in zf.namelist():
+        return set()
+    root = filetext._xml(zf, part)
+    if root is None:  # notes that cannot be read cannot be added to
+        raise ValueError(f"{part} could not be read")
+    return {(c.get("ref") or "").upper() for c in root.iter("{%s}comment" % _SS)}
+
+
+def noted_cells(data: bytes, sheets) -> set[tuple[str, str]]:
+    """The cells of the sheet parts ``sheets`` that have a note already: ``{(sheet part, "B7")}``."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            return {(s, ref) for s in set(sheets) for ref in _refs_noted(zf, _notes_part(zf, s))}
+    except zipfile.BadZipFile:
+        raise ValueError("the file could not be read") from None
+
+
+def _with_legacy_drawing(xml: str, rid: str) -> str:
+    """The sheet's XML with its ``legacyDrawing`` in the place the schema gives it among the worksheet's children."""
+    depth, at, prefix, root, held = 0, None, "", None, None
+    for m in _XML_TAGS.finditer(xml):
+        if m.group(2) is None:
+            continue
+        closing, name, closed = m.group(1), m.group(2).rsplit(":", 1)[-1], m.group(4)
+        if closing:
+            depth -= 1
+            if depth == 0:
+                at = m.start()
+                break
+            continue
+        if depth == 0:
+            root, prefix = m, m.group(2)[:-len(name)]
+        elif depth == 1:
+            if name in _AFTER_LEGACY:
+                at = m.start()
+                break
+            held = m.start() if name == "AlternateContent" else None
+        elif held is not None and name not in ("Choice", "Fallback"):
+            if name in _AFTER_LEGACY:
+                at = held
+                break
+            held = None
+        if not closed:
+            depth += 1
+    if root is None or at is None:
+        raise ValueError("a sheet is not well-formed")
+    xml = xml[:at] + f'<{prefix}legacyDrawing r:id="{rid}"/>' + xml[at:]
+    if "xmlns:r=" not in root.group(0):
+        end = root.end() - 1
+        xml = xml[:end] + f' xmlns:r="{_R}"' + xml[end:]
+    return xml
+
+
+def _new_part(names: set[str], make) -> str:
+    n = 1
+    while make(n).lower() in names:
+        n += 1
+    names.add(make(n).lower())
+    return make(n)
+
+
+class _Shapes:
+    """The shape numbers a workbook's VML drawings use: each drawing owns blocks of 1024 (``o:idmap``), and no number is
+    used twice in the workbook."""
+
+    def __init__(self, zf: zipfile.ZipFile):
+        texts = [zf.read(n).decode("utf-8", "replace") for n in zf.namelist() if n.lower().endswith(".vml")]
+        self.blocks = {int(i) for t in texts for i in _Shapes.blocks_of(t)}
+        self.blocks |= {int(i) // 1024 for t in texts for i in re.findall(r"_x0000_s(\d+)", t)}
+
+    @staticmethod
+    def blocks_of(vml: str) -> list[int]:
+        return [int(i) for data in re.findall(r'<o:idmap\b[^<>]*?\bdata="([^"]*)"', vml)
+                for i in data.split(",") if i.strip().isdigit()]
+
+    def block(self) -> int:
+        n = max(self.blocks | {0}) + 1
+        self.blocks.add(n)
+        return n
+
+    def take(self, vml: str, count: int) -> tuple[str, list[int]]:
+        """``count`` new numbers for the drawing ``vml`` (and the drawing with any new block said in it)."""
+        own = _Shapes.blocks_of(vml)
+        mine = {int(i) for i in re.findall(r"_x0000_s(\d+)", vml)}
+        block = max(own) if own else None
+        last = max([i for i in mine if i // 1024 == block] + [block * 1024]) if block is not None else None
+        out = []
+        for _ in range(count):
+            if last is None or (last + 1) // 1024 != block:
+                block = self.block()
+                last = block * 1024
+                if re.search(r'<o:idmap\b[^<>]*?\bdata="', vml):
+                    vml = re.sub(r'(<o:idmap\b[^<>]*?\bdata=")([^"]*)"', lambda m: f'{m.group(1)}{m.group(2)},{block}"', vml, count=1)
+                else:
+                    layout = f'<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="{block}"/></o:shapelayout>'
+                    vml = re.sub(r"<xml\b[^<>]*>", lambda m: m.group(0) + layout, vml, count=1)
+            last += 1
+            out.append(last)
+        return vml, out
+
+
+def _note_shape(number: int, ref: str) -> str:
+    col, row = _cell_of(ref)
+    col, row = col - 1, row - 1
+    anchor = f"{col + 1}, 15, {max(row - 1, 0)}, 10, {col + 3}, 15, {row + 3}, 4"
+    return (f'<v:shape id="_x0000_s{number}" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:2pt;'
+            'width:160pt;height:80pt;z-index:1;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">'
+            '<v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/>'
+            '<v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox>'
+            f'<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{anchor}</x:Anchor>'
+            f'<x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column></x:ClientData></v:shape>')
+
+
+def _with_notes(comments: str | None, author: str, notes: list[tuple[str, str]]) -> str:
+    """A sheet's notes part (a new one when ``comments`` is None) with ``notes`` (``[(ref, words)]``) by ``author``."""
+    if comments is None:
+        comments = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                    f'<comments xmlns="{_SS}"><authors/><commentList/></comments>')
+    block = re.search(r"<((?:[A-Za-z_][\w.-]*:)?)authors(?=[\s/>])[^<>]*?(?:/>|>(.*?)</\1authors>)", comments, re.S)
+    if block is None:
+        raise ValueError("the workbook's notes could not be read")
+    p = block.group(1)
+    names = [html.unescape(m.group(1) or "") for m in
+             re.finditer(rf"<{p}author(?=[\s/>])[^<>]*?(?:/>|>(.*?)</{p}author>)", block.group(2) or "", re.S)]
+    who = names.index(author) if author in names else len(names)
+    if who == len(names):
+        comments = _into(comments, "authors", lambda p: f"<{p}author>{xml_escape(author)}</{p}author>")
+    comments = _into(comments or "", "commentList", lambda p: "".join(
+        f'<{p}comment ref="{ref}" authorId="{who}"><{p}text><{p}t xml:space="preserve">{xml_escape(words)}</{p}t></{p}text></{p}comment>'
+        for ref, words in notes))
+    if comments is None:
+        raise ValueError("the workbook's notes could not be read")
+    return comments
+
+
+def add_cell_notes(data: bytes, notes: list[tuple[str, str, str]], author: str) -> tuple[bytes, list[tuple[str, str]]]:
+    """The workbook with a note by ``author`` on each cell of ``notes`` (``[(sheet part, "B7", words)]``): Excel's classic
+    note (``xl/comments*.xml``, the VML drawing Excel needs to show it, the sheet's relationships, its
+    ``legacyDrawing`` and the content types). A sheet that has notes gets these added to them. Returns ``(file, not
+    written)``, ``not written`` being the ``(sheet part, ref)`` of each note left out: its cell has a note already (a
+    cell has one; a second note here for a cell is left out too), it has no words, or it names no sheet or cell of the
+    file. Every ``@`` is taken out of the words: in a workbook a typed ``@name`` mentions that person. ``ValueError``
+    when the file cannot be read or written: nothing is written then."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("the file could not be read") from None
+    author = clean(author).replace("\n", " ") or "Nova"
+    changed: dict[str, bytes] = {}
+    skipped: list[tuple[str, str]] = []
+    with zf:
+        if len(zf.infolist()) > MAX_PARTS:
+            raise ValueError("the file could not be read")
+
+        def held(name):
+            return changed[name].decode() if name in changed else _part(zf, name)
+
+        types = held("[Content_Types].xml")
+        if types is None:
+            raise ValueError("the file could not be read")
+        names = {n.lower() for n in zf.namelist()}
+        shapes = _Shapes(zf)
+        by_sheet: dict[str, list[tuple[str, str]]] = {}
+        for sheet, ref, words in notes:
+            by_sheet.setdefault(sheet, []).append((str(ref).upper(), clean(str(words or "").replace("@", ""))))
+        for sheet, wanted in by_sheet.items():
+            xml = held(sheet) if sheet.lower() in names else None
+            if xml is None or not re.search(r"<(?:[A-Za-z_][\w.-]*:)?worksheet(?=[\s>])", xml):
+                skipped += [(sheet, ref) for ref, _ in wanted]
+                continue
+            part = _notes_part(zf, sheet)
+            taken = _refs_noted(zf, part)
+            fresh: list[tuple[str, str]] = []
+            for ref, words in wanted:
+                if not words or not _CELL.fullmatch(ref) or ref in taken:
+                    skipped.append((sheet, ref))
+                else:
+                    taken.add(ref)
+                    fresh.append((ref, words))
+            if not fresh:
+                continue
+            folder = posixpath.dirname(sheet)
+            rels_name = posixpath.join(folder, "_rels", posixpath.basename(sheet) + ".rels")
+            rels = held(rels_name) or ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                                       f'<Relationships xmlns="{_PKG}"></Relationships>')
+
+            def related(kind, path):
+                nonlocal rels
+                rid = _new_id(rels)
+                rels = _into(rels, "Relationships", lambda p: f'<{p}Relationship Id="{rid}" Type="{_OFFICE_REL}{kind}" '
+                             f'Target="{posixpath.relpath(path, folder or ".")}"/>')
+                if rels is None:
+                    raise ValueError("the file could not be written")
+                return rid
+
+            if part is None or part.lower() not in names:
+                if part is not None:
+                    raise ValueError("the workbook's notes could not be read")
+                part = _new_part(names, lambda n: f"xl/comments{n}.xml")
+                related("comments", part)
+                changed[part] = _with_notes(None, author, fresh).encode()
+            else:
+                changed[part] = _with_notes(held(part), author, fresh).encode()
+            if f'PartName="/{part}"' not in types:
+                types = _into(types, "Types", lambda p: f'<{p}Override PartName="/{part}" ContentType="{_SHEET_TYPE}"/>')
+            legacy = re.search(r"<(?:[A-Za-z_][\w.-]*:)?legacyDrawing\s[^<>]*?\br:id=\"([^\"]*)\"", xml)
+            if legacy:
+                got = filetext._rels(zf, sheet).get(legacy.group(1))
+                vml = held(got[1]) if got else None
+                if vml is None or "</xml>" not in vml:
+                    raise ValueError("the workbook's notes could not be read")
+                drawing = got[1]
+            else:
+                drawing = _new_part(names, lambda n: f"xl/drawings/vmlDrawing{n}.vml")
+                vml = ('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" '
+                       'xmlns:x="urn:schemas-microsoft-com:office:excel"></xml>')
+                changed[sheet] = _with_legacy_drawing(xml, related("vmlDrawing", drawing)).encode()
+            root = re.search(r"<xml\b[^<>]*>", vml)
+            if root is None:
+                raise ValueError("the workbook's notes could not be read")
+            missing = "".join(f' xmlns:{p}="{uri}"' for p, uri in _VML_NS if f"xmlns:{p}=" not in root.group(0))
+            vml = vml[:root.end() - 1] + missing + vml[root.end() - 1:]
+            vml, numbers = shapes.take(vml, len(fresh))
+            added = "" if re.search(r"""id=["']_x0000_t202["']""", vml) else _NOTE_SHAPE_TYPE
+            added += "".join(_note_shape(i, ref) for i, (ref, _) in zip(numbers, fresh))
+            end = vml.rfind("</xml>")
+            changed[drawing] = (vml[:end] + added + vml[end:]).encode()
+            changed[rels_name] = rels.encode()
+        if types is None:
+            raise ValueError("the file could not be written")
+        if not changed:
+            return data, skipped
+        if not re.search(r"""<(?:\w+:)?Default\b[^<>]*\bExtension=["']vml["']""", types, re.I):
+            types = _into(types, "Types", lambda p: f'<{p}Default Extension="vml" ContentType="{_VML_TYPE}"/>')
+        changed["[Content_Types].xml"] = types.encode()
+    return rewrite(data, changed), skipped

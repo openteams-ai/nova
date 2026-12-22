@@ -98,7 +98,8 @@ else:
                "NOVA_DATABASE": TEST_URI, "NOVA_DATABASE_NAME": self.database, "NOVA_STATE": str(self.state),
                "NOVA_SECRET": NEW_SECRET, "NOVA_DEFAULT_MODEL": "standin", "OLLAMA_URL": "http://127.0.0.1:9",
                "NOVA_SEED": seed, "NOVA_SCRATCH": str(self.scratch), "NOVA_RUN_DIR": str(self.run),
-               "NOVA_OVERLAYS": str(Path(workshop_overlay()).parent),  # where the seed's overlay is found by name
+               "NOVA_OVERLAYS": str(self.top / "no-overlays"),  # none: the seed runs the overlay it carries
+               "NOVA_SEED_SHA256": seedmod.pin_of(self.home / "seeds" / "staging"),  # that overlay holds code
                "NOVA_SEARXNG_PYTHON": str(self.bin / "searx"), "NOVA_PORT": str(_free_port()),
                "NOVA_BACKUP_S3_ENDPOINT": "http://127.0.0.1:9", "NOVA_BACKUP_S3_REGION": "us-east-2",
                "NOVA_BACKUP_S3_PATH_STYLE": "1", "NOVA_BACKUP_S3_KEY_ID": KEY_ID, "NOVA_BACKUP_S3_SECRET": KEY_SECRET}
@@ -174,7 +175,8 @@ def test_a_seed_in_the_home_folder_is_loaded_into_an_empty_database_and_served(p
     assert seen["me"]["organization"] == seen["organization"] and seen["record"]["id"] in pod.seeded["ref"]
     assert seen["file"] == FILE
     calls = pod.calls(pod.nova_calls)
-    assert f"seed load {pod.home}/seeds/staging --overlay {workshop_overlay()}" in calls, calls
+    # NOVA_OVERLAY is set and is not passed on: the seed's own overlay runs
+    assert f"seed load {pod.home}/seeds/staging --sha256 {seedmod.pin_of(pod.home / 'seeds' / 'staging')}" in calls, calls
     assert not [c for c in calls if c.startswith("init")], calls
     assert not pod.calls(pod.rclone_calls)
 
@@ -297,7 +299,7 @@ def test_a_single_file_in_a_bucket_is_fetched_and_handed_to_seed_load(pod):
     # the load here only keeps what it was given: what a single file holds is `seed load`'s affair
     _script(pod.bin / "nova", f'#!/bin/sh\necho "$@" >> "{pod.nova_calls}"\n'
                               f'if [ "$1" = seed ]; then cp "$3" "{kept}"; fi\n')   # `serve` ends at once
-    code, log = pod.start("s3://nova-backups/seeds/staging.h5")
+    code, log = pod.start("s3://nova-backups/seeds/staging.h5", NOVA_SEED_SHA256="")
     assert "the seed is loaded" in log, log
     assert kept.read_bytes() == b"one file"
     assert f"seed load {pod.scratch}/seed/staging.h5" in pod.calls(pod.nova_calls)
@@ -395,7 +397,8 @@ def test_the_start_links_the_named_owner_and_leaves_names_alone_without_one(pod)
     code, log = pod.start("seeds/staging", lambda env: None, NOVA_SEED_OWNER="rana", NOVA_TAPAS_OWNER=owner)
     assert code == 0 and f"linked the Tapas name {owner} to Rana Haddad (member rana)" in log, log
     assert _database(pod.database)["members"].find_one({"_id": "rana"})["external_id"] == owner
-    assert f"seed load {pod.home}/seeds/staging --owner=rana" in pod.calls(pod.nova_calls)
+    pin = seedmod.pin_of(pod.home / "seeds" / "staging")
+    assert f"seed load {pod.home}/seeds/staging --sha256 {pin} --owner=rana" in pod.calls(pod.nova_calls)
 
 
 def test_a_seed_owner_without_a_tapas_owner_stops_the_start_with_the_database_empty(pod):

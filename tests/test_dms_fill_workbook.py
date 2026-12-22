@@ -72,10 +72,10 @@ def test_the_page_of_a_workbook_with_cells_to_fill_offers_the_fill_in_and_it_fil
     page = App(h, dev=True).handle("GET", f"/records/{one}", as_("sam"), b"")[2].decode()
     assert 'name="_workflow" value="dms-document-fill"' in page                # the page offers it, as a Word document's does
     run = h.engine.start(sam, "dms-document-fill", record=one)                 # no Collabora is set up: a workbook needs none
-    shown = h.engine.run(run["id"])["ctx"]["fields"]
-    assert [x["tag"] for x in shown["fields"]] == ["client", "rate", "start"]
     i = item_for(h, run, "supply")
     h.engine.claim(sam, i)
+    shown = h.engine.context(sam, i)["context"]["provider:dms-document-fields"]
+    assert [x["tag"] for x in shown["fields"]] == ["client", "rate", "start"]
     h.engine.complete(sam, i, {"client": "Northside Dental (invented)", "rate": "85.5", "start": "2026-12-31"})
     assert h.engine.run(run["id"])["status"] == "completed"
     out = file_of(h, one)
@@ -85,7 +85,7 @@ def test_the_page_of_a_workbook_with_cells_to_fill_offers_the_fill_in_and_it_fil
     assert states["client"] == states["rate"] == states["start"] == "filled"    # the marked cell counts as filled now
     after = h.records.read(*one.split("/", 1))
     assert after["status"] == "draft" and after["file"]["name"] == "Costs.xlsx"
-    assert states["labor"] == "empty" and after["to_fill"] is True              # the table is left to the office editor
+    assert states["labor"] == "empty" and lib.package_fields.has_unfilled(h, after)   # the table is left to the office editor
 
 
 def test_a_cell_left_blank_stays_to_fill_and_a_value_of_the_wrong_kind_is_refused_in_words(dms):
@@ -103,7 +103,7 @@ def test_a_cell_left_blank_stays_to_fill_and_a_value_of_the_wrong_kind_is_refuse
     h.engine.complete(sam, i, {"client": "Harbour Studio (invented)", "rate": "", "start": ""})
     states = {f["key"]: f["state"] for f in lib.package_fields.file_fields(file_of(h, one), "xlsx")}
     assert states["client"] == "filled" and states["rate"] == "empty" and states["start"] == "empty"
-    assert h.records.read(*one.split("/", 1))["to_fill"] is True              # two cells are still empty
+    assert lib.package_fields.has_unfilled(h, h.records.read(*one.split("/", 1)))   # two cells are still empty
 
 
 def test_a_workbook_with_no_single_cell_name_is_refused_in_words_before_it_starts(dms):

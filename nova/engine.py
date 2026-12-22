@@ -5516,7 +5516,8 @@ class Engine:
         fields = self._answer_fields(step, run)
         if run is not None and run.get("record") and self.hub.scoped_types():  # who may be named for work about it
             fields = [{**f, "_about": run["record"]} if f.get("type") == "member" else f for f in fields]
-        if run is not None and any(self._read_default(f) for f in fields):
+        if run is not None and not step.fields_from and any(self._read_default(f) for f in fields):
+            # (a default the run or a provider holds is a value, never a placeholder to read)
             live = self._live_ctx(run)
             fields = [{**f, "default": self._render(f["default"], live)} if self._read_default(f) else f
                       for f in fields]
@@ -5615,7 +5616,7 @@ class Engine:
 
     def _answer_fields(self, step, run: dict | None = None) -> list[dict]:
         if step.fields_from and run is not None:  # the fields the run holds (a document's own), when it holds any
-            held = from_run(expr.lookup(run.get("ctx") or {}, step.fields_from))
+            held = from_run(self._fields_source(step, run))
             if held:
                 return held
         if step.fields:
@@ -5627,6 +5628,15 @@ class Engine:
         skill = self._skill(run, step) if run is not None else (
             self.hub.skill(step.skill) if step.skill else None)
         return skill.output if skill else []
+
+    def _fields_source(self, step, run: dict):
+        """What a step's ``fields_from`` names: what the run holds, or (``provider:<name>.<key>``) what the provider says
+        now, so the form is read afresh each time it is shown. A provider whose code is not running says nothing."""
+        if not step.fields_from.startswith("provider:"):
+            return expr.lookup(run.get("ctx") or {}, step.fields_from)
+        name, _, path = step.fields_from[len("provider:"):].partition(".")
+        fn = CORE_PROVIDERS.get(name) or (self.hub.pack.providers.get(name) if self.hub.pack else None)
+        return expr.lookup({"got": fn(self, run, step, None)}, f"got.{path}") if fn else None
 
     def _draft_fields(self, run: dict, wf, step) -> list[dict]:
         """The fields of the answer a step reviews (its ``review_of``), so the draft is said in words."""
@@ -5793,7 +5803,7 @@ class Engine:
                       | ({} if skill.organization_rules else {"organization_rules": False})) if skill else None,
             "context": data, "draft": draft, "draft_fields": self._draft_fields(run, wf, step) if draft else [],
             "fields": fields,
-            "schema": json_schema(fields, self._choice_ctx(fields, data, run)),
+            "schema": json_schema([f for f in fields if not f.get("hidden")], self._choice_ctx(fields, data, run)),
             "choices": {f["name"]: self._choices(f, data, run) for f in fields if f["type"] == "choice" or f.get("choices_from")},
         }
         if per_visit:

@@ -318,9 +318,10 @@ class HistoryMixin:
                         continue
                     old = value_lines(self, viewer, prev["data"] if prev else None, f, rt, strict=True, reads=b.reads)
                     new = value_lines(self, viewer, v["data"], f, rt, strict=True, reads=b.reads)
-                    if old == new:
-                        continue
                     files = f.get("type") == "attachment"
+                    # a file written again under its own name reads the same: its bytes are what changed
+                    if old == new and not (files and _files_of(b, prev["data"] if prev else None, f) != _files_of(b, v["data"], f)):
+                        continue
                     links = _refs_in_value(b.reads, v["data"], f) + _refs_in_value(b.reads, prev["data"] if prev else None, f)
                     was, now = "\n".join(old), "\n".join(new)
                     if files:   # both versions' files, each linked where the viewer may open it

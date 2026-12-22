@@ -377,8 +377,8 @@ def act_withdraw_package(engine, run, step, params, actor):
 
 
 def provide_still_to_fill(engine, run, step, member) -> list[str]:
-    """The ``warn`` of an approval (``dms-still-to-fill``): the documents it would release whose fields are still to fill
-    (``to_fill``: made from a template, with the template's guidance still in some of its fields). For a package, a line that
+    """The ``warn`` of an approval (``dms-still-to-fill``): the documents it would release whose fields are still to fill,
+    read from each one's file. For a package, a line that
     says how many of its documents are, then each of them by its key and title; for one document, a line. [] when none is.
     Named as this member may see them; a warning only, it refuses nothing.
 
@@ -399,7 +399,7 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
     docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None}
     left = [r for r, d in docs.items() if d.get("status") != "released"
-            and (d.get("to_fill") or lib.package_fields.has_unfilled(hub, d))]   # noqa: F821 - a file attached later counts
+            and lib.package_fields.has_unfilled(hub, d)]   # noqa: F821
     if not left:
         return []
     shown = dict(zip(left, hub.redact_all(member, [docs[r] for r in left])))
@@ -505,6 +505,7 @@ provide_next_to_fill.per_visit = True
 
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left,
              "dms-next-to-fill": provide_next_to_fill,
+             **lib.templates.PROVIDERS,   # noqa: F821
              **lib.field_definitions.PROVIDERS}   # noqa: F821 - lib/field_definitions.py: the field list of a template
 
 
@@ -953,8 +954,29 @@ def upgrade_body_to_comment(hub, actor):
     return {"documents_with_a_comment": posted, "more": len(rows) == hub.UPGRADE_BATCH}
 
 
+def upgrade_fields_from_file(hub, actor):
+    """dms-71-fields-from-file: a document's file is the one source of its fields. Takes off stored documents the two
+    copies older versions kept: ``to_fill`` (a note no signature covers) from every one, and ``prefilled`` from drafts. A
+    document past draft keeps its ``prefilled``, which its signatures cover; nothing reads it. No new version is written.
+    None until the Document type in force has dropped both fields; then a batch of documents a call."""
+    rt = hub.record_type("Document")
+    if rt is None or rt.field("to_fill") is not None or rt.field("prefilled") is not None:
+        return None
+    kinds = [t for t in hub.record_types() if hub.is_a(t, "Document")]
+    rows = hub.db.records.find({"type": {"$in": kinds}, "_id": {"$gt": hub.upgrade_state.get("after") or ""}},
+                               sort="_id", limit=hub.UPGRADE_BATCH, fields=["_id", "data"])
+    cleared = 0
+    for row in rows:
+        hub.upgrade_state["after"] = row["_id"]
+        gone = ["to_fill"] + (["prefilled"] if row["data"].get("status") == "draft" else [])
+        if gone := [k for k in gone if k in row["data"]]:
+            hub.db.records.update({"_id": row["_id"]}, {"$unset": {f"data.{k}": "" for k in gone}})
+            cleared += 1
+    return {"documents_cleared": cleared, "more": len(rows) == hub.UPGRADE_BATCH}
+
+
 UPGRADES = {"dms-documents-are-pages": upgrade_documents_to_pages, "dms-13-spaces": upgrade_spaces,
-            "dms-57-body-to-comment": upgrade_body_to_comment}
+            "dms-57-body-to-comment": upgrade_body_to_comment, "dms-71-fields-from-file": upgrade_fields_from_file}
 
 ACTIONS = {"dms.ask-trainees": act_ask_trainees, "dms.withdraw-training": act_withdraw_training,
            "dms.training-overdue": act_training_overdue, "dms.open-training": act_open_training,

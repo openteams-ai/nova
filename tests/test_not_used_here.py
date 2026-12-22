@@ -219,7 +219,7 @@ def test_an_overlay_upgrade_does_not_overwrite_a_change_made_here(tmp_path, modu
     write(root / "pack.json", {**doc, "leave_out": {"workflows": ["yard-audit", "yard-close", "yard-survey"],
                                                         "views": ["yard-notes"]}})
     hub = Hub(state)
-    assert hub.pack_problem                                                 # on disk, not yet in force
+    assert hub.pack_problem is None and hub.overlay_state()["differs"]        # on disk, not yet in force
     assert hub._active_row("workflow", "yard-survey") and hub._active_row("workflow", "yard-audit")
     hub.review_pack(M(hub, LEE))
     out = hub.upgrade_pack(M(hub, KAI))

@@ -38,6 +38,39 @@ module. Set one up with `nova init --overlay <path or example name>`; an example
 directories of `$NOVA_OVERLAYS` (a path list), and a name found in more than one place is refused. Add `--demo` for demo
 records and open work.
 
+## Where an installed overlay lives
+
+Installing keeps the overlay's files in the organization's database, and Nova runs that copy from then on. The folder is
+only where the overlay came from: it may change, move or be deleted, and nothing of a change is used until it is reviewed
+and upgraded to. `nova overlay status` says when the folder differs from what is in force, and so does `nova serve`
+as it starts.
+
+```sh
+nova overlay review [<folder or name>] --as rana   # sign that you reviewed these files; they are kept, waiting
+nova overlay upgrade --as dr-amara                  # another policy owner puts exactly those into force
+nova overlay export /somewhere/<folder name>        # the copy in force, written out; `nova init --overlay` installs it
+```
+
+Without a folder, `review` reads the folder the overlay came from when it differs from the copy in force, else the copy in
+force itself (Nova's base organization, which the signed digest also covers, may have changed under it). An export holds
+the files **as they were reviewed**: what the organization changed in the web since (types, workflows, views) is not in
+them. The export folder has the overlay's folder name, which is its id and the prefix of its scripts' ids.
+
+Every file in the folder is kept (but `__pycache__` and compiled Python), at most 8 MB, and it travels in backups, seeds
+and the Settings export: put nothing in an overlay's folder that must not travel. So **a hidden file or folder** (a name
+starting with a dot, at any depth: `.env`, `.git`, `.secrets/`) **is refused**, as a link is; only `.gitignore`,
+`.gitattributes`, `.gitkeep` and the `.nova-converted.json` that `nova overlay convert` leaves at the top are kept. An
+overlay in a repository of its own therefore lives in a folder of that repository, not at its root (where `.git` is). A
+database set up before this whose folder holds one keeps no copy and goes on reading the folder, and says why; taking the
+file out is a change to the overlay, reviewed and upgraded to as any other.
+
+A seed carries the copy, and loading one runs it (`--overlay` names another to run in its place). A seed whose overlay
+has any `.py` in it is loaded only when pinned: `--sha256` or `NOVA_SEED_SHA256`, with the value `nova seed check` prints
+(the README, "Seeds").
+
+A database set up before this keeps its copy the next time Nova opens it, when the folder is there and is what was put into
+force; until then it reads the folder, so keep it in place for that one start.
+
 ## Definitions are JSON, with remarks and no comments
 
 A definition's text (every definition file of a module, an overlay, the base organization and a connector: `pack.json`,
@@ -2530,7 +2563,7 @@ status: never a field's value, a hidden input or a cookie.
 
 ```python
 OUTSIDE = {"openteams-sbir-topic": "the title and description of one solicitation topic and its solicitation, written by the agency"}
-UNREAD = {"openteams.sbir-fill-document": {"params": ["fields", "gaps", "agent", "by_kind", "outside"],
+UNREAD = {"openteams.sbir-fill-document": {"params": ["fields", "notes", "gaps", "agent", "by_kind", "outside"],
           "words": "writes the analyst agent's answers, as it wrote them, into one chunk of the fields of a submission's documents"}}
 ```
 

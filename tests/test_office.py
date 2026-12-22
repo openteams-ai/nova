@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from chrome_helper import chrome_json
 from conftest import M, dms_org, make_doc, a_document_space
 from nova import filetext
 from nova.hub import Denied, Invalid
@@ -1140,3 +1141,100 @@ def test_a_blank_kind_the_field_does_not_accept_is_refused_on_post(docs, mock_co
     assert code == 422 and b"kinds of blank file" in body
     assert not hub.read_record(rana, f"Document/{rec['id']}").get("file")
     assert _page(app, f"/records/Document/{rec['id']}/office/file/new", method="POST", body=b"kind=odt&name=Rota")[0] == 303
+
+
+def _watched(app, hub, ref, who="rana"):
+    """The record's page, and the address and stamp it watches its files by."""
+    page = _page(app, f"/records/{ref}", who)[2].decode()
+    got = re.search(r'id="content" data-files-watch="([^"]+)" data-files-stamp="([^"]+)"', page)
+    assert got, "the page does not watch its files"
+    return page, got[1], got[2].replace("&quot;", '"')
+
+
+def _asked(app, url, tag, who="rana"):
+    code, headers, _ = app.handle("GET", url, {"cookie": f"nova_as={who}", "host": "127.0.0.1:8204", "if-none-match": tag}, b"")
+    return code, headers.get("ETag")
+
+
+def test_a_save_that_changes_the_file_moves_the_stamp_the_open_page_watches_and_one_that_does_not_leaves_it(docs, mock_cool, monkeypatch):
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
+    app = App(hub, dev=True)
+    _, url, first = _watched(app, hub, ref)
+    assert url == f"/records/{ref}/files-stamp" and _asked(app, url, first) == (304, first)
+    assert _save(app.wopi, hub, ref, blob, "typed", exit_save=False)[0] == 200   # a working copy: the record is as it was
+    assert _asked(app, url, first) == (304, first)
+    assert _save(app.wopi, hub, ref, blob, "typed")[0] == 200
+    code, second = _asked(app, url, first)
+    assert code == 200 and second != first
+    held = hub.records.read(*ref.split("/", 1))["file"]["blob"]
+    assert _save(app.wopi, hub, ref, held, "typed")[0] == 200   # saved again with the same bytes
+    assert hub.records.read(*ref.split("/", 1))["file"]["blob"] == held
+    assert _asked(app, url, second) == (304, second) and _watched(app, hub, ref)[2] == second
+    code, _, _ = app.handle("GET", url, {"host": "127.0.0.1:8204"}, b"")   # nobody signed in
+    assert code != 200
+
+
+def test_the_open_page_redraws_its_parts_after_a_save_and_leaves_the_document_frame_alone(docs, mock_cool, monkeypatch):
+    """The page script, in headless Chrome, over the record's own page before and after a save: ``fetch`` answers as
+    the server did."""
+    from nova.web import assets
+    hub, ref, blob = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setenv("NOVA_WOPI_BASE", "http://172.17.0.1:8204")
+    app = App(hub, dev=True)
+    before, url, first = _watched(app, hub, ref)
+    assert _save(app.wopi, hub, ref, blob, "typed")[0] == 200
+    after, _, second = _watched(app, hub, ref)
+    # the open tab as it comes back holds parts that need the page's script: tabbed form parts, a slot picker, a row
+    # grid, a markdown box and a list's filter
+    wired = (
+        '<form id="w-form"><nav class="form-tabs"><a href="#w-one">One</a><a href="#w-two">Two</a></nav>'
+        '<fieldset id="w-one" class="tabpanel"><input name="a"></fieldset>'
+        '<fieldset id="w-two" class="tabpanel"><input name="b"></fieldset><button>Save</button></form>'
+        '<div data-slots><select data-slot-day><option value="">Any</option><option value="mon">Mon</option></select>'
+        '<select data-slot-with><option value="">Anyone</option></select><select data-slot-time><optgroup label="x">'
+        '<option value="1" data-day="mon">9</option><option value="2" data-day="tue">10</option></optgroup></select></div>'
+        '<div data-grid="g"><table><thead><tr><th>A</th></tr></thead><tbody><tr><td><input name="g.0.a"></td></tr>'
+        '</tbody></table><button type="button" data-grid-add hidden>Add a row</button></div>'
+        '<label>Notes<textarea class="markdown" id="w-md" name="notes"></textarea></label>'
+        '<form><select data-filter-field><option value="">(none)</option><option value="state">State</option></select>'
+        '<span data-filter-pick="state" hidden><select><option>Open</option></select></span></form>')
+    after, put = re.subn(r'<div class="rec-tab" id="tab-details">', lambda m: m[0] + wired, after)
+    assert put == 1
+    main = lambda page: re.search(r"<main[^>]*>.*</main>", page, re.S)[0]
+    stub = ("const AFTER=" + json.dumps(after).replace("</", "<\\/") + ", NEW=" + json.dumps(second) + ";"
+            "window.asked=[];"
+            "window.fetch=(u,o)=>{asked.push(u);const h=(o&&o.headers)||{};"
+            f"if(String(u)==={json.dumps(url)})return Promise.resolve(h['If-None-Match']===NEW"
+            "?{status:304,ok:false,headers:new Headers()}:{status:200,ok:true,headers:new Headers({ETag:NEW})});"
+            "return Promise.resolve({status:200,ok:true,headers:new Headers(),text:()=>Promise.resolve(AFTER)});};")
+    look = ("const tabs=()=>document.querySelector('#tabs').textContent,"
+            "head=()=>document.querySelector('figure[data-doc] .rec-file-head a[download]').getAttribute('href');"
+            "const frame=document.querySelector('iframe.doc-office'),src=frame.getAttribute('src'),was=[tabs(),head()];"
+            "const $=(s)=>document.querySelector(s),all=(s)=>document.querySelectorAll(s).length;"
+            "const used=()=>{"  # first as the redraw left them
+            "$('#w-form nav a[href=\"#w-two\"]').click();const day=$('[data-slot-day]');day.value='mon';"
+            "day.dispatchEvent(new Event('change'));$('[data-grid-add]').click();const by=$('[data-filter-field]');"
+            "by.value='state';by.dispatchEvent(new Event('change'));"
+            "const first={tab:[$('#w-one').hidden,$('#w-two').hidden],"
+            "off:$('[data-slot-time] option[value=\"2\"]').disabled,rows:all('[data-grid] tbody tr'),"
+            "editors:all('.rec-tab .md-editor'),pick:!$('[data-filter-pick]').hidden};"
+            # run again over the same nodes: nothing is made or bound twice (one click still adds one row)
+            "PH.wire(document);PH.wire($('.rec-tab'));$('[data-grid-add]').click();"
+            "return {...first,again:[all('[data-grid] tbody tr'),all('.rec-tab .md-editor'),all('#w-form .tab-next'),"
+            "all('[data-grid-remove]')]};};"
+            "setTimeout(()=>{const wired=used();document.getElementById('out').textContent=JSON.stringify({wired,was,now:[tabs(),head()],"
+            "same:frame===document.querySelector('iframe.doc-office')&&frame.getAttribute('src')===src,"
+            f"pages:asked.filter((u)=>String(u)!=={json.dumps(url)}&&!String(u).includes('/saves')).length}});}},20000);")
+    doc = ("<!doctype html><meta charset=utf-8><body>" + main(before) + "<pre id=out></pre>"
+           f"<script>{stub}</script><script>{assets.JS}</script>"
+           "<script>window.addEventListener('load',()=>{" + look + "});</script>")
+    got = chrome_json(doc=doc)
+    held = hub.records.read(*ref.split("/", 1))["file"]["blob"]
+    assert blob in got["was"][1] and held in got["now"][1]
+    assert got["was"][0] != got["now"][0]   # the History tab counts the new version
+    assert got["same"] is True
+    assert got["pages"] == 1   # one fetch of the page for one change, however often the stamp is asked
+    assert got["wired"] == {"tab": [True, False], "off": True, "rows": 2, "editors": 1, "pick": True, "again": [3, 1, 1, 3]}

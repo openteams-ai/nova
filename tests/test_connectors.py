@@ -328,10 +328,20 @@ def test_a_connector_that_changed_on_disk_is_not_run_until_reviewed(tmp_path):
     assert len(again.track.trusted({"action": "connector.refused"})) == 1
 
 
+def _upgraded(state):
+    """The overlay as its folder now says it, reviewed by one policy owner, put into force by another, opened again."""
+    from conftest import M
+    hub = Hub(state)
+    owners = [m["id"] for m in hub.members("person") if hub.is_policy_owner(m)]
+    hub.review_pack(M(hub, owners[0]))
+    hub.upgrade_pack(M(hub, owners[1]))
+    return Hub(state)
+
+
 def test_a_connector_the_overlay_names_but_nobody_installed_is_left_out(tmp_path):
     state, root, hub = _installed(tmp_path, attach="")
     _attach(root, 'connectors = ["beacon"]\n')
-    again = Hub(state)
+    again = _upgraded(state)  # the overlay that names it is put into force; the connector itself is still not installed
     assert "never installed" in again.connector_problems["beacon"] and again.pack.connectors == []
     assert "beacon.ping" not in again.pack.actions
 
@@ -347,7 +357,7 @@ def test_the_connector_s_settings_are_pinned_with_the_overlay_s_own(tmp_path):
     # the files then change: what was put into force holds until a reviewed upgrade
     defs.edit(root / "pack", lambda d: d["connectors"]["beacon"].update(site="south"))
     again = Hub(state)
-    assert conn.settings(again.pack, "beacon") == {"site": "north"} and again.pack_problem
+    assert conn.settings(again.pack, "beacon") == {"site": "north"} and again.overlay_state()["differs"]
 
 
 def test_a_changed_connector_is_reviewed_by_one_policy_owner_and_put_into_force_by_another(tmp_path):
@@ -388,7 +398,9 @@ def test_a_connector_the_overlay_names_later_is_reviewed_and_installed_by_two_po
     from nova.hub import Denied
     state, root, hub = _installed(tmp_path, attach="")
     _attach(root, 'connectors = ["beacon"]\n')
-    again = Hub(state)
+    (status,) = Hub(state).connector_status()  # the folder names it, not yet the overlay in force: already to be reviewed
+    assert status["id"] == "beacon" and status["waiting"] and status["installed"] is False
+    again = _upgraded(state)
     assert "never installed" in again.connector_problems["beacon"]
     (status,) = again.connector_status()
     assert status["id"] == "beacon" and not status["running"] and status["installed"] is False
@@ -540,7 +552,7 @@ def test_the_owner_installs_a_connector_the_overlay_names_later_alone_on_their_o
     from nova.hub import Denied
     state2, root2, hub2 = _installed(tmp_path, attach="")
     _attach(root2, 'connectors = ["beacon"]\n')
-    third = Hub(state2)
+    third = _upgraded(state2)
     lee = M(third, "lee")
     with pytest.raises(Denied, match="has not been reviewed by another"):
         third.install_connector(lee, "beacon", "unreviewed")

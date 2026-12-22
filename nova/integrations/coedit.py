@@ -56,6 +56,23 @@ people have the file open, the seat joins, finds the parent comment in the list 
 ``.uno:ReplyComment`` with the parent's ``Id`` and the words, reads back the ``comment`` Add that names the parent, and saves.
 The authority is the comment writer's right to comment (``Wopi.may_reply``), not to edit: a document in review takes a reply,
 track changes are left alone, and the save is the agent's comments-only version (``Wopi.commit(..., reply=True)``).
+The seat's save carries the whole document, with what people have typed and not saved. Where the writer may edit the draft
+the save is kept with those words, and the version names as its authors the people who have the document open to edit
+(``viewinfo:``; Collabora does not say who typed) and the agent. In review the writer may only comment: a save with changed
+words is refused, as before, and the reply stays in the session.
+
+**One fill-in field** (:meth:`Coedit.fill_blank`). In the open session of a Word file, the content control with a given tag is
+filled when it holds exactly the mark its caller names, and nothing else: the mark, the field's title and a drop-down's
+choices are the caller's, so this knows nothing of who marks blanks or why. The same authority as :meth:`Coedit.allow`. The
+fields are listed (``.uno:ExtractDocumentStructure``); the blank is selected by searching for the mark until the hit is the
+whole of a control of that title (``contentcontrol:`` says which control the cursor is in), the nth of them when several
+blanks share a title; its colour is taken off and the value typed over it, with track changes off for that moment and
+put back as they were. A drop-down refuses typing, so it takes one of its own choices by tag
+(``.uno:TransformDocumentStructure``), which is used for nothing else: it deletes a comment anchored inside a block control.
+The fields are listed again: the value is there and no other field changed, else what was written is taken back. Fields in
+a header, footer or footnote, and workbooks, are refused. A file with a field in a header or footer is refused whole,
+before anything is joined: CODE 26.04.5.2 ends its document process (a segfault in ``getCommandValues``) listing the
+fields of one whose header holds a field it does not show, which the file is after the editor has saved it.
 
 **Stopping.** Each check between steps asks ``Wopi.verify`` again: a switched-off agent's token fails, the steps made so far
 are undone in the session, and the socket closes. An edit has a time limit (``EDIT_SECONDS``); past it the same happens.
@@ -66,11 +83,14 @@ from __future__ import annotations
 import json
 import re
 import time
+import unicodedata
 import urllib.parse
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from html import unescape
 
 from .. import filecomments
+from .. import filetext
 from .. import ids as newid
 from ..hub import Denied, HubError, Invalid, NotFound
 from . import collabora as cool
@@ -91,9 +111,15 @@ UNDO_SECONDS = 10.0      # taking the steps back after a stop
 TEXT_KINDS = {"docx", "doc", "odt", "rtf"}  # what Writer opens
 SHEET_KINDS = {"xlsx", "ods"}               # what Calc opens: edited with set steps, a comment on each cell changed
 CELL_REPLY = 5.0         # the editor says which cell it went to
+MODIFIED = "statechanged: .uno:ModifiedStatus="   # whether the document holds changes nobody has saved
 LIST_SECONDS = 10.0      # the editor's list of the comments of the document
 REPLY_SECONDS = 60.0     # a reply, from the first join to the leave
 MAX_TEXT_READ = 4 * 1024 * 1024  # the words of a document read back for a check
+FILLED_KINDS = {"rich-text", "plain-text", "date", "drop-down-list", "combo-box"}  # the content controls fill_blank writes
+MAX_SEARCHES = 200       # hits of the mark looked at to find one blank
+CONTROL_WAITS = (0.5, 2.0)  # how long a hit waits to hear which control it is in, on the first and the second look
+UNDOS_AT_ONCE = 16       # steps a fill's take-back undoes between two looks at the fields
+FIELDS = "commandvalues command=.uno:ExtractDocumentStructure?filter:string=contentcontrol"
 
 PLAN_EXAMPLE = ('{"steps": [{"op": "replace", "find": "words as written", "with": "new words"}, '
                 '{"op": "insert", "after": "words as written", "text": "added words"}, '
@@ -314,6 +340,47 @@ def check_plan(plan) -> list[dict]:
     if problems:
         raise Invalid("; ".join(problems[:6]))
     return out
+
+
+def _one_line(v: str) -> str:
+    """Untrusted words as one line of plain text: a run of tabs and line breaks is one space, every other control character
+    (and a lone surrogate or a non-character, which no file holds) is dropped."""
+    v = re.sub(r"[\t\n\x0b\x0c\r\u0085\u2028\u2029]+", " ", v)
+    return "".join(c for c in v if unicodedata.category(c) not in ("Cc", "Cs") and c not in "\ufffe\uffff").strip()
+
+
+@dataclass
+class Blank:
+    """One fill-in field to write, as :meth:`Coedit.fill_blank` was asked, checked (:func:`check_blank`)."""
+    tag: str
+    value: str
+    mark: str
+    title: str
+    choices: tuple[str, ...]
+    outside: set = field(default_factory=set)  # (tag, id) of the fields that are not in the body
+    colours: dict = field(default_factory=dict)  # (tag, id) -> the colour of a field's words, as the file has it
+
+
+def check_blank(tag, value, mark, title="", choices=()) -> Blank:
+    """The blank to fill, when the arguments are what they must be; else :class:`Invalid` in words. ``value`` is untrusted:
+    it is kept as one line of plain text (:func:`_one_line`) of at most ``MAX_TEXT`` characters."""
+    if not isinstance(tag, str) or not tag or len(tag) > MAX_QUOTE:
+        raise Invalid("the field is named by its tag")
+    for name, words in (("mark", mark), ("title", title)):
+        if not isinstance(words, str) or words != _one_line(words) or len(words) > MAX_QUOTE or (name == "mark" and not words):
+            raise Invalid(f"the {name} is one line of at most {MAX_QUOTE} characters")
+    if not isinstance(value, str):
+        raise Invalid("the value is text")
+    value = _one_line(value)
+    if not value:
+        raise Invalid("the value is empty")
+    if len(value) > MAX_TEXT:
+        raise Invalid(f"the value is longer than {MAX_TEXT} characters")
+    if mark in value:
+        raise Invalid("the value holds the mark, so the field would still read as blank")
+    if isinstance(choices, str) or not all(isinstance(c, str) for c in choices):
+        raise Invalid("the choices are a list of texts")
+    return Blank(tag=tag, value=value, mark=mark, title=title, choices=tuple(choices))
 
 
 def report_words(steps: list[dict], result: dict) -> str:
@@ -575,6 +642,54 @@ class Coedit:
     def _file_of(self, row: dict, rec: dict, rtype: str) -> tuple[str, dict]:
         return file_of(self.hub, row, rec, rtype)
 
+    # -------------------------------------------------------------------------------------------- the seat
+    def _seat(self, ed: Edit, **marks):
+        """The session told of this edit (``marks``), a token for it, and the socket that will join: ``(sock, docurl)``.
+        The token is for this mention's file and this edit only."""
+        w = self.wopi
+        w.db.update({"_id": ed.sess["_id"]},
+                    {"$set": {f"coedit.{ed.id}": {"mention": ed.mention["id"], "by": ed.agent["id"], **marks}}})
+        ed.token, ed.ttl = w.issue(ed.agent, ed.sess["_id"], write=True, origin=w.cool.origin,
+                                   ttl=int(self.edit_seconds) + 120, mention=ed.mention["id"], edit=ed.id)
+        docurl = (f"{w.cool.wopi_base}/wopi/files/{ed.sess['_id']}?access_token={urllib.parse.quote(ed.token)}"
+                  f"&access_token_ttl={ed.ttl}")
+        return self.transport(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=ed.deadline), docurl
+
+    def _leave(self, ed: Edit, sock) -> None:
+        sock.leave()
+        self.wopi.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})
+
+    # -------------------------------------------------------------------------------------------- whose words a save carries
+    def _note(self, ed: Edit, **seen) -> None:
+        """Keep what the seat has seen in the session's entry for this edit, where ``Wopi._put_file`` reads it."""
+        self.wopi.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}.{k}": v for k, v in seen.items()}})
+
+    def _reading(self, ed: Edit, sock) -> None:
+        """After joining and before the seat changes anything: whether the session holds changes nobody has saved, and who
+        has it open to edit. Only then are those people authors of what the seat saves (``Wopi._carries``). The editor tells
+        a view that joins (``ModifiedStatus``), and tells it again when a person's change makes it so; not told counts as
+        unsaved. An autosave clears it: what it took is in Nova by then, with the person whose token carried it named. But a
+        save Collabora made with the seat's own token before this reading named nobody (``early``): it counts as unsaved.
+
+        Changes made after this reading are told apart from the seat's own by what is saved: a reply changes no words, a
+        fill writes only its value over its mark, a cell edit only its cells, and a text edit compares the words it reads
+        before each step and before the save with the words it left (:meth:`_watch`). Not seen: a change of formatting alone
+        made after the reading, and, in a text edit, words typed after it in a header, a footer or a footnote."""
+        sock.settle(SETTLE_SECONDS)      # what the editor has to say of the latest typing is taken in
+        sock.wait(lambda m: m.startswith(MODIFIED), CELL_REPLY, "whether it is saved", required=False)
+        told = next((m for m in reversed(sock.log) if m.startswith(MODIFIED)), "")
+        entry = ((self.wopi.db.get(ed.sess["_id"]) or {}).get("coedit") or {}).get(ed.id) or {}
+        self._note(ed, unsaved=bool(entry.get("early")) or told != MODIFIED + "false", views=self._editing_views(sock))
+
+    @staticmethod
+    def _watch(sock, words: str) -> None:
+        """The words as a text edit reads them before it changes them, or before it saves: other than it last left them
+        (``sock.left``), a person has changed them (``sock.person``)."""
+        words = words.replace(ZWJ, "")
+        if getattr(sock, "left", words) != words:
+            sock.person = True
+        sock.left = words
+
     # -------------------------------------------------------------------------------------------- the edit
     def edit(self, mention_id: str, plan) -> dict:
         """Apply ``plan`` to the document the mention is about, as tracked changes by the mentioned agent, then save and
@@ -587,14 +702,8 @@ class Coedit:
         hub, w = self.hub, self.wopi
         who, run = ed.agent, ed.mention.get("run")
         base = {"mention": mention_id, "edit": ed.id, **_step_of(ed.mention)}
-        # the token is for this mention's file and this edit only; the session names the edit it is for
-        w.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}": {"mention": mention_id, "by": who["id"]}}})
-        ed.token, ed.ttl = w.issue(who, ed.sess["_id"], write=True, origin=w.cool.origin,
-                                   ttl=int(self.edit_seconds) + 120, mention=mention_id, edit=ed.id)
-        docurl = (f"{w.cool.wopi_base}/wopi/files/{ed.sess['_id']}?access_token={urllib.parse.quote(ed.token)}"
-                  f"&access_token_ttl={ed.ttl}")
         result = {"edit": ed.id, "steps": [], "applied": 0, "saved": False, "version": None, "stopped": ""}
-        sock = self.transport(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=ed.deadline)
+        sock, docurl = self._seat(ed)
         done: list[int] = []     # the undo steps each applied step added (so a stop can take them back)
         track_was: bool | None = None
         try:
@@ -603,6 +712,10 @@ class Coedit:
             book = state["kind"] == "spreadsheet"
             if not state["text"] and not book:
                 raise Stopped("kind", "Collabora did not open this as a text document or a workbook, which is all the agent edits")
+            if not book:   # read before the flag is: what is typed before this read makes the flag, what is typed after it differs
+                self._watch(sock, self._words(sock))
+            self._reading(ed, sock)
+            cells: list[list[str]] = []   # the cells set, for a workbook
             if not book:   # (a workbook has no change tracking: its cells carry a comment each)
                 track_was = state["track"]
                 if track_was is None:
@@ -616,6 +729,8 @@ class Coedit:
                     undo = self._apply(sock, who, st)
                     out.update(applied=True, why="")
                     done.append(undo)
+                    if st["op"] == "set":
+                        cells.append([st.get("sheet") or self._sheets(sock)[0][0], st["cell"]])
                 except StepNotApplied as exc:
                     out.update(applied=False, why=str(exc))
                 result["steps"].append(out)
@@ -627,6 +742,10 @@ class Coedit:
                 self._set_track(sock, False)
                 track_was = None  # put back
             if result["applied"]:
+                if book:
+                    self._note(ed, cells=cells)
+                else:
+                    self._watch(sock, self._words(sock))
                 self._save(ed, sock, result)
         except Stopped as exc:
             result["stopped"] = exc.why
@@ -636,9 +755,274 @@ class Coedit:
                                                       data={**base, "kind": exc.kind, "why": exc.why[:300],
                                                             "applied": result["applied"]}))
         finally:
-            sock.leave()
-            w.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})
+            self._leave(ed, sock)
         return result
+
+    # -------------------------------------------------------------------------------------------- one fill-in field
+    def fill_blank(self, mention_id: str, tag: str, value: str, *, mark: str, title: str = "", choices=()) -> dict:
+        """Write ``value`` into the fill-in field ``tag`` of the Word file the mention is about, in its open session, when the
+        field holds exactly ``mark``; then save, as the mentioned agent, and leave. ``title`` is the field's title (its alias),
+        ``choices`` a drop-down's list, which ``value`` must be one of. Every field with that tag is filled, or none is.
+
+        Returns ``{edit, applied, why, saved, version, stopped}``: ``why`` says why it was not applied (``not blank`` when the
+        field holds anything but the mark), ``stopped`` why it ended without a save. Raises :class:`Invalid` for arguments
+        that cannot be, and :class:`EditRefused` when the agent may not edit (:meth:`allow`) or the file is not a Word file,
+        before anything is joined."""
+        blank = check_blank(tag, value, mark, title, choices)
+        ed = self.allow(mention_id)
+        hub, w = self.hub, self.wopi
+        who, run = ed.agent, ed.mention.get("run")
+        base = {"mention": mention_id, "edit": ed.id, **_step_of(ed.mention)}
+        if cool.extension(ed.sess["name"], ed.sess.get("contentType") or "") != "docx":
+            why = f"{ed.sess['name']} is not a Word file (.docx): only a Word file's fill-in fields are filled"
+            hub.db.surviving(lambda: hub.track.append(who, "coedit.refused", ed.ref, run_id=run, data={**base, "why": why[:300]}))
+            raise EditRefused(why)
+        result = {"edit": ed.id, "applied": False, "why": "", "saved": False, "version": None, "stopped": ""}
+
+        def noted():
+            hub.track.append(who, "coedit.step", ed.ref, run_id=run, data={
+                **base, "n": 1, "op": "fill_blank", "tag": blank.tag, "applied": result["applied"], "why": result["why"][:300]})
+        held = hub.db.get_file(w.current_blob(ed.sess))
+        outside = filetext.docx_outside_controls(held[0]) if held else []
+        blank.colours = filetext.docx_control_colours(held[0]) if held else {}
+        blank.outside = {(tag_, id_) for _, tag_, id_ in outside}
+        if any(where in ("header", "footer") for where, _, _ in outside):
+            # listing the fields of such a file, once the editor has saved it, ends the editor's process for everyone in it
+            result["why"] = ("this document has a fill-in field in a header or footer: such a field is not filled, and nor is "
+                             "any other of the document, as the editor crashes listing its fields")
+        elif any(t == blank.tag for t, _ in blank.outside):
+            result["why"] = "a field in a footnote is not filled"
+        if result["why"]:
+            noted()
+            return result
+        sock, docurl = self._seat(ed)
+        written: dict = {}    # {index: the colour it had} of the fields written, filled in as they are
+        try:
+            sock.join(docurl)
+            if not self._read_state(sock)["text"]:
+                raise Stopped("kind", "Collabora did not open this as a text document")
+            self._alive(ed, sock)
+            self._reading(ed, sock)
+            try:
+                self._write_blank(ed, sock, blank, written)
+                result["applied"] = True
+            except StepNotApplied as exc:
+                result["why"] = str(exc)
+            noted()
+            if result["applied"]:
+                self._alive(ed, sock)
+                saved = {"applied": 1}
+                self._note(ed, filled={"mark": blank.mark, "value": blank.value, "n": len(written)})
+                self._save(ed, sock, saved)
+                result.update(saved=True, version=saved["version"])
+        except Stopped as exc:
+            result["stopped"] = exc.why
+            if written and not result["saved"] and self._take_blank_back(sock, blank, written):
+                result["applied"] = False
+            hub.db.surviving(lambda: hub.track.append(who, "coedit.stopped", ed.ref, run_id=run, data={
+                **base, "kind": exc.kind, "why": exc.why[:300], "applied": int(result["applied"])}))
+        finally:
+            self._leave(ed, sock)
+        return result
+
+    @staticmethod
+    def _fields(sock) -> list[dict]:
+        """The content controls of the document as the session holds it now, in the editor's order: ``{id, tag, alias,
+        content, type}`` each."""
+        at = sock.send(FIELDS)
+        got = sock.wait(lambda m: m.startswith("commandvalues:") and "DocStructure" in m, STEP_SECONDS,
+                        "the fields of the document", since=at)
+        try:
+            found = json.loads(got[len("commandvalues:"):])["DocStructure"]
+            keys = sorted((k for k in found if k.startswith("ContentControls.ByIndex.")), key=lambda k: int(k.rsplit(".", 1)[1]))
+            return [{"id": str(found[k].get("id", "")), **{n: str(found[k].get(n) or "") for n in ("tag", "alias", "content", "type")}}
+                    for k in keys]
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise Stopped("lost", "Collabora's list of the document's fields could not be read") from exc
+
+    def _select_blank(self, sock, blank: Blank, i: int, words: str) -> dict:
+        """Select ``words``, which are the whole of field number ``i``: what the editor says of the control it is in.
+        :class:`StepNotApplied` when the field no longer holds them, or the search does not reach it."""
+        now = self._fields(sock)
+        if i >= len(now) or now[i]["content"] != words:
+            raise StepNotApplied("not blank: the field changed while it was being filled")
+        # the fields before it with the same title and the same words are found first: it is the nth such hit
+        nth = sum(1 for c in now[:i + 1] if (c["alias"], c["content"]) == (blank.title, words)
+                  and (c["tag"], c["id"]) not in blank.outside)
+        for wait in CONTROL_WAITS:
+            got = self._search_control(sock, words, blank.title, nth, wait)
+            if got is not None:
+                sock.settle(SETTLE_SECONDS)      # the editor takes the selection in: a command sent at once can be dropped
+                return got
+        raise StepNotApplied("the field was not found in the text of the document")
+
+    def _search_control(self, sock, words: str, title: str, nth: int, wait: float) -> dict | None:
+        """Search ``words`` from the start until the ``nth`` hit that is the whole of a control titled ``title``; what the
+        editor says of that control, or None."""
+        def said(m: str) -> dict:
+            try:
+                return json.loads(m[len("contentcontrol:"):]) if m.startswith("contentcontrol:") else {}
+            except ValueError:
+                return {}
+        start = sock.mark()
+        sock.send_uno(".uno:GoToStartOfDoc")
+        first = None
+        for _ in range(MAX_SEARCHES):
+            at = sock.send_uno(".uno:ExecuteSearch", {"SearchItem.SearchString": _s(words), "SearchItem.Command": _l(FIND),
+                                                      "SearchItem.Backward": {"type": "boolean", "value": False}})
+            got = sock.wait(lambda m: m.startswith(("searchresultselection:", "searchnotfound:")), STEP_SECONDS,
+                            "the field to be found", since=at)
+            if got.startswith("searchnotfound:"):
+                return None
+            try:
+                rect = json.loads(got[len("searchresultselection:"):])["searchResultSelection"][0]["rectangles"]
+            except (ValueError, KeyError, IndexError, TypeError):
+                return None
+            if rect == first:      # the search has come round to the start again
+                return None
+            first = first or rect
+            # the control's rectangles are the hit's own only when it holds these words and nothing else
+            hit = sock.wait(lambda m: said(m).get("rectangles") == rect, wait, "the control", since=start, required=False)
+            if hit is None:        # the editor says nothing when the cursor is where it last said it was
+                last = next((m for m in reversed(sock.log) if m.startswith("contentcontrol:")), "")
+                hit = last if said(last).get("rectangles") == rect else None
+            if hit is not None and said(hit).get("alias", "") == title:
+                nth -= 1
+                if nth == 0:
+                    return said(hit)
+        return None
+
+    @contextmanager
+    def _untracked(self, sock):
+        """Track changes off while the block runs, and as they were afterwards, however it ends."""
+        was = self._read_state(sock)["track"]
+        if was is None:
+            raise Stopped("lost", "Collabora did not say whether track changes are on, so nothing is changed")
+        try:
+            if was:
+                self._set_track(sock, False)
+            yield
+        except BaseException:
+            if was:      # best effort: what failed may be the socket
+                try:
+                    sock.deadline = max(sock.deadline, time.monotonic() + UNDO_SECONDS)
+                    sock.settle(SETTLE_SECONDS)
+                    if not self._read_state(sock)["track"]:
+                        self._set_track(sock, True)
+                except (Stopped, OSError, coolws.Closed):
+                    pass
+            raise
+        if was:
+            self._set_track(sock, True)
+
+    def _write_blank(self, ed: Edit, sock, blank: Blank, written: dict) -> None:
+        """Fill the field, noting in ``written`` (``{index: colour it had}``) each one as it is written, so that a stop can
+        take them back. :class:`StepNotApplied`, with the document as it was, when it is not blank, cannot be written, or
+        the fields read back are not the ones asked."""
+        before = self._fields(sock)
+        mine = [i for i, c in enumerate(before) if c["tag"] == blank.tag and (c["tag"], c["id"]) not in blank.outside]
+        if not mine:
+            raise StepNotApplied("there is no fill-in field with that tag in the body of the document")
+        if any(before[i]["content"] != blank.mark for i in mine):
+            raise StepNotApplied("not blank: the field does not hold the mark alone")
+        if any(before[i]["alias"] != blank.title for i in mine):
+            raise StepNotApplied("the field with that tag has another title")
+        kinds = {before[i]["type"] for i in mine}
+        listed = "drop-down-list" in kinds
+        if not kinds <= FILLED_KINDS or (listed and len(kinds) > 1):
+            raise StepNotApplied(f"a {' and '.join(sorted(kinds))} field is not filled")
+        if listed and blank.value not in blank.choices:
+            raise StepNotApplied("the value is not one of the choices of the list")
+        with self._untracked(sock):
+            try:
+                for i in mine:
+                    self._alive(ed, sock)
+                    control = self._select_blank(sock, blank, i, blank.mark)
+                    if listed and "items" in control and blank.value not in control["items"]:
+                        raise StepNotApplied("the value is not one of the choices of the list")
+                    written[i] = blank.colours.get((before[i]["tag"], before[i]["id"]))
+                    sock.send_uno(".uno:Color", {"Color.Color": _l(-1)})      # the mark's colour is not the value's
+                    if not listed:
+                        sock.send_uno(".uno:InsertText", {"Text": _s(blank.value)})
+                if listed:
+                    self._set_by_tag(sock, blank.tag, blank.value)
+                after = self._fields(sock)
+                want = [blank.value if i in mine else c["content"] for i, c in enumerate(before)]
+                if [c["content"] for c in after] != want:
+                    other = any(i not in mine and c["content"] != want[i] for i, c in enumerate(after[:len(want)]))
+                    raise StepNotApplied(("another field changed while it was written" if other else
+                                          "the editor did not write the value as asked") + ", so it was taken back")
+            except (StepNotApplied, Stopped) as exc:
+                if written and not self._blank_again(sock, blank, before, written) and isinstance(exc, StepNotApplied):
+                    raise Stopped("lost", "the field could not be put back as it was, so nothing is saved") from exc
+                raise
+
+    @staticmethod
+    def _set_by_tag(sock, tag: str, value: str) -> None:
+        """The content of the drop-down lists tagged ``tag``. For a drop-down only: the command deletes a comment anchored
+        inside a block control."""
+        sock.send_uno(".uno:TransformDocumentStructure",
+                      {"DataJson": _s(json.dumps({"Transforms": {f"ContentControls.ByTag.{tag}": {"content": value}}}))})
+
+    def _blank_again(self, sock, blank: Blank, before: list[dict], written: dict) -> bool:
+        """Put the fields ``written`` (``{index: the colour it had}``) back to the mark: whether they are. The commands are
+        undone. Where a person has typed since, the editor undoes none or only some of them, so the mark is written over
+        what is left of the agent's words (a drop-down's by tag, which loses the mark's colour). A field whose words are a
+        person's own by then is left as it is."""
+        sock.deadline = max(sock.deadline, time.monotonic() + UNDO_SECONDS)
+        now = self._fields(sock)
+        # the fields that hold what the seat left: those it meant to write, and one it wrote by mistake
+        left = {i: c["content"] for i, c in enumerate(now) if i < len(before) and before[i]["content"] == blank.mark
+                and c["content"] != blank.mark and (i in written or c["content"] == blank.value)}
+
+        def unlike() -> dict:
+            read = self._fields(sock)
+            return {i: read[i]["content"] for i in left if i >= len(read) or read[i]["content"] != blank.mark}
+        # the editor keeps a step for about every word typed. The seat has made no other change and the editor does not
+        # undo another view's, so more than enough are sent at once, until the fields stop changing
+        was = None
+        for _ in range(len(blank.value) // UNDOS_AT_ONCE + len(written) + 2):
+            now = unlike()
+            if not now or now == was:
+                break
+            was = now
+            for _ in range(UNDOS_AT_ONCE):
+                sock.send_uno(".uno:Undo")
+        # a field partly undone holds the first words of what the seat left, or of the value it wrote before that
+        stuck = {i: words for i, words in unlike().items() if left[i].startswith(words) or blank.value.startswith(words)}
+        listed = before[next(iter(written))]["type"] == "drop-down-list"
+        try:
+            if stuck and listed:
+                self._set_by_tag(sock, blank.tag, blank.mark)
+            else:
+                for i, words in stuck.items():
+                    self._select_blank(sock, blank, i, words)
+                    sock.send_uno(".uno:InsertText", {"Text": _s(blank.mark)})
+            for i, colour in written.items():
+                if colour is None or listed:      # the editor colours no words of a list: its mark's colour returns by undo only
+                    continue
+                self._select_blank(sock, blank, i, blank.mark)
+                sock.send_uno(".uno:Color", {"Color.Color": _l(colour)})
+        except StepNotApplied:
+            pass        # the field is a person's by now, or was not reached: what it holds is read below
+        read = self._fields(sock)
+        return all(i < len(read) and read[i]["content"] == blank.mark for i in {*left, *written})
+
+    def _take_blank_back(self, sock, blank: Blank, written: dict) -> bool:
+        """A stop after the field was filled and before it was saved: put the mark back, best effort (the socket may be what
+        failed). Whether it is back."""
+        try:
+            sock.deadline = time.monotonic() + UNDO_SECONDS
+            with self._untracked(sock):
+                before = self._fields(sock)
+                ours = {i: c for i, c in written.items() if i < len(before) and before[i]["content"] == blank.value}
+                if len(ours) != len(written):
+                    return False      # already put back, or a person's words by now
+                for i in ours:
+                    before[i] = {**before[i], "content": blank.mark}
+                return self._blank_again(sock, blank, before, ours)
+        except (Stopped, OSError, coolws.Closed):
+            return False
 
     # -------------------------------------------------------------------------------------------- a reply in a comment thread
     def allow_reply(self, reply: dict) -> Edit:
@@ -698,8 +1082,9 @@ class Coedit:
         """Send the agent's answer ``reply`` (``{mention, author, ref, field, name, parent, text}``, as ``office_replies`` holds
         it) into the open session as a reply under its parent comment, save, and leave. Returns ``{live, saved, why}``:
         ``live``: the reply was added in the session and read back (people in the session have it); ``saved``: it is also
-        the agent's comments-only version of the record; ``why``: in words, when either did not happen. Nothing is joined
-        when the agent may not answer: ``why`` says so."""
+        a version of the record (the agent's comments-only one, or, when it carries words people typed and the comment's
+        writer may edit, one that names the people who have it open to edit as authors beside the agent: :meth:`_reading`);
+        ``why``: in words, when either did not happen. Nothing is joined when the agent may not answer: ``why`` says so."""
         out = {"live": False, "saved": False, "why": "", "edit": ""}
         try:
             ed = self.allow_reply(reply)
@@ -710,18 +1095,14 @@ class Coedit:
         out["edit"] = ed.id
         who, run = ed.agent, ed.mention.get("run")
         base = {"mention": ed.mention["id"], "edit": ed.id}
-        w.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}": {"mention": ed.mention["id"], "by": who["id"], "reply": True}}})
-        ed.token, ed.ttl = w.issue(who, ed.sess["_id"], write=True, origin=w.cool.origin, ttl=int(self.edit_seconds) + 120,
-                                   mention=ed.mention["id"], edit=ed.id)
-        docurl = (f"{w.cool.wopi_base}/wopi/files/{ed.sess['_id']}?access_token={urllib.parse.quote(ed.token)}"
-                  f"&access_token_ttl={ed.ttl}")
-        sock = self.transport(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=ed.deadline)
+        sock, docurl = self._seat(ed, reply=True)
         try:
             sock.join(docurl)
             state = self._read_state(sock)
             if not state["text"]:
                 raise Stopped("kind", "Collabora did not open this as a text document")
             parent = self._parent_in(sock, ed, reply["parent"])
+            self._reading(ed, sock)
             at = sock.send_uno(".uno:ReplyComment", {"Id": _s(str(parent)), "Text": _s(reply["text"])})
             try:
                 sock.wait(lambda m: _added_reply(m, reply["text"], parent), STEP_SECONDS, "the reply to be added", since=at)
@@ -734,6 +1115,7 @@ class Coedit:
             hub.track.append(who, "coedit.replied", ed.ref, run_id=run, data={**base, "parent": reply["parent"]})
             try:
                 self._alive(ed, sock)
+                sock.settle(SETTLE_SECONDS)
                 self._save(ed, sock, {"applied": 1})
                 out["saved"] = True
                 self._noted(ed, reply)
@@ -746,9 +1128,19 @@ class Coedit:
             hub.db.surviving(lambda: hub.track.append(who, "coedit.stopped", ed.ref, run_id=run, data={
                 **base, "kind": exc.kind, "why": exc.why[:300], "applied": 0}))
         finally:
-            sock.leave()
-            w.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})
+            self._leave(ed, sock)
         return out
+
+    @staticmethod
+    def _editing_views(sock) -> list[str]:
+        """The members who have the document open to edit, as the editor last told (``viewinfo:``)."""
+        for m in reversed(sock.log):
+            if m.startswith("viewinfo:"):
+                try:
+                    return sorted({str(v["userid"]) for v in json.loads(m[len("viewinfo:"):]) if str(v.get("readonly")) != "1"})
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    return []
+        return []
 
     def _is_there(self, sock, ed: Edit, parent: str, reply: dict) -> bool:
         """Whether the session lists the reply (the agent's, under ``parent``, with its words) now: asked once, past the limit."""
@@ -871,6 +1263,7 @@ class Coedit:
         quote, words = OPS[op]
         passage, new = st[quote], st[words]
         before = self._words(sock)
+        self._watch(sock, before)
         n = before.count(passage)
         if n != 1:
             raise StepNotApplied("the passage is not in the document" if n == 0
@@ -907,6 +1300,7 @@ class Coedit:
         elif after != expect:
             self._undo(sock, 1)
             raise StepNotApplied("the editor did not make the change that was asked, so it was taken back")
+        sock.left = expect.replace(ZWJ, "")
         return 1
 
     # -------------------------------------------------------------------------------------------- a cell of a workbook
@@ -1079,6 +1473,7 @@ class Coedit:
         if self._words(sock).replace(ZWJ, "") != expect:
             self._back_to(sock, before, made + 1)
             raise StepNotApplied("the editor did not make the row that was asked, so it was taken back")
+        sock.left = expect
         return made
 
     def _back_to(self, sock, before: str, most: int) -> None:
@@ -1115,6 +1510,7 @@ class Coedit:
         w, hub = self.wopi, self.hub
         if time.monotonic() >= sock.deadline:
             raise Stopped("time", "the time allowed for this edit ran out")
+        self._note(ed, later=self._editing_views(sock), changed=bool(getattr(sock, "person", False)))
         sess = w.db.get(ed.sess["_id"])
         counted = int(sess.get("saves") or 0)
         was = self._version(ed)

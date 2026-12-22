@@ -136,7 +136,7 @@ keeping it, a decline of the proposal, is not signed).
   person who saved, with that comment as the quote, as in a comment on the record (someone who may not read the document is
   not mentioned, and the same mention is not sent again on the next save). A comment written and left, or a spreadsheet's or
   presentation's (which hold no link), sends no notice. The file is untrusted: what is read from it is limited as a file's
-  words are (`nova/filecomments.py`).
+  words are (`nova/filecomments.py`). A fill may also leave comments at a draft's fields (see **Comments left by a fill**).
   In review the document is locked, but whoever the approval is given to (or took) opens a Word, Excel, PowerPoint or
   OpenDocument file with editing so that they can comment in it (`comment_by`, core 1.43; the page says "In review: your
   comments are kept; changes to the text are not."). A save is kept only when the document's words are unchanged apart from
@@ -232,7 +232,8 @@ written; Nova converts it once, which adds them, and fills it again.
 ## Fill in a draft's own fields (version 20)
 
 A document made from a Word template (by **Use this template**, or `dms.make-package` from a workflow) is a draft that keeps
-the template's guidance in its fields and is marked **Fields still to fill** (`to_fill`, set only for such a copy). Its owner,
+the template's guidance in its fields. Which fields are still to fill is read from the file alone, never kept on the record.
+Its owner,
 or anyone who may write documents, starts **Fill in its fields** (`dms-document-fill`) on its page. The button is offered
 while the document is a draft whose own Word file has a field still to fill, read from the file whatever way it came (made
 from a template, attached later, saved in the office editor), by the workflow's `offer_by_guard`: the page offers the start
@@ -240,19 +241,19 @@ only where its start guard would let this person start it. A card on the page, *
 and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx` or `.xlsx` file, has no field
 left to fill, or (for a Word file) Collabora is not set up: the start is refused in a sentence.
 
-1. **Its fields are read** (`dms.document-fields`): the same tag, name, kind, count and surrounding words as for a template,
+1. **Its fields are read** from the file each time the form is shown (the provider `dms-document-fields`): the same tag, name, kind, count and surrounding words as for a template,
    from the draft's own file. A workbook is read the same way: one form field for each `fill_` name of a single cell (titled by the
    name in words, with where the cell is, the words beside it and the sheet's own input message), and its cells are written by Nova
    itself (no Collabora). A `fill_` name that is a table of rows is not asked: it is said, and written in the office editor. A cell
    marked {REQUIRES INPUT} is asked like an empty one, and its red goes when it is given words. A number or date cell refuses words
    that are not one, in the dialog.
 2. **The values are supplied**: a document author, or an agent in the document authors' group and the skill
-   `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds below it (and, for a value Nova filled when the package was made, where it came
-   from: "Filled from SBIR-12", or, when a member wrote it from the documents it read, "Filled by Ana from DOC-12 and DOC-31" or "Written by Ana, no document named"; the mark goes once a person writes different words in the field), as for a template (a field left empty stays as it is). A draft with no fill-in field (no content control with a tag) is refused
+   `dms-document-values`, gives the words for each field, each asked on its own by its Title with what it holds in its box (and, for a value Nova filled when the package was made, where it came
+   from: "Filled from SBIR-12", or, when a member wrote it from the documents it read, "Filled by Ana from DOC-12 and DOC-31" or "Written by Ana, no document named"). That is kept on the history event of the write that put the words there, and said only while the field still holds them. A field that already holds words starts with them in its box, after the unfilled ones, folded under **Already filled**. A box left empty or unchanged writes nothing, and a field changed in the file after the form was shown is named to whoever answered and left as the file has it. A draft with no fill-in field (no content control with a tag) is refused
    before anything starts: it is written in on its page.
 3. **The draft is filled in place** (`dms.fill-document`): Collabora writes each field, the draft's file is replaced by the
-   filled one (a new version of the same record, as a saved edit is; nothing is copied and it stays a draft) and the mark clears
-   once no field is left showing its guidance. A field given `""` keeps its guidance, and the mark stays.
+   filled one (a new version of the same record, as a saved edit is; nothing is copied and it stays a draft). A field given
+   `""` keeps what it has.
 
 `dms.fill-document` may also be called from any workflow's edge, with `document` (the draft; the run's record when not given)
 and `values` (a JSON object keyed by tag; a tag left out stays as it is), or `answer` (`{{<task>}}`, the answer of a task
@@ -424,6 +425,8 @@ Tag, Title, What goes in it, Example, Kind (short text, narrative, number, date 
   of the next one. A workbook is read once for each file (the cache is its hash).
 - **`field_definitions.value_problems(definition, words)`** says in words why an answer does not fit its kind, limit or choices; an empty
   answer fits.
+- **The fill-in form** (version 74) says beside a field with a limit in characters or words how long the words it holds are ("Now
+  1,680 of 3,000 characters."), counted as `value_problems` counts them; nothing for a field that is empty or marked.
 
 ### Refresh and check (version 65)
 
@@ -474,6 +477,39 @@ else in the file changes; a blank value leaves the shape. Tables, charts and pic
   fields** (`dms.fill-document`) and the agent's package fill (`package_fields`) fill it as they do a Word file; the agent's
   `{REQUIRES INPUT}` marks, in red, a shape it cannot fill.
 - The templates' text says "Word, Excel or PowerPoint template" where it names the kinds.
+
+## Comments left by a fill (version 74)
+
+`package_fields.fill_document` and `fill_package` take `notes`, a list of `{"keys": [field key, ...], "text": words}`. After the
+values and the `{REQUIRES INPUT}` marks are written, each note becomes **one comment** in the file, by the member named in `by`
+(else the one filling), at the first of its keys that is a field of the file and can hold one. The values, the marks and the
+comments are one new version, made also when a call only adds comments, and the history says how many comments were added.
+
+- **Word**: a comment at the field (around a field in a sentence; inside the first and last paragraph of one on a line of its
+  own). Word keeps comments for the body alone, so a field in a header, a footer or a text box, or one that holds table cells or
+  rows, takes none. Each comment can be answered in Collabora as any other. A comment is known by its author, its date to the
+  second and what it replies to, so each new one is dated a second of its own: the time of the fill and on from there, past
+  every second that member already has a comment at in the file. A reply therefore lands under the one it answers.
+- **Excel**: a note on the field's cell (a range's first cell), made by Nova as Excel's classic note. A cell has one note: a cell
+  that has one already is passed over for the note's next field, and two notes of one call on one cell are one. Every `@` is
+  taken out of a note, since a typed `@name` in a workbook mentions that person.
+- **PowerPoint**: none.
+- A note about more than one field ends `Also: <title>, <title>` (at most 12, then `and N more`). A comment is at most 5,000
+  characters, and control characters are taken out of it.
+- With `notes` given (an empty list too), the fields the template's definitions say a person answers, when this call marks them,
+  get one comment: "The template says a person answers this field."
+- The answer holds `noted` (the comments added), `unplaced` (the notes that could not be placed) and `note_keys`: for each
+  comment added to a Word file (the person fields' too), `{"key": ..., "keys": [...]}`, the comment's key as `comments_in` gives
+  it (what a reply names) and the note's fields that are in the file. It is empty for a workbook. `fill_package` answers it for
+  each document. When nothing changes but a
+  note could not be placed, no version is written and the answer still says so. A document that is not a draft, or has no file
+  Nova fills, answers nothing. Without `notes`, filling is as it was.
+
+Writing a field keeps the comments at it: the writers in `lib/word_controls.py` put the comment's marks back around the new
+words. Collabora's own fill drops a comment marked inside a field it writes, so **Fill in its fields** has Nova write a field
+that holds one and leaves the others to Collabora. Collabora, saving a file, also leaves only the first paragraph inside a
+field that holds several and puts the others after it, so a document with such a field has every field written by Nova. The words of a comment are escaped and never read as anything but words; the
+writers are the core's (`nova/filecomments.py`, contract 1.80).
 
 ## Version 11 (from 10)
 

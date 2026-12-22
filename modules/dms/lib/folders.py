@@ -337,8 +337,6 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
             body["file"] = att
         if keeper:
             body["keeper"] = keeper
-        if flip:
-            body["to_fill"] = True
         try:
             made = hub.create_record(actor, kind, body, run_id=run_id, authors=wrote(ref))
         except (Invalid, Denied, NotFound) as exc:
@@ -349,7 +347,7 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
         state["bytes"] += int((att or {}).get("size") or 0)
         result["made"].append(new)
         result["documents"] += 1
-        if flip:
+        if lib.package_fields.has_unfilled(hub, made):   # noqa: F821 - read from the file it was made with
             result["to_fill"].append(new)
     walk(source, 0)
     if state["deep"]:

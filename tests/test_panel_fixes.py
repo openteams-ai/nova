@@ -169,9 +169,10 @@ GUARDS = {"office-report-prep": guard_hours}
 
 
 def test_an_answer_is_not_taken_unchecked_while_the_code_that_checks_it_waits_for_review(tmp_path, monkeypatch):
-    """A guard is a pack's hard rule on a step's answers, and it lives in the pack's code. Code that changed on disk
-    is not run until two policy owners have reviewed and upgraded it. Meanwhile its guards fail closed, as its
-    actions do: the guarded step takes no answer, and work that code never checked goes on."""
+    """A guard is a pack's hard rule on a step's answers, and it lives in the pack's code. Code that is not what was put
+    into force (here the copy kept in the database, changed under Nova) is not run until two policy owners have reviewed
+    and upgraded. Meanwhile its guards fail closed, as its actions do: the guarded step takes no answer, and work that
+    code never checked goes on."""
     import shutil
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
@@ -196,7 +197,10 @@ def test_an_answer_is_not_taken_unchecked_while_the_code_that_checks_it_waits_fo
     hub.engine.complete(agent, item, {"hours": 900, "summary": "within the line"})  # on to the partner's review
     waiting, item = a_report(hub, "Blake")
 
-    code.write_text(code.read_text() + "\n# a newer image ships a newer script\n")
+    kept = hub.db["overlay_files"].get(hub.db.get_setting("overlay_in_force"))
+    hub.db["overlay_files"].replace({**kept, "files": [
+        {**x, "data": x["data"] + b"\n# not what was reviewed\n"} if x["path"] == "scripts/standins.py" else x
+        for x in kept["files"]]})
     hub = Hub(state)
     agent = M(hub, "report-agent")
     assert hub.pack_problem and "office-report-prep" not in hub.pack.guards  # the changed code is not run

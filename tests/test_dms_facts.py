@@ -152,8 +152,8 @@ def test_a_field_is_filled_from_the_row_its_definition_names_and_the_history_nam
     key = h.key_of(d)
     assert f"Filled by Nova from {key} revision 1: Registration number, Insured, Lead contact." in history(h, form[0])
     assert f"Filled 4 field(s) from {key} revision 1." in out["summary"]
-    assert dlib(h).package_fields.prefilled_of(read(h, form[0])) == {k: f"{key} revision 1" for k in ("reg_number", "insured", "lead")}
-    assert dlib(h).package_fields.prefilled_by(read(h, form[0])) == {k: "Nova" for k in ("reg_number", "insured", "lead")}
+    assert dlib(h).package_fields.still_filled(h, form[0], read(h, form[0])) == {
+        k: {"from": f"{key} revision 1", "by": "Nova"} for k in ("reg_number", "insured", "lead")}
 
 
 def test_a_row_that_is_absent_and_a_value_that_is_empty_are_left_for_a_person_and_so_is_a_source_that_is_words(dms, lib):

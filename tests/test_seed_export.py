@@ -17,6 +17,7 @@ from nova.hub import Denied, Hub
 from nova.store import client_for
 from nova.web import prefix as pfx
 from nova.web.server import App, make_handler
+from oldhub import pinned
 
 h5py = pytest.importorskip("h5py")
 
@@ -64,7 +65,7 @@ def restore(path, monkeypatch, tmp_path, name) -> Hub:
     monkeypatch.setenv("NOVA_SECRET", SECRET_TWO)
     monkeypatch.setattr(packmod, "OVERLAYS_DIRS", [Path(workshop_overlay()).parent])  # where its overlay is found
     state = tmp_path / f"state-{name}"
-    cli.main(["--state", str(state), "seed", "load", str(path), "--database", name])
+    cli.main(["--state", str(state), "seed", "load", str(path), "--database", name, *pinned(path)])
     monkeypatch.setenv("NOVA_DATABASE_NAME", name)
     return Hub(state)
 

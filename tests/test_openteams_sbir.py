@@ -479,7 +479,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=66"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=74"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
@@ -1620,7 +1620,8 @@ def test_the_month_s_folders_are_made_once_and_found_again_by_what_nova_remember
 
 
 def leaving_empty(h, monkeypatch, *tags):
-    """The stand-in analyst, except that it says it cannot answer the fields of ``tags`` (a line ``TAG |`` with nothing after the bar)."""
+    """The stand-in analyst, except that it says it cannot answer the fields of ``tags`` (a line ``TAG |`` with nothing after the bar),
+    with a note that says why."""
     real = h.pack.standins["openteams-sbir-fill"]
 
     def standin(ctx):
@@ -1628,6 +1629,8 @@ def leaving_empty(h, monkeypatch, *tags):
         fields = (out.get("answer") or {}).get("fields")
         if fields:
             out["answer"]["fields"] = [f"{f.split(' | ')[0]} |" if f.split(" | ")[0] in tags else f for f in fields]
+            empty = [f.split(" | ")[0] for f in fields if f.split(" | ")[0] in tags]
+            out["answer"]["notes"] = [f"{', '.join(empty)} | missing | The documents shown do not say this (invented)."] if empty else []
         return out
     monkeypatch.setitem(h.pack.standins, "openteams-sbir-fill", standin)
 
@@ -1744,8 +1747,8 @@ def test_the_fill_in_form_is_in_words_labels_are_field_titles_and_a_known_value_
     assert lib.templates.field_title("submission_key") == "Submission key"
     fields = [{"tag": "submission_key", "name": "f1", "kind": "text", "times": 1, "guidance": "The submission's number"},
               {"tag": "pi_name", "name": "f2", "kind": "text", "times": 1, "guidance": "Name the investigator"}]
-    form = lib.templates._form(fields, {}, {"submission_key": {"from": "SBIR-12", "words": "SBIR-12"}})
-    one, two = form
+    form = lib.templates._form(fields, {}, {"submission_key": "SBIR-12"}, {"submission_key": {"from": "SBIR-12", "by": ""}})
+    two, one = form                                                                            # the unfilled field is asked first
     assert one["label"] == "Submission key" and two["label"] == "Pi name"                      # the field's title, not its tag
     assert one["help"].startswith("Filled from SBIR-12: change it here if it is not right.") and one["default"] == "SBIR-12"
     assert two["help"].startswith("The template shows: Name the investigator.") and "default" not in two
@@ -3035,7 +3038,8 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
 # ------------------------------------------------------------------------------- change control of the overlay's own work
 def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_upgrade(tmp_path, monkeypatch):
     """The workflows, types and clock work are the organization's own (no module brings them): a change on disk to a workflow is
-    proposed by the overlay's upgrade, for a second policy owner to approve, and a change to a script is not run until it is reviewed."""
+    proposed by the overlay's upgrade, for a second policy owner to approve, and a change to a script is not run until it is
+    reviewed: the copy in force runs on."""
     import shutil
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
@@ -3051,9 +3055,10 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
     defs.edit(copy / "workflows" / "openteams-sbir-monthly", lambda d: d.update(title="Open each month's SBIR batch"))
     (copy / "scripts" / "sbir_tell.py").write_text((copy / "scripts" / "sbir_tell.py").read_text() + "\n# reviewed change\n")
     again = Hub(state)
-    assert again.pack_problem and "scripts/" in again.pack_problem and "openteams.sbir-tell" not in again.pack.actions
+    assert again.pack_problem is None and again.overlay_state()["differs"] and "openteams.sbir-tell" in again.pack.actions
+    assert "# reviewed change" not in (again.pack.dir / "scripts" / "sbir_tell.py").read_text()
     st = again.overlay_scripts_status()
-    assert st["changed"] and "scripts/sbir_tell.py" in st["files"] and not st["running"]
+    assert st["changed"] and "scripts/sbir_tell.py" in st["files"] and st["running"]
     owners = [m["id"] for m in again.members("person") if again.is_policy_owner(m)]
     with pytest.raises(Denied, match="has not been reviewed by another"):
         again.upgrade_pack(again.member(owners[1]))
@@ -3062,6 +3067,7 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
     assert {(d["kind"], d["id"]) for d in out["proposed"]} == {("workflow", "openteams-sbir-monthly")}   # proposed, for the other owner to approve
     after = Hub(state)
     assert after.pack_problem is None and "openteams.sbir-tell" in after.pack.actions
+    assert "# reviewed change" in (after.pack.dir / "scripts" / "sbir_tell.py").read_text()
 
 
 # ------------------------------------------------------------------------------------ what the shipped overlay is

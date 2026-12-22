@@ -14,6 +14,7 @@ from conftest import TEST_URI, workshop_overlay
 from nova import cli, pack as packmod, seed as seedmod
 from nova.hub import Hub
 from nova.store import client_for
+from oldhub import pinned
 
 FILE_ID = "zz-held"
 DATA = b"held by the hub"
@@ -162,7 +163,8 @@ def test_the_folder_itself_may_be_named_through_a_link(saved, tmp_path, monkeypa
     os.symlink(saved[what], alias)
     name = saved["target"]()
     if what == "seed":
-        cli.main(["--state", str(tmp_path / "state-new"), "seed", "load", str(alias), "--database", name])
+        cli.main(["--state", str(tmp_path / "state-new"), "seed", "load", str(alias), "--database", name,
+                  *pinned(alias)])
     else:
         monkeypatch.setenv("NOVA_DATABASE_NAME", name)
         cli.main(["--state", str(tmp_path / "state-new"), "restore", str(alias)])

@@ -458,7 +458,7 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
         parts.append("For this step:\n" + step["instructions"])
     fields = "\n".join((f"- {f['name']} ({f['type']}{', required' if f.get('required') else ''})"
                         if f.get("outcomes") is None else f"- {f['name']} ({f['type']}) {when_asked(f)}")
-                       + (f": {f['help']}" if f.get("help") else "") for f in ctx["fields"])
+                       + (f": {f['help']}" if f.get("help") else "") for f in ctx["fields"] if not f.get("hidden"))
     parts.append("Fields to fill:\n" + fields)
     if ctx.get("choices"):
         parts.append("Allowed values:\n" + json.dumps(ctx["choices"], indent=1, default=str))
@@ -1294,6 +1294,11 @@ class ModelGateway:
         kept for the answer (:meth:`answer_room`), at :data:`CHARS_PER_TOKEN` characters to a token. Nothing is cut to this
         here: the runner fits what it adds to it, and a local model refuses what its window does not hold."""
         return max(0, self.context_window(spec) - self.answer_room(spec)) * CHARS_PER_TOKEN
+
+    def text_room(self, spec: str, used_chars: int = 0) -> int:
+        """The characters of a file's text a step can still give this model beside the ``used_chars`` its prompt already has:
+        :meth:`prompt_room` (the window less the answer's room) with a tenth held back, never below 0."""
+        return max(0, self.prompt_room(spec) * 9 // 10 - used_chars)
 
     def external(self, spec: str) -> bool:
         """Whether a model sends what it is given off the premises (its backend says, for that model: an Ollama or

@@ -3323,7 +3323,7 @@ def test_a_records_history_is_fetched_alone_and_answers_304_until_something_chan
     assert _get_with(server, f"/records/{ref}/journey", token(hub, "jo"))[0] == 403  # no service read
     assert _get_with(server, f"/records/{ref.split('/')[0]}/nothing-here/journey", tok)[0] == 404
     js = call(server, "GET", "/static/app.js", tok)[1]
-    assert "function liveSections()" in js and 'section[data-live][id]' in js and "data-busy" in js
+    assert "function liveSections(root)" in js and 'section[data-live][id]' in js and "data-busy" in js
 
 
 def test_an_agent_s_thinking_is_folded_under_its_work_in_the_history_and_grows_there(hub, server):

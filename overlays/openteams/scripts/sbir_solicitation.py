@@ -18,7 +18,7 @@ TABLES = {"sections": {"phase", "order", "heading", "guidance", "max_words"}, "p
 MAX_ROWS = {"sections": 60, "page_limits": 40, "portal_parts": 40, "options": 20}
 SHORT = {"agency": 200, "title": 300, "font": 60, "header": 500, "heading": 200, "document": 200, "name": 200, "limit": 200}
 LONG = {"guidance": 2000, "what": 1000}
-MAX_TEXT = 60000
+MAX_PROFILE = 60000   # characters of the profile the analyst writes (what it reads is bounded by its model's window)
 MAX_GAPS = 4000
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}   # a workflow's own actor reaches its own record only: the older profile is another
 HTML = re.compile(r"</?[A-Za-z!?][^>]*>")
@@ -40,8 +40,8 @@ def parse(raw) -> tuple[dict, list[str]]:
         data = raw
     else:
         text = str(raw or "").strip()
-        if len(text) > MAX_TEXT:
-            return {}, [f"the profile is {len(text)} characters: keep it under {MAX_TEXT}"]
+        if len(text) > MAX_PROFILE:
+            return {}, [f"the profile is {len(text)} characters: keep it under {MAX_PROFILE}"]
         try:
             data = json.loads(text)
         except ValueError:
@@ -153,8 +153,43 @@ def standin(ctx):
     return {"answer": {"profile": json.dumps(prof), "gaps": ""}, "reason": "a fixed profile, written without a model"}
 
 
+def _room(engine, run, step, member, head) -> int:
+    """The characters of the solicitation the step's prompt can hold: by the model of ``member`` when it is the agent reading,
+    else the smallest of the agents that could take the step. With no such agent (a person does it) there is no model to
+    measure: the file reader's usual limit."""
+    from nova import filetext, models, web_access
+    agents = [member] if (member or {}).get("kind") == "agent" else engine.agents_that_could(step)
+    if not agents:
+        return filetext.MAX_TEXT
+    skill = engine._skill(run, step)
+    used = (len(models.SYSTEM) + len(skill.instructions if skill else "") + len(step.instructions or "")
+            + sum(len(str(f.get("help") or "")) for f in step.fields or [])
+            + len(web_access.framed("the solicitation, written by the agency", head)))
+    gateway = engine.hub.models
+    return min(gateway.text_room(gateway.spec_of(a), used) for a in agents)
+
+
+def _wide(text) -> int:
+    """The characters ``text`` takes in a prompt, which holds it as JSON (a line break or a curly quote takes more than one)."""
+    return len(json.dumps(text)) - 2
+
+
+def _cut(text, room) -> tuple[str, str]:
+    """``(what fits in room, what is left out in words or "")``: by pages when the text has page breaks, else by characters."""
+    kept = text[:room]
+    while kept and _wide(kept) > room:
+        kept = kept[:min(len(kept) - 1, len(kept) * room // _wide(kept))]
+    if len(kept) == len(text):
+        return kept, ""
+    if "\f" not in text:
+        return kept, f"characters {len(kept) + 1}–{len(text)} of {len(text)}"
+    first, last = kept.count("\f") + 1, text.count("\f") + 1
+    return kept, f"pages {first}–{last}" if last > first else f"page {first}"
+
+
 def provide(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-solicitation"]``: the words of the run's solicitation file, framed as words from outside."""
+    """``PROVIDERS["openteams-sbir-solicitation"]``: the words of the run's solicitation file, framed as words from outside, as
+    many as the reading model's window holds; ``left_out`` names what did not fit (its first page may be read in part)."""
     from nova import filetext, web_access
     hub = engine.hub
     ref = str(run.get("record") or "")
@@ -163,11 +198,14 @@ def provide(engine, run, step, member) -> dict:
         raise ValueError(f"the run is about a solicitation profile, not {ref!r}")
     att = rec.get("file") if isinstance(rec.get("file"), dict) else {}
     got = hub.db.get_file(att["blob"]) if att.get("blob") else None
-    text = (filetext.text_of(got[0], str(att.get("name") or "solicitation.pdf"), str(att.get("contentType") or "")) or "") if got else ""
-    text = text[:MAX_TEXT]
+    text = (filetext.text_of(got[0], str(att.get("name") or "solicitation.pdf"), str(att.get("contentType") or ""),
+                             max_chars=None, max_pages=None, page_breaks=True) or "") if got else ""
     head = f"Solicitation {rec.get('solicitation_number', '')}\n"
-    return {"solicitation": web_access.framed("the solicitation, written by the agency", head + text) if text.strip() else "",
-            "found": bool(text.strip())}
+    found = bool(text.strip())
+    kept, left_out = _cut(text, _room(engine, run, step, member, head)) if found else ("", "")
+    kept = kept.replace("\f", "")
+    return {"solicitation": web_access.framed("the solicitation, written by the agency", head + kept) if kept.strip() else "",
+            "found": found, **({"left_out": left_out} if left_out else {})}
 
 
 def act_write_profile(engine, run, step, params, actor):

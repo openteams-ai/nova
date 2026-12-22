@@ -33,6 +33,7 @@ import xml.etree.ElementTree as ET
 MAX_XML = 20 * 1024 * 1024  # bytes of XML inflated from one archive
 MAX_TEXT = 200_000  # characters handed on; the rest is cut, and said to be
 MAX_PAGES = 50  # pages of a PDF read for their words
+_DEFAULT = object()  # a limit the caller did not pass: the module's value when the call is made
 MAX_PICTURE = 10 * 1024 * 1024  # bytes of a picture shown to a model
 MAX_PIXELS = 40_000_000  # pixels of one page's picture made into a PNG here (a page scanned at 600 dpi is 34 million)
 PDF = "application/pdf"
@@ -253,6 +254,48 @@ def docx_controls(data: bytes) -> list[dict]:
         found.append({"tag": val(sdt, "tag"), "alias": val(sdt, "alias"), "placeholder": holds[:MAX_AROUND],
                       "around": around[:MAX_AROUND] or f"[{val(sdt, 'tag')}]"})
     return found
+
+
+def docx_control_colours(data: bytes) -> dict[tuple[str, str], int]:
+    """The text colour (``0xRRGGBB``) of the first words of each fill-in field in the body of a Word file, by ``(tag, id)``,
+    read with the guarded XML reading above. A field whose words have no colour of their own is left out."""
+    W = "{%s}" % _W
+    found: dict[tuple[str, str], int] = {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            root = _xml(zf, "word/document.xml") if "word/document.xml" in zf.namelist() else None
+            for sdt in root.iter(W + "sdt") if root is not None else ():
+                pr, content = sdt.find(W + "sdtPr"), sdt.find(W + "sdtContent")
+                if pr is None or content is None:
+                    continue
+                run = next((r for r in content.iter(W + "r") if any(t.text for t in r.findall(W + "t"))), None)
+                colour = run.find(f"{W}rPr/{W}color") if run is not None else None
+                value = colour.get(W + "val") or "" if colour is not None else ""
+                if re.fullmatch(r"[0-9A-Fa-f]{6}", value):
+                    said = [pr.find(W + name) for name in ("tag", "id")]
+                    found[tuple((el.get(W + "val") or "") if el is not None else "" for el in said)] = int(value, 16)
+    except Exception:  # noqa: BLE001 - an unreadable file has none
+        return {}
+    return found
+
+
+def docx_outside_controls(data: bytes) -> list[tuple[str, str, str]]:
+    """The fill-in fields of a Word file that are not in its body, each as ``(where, tag, id)``, ``where`` being ``header``,
+    ``footer``, ``footnotes`` or ``endnotes``, read with the guarded XML reading above. Anything that is not a readable Word
+    file gives none."""
+    W = "{%s}" % _W
+    found: list[tuple[str, str, str]] = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            for part in sorted(zf.namelist()):
+                where = re.fullmatch(r"word/(header|footer|footnotes|endnotes)\d*\.xml", part)
+                root = _xml(zf, part) if where else None
+                for pr in root.iter(W + "sdtPr") if root is not None else ():
+                    said = [pr.find(W + name) for name in ("tag", "id")]
+                    found.append((where.group(1), *((el.get(W + "val") or "") if el is not None else "" for el in said)))
+    except (zipfile.BadZipFile, OSError, ValueError):
+        return []
+    return found[:MAX_CONTROLS]
 
 
 # ------------------------------------------------------------------------------------- Excel and PowerPoint (OOXML)
@@ -649,18 +692,24 @@ def _odf_office(body) -> "_Budget | None":
     return out if out.content else None
 
 
-def _pdf_text(data: bytes) -> str | None:
-    """The text layer of the first :data:`MAX_PAGES` pages, page after page; None for a scan or a file pypdf cannot
-    read (a password, a broken file)."""
+def _pdf_text(data: bytes, max_pages: int | None = _DEFAULT, page_breaks: bool = False) -> str | None:
+    """The text layer of the first ``max_pages`` pages (None: every page), page after page; None for a scan or a file pypdf
+    cannot read (a password, a broken file). ``page_breaks``: every page, a blank one too, is followed by the next after a
+    form feed, so that a place in the text can be told by its page. ``max_pages`` not passed: :data:`MAX_PAGES`."""
+    if max_pages is _DEFAULT:
+        max_pages = MAX_PAGES
     reader = _pdf(data)  # a malformed file is "no text", not a log of warnings
     if reader is None:
         return None
     try:
-        pages = [p.extract_text() or "" for p in reader.pages[:MAX_PAGES]]
+        pages = [p.extract_text() or "" for p in reader.pages[:max_pages]]
     except Exception:  # pypdf raises many kinds for a file it cannot read: each is "this file has no text here"
         return None
-    text = "\n\n".join(p.strip() for p in pages if p.strip())
-    return text or None
+    if page_breaks:
+        text = "\n\f\n".join(p.replace("\f", " ").strip() for p in pages)
+    else:
+        text = "\n\n".join(p.strip() for p in pages if p.strip())
+    return text if text.strip() else None
 
 
 CSV = "text/csv"
@@ -977,14 +1026,19 @@ def page_pictures(data: bytes) -> tuple[list[dict], list[int]]:
     return pictures, unread
 
 
-def text_of(data: bytes, name: str = "", content_type: str = "") -> str | None:
-    """The file's words, or None when this kind of file has no text here (or it cannot be read)."""
+def text_of(data: bytes, name: str = "", content_type: str = "", *, max_chars: int | None = _DEFAULT,
+            max_pages: int | None = _DEFAULT, page_breaks: bool = False) -> str | None:
+    """The file's words, or None when this kind of file has no text here (or it cannot be read). Words past ``max_chars``
+    are cut, and said to be (None: nothing is cut). ``max_pages`` and ``page_breaks`` are for a PDF (:func:`_pdf_text`).
+    A limit not passed is :data:`MAX_TEXT` or :data:`MAX_PAGES` as it is when the call is made."""
+    if max_chars is _DEFAULT:
+        max_chars = MAX_TEXT
     ext = extension(name)
     ctype = (content_type or "").split(";", 1)[0].strip().lower()
     text = None
     conv = _converted(data, ext, ctype)
     if conv is not None:
-        text = text_of(conv[0], "converted." + conv[1])
+        text = text_of(conv[0], "converted." + conv[1], max_chars=max_chars, max_pages=max_pages, page_breaks=page_breaks)
         if text is not None:
             return text
     office = _is_xlsx(ext, ctype) or _is_pptx(ext, ctype)
@@ -1006,16 +1060,16 @@ def text_of(data: bytes, name: str = "", content_type: str = "") -> str | None:
                 body = root.find("{urn:oasis:names:tc:opendocument:xmlns:office:1.0}body") if root is not None else None
                 text = _odf_text(body) if body is not None else None
     elif data[:5] == b"%PDF-":  # by its first bytes, whatever it is called
-        text = _pdf_text(data)
+        text = _pdf_text(data, max_pages, page_breaks)
     elif ext in PLAIN or ext in ("ofx", "qfx") or ctype.startswith("text/") or ctype == OFX:
         if b"\x00" in data[:8192]:
             return None
         text = data.decode("utf-8-sig", errors="replace")
     if text is None:
         return None
-    text = re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n")).strip()
-    if len(text) > MAX_TEXT:
-        text = text[:MAX_TEXT] + "\n[the rest of the file is not shown]"
+    text = re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n")).strip(" \t\n\r" if page_breaks else None)
+    if max_chars is not None and len(text) > max_chars:
+        text = text[:max_chars] + "\n[the rest of the file is not shown]"
     return text
 
 
@@ -1094,6 +1148,32 @@ def _xlsx_formulas(zf: zipfile.ZipFile) -> list[str]:
         for f in root.iter(S + "f") if root is not None else ():
             out.append(_squash(f.text or ""))
     return out
+
+
+def xlsx_entered(data: bytes) -> dict[tuple[str, str], str] | None:
+    """What was entered in each cell of a workbook, ``{(sheet, cell): value or =formula}``, for telling which cells a save
+    changed: a formula's cell is its formula, whatever value it gave. None when the workbook cannot be read."""
+    S = "{%s}" % _S
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            book = _xml(zf, "xl/workbook.xml")
+            if book is None:
+                return None
+            rels = _rels(zf, "xl/workbook.xml")
+            shared = _shared_strings(zf, next((p for t, p in rels.values() if t.endswith("/sharedStrings")),
+                                              "xl/sharedStrings.xml"))
+            out = {}
+            for sheet in book.iter(S + "sheet"):
+                target = rels.get(sheet.get("{%s}id" % _R) or "")
+                root = _xml(zf, target[1]) if target else None
+                for c in root.iter(S + "c") if root is not None else ():
+                    f = c.find(S + "f")
+                    entered = "=" + _squash(f.text or "") if f is not None else _cell_text(c, shared)
+                    if entered:
+                        out[(sheet.get("name") or "", c.get("r") or "")] = entered
+            return out
+    except (zipfile.BadZipFile, ValueError, OSError):
+        return None
 
 
 def document_words(data: bytes, name: str = "", content_type: str = "") -> str | None:

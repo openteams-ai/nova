@@ -6,8 +6,10 @@ import json
 import pytest
 
 from conftest import item_for, quiet
+from nova import filetext
 from nova.agents.runner import run_all_local
 from nova.hub import Invalid
+from pdfs import make_pdf
 from test_openteams_sbir import AGENT, firm, read, run_of  # noqa: F401
 
 WF = "openteams-sbir-solicitation"
@@ -117,6 +119,81 @@ PROFILE = {"font": "Arial", "font_size": 11, "margins_in": 1,
                         {"phase": "II", "order": 1, "heading": "Commercialization Plan", "max_words": 900}],
            "page_limits": [{"phase": "I", "document": "Technical Proposal", "max_pages": 15}, {"phase": "II", "document": "Technical Proposal", "max_pages": 35}],
            "portal_parts": [{"phase": "I", "name": "Technical Abstract", "what": "Summary", "limit": "250 words"}]}
+
+
+PROVIDER = "provider:openteams-sbir-solicitation"
+
+
+def words(n):
+    """``n`` characters of invented solicitation words on one line."""
+    return ("Invented rule for a “proposal”. " * (n // 30 + 1))[:n]   # curly quotes are wider in a prompt than in the file
+
+
+def shown(h, data, name="solicitation.txt", content_type="text/plain", who=AGENT):
+    """What the provider gives ``who`` for a profile whose file is ``data``, and the draft item."""
+    att = h.add_file(h.member("priya"), "SbirSolicitation", data, name, content_type)
+    rec = h.create_record(h.member("priya"), "SbirSolicitation", {"solicitation_number": "DEMO-2027-01", "keeper": "priya", "file": att})
+    item = item_for(h, run_of(h, f"SbirSolicitation/{rec['id']}", WF, status="running"), "draft")
+    if who == AGENT:
+        return h.engine.context(h.member(who), item)["context"][PROVIDER], item
+    # the step is for agents, so a person has no view of it here: ask the provider as the engine would for one
+    run = run_of(h, f"SbirSolicitation/{rec['id']}", WF, status="running")
+    step = h.workflow(run["workflow_id"], run["version"])[0].step("draft")
+    return lib(h).provide(h.engine, run, step, h.member(who)), item
+
+
+def test_a_small_window_cuts_the_text_and_says_what_is_left_out(sol, monkeypatch):
+    h = sol
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+    text = words(40000).strip()
+    got, item = shown(h, text.encode())
+    first, total = got["left_out"].removeprefix("characters ").split(" of ")
+    start = int(first.split("–")[0])
+    assert total == str(len(text)) and first.endswith(f"–{len(text)}") and 1000 < start < 20000
+    assert got["found"] and text[:start - 1] in got["solicitation"] and text[:start] not in got["solicitation"]
+    size, room = h.models.prompt_size(h.member(AGENT), h.engine.context(h.member(AGENT), item))
+    assert size <= room   # so the runner has nothing more to cut
+
+
+def test_a_large_window_passes_the_whole_text(sol, monkeypatch):
+    h = sol
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "200000")
+    text = words(250000)   # past the file reader's usual limit
+    got, _ = shown(h, text.encode())
+    assert "left_out" not in got and text in got["solicitation"]
+
+
+def test_a_cut_pdf_names_the_pages_and_a_whole_one_is_read_past_fifty(sol, monkeypatch):
+    h = sol
+    pdf = make_pdf([[f"page {n} " + "invented words " * 5] * 4 for n in range(1, 61)])
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+    got, _ = shown(h, pdf, "solicitation.pdf", "application/pdf")
+    first = int(got["left_out"].removeprefix("pages ").split("–")[0])
+    assert got["left_out"] == f"pages {first}–60" and 1 < first < 60
+    assert f"page {first - 1} " in got["solicitation"] and f"page {first + 1} " not in got["solicitation"]
+    assert "\f" not in got["solicitation"]
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "200000")
+    got, _ = shown(h, pdf, "solicitation.pdf", "application/pdf")
+    assert "left_out" not in got and "page 60 " in got["solicitation"]
+
+
+def test_a_person_reading_is_measured_by_the_agents_that_could(sol, monkeypatch):
+    h = sol
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+    text = words(250000)
+    got, _ = shown(h, text.encode(), who="priya")
+    assert got["left_out"].endswith(f"of {len(text)}") and len(got["solicitation"]) < 30000
+    h.db.members.set(AGENT, {"status": "suspended"})
+    text = "x" * 250000
+    got, _ = shown(h, text.encode(), who="priya")   # no agent could: the file reader's usual limit
+    assert got["left_out"] == f"characters {filetext.MAX_TEXT + 1}–{len(text)} of {len(text)}"
+
+
+def test_the_profile_the_analyst_writes_is_still_capped(sol):
+    L = lib(sol)
+    assert L.parse(json.dumps(GOOD))[1] == []
+    long = json.dumps(GOOD) + " " * L.MAX_PROFILE + "."
+    assert L.parse(long) == ({}, [f"the profile is {len(long)} characters: keep it under 60000"])
 
 
 def test_limits_portal_and_headings():

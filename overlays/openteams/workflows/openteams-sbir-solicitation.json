@@ -46,7 +46,8 @@
           ],
           "instructions": [
             "Read the solicitation shown under What this step reads and write its profile as one JSON object, from what it says and nothing else.",
-            "Leave out what it does not say. Nova writes it into the record for the SBIR lead to check."
+            "Leave out what it does not say. Nova writes it into the record for the SBIR lead to check.",
+            "If left_out is shown, that part of the file was not shown to you: name those pages (or characters) under gaps."
           ]
         }
       ]

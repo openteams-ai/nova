@@ -3,6 +3,7 @@ import io
 import zipfile
 
 from nova import filetext, sources
+from pdfs import make_pdf
 
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -246,3 +247,20 @@ def test_oversized_and_doctype_parts_are_refused(monkeypatch):
     assert filetext.text_of(small_xlsx(), "budget.xlsx") is None  # the workbook's XML is over the limit
     monkeypatch.undo()
     assert filetext.text_of(zipped({"xl/workbook.xml": f'<!DOCTYPE x><workbook xmlns="{S}"/>'}), "a.xlsx") is None
+
+
+def test_text_of_cuts_at_max_chars_and_by_default_as_before():
+    data = ("x" * (filetext.MAX_TEXT + 10)).encode()
+    note = "\n[the rest of the file is not shown]"
+    assert filetext.text_of(data, "a.txt") == "x" * filetext.MAX_TEXT + note
+    assert filetext.text_of(data, "a.txt", max_chars=5) == "xxxxx" + note
+    assert filetext.text_of(data, "a.txt", max_chars=None) == data.decode()
+
+
+def test_text_of_reads_more_pdf_pages_and_marks_them_only_when_asked():
+    last = filetext.MAX_PAGES + 2
+    data = make_pdf([[]] + [[f"page {n} words"] for n in range(2, last + 1)])  # the first page is blank
+    assert f"page {last} words" not in filetext.text_of(data, "a.pdf")
+    assert "\f" not in filetext.text_of(data, "a.pdf")
+    paged = filetext.text_of(data, "a.pdf", max_pages=None, page_breaks=True).split("\f")
+    assert len(paged) == last and paged[0].strip() == "" and paged[-1].strip() == f"page {last} words"
