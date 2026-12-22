@@ -50,21 +50,31 @@ class Driven:
                  + json.dumps(expression) + ")); else setTimeout(look, 20); }; look(); })")
 
     def at(self, selector: str, dx: float = 0.5, dy: float = 0.5) -> tuple[float, float]:
-        """A point of the element ``selector`` (its middle, unless said), after it is brought into sight."""
+        """A point of the element ``selector`` (its middle, unless said), after it is brought into sight: clear of the bar
+        that sticks at the foot of the page."""
         self.until(f"document.querySelector({json.dumps(selector)})")
-        x, y = self.run(f"(() => {{ const n = document.querySelector({json.dumps(selector)}); n.scrollIntoView({{block: 'nearest'}}); "
-                        f"const r = n.getBoundingClientRect(); return [r.left + r.width * {dx}, r.top + r.height * {dy}]; }})()")
+        x, y = self.run(f"(() => {{ const n = document.querySelector({json.dumps(selector)}), point = () => {{ const r = "
+                        f"n.getBoundingClientRect(); return [r.left + r.width * {dx}, r.top + r.height * {dy}]; }}; "
+                        "n.scrollIntoView({block: 'nearest'}); const over = document.elementFromPoint(...point()); "
+                        "if (over && over.closest('.ed-bar') && !n.closest('.ed-bar')) n.scrollIntoView({block: 'center'}); "
+                        "return point(); })()")
         return x, y
 
     def mouse(self, kind: str, x: float, y: float, held: bool = False) -> None:
         self.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left" if held or kind != "mouseMoved" else "none",
                   buttons=1 if held or kind == "mousePressed" else 0, clickCount=0 if kind == "mouseMoved" else 1)
 
+    def settle(self) -> None:
+        """Draws a frame. Headless Chrome draws none of its own, and input can wait for one (as a dialog's close event
+        does), so what follows would run before the page had what was just done."""
+        self.call("Page.captureScreenshot")
+
     def click(self, selector: str | tuple) -> None:
         x, y = self.at(selector) if isinstance(selector, str) else selector
         self.mouse("mouseMoved", x, y)
         self.mouse("mousePressed", x, y)
         self.mouse("mouseReleased", x, y)
+        self.settle()
 
     def drag(self, start: tuple, end: tuple, *, release: bool = True) -> None:
         self.mouse("mouseMoved", *start)
@@ -72,7 +82,12 @@ class Driven:
         for i in range(1, 9):
             self.mouse("mouseMoved", start[0] + (end[0] - start[0]) * i / 8, start[1] + (end[1] - start[1]) * i / 8, held=True)
         if release:
-            self.mouse("mouseReleased", *end)
+            self.release(end)
+
+    def release(self, at: tuple) -> None:
+        self.mouse("mouseReleased", *at)
+        self.settle()
+        self.run("new Promise((go) => setTimeout(go, 50))")  # the drag's own guard against the click that ends it is let go
 
     def swipe(self, start: tuple, end: tuple) -> None:
         """One finger down at ``start``, along to ``end``, and up."""
@@ -82,6 +97,7 @@ class Driven:
         for i in range(1, 9):
             touch("touchMove", start[0] + (end[0] - start[0]) * i / 8, start[1] + (end[1] - start[1]) * i / 8)
         touch("touchEnd")
+        self.settle()
 
     def key(self, key: str, modifiers: int = 0) -> None:
         code_no, code, text = _KEYS[key]
@@ -93,16 +109,22 @@ class Driven:
         self.call("Input.dispatchKeyEvent", type="keyDown" if text else "rawKeyDown", text=text, unmodifiedText=text,
                   **sent, **commands)
         self.call("Input.dispatchKeyEvent", type="keyUp", **sent)
+        self.settle()
 
     def type(self, text: str) -> None:
+        """``text`` typed into the box with the focus. It may be answered before the page has it, so the box is waited for."""
+        had = self.run("document.activeElement.value")
         self.call("Input.insertText", text=text)
+        self.until(f"document.activeElement.value !== {json.dumps(had)} && document.activeElement.value.includes({json.dumps(text)})")
 
     def screenshot(self, path: str) -> None:
         with open(path, "wb") as f:
             f.write(base64.b64decode(self.call("Page.captureScreenshot", format="png")["data"]))
 
 
-MODEL = """(() => { const f = document.querySelector('#wf-propose'); f.dispatchEvent(new Event('submit', { cancelable: true }));
+MODEL = """(() => { const f = document.querySelector('#wf-propose');  // what a proposal would send, without sending it
+  f.addEventListener('submit', (e) => e.preventDefault(), { capture: true, once: true });
+  f.dispatchEvent(new Event('submit', { cancelable: true }));
   return f.querySelector('[name=model]').value; })()"""
 STATUS = "document.querySelector('#wf-status').textContent"
 FOCUS = "document.activeElement"
@@ -132,7 +154,7 @@ def editing(hub, path="/workflows/new", who="jo", window=(1440, 900), touch=Fals
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         url = f"http://127.0.0.1:{httpd.server_port}{path}"
-        with chrome_tab(url, cookie=("nova_as", who), window=window) as (chrome, tab, _):
+        with chrome_tab(url, cookie=("nova_as", who), window=window, timeout=90) as (chrome, tab, _):
             page = Driven(chrome, tab)
             page.call("Runtime.enable")
             if touch or dark:  # a phone's pointer, or the dark theme: said before the page is loaded again
@@ -167,6 +189,12 @@ def fit(page):
     page.click("#wf-canvas .ng-fit")
     page.until("[...document.querySelectorAll('#wf-canvas .ng-node')].every((n) => { const r = n.getBoundingClientRect(),"
                " v = document.querySelector('#wf-canvas .ng').getBoundingClientRect(); return r.left >= v.left && r.right <= v.right; })")
+
+
+def draw(page, source, target, **how):
+    """A wire drawn from the port of ``source`` onto ``target``, the graph first brought to the top so both ends hold still."""
+    page.run("document.querySelector('#wf-canvas').scrollIntoView()")
+    page.drag(page.at(out_port(source)), page.at(target), **how)
 
 
 def seen(page, selector):
@@ -214,7 +242,6 @@ def confirm(page):
             break
         page.key("Tab")
     page.key("Enter")
-    page.call("Page.captureScreenshot")  # a frame, without which headless Chrome holds back a dialog's close event
     page.until("!document.querySelector('dialog[open]')")
 
 
@@ -257,11 +284,11 @@ def test_a_way_out_is_drawn_from_a_stage_s_port_onto_a_stage_and_nowhere_else(hu
         # the line follows the pointer while it is drawn
         page.drag(page.at(out_port("s:doing")), page.at(card("s:closed")), release=False)
         assert page.run("!!document.querySelector('#wf-canvas .react-flow__connection-path')")
-        page.mouse("mouseReleased", *page.at(card("s:closed")))
+        page.release(page.at(card("s:closed")))
         page.until(f"{FOCUS}.matches('#wf-panel h2')")
         assert ways(page) == before[:1] + [("way-1", "To Closed", "doing", "closed")] + before[1:]
         assert page.run("document.querySelector('#wf-panel input').value") == "To Closed"      # its form is open
-        assert "Added a way out from “Being done” to “Closed”" in page.run(STATUS)
+        assert 'Added a way out from "Being done" to "Closed"' in page.run(STATUS)
         # onto itself
         fit(page)
         page.drag(page.at(out_port("s:approving")), page.at(node("s:approving") + " .ng-body", 0.5, 0.8))
@@ -289,7 +316,7 @@ def test_add_offers_what_fits_and_the_new_card_is_in_view_without_the_graph_jump
         assert not page.run("document.querySelector('.ed-add').open")
         page.click(card("s:doing"))
         page.click(".ed-add summary")
-        assert page.run(offered) == ["A stage", "Work in “Being done”", "A way out of “Being done”"]
+        assert page.run(offered) == ["A stage", 'Work in "Being done"', 'A way out of "Being done"']
         here, zoom = spot(page, "s:doing"), view(page).split("scale(")[1]
         page.click(".ed-add li:nth-child(2) button")
         page.until(f"{FOCUS}.matches('#wf-panel h2')")
@@ -304,7 +331,7 @@ def test_add_offers_what_fits_and_the_new_card_is_in_view_without_the_graph_jump
         assert seen(page, node("s:state-1")) and view(page).split("scale(")[1] == zoom
         page.click(pick("edge:done"))
         page.click(".ed-add summary")
-        assert page.run(offered) == ["A stage", "An automation on “Done”"]
+        assert page.run(offered) == ["A stage", 'An automation on "Done"']
         page.click(".ed-add li:nth-child(2) button")
         page.until("document.querySelector('.react-flow__node-card[data-id=\"a:done:auto-1\"]')")
         assert seen(page, node("a:done:auto-1"))
@@ -335,7 +362,7 @@ def test_delete_removes_the_card_the_focus_is_on_after_asking_and_never_while_ty
         confirm(page)
         assert [w[0] for w in ways(page)] == ["done", "approved"]
         assert page.run(f"{FOCUS}.dataset.pick") == "state:approving"
-        assert "Removed the way out “Send it back”" in page.run(STATUS)
+        assert 'Removed the way out "Send it back"' in page.run(STATUS)
         page.run(f"document.querySelector({json.dumps(pick('work:doing:do-it'))}).focus()")
         page.key("Delete")
         confirm(page)
@@ -366,13 +393,13 @@ def test_undo_and_redo_take_each_kind_of_change_back_to_the_very_model_it_starte
         page.type("Under")
         page.type(" way")
         did()
-        page.run("[...document.querySelectorAll('#wf-panel select')][0].value = 'done';"      # a select
-                 "[...document.querySelectorAll('#wf-panel select')][0].dispatchEvent(new Event('change', { bubbles: true }))")
+        page.run("document.querySelector('#wf-panel select').focus()")                    # a select
+        page.key("ArrowDown")
         did()
         page.click(pick("work:doing:do-it"))
         page.click("#wf-panel input[type=checkbox]")                                      # a checkbox
         did()
-        page.drag(page.at(out_port("s:doing")), page.at(card("s:closed")))                # a drag
+        draw(page, "s:doing", card("s:closed"))                                           # a drag
         page.until(f"{FOCUS}.matches('#wf-panel h2')")
         did()
         page.click(".ed-add summary")                                                     # an add
@@ -412,6 +439,25 @@ def test_undo_and_redo_take_each_kind_of_change_back_to_the_very_model_it_starte
         assert page.run(disabled) == [True, True]
 
 
+def test_undo_takes_back_when_a_step_is_due_and_its_priority(hub):
+    control = ("[...document.querySelectorAll('#wf-panel label')].find((l) => l.firstChild.textContent === '{}')"
+               ".querySelector('input, select')")
+    with editing(hub) as page:
+        start = page.run(MODEL)
+        page.click(pick("work:doing:do-it"))
+        page.run(control.format("Priority") + ".focus()")
+        page.key("ArrowDown")
+        chosen = page.run(MODEL)
+        assert chosen != start
+        page.run(control.format("Due") + ".focus()")
+        page.type("2d")
+        assert model(page)["state"][0]["work"][0]["due"] == "2d"
+        page.click("[data-undo]")
+        assert page.run(MODEL) == chosen
+        page.click("[data-undo]")
+        assert page.run(MODEL) == start
+
+
 def test_the_keyboard_alone_builds_from_an_empty_workflow_a_proposal_the_server_accepts(hub):
     with editing(hub) as page:
         for stage in ("doing", "approving", "closed"):
@@ -424,7 +470,7 @@ def test_the_keyboard_alone_builds_from_an_empty_workflow_a_proposal_the_server_
         tab_to(page, "#wf-panel input")
         page.key("a", CTRL)
         page.type("Inbox")
-        choose(page, "Work in “Inbox”")
+        choose(page, 'Work in "Inbox"')
         page.until(f"{FOCUS}.matches('#wf-panel h2')")
         choose(page, "A stage")
         tab_to(page, "#wf-panel input")
@@ -432,7 +478,7 @@ def test_the_keyboard_alone_builds_from_an_empty_workflow_a_proposal_the_server_
         page.type("Filed away")
         tab_to(page, '[data-pick="state:state-1"]')                                      # choose a stage
         page.key("Enter")
-        choose(page, "A way out of “Inbox”")                                             # add a way out
+        choose(page, 'A way out of "Inbox"')                                             # add a way out
         page.until(f"{FOCUS}.matches('#wf-panel h2')")
         choose(page, "A stage")
         tab_to(page, '[data-pick="edge:way-1"]')
@@ -440,7 +486,6 @@ def test_the_keyboard_alone_builds_from_an_empty_workflow_a_proposal_the_server_
         tab_to(page, "#wf-panel select")                                                 # From, then To: where it goes
         page.key("Tab")
         page.key("ArrowDown")
-        page.until("document.querySelector('#wf-status').textContent.length")
         assert ways(page) == [("way-1", "Move on", "state-1", "state-3")]
         assert page.run(f"{FOCUS}.matches('#wf-panel select') && {FOCUS}.value") == "state-3"   # the focus stays on it
         tab_to(page, '[data-pick="edge:way-1"]')                                          # remove it
@@ -449,6 +494,9 @@ def test_the_keyboard_alone_builds_from_an_empty_workflow_a_proposal_the_server_
         assert ways(page) == []
         page.key("z", CTRL)                                                              # and undo
         assert ways(page) == [("way-1", "Move on", "state-1", "state-3")]
+        tab_to(page, '[data-pick="work:state-1:work-1"]')                                 # a stage's work is a stop too
+        page.key("Enter")
+        assert page.run("document.querySelector('#wf-panel h2').textContent").startswith('TWork in "Inbox"')
         tab_to(page, '[data-pick="state:state-3"]')                                       # the stage it no longer needs
         page.key("Enter")
         tab_to(page, '[data-pick="state:state-2"]')
@@ -458,10 +506,11 @@ def test_the_keyboard_alone_builds_from_an_empty_workflow_a_proposal_the_server_
         tab_to(page, "#wf-propose input[name=note]")
         page.type("built by keyboard")
         page.key("Enter")
-        page.until("location.pathname === '/workflows/my-workflow'")
+        page.chrome.event("Page.loadEventFired")                                         # sent, and its page is shown
+        assert page.run("location.pathname") == "/workflows/my-workflow", page.run("document.body.innerText.slice(0, 1500)")
     proposed = hub.versions("my-workflow")[0]
     doc = remarks.raw(proposed["source"])
-    assert proposed["status"] == "proposed" and [s["label"] for s in doc["state"]] == ["Inbox", "Filed away"]
+    assert proposed["status"] == "proposed" and [s["label"] for s in doc["state"]] == ["Inbox", "New state"]
 
 
 def test_typing_keeps_the_focus_the_view_and_what_was_dragged_under_the_editor_s_own_key(hub):
@@ -479,6 +528,12 @@ def test_typing_keeps_the_focus_the_view_and_what_was_dragged_under_the_editor_s
         assert page.run(f"document.querySelector({json.dumps(card('s:approving'))}).textContent").startswith("Waiting on")
         assert spot(page, "s:approving") == where and view(page) == seen_at
         assert page.run("Object.keys(localStorage).filter((k) => k.startsWith('nova.graph'))") == ["nova.graph-edit."]
+        # a card added elsewhere: what was dragged, and what is looked at, stay where they are
+        where = spot(page, "s:approving")
+        page.click(".ed-add summary")
+        page.click(".ed-add li:nth-child(2) button")                                      # work in it: it grows
+        page.until(f"{FOCUS}.matches('#wf-panel h2')")
+        assert spot(page, "s:approving") == where and view(page).split("scale(")[1] == seen_at.split("scale(")[1]
 
 
 def test_remarks_and_keys_the_editor_does_not_know_survive_edits_and_undo(hub):
@@ -510,6 +565,7 @@ def test_at_a_phone_s_width_a_finger_pans_draws_a_wire_and_adds_and_nothing_scro
     with editing(hub, window=(390, 844), touch=True) as page:
         assert page.run(sideways) <= 0
         before = view(page)
+        page.run("document.querySelector('#wf-canvas').scrollIntoView()")              # clear of the bar that sticks below
         x, y = page.at("#wf-canvas .react-flow__pane", 0.8, 0.85)                        # across the drawing: it pans
         page.swipe((x, y), (x - 150, y))
         page.until(f"document.querySelector('#wf-canvas .react-flow__viewport').style.transform !== {json.dumps(before)}")

@@ -3001,7 +3001,7 @@ function editor(root, boot) {
     if (kind === "task") Object.assign(w, { risk: "low", fields: [{ name: "done", type: "boolean", label: "Done" }] });
     else Object.assign(w, { action: "message.send", params: {} });
     s.work.push(w);
-    sel = { type: "work", obj: w, owner: s }; added(`Added work in “${stateName(s.id)}”.`);
+    sel = { type: "work", obj: w, owner: s }; added(`Added work in "${stateName(s.id)}".`);
   }
   function addEdge(s, to) {  // to: the state it was dragged onto (itself: round again)
     const i = wf.state.indexOf(s), other = to || wf.state[i + 1] || wf.state.find((x) => x !== s) || s;
@@ -3010,7 +3010,7 @@ function editor(root, boot) {
     const last = wf.edge.map((x) => x.from).lastIndexOf(s.id);  // with the others out of the same state
     wf.edge.splice(last < 0 ? wf.edge.length : last + 1, 0, e);
     place(e);
-    sel = { type: "edge", obj: e }; added(`Added a way out from “${stateName(s.id)}” to “${stateName(other.id)}”.`);
+    sel = { type: "edge", obj: e }; added(`Added a way out from "${stateName(s.id)}" to "${stateName(other.id)}".`);
   }
   function addDo(e) {
     const a = { id: fresh("auto", stepIds()), title: "Do it automatically", action: "message.send", params: {} };
@@ -3319,8 +3319,8 @@ function editor(root, boot) {
     const stage = sel && (sel.type === "state" ? sel.obj : sel.type === "work" ? sel.owner : null);
     const way = sel && (sel.type === "edge" ? sel.obj : sel.type === "start" ? wf.start : sel.type === "do" ? sel.owner : null);
     const items = !wf ? [] : [["A stage", addState],
-      ...(stage ? [[`Work in “${stateName(stage.id)}”`, () => addWork(stage)], [`A way out of “${stateName(stage.id)}”`, () => addEdge(stage)]] : []),
-      ...(way ? [[way === wf.start ? "An automation on the way in" : `An automation on “${edgeName(way)}”`, () => addDo(way)]] : [])];
+      ...(stage ? [[`Work in "${stateName(stage.id)}"`, () => addWork(stage)], [`A way out of "${stateName(stage.id)}"`, () => addEdge(stage)]] : []),
+      ...(way ? [[way === wf.start ? "An automation on the way in" : `An automation on "${edgeName(way)}"`, () => addDo(way)]] : [])];
     adder.querySelector("ul").replaceChildren(...items.map(([words, add]) => el("li", {},
       el("button", { type: "button", class: "subtle", onclick: () => { adder.open = false; add(); } }, words))));
   }

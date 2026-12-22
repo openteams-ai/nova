@@ -731,7 +731,7 @@ const out = {};
 const fire = (n, type) => n.dispatchEvent(new Event(type, { bubbles: true }));
 (async () => {
   try {
-    await until(() => document.querySelector("#wf-visual g.wf-node"), "the editor's graph");
+    await until(() => document.querySelector("#wf-visual .ng-node"), "the editor's graph");
     const panel = document.getElementById("wf-panel"), form = document.querySelector("#wf-propose");
     const sent = () => { delete form.dataset.sending;  // the page lets a form be sent once: ask it again
       form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
@@ -866,7 +866,7 @@ def test_a_due_date_and_an_assignee_are_set_by_keyboard_and_the_workflow_is_prop
             chrome.call("Input.insertText", {"text": text}, tab)
 
         labelled = "at.closest('label') && at.closest('label').firstChild.textContent === "
-        wait("document.querySelector('#wf-visual g.wf-node')")
+        wait("document.querySelector('#wf-visual .ng-node')")
         run("document.querySelector('#wf-visual [aria-label=\"Task: Keep, change or drop the drafted legs\"]').focus()")
         press("Enter")
         run("document.querySelector('#wf-panel h2 button').focus()")

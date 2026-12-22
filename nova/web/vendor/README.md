@@ -31,9 +31,9 @@ sha256 (codemirror.js): 348d08378515e09e442fb39852ac4a5f2ee3e27e69575aef20722fa3
 
 ## nodegraph.js
 
-The node graph of a workflow's page: boxes with ports and curved wires, left to right, that a person pans, zooms, drags
-and picks from. Nothing in it is editable. It is generic (it knows nothing of workflows): it sets
-`window.NovaNodeGraph.create(el, {nodes, edges, label, skip, selected, onPick, storageKey})`, which returns
+The node graph of a workflow's page and its editor: boxes with ports and curved wires, left to right, that a person
+pans, zooms, drags and picks from, and draws wires in when the caller asks. It is generic (it knows nothing of workflows): it sets
+`window.NovaNodeGraph.create(el, {nodes, edges, label, skip, selected, onPick, onConnect, onDelete, storageKey})`, which returns
 `{update(props), focus(pick), destroy()}`.
 
 - `nodes`: plain objects `{id, kind, w, h, title, note, tone, pill, mark, lines, rows, pick, label, tip, on, after,
@@ -46,7 +46,7 @@ and picks from. Nothing in it is editable. It is generic (it knows nothing of wo
   `href` nor `pick` is not pressed, only read (a named group that Tab stops at). `current` rings the box, and the first
   view shows it (the first one, when several are); `dim` draws it quiet, its edge dashed. Neither says anything by
   itself: the caller says it in `label`, and in `lines` where it should be seen in words. A row is `{h, mark, lines: [{t, s}], ai, title, pick, on}` (`s`: a quiet line; `title`: its tooltip; a
-  click picks it, and it is not a stop for Tab).
+  click picks it, and it is not a stop for Tab unless the graph is edited).
 - `edges`: `{id, from, to, back, cond, auto, fail, alt, muted, text, count, pick, label, tip, on}`. `from` and `to` are
   node ids (`to` null: a wire that goes nowhere yet). `back` marks a way back, routed under the graph (when no edge says
   it, the ways to a box already on the path are). `text` is the name drawn on the wire, only on the leg that carries it,
@@ -56,6 +56,12 @@ and picks from. Nothing in it is editable. It is generic (it knows nothing of wo
 - `label` names the graph; `selected` is the `pick` that is open (`aria-pressed`); `on` on a node, row or edge draws it
   in the accent. `onPick(pick, {keyboard})` is called for a click, Enter or Space. A node's and an edge's `label` is its
   accessible name: the caller keeps them apart.
+- Editing is asked for by `onConnect`; without it the graph is only read. `onConnect(from, to)` is called with two node
+  ids when a wire is dragged from the out port of a node with `connect: true` onto such a node (itself too); a drop
+  anywhere else does nothing. `onDelete(pick)` is called for Delete or Backspace on a focused card or name. A click on
+  the empty canvas calls `onPick(null, {})`. A row is then a stop for Tab, and `label` on it is its accessible name. New
+  data keeps the view: the marked card (else the one nearest the middle) stays where it was on the screen, dragged boxes
+  move with it, and the view pans only as far as it takes to see what is selected.
 - A box with a `current` node is opened where that box is seen, at a column of the layout.
 - Tab goes, in the order of the document: a link to skip the graph (`skip`, its words; "Skip the graph" when not given;
   seen when it has the focus; it moves the focus to just after the graph), then the start; then each other node left to
@@ -63,7 +69,8 @@ and picks from. Nothing in it is editable. It is generic (it knows nothing of wo
   it (those of one `way` together, the ways in the order of their names). A node no wire touches is drawn under the
   flow and read last.
 - At first the whole graph is seen when that needs a zoom of at least 0.75; else it opens at its start at zoom 1 (0.8 in
-  a box narrower than 700 px), no card cut at the left, in a box at most 560 px high (440 px when narrow).
+  a box narrower than 700 px), no card cut at the left, in a box at most 560 px high (440 px when narrow). An edited
+  graph's box is always that high.
 - `storageKey`: where the positions of boxes a person dragged are kept (the browser's `localStorage`, used only while
   the node ids are the same). "Tidy up" clears them. Nothing is sent anywhere.
 
