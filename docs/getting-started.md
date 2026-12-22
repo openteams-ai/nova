@@ -1,6 +1,6 @@
 # Getting started
 
-This takes a fresh clone to a running demo organization with agents working in it. It needs Python 3.12 or later, Docker for
+This takes a fresh clone to a running, empty organization with its agents ready to work. It needs Python 3.12 or later, Docker for
 the database (or a MongoDB 7 replica set of your own), and [Ollama](https://ollama.com) with `qwen3.5:4b` pulled for
 the agents to answer with (`ollama pull qwen3.5:4b`; step 3 says how to do without). It sees pictures too: an agent
 that reads photos uses it, and scanned PDFs are read with `glm-ocr` (`ollama pull glm-ocr`) reading the pages.
@@ -34,18 +34,20 @@ Nova looks for `mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true`
 server, set `NOVA_DATABASE` to its URI. The database is named `nova` unless the URI names one or
 `NOVA_DATABASE_NAME` does.
 
-## 3. Set up the demo organization
+## 3. Set up an organization
 
 ```sh
-nova init --overlay openteams --demo   # OpenTeams, with its SBIR opportunities and their documents
+nova init --overlay openteams --owner "Your Name"   # the overlay's definitions in force; you are its first owner
 # an overlay by example name (from overlays/) or by path; afterwards `nova overlay status`
 nova agents run --once      # the agents take what is theirs in the inbox, then stop
 nova verify                 # check the track: its hash chain, seals and signatures
 ```
 
-`init` prints what it set up (members and workflows). Each agent is given Nova's default model, a local model
+`init` starts the organization empty: the overlay's workflows, types and skills are in force, and there are no records and
+no people but you. (Behind Tapas, `NOVA_TAPAS_OWNER` names the first owner instead of `--owner`: their first visit makes them
+the owner. See [Nova as a Tapas app](tapas.md).) `init` prints what it set up (members and workflows). Each agent is given Nova's default model, a local model
 through Ollama (`ollama/qwen3.5:4b`), written into its profile. If Ollama is not running, the agents pass their
-work to people, saying the model could not be reached. To try the demo with no model at all, set
+work to people, saying the model could not be reached. To try Nova with no model at all, set
 `NOVA_DEFAULT_MODEL=standin` before `init`: the agents then answer with **stand-ins**, fixed, deterministic
 answers that ship with the modules and the overlay. `verify` should end with "chain, seals and signatures intact".
 
@@ -63,24 +65,22 @@ the signer's passphrase, as it does in use: someone who has set none (under Your
 someone who has set one gives it (then it is required, starred). `--agents` runs the
 agents in the same process, so they take new work as it appears.
 
-Sign in as:
-
-- **Sophie Tremblay** (director), to change settings and propose a workflow change;
-- **Daniel MacDonald** (director), to approve it: a change takes two policy owners;
-- **Priya Singh** (SBIR lead), to take the batch of topics the analyst agent drafted through review;
-- **Ethan Bouchard** (document controller), to see what someone with only document access sees.
+Sign in as the owner you named. There is nobody else yet: people come from Tapas, ask to be admitted, and a member
+admin puts them into groups (**Team**). Load the documents and templates the work needs into the document spaces
+(**Documents**), then start work from a workflow's page.
 
 Things to try:
 
-1. Open your inbox and take a piece of work. The work is done on its record's page, where History shows every step
-   so far and who did it, person or agent.
-2. Open **Workflows** and pick one. Its page says, in words and as a diagram, how the work moves.
-3. As Sophie, open **Edit workflow**, change something and save. Saving is a proposal. Sign in as Daniel to see
-   the diff and approve it: a change takes two policy owners.
-4. Open **Team** and pick an agent. It has a sponsor, roles, skills, a risk limit and a kill switch.
-5. Open **Track**. Every event names the event that caused it.
+1. Open **Workflows** and pick one. Its page says, in words and as a diagram, how the work moves.
+2. Open **Team** and pick an agent. It has a sponsor, groups, skills, a risk limit and a kill switch.
+3. Start a piece of work, open it, and read its History: every step and who did it, person or agent.
+4. Open **Track**. Every event names the event that caused it.
+5. Open **Edit workflow**, change something and save. Saving is a proposal: a change takes two policy owners, or the
+   organization's owner alone, with a reason, which the track marks.
 
-## 5. Try another organization
+To see Nova with data already in it, load a saved organization: see "Showing Nova" in the [README](../README.md#showing-nova).
+
+## 5. Set up another organization
 
 The same core runs other kinds of organization. Each is an overlay on the base organization that requires the modules it runs
 (the dms module and so on); [Customizing Nova](customizing.md) explains the layers. Each Nova install has its own database and its own state directory, so give a
@@ -89,7 +89,7 @@ second one both:
 ```sh
 # an organisation whose work is SBIR opportunities: openteams is an overlay on the base organization with SBIR opportunities
 # of its own (a month's batch of topics, an analyst agent that drafts, a submission for each topic picked) and the agencies they come from
-NOVA_DATABASE_NAME=projects nova --state state-projects init --overlay openteams --demo
+NOVA_DATABASE_NAME=projects nova --state state-projects init --overlay openteams --owner "Your Name"
 ```
 
 Serve one by passing the same two settings to `serve`:

@@ -15,7 +15,7 @@ before writing anything:
   tables, checks, stamps, types under types, owners, permitted links), views, skills, a module's `pack.py`
 - `docs/workflows.md`: states and edges, work, automations, "A module adding to another module's workflow"
 - `nova/schema.py` docstring: the whole type language
-- The closest shipped module: `modules/dms` (types in a tree, workflows, actions, skills, views, a demo; `docs/dms.md`)
+- The closest shipped module: `modules/dms` (types in a tree, workflows, actions, skills, views; `docs/dms.md`)
 
 ## 1. Is it a module?
 
@@ -45,7 +45,7 @@ modules/<id>/
   skills/*.json       skills, ids "<id>-..." (by convention)
   blocks/*.json       blocks, ids "<id>-..."
   extends/{types,views,workflows}/<target>.json   additions to what another unit owns (additions only)
-  pack.py             optional: ACTIONS, PROVIDERS, GUARDS, CHECKS, WRITES, STANDINS, TICKS, OUTSIDE, UNREAD, UPGRADES, summarize, demo
+  pack.py             optional: ACTIONS, PROVIDERS, GUARDS, CHECKS, WRITES, STANDINS, TICKS, OUTSIDE, UNREAD, UPGRADES, summarize
   lib/*.py            optional, with pack.py: more of its code, one module a file
 ```
 
@@ -191,10 +191,10 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
 - A skill's output fields are asked in order: put the field the model writes from first.
 - A skill whose work is in no trade's words says `"organization_rules": false`, so the organization's own rules for its
   agents (`agent_rules` in `"organization"`, about its trade) are not put in front of it.
-- Every skill an agent may do needs a `STANDINS` entry: the suite and the demo's past run on stand-ins
+- Every skill an agent may do needs a `STANDINS` entry: the suite runs on stand-ins
   (`NOVA_DEFAULT_MODEL=standin`, no model server), and without one the agent's work goes to a person.
-- A module ships no members (an overlay brings its people and agents). The demo's agent is made in `demo(hub)`, as dms does: a sponsor (an active person), the
-  narrowest group (one the demo or a test overlay names, never the module), `"max_risk": "low"`, its skills, and no `model` (it is given the hub's default, a local Ollama model,
+- A module ships no members (an overlay brings its agents, and its people come from Tapas). A test's agent is made by its builder: a sponsor (an active person), the
+  narrowest group (one a test overlay names, never the module), `"max_risk": "low"`, its skills, and no `model` (it is given the hub's default, a local Ollama model,
   `NOVA_DEFAULT_MODEL`).
   Agents change afterwards only through reviewed profile changes, never by code that edits them.
 - Clock work is a `TICKS = {"<id>.<verb>": {"every": seconds, "run": fn(hub, now)}}` entry, run outside any
@@ -208,8 +208,6 @@ The old `steps` form is abandoned. Write every workflow as the record's states a
   on; it writes through `hub.create_record` / `hub.update_record` as its actor, with `run_id`.
 - A guard holds a hard rule on an answer, whoever gives it, and reads only. A move's rule that is code is a `CHECKS`
   entry (`"code": "<id>"` on a transition's `check`), and what a move writes as code a `WRITES` entry.
-- `demo(hub)`: demo records and runs for `init --demo` / `module install --demo`. It must run safely on an organization
-  that lacks what it looks for (return early).
 - Keep `pack.py` small. Most of a module is JSON a manager can read and change under change control. A changed
   `pack.py` runs only after review, and every step its guards cover waits until then.
 
@@ -222,10 +220,9 @@ was already installed; a module that builds on this one cannot be installed unti
 
 ## 8. Wire it in
 
-- To show it in a demo: add it to `"requires"` in the example overlay that suits (`overlays/openteams/pack.json`: id and
+- To show it in an example overlay: add it to `"requires"` in the example overlay that suits (`overlays/openteams/pack.json`: id and
   least version, a module's requirements before it), and to the list `test_a_custom_overlay_is_the_base_organization_with_its_own_modules_and_changes` in
   `tests/test_rules.py` asserts for it. An overlay names every module it runs in `requires` (`openteams` requires `wiki`).
-  The module's own generic demo runs unless the overlay's `scripts/demo.py` lists it in `DEMO_REPLACES`.
 - `README.md`: a bullet under "## Modules" (what it keeps, who does what, what is signed, what it needs) and its id
   on the `modules/` line under "## Layout". A module with much to say gets a page of its own, `docs/<id>.md`,
   linked from that bullet (`docs/dms.md`). `docs/customizing.md` §5 names the shipped
@@ -244,7 +241,7 @@ one trade. Cover:
 - each workflow walked from start to every end, and a returned or rejected pass walked again;
 - who may and may not view, create, edit, delete, move, start and sign, with a test overlay that names groups and lists them (the lists, `not_by`, agents never signing; `Hub.allowed` is the checker; see `tests/test_groups_access.py`);
 - each check, guard and action's refusal, with its message;
-- the demo installing cleanly;
+- the module installing cleanly on an empty organization;
 - a test that it names no organization (that its files name no organization).
 
 Every shipped workflow, view and type is also checked by `tests/test_bpmn.py`, `tests/test_view_editor.py`, `tests/test_type_language.py` and the shipped-type tests in `tests/test_rules.py` (a
@@ -271,13 +268,13 @@ against a dev hub's database.
 export NOVA_DATABASE='mongodb://127.0.0.1:27118/?replicaSet=rs0&directConnection=true'
 export NOVA_DATABASE_NAME=<id>_check
 S=$(mktemp -d)
-.venv/bin/python -m nova.cli --state $S init --overlay openteams --demo --force
+.venv/bin/python -m nova.cli --state $S init --overlay openteams --owner "Check Owner" --force
 # a module it requires that openteams lacks (openteams runs dms): plan,
 # review and install that one first, the same way. A module openteams already names was installed by `init`:
 # for a change to one of those, use `module plan`, `module review` and `module upgrade` (docs/customizing.md §8)
 .venv/bin/python -m nova.cli --state $S module plan <id>
-.venv/bin/python -m nova.cli --state $S module review --as sophie <id>
-.venv/bin/python -m nova.cli --state $S module install --as daniel <id> --demo
+.venv/bin/python -m nova.cli --state $S module review --as check-owner <id>
+.venv/bin/python -m nova.cli --state $S module install --as <a second policy owner, or check-owner alone with a reason> <id>
 .venv/bin/python -m nova.cli --state $S agents run --once
 .venv/bin/python -m nova.cli --state $S verify
 # afterwards: drop the <id>_check database and remove $S

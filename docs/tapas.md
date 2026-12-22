@@ -232,7 +232,7 @@ Collabora (below) is started between steps 2 and 3, when the image has it, and w
 `/tmp` and `/scratch` are emptyDirs, so they outlive a restart of the container within the pod. A start with its own mongod
 is therefore always a clean one: it removes `/scratch/mongo` and `/tmp/nova-run` (the old keyfile and the users' data, whose
 passwords are gone) and makes the replica set, the users and the organization again. With `NOVA_DATABASE` set, nothing of
-the database is touched. A database kept in the pod is for staging and demos only.
+the database is touched. A database kept in the pod is for staging and showing Nova only.
 
 ### Starting from a seed
 

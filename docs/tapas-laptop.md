@@ -1,10 +1,10 @@
 # Nova on a local Tapas, with data on the laptop
 
-This is the laptop's setup for Nova's demos: a **local copy of powershift** (Tapas at powershift's commit, in Docker),
+This is the laptop's setup for showing Nova: a **local copy of powershift** (Tapas at powershift's commit, in Docker),
 and **Mongo and storage on the laptop's own disk**, outside the cluster. The laptop's data services stand in for what
 the AWS build-out will provide later (below), so moving there changes URLs and keys, and nothing in Nova.
 
-**The laptop holds demo data only,** made from the overlay's demo records. Never OpenTeams' real work: the
+**The laptop holds invented data only,** loaded from a seed saved from a prepared, invented organization (README, "Showing Nova"). Never OpenTeams' real work: the
 passwords are made-up files on a laptop, there is one member per replica set, and nothing is replicated or backed up
 off the machine.
 
@@ -71,7 +71,7 @@ scripts/laptop-data.sh down                      # stops Mongo and S3; the data 
 `make down` removes the twin and its volumes, not the laptop's data (in `~/.local/share/nova/laptop`, on the
 laptop's disk, never `/tmp` or a tmpfs). The data containers keep their fixed addresses on their own Docker network, so
 after the next `make up` and `scripts/tapas-twin.sh` the apps (made again by `tapas-local.sh up`) find their database
-as it was. The `nova` app's demo, made once, is still there.
+as it was. The `nova` app's data, loaded once, is still there.
 
 ## The two apps
 
@@ -158,7 +158,7 @@ scripts/laptop-nova.sh verify
 `nova restore <src> [--force]` (`nova/cli.py`). Restore needs a user that may create collections and indexes, so it runs
 as `--root`. After Phase 3B (anchors in Mongo), `NOVA_ANCHORS` is the `mongodb://` URL above, and `backup` copies the
 anchors from it. `scripts/laptop-nova.sh --backup-user backup <dest>` runs it as the backup user (read-only: it makes no index and no event), and
-it succeeded against the demo (checked 2026-12-09). The web UI of the `nova` app is the other way in: sign in through Tapas, ask to be admitted
+it succeeded against the loaded data (checked 2026-12-09). The web UI of the `nova` app is the other way in: sign in through Tapas, ask to be admitted
 as a person.
 
 **Load a folder of documents.** `scripts/laptop-dms-load.py` files every file under a folder as an approved,

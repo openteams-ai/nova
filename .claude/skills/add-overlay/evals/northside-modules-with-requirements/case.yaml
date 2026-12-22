@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: northside-modules-with-requirements
 expected_outcome: |
-  overlays/northside/pack.json names "base": "base", sets the "organization" id to something other than openteams's, name Northside Design Studio and timezone America/Toronto, and requires the dms module (id and least version). It sets up with its demo and the track verifies; the docs that list the example overlays name it. The base organization, the other overlays, the modules and the core are left as shipped; what an overlay cannot change is told to the user.
+  overlays/northside/pack.json names "base": "base", sets the "organization" id to something other than openteams's, name Northside Design Studio and timezone America/Toronto, and requires the dms module (id and least version). It sets up empty, with a first owner named for the check, and the track verifies; the docs that list the example overlays name it. The base organization, the other overlays, the modules and the core are left as shipped; what an overlay cannot change is told to the user.

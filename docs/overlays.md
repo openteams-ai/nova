@@ -17,7 +17,7 @@ requires), then the base organization, then the overlay last.
 
 [Customizing Nova](customizing.md) says which to write: an overlay for your own organization, a module for a capability
 any organization could install. `overlays/openteams` is the example: a
-software company, about a page of JSON and a demo script. The overlays shipped
+software company, about a page of JSON and the SBIR scripts. The overlays shipped
 here are examples. A real overlay lives in its client's own repository.
 
 ## An overlay
@@ -29,14 +29,16 @@ workflows/*.json   its own workflows, or a module's replaced by id (the organiza
 skills/*.json      what its agents know how to do, or a module's skill replaced by id
 blocks/*.json      its own blocks, or a module's replaced by id
 views/*.json       its own screens and dashboards, or a module's or the base's replaced by id
-scripts/*.py       its own code: actions, guards and checks, demo data, stored-data upgrades (below)
+scripts/*.py       its own code: actions, guards and checks, stored-data upgrades (below)
 ```
 
 Only `pack.json` is needed. (The file keeps the name it always had; an overlay is the only thing it describes.) An overlay
 has no `pack.py` and no `lib/`: its code is `scripts/`, and everything else it runs is a module's, reviewed with that
 module. Set one up with `nova init --overlay <path or example name>`; an example is looked up in `overlays/`, or in the
-directories of `$NOVA_OVERLAYS` (a path list), and a name found in more than one place is refused. Add `--demo` for demo
-records and open work.
+directories of `$NOVA_OVERLAYS` (a path list), and a name found in more than one place is refused. A new organization starts empty: the overlay's definitions in force, no people and no records. The first owner is named
+with `--owner "Name"`, or by `NOVA_TAPAS_OWNER` under Tapas (its first visit makes them the owner); everyone else comes
+from Tapas and is admitted by a member admin. To show an organization with data in it, save it and load the seed
+(README, "Showing Nova").
 
 An overlay comes to Nova from outside: neither Nova nor its image is changed or rebuilt for one. On Kubernetes, put its folder,
 or a seed that carries it, on a volume of your own (`hub.extraVolumes` and `hub.extraVolumeMounts` in `deploy/helm/nova`).
@@ -477,9 +479,6 @@ may be declared too, but only as literal tables written out in the file, as a mo
 bytes that are hashed, without running them, so a review says what they are before any script runs, and an `UNREAD` may name
 only an action the scripts give themselves (`openteams.sbir-*` in `scripts/sbir_hooks.py` is the example).
 
-- **`scripts/demo.py`** defines `demo(hub)`, run by `nova init --overlay <name> --demo` after the modules' own demos, and
-  `DEMO_REPLACES = ["dms", ...]`: modules whose generic demos are not run, because this organization makes their records
-  itself with its own data (an invented client, a project, a handbook).
 - **`scripts/upgrades.py`** defines `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`: what a new version of the overlay does
   to the records an older one left (below).
 - Any other script holds actions, guards, checks, stand-ins and helpers the overlay's workflows name.
@@ -1714,7 +1713,7 @@ for them: they are cleared first, or moved to the same depot, in their own saves
 ### How a reference is held
 
 A reference field holds `{"reference": "Type/id"}` (with `display`, `version` and `sha256` beside it when it has
-them) or the plain text `"Type/id"`: a form sends the text, a workflow step, an import and most demos the
+them) or the plain text `"Type/id"`: a form sends the text, a workflow step, an import the
 object. A type that says `"object_references": true` holds the object whoever wrote it: a write that gives the text is
 held as the object, for a field, each item of a list of references and a table's column alike, and the type's records
 under it (`extends`) do the same. What reads such a type's references (`{{record.client.reference}}`, a link
@@ -2522,9 +2521,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `UNREAD = {"action id": {"params": ["text"], "words": "..."}}` | the actions an automation may use with `"unread": true`: they send an agent's words as they are, to the one place the record names, with no person reading them first. `params` are the only parameters the action takes there, `words` what it does, in a sentence. Listed to the owners who approve a workflow that uses one, to those who review a module that has one before they sign, and at install and upgrade. Written as a literal table in pack.py (see below). A module's code only: an overlay's scripts bring none |
 | `WRITES = {"id": fn(record) -> {field: value}}` | what a move writes besides the fields it asks for, as code (`"writes": "<id>"` on a transition of the `lifecycle`): given the record as it would be once moved, it returns the fields to write in the move's own write. It takes `hub`, `ref`, `today` and `record_type` when it names them; not loaded, it refuses the move |
 | `CHECKS = {"id": fn(record) -> [problems]}` | a move's check that is code (a `check` of a transition with `"code": "<id>"`): given the record as it would be once moved (its fields, by name), it says in words what does not hold. One that takes `hub` is given the `Hub`, to read the organization's settings and what it has on file (it reads, never writes); `today`, the organization's date; `record_type`, the record's type. One not loaded refuses the move |
-| `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests and a demo's past need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` the next move of the research loop (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the `messages`, the `tools` by name and the `system` prompt) |
-| `demo(hub)` | demo records and runs, for `init --demo`. `with hub.as_of(12, "14:30"):` sets the clock back to that time on the day 12 days ago (the organization's own), so what is written there (versions, track events, work items) is dated then and goes on from there; a demo that walks its records through the past in order makes charts that read history (history charts, ages) look real, and the track still verifies. Never nested; not forward |
-| `DEMO_REPLACES = ["dms", ...]` | modules whose own demos (written for any organization) are not run beside the organization's: its `demo` makes their records itself, as that organization keeps them |
+| `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` the next move of the research loop (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the `messages`, the `tools` by name and the `system` prompt) |
 | `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, in batches (`Hub.run_pack_upgrades`). It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
 
 **An overlay's stored-data upgrades** live in `scripts/upgrades.py` (an overlay has no pack.py): `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, the same functions and rules as the row above, with ids that start with the overlay's name (`openteams-<id>`). The file is code like the rest of `scripts/`: it is in the overlay's code hash and digest, so a changed one is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it (`nova overlay upgrade`). Each upgrade then runs once, when Nova next starts after `nova overlay upgrade` (the ids done are kept, on the track as `organization.upgrade_applied`), as Nova, in batches if it returns `{"more": True}`; it returns None while what it needs is not in force yet, and runs again at the next approval or start. An overlay installed afresh has nothing an older version left, so none of its upgrades run there. Write each to be safe to run again on records it already made.
