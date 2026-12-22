@@ -2186,13 +2186,13 @@ def test_colour_tokens_keep_wcag_contrast_in_both_themes(theme):
     assert "#388BFF" not in CSS and "var(--card-edge)" in tokens["shadow-raised"]
 
 
-def test_the_look_is_nebari_in_openteams_blue_zinc_geist_and_round_corners():
-    """Nova has one look, the Nebari design system's in OpenTeams' blue: teal for agents, zinc surfaces, Geist and
+def test_the_look_is_nebari_in_the_brand_blue_zinc_geist_and_round_corners():
+    """Nova has one look, the Nebari design system's in the brand blue: teal for agents, zinc surfaces, Geist and
     IBM Plex Mono served from /static/fonts (nothing from another site), and its radius steps for every corner."""
     from nova.web import assets
     tokens = _theme_tokens()
-    assert tokens["light"]["brand"] == "#375bfa" and tokens["dark"]["brand"] == "#375bfa"   # OpenTeams blue, a step deep
-    assert tokens["light"]["focus"] == "#4d75fe"                                             # OpenTeams blue itself
+    assert tokens["light"]["brand"] == "#375bfa" and tokens["dark"]["brand"] == "#375bfa"   # the brand blue, a step deep
+    assert tokens["light"]["focus"] == "#4d75fe"                                             # the brand blue itself
     assert tokens["light"]["discovery"] == "#319890" and tokens["dark"]["bg"] == "#1a1a1c"  # teal 500; zinc 975
     assert tokens["light"]["radius"] == "10px" and tokens["light"]["radius-sm"] == "6px" and tokens["light"]["radius-md"] == "8px"
     css = assets.CSS

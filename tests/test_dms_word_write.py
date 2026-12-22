@@ -27,7 +27,7 @@ def part(data: bytes, name: str) -> str:
 
 MD = """# Review of the month
 
-Intro with **bold**, *italic*, `co\\*de`, a [site](https://example.com/a?b=1&c=2), [[DOC-12]] and [[SBIR-3|the proposal]].
+Intro with **bold**, *italic*, `co\\*de`, a [site](https://example.com/a?b=1&c=2), [[DOC-12]] and [[JOB-3|the proposal]].
 A second line joins the first.
 
 ## Topics
@@ -70,7 +70,7 @@ def test_markdown_becomes_a_word_file_that_reads_back(ww):
     assert levels == {"Review of the month": 1, "Topics": 2, "Level four": 4}
     doc = part(data, "word/document.xml")
     rels = part(data, "word/_rels/document.xml.rels")
-    # links: the site and the two DOC keys are hyperlinks; SBIR-3 (no address) and javascript: are words only
+    # links: the site and the two DOC keys are hyperlinks; JOB-3 (no address) and javascript: are words only
     targets = re.findall(r'Target="([^"]*)" TargetMode="External"', rels)
     assert targets == ["https://example.com/a?b=1&amp;c=2", "https://nova.test/records/Document/doc-12",
                        "https://nova.test/records/Document/doc-1"]

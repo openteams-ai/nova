@@ -140,9 +140,9 @@ def test_the_strip_of_a_discarded_draft_stops_where_it_was_put_aside(tree, serve
     assert "Discarded" in strip and "Draft" in strip and "In review" not in strip and "Released" not in strip
 
 
-# ------------------------------------------------------------------------------ "an SBIR", not "a SBIR"
+# ------------------------------------------------------------------------------ "an HSE", not "a HSE"
 def test_a_name_that_starts_with_an_acronym_gets_the_article_it_is_said_with():
     from nova import schema
-    assert schema.with_article("SBIR proposal") == "an SBIR proposal" and schema.with_article("RFQ") == "an RFQ"
+    assert schema.with_article("HSE plan") == "an HSE plan" and schema.with_article("RFQ") == "an RFQ"
     assert schema.with_article("UI element") == "a UI element" and schema.with_article("internal audit") == "an internal audit"
     assert schema.with_article("design project") == "a design project" and schema.with_article("user") == "a user"

@@ -362,8 +362,8 @@ def test_a_line_with_one_source_and_no_name_still_reads_as_it_did(dms):
     name. Undo: say "Filled by" for a line that has no name and this fails."""
     h = dms
     pf, lib = dlib(h).package_fields, dlib(h)
-    old = {"prefilled": "client\tDOC-12\nrate\t\nlead\tSBIR-4\tabcdef123456"}
-    assert pf.prefilled_of(old) == {"client": "DOC-12", "rate": "", "lead": "SBIR-4"} and pf.prefilled_by(old) == {}
+    old = {"prefilled": "client\tDOC-12\nrate\t\nlead\tJOB-4\tabcdef123456"}
+    assert pf.prefilled_of(old) == {"client": "DOC-12", "rate": "", "lead": "JOB-4"} and pf.prefilled_by(old) == {}
     fields = [{"tag": t, "name": f"f{i}", "kind": "text", "times": 1, "guidance": ""} for i, t in enumerate(("client", "rate"))]
     one, two = lib.templates._form(fields, {}, {"client": {"from": "DOC-12", "words": "Acme"}, "rate": {"from": "", "words": "90"}})
     assert one["help"].startswith("Filled from DOC-12: change it here if it is not right.")

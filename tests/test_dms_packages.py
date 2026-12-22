@@ -311,7 +311,7 @@ def _a_package_workflow_with_a_check_after_review(h) -> None:
 
 
 def test_a_document_says_where_its_package_is_as_the_package_does_the_stop_after_its_status(dms):
-    """Walk 5: a document said "Part of SBIR-3, with the SME" while the package was at a stop its status has no value for.
+    """Walk 5: a document said "Part of JOB-3, with the writer" while the package was at a stop its status has no value for.
     Its banner says where the package is as the package's own page, lists and strip do: its status, then the stop."""
     h = dms
     _a_package_workflow_with_a_check_after_review(h)

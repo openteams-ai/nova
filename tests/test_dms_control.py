@@ -631,7 +631,7 @@ def test_the_writer_picked_in_the_dialog_edits_the_revision_while_it_is_theirs_a
 
 
 def test_revised_by_and_proposed_by_are_a_workflow_s_fields_the_edit_form_never_offers_in_a_kind_of_document(dms):
-    """S1: a kind with moves of its own does not stamp them, so Document says by = workflow itself (the SBIR batch's form offered them)."""
+    """S1: a kind with moves of its own does not stamp them, so Document says by = workflow itself (an overlay's form offered them)."""
     from nova import schema
     rt = dms.record_type("Document")
     assert rt.field("revised_by")["by"] == "workflow" == rt.field("proposed_by")["by"]

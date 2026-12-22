@@ -32,10 +32,10 @@ def make(h, record: dict, params: dict, who: str = "sam") -> dict:
 
 @pytest.fixture
 def work(dms):
-    """A released template "Proposal pack", the space "SBIR documents" with the folder "Proposals", and a record to make a package for."""
+    """A released template "Proposal pack", the space "Station documents" with the folder "Proposals", and a record to make a package for."""
     h = dms
     t = released(h)
-    sp = space(h, "SBIR documents")
+    sp = space(h, "Station documents")
     folders = {"space": ref(sp), "Proposals": ref(folder(h, "sam", "Proposals", sp))}
     rec = doc(h, "sam", "Acme proposal", sp, keeper="rana")   # the record the edge is about: its keeper is Rana, its change summary takes the note
     return h, t, folders, rec
@@ -45,7 +45,7 @@ def titles(h) -> set:
     return {r["title"] for r in h.records.search("DocumentFolder", limit=None)}
 
 
-PARAMS = {"template": "Proposal pack", "into": "SBIR documents/Proposals", "keeper": ["{{record.nobody}}", "{{record.keeper}}"],
+PARAMS = {"template": "Proposal pack", "into": "Station documents/Proposals", "keeper": ["{{record.nobody}}", "{{record.keeper}}"],
           "title": "{{record.title}}", "note": "change_summary"}
 
 
@@ -65,7 +65,7 @@ def test_a_package_lands_in_the_named_folder_path_held_by_the_member_the_record_
 def test_a_place_may_be_a_key_a_space_by_name_or_a_reference_and_a_template_a_key_or_a_reference(work):
     h, t, folders, rec = work
     for n, (tpl, into) in enumerate([(h.key_of(t["template"]), h.key_of(folders["Proposals"])), (t["template"], folders["space"]),
-                                     ("proposal PACK", "sbir documents")]):
+                                     ("proposal PACK", "station documents")]):
         out = make(h, rec, {**PARAMS, "template": tpl, "into": into, "title": f"Package {n}"})
         assert out["made"] is True, out["summary"]
     where = {r["title"]: target(r["owned_by"]) for r in h.records.search("DocumentPackage", limit=None)}
@@ -74,13 +74,13 @@ def test_a_place_may_be_a_key_a_space_by_name_or_a_reference_and_a_template_a_ke
 
 def test_a_folder_of_the_path_that_is_not_there_is_made_only_with_make_folders_else_the_note_says_why(work):
     h, _, folders, rec = work
-    gone = {**PARAMS, "into": "SBIR documents/Proposals/2027"}
+    gone = {**PARAMS, "into": "Station documents/Proposals/2027"}
     out = make(h, rec, gone)
     assert out["made"] is False and out["package"] is None
     note = read(h, ref(rec))["change_summary"]
     assert note.startswith("No document package was made: there is no folder called “2027” in") and "make_folders" in note
     assert not h.records.search("DocumentPackage", limit=None) and "2027" not in titles(h)
-    out = make(h, rec, {**gone, "into": "SBIR documents/Archive/2027", "make_folders": True})
+    out = make(h, rec, {**gone, "into": "Station documents/Archive/2027", "make_folders": True})
     assert out["made"] is True and read(h, ref(rec))["change_summary"] == ""
     made = {r["title"]: r for r in h.records.search("DocumentFolder", limit=None)}
     assert {"Proposals", "Archive", "2027"} <= set(made)
@@ -93,11 +93,11 @@ def test_a_folder_of_the_path_that_is_not_there_is_made_only_with_make_folders_e
 
 def test_a_missing_or_unreleased_template_gives_the_note_and_makes_nothing_not_even_a_folder(work):
     h, t, _, rec = work
-    out = make(h, rec, {**PARAMS, "template": "No such template", "into": "SBIR documents/New", "make_folders": True})
+    out = make(h, rec, {**PARAMS, "template": "No such template", "into": "Station documents/New", "make_folders": True})
     assert out["made"] is False
     assert read(h, ref(rec))["change_summary"] == "No document package was made: there is no template called “No such template”."
     draft = h.create_record(M(h, "sam"), "Template", {"title": "Draft pack", "owned_by": {"reference": t["where"]}, "keeper": "sam"})
-    out = make(h, rec, {**PARAMS, "template": ref(draft), "into": "SBIR documents/New", "make_folders": True})
+    out = make(h, rec, {**PARAMS, "template": ref(draft), "into": "Station documents/New", "make_folders": True})
     assert out["made"] is False and "no released revision" in read(h, ref(rec))["change_summary"]
     assert not h.records.search("DocumentPackage", limit=None)
     assert "New" not in titles(h)   # a folder is made only once the template is found

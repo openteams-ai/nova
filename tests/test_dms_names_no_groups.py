@@ -1,7 +1,7 @@
 """Document control ships no group, no grant and no access class of its own: it declares its schemes (a name and a
 description each) and its types name them, and the organization's access lists say who views, creates, edits, deletes
 and moves what, who starts each workflow and who takes each exit. The groups and the lists these tests run on are the
-test organizations' (tests/packs/workshop and tests/packs/flows), as the OpenTeams overlay's are its own."""
+test organizations' (tests/packs/workshop and tests/packs/flows), as a client overlay's are its own."""
 from builders import dms as dms_data
 import json
 import shutil
