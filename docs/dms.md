@@ -522,6 +522,10 @@ and lines the value they end at, when there is room for them; the series are nam
 wrapped, and a long run of them thinned. A Gantt chart is coloured by group, its milestones say when they are, and its header
 counts in months, or in days, weeks, months or years as the dates ask. A Gantt chart takes month numbers up to 100,000.
 
+The SVG kept is at the drawing's own size. The PNG beside it is made for print, from a copy sized at 3 pixels for each unit
+of the drawing (about 300 to the inch at the text width), at most 4000 pixels on a side. Collabora Online itself holds a
+PNG to 2048 on a side, so a very tall figure comes out with fewer.
+
 ## Version 11 (from 10)
 
 | Before | Now |

@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import stat
+import struct
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -383,7 +384,8 @@ def test_a_collabora_that_gives_nothing_leaves_the_svg_with_a_note(fig):
     assert out["png"] is None and "did not convert" in out["note"]
 
 
-def test_the_png_is_asked_of_collabora_as_svg_to_png(fig):
+def asked_of_the_converter(fig, kind, source):
+    """What ``draw`` hands the converter: ``(the answer of draw, [(data, ext, fmt)])``."""
     asked = []
 
     class Fake:
@@ -395,8 +397,67 @@ def test_the_png_is_asked_of_collabora_as_svg_to_png(fig):
         def convert(data, ext, fmt):
             asked.append((data, ext, fmt))
             return b"\x89PNG"
-    out = fig.draw("chart", BAR, hub_or_collabora=Fake)
-    assert out["png"] == b"\x89PNG" and out["note"] == "" and asked == [(out["svg"], "svg", "png")]
+    return fig.draw(kind, source, hub_or_collabora=Fake), asked
+
+
+def test_the_png_is_asked_of_collabora_as_svg_to_png(fig):
+    out, asked = asked_of_the_converter(fig, "chart", BAR)
+    [(data, ext, fmt)] = asked
+    assert out["png"] == b"\x89PNG" and out["note"] == "" and (ext, fmt) == ("svg", "png")
+    drawn, sent = parsed(out["svg"]), parsed(data)
+    assert drawn.get("width") == "680" and sent.get("width") == "2040"      # the SVG kept is at its own size
+    assert int(sent.get("height")) == 3 * int(drawn.get("height")) and sent.get("viewBox") == drawn.get("viewBox")
+    assert words(data) == words(out["svg"])
+
+
+def svg_of(attrs: str) -> str:
+    return f'<svg xmlns="http://www.w3.org/2000/svg" {attrs}><rect width="10" height="10"/></svg>'
+
+
+@pytest.mark.parametrize("attrs,size,box", [
+    ('viewBox="0 0 680 200"', ("2040", "600"), "0 0 680 200"),
+    ('width="680" height="200"', ("2040", "600"), "0 0 680 200"),
+    ('width="340" height="100" viewBox="0 0 680 200"', ("2040", "600"), "0 0 680 200"),
+    ('width="100%" height="100%" viewBox="0 0 680 200"', ("2040", "600"), "0 0 680 200"),
+    ('width="680pt" viewBox="0,0,680,200"', ("2040", "600"), "0,0,680,200"),
+    ('width="62pt" height="116pt" viewBox="0.00 0.00 62.00 116.00"', ("186", "348"), "0.00 0.00 62.00 116.00"),   # as dot writes it
+    ('width="4in" height="2in"', ("1152", "576"), "0 0 384 192"),
+    ('width="680" height="200" viewBox="0 0 680 400" style="width: 50px; color: red"', ("4000", "1176"), "0 0 680 400"),
+    ('viewBox="0 0 250 2000"', ("500", "4000"), "0 0 250 2000"),
+    ('viewBox="0 0 9000000 3000000"', ("4000", "1333"), "0 0 9000000 3000000"),
+])
+def test_the_copy_for_the_png_has_three_pixels_a_unit(fig, attrs, size, box):
+    out, [(data, _, _)] = asked_of_the_converter(fig, "svg", svg_of(attrs))
+    sent = parsed(data)
+    assert (sent.get("width"), sent.get("height")) == size and sent.get("viewBox") == box
+    assert "width" not in (sent.get("style") or "")
+    assert parsed(out["svg"]).get("width") == ET.fromstring(svg_of(attrs)).get("width")
+
+
+@pytest.mark.parametrize("attrs", ["", 'width="100%"', 'viewBox="0 0 0 5"', 'viewBox="0 0 nan 5" width="NaN"',
+                                   'width="1e400" height="5"', 'viewBox="a b c d" height="-4"'])
+def test_an_svg_of_no_known_size_goes_to_the_converter_as_it_is(fig, attrs):
+    out, [(data, _, _)] = asked_of_the_converter(fig, "svg", svg_of(attrs))
+    assert data == out["svg"]
+
+
+REAL = os.environ.get("NOVA_TEST_COLLABORA_URL", "").strip()
+
+
+@pytest.mark.skipif(not REAL, reason="NOVA_TEST_COLLABORA_URL names no Collabora Online")
+@pytest.mark.parametrize("kind", ["chart", "svg", "dot"])
+def test_a_real_collabora_makes_the_png_at_print_size(fig, monkeypatch, request, kind):
+    if kind == "dot":
+        request.getfixturevalue("need_dot")
+    monkeypatch.setenv("NOVA_COLLABORA_CONVERT_URL", REAL)
+    cool.reset_conversion()
+    source = {"chart": BAR, "dot": "digraph { rankdir=LR; a -> b -> c }",
+              "svg": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 186"><rect width="680" height="186"/></svg>'}[kind]
+    out = fig.draw(kind, source)
+    assert out["note"] == ""
+    box = [float(v) for v in parsed(out["svg"]).get("viewBox").split()]
+    wide, high = struct.unpack(">II", out["png"][16:24])
+    assert abs(wide - 3 * box[2]) <= 2 and abs(high - 3 * box[3]) <= 2, (wide, high, box)
 
 
 def test_a_real_collabora_makes_the_png(fig, monkeypatch):

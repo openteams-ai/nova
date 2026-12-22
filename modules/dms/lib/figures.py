@@ -32,6 +32,8 @@ MAX_SVG_SOURCE = 2_000_000  # bytes of SVG taken in (and of SVG ``dot`` may give
 MAX_CHART_SOURCE = 100_000  # bytes of chart spec
 MAX_POINTS = 60             # x labels in a bar or line chart, tasks in a Gantt chart
 MAX_SERIES = 6
+PNG_PER_UNIT = 3            # PNG pixels for each unit of the drawing: about 300 to the inch at a page's text width
+MAX_PNG_SIDE = 4000         # pixels of the PNG's longer side
 
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
@@ -778,6 +780,61 @@ def _draw_chart(source: str) -> bytes:
     raise FigureError(f"The chart's \"type\" must be bar, line or gantt, not {json.dumps(kind)[:30]}.")
 
 
+# ------------------------------------------------------------------------------------------------------- the drawing's size
+_UNITS = {"": 1.0, "px": 1.0, "pt": 4 / 3, "pc": 16.0, "in": 96.0, "cm": 96 / 2.54, "mm": 96 / 25.4}
+_NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
+_LENGTH = re.compile(rf"\s*({_NUMBER})\s*(px|pt|pc|in|cm|mm)?\s*")
+_HUGE = 1e7      # no drawing is measured in more units than this
+
+
+def _number(s) -> float | None:
+    """``s`` as a number a drawing can hold, or None."""
+    try:
+        v = float(str(s).strip())
+    except ValueError:
+        return None
+    return v if abs(v) < _HUGE else None      # not nan, not infinite
+
+
+def _length(s) -> float | None:
+    """A width or height in pixels; None for a share (``100%``) or anything else not known."""
+    m = _LENGTH.fullmatch(s or "")
+    v = _number(m.group(1)) if m else None
+    return v * _UNITS[m.group(2) or ""] if v is not None and v > 0 else None
+
+
+def _view_box(root) -> tuple[float, float, float, float] | None:
+    got = [_number(v) for v in (root.get("viewBox") or "").replace(",", " ").split()]
+    if len(got) != 4 or None in got or got[2] <= 0 or got[3] <= 0:
+        return None
+    return tuple(got)
+
+
+def _print_copy(svg: bytes) -> bytes:
+    """A copy of the cleaned ``svg`` for the converter, sized so that its PNG has :data:`PNG_PER_UNIT` pixels for each unit
+    of the drawing (of its viewBox, when it has one), at most :data:`MAX_PNG_SIDE` on a side. ``svg`` itself when its size
+    cannot be known."""
+    root = ET.fromstring(svg)
+    box, w, h = _view_box(root), _length(root.get("width")), _length(root.get("height"))
+    if box and w and h:
+        k = PNG_PER_UNIT * max(box[2] / w, box[3] / h)
+        wide, high = w * k, h * k
+    elif box:
+        wide, high = box[2] * PNG_PER_UNIT, box[3] * PNG_PER_UNIT
+    elif w and h:
+        root.set("viewBox", f"0 0 {w:g} {h:g}")
+        wide, high = w * PNG_PER_UNIT, h * PNG_PER_UNIT
+    else:
+        return svg
+    cap = min(1.0, MAX_PNG_SIDE / max(wide, high))
+    root.set("width", str(max(1, round(wide * cap))))
+    root.set("height", str(max(1, round(high * cap))))
+    if root.get("style"):     # a size said in the style would win over the attributes
+        root.set("style", ";".join(d for d in root.get("style").split(";")
+                                   if d.split(":")[0].strip().lower() not in ("width", "height")))
+    return ET.tostring(root, encoding="utf-8")
+
+
 # ------------------------------------------------------------------------------------------------------------------- draw
 def _converter(hub_or_collabora):
     """The object whose ``convert(data, ext, fmt)`` makes the PNG: the one given (Collabora's module, or anything with a
@@ -790,8 +847,9 @@ def _converter(hub_or_collabora):
 
 def draw(kind: str, source, *, hub_or_collabora=None, timeout: float | None = None) -> dict:
     """Draw a figure: ``{svg: bytes, png: bytes | None, note: str}``. ``kind`` is dot, chart or svg; ``source`` is its text
-    (a chart spec may also be a dict). Raises :class:`FigureError` when the source cannot be drawn. ``png`` is None, and
-    ``note`` says why, when Collabora is not set up or does not convert the SVG."""
+    (a chart spec may also be a dict). Raises :class:`FigureError` when the source cannot be drawn. The SVG has the
+    drawing's own size; the PNG is made for print (:data:`PNG_PER_UNIT`). ``png`` is None, and ``note`` says why, when
+    Collabora is not set up or does not convert the SVG."""
     kind = str(kind or "").strip().lower()
     if kind not in KINDS:
         raise FigureError(f"A figure's kind must be one of {', '.join(KINDS)}, not {kind[:30] or 'empty'}.")
@@ -814,7 +872,7 @@ def draw(kind: str, source, *, hub_or_collabora=None, timeout: float | None = No
     if callable(has) and not has():
         note = "Collabora is not set up, so there is no PNG: the figure is the SVG alone."
     else:
-        png = conv.convert(svg, "svg", "png")
+        png = conv.convert(_print_copy(svg), "svg", "png")
         if not png:
             note = "Collabora did not convert the SVG to a PNG: the figure is the SVG alone."
     return {"svg": svg, "png": png, "note": note}
