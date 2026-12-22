@@ -647,14 +647,14 @@ def fill_file(data: bytes, ext: str, values: dict, mark=False) -> tuple[bytes, l
 
 
 def held_words(data: bytes, ext: str) -> dict[str, str]:
-    """What each filled field of a file holds now (its words on one line, by key): a field that is empty, shows the
+    """What each filled field of a file holds now (its words, a line for each paragraph, by key): a field that is empty, shows the
     template's guidance or is marked {REQUIRES INPUT} is left out."""
     try:
         if ext == "docx":
             return lib.templates._held_words(data)   # noqa: F821
-        words = lib.xlsx_fill if ext == "xlsx" else lib.pptx_fill   # noqa: F821
+        words = lib.xlsx_fill.field_words(data) if ext == "xlsx" else lib.pptx_fill.field_words(data, lines=True)   # noqa: F821
         filled = {f["key"] for f in file_fields(data, ext) or [] if f["state"] == "filled"}
-        return {k: " ".join(w.split()) for k, w in words.field_words(data).items() if k in filled}
+        return {k: lib.word_controls.kept_lines(w) for k, w in words.items() if k in filled}   # noqa: F821
     except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):   # noqa: F821
         return {}
 

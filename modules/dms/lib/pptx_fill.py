@@ -135,13 +135,13 @@ def field_states(data: bytes) -> list[tuple[dict, str]]:
     return out
 
 
-def field_words(data: bytes) -> dict[str, str]:
-    """What each field holds now, by key, on one line: only a field that holds an answer (not empty, not its placeholder, not
+def field_words(data: bytes, lines: bool = False) -> dict[str, str]:
+    """What each field holds now, by key, on one line (``lines``: a line for each paragraph, as the shape holds them): only a field that holds an answer (not empty, not its placeholder, not
     marked)."""
     out = {}
     for s in shapes(data):
         if s.state == "filled":
-            out.setdefault(s.key, " ".join(s.text.split()))
+            out.setdefault(s.key, "\n".join(" ".join(line.split()) for line in s.text.split("\n")) if lines else " ".join(s.text.split()))
     return out
 
 

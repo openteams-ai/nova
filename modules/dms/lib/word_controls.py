@@ -75,6 +75,23 @@ def scan(xml: str) -> list[Control]:
     return found
 
 
+_HELD = re.compile(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>|(</w:p>|<w:br(?:\s[^>]*)?/>|<w:cr/>)|(<w:tab/>)")
+
+
+def kept_lines(text) -> str:
+    """``text`` with the spaces inside each of its lines collapsed and its lines kept (the blank ones at either end left off)."""
+    return "\n".join(" ".join(line.split()) for line in re.split(r"\r\n|\r|\n", str(text or ""))).strip("\n")
+
+
+def held_text(xml: str, c: Control) -> str:
+    """The words the control ``c`` holds, a line for each of its paragraphs and line breaks (``c.shown`` runs them together):
+    what :func:`set_text` and :func:`fill_one` write back as they were. An empty paragraph is left out, as they leave it."""
+    parts = []
+    for m in _HELD.finditer(xml[c.inner[0]:c.inner[1]]):
+        parts.append(m.group(1) if m.group(1) is not None else "\n" if m.group(2) else " ")
+    return "\n".join(line for line in kept_lines(unescape("".join(parts))).split("\n") if line)
+
+
 def lines_of(value: str) -> list[str]:
     """The paragraphs a text makes: one for each line, blank lines being the space between them."""
     return [l for l in re.split(r"\r\n|\r|\n", str(value)) if l.strip()]

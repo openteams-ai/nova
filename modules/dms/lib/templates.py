@@ -116,16 +116,16 @@ def _paragraph_tags(xml_data: bytes) -> dict[str, bool]:
 
 
 def _held_words(data: bytes) -> dict[str, str]:
-    """What each fill-in field of a Word document holds now (its words, by tag): only a field with words of its own, not one that
+    """What each fill-in field of a Word document holds now (its words, a line for each paragraph, by tag): only a field with words of its own, not one that
     shows the template's guidance, is empty or is marked {REQUIRES INPUT}."""
     try:
         flat = lib.office_flip   # noqa: F821
         wc = lib.word_controls   # noqa: F821
         zf = flat.open_zip(data)
-        found = [c for part in lib.package_fields._word_parts(zf) for c in wc.scan(flat.xml_text(zf, part) or "")   # noqa: F821
-                 if wc.is_field(c)]
-        unfilled = {c.tag for c in found if wc.state(c) != "filled"}   # a tag in two places is unfilled when either is
-        return {c.tag: " ".join(unescape(c.shown).split()) for c in found if c.tag not in unfilled}
+        texts = [flat.xml_text(zf, part) or "" for part in lib.package_fields._word_parts(zf)]   # noqa: F821
+        found = [(xml, c) for xml in texts for c in wc.scan(xml) if wc.is_field(c)]
+        unfilled = {c.tag for _, c in found if wc.state(c) != "filled"}   # a tag in two places is unfilled when either is
+        return {c.tag: wc.held_text(xml, c) for xml, c in found if c.tag not in unfilled}
     except (flat.OfficeError, zipfile.BadZipFile, OSError, ValueError):
         return {}
 
@@ -346,7 +346,7 @@ def read_sheet_fields(data: bytes, current: bool = False, sources: dict | None =
         box = _in_box(words, 500, said)
         help_, links = keylinks.join(said)
         spec = {"name": name, "label": xf.human(tag)[:190] + (" (required)" if (defined or {}).get("required") else ""),
-                "type": "string", "help": help_, "max_length": 500, **({"help_links": links} if links else {}), **box}
+                "type": "text" if "\n" in (words or "") else "string", "help": help_, "max_length": 500, **({"help_links": links} if links else {}), **box}
         form.append(spec)
     return {"fields": fields, "form": _unfilled_first(form), "skipped": list(dict.fromkeys(skipped)), "text": got["text"]}
 
@@ -358,7 +358,7 @@ def fill_sheet(data: bytes, values: dict) -> bytes:
     anything is written, when nothing is given, or a value is not of the kind its cell takes."""
     xf = lib.xlsx_fill   # noqa: F821
     held = xf.field_words(data)
-    todo = {k: v for k, v in values.items() if str(v).strip() and " ".join(str(v).split()) != held.get(k)}
+    todo = {k: v for k, v in values.items() if str(v).strip() and (k not in held or _words_of(v) != _words_of(held[k]))}
     if not any(str(v).strip() for v in values.values()):
         raise ValueError("There is nothing to put in the workbook: every field was left empty.")
     return xf.fill(data, todo) if todo else data
@@ -419,8 +419,8 @@ def fill_slides(data: bytes, values: dict) -> bytes:
     text leaves its shape as it is, and so does a text the shape already holds. A shape that was marked {REQUIRES INPUT} given
     words has its red taken off. A ValueError in words, before anything is written, when nothing is given."""
     pf = lib.pptx_fill   # noqa: F821
-    held = pf.field_words(data)
-    todo = {k: v for k, v in values.items() if str(v).strip() and " ".join(str(v).split()) != held.get(k)}
+    held = pf.field_words(data, lines=True)
+    todo = {k: v for k, v in values.items() if str(v).strip() and (k not in held or _words_of(v) != _words_of(held[k]))}
     if not any(str(v).strip() for v in values.values()):
         raise ValueError("There is nothing to put in the presentation: every field was left empty.")
     return pf.fill(data, todo) if todo else data
@@ -634,7 +634,7 @@ def _shown_fields(ctx) -> dict:
 
 
 def _words_of(text) -> str:
-    return " ".join(str(text or "").split())
+    return lib.word_controls.kept_lines(text).strip()   # noqa: F821
 
 
 def guard_values(values, ctx, hub=None) -> list[str]:
