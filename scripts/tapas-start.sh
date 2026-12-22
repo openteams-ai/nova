@@ -18,12 +18,14 @@
 #   NOVA_DATABASE        a MongoDB URL; when set, no mongod is started (a database outside the pod)
 #   NOVA_ANCHORS         the track's anchors; made here when mongod runs here and it is unset
 #   NOVA_OVERLAY         the overlay `nova init --if-new` sets up (a name under overlays/, or a path): the
-#                        overlay's definitions in force, no people and no records
+#                        overlay's definitions in force, no people and no records. Nova keeps its files in the database and
+#                        runs that copy, so it is read only when the database is empty (and for a seed that carries none)
 #   NOVA_TAPAS_OWNER     the first owner's Tapas name: their first visit makes them the organization's owner, with the overlay's
 #                        agents sponsored by them; everyone else signs in and asks, and a member admin admits them into groups
 #   NOVA_SEED            a seed to load into an empty database instead of init (scripts/tapas_seed.py): a path under the
 #                        app's home folder, or s3://<bucket>/<key> (with the NOVA_BACKUP_S3_* settings)
-#   NOVA_SEED_SHA256     the seed's sha256 (`nova seed save` prints it): any other seed is refused
+#   NOVA_SEED_SHA256     the seed's sha256 (`nova seed save` prints it): any other seed is refused. A seed whose own overlay
+#                        holds code (scripts/) is loaded only with it
 #   NOVA_SEED_OWNER      with NOVA_SEED and NOVA_TAPAS_OWNER: the member of the seed (id or name) that Tapas name is linked
 #                        to as it is loaded; every other member's Tapas name is cleared and every token and sign-in the seed
 #                        carried is ended. Unset, they stay as they are

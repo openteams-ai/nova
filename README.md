@@ -303,7 +303,8 @@ sealed marker, and from then on verify holds the track to the anchors again. Not
 #### Seeds
 
 A seed is a hub's whole state saved as data, to start a new hub from (a demo, a test, a first install with its
-templates and people in place). It is the backup's collections and files, without the anchors, and a `manifest.json`:
+templates and people in place). It is the backup's collections and files (the overlay's files among them), without the
+anchors, and a `manifest.json`:
 the core's data contract, the id, version and digest of each module, connector and the overlay as put into force, when
 it was saved, and a digest of the seed's contents.
 
@@ -313,7 +314,7 @@ nova seed save --hdf5 /seeds/demo.h5             # the same as one HDF5 file (pi
 nova seed check /seeds/demo.h5                   # digest, files, counts and the track's chain; no database
 nova seed convert /seeds/demo.h5 /seeds/demo2    # HDF5 to a directory, or back, with the same digest
 nova seed load /seeds/demo --database demo       # into a new, empty database only (--sha256 pins it)
-nova init --overlay <overlay> --seed /seeds/demo # init and load in one command (--force replaces a hub)
+nova init --seed /seeds/demo --sha256 <it>       # init and load in one command (--force replaces a hub)
 ```
 
 A seed never carries the hub's secret, and the track is sealed with it, so a load **re-signs the track** under the new
@@ -330,9 +331,11 @@ Nova runs as it opens run at load; a module's or the overlay's new version still
 `nova overlay upgrade`, which a policy owner signs after another reviews it. Files are in the database (GridFS), so a
 seed holds them all; an S3 bucket is only where a finished backup is sent, never where Nova keeps a file.
 
-A load never takes a path from the seed. The overlay, whose code then runs, is the one `--overlay` or `NOVA_OVERLAY`
-names, else Nova's own overlay of the same name; modules are Nova's own, by name; and a seed holding a file its manifest
-does not name is refused.
+**The overlay a load runs** is the one `--overlay` names; else the seed's own, which travels in it, so no overlay folder
+need be there; else (a seed that carries none) the one `NOVA_OVERLAY` names, or Nova's own of the same name. **A seed
+whose own overlay holds code (`scripts/`) is loaded only when pinned** (`--sha256`, `NOVA_SEED_SHA256`): that code is
+whatever whoever wrote the seed put there. A load never takes a path from the seed; modules and connectors are Nova's
+own, by name; and a seed holding a file its manifest does not name is refused.
 
 **Export everything.** A policy owner downloads the whole organization as one HDF5 seed from its settings page
 (*Export everything*), at any moment, from one snapshot: runs in flight and drafts included, so work carries on where the

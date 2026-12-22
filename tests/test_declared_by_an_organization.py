@@ -540,4 +540,3 @@ def test_a_record_the_page_s_header_names_is_not_listed_again_among_its_links(hu
     page = server_of(hub, amara, f"/records/{one}")
     listed = page.split('id="links"', 1)[1].split('id="work"', 1)[0]
     assert f"/records/{spare}" in listed and f"/records/{twin}\"" not in listed, listed
-

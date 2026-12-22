@@ -239,7 +239,7 @@ def test_an_overlay_upgrade_that_leaves_a_workflow_out_retires_it_and_keeps_its_
     write(root / "pack.json", {**json.loads((root / "pack.json").read_text()),
                                "leave_out": {"workflows": ["yard-survey"], "types": ["Note"], "views": ["yard-notes"]}})
     hub = Hub(state)
-    assert hub.pack_problem                                          # on disk, not yet in force
+    assert hub.pack_problem is None and hub.overlay_state()["differs"]  # on disk, not yet in force
     assert hub._active_row("workflow", "yard-survey")                # nothing changed before the upgrade
     plan = hub.leave_out_plan(packmod.load(hub._pack_path(), run_code=False))
     assert plan[0]["words"] == "retire workflow yard-survey (1 run under way: kept as they are)"

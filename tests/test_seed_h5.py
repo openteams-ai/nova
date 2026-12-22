@@ -21,6 +21,7 @@ from conftest import TEST_URI, M, workshop_overlay
 from nova import cli, pack as packmod
 from nova.hub import Hub
 from nova.store import client_for
+from oldhub import pinned
 
 h5py = pytest.importorskip("h5py")
 
@@ -81,6 +82,8 @@ def seeded(monkeypatch, tmp_path):
 def _load_into(env, monkeypatch, tmp_path, name, seed=None, extra=()):
     monkeypatch.setenv("NOVA_SECRET", SECRET_TWO)
     state = tmp_path / f"state-{name}"
+    if not {"--sha256", "--overlay"} & set(extra):  # its own overlay holds code, so it is loaded pinned
+        extra = (*extra, *pinned(seed or env["seed"]))
     _run("--state", str(state), "seed", "load", str(seed or env["seed"]), "--database", name, *extra)
     monkeypatch.setenv("NOVA_DATABASE_NAME", name)
     return state
@@ -395,10 +398,12 @@ def test_init_takes_an_hdf5_seed(seeded, monkeypatch, tmp_path, capsys):
     assert hub.read_record(M(hub, "jo"), seeded["ref"])["birthDate"] == "1990-02-03"
 
 
-def test_an_hdf5_seed_finds_its_own_overlay(seeded, monkeypatch, tmp_path):
-    """No ``--overlay``: the one of Nova's overlays with the name of the seed's is used."""
+def test_an_hdf5_seed_runs_the_overlay_it_carries(seeded, monkeypatch, tmp_path):
+    """No ``--overlay``: the seed's own."""
     state = _load_into(seeded, monkeypatch, tmp_path, seeded["target"]())
-    assert Hub(state).db.get_setting("overlay") == str(Path(workshop_overlay()))
+    hub = Hub(state)
+    assert hub.db.get_setting("overlay") == "kept:workshop" and hub.pack_problem is None and hub.pack.scripts is not None
+    assert state in hub.pack.dir.parents  # unpacked here from the seed, not read from Nova's own folder
 
 
 def test_without_h5py_the_commands_say_how_to_get_it(seeded, monkeypatch, tmp_path):

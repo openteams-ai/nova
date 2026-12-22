@@ -165,10 +165,13 @@ class Pack:
     replaces_types: dict = field(default_factory=dict)  # a module's or connector's [module] replaces_types: new type id -> the id it had
     left_out: dict = field(default_factory=dict)       # the overlay's ``leave_out``: "workflows" / "types" / "views" -> the ids of its modules' it never installs
     settings: list = field(default_factory=list)       # the overlay's ``settings``: the groups of its own organization settings, each with a schema (``settings_schema``)
+    folder_name: str = ""            # set by the hub on the copy it unpacked from its database: the overlay's folder name
     made_fn: object = None           # set by the hub: the roles and data classes made under Settings (``(roles, data_classes)``, rows of the database)
 
     @property
     def name(self) -> str:
+        if self.folder_name:
+            return self.folder_name
         for top in OVERLAYS_DIRS:
             if self.dir.parent == top.resolve():
                 return self.dir.name

@@ -47,7 +47,18 @@ spec:
           image: {{ include "ph.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["nova"]  # the image's own command is the Tapas start script, which starts its own mongod
+          {{- $seed := .Values.seed | default dict }}
+          {{- if eq (empty .Values.overlay) (empty $seed.path) }}
+          {{- fail "set exactly one of overlay and seed.path (to start from a seed, set overlay to \"\")" }}
+          {{- end }}
+          {{- if and $seed.sha256 (empty $seed.path) }}
+          {{- fail "seed.sha256 pins a seed: set seed.path, or leave seed.sha256 empty" }}
+          {{- end }}
+          {{- if $seed.path }}
+          args: ["init", "--if-new", "--seed", {{ $seed.path | quote }}{{ with $seed.sha256 }}, "--sha256", {{ . | quote }}{{ end }}]
+          {{- else }}
           args: ["init", "--if-new", "--overlay", "{{ .Values.overlay }}"]
+          {{- end }}
           env: {{- include "ph.env" . | nindent 12 }}
           {{- with .Values.hub.envFrom }}
           envFrom: {{- toYaml . | nindent 12 }}

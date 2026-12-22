@@ -23,9 +23,9 @@ given to the app by name; Nova never prints one, and the self-check says only th
 | `NOVA_BACKUP_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_PATH_STYLE` | where backups go (an S3 bucket, or a server that speaks S3). Not secrets. Their values on the laptop are in `docs/tapas-laptop.md` | |
 | `NOVA_BACKUP_S3_KEY_ID`, `NOVA_BACKUP_S3_SECRET` | the bucket's key pair | **secret** |
 | `NOVA_SEED` | a seed to load into an empty database instead of `nova init` (below, "Starting from a seed"): a path inside the app's home folder, or `s3://<bucket>/<key>` | |
-| `NOVA_SEED_SHA256` | the sha256 of that seed (`nova seed save` prints it): any other is refused before it is read | |
+| `NOVA_SEED_SHA256` | the sha256 of that seed (`nova seed save` prints it): any other is refused before it is read. A seed whose own overlay holds code is loaded only with it | |
 | `NOVA_SEED_OWNER` | with `NOVA_SEED` and `NOVA_TAPAS_OWNER`: the member of the seed (id, or name) that Tapas name is linked to as the seed is loaded (below, "Who the people are") | |
-| `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed | |
+| `NOVA_OVERLAY` | the overlay `nova init --if-new` sets up at the first start (a name under `overlays/`, or a path). The overlay decides which modules are installed. Nova keeps its files in the database from then on; a seed's own overlay wins over this setting | |
 | `NOVA_SHARED_ORIGIN_OK` | `1`: accept serving an organization while `NOVA_PUBLIC_URL` has a path. In path mode every app on the host shares one origin, so another app's page can act in Nova as whoever opens it; `nova serve` refuses that for every hub unless this is set. For test apps with no real data only (the twin's apps and staging). Never set in production | |
 | `NOVA_TAPAS_OWNER` | the Tapas name of the first owner (`<owner>`, as it shows in the app's addresses): an empty organization has no people, and their first visit makes them its owner (a policy owner and member admin, holding the organization's owner relation) and sponsor of the overlay's agents; everyone else signs in and leaves a request that a member admin admits into groups. With `NOVA_SEED_OWNER`, the name linked to that member of a seed | |
 | `NOVA_SEARCH_URL` | the web search agents use (SearXNG: the image runs one on `127.0.0.1:8888` and sets this) | |
@@ -237,8 +237,8 @@ the database is touched. A database kept in the pod is for staging and demos onl
 ### Starting from a seed
 
 A seed is an organization's whole state saved as data (`nova seed save <dir>`): its records, documents, workflows and
-track, with no secret and no anchors. With `NOVA_SEED` set, a start whose database is empty loads it (`nova seed load`)
-in place of `nova init`.
+track, with no secret and no anchors, and the overlay it runs. With `NOVA_SEED` set, a start whose database is empty
+loads it (`nova seed load`) in place of `nova init`.
 
 - **Only an empty database is seeded.** With mongod in the pod that is every start, so the app comes back to the seeded
   state each time. With `NOVA_DATABASE` outside the pod it is the first start: after that the database holds something,
@@ -252,9 +252,12 @@ in place of `nova init`.
   stopped in the middle, into an outside database) leaves its mark on the database, and Nova then refuses to start on it,
   saying so (`nova seed save` and `nova backup` refuse it too): empty that database (drop its collections, `locks` among
   them) and start again.
-- `NOVA_OVERLAY`, when set, is the overlay the seed is loaded on; unset, the image's overlay of the same name as the
-  seed's. The load never takes a place or a module from the seed: only Nova's own modules, by name, and no file the
-  seed's manifest does not name.
+- **The seed's own overlay runs.** Its files travel in the seed, so no overlay folder need be in the image, and
+  `NOVA_OVERLAY` does not replace it. **When that overlay holds code (`scripts/`), set `NOVA_SEED_SHA256`:** the code is
+  whatever whoever wrote the seed put there, so an unpinned seed with code is refused. Only a seed that carries no overlay
+  (saved before Nova kept it) is run on `NOVA_OVERLAY`, or on the image's overlay of the same name. The load never takes
+  a place or a module from the seed: only Nova's own modules and connectors, by name, and no file the seed's manifest
+  does not name.
 - The seed keeps the source's people as they were, unless an owner is named for it (below). The self-check writes
   nothing to a seeded organization.
 - A load seals the track under this app's `NOVA_SECRET`. A seed holds real records and files: treat it as you would a

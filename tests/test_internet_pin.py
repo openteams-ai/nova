@@ -14,6 +14,7 @@ import station
 from nova import pack as packmod
 from nova import web_access
 from nova.hub import Hub
+from oldhub import install_as_before
 
 ROOT = Path(__file__).parent.parent
 OVERLAY = station.OVERLAY
@@ -31,7 +32,7 @@ def installed(tmp_path, monkeypatch):
     shutil.copytree(OVERLAY, copy, ignore=shutil.ignore_patterns("__pycache__"))
     state = tmp_path / "state"
     seeded = Hub(state, pack=str(copy))
-    seeded.install(str(copy))
+    install_as_before(seeded, copy, monkeypatch)  # before the pin, so before Nova kept a copy of the files too
     station.add_people(seeded)
     return state, copy
 
@@ -55,7 +56,7 @@ def test_a_hub_made_before_the_pin_keeps_what_the_files_it_runs_say_and_never_ta
     into force are not taken: its web agents stay web agents with no tool, nothing of the search, the domains and the
     servers is pinned, and what the files say waits for review and upgrade."""
     state, copy = installed
-    hub = Hub(state)
+    hub = Hub(state, keep_overlay=False)
     in_force = json.loads(json.dumps(hub.pack.internet))
     assert in_force["agents"] == [WEB] and in_force["only"] == {WEB: ["fetch"]}
 
@@ -64,7 +65,7 @@ def test_a_hub_made_before_the_pin_keeps_what_the_files_it_runs_say_and_never_ta
         cfg.pop("internet")
         hub.db.set_setting("pack_config", cfg)
     before_the_pin()
-    first = Hub(state)  # the files are those put into force
+    first = Hub(state, keep_overlay=False)  # the files are those put into force
     assert first.pack_problem is None and first.pack.internet == in_force
     assert first.db.get_setting("pack_config")["internet"] == in_force
 

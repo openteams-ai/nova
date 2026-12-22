@@ -8,6 +8,14 @@ image:
 
 overlay: openteams    # the organization (an overlay: a name under overlays/ or a path), set up by the init job on first install
 
+# Or start the organization from a seed (`nova seed save`), which carries its own overlay: set seed.path and `overlay: ""`
+# (exactly one of the two). The path is read by the init container, on the first install only, so it is a file it can see
+# (in the image, or put on the state volume). seed.sha256 pins it (`nova seed check` prints it); a seed whose overlay
+# holds code is loaded only when pinned.
+seed:
+  path: ""
+  sha256: ""
+
 # Nova's secret (it seals the track and signs sessions): an existing Secret, never a value in this file.
 #   kubectl create secret generic nova-secret --from-literal=NOVA_SECRET="$(openssl rand -hex 32)"
 secret:

@@ -3039,7 +3039,8 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
 # ------------------------------------------------------------------------------- change control of the overlay's own work
 def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_upgrade(tmp_path, monkeypatch):
     """The workflows, types and clock work are the organization's own (no module brings them): a change on disk to a workflow is
-    proposed by the overlay's upgrade, for a second policy owner to approve, and a change to a script is not run until it is reviewed."""
+    proposed by the overlay's upgrade, for a second policy owner to approve, and a change to a script is not run until it is
+    reviewed: the copy in force runs on."""
     import shutil
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
@@ -3055,9 +3056,10 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
     defs.edit(copy / "workflows" / "openteams-sbir-monthly", lambda d: d.update(title="Open each month's SBIR batch"))
     (copy / "scripts" / "sbir_tell.py").write_text((copy / "scripts" / "sbir_tell.py").read_text() + "\n# reviewed change\n")
     again = Hub(state)
-    assert again.pack_problem and "scripts/" in again.pack_problem and "openteams.sbir-tell" not in again.pack.actions
+    assert again.pack_problem is None and again.overlay_state()["differs"] and "openteams.sbir-tell" in again.pack.actions
+    assert "# reviewed change" not in (again.pack.dir / "scripts" / "sbir_tell.py").read_text()
     st = again.overlay_scripts_status()
-    assert st["changed"] and "scripts/sbir_tell.py" in st["files"] and not st["running"]
+    assert st["changed"] and "scripts/sbir_tell.py" in st["files"] and st["running"]
     owners = [m["id"] for m in again.members("person") if again.is_policy_owner(m)]
     with pytest.raises(Denied, match="has not been reviewed by another"):
         again.upgrade_pack(again.member(owners[1]))
@@ -3066,6 +3068,7 @@ def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_
     assert {(d["kind"], d["id"]) for d in out["proposed"]} == {("workflow", "openteams-sbir-monthly")}   # proposed, for the other owner to approve
     after = Hub(state)
     assert after.pack_problem is None and "openteams.sbir-tell" in after.pack.actions
+    assert "# reviewed change" in (after.pack.dir / "scripts" / "sbir_tell.py").read_text()
 
 
 # ------------------------------------------------------------------------------------ what the shipped overlay is

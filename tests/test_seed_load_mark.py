@@ -9,6 +9,7 @@ from nova import cli, seed as seedmod
 from nova.hub import Hub
 from nova.store import client_for
 from test_seed import SECRET_TWO, seeded  # noqa: F401
+from oldhub import pinned
 
 
 @pytest.fixture
@@ -20,7 +21,7 @@ def new(seeded, monkeypatch, tmp_path):  # noqa: F811  (the seed is made first, 
     state = tmp_path / "state-new"
 
     def load():
-        cli.main(["--state", str(state), "seed", "load", str(seeded["seed"])])
+        cli.main(["--state", str(state), "seed", "load", str(seeded["seed"]), *pinned(seeded["seed"])])
     return client_for(TEST_URI)[name], state, load
 
 
@@ -157,5 +158,5 @@ def test_a_seed_may_not_bring_locks_of_its_own(new, seeded, tmp_path):  # noqa: 
     said["digest"] = seedmod.contents_digest(seed)
     (seed / "manifest.json").write_text(json.dumps(said))
     with pytest.raises(SystemExit, match="it names a collection 'locks'"):
-        cli.main(["--state", str(state), "seed", "load", str(seed)])
+        cli.main(["--state", str(state), "seed", "load", str(seed), *pinned(seed)])
     assert db.list_collection_names() == []

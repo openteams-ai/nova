@@ -7,7 +7,7 @@ import shutil
 
 import pytest
 
-from conftest import TEST_URI
+from conftest import TEST_URI, workshop_overlay
 from nova import cli, seed as seedmod
 from nova.hub import Hub
 from nova.store import client_for
@@ -61,7 +61,9 @@ def test_the_pinned_seed_loads_and_the_track_says_so(seeded, tmp_path, monkeypat
 
 
 def test_without_a_pin_the_track_says_it_was_not_pinned(seeded, tmp_path, monkeypatch, capsys):  # noqa: F811
-    hub, _ = load(seeded, monkeypatch, tmp_path, rewritten(forms(seeded, tmp_path, capsys)["dir"][0], tmp_path))
+    # an overlay named: a seed that runs its own code is loaded only pinned
+    hub, _ = load(seeded, monkeypatch, tmp_path, rewritten(forms(seeded, tmp_path, capsys)["dir"][0], tmp_path),
+                  "--overlay", workshop_overlay())
     (ev,) = [e for e in hub.track.list(limit=5000) if e["action"] == "seed.loaded"]
     assert ev["data"]["pinned"] is False
 

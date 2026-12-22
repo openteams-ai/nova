@@ -485,8 +485,8 @@ def _loosen(copy):
 
 def test_internet_is_pinned_so_an_edit_of_the_files_changes_nothing_in_force_until_it_is_reviewed(tmp_path, monkeypatch):
     """Rule: ``[internet]`` is pinned with the pack's other settings. Removing an ``[internet.only]`` line or adding an
-    outside server in the files changes nothing in force after a restart; the hub says the setting
-    changed (``organization.refused``), and a policy owner's review and another's upgrade put it in force."""
+    outside server in the files changes nothing in force after a restart; the hub says the folder differs from what is in
+    force, naming the setting, and a policy owner's review and another's upgrade put it in force."""
     state, copy = _installed(tmp_path, monkeypatch)
     hub = Hub(state)
     in_force = json.loads(json.dumps(hub.pack.internet))
@@ -499,9 +499,8 @@ def test_internet_is_pinned_so_an_edit_of_the_files_changes_nothing_in_force_unt
     assert web_access.only_of(again.pack, WEB) == ["fetch"]
     assert [m["id"] for m in again.pack.internet.get("mcp", [])] == []
     assert again.web_roles() == hub.web_roles()
-    assert "changed on disk" in again.pack_problem and "(internet)" in again.pack_problem
-    (refused,) = [e for e in again.db.events.find({"action": "organization.refused"}) if "(internet)" in e["data"]["problem"]]
-    assert "is not used until a policy owner reviews it" in refused["data"]["problem"]
+    assert again.pack_problem is None  # the copy in force runs
+    assert again.overlay_state()["differs"] and again.overlay_state()["changed"] == ["internet"]
     disk = packmod.load(str(copy), run_code=False, run_modules=False).internet
     assert disk["mcp"][0]["id"] == "docs" and "only" not in disk and disk != in_force  # what the files now say
     assert Hub(state).pack.internet == in_force  # and the same on the next start

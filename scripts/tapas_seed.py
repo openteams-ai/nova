@@ -9,9 +9,11 @@ that worked). A key that ends in ``/`` is a folder of files; any other names one
 NOVA_BACKUP_S3_ENDPOINT, _REGION, _PATH_STYLE, _KEY_ID and _SECRET settings. rclone is told them in its environment:
 never on a command line, and nothing here prints one.
 
-The seed is loaded by ``nova seed load`` (with NOVA_OVERLAY, when set; --sha256 NOVA_SEED_SHA256, when set, so that
-only that seed is loaded; and --owner NOVA_SEED_OWNER, when set, which links NOVA_TAPAS_OWNER to that member, so it
-needs both). A load that fails leaves the database empty, so
+The seed is loaded by ``nova seed load`` (--sha256 NOVA_SEED_SHA256, when set, so that only that seed is loaded; and
+--owner NOVA_SEED_OWNER, when set, which links NOVA_TAPAS_OWNER to that member, so it needs both). It runs on the overlay
+the seed carries; only a seed that carries none is run on the one NOVA_OVERLAY names (``nova seed load`` reads it
+itself), so a setting left in place never takes the seed's own overlay away. A seed whose overlay holds code is loaded
+only with NOVA_SEED_SHA256 set. A load that fails leaves the database empty, so
 the next start tries again.
 
 Exit code: 0 the seed was loaded; 10 the database is not empty, so it was not; anything else, the start must stop (a
@@ -116,11 +118,10 @@ def clear(store) -> None:
 def load(seed: Path) -> None:
     """``nova seed load``. One that fails empties the database itself; one that was killed leaves its mark, and only then,
     the mark being this start's own, is what it left taken out here. Anything else is never touched."""
-    overlay = os.environ.get("NOVA_OVERLAY")
     pin = os.environ.get("NOVA_SEED_SHA256")
     owner = os.environ.get("NOVA_SEED_OWNER")
-    command = (["nova", "seed", "load", str(seed)] + (["--overlay", overlay] if overlay else [])
-               + (["--sha256", pin] if pin else []) + ([f"--owner={owner}"] if owner else []))
+    command = (["nova", "seed", "load", str(seed)] + (["--sha256", pin] if pin else [])
+               + ([f"--owner={owner}"] if owner else []))
     token = secrets.token_hex(16)
     done = subprocess.run(command, stderr=subprocess.PIPE, text=True, env={**os.environ, "NOVA_SEED_LOAD_TOKEN": token})
     sys.stderr.write(done.stderr)

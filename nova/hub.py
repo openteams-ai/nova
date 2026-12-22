@@ -13,9 +13,13 @@ import logging
 import os
 import re
 import secrets
+import shutil
+import tempfile
 import threading
 import time
+import weakref
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -36,6 +40,7 @@ from . import connectors
 from . import pack as packmod
 from . import overlay_diff
 from . import overlay_scripts
+from . import overlay_store
 from . import workflows as wfmod
 from .authz import Authorizer, LocalAuthorizer, OLDER_NAMES, SCHEME_RELATIONS, newer
 from .db import Database, open_database, utcnow
@@ -72,6 +77,21 @@ APPROVAL_SOURCE = wfmod.acts_only_source(
 # the hub's own actors (a workflow, a module, a pack, a record type, a trigger, the command line): who did the work,
 # named as a member is, though no member is kept for them
 BUILT_IN_ACTORS = ("workflow:", "module:", "pack:", "type:", "trigger:", "cli:")
+
+
+@dataclass
+class OverlayTarget:
+    """An overlay's files as a review, an upgrade or a status looks at them: one snapshot, unpacked and read from there,
+    so what is said of it, signed for and put into force are the same bytes."""
+    folder: str                            # the overlay's folder name
+    files: list                            # [(path, bytes)]
+    pack: "packmod.Pack"                   # read from the unpacked files, its code not run
+    origin: str                            # "candidate" (reviewed, waiting), "source" or "given" (a folder), "copy" (in force)
+    source: str | None = None              # the folder they were read from, where they were read from one
+
+    @property
+    def digest(self) -> str:
+        return overlay_store.digest_of(self.files)
 
 
 class HubError(Exception):
@@ -289,7 +309,11 @@ class _OutsideCalls:
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
           RetypeMixin, TapasMixin, PolicyMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
-                 authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None):
+                 authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
+                 keep_overlay: bool = True, overlay_source: str | None = None):
+        """``pack``: an overlay to read from where it is (``nova init``, a test); without it the organization's is the copy
+        kept in the database. ``keep_overlay``: keep a copy for a database that has none yet (False for a command that only
+        reads). ``overlay_source``: a folder about to be reviewed, read from if the kept copy does not load."""
         self.state_dir = Path(state_dir) if state_dir else None
         # the organization's database (NOVA_DATABASE); a hub with no state directory gets a scratch one
         self.db = open_database() if self.state_dir else open_database(database=f"nova_{secrets.token_hex(6)}")
@@ -307,7 +331,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if hasattr(self.records, "renames"):
             self.records.renames = self.type_renames  # a record asked for by the ref it had before its type was renamed
         self._stored_names_upgraded()
-        pack_name = pack if pack is not None else self._pack_path()
+        self._overlay_tmp: Path | None = None  # where copies are unpacked for a hub with no state directory
+        self._aliases: dict[str, str] | None = None   # older digests and what they covered (``_digest_aliases``)
+        self.overlay_not_kept: str | None = None  # why no copy of the overlay is kept, told to whoever runs Nova
+        pack_name, kept_problem = pack, None
+        if pack is None:
+            pack_name, kept_problem = self._open_overlay(keep_overlay, overlay_source)
         self.pack: packmod.Pack | None = None
         if isinstance(pack_name, packmod.Pack):
             self.pack = pack_name
@@ -320,9 +349,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._modules_lock = threading.RLock()
         self._module_seq: dict[str, int | None] = {}  # the sealed install/upgrade event each loaded module came from
         self._modules_seen: tuple | None = None
-        self._aliases: dict[str, str] | None = None   # older digests and what they covered (``_digest_aliases``)
         if pack_name and not isinstance(pack_name, packmod.Pack):
-            self.pack = self._load_organization_pack(pack_name) if pack is None else packmod.load(pack_name)
+            self.pack = self._load_open_pack(pack_name, kept_problem, overlay_source) if pack is None \
+                else packmod.load(pack_name)
         if self.pack and pack is None:  # modules added to the running organization, in the order they were installed
             if self._pack_in_force() is not None:  # a module the pack names but nobody installed is not used
                 have = set(self.installed_modules())
@@ -455,12 +484,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def _pack_path(self) -> str | None:
-        """Where the installed organization pack is: the directory it was installed from, or, when that is gone (an overlay
-        moved out of the source tree, a checkout elsewhere), the overlay of that name as ``packmod.find`` finds it now,
-        remembered. Only the place is looked up again: what the files say is still held to the digest put into force,
-        so a different pack of the same name is a change on disk that waits for review, never taken as the same."""
+        """The folder the organization's overlay came from: the one recorded (``pack``). Nova runs the copy kept in the
+        database (below), so a recorded folder that changed or is gone is no problem there, and it is never looked for
+        elsewhere. A database that keeps no copy yet finds its overlay as before: the folder it was installed from, or,
+        when that is gone (moved out of the source tree, a checkout elsewhere), the overlay of that name as
+        ``packmod.find`` finds it now, remembered. Only the place is looked up again: what the files say is still held to
+        the digest put into force."""
         stored = self.db.get_setting("pack")
-        if not stored or not isinstance(stored, str) or definitions.has_unit_file(Path(stored), "pack"):
+        if not stored or not isinstance(stored, str):
+            return stored
+        if stored.startswith(overlay_store.KEPT):
+            return None
+        if definitions.has_unit_file(Path(stored), "pack") or self._files_named() is not None:
             return stored
         try:
             found = str(packmod.find(Path(stored).name))
@@ -469,30 +504,282 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.db.set_setting("pack", found)
         return found
 
+    # ------------------------------------------------------------------ the overlay's files, kept in the database
+    # ``nova/overlay_store.py``. The signed install and upgrade events name the files digest of the copy put into force
+    # (and ``organization.files_kept`` for a database that had none); the hub runs that copy, unpacked under its state
+    # directory, and no other.
+    FILES_EVENTS = ("organization.installed", "organization.upgraded", "organization.files_kept")
+
+    def _files_named(self) -> dict | None:
+        """The data of the newest event that puts files into force, when it names them (``files``: their digest,
+        ``folder``: the overlay's folder name); None for a database whose overlay no copy was kept of."""
+        rows = self.track.trusted({"action": {"$in": with_older(*self.FILES_EVENTS)}}, sort=[("seq", DESC)], limit=1)
+        data = rows[0]["data"] if rows else {}
+        return data if data.get("files") else None
+
+    def _unpack(self, folder: str, files: list) -> Path:
+        """The files unpacked (made or put right): under the state directory, else a private folder that goes with the
+        hub."""
+        if self.state_dir and self._overlay_tmp is None:
+            try:
+                return overlay_store.unpack(self.state_dir / "overlays", folder, files)
+            except OSError:
+                pass  # a state directory that cannot be written: the copy goes with this process
+        if self._overlay_tmp is None:
+            self._overlay_tmp = Path(tempfile.mkdtemp(prefix="nova-overlay-"))
+            weakref.finalize(self, shutil.rmtree, str(self._overlay_tmp), True)
+        return overlay_store.unpack(self._overlay_tmp, folder, files)
+
+    def _load_staged(self, where: Path, **kwargs) -> packmod.Pack:
+        p = packmod.load(str(where), **kwargs)
+        p.folder_name = where.name  # shown by its folder name, not by where it was unpacked
+        return p
+
+    def _open_overlay(self, keep: bool, source: str | None) -> tuple[str | None, str | None]:
+        """``(the folder to read the organization's overlay from, what is wrong with the kept copy)`` as the hub opens."""
+        stored = self.db.get_setting("pack")
+        if not stored or not isinstance(stored, str):
+            return stored, None
+        named = self._files_named()
+        if named is None and keep and not self.db.in_transaction():
+            self._adopt_overlay()
+            named = self._files_named()
+        if named is None:
+            return self._pack_path(), None
+        try:
+            doc = overlay_store.find(self.db, self.db.get_setting(overlay_store.IN_FORCE))
+            folder, files = overlay_store.contents(doc)
+            actual = overlay_store.digest_of(files)
+            where = str(self._unpack(folder, files))
+        except (overlay_store.Refused, OSError) as exc:
+            return self._overlay_fallback(f"the copy of the overlay kept in the database does not read ({exc})", source)
+        if not (doc["_id"] == named["files"] == actual and folder == named.get("folder")):
+            return where, ("the files of the overlay kept here are not those put into force (they are "
+                           f"{actual[:12]}, the track names {str(named['files'])[:12]}), so its code is not run: a policy "
+                           "owner reviews them and another upgrades to them (nova overlay review / nova overlay upgrade)")
+        return where, None
+
+    def _overlay_fallback(self, why: str, source: str | None) -> tuple[str, str]:
+        """Where the organization's definitions are read from when the kept copy cannot be run: the copy itself, the
+        folder about to be reviewed, the folder it came from, or the reviewed files waiting; never with their code."""
+        def kept(setting):
+            doc = overlay_store.find(self.db, self.db.get_setting(setting))
+            return str(self._unpack(*overlay_store.contents(doc)))
+
+        for where in (lambda: kept(overlay_store.IN_FORCE), lambda: source, self._source_folder,
+                      lambda: kept(overlay_store.CANDIDATE)):
+            try:
+                got = where()
+                if got:
+                    packmod.load(got, run_code=False, in_force=True)
+                    return got, (f"{why}, so its code is not run: a policy owner reviews the overlay and another upgrades "
+                                 "to it (nova overlay review <folder> / nova overlay upgrade)")
+            except Exception:  # noqa: BLE001 - the next place is tried
+                continue
+        raise SetupError(f"{why}, and there is no folder here to read the organization from: name one with `nova overlay "
+                         "review <folder>`")
+
+    def _load_open_pack(self, name: str, problem: str | None, source: str | None) -> packmod.Pack:
+        """``_load_organization_pack`` as the hub opens. A kept copy that no longer loads (code newer than it) does not
+        stop Nova: it opens on definitions with the code not run, so the overlay can be reviewed and upgraded."""
+        try:
+            return self._load_organization_pack(name, problem)
+        except Exception as exc:  # noqa: BLE001
+            if self._files_named() is None:
+                raise
+            name, problem = self._overlay_fallback(
+                f"the copy of the overlay kept in the database does not load ({exc})", source)
+            return self._load_organization_pack(name, problem)
+
+    def _adopt_overlay(self) -> None:
+        """A database set up before the overlay's files were kept: when its folder is found and is what was put into
+        force, keep a copy of it and say so on the track (``organization.files_kept``). Anything else is left as it was."""
+        trusted = self._pack_in_force()
+        if not trusted:
+            return
+
+        def in_force(p):
+            return self._digest_ok(trusted.get("digest"), p) and \
+                trusted.get("pack_py_sha256") in (None, p.module_sha256)
+        try:
+            source = packmod.load(self._pack_path(), run_code=False, in_force=True)
+            if not in_force(source):
+                return
+            folder, files = overlay_store.read_folder(source.dir)
+            kept = self._load_staged(self._unpack(folder, files), run_code=False, in_force=True)
+            if not in_force(kept):  # it changed as it was read
+                return
+        except overlay_store.Refused as exc:
+            self.overlay_not_kept = str(exc)
+            return
+        except (ValueError, OSError):
+            return  # loading the folder says what is wrong
+
+        def work():
+            if self._files_named() is not None:  # another process did it first
+                return
+            digest = overlay_store.keep(self.db, folder, files, kept.version, "hub")
+            self.db.set_setting(overlay_store.IN_FORCE, digest)
+            self.track.append({"id": "hub", "kind": "automation", "name": "Nova"}, "organization.files_kept",
+                              f"organization:{kept.organization.get('id', kept.id)}",
+                              data={"pack": kept.id, "version": kept.version, "files": digest, "folder": folder})
+        self.db.atomic(work)
+
+    def _kept_in_force(self) -> tuple[str, list] | None:
+        """``(folder, files)`` of the copy put into force, only when it is the one the track names."""
+        named = self._files_named()
+        if named is None:
+            return None
+        try:
+            folder, files = overlay_store.contents(overlay_store.find(self.db, self.db.get_setting(overlay_store.IN_FORCE)))
+        except overlay_store.Refused:
+            return None
+        if overlay_store.digest_of(files) != named["files"] or folder != named.get("folder"):
+            return None
+        return folder, files
+
+    def _source_folder(self) -> str | None:
+        """The folder the overlay came from, when it holds one now; for a database with no kept copy, where it is found."""
+        stored = self._pack_path() if self._files_named() is None else self.db.get_setting("pack")
+        if not isinstance(stored, str) or not stored or stored.startswith(overlay_store.KEPT):
+            return None
+        return stored if definitions.has_unit_file(Path(stored), "pack") else None
+
+    def _overlay_folder_name(self) -> str | None:
+        """The name the organization's overlay folder has and keeps: its default id, and the prefix of its scripts' ids."""
+        named = self._files_named()
+        if named is not None:
+            return named.get("folder")
+        stored = self.db.get_setting("pack")
+        return Path(stored).name if isinstance(stored, str) and stored else None
+
+    def _target(self, folder: str, files: list, origin: str, source: str | None = None,
+                in_force: bool = False) -> OverlayTarget:
+        # an overlay keeps its folder's name, whatever folder a new version is read from: it is the organization's default
+        # id and the prefix of its scripts' ids
+        folder = self._overlay_folder_name() or folder
+        pack = self._load_staged(self._unpack(folder, files), run_code=False, in_force=in_force)
+        return OverlayTarget(folder, files, pack, origin, source)
+
+    def overlay_for_review(self, source: str | None = None, *, in_force: bool = False) -> OverlayTarget:
+        """What a review looks at: ``source`` (a folder, or an overlay's name), else the folder the overlay came from when
+        it differs from the copy in force, else the copy in force itself (Nova's base organization, which its digest also
+        covers, may have changed under it)."""
+        kept = self._kept_in_force()
+        try:
+            if source:
+                try:
+                    where = packmod.find(source)
+                except (FileNotFoundError, ValueError) as exc:
+                    raise Invalid(str(exc)) from None
+                folder, files = overlay_store.read_folder(where)
+                return self._target(folder, files, "given", str(where), in_force)
+            where = self._source_folder()
+            if where:
+                where = str(Path(where).resolve())
+                folder, files = overlay_store.read_folder(where)
+                if kept is None or files != kept[1]:
+                    return self._target(folder, files, "source", where, in_force)
+        except overlay_store.Refused as exc:
+            raise Invalid(str(exc)) from None
+        if kept:
+            return self._target(*kept, "copy", None, in_force)
+        stored = self._pack_path()
+        if self._files_named() is None and stored:
+            packmod.load(stored, run_code=False)  # says what is missing
+        raise Invalid("there is no overlay here to review: name its folder (nova overlay review <folder>)")
+
+    def overlay_to_review(self, *, in_force: bool = False) -> OverlayTarget:
+        """What an upgrade puts into force, and what status speaks of: the files last reviewed and waiting, else what a
+        review would look at (``overlay_for_review``)."""
+        digest = self.db.get_setting(overlay_store.CANDIDATE)
+        if not digest:
+            return self.overlay_for_review(in_force=in_force)
+        try:
+            doc = overlay_store.find(self.db, digest)
+            folder, files = overlay_store.contents(doc)
+        except overlay_store.Refused as exc:
+            raise Invalid(f"the reviewed files waiting here do not read ({exc}): review the overlay again") from None
+        if overlay_store.digest_of(files) != digest:
+            raise Invalid("the reviewed files waiting here are not those that were reviewed: review the overlay again")
+        source = doc.get("source")
+        return self._target(folder, files, "candidate", source if isinstance(source, str) else None, in_force)
+
+    def overlay_state(self) -> dict:
+        """For ``nova overlay status``: the copy in force, the folder it came from and whether that differs from it, and
+        reviewed files waiting."""
+        kept = self._kept_in_force()
+        named = self._files_named()
+        stored = self.db.get_setting("pack")
+        recorded = stored if isinstance(stored, str) and not stored.startswith(overlay_store.KEPT) else None
+        out = {"kept": overlay_store.digest_of(kept[1]) if kept else None, "named": (named or {}).get("files"),
+               "source": recorded, "source_exists": False, "differs": False, "changed": [], "why": "",
+               "candidate": self.db.get_setting(overlay_store.CANDIDATE), "not_kept": self.overlay_not_kept}
+        where = self._source_folder()
+        if not where or kept is None:
+            out["source_exists"] = bool(where)
+            return out
+        out["source_exists"] = True
+        try:
+            folder, files = overlay_store.read_folder(where)
+            out["differs"] = files != kept[1]
+            if out["differs"]:
+                cfg, theirs = self.db.get_setting("pack_config") or {}, \
+                    self._pack_config(packmod.load(where, run_code=False, in_force=True))
+                out["changed"] = sorted(k for k in self.PACK_CONFIG if k in cfg and cfg[k] != theirs[k])
+        except (ValueError, OSError) as exc:
+            out["differs"], out["why"] = True, str(exc)
+        return out
+
+    def export_overlay(self, dest: Path) -> dict:
+        """Write the copy of the overlay in force into ``dest``, a new or empty folder with the overlay's folder name:
+        ``nova init --overlay <dest>`` installs it, with the same digest. The files are as they were reviewed: what the
+        organization changed in the web since is not in them."""
+        kept = self._kept_in_force()
+        if kept is None:
+            raise Invalid("no copy of the overlay that was put into force is kept here: there is nothing to export")
+        folder, files = kept
+        if dest.is_symlink() or (dest.exists() and (not dest.is_dir() or any(dest.iterdir()))):
+            raise Invalid(f"{dest} is there already and is not an empty folder: export into a new one")
+        dest = dest.resolve()
+        if dest.name != folder:
+            raise Invalid(f"name the folder {folder}: an overlay's folder name is its id and the prefix of its scripts' "
+                          f"ids (export into .../{folder})")
+        overlay_store.write(dest, files)
+        return {"folder": folder, "files": overlay_store.digest_of(files), "count": len(files)}
+
     def _pack_in_force(self) -> dict | None:
         """The organization pack as it was installed or last upgraded, from the signed track: digest and pack.py."""
         rows = self.track.trusted({"action": {"$in": with_older("organization.installed", "organization.upgraded")}},
                                   sort=[("seq", DESC)], limit=1)
         return rows[0]["data"] if rows else None
 
-    def _load_organization_pack(self, name: str) -> packmod.Pack:
-        """The organization pack, as reviewed: its pack.py runs only if it is the code put into force, and its settings
-        (subject, calendar, events, labels, the organization's own) are the ones put into force, whatever the files on
-        disk say now. A change on disk waits for ``pack review`` and ``pack upgrade``, by two policy owners."""
+    def _load_organization_pack(self, name: str, problem: str | None = None) -> packmod.Pack:
+        """The organization pack, as reviewed: its code runs only if it is the code put into force, and its settings
+        (subject, calendar, events, labels, the organization's own) are the ones put into force, whatever the files say
+        now. ``name`` is the unpacked copy kept in the database (or, for a database with none yet, the folder); files that
+        are not those put into force wait for ``pack review`` and ``pack upgrade``, by two policy owners. ``problem``:
+        the kept copy was already seen not to be the one put into force, so nothing of its code runs."""
         trusted = self._pack_in_force()
+        copy = self._files_named() is not None
+        load = (lambda **k: self._load_staged(Path(name), **k)) if copy else (lambda **k: packmod.load(name, **k))
         changed_here = self.left_out_local()  # what was changed in the browser of the overlay's own leave_out: read with it
         changed_here = changed_here if changed_here["add"] or changed_here["back"] else None
-        if trusted is None:  # installed (it is in the settings) with no sealed record of what: fail closed
-            p = packmod.load(name, run_code=False, in_force=True, leave_out_change=changed_here)
+        if problem:  # not the files put into force: its definitions only
+            p = load(run_code=False, in_force=True, leave_out_change=changed_here)
+            self.pack_problem = problem
+            trusted = trusted or {}
+        elif trusted is None:  # installed (it is in the settings) with no sealed record of what: fail closed
+            p = load(run_code=False, in_force=True, leave_out_change=changed_here)
             self.pack_problem = ("there is no signed record of the organization pack put into force, so its code is not "
                                  "run: a policy owner reviews it and another upgrades to it (pack review / pack upgrade)")
             trusted = {}
         else:
             try:
-                p = packmod.load(name, expect_sha256=trusted.get("pack_py_sha256"), run_modules=False, in_force=True,
-                                 leave_out_change=changed_here)
+                p = load(expect_sha256=trusted.get("pack_py_sha256"), run_modules=False, in_force=True,
+                         leave_out_change=changed_here)
             except ValueError as exc:
-                p = packmod.load(name, run_code=False, in_force=True, leave_out_change=changed_here)  # its definitions only; its code is not run
+                p = load(run_code=False, in_force=True, leave_out_change=changed_here)  # its definitions only; its code is not run
                 self.pack_problem = str(exc)
         cfg = self.db.get_setting("pack_config")
         if cfg is None:
@@ -529,7 +816,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 p.left_out = self.left_out_effective(cfg["left_out"])
             last = trusted.get("digest")
             if last and not self._digest_ok(last, p) and not self.pack_problem:
-                self.pack_problem = ("the organization pack changed on disk since it was put into force"
+                self.pack_problem = (("the organization pack is not as it was put into force (Nova's base organization, "
+                                      "which it stands on, changed)" if copy else
+                                      "the organization pack changed on disk since it was put into force")
                                      + (f" ({', '.join(changed)})" if changed else "")
                                      + ": the change is not used until a policy owner reviews it and another "
                                        "upgrades to it (nova pack review / pack upgrade)")
@@ -618,43 +907,67 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return sorted({r["actor"] for r in rows})
 
     def overlay_scripts_status(self) -> dict | None:
-        """For ``nova overlay status``: the overlay's scripts/ on disk against the code in force (the files with their
-        hashes, whether the scripts changed since they were put into force, whether they run). None when the organization
-        is no overlay with scripts, now or when it was put into force."""
+        """For ``nova overlay status``: the overlay's scripts/ as they would be reviewed (``overlay_to_review``) against
+        the code in force (the files with their hashes, whether the scripts differ from those put into force, whether the
+        organization's scripts run). None when the organization is no overlay with scripts, now or when it was put into
+        force."""
         p = self.pack
         if not isinstance(p, packmod.Pack) or not p.base:
             return None
-        path = Path(self._pack_path())
+        try:
+            look = self.overlay_to_review(in_force=True).pack
+        except (ValueError, OSError, HubError):
+            look = p
         force = (self._pack_in_force() or {}).get("pack_py_sha256")
-        st = overlay_scripts.status(path, force)
+        st = overlay_scripts.status(look.dir, force)
         if not st["files"] and not force:
             return None
-        return {**st, "running": p.scripts is not None, "reviewed_by": self.pack_reviewers(p)}
+        return {**st, "running": p.scripts is not None, "reviewed_by": self.pack_reviewers(look)}
 
-    def review_pack(self, actor: dict) -> dict:
-        """A policy owner signs that they reviewed the organization pack as it is on disk (its pack.py and settings)."""
+    def review_pack(self, actor: dict, source: str | None = None, *, target: OverlayTarget | None = None) -> dict:
+        """A policy owner signs that they reviewed the organization's overlay (its scripts and settings): ``source`` (a
+        folder or an overlay's name), else what ``overlay_for_review`` finds. Files that would change something are kept
+        in the database, waiting, and are what an upgrade puts into force. ``target``: that same look, already taken (to
+        show it before signing)."""
         if actor.get("kind") != "person":
             raise Denied("the organization pack is reviewed by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "review the organization pack")
-        p = packmod.load(self._pack_path(), run_code=False)
-        data = {"pack": p.id, "version": p.version, "digest": p.digest, "pack_py_sha256": p.module_sha256}
+        target = target or self.overlay_for_review(source)
+        p = target.pack
+        data = {"pack": p.id, "version": p.version, "digest": p.digest, "pack_py_sha256": p.module_sha256,
+                "files": target.digest, "folder": target.folder}
+        named = self._files_named() or {}
+        # the very files the track names as in force, and still what they were put into force as
+        in_force = (target.digest, target.folder) == (named.get("files"), named.get("folder")) and \
+            self._digest_ok((self._pack_in_force() or {}).get("digest"), p)
         with self.db:
+            digest = overlay_store.keep(self.db, target.folder, target.files, p.version, actor["id"],
+                                        None if in_force else target.source)
+            if in_force:  # nothing to upgrade to; a copy that was lost or damaged is written back
+                self.db.set_setting(overlay_store.IN_FORCE, digest)
+                self.db.del_setting(overlay_store.CANDIDATE)
+            else:  # these bytes wait to be upgraded to
+                self.db.set_setting(overlay_store.CANDIDATE, digest)
             self.track.append(actor, "organization.code_approved", f"organization:{p.organization.get('id', p.id)}", data=data,
                               signed={**data, "meaning": f"I have reviewed the organization pack {p.id}, version "
                                                          f"{p.version}: its code and its settings"})
-        return data
+        return {**data, "origin": target.origin, "source": target.source}
 
     def upgrade_pack(self, actor: dict, alone: str = "") -> dict:
-        """Put the organization pack as it is on disk into force: its pack.py and its settings. Another policy owner
-        must have reviewed exactly these files. Record types, workflows and the rest are versioned definitions: a new
+        """Put the organization's overlay into force, as it was last reviewed (``overlay_to_review``): its scripts and its
+        settings. Another policy owner must have reviewed exactly these files. Record types, workflows and the rest are versioned definitions: a new
         one arrives active; a changed one is proposed here, and goes live when a policy owner other than the one
         upgrading approves it (``proposed`` in the result)."""
         if actor.get("kind") != "person":
             raise Denied("the organization pack is upgraded by a person")
         self.require(actor, "policy_owner", "organization:main", "upgrade the organization pack")
-        p = packmod.load(self._pack_path(), run_code=False)
+        target = self.overlay_to_review()
+        p = target.pack
         same = self._digest_ok((self._pack_in_force() or {}).get("digest"), p)
-        if same and not self._definitions_differ(p):
+        kept = self._kept_in_force()
+        # a database whose copy was lost or damaged takes these files back, though they say what is in force
+        lost = kept is None and self._files_named() is not None
+        if same and not lost and not self._definitions_differ(p):
             raise Invalid("the organization pack on disk is the one in force")
         # files that say what was reviewed (only remarks, layout or format differ) need no review: they change nothing that runs
         extra = {}
@@ -679,7 +992,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         held = {k: getattr(self.pack, k) for k in self.PACK_CONFIG} if isinstance(self.pack, packmod.Pack) else None
         code = self._reviewed_code_tables(p)
         try:
-            out = self._upgrade_pack_in(actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held, extra)
+            out = self._upgrade_pack_in(actor, target, cfg, before, new_grants, old_grants, new_roles, new_classes, held,
+                                        extra)
             self.keep_groups()
             return out
         except BaseException:
@@ -704,7 +1018,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if not isinstance(self.pack, packmod.Pack) or p.module_sha256 is None:
             return None
         try:
-            new = packmod.load(self._pack_path(), expect_sha256=p.module_sha256, run_modules=False)
+            new = self._load_staged(p.dir, expect_sha256=p.module_sha256, run_modules=False)
         except (ValueError, OSError):
             return None
         held = {k: getattr(self.pack, k) for k in self.CODE_TABLES}
@@ -712,9 +1026,19 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             setattr(self.pack, k, {**getattr(self.pack, k), **getattr(new, k)})
         return held
 
-    def _upgrade_pack_in(self, actor, p, cfg, before, new_grants, old_grants, new_roles, new_classes, held,
-                         alone: dict | None = None) -> dict:
+    def _upgrade_pack_in(self, actor, target: OverlayTarget, cfg, before, new_grants, old_grants, new_roles, new_classes,
+                         held, alone: dict | None = None) -> dict:
+        p = target.pack
         with self.db:
+            previous = self.db.get_setting(overlay_store.IN_FORCE)
+            files = overlay_store.keep(self.db, target.folder, target.files, p.version, actor["id"])
+            self.db.set_setting(overlay_store.IN_FORCE, files)
+            self.db.del_setting(overlay_store.CANDIDATE)
+            overlay_store.prune(self.db, {files, previous})
+            if target.source:  # where the overlay came from
+                self.db.set_setting("pack", target.source)
+                if self.db.get_setting("overlay") is not None:
+                    self.db.set_setting("overlay", target.source)
             self.db.set_setting("pack_config", cfg)
             self.left_out_settled(cfg["left_out"])  # what the new overlay says the same as a change made here: that change is done
             if held is not None:
@@ -753,7 +1077,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             # apart (organization_local) and stays on top, so the table is replaced, and a key the pack dropped is dropped
             self.db.set_setting("organization", p.organization)
             root = self.track.append(actor, "organization.upgraded", f"organization:{p.organization.get('id', p.id)}",
-                              data={"pack": p.id, "version": p.version, "digest": p.digest,
+                              data={"pack": p.id, "version": p.version, "digest": p.digest, "files": files,
+                                    "folder": target.folder,
                                     "pack_py_sha256": p.module_sha256, "unread": web_access.unread_list(self.pack),
                                     "changed": sorted(k for k in cfg if before.get(k) != cfg[k]),
                                     "roles_added": [r["id"] for r in new_roles],
@@ -1937,13 +2262,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         every definition (record types, views, skills, blocks, workflows), its own and its modules'."""
         if self.db.get_setting("pack"):
             raise HubError("this database already has an organization installed")
-        self.pack = packmod.load(pack_name)
+        # one snapshot of the folder: what is loaded here, installed, named on the track and kept is the same bytes
+        source = packmod.find(pack_name)
+        try:
+            folder, files = overlay_store.read_folder(source)
+        except overlay_store.Refused as exc:
+            raise Invalid(str(exc)) from None
+        self.pack = self._load_staged(self._unpack(folder, files))
         self._defs_reset()
         self._subjects()
         p = self.pack
         installer = {"id": f"pack:{p.id}", "kind": "installer"}
         with self.db:
-            self.db.set_setting("pack", str(p.dir))
+            self.db.set_setting("pack", str(source))  # where the overlay came from
+            kept = overlay_store.keep(self.db, folder, files, p.version, installer["id"])
+            self.db.set_setting(overlay_store.IN_FORCE, kept)
+            self.db.del_setting(overlay_store.CANDIDATE)
             self.db.set_setting("organization", p.organization)
             if "blank_kinds" not in p.organization:   # a new organization starts on the OpenDocument blanks; an older one
                 local = self.db.get_setting("organization_local", {}) or {}   # without the key keeps reading office_format
@@ -1951,7 +2285,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.db.set_setting("pack_config", self._pack_config(p))
             root = self.track.append(installer, "organization.installed", f"organization:{p.organization['id']}",
                                      data={"pack": p.id, "name": p.organization.get("name"), "version": p.version,
-                                           "pack_py_sha256": p.module_sha256, "digest": p.digest,
+                                           "pack_py_sha256": p.module_sha256, "digest": p.digest, "files": kept,
+                                           "folder": folder,
                                            "unread": web_access.unread_list(p),
                                            "modules": [m.id for m in p.modules], **({"demo": True} if demo else {})})
             self.db.set_setting("modules", [m.id for m in p.modules])  # installed with the organization: they are its
@@ -2084,19 +2419,35 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         have = set(self.db.get_setting("connectors", []) or [])
         return [cid for cid in self.connector_problems if cid not in have]
 
+    def _named_waiting(self) -> list[str]:
+        """The connectors the overlay reviewed or waiting (``overlay_to_review``) names that the one in force does not:
+        reviewed along with it, and installed once it is in force."""
+        if not isinstance(self.pack, packmod.Pack) or self._files_named() is None:
+            return []
+        try:
+            look = self.overlay_to_review(in_force=True).pack
+        except (ValueError, OSError, HubError):
+            return []
+        have = {c.id for c in self.pack.connectors} | set(self._never_installed()) | \
+            set(self.db.get_setting("connectors", []) or [])
+        return [c.id for c in look.connectors if c.id not in have]
+
     def connector_status(self) -> list[dict]:
         """For ``nova overlay status``: each connector the overlay attaches, as it is on disk against what was put into
         force (version, digests, whether it changed, whether it runs, who reviewed the files on disk)."""
         out = []
-        for cid in sorted(self._never_installed()):  # named by the overlay, nobody put it into force yet
+        waiting = self._named_waiting()
+        for cid in sorted([*self._never_installed(), *waiting]):  # named by the overlay, nobody put it into force yet
             try:
                 disk = connectors.load_connector(cid, run_code=False)
             except (FileNotFoundError, ValueError) as exc:
                 out.append({"id": cid, "problem": str(exc), "changed": True, "running": False, "reviewed_by": [],
-                            "installed": False})
+                            "installed": False, "waiting": cid in waiting})
                 continue
             out.append({"id": cid, "version": disk.version, "digest": disk.digest, "in_force": None, "changed": True,
-                        "running": False, "installed": False, "problem": self.connector_problems.get(cid),
+                        "running": False, "installed": False, "waiting": cid in waiting,
+                        "problem": self.connector_problems.get(cid) or
+                        ("named by the overlay waiting to be put into force" if cid in waiting else None),
                         "reviewed_by": self.connector_code_reviewers(cid, disk)})
         for c in list(self.pack.connectors if self.pack else []):
             force = self._connector_in_force(c.id)
@@ -2120,7 +2471,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied("connector code is reviewed by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "review connector code")
         c = next((x for x in (self.pack.connectors if self.pack else []) if x.id == cid), None)
-        if c is None and cid not in self._never_installed():
+        if c is None and cid not in self._never_installed() and cid not in self._named_waiting():
             raise Invalid(f"the overlay does not attach a connector {cid}")
         try:
             disk = connectors.load_connector(c.dir if c is not None else cid, run_code=False)

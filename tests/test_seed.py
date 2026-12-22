@@ -14,6 +14,7 @@ from nova import acting, cli, pack as packmod
 from nova.hub import Hub
 from nova.store import client_for
 from nova.track import Track
+from oldhub import pinned
 
 SECRET_ONE, SECRET_TWO = "seed-test-secret-one", "seed-test-secret-two"
 FILE = b"a stored file that travels with the seed"
@@ -60,6 +61,8 @@ def seeded(monkeypatch, tmp_path):
 def _load_into(env, monkeypatch, tmp_path, name, secret=SECRET_TWO, seed=None, extra=()):
     monkeypatch.setenv("NOVA_SECRET", secret)
     state = tmp_path / f"state-{name}"
+    if not {"--sha256", "--overlay"} & set(extra):  # its own overlay holds code, so it is loaded pinned
+        extra = (*extra, *pinned(seed or env["seed"]))
     _run("--state", str(state), "seed", "load", str(seed or env["seed"]), "--database", name, *extra)
     monkeypatch.setenv("NOVA_DATABASE_NAME", name)
     return state
@@ -130,18 +133,20 @@ def test_a_seed_holds_no_secret_and_no_anchors(seeded, monkeypatch, tmp_path):
     # and loading it makes the new hub its own secret, not the old one
     monkeypatch.delenv("NOVA_SECRET", raising=False)
     state3 = tmp_path / "state-three"
-    _run("--state", str(state3), "seed", "load", str(tmp_path / "seed-two"), "--database", seeded["target"]())
+    _run("--state", str(state3), "seed", "load", str(tmp_path / "seed-two"), "--database", seeded["target"](),
+         *pinned(tmp_path / "seed-two"))
     assert (state3 / ".secret").read_text().strip() != kept
 
 
 def test_a_seed_is_loaded_only_into_an_empty_database(seeded, monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit) as why:  # the source's own database
-        _run("--state", str(tmp_path / "other"), "seed", "load", str(seeded["seed"]))
+        _run("--state", str(tmp_path / "other"), "seed", "load", str(seeded["seed"]), *pinned(seeded["seed"]))
     assert "not empty" in str(why.value)
     name = seeded["target"]()
     _load_into(seeded, monkeypatch, tmp_path, name)
     with pytest.raises(SystemExit) as why:  # a database already seeded
-        _run("--state", str(tmp_path / "again"), "seed", "load", str(seeded["seed"]), "--database", name)
+        _run("--state", str(tmp_path / "again"), "seed", "load", str(seeded["seed"]), "--database", name,
+             *pinned(seeded["seed"]))
     assert "not empty" in str(why.value)
     assert Hub(tmp_path / f"state-{name}").verify()["ok"]  # untouched
 

@@ -19,6 +19,7 @@ from nova.agents.runner import AgentRunner, LocalClient, Refused, run_all_local
 from nova.hub import Denied, Invalid, NotFound, member_ref
 from nova import clock, decimals, models, remarks, visibility
 from nova.models import ModelError, ModelGateway, default_model
+from oldhub import install_as_before
 from nova import web_access
 # fixtures of the behaviour tests that the rules below stand on (none of these files imports this one at its top)
 from test_advance import barred, chores, guarded  # noqa: F401 - fixtures
@@ -2306,7 +2307,7 @@ def test_a_changed_organization_pack_waits_for_two_policy_owners(tmp_path, monke
     assert Hub(state).pack_problem is None
     defs.edit(copy / "pack", lambda d: d["calendar"].update(slot_minutes=5))
     hub = Hub(state)
-    assert hub.pack_problem and "calendar" in hub.pack_problem
+    assert hub.pack_problem is None and "calendar" in hub.overlay_state()["changed"]
     assert hub.pack.calendar["slot_minutes"] == 15  # the reviewed setting, not the file
     with pytest.raises(Denied):
         hub.upgrade_pack(M(hub, "rana"))  # nobody reviewed it
@@ -2319,7 +2320,8 @@ def test_a_changed_organization_pack_waits_for_two_policy_owners(tmp_path, monke
     code = copy / "scripts" / "demo.py"   # the overlay's code
     code.write_text(code.read_text() + "\nRAN = True\n")
     hub = Hub(state)
-    assert hub.pack_problem and not getattr(getattr(hub.pack.scripts, "demo", None), "RAN", False)  # changed code is not run
+    assert hub.pack_problem is None and hub.overlay_state()["differs"]
+    assert not getattr(getattr(hub.pack.scripts, "demo", None), "RAN", False)  # changed code is not run
     assert hub.track.verify()["ok"]
 
 
@@ -2342,7 +2344,7 @@ def test_a_module_the_pack_lists_runs_only_the_code_that_was_installed(tmp_path,
                                           + f"\nopen({str(marker)!r}, 'a').write('x')\n")
     hub = Hub(state)
     assert not marker.exists()
-    assert hub.pack_problem and "dms" not in [m.id for m in hub.pack.modules]
+    assert hub.overlay_state()["differs"] and "dms" not in [m.id for m in hub.pack.modules]
     hub.review_pack(M(hub, "rana"))
     assert not marker.exists()  # reviewing reads the files, it runs nothing
 
@@ -2358,7 +2360,7 @@ def test_pack_schemes_and_groups_are_under_change_control(tmp_path, monkeypatch)
     before = Hub(state).pack.data_classes
     defs.edit(copy / "pack", lambda d: d.setdefault("schemes", []).append({"id": "sneaky", "name": "Sneaky", "record_types": ["Referral2"]}))
     hub = Hub(state)
-    assert hub.pack_problem and "data_classes" in hub.pack_problem
+    assert hub.pack_problem is None and "data_classes" in hub.overlay_state()["changed"]
     assert hub.pack.data_classes == before
 
 
@@ -7642,7 +7644,7 @@ def test_a_new_portal_setting_on_an_existing_hub_is_not_taken_from_disk(tmp_path
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     copy = Path(workshop_overlay(tmp_path))
     state = tmp_path / "state"
-    Hub(state, pack=str(copy)).install(str(copy))
+    install_as_before(Hub(state, pack=str(copy)), copy, monkeypatch)
 
     def older_hub():  # as a hub from before [portal] was pinned left its settings
         raw = _raw_db()
@@ -7650,7 +7652,7 @@ def test_a_new_portal_setting_on_an_existing_hub_is_not_taken_from_disk(tmp_path
         cfg.pop("portal", None)
         raw.set_setting("pack_config", cfg)
     older_hub()
-    assert Hub(state).pack.portal, "the files are the ones put into force: pinned as they are"
+    assert Hub(state, keep_overlay=False).pack.portal, "the files are the ones put into force: pinned as they are"
     older_hub()
     def sooner(node):
         for k, v in node.items():
