@@ -60,6 +60,7 @@
     "contact": {},
     "covers": {},
     "date": {},
+    "dropped_notes": {},
     "extends": {
       "type": "string"
     },
