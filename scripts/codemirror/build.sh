@@ -17,5 +17,5 @@ else
 fi
 cp "$work/codemirror.js" "$out/codemirror.js"
 sum="$(sha256sum "$out/codemirror.js" | cut -d' ' -f1)"
-if grep -q '^sha256: ' "$out/README.md"; then sed -i "s/^sha256: .*/sha256: $sum/" "$out/README.md"; fi
+sed -i "s/^sha256 (codemirror.js): .*/sha256 (codemirror.js): $sum/" "$out/README.md"
 echo "$out/codemirror.js  sha256 $sum"

@@ -13,7 +13,7 @@ from pathlib import Path
 
 FONT_DIR = Path(__file__).parent / "fonts"
 VENDOR_DIR = Path(__file__).parent / "vendor"
-VENDOR_SCRIPTS = ("codemirror.js",)  # vendored scripts (nova/web/vendor/README.md): each is loaded only by a page that asks
+VENDOR_SCRIPTS = ("codemirror.js", "nodegraph.js")  # vendored scripts (nova/web/vendor/README.md): each is loaded only by a page that asks
 
 
 def vendor_scripts() -> dict[str, bytes]:
