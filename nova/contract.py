@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.80"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.81"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -126,6 +126,7 @@ CORE_CONTRACT = "1.80"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.78: a record page that frames an office file redraws its cards, tabs and file head lines when a save changes the file, without touching the frame: it asks ``GET /records/<type>/<id>/files-stamp`` (an ETag of the record's attachment values, 304 while unchanged). Nothing stored is changed.
 # 1.79: a record type's ``dropped_notes`` (notes it no longer has: signatures leave out what a record still holds there, and a kind's narrowing of one adds no field); ``Hub.update_record(wrote=...)`` keeps what a write put where on its ``record.updated`` event; a step's ``fields_from`` may be ``provider:<name>.<key>``, read each time the form is shown; a form field spec's ``group`` folds it with the others of its group, and a ``hidden`` one is sent back unseen. Nothing stored is changed.
 # 1.80: Nova writes new comments into a closed office file (``nova/filecomments.py``): ``docx_comments`` (the comment parts of a Word file; the caller marks each place in the document), ``add_cell_notes`` (Excel's classic notes on cells) with ``noted_cells``, ``rewrite`` and ``clean``. ``add_reply`` answers as before. Nothing stored is changed.
+# 1.81: ``Coedit.fill_blank``: an agent asked in a comment fills one fill-in field of a Word file in its open session, by its tag, only when it holds exactly the mark its caller names (the title and a drop-down's choices are the caller's too); track changes are off for that moment and put back, the fields are read again and anything else than the value asked is taken back; it saves as the agent's version and is on the track as ``coedit.step`` (``op`` ``fill_blank``). ``filetext.docx_outside_controls`` names the fields of a Word file's headers, footers and footnotes, which are not filled (a file with one in a header or footer is not filled at all: the editor crashes listing its fields). An agent's seat whose edit is over may still release its own lock (``Wopi.handle``, ``UNLOCK``). Nothing stored is changed.
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)
