@@ -264,6 +264,46 @@ an Excel copy keeps its mark.
 approval releases it with the template's guidance in those fields. Its approval says so above the decision, and a package's
 approval lists the documents in it still to fill, by key and title (the gate's `warn`, the provider `dms-still-to-fill`).
 
+## Figures under text fields
+
+A template has no figure field: whoever fills a text field decides whether a figure says something better than words.
+`dms.fill-template` and `dms.fill-document` take `figures`, `{tag: {kind, source, caption?}}` (kind `dot`, `chart` or `svg`,
+drawn by `lib/figures.py`), keyed by the tag of a text field. The picture goes in a paragraph of its own **just after the
+field** (after the field's paragraph, or after a field that holds paragraphs), in the same table cell when the field is in
+one, with a caption under it. The field is not touched and holds only its words.
+
+A field can take a figure when it is a rich-text field of the document's body with no field inside it, and it is either a
+block (it holds paragraphs of its own) or all its paragraph holds, marks of comments and bookmarks aside. There must be room:
+the page's text width (one column of it, or the field's table cell, read from the cell's width or the table's columns) is at
+least 80% of the page's text width. A field beside other words, in a narrower column, in a cell whose width the file does not
+say or in a row of a fixed height, in a text box, a header or a footer, or in the last paragraph of a section takes none. Any
+such field, or a tag the document does not have, refuses the fill and names the tag. A package's next chunk marks the fields
+that can take one (`figure: allowed`).
+
+Why after the field and not inside it: a save in the office editor keeps only the first paragraph inside a field (issue
+#368), so a figure inside one would be pushed out. A rich-text field inside a paragraph stays one through such a save and can
+be given a figure again. A field that holds paragraphs becomes a plain-text one, which takes none.
+
+The picture is as wide as its room. It and its caption are centred, carry no paragraph style (so in a list neither is an item
+of it, and the list's numbering goes on) and stay on one page. The caption is `Figure N.` in bold, N a Word `SEQ Figure`
+field, then its words, one point smaller than the field's text.
+
+Writing a field's words again takes out the figures drawn for it, wherever they are by then; a field marked `{REQUIRES INPUT}`
+keeps its figure, and so does a field whose blank is filled in an open editor session. A figure is no words: a field with a
+figure and none stays blank, with its guidance or mark, and counts as unfilled. A picture a person put in is never taken out
+with a figure, and a person's comment on a figure or its caption stays in the file when the figure goes.
+
+A document that shows a figure is filled by Nova alone, as one with a field of several paragraphs is: Collabora, writing a
+file, draws the figure's print PNG again at a third of its size. A save in the office editor does that too; the SVG beside the
+PNG, which Word and Collabora show, is kept as it was.
+
+The sources are kept in the file, not on the record: a custom XML part (namespace `urn:nova:figures:1`) with one
+`<figure id name tag kind>` for each, holding its `<caption>` and `<source>`; `id` and `name` are the picture's `wp:docPr`,
+and the picture is found by its name, since an office program renumbers the ids when it saves. A source whose picture was
+deleted is dropped at the next fill.
+
+A picture control is ordinary content: never a field, never counted unfilled.
+
 ## Withdraw a package from a workflow (version 24)
 
 When the work a package was made for is withdrawn, the edge that withdraws it calls `dms.withdraw-package` with `package`

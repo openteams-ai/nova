@@ -181,7 +181,7 @@ class FakeCollabora:
                 if new is None or "<w:picture/>" in m.group(0):
                     return m.group(0)
                 words = "</w:t><w:br/><w:t>".join(html.escape(line) for line in new.split("\n"))  # a new line is a line break
-                return re.sub(r"<w:t>.*?</w:t>", lambda _: f"<w:t>{words}</w:t>", m.group(0), count=1)
+                return re.sub(r"<w:t(?: [^>]*)?>.*?</w:t>", lambda _: f"<w:t>{words}</w:t>", m.group(0), count=1)
             return self._with(data, SDT.sub(put, xml)), 200
         if path.endswith("/convert-to/txt"):
             return ("﻿" + "\n".join(re.sub(r"<[^>]+>", "", p) for p in xml.split("</w:p>"))).encode(), 200
@@ -192,7 +192,7 @@ class FakeCollabora:
     def _content(self, sdt_xml: str) -> str:
         if "<w:showingPlcHdr/>" in sdt_xml and "ContentControlPlaceholder" in sdt_xml and "FILLED" not in sdt_xml:
             pass
-        return "".join(re.findall(r"<w:t>(.*?)</w:t>", sdt_xml, re.S)) if self._filled(sdt_xml) else ""
+        return "".join(re.findall(r"<w:t(?: [^>]*)?>(.*?)</w:t>", sdt_xml, re.S)) if self._filled(sdt_xml) else ""
 
     def _filled(self, sdt_xml: str) -> bool:  # the fake knows a control was written when its words are not the placeholder's
         return not re.search(r"<w:t>(Click to enter|Name the owner|Pick a date|x)</w:t>", sdt_xml)

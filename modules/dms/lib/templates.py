@@ -467,7 +467,8 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
     said of ``doc``. Collabora's fill drops a comment marked inside a field it writes, so a field that holds one is written
     by Nova, in every place its tag is, with the marks kept. And Collabora, saving a file, leaves only the first paragraph
     inside a field that holds several and puts the others after it, whether or not it wrote the field: a document with such
-    a field has every field written by Nova."""
+    a field has every field written by Nova. So does a document that shows a figure Nova drew, which Collabora would draw
+    again at a third of its size."""
     cool, wc, flat = _cool(), lib.word_controls, lib.office_flip   # noqa: F821
     todo = {c["index"]: values[c["tag"]] for c in controls
             if c["tag"] in values and c["type"] in cool.FILLABLE and str(values[c["tag"]]).strip()}
@@ -478,9 +479,10 @@ def _fill_controls(doc: bytes, controls: list[dict], values: dict) -> bytes:
     asked = {c["tag"] for c in controls if c["index"] in todo}
     noted = {c.tag for c in wc.scan(xml) if c.tag in asked and wc.holds_comment(xml, c)}
     parts = [flat.xml_text(zf, part) or "" for part in lib.package_fields._word_parts(zf)]   # noqa: F821
-    if any(c.block and wc.is_field(c) and len(re.findall(r"<w:p(?=[\s/>])", part[c.inner[0]:c.inner[1]])) > 1
-           for part in parts for c in wc.scan(part)):
-        noted = asked   # Collabora would take the paragraphs out of that field
+    held = any(c.block and wc.is_field(c) and len(re.findall(r"<w:p(?=[\s/>])", part[c.inner[0]:c.inner[1]])) > 1
+               for part in parts for c in wc.scan(part))
+    if held or lib.word_figures.shows(xml):   # noqa: F821
+        noted = asked   # Collabora would lose the paragraphs of such a field, or the print picture of a figure
     blocks = {c.tag for c in wc.scan(xml) if c.tag in noted and c.block}
     todo = {c["index"]: todo[c["index"]] for c in controls if c["index"] in todo and c["tag"] not in noted}
     by_tag: dict[str, list] = {}
@@ -560,9 +562,9 @@ def parse_figures(raw) -> tuple[list[dict] | None, list[str]]:
         try:
             raw = json.loads(text)
         except ValueError:
-            return None, ['The figures are a JSON object keyed by each picture field\'s tag, e.g. {"fig_plan": {"kind": "dot", "source": "digraph { a -> b }"}}.']
+            return None, ['The figures are a JSON object keyed by each text field\'s tag, e.g. {"approach": {"kind": "dot", "source": "digraph { a -> b }"}}.']
     if not isinstance(raw, dict):
-        return None, ["The figures are a JSON object keyed by each picture field's tag, not a list or a single value."]
+        return None, ["The figures are a JSON object keyed by each text field's tag, not a list or a single value."]
     if len(raw) > MAX_FIGURES:
         return None, [f"A fill may draw at most {MAX_FIGURES} figures; it was given {len(raw)}."]
     out, problems = [], []
@@ -591,35 +593,6 @@ def parse_figures(raw) -> tuple[list[dict] | None, list[str]]:
         out.append({"tag": str(tag), "kind": kind, "source": source.decode("utf-8", "replace") if isinstance(source, bytes) else source,
                     "caption": (caption or "").strip(), **drawn})
     return (None, problems) if problems else (out, [])
-
-
-def place_figures(docx: bytes, figures: list[dict]) -> bytes:
-    """``docx`` with each drawn figure (:func:`parse_figures`) in the picture control with its tag, at the control's size,
-    with the PNG as the picture Word falls back to when there is one. A tag that is not a picture control of the document is a
-    ValueError in words that name the figure."""
-    wc = lib.word_controls   # noqa: F821
-    for f in figures:
-        try:
-            if f["png"]:
-                docx = wc.set_picture(docx, f["tag"], f["svg"], "image/svg+xml", fallback_png=f["png"])
-            else:
-                docx = wc.set_picture(docx, f["tag"], f["svg"], "image/svg+xml")
-        except wc.PictureError as e:
-            raise ValueError(f"Figure {f['tag']}: {e}.") from e
-    return docx
-
-
-def kept_figures(held: str | None, figures: list[dict]) -> str:
-    """The ``figures`` field of a Document once ``figures`` are drawn: what it held (a JSON list) with each tag's source
-    replaced by the new one, so a revision redraws from the latest source and a figure given before stays as it was."""
-    try:
-        have = json.loads(held) if held else []
-    except ValueError:
-        have = []
-    by_tag = {h["tag"]: h for h in have if isinstance(h, dict) and h.get("tag")}
-    for f in figures:
-        by_tag[f["tag"]] = {"tag": f["tag"], "kind": f["kind"], "source": f["source"], **({"caption": f["caption"]} if f["caption"] else {})}
-    return json.dumps(list(by_tag.values()), ensure_ascii=False)
 
 
 def _figure_words(figures: list[dict]) -> str:
@@ -763,7 +736,7 @@ def act_fill(engine, run, step, params, actor):
     else:
         made = _fill_controls(flipped, controls, values) if not figures or any(str(v).strip() for v in values.values()) else flipped
         if figures:
-            made = place_figures(made, figures)
+            made = lib.word_figures.place(made, figures)   # noqa: F821 - after the words
     att = hub.add_file(actor, doc["resourceType"], made, f"{title}.{'pptx' if slides else 'docx'}",
                        PPTX if slides else DOCX)   # what is made is the template's own kind of document
     where = {k: doc[k] for k in ("owned_by", "parent") if doc.get(k)}  # kept beside the template
@@ -772,7 +745,6 @@ def act_fill(engine, run, step, params, actor):
         "made_from": {"reference": f"{doc['resourceType']}/{doc['id']}"},   # the exact release it was filled from (it is in force, so its last version is it)
         "made_from_version": hub.record_version(f"{doc['resourceType']}/{doc['id']}"),
         **({"made_from_revision": doc["revision"]} if doc.get("revision") is not None else {}),
-        **({"figures": kept_figures(None, figures)} if figures else {}),   # the sources, kept with the document: a revision redraws from them
     }, run_id=run["id"])
     ref = f"{doc['resourceType']}/{new['id']}"
     return {"reference": ref, "id": new["id"], "blob": att["blob"],
@@ -990,8 +962,9 @@ def act_fill_document(engine, run, step, params, actor):
     figures, fig_problems = parse_figures(_figures_given(params)) if _figures_given(params) is not None else ([], [])
     if fig_problems:
         raise ValueError(" ".join(fig_problems))
-    if figures and sheet:
-        raise ValueError(f"{hub.short_title(doc)} is a workbook: it has no picture fields to draw a figure in.")
+    if figures and (sheet or slides):
+        raise ValueError(f"{hub.short_title(doc)} is a {'workbook' if sheet else 'presentation'}: figures are drawn into the text "
+                         f"fields of a Word document only.")
     if figures and params.get("answer") is None and params.get("values") in (None, "", {}):
         values, problems = {}, []   # only figures are given: no field's words
     else:
@@ -1023,16 +996,18 @@ def act_fill_document(engine, run, step, params, actor):
         made = fill_slides(data, values)
         left = [f["key"] for f in pf.file_fields(made, "pptx") or [] if f["state"] != "filled"]
     else:
-        made = _fill_controls(data, controls, values) if not figures or any(str(v).strip() for v in values.values()) else data
-        made = _unmarked(made, [t for t, v in values.items() if str(v).strip()])
+        wf = lib.word_figures   # noqa: F821
+        written = [t for t, v in values.items() if str(v).strip()]
+        # a field written again loses the figures drawn for it before
+        made = _fill_controls(wf.strip(data, written), controls, values) if written or not figures else data
+        made = wf.tidy(_unmarked(made, written))   # a picture deleted from the file drops its source
         if figures:
-            made = place_figures(made, figures)
+            made = wf.place(made, figures)   # after the words are written
         left = fields_left(made)
     att = doc["file"]
     new = hub.add_file(actor, doc["resourceType"], made, att.get("name") or f"{hub.short_title(doc)}.{kind}",
                        {"xlsx": XLSX, "pptx": PPTX, "docx": DOCX}[kind])
-    hub.update_record(actor, ref, {"file": new,
-                                   **({"figures": kept_figures(doc.get("figures"), figures)} if figures else {})},
+    hub.update_record(actor, ref, {"file": new},
                       run_id=run.get("id"),
                       comment=("Filled in its fields" if values or not figures else "Drew its figures")
                       + (f"; {_figure_words(figures)}" if figures and values else "")

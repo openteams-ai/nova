@@ -295,19 +295,6 @@
       "type": "number",
       "by": "workflow",
       "help": "the revision of the template that was filled to make it, as it was in force then"
-    },
-    {
-      "remark": [
-        "figures: the sources of the figures drawn into the document's picture fields (dms.fill-template and dms.fill-document take",
-        "figures), a JSON list of {tag, kind (dot, chart or svg), source, caption}: a figure given again for a tag replaces its source",
-        "and is drawn again, so a revision redraws the figure and never edits its pixels",
-        "by: written by the fill that drew them, never typed"
-      ],
-      "name": "figures",
-      "label": "Figure sources",
-      "type": "text",
-      "by": "workflow",
-      "show": false
     }
   ],
   "check": [

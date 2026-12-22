@@ -121,6 +121,7 @@ def file_fields(data: bytes, ext: str, context: bool = False, guidance: bool = F
     the tag (or the ``fill_`` name without ``fill_``), ``state`` filled, empty, guidance or marked (a field that is in more
     than one place is unfilled when any of them is). With ``context``, each also has ``context``: the words around its first
     place (a Word field's label or the paragraph above it; the label cell beside a workbook name, else the one above it).
+    A Word field that can take a figure under it (``word_figures.room``) also has ``figure``: True.
     With ``guidance``, each whose guidance can be read also has ``guidance``: the words it shows while unfilled, on one line
     and at most :data:`GUIDANCE_CHARS` characters (see :func:`trimmed`). A Word field's guidance is its placeholder, which is
     in the file only while the field shows it (state ``guidance``): once a field is empty, holds an answer or is marked, the
@@ -144,6 +145,8 @@ def file_fields(data: bytes, ext: str, context: bool = False, guidance: bool = F
                             out[c.tag] = {"key": c.tag, "title": (c.alias or c.tag).strip(), "state": "filled",
                                           **({"context": wc.context_before(xml, c)} if context else {})}
                         got = out[c.tag]
+                        if part == _word_parts(zf)[0] and lib.word_figures.takes(xml, c):   # noqa: F821
+                            got["figure"] = True
                         st = wc.state(c)
                         if rank[st] > rank[got["state"]]:
                             got["state"] = st
@@ -636,6 +639,8 @@ def fill_file(data: bytes, ext: str, values: dict, mark=False) -> tuple[bytes, l
             filled += f
             marked += m
         out = flat.rewrite(data, replace) if replace else data
+        wf = lib.word_figures   # noqa: F821
+        out = wf.tidy(wf.strip(out, filled)) if replace else out   # a field given words loses its figures; a mark does not
         return out, list(dict.fromkeys(filled)), [k for k in dict.fromkeys(marked) if k not in filled]
     if ext == "xlsx":
         states = file_fields(data, "xlsx") or []
@@ -980,7 +985,7 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
     has a field which is empty or still shows the template's guidance (a marked field is passed over, so each pass leaves
     fewer): its first fields, at most ``limit`` of them, while their titles, context, guidance and definition total at most
     ``max_chars`` (one field is always given). ``{document, key, title, fields: [{key, title, state, context, guidance,
-    definition}], left, documents_left}``; ``context`` is the words around the field in the document; ``guidance`` is the
+    definition, figure}], left, documents_left}`` (``figure``: only on a field that can take one); ``context`` is the words around the field in the document; ``guidance`` is the
     text the field shows while unfilled, its placeholder (at most :data:`GUIDANCE_CHARS` characters, on one line), and is left
     out of a field that shows none, such as one that is empty (see :func:`file_fields`); ``left`` the fields to fill in the
     whole package and ``documents_left`` the documents that have any.
@@ -1014,7 +1019,8 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
                 if fields and (len(fields) >= limit or used > max_chars):
                     break
                 fields.append({"key": f["key"], "title": f["title"], "state": f["state"], "context": f.get("context") or "",
-                               **({"guidance": f["guidance"]} if f.get("guidance") else {}), **({"definition": said} if said else {})})
+                               **({"guidance": f["guidance"]} if f.get("guidance") else {}), **({"definition": said} if said else {}),
+                               **({"figure": True} if f.get("figure") else {})})
             chunk = {"document": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": fields}
     if chunk is None:
         return None

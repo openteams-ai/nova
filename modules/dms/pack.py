@@ -452,7 +452,8 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     document, document_key, form, tags, digest, left}``. ``form`` is plain text: a header naming the document by its key and
     title, then one line for each field, ``- <tag>: <title> (<empty | shows the template's guidance>) \u2014 near: "<words>"``,
     then, for a field its template defines (dms 66), `` \u2014 what goes in it: "..." \u2014 example: "..." \u2014 kind: ... \u2014 limit: ...
-    \u2014 choices: "..." \u2014 source: "..."`` (each part only when the definition gives it), and last, for a field whose guidance can be
+    \u2014 choices: "..." \u2014 source: "..."`` (each part only when the definition gives it), ``\u2014 figure: allowed`` for a field
+    that can take a figure under it (:func:`word_figures.room`), and last, for a field whose guidance can be
     read, `` \u2014 guidance: "<its guidance words>"`` (always the end of the line);
     ``tags`` are the fields' tags in order; ``digest`` the values filled so far (cut at 12,000 characters): the document being
     filled first, then what the documents say alike, then the others (see :func:`package_digest`);
@@ -487,7 +488,8 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
         defined = "".join(f" \u2014 {label}: " + (f'"{d[k]}"' if k in ("what", "example", "choices", "source") else d[k])
                           for k, label in (("what", "what goes in it"), ("example", "example"), ("kind", "kind"), ("limit", "limit"),
                                            ("choices", "choices"), ("source", "source")) if d.get(k))
-        lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])}){near}{defined}{guide}")
+        figure = " \u2014 figure: allowed" if f.get("figure") else ""
+        lines.append(f"- {f['key']}: {f['title']} ({how.get(f['state'], f['state'])}){near}{defined}{figure}{guide}")
     person = got.get("person_left") or 0
     if person:
         lines.append(f"{person} more field{'' if person == 1 else 's'} of {name} {'is' if person == 1 else 'are'} for a person to answer: "
@@ -1072,6 +1074,6 @@ ACTION_PARAMS = {
         {"name": "answer", "label": "Answer", "type": "string",
          "help": "instead of values: {{step}}, the answer of a task that asked each of the document's fields on its own (fields_from: fields.form of dms.document-fields)"},
         {"name": "figures", "label": "Figures", "type": "object",
-         "help": "a JSON object keyed by the tag of each picture field, {kind, source, caption}: kind is dot (Graphviz), chart (a bar, line or gantt spec) or svg; the figure is drawn and put in the field, its source kept with the document so a revision redraws it; a source that cannot be drawn is refused, naming the tag"},
+         "help": "a JSON object keyed by the tag of a text field, {kind, source, caption}: kind is dot (Graphviz), chart (a bar, line or gantt spec) or svg; the figure is drawn and put just after the field, with a numbered caption, its source kept in the file; only a rich-text field of the body takes one that is on lines of its own (a block, or all its paragraph holds) and has room for it; a source that cannot be drawn, or a tag that cannot take a figure, is refused, naming the tag"},
     ],
 }
