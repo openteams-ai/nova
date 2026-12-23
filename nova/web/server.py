@@ -98,6 +98,7 @@ from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
 from .flow_details import FlowDetails
 from .structure_pages import StructurePages
+from .type_preview import TypePreview
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
@@ -161,7 +162,7 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
-          SearchPages, TapasPages):
+          SearchPages, TapasPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Nova as a Tapas app: Tapas's gateway signs people in (``nova/integrations/tapas.py``); Nova's own sign-in,
