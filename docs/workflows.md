@@ -1003,7 +1003,7 @@ with a button per edge (unsigned).
 - `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).
 - `"scratch": true` (or `{"expected": 30}`, how many sections the agent is to write; plain skill tasks): the agent keeps its work
   in a scratchpad with the item. See "A scratchpad on a step" below.
-- `"in_parts": {"over": "provider:topics", "key": "topic", "notes": [...], "calls": 12, "prompts": 3, "chars": 20000, "web_chars": 24000, "max": 50}`
+- `"in_parts": {"over": "provider:topics", "key": "topic", "notes": [...], "calls": 12, "prompts": 3, "chars": 20000, "web_chars": 24000, "max": 50, "settle": "open questions"}`
   (plain skill tasks, never with `for_each`): the agent works through a list the step reads one element at a time. See "Working
   through a list in parts" below.
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
@@ -1110,12 +1110,18 @@ conclusions are kept there.
   prompts. An element still missing notes then is **not assessed**, with why, as is each element past `max`, one without a `key`,
   with a key a section cannot be named by, or whose key an earlier element has. A run that starts again does not work an element
   whose section already holds every note.
+- `settle` (core 1.90, may be left out): the name of one of the `notes`, the element's research list: `- [ ] question` while it is open,
+  `- [x]` once settled, `- [-]` with the reason when it is let go. While a question on it is open and prompts are left, the runner
+  names the open questions and asks the agent to carry on, even when no note is missing. Nova reads the note as the scratchpad keeps
+  it, never what the model thought. Out of prompts the element ends as assessed, its questions stay open in the note, and the
+  last prompt is told how many (`parts:open`). An element whose section was written in full by an earlier run is not worked
+  again, its open questions neither.
 - Then one last prompt reads every section, as the agent wrote it and framed as content to read (`parts:sections`), with the
   elements not assessed and why (`parts:not_assessed`), and writes the step's answer. The list is given to it by keys only.
 - The workflow is refused, when it is read, if `over` is not an entry the step reads (or a field of one), `key` or `notes` is
-  missing or a note is not a name a part can have, a budget is not a whole number in range (`calls` 1 to 100, `prompts` 1 to 10,
+  missing or a note is not a name a part can have, `settle` is not one of the notes, a budget is not a whole number in range (`calls` 1 to 100, `prompts` 1 to 10,
   `chars` 500 to 100,000, `web_chars` 1,000 to 200,000, `max` 1 to 100), the step is not a plain skill task an agent does, or it has `for_each`.
-- On the track each element is `agent.parts`: its number, how many calls and prompts it took and how many notes were missing, and
+- On the track each element is `agent.parts`: its number, how many calls and prompts it took, how many notes were missing and how many questions were left open, and
   for one not assessed a reason word; never a key or a word of the work. The scratchpad's progress is "n of the elements".
 
 ### gate

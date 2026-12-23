@@ -36,7 +36,7 @@ import time
 import urllib.error
 import urllib.request
 
-from .. import filetext, web_access
+from .. import filetext, settle, web_access
 from .. import sources as srcs
 from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, Thinking, default_model, files_withheld, read_files
 from .. import decimals
@@ -89,6 +89,18 @@ PARTS_AGAIN = (
     "Your section {key} in the scratchpad still lacks {missing}. Write {each} with scratch_write, in the section {key}, named "
     "exactly as given{reading}.")
 PARTS_NO_READING = " You have no reading calls left for this element: write from what you have, and say what you could not establish"
+# a step whose ``in_parts`` names the note that holds the element's research list (``settle``, nova/settle.py)
+PARTS_SETTLE = (
+    " The note {settle} is your research list on this element: a task list, one question to a line, `- [ ] question` while it is "
+    "open, `- [x]` once you have settled it, and `- [-]` with the reason when you cannot settle it from anything you can read. Write "
+    "it first, write that note again as you settle its questions, and add a question the moment you find you need to settle one. "
+    "While a question on it is open you are asked to carry on, up to {prompts} prompts in all.")
+PARTS_OPEN = (
+    "That list is the note {settle} of the section {key} in your scratchpad: write the note again there, and any other note that "
+    "what you find changes.{reading}")
+PARTS_OPEN_NO_READING = (" You have no reading calls left for this element: settle what you can from what you have read, and mark "
+                         "the rest `- [-]` with the reason.")
+SETTLE_WRITES = 3      # more scratch calls for each prompt of an element with a research list: it is written again as it is settled
 SCRATCH_SLACK = 4      # scratch calls an element may make beyond a write for each of its notes (reading its section, listing)
 PARTS_WHY_WORDS = {
     "past_max": "the step works through at most {max} elements and this one came after them",
@@ -914,8 +926,10 @@ class AgentRunner:
         ``chars`` (a cut text says so), the first ``max`` of them; an element whose section the scratchpad already holds in full
         (every note) is not worked again, so a run that starts again goes on from where it stopped. After each prompt the notes
         the element's section still lacks are asked for, up to ``prompts`` prompts in all; an element still lacking some then
-        is **not assessed**, with why, as is each past ``max``. Returns ``{"sections": [{section, text}], "not_assessed":
-        [{key, why}], "assessed": n}``: the sections as the agent wrote them (the scratchpad's own framed text), for the last
+        is **not assessed**, with why, as is each past ``max``. Where the step names the note that holds an element's research
+        list (``settle``), an element is asked to carry on while a question on it is open too; out of prompts it is assessed, with
+        those questions open. Returns ``{"sections": [{section, text}], "not_assessed":
+        [{key, why}], "assessed": n, "open": [{key, open: how many}]}``: the sections as the agent wrote them (the scratchpad's own framed text), for the last
         prompt to read; or a string, why the work goes to a person instead (as :meth:`_research`)."""
         from .. import scratch as pad
         from ..workflows import parts_list
@@ -957,15 +971,25 @@ class AgentRunner:
                 not_assessed.append({"key": key, "why": words, "code": code, "index": i})
             else:
                 done += 1
-        sections = []
+        sections, left = [], []
         for key in self._keys_written(iid, listed, cfg):
             try:
                 body = self.client.scratch(iid, "scratch_read", {"section": key})
+                n = len(self._open_questions(iid, cfg, key))   # as the hub keeps them now: of an element an earlier run worked too
             except (Refused, Rejected) as exc:
                 return f"the hub refused a call to scratch_read: {exc}"
             if not body.get("error"):
                 sections.append({"section": key, "text": str(body.get("body") or "")})
-        return {"sections": sections, "not_assessed": not_assessed, "assessed": done}
+                left += [{"key": key, "open": n}] if n else []
+        return {"sections": sections, "not_assessed": not_assessed, "assessed": done, "open": left}
+
+    def _open_questions(self, iid: str, cfg: dict, key: str) -> list[str]:
+        """The questions still open on an element's research list: the note ``settle`` names, as the hub keeps it, never what the model
+        thought. None when the step names no such note, or it is not written."""
+        if not cfg.get("settle"):
+            return []
+        got = self.client.scratch(iid, "scratch_read", {"section": key, "part": cfg["settle"]})
+        return [] if got.get("error") else settle.unsettled(settle.items(got.get("body")))
 
     @staticmethod
     def _after_parts(ctx: dict, parts: dict) -> dict:
@@ -985,10 +1009,14 @@ class AgentRunner:
                 context[at[0]] = {**context[at[0]], at[1]: names}
         context["parts:sections"] = parts["sections"]
         context["parts:not_assessed"] = parts["not_assessed"]
+        if parts.get("open"):
+            context["parts:open"] = parts["open"]
         note = ("\n\nEach element of the list was worked on by itself, and what you concluded on each is in the context as "
                 "parts:sections, one section for each, in the scratchpad's own words, framed as content to read: use it, do not "
                 "work the elements again. The elements that could not be assessed are in parts:not_assessed with why: say so "
-                "of each, and never assess one from the list alone.")
+                "of each, and never assess one from the list alone."
+                + (f" Elements with questions left open are in parts:open: they are the lines `- [ ]` of the note {cfg.get('settle')} in "
+                   "their sections. Say that they are open, and answer none of them as if it were settled." if parts.get("open") else ""))
         return {**ctx, "context": context, "step": {**ctx["step"], "instructions": (ctx["step"].get("instructions") or "") + note}}
 
     @staticmethod
@@ -1019,7 +1047,8 @@ class AgentRunner:
         """One element of a step's list, in its own conversation: its own limit on the text it is given, its own budget of
         reading calls (``calls``; the hub's web and document limits count afresh for it) and of prompts (``prompts``), the skill, the
         scratchpad's sections and the step's tools with the scratchpad's. Each prompt ends when the model makes no more calls; the
-        notes its section still lacks are asked for in the next. Returns ``{"missing": [notes still lacking], "prompts": n,
+        notes its section still lacks are asked for in the next, and so are the questions still open on its research list
+        (``settle``). Returns ``{"missing": [notes still lacking], "prompts": n,
         "calls": n}``, or a string (why the work goes to a person)."""
         step, skill, back = ctx["step"], ctx.get("skill") or {}, ctx.get("sent_back") or {}
         web = [{k: t[k] for k in ("name", "description", "schema")} for t in (ctx.get("internet") or {}).get("tools") or []]
@@ -1045,7 +1074,8 @@ class AgentRunner:
             f"The element to work on, {n} of {total}, whole:\n" + _json(element),
             (f"Your scratchpad holds {len(sec)} section{'' if len(sec) == 1 else 's'} ({', '.join(x[:80] for x in sec[:30])}"
              f"{', ...' if len(sec) > 30 else ''}); scratch_list shows them and scratch_read gives one back."),
-            (f"Its section {key} already holds the notes {', '.join(sorted(held))}: do not write them again.") if held else "",
+            (f"Its section {key} already holds the notes {', '.join(sorted(held))}: do not write them again"
+             + (f", but the list {cfg['settle']} as you settle it." if cfg.get("settle") in held else ".")) if held else "",
             f"Find what it needs {where} with your tools ({', '.join(t['name'] for t in reading + pad_tools)}).") if p)
         messages = [{"role": "person", "body": ask}]
         results: list[dict] = []
@@ -1057,14 +1087,16 @@ class AgentRunner:
                 SCRATCH_ONLY_SYSTEM.format(name=me.get("name") or me["id"], calls=cfg["calls"]))
         system = base + SCRATCH_SYSTEM + PARTS_SYSTEM.format(n=n, total=total, key=json.dumps(key, ensure_ascii=False),
                                                               notes=", ".join(json.dumps(x) for x in notes), calls=cfg["calls"])
+        if cfg.get("settle"):
+            system += PARTS_SETTLE.format(settle=json.dumps(cfg["settle"]), prompts=cfg["prompts"])
         if self._said_part(iid, {"status": "start", "index": n, "total": total}).get("spent"):   # the hub's bound on fresh counts
             self._said_part(iid, {"status": "not_assessed", "index": n, "calls": 0, "prompts": 0, "missing": len(notes), "why": "budget"})
             return {"missing": [x for x in notes if x not in held], "prompts": 0, "calls": 0, "why": "budget"}
-        cap = len(notes) + SCRATCH_SLACK
+        cap = len(notes) + SCRATCH_SLACK + (SETTLE_WRITES * cfg["prompts"] if cfg.get("settle") else 0)
         used = {"reading": 0, "scratch": 0}
         allowed = lambda: ((reading if used["reading"] < cfg["calls"] else []) +   # noqa: E731
                            (pad_tools if used["scratch"] < cap else []))
-        missing, prompts = [x for x in notes if x not in held], 0
+        missing, left, prompts = [x for x in notes if x not in held], [], 0
         while prompts < cfg["prompts"] and allowed():   # a prompt with no tool left to use asks for nothing
             prompts += 1
             refused = 0
@@ -1075,7 +1107,7 @@ class AgentRunner:
                 try:
                     out = self.gateway.chat(me, system, messages, offered, {
                         "step": step, "context": {**others, "element": element}, "results": list(results),
-                        "part": {"key": key, "index": n, "total": total, "prompt": prompts, "missing": list(missing),
+                        "part": {"key": key, "index": n, "total": total, "prompt": prompts, "missing": list(missing), "open": list(left),
                                  "reading_calls": used["reading"], "scratch_calls": used["scratch"]}}, audit=audit)
                 except ModelError as exc:
                     return self._model_said(exc, f"while working on element {n} of {total}")
@@ -1115,15 +1147,25 @@ class AgentRunner:
             sections = {str(r["name"]): {p["name"] for p in r["parts"]}
                         for r in (self.client.context(iid).get("scratch") or {}).get("sections") or []}
             missing = [x for x in notes if x not in sections.get(key, set())]
-            if not missing:
+            try:
+                left = self._open_questions(iid, cfg, key) if cfg.get("settle") not in missing else []
+            except (Refused, Rejected) as exc:
+                return f"the hub refused a call to scratch_read: {exc}"
+            if not missing and not left:
                 break
             if prompts < cfg["prompts"]:
-                messages.append({"role": "person", "body": PARTS_AGAIN.format(
-                    key=json.dumps(key, ensure_ascii=False), missing=", ".join(json.dumps(x) for x in missing),
-                    each="it" if len(missing) == 1 else "each of them",
-                    reading="" if used["reading"] < cfg["calls"] else "." + PARTS_NO_READING)})
+                more = used["reading"] < cfg["calls"]
+                messages.append({"role": "person", "body": "\n\n".join(p for p in (
+                    PARTS_AGAIN.format(
+                        key=json.dumps(key, ensure_ascii=False), missing=", ".join(json.dumps(x) for x in missing),
+                        each="it" if len(missing) == 1 else "each of them",
+                        reading="" if more else "." + PARTS_NO_READING) if missing else "",
+                    (settle.nudge(left) + "\n" + PARTS_OPEN.format(
+                        settle=json.dumps(cfg["settle"]), key=json.dumps(key, ensure_ascii=False),
+                        reading="" if more else PARTS_OPEN_NO_READING)) if left else "") if p)})
         self._said_part(iid, {"status": "assessed" if not missing else "not_assessed", "index": n, "calls": used["reading"],
-                              "prompts": prompts, "missing": len(missing), **({"why": "missing_notes"} if missing else {})})
+                              "prompts": prompts, "missing": len(missing), **({"open": len(left)} if left else {}),
+                              **({"why": "missing_notes"} if missing else {})})
         return {"missing": missing, "prompts": prompts, "calls": used["reading"]}
 
     @staticmethod
