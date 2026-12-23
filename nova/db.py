@@ -109,15 +109,16 @@ SHAPES = {
     "setup_codes": ("code_hash", "code_hash member issued_by created_at expires_at used_at"),
     "sessions": ("session_hash", "session_hash member created_at expires_at revoked"),
     "signin_failures": ("member, or the portal's key", "member count first_at locked_until"),
-    # definitions under change control: one document per version
+    # definitions under change control: one document per version. together: on a record type's, workflow's or view's version
+    # proposed with others, the id they all share (``Hub.propose_together``): approved, declined and withdrawn as one
     "workflow_versions": ('"workflow_id@version"', "workflow_id version status source author note created_at "
-                                                   "approved_by approved_at module based_on replaced_by"),
+                                                   "approved_by approved_at module based_on replaced_by together"),
     "block_versions": ('"block_id@version"', "block_id version status source author note created_at approved_by "
                                              "approved_at module based_on replaced_by"),
     "type_versions": ('"type_id@version"', "type_id version status source author note created_at approved_by "
-                                           "approved_at module based_on replaced_by"),
+                                           "approved_at module based_on replaced_by together"),
     "view_versions": ('"view_id@version"', "view_id version status source author note created_at approved_by "
-                                           "approved_at module based_on replaced_by"),
+                                           "approved_at module based_on replaced_by together"),
     "action_versions": ('"action_id@version"', "action_id version status source author note created_at approved_by "
                                                "approved_at module based_on replaced_by"),
     "skill_versions": ('"skill_id@version"', "skill_id version status source author note created_at approved_by "
