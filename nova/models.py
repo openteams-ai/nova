@@ -99,7 +99,7 @@ THINKING_LEVELS = ("low", "medium", "high", "max")
 # Claude models that show their thinking when asked (``thinking.display: "summarized"``); others are not asked
 ANTHROPIC_SUMMARIZED = ("claude-fable-5", "claude-mythos-5", "claude-opus-5", "claude-opus-4-7", "claude-opus-4-8",
                         "claude-sonnet-5", "claude-haiku-5")
-ANSWER_TOKENS = 32000  # the room a step's answer has on Claude, its thinking included (streamed)
+ANSWER_TOKENS = 64000  # the room a step's answer has on Claude, its thinking included (streamed): the most every current model takes
 
 PICTURE_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 MAX_SHOWN = 20 * 1024 * 1024  # bytes of pictures shown with one step, all told (sent as base64, a third more)
@@ -1301,7 +1301,7 @@ class ModelGateway:
         (:data:`ANSWER_TOKENS`), a quarter of a local window up to 8192."""
         window = self.context_window(spec)
         name = (spec or "standin").partition("/")[0]
-        return min(ANSWER_TOKENS, window // 4) if name == "anthropic" else min(8192, window // 4)
+        return min(ANSWER_TOKENS, window // 3) if name == "anthropic" else min(8192, window // 4)
 
     def prompt_room(self, spec: str) -> int:
         """The characters a step's prompt (the system prompt and the prompt) may have for this model: its window, less the room
