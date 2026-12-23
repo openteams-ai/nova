@@ -23,6 +23,7 @@ from . import acting
 from . import definitions, ids, remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
+from . import type_changes
 from . import views as viewmod
 from . import views_history, views_query, web_access
 from .pack import parse_skill
@@ -426,10 +427,8 @@ class CatalogMixin:
             return None
         if rt is not None:  # read now: whatever was said of it before is no longer so
             self.__dict__.get("broken_types", {}).pop(tid, None)
-        if rt is not None and rt.workflow and rt.lifecycle:
-            rt = self._with_workflow_moves(rt, row)
-        if rt is not None and any(f.get("choices_from") for f in rt.fields):
-            rt = self._with_provided_choices(rt)
+        if rt is not None:
+            rt = self._as_used(rt, row)
         if rt is not None or version is not None:
             return rt
         if ever_defined():
@@ -441,6 +440,32 @@ class CatalogMixin:
         if key not in self._defs:
             self._defs[key] = schema.permissive(tid, dc, (self.pack.record_labels or {}).get(tid))
         return self._defs[key]
+
+    def _as_used(self, rt, row: dict | None):
+        """A type as read from its text, with what the organization has beside it: its workflow's moves and words, and the
+        choices a provider gives. ``row``: the stored version it was read from (None: text that is not stored)."""
+        if rt.workflow and rt.lifecycle:
+            rt = self._with_workflow_moves(rt, row)
+        if any(f.get("choices_from") for f in rt.fields):
+            rt = self._with_provided_choices(rt)
+        return rt
+
+    def draft_type(self, source: str) -> schema.RecordType:
+        """The record type a text would be if it were in force, for a page that shows it (a proposed version, an unsaved
+        change): under its parent, its workflow and its providers as they are now. Nothing is stored, and a text that cannot be
+        read raises DefinitionError and marks no type as broken (``record_type(id, version)`` would). It is read, not
+        checked against the organization (``check_definition``). ``source``: the whole text, with what modules added
+        (``with_module_additions``)."""
+        parent = self._parent_read(source)
+        key = ("draft type", self._sha(source), parent.chain if parent is not None else ())
+        defs = self._defs  # a change elsewhere empties it for the next read: this one finishes with what it had
+        if key not in defs:
+            rt = self._def_parse("type", source)
+            # its chain as a stored version's is (``_def_of_row``), from the text: what is kept by it (its workflow's moves) is
+            # this text's alone, never another draft's or the version in force's
+            rt.chain = ((rt.id, "draft", self._sha(source)),) + (parent.chain if parent is not None else ())
+            defs[key] = rt
+        return self._as_used(defs[key], None)
 
     def _own_workflow(self, rt):
         """The workflow a type names (``workflow``), as its version in force reads (or the version a record's run
@@ -2040,19 +2065,20 @@ class CatalogMixin:
                 if old.data_class != new.data_class:
                     notes.append(f"Its records move from the {old.data_class} to the {new.data_class} scheme: "
                                  f"who may do what with them changes.")
-                before, after = {f["name"]: f for f in old.fields}, {f["name"]: f for f in new.fields}
-                for n in sorted(set(after) - set(before)):
+                changes, after = type_changes.compare(old, new), {f["name"]: f for f in new.fields}
+                for n in sorted(changes.new):
                     notes.append(f"New field {after[n]['label']}" + (" (required: existing records without it can no"
                                                                      " longer be saved until it is filled)"
                                                                      if after[n]["required"] else "") + ".")
-                for n in sorted(set(before) - set(after)):
-                    notes.append(f"Field {before[n]['label']} is removed" +
+                for f in sorted(changes.removed, key=lambda f: f["name"]):
+                    notes.append(f"Field {f['label']} is removed" +
                                  (": records that hold it keep it; it is no longer shown or changed" if new.strict else "") + ".")
-                for n in sorted(set(before) & set(after)):
-                    if after[n]["required"] and not before[n]["required"]:
+                was = {f["name"]: f for f in old.fields}
+                for n in sorted(changes.changed):
+                    if "required" in changes.changed[n] and after[n]["required"]:
                         notes.append(f"{after[n]['label']} becomes required.")
-                    if before[n]["type"] != after[n]["type"]:
-                        notes.append(f"{after[n]['label']} changes from {before[n]['type']} to {after[n]['type']}.")
+                    if "type" in changes.changed[n]:
+                        notes.append(f"{after[n]['label']} changes from {was[n]['type']} to {after[n]['type']}.")
                 if (old.lifecycle or {}) != (new.lifecycle or {}):
                     notes.append("Its lifecycle changes: check which moves only a workflow may make.")
             notes += self._reach_impact(old, new)

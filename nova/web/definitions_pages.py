@@ -17,6 +17,8 @@ from .. import remarks
 from .. import schema
 from .. import views as viewmod
 from .. import decimals
+from .. import type_changes
+from ..workflows import DefinitionError
 
 KINDS = {"types": ("type", "Record types", "record type"), "views": ("view", "Views", "view"),
          "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
@@ -147,9 +149,8 @@ class DefinitionPages:
             main.append(summary + text if summary else
                         f'<div class="section"><h2>In force: v{active["version"]}</h2>'
                         f'<pre class="code">{e(active["source"])}</pre></div>')
-        rows = []
+        rows, proposals = [], []
         for v in versions:
-            extra = ""
             if v["status"] == "proposed":
                 try:
                     impact = hub.impact(kind, did, v["version"])
@@ -174,28 +175,49 @@ class DefinitionPages:
                                 f'<input id="r{v["version"]}" name="reason" placeholder="Reason"><button class="secondary">'
                                 f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
                 chat = self.from_chat_note(kind, did, v["version"], v["author"])
-                extra = (f'<div class="card"><h3>Before you approve</h3>{chat}{warn}<details open><summary>Changes to the '
-                         f'text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
-                         f'<div class="filters">{buttons}</div></div>')
+                preview = self._proposed_type(did, v, active) if kind == "type" else ""
+                # below the table, not in it: a form in a table's cell does not fold to a phone's width
+                proposals.append(f'<div class="card"><h3>Before you approve v{v["version"]}</h3>{chat}{preview}{warn}'
+                                 f'<details{"" if preview else " open"}><summary>Changes to the text</summary>'
+                                 f'<pre class="diff">{self._diff(diff)}</pre></details>'
+                                 f'<div class="filters">{buttons}</div></div>')
             back = ""
             if owner and v["status"] == "retired":
                 back = (f'<form method="post" action="/define/{kinds}/{e(did)}/{v["version"]}/rollback" class="inline">'
                         f'<button class="secondary">Propose going back to this</button></form>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"] or "")}</td>'
-                        f'<td>{self.who(v["approved_by"]) if v.get("approved_by") else ""}</td><td>{back}</td></tr>'
-                        + (f'<tr><td colspan="6">{extra}</td></tr>' if extra else ""))
+                        f'<td>{self.who(v["approved_by"]) if v.get("approved_by") else ""}</td><td>{back}</td></tr>')
         main.append('<div class="section"><h2>Versions</h2><div class="tablewrap"><table><thead><tr>'
                     '<th scope="col">Version</th><th scope="col">Status</th><th scope="col">Author</th>'
                     '<th scope="col">Note</th><th scope="col">Approved by</th><th scope="col">'
                     '<span class="visually-hidden">Actions</span></th></tr></thead><tbody>' + "".join(rows)
-                    + "</tbody></table></div></div>")
+                    + f'</tbody></table></div>{"".join(proposals)}</div>')
         main.append(self.retire_section(req, kinds, did, bool(active)))
         name = self._name_of(kind, did, versions)
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
             main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
         return self.layout(req, name, "".join(main), crumbs=[(f"/define/{kinds}", title)],
                            actions=f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
+
+    def _proposed_type(self, did: str, v: dict, active: dict | None) -> str:
+        """A proposed record type as people will meet it (``type_preview.py``), with what it changes from the version in force
+        marked on its fields. "" for a text that cannot be read: its problems and its text say so."""
+        try:
+            rt = self.hub.draft_type(v["source"])
+        except DefinitionError:
+            return ""
+        was = self.hub.record_type(did) if active else None
+        if not active:
+            said = "No version is in force: everything in this one is new."
+        elif was is None:
+            said = f"v{active['version']}, the version in force, cannot be read, so no change is marked."
+        elif not type_changes.compare(was, rt):
+            said = f"Its fields are those of v{active['version']}, the version in force."
+        else:
+            said = (f"Compared with v{active['version']}, the version in force: a field that changes says how, and one it "
+                    f"removes is listed after the form.")
+        return f'<p class="muted">{said}</p>{self.type_preview(rt, was)}'
 
     def _who_decides(self, did: str) -> list[tuple[str, list[str]]]:
         """Who signs off the work on a record type, in one place: each role that holds a decision (a gate or an approval)
@@ -220,8 +242,9 @@ class DefinitionPages:
         return [((hub.db.roles.get(role) or {}).get("name") or role, what) for role, what in sorted(held.items())]
 
     def _type_summary(self, did: str, version) -> str:
-        """A record type in force, read as a form is: what it has (its fields, states and signatures) and who decides,
-        in words. Its JSON is one fold below (``page_definition``), and "Propose a change" opens the form."""
+        """A record type in force: its preview (its states and the form people meet, ``type_preview.py``), with what it keeps
+        as a table folded under it, then what is signed and who decides, in words. Its JSON is one fold below
+        (``page_definition``), and "Propose a change" opens the form."""
         rt = self.hub.record_types().get(did)
         if rt is None:
             return ""
@@ -231,16 +254,15 @@ class DefinitionPages:
         if rt.extends:
             base = self.hub.record_types().get(rt.extends)
             out.append(f'<p class="muted">It builds on <b>{e(base.label if base else rt.extends)}</b> and has all of its fields.</p>')
+        out.append(self.type_preview(rt))
         rows = "".join(
             f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
             f'<td>{e(self._field_kind(f))}</td><td>{"Yes" if f.get("required") else ""}</td></tr>'
             for f in rt.fields if f.get("name") and not f.get("hidden"))
         if rows:
-            out.append('<h3>What it keeps</h3><div class="tablewrap"><table><thead><tr><th scope="col">Field</th>'
-                       f'<th scope="col">Value</th><th scope="col">Required</th></tr></thead><tbody>{rows}</tbody></table></div>')
-        if rt.lifecycle and rt.lifecycle.get("states"):
-            states = ", ".join(e(rt.state_label(s)) for s in rt.lifecycle["states"])
-            out.append(f"<h3>Where it can be</h3><p>{states}</p>")
+            out.append('<details class="type-keeps"><summary>What it keeps</summary><div class="tablewrap"><table><thead><tr>'
+                       '<th scope="col">Field</th><th scope="col">Value</th><th scope="col">Required</th></tr></thead>'
+                       f'<tbody>{rows}</tbody></table></div></details>')
         if rt.signatures:
             out.append("<h3>What is signed</h3><ul>" + "".join(
                 f"<li>{e(str(g.get('meaning') or 'A signature'))}</li>" for g in rt.signatures) + "</ul>")
