@@ -4,6 +4,7 @@ says the same; it names no person and no record, and hides nothing from a reader
 
 Walked on an equipment loan added to the test-only sailing school (tests/packs/sailing-school)."""
 
+import copy
 import re
 import shutil
 import threading
@@ -15,8 +16,10 @@ import pytest
 
 import defs
 from measure_page import _measure
+from nova import remarks
 from nova.hub import Hub
 from nova.web.server import App, make_handler
+from nova.workflows import DefinitionError
 from station import firm  # noqa: F401  (the field station, with the document module it is built on)
 from test_narrow_a11y import _ratio
 from test_web import call, token
@@ -323,3 +326,41 @@ def test_every_type_of_a_larger_organization_is_previewed_with_each_of_its_field
     # a stop its workflow keeps ("Being drafted") is inside a status, which is not said again as another state
     assert "It can also be: Review, Retiring, Superseded, Discarded." in app.type_preview(firm.record_type("Briefing"))
     assert "Follows from where the record is kept · Links to " in app.type_preview(firm.record_type("Template"))
+
+
+@pytest.mark.parametrize("where, at", [("title", lambda d: d["field"][0]),
+                                       ("parts.part", lambda d: next(f for f in d["field"] if f["name"] == "parts")["column"][0])])
+def test_a_type_cannot_mark_its_own_field_as_a_preview(school, where, at):
+    """``_preview`` draws a field whoever reads it, so it is the preview's to set: a type whose text gives it to a field, or to
+    a table's column, is refused."""
+    hub, _ = school
+    doc = copy.deepcopy(LOAN)
+    hub.check_definition("type", remarks.dumps(doc))          # the type itself is accepted
+    at(doc)["_preview"] = "form"
+    with pytest.raises(DefinitionError) as refused:
+        hub.check_definition("type", remarks.dumps(doc))
+    assert any('unknown key "_preview"' in p for p in refused.value.problems), (where, refused.value.problems)
+
+
+def test_a_preview_leaves_the_real_forms_hiding_what_a_member_may_not_write(school):
+    """The preview marks copies: after one is drawn the type's own fields are as they were, and the create and edit forms,
+    drawn from them, still leave out the field Gus may not write."""
+    hub, srv = school
+    ruth, gus = hub.member("ruth"), hub.member("gus")
+    item = hub.records.search("Equipment")[0]["id"]
+    loan = hub.create_record(ruth, "Loan", {"title": "Regatta", "status": "asked", "borrower": "gus",
+                                            "item": {"reference": f"Equipment/{item}"}})["id"]
+    app, rt = App(hub, dev=False), hub.record_type("Loan")
+    before = copy.deepcopy(rt.fields)
+    assert 'name="deposit"' in app.type_preview(rt)
+    for op, rec in (("create", None), ("edit", hub.records.read("Loan", loan))):
+        for me, sees in ((gus, False), (ruth, True)):
+            form = app._inputs(rt, rec, me, op)
+            assert 'name="title"' in form and ('name="deposit"' in form) is sees, (op, me["id"])
+    assert rt.fields == before
+    # and as the pages serve them, once the server has drawn the preview
+    _page(school)
+    for path in ("/records/Loan/new", f"/records/Loan/{loan}?edit=1"):
+        for who, sees in (("gus", False), ("ruth", True)):
+            code, page = call(srv, "GET", path, token(hub, who))
+            assert code == 200 and 'name="title"' in page and ('name="deposit"' in page) is sees, (path, who)
