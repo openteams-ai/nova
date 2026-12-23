@@ -274,17 +274,17 @@ class Tree:
         rt = hub.record_type(rec["resourceType"])
         if self.me is None or node["kids"] or rt is None or not rt.only_aside:
             return ""
-        raw = hub.records.read(*node["ref"].split("/", 1))
+        raw = hub.records.read(*node["ref"].split("/", 1))   # what the moves are judged on; what is said is the row's own record
         if raw is None:
             return ""
         out = ""
-        up = hub.direct_owner(raw, rt)
+        up = hub.direct_owner(rec, rt)
         for o in hub.move_options(self.me, rt, node["ref"], raw):
             t = o["t"]
             if o["why"] or t["to"] not in rt.lifecycle["gone"] or t["asks"] or t["sign"]:
                 continue
             words = f'{t["label"]}: {hub.title(rec)}'
-            said = self.pages.move_confirm(rt, t, raw) or f'{t["label"]}?'
+            said = self.pages.move_confirm(rt, t, rec) or f'{t["label"]}?'
             out += (f'<form method="post" action="{e(self.pages.record_href(node["ref"]))}/move" class="ot-aside">'
                     f'<input type="hidden" name="to" value="{e(t["to"])}">'
                     f'<input type="hidden" name="_version" value="{e(str((raw.get("meta") or {}).get("versionId", "")))}">'
