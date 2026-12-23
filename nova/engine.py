@@ -1157,6 +1157,22 @@ def home_run(hub, wid: str, *, title: str, started_by: str, cause, record: str |
     return run_id
 
 
+def _own_words(item: dict, step, data: dict) -> dict:
+    """What the step's own words are, for the addresses that may be read: all it is given to read. Of the list a step works through
+    in parts (``in_parts``), only the element it is on, as the hub was told when that one started (:meth:`parts`): the
+    addresses another element's text names are not this one's, and before the first start the list gives none."""
+    if not getattr(step, "in_parts", None):
+        return data
+    at, whole = wfmod.parts_entry(step.in_parts["over"], list(data)), wfmod.parts_list(data, step.in_parts)
+    if at is None or whole is None:
+        return data
+    seen = item.get("parts_seen") if isinstance(item.get("parts_seen"), dict) else {}
+    here = seen.get("step") == item.get("step_id") and seen.get("since") == item.get("step_started_at")
+    n = int(seen.get("index") or 0) if here else 0
+    one = whole[n - 1:n] if n >= 1 else []
+    return {**data, at[0]: one if at[1] is None else {**data[at[0]], at[1]: one}}
+
+
 PAGES_KEPT = 16  # step visits whose fetched pages an engine holds in memory (``Engine._pages_of``), the latest
 _PAGES_LOCK = threading.Lock()
 
@@ -1663,14 +1679,14 @@ class Engine:
         """Why no work is started by hand about ``record``, or None: the package it is below freezes it (one withdrawn)
         while its own state would let it change (a draft), so any work on it would change what the package keeps as it
         was. A record its own lifecycle locks (one released) is only read by work started on it, which goes on (a
-        released template filled into a new document); a record with no lifecycle (a folder) too."""
+        released template filled into a new document); a record that goes through no stages (a folder) too."""
         hub = self.hub
         if not record or "/" not in record or not hub.package_types():
             return None
         rt = hub.record_type(record.split("/", 1)[0])
         rec = hub.records.read(*record.split("/", 1)) if rt is not None else None
         rt = hub.type_for(rt, rec) if rec is not None else None
-        if rt is None or not rt.lifecycle or schema.first(rec, rt.lifecycle["path"]) in rt.lifecycle.get("locked", []):
+        if rt is None or not rt.stages or schema.first(rec, rt.lifecycle["path"]) in rt.lifecycle.get("locked", []):
             return None
         pkg = hub.package_of(rec, rt)
         if pkg is None or pkg.hold != "frozen":
@@ -4108,7 +4124,7 @@ class Engine:
         """The answer (an ``item.completed`` or ``gate.decided`` event) this ``cause`` leads back to, through the run's own
         automations, as ``hand_note`` follows it; None when it leads to no person's answer (a start, a timer)."""
         for _ in range(60):
-            ev = self.hub.db.events.find_one({"seq": cause}, fields=["seq", "action", "actor", "actor_kind", "cause"]) \
+            ev = self.hub.db.events.find_one({"seq": cause}, fields=["seq", "action", "actor", "actor_kind", "cause", "run_id", "data.step"]) \
                 if isinstance(cause, int) else None
             if ev is None or ev["action"] in ("item.completed", "gate.decided"):
                 return ev
@@ -4464,6 +4480,50 @@ class Engine:
             raise NotFound(f"there is no work item {item_id}")
         return self._item_row(row)
 
+    def item_given(self, member: dict, item: dict) -> dict:
+        """``item`` as it is handed to ``member``: whole, but to an agent without what another step of the run left on it (one item
+        walks them all): the answer, the draft, the send-back, the Note and the history entries of a step whose data it may
+        not see (``visibility.Viewer.step_visible``), and what was read (``sources_seen``, ``internet_seen``, ``parts_seen``) at
+        another visit than the one the item is at. A copy when anything is left out. ``inbox`` and ``queue`` give their items
+        so, and the web's pages of one item; for a person it returns at once, so a list costs them nothing more."""
+        if (member or {}).get("kind") != "agent" or item.get("kind") == "notice":
+            return item
+        viewer = visibility.Viewer(self.hub, member)
+        wf = viewer.workflow_of_run(item["run_id"])
+        sees = lambda sid: bool(sid and wf and viewer.step_visible(wf, sid)[0])  # noqa: E731
+        here, hist, out = sees(item.get("step_id")), item.get("history") or [], dict(item)
+        for k in ("sources_seen", "internet_seen", "parts_seen"):
+            got = out.get(k) if isinstance(out.get(k), dict) else {}
+            if k in out and not (here and got.get("step") == item.get("step_id") and got.get("since") == item.get("step_started_at")):
+                out.pop(k)
+        if out.get("output") is not None:   # the last answer given on it: whose step it was is in its history
+            made = next((e.get("step") for e in reversed(hist) if e.get("done_at") and e.get("kind") in ("task", "gate")), item.get("step_id"))
+            if not sees(made):
+                out["output"] = None
+        for k in ("agent_draft", "asked_again"):
+            if out.get(k) and not sees((out[k] or {}).get("step")):
+                out[k] = None
+        if out.get("note") and not (here and self._note_given(member, item, viewer, wf)):
+            out["note"] = ""
+        out["history"] = [e for e in hist if sees(e.get("step"))]
+        return out
+
+    def _note_given(self, member: dict, item: dict, viewer, wf) -> bool:
+        """Whether an agent is handed the item's note. A Note goes with the work from the answer before it (``hand_note``): another
+        agent's is not handed on, and a person's goes to an agent with internet access only as ``Viewer.web_note_given`` says (to
+        any other as it is: handing words to the next one is what it is for). What is said of this step's own work (it was sent
+        back, given to the agent) is for whoever takes it."""
+        if not str(item["note"]).startswith("Note from "):
+            return True
+        ev = self._answer_event(item.get("cause")) or {}
+        if ev.get("actor_kind") == "agent" and ev.get("actor") != member["id"]:
+            return False
+        if not self.hub.is_web_agent(member):
+            return True
+        run = self.hub.db.runs.get(ev.get("run_id")) if ev.get("run_id") else None   # the pass before, where a run ends on a loop
+        return bool(run and run["workflow_id"] == wf.id
+                    and viewer.web_note_given(wf, item.get("step_id"), str((ev.get("data") or {}).get("step") or "")))
+
     @staticmethod
     def _item_row(row: dict) -> dict:
         """An item as ``item`` gives it, from its row (already read, with a list of them)."""
@@ -4613,8 +4673,9 @@ class Engine:
         taken_over = not is_agent and item["kind"] == "task" and self.people_now(step) in member["roles"]
         if is_agent and item["role"] and hub.role_people_only(item["role"]):
             yield f"the {hub.role_name(item['role'])} is for people only"  # an agent that was given it before it was marked
-        if not is_agent and item["role"] and hub.role_agents_only(item["role"]):
-            yield f"the {hub.role_name(item['role'])} is for agents only"  # a person who was given it before it was marked
+        if not is_agent and item["role"] and hub.role_agents_only(item["role"]) and not escalated_to_them:
+            # a person who was given it before it was marked; not one the late work was passed up to, who takes the work, not the group
+            yield f"the {hub.role_name(item['role'])} is for agents only"
         if not item["assignee"] and not self._takes(member, step, item["role"]) and not escalated_to_them and not taken_over:
             groups = hub.work_takers(step) if hub._is_work_role(step, item["role"]) else None   # the exits' groups, or the group that took it
             yield f"it needs the {hub.role_name(groups or item['role'])}"
@@ -4740,7 +4801,7 @@ class Engine:
         if not self.hub.takes_work(m, step):
             return False
         if self.hub.is_web_agent(m):
-            if step.kind != "task" or step.risk != "low" or (step.internet and not web_access.server_allows()):
+            if step.kind != "task" or step.risk != "low" or web_access.waits_for_web(step):
                 return False
             if run is not None and web_access.checked(self.hub, self.hub.workflow(run["workflow_id"], run["version"])[0]):
                 return False
@@ -4808,7 +4869,7 @@ class Engine:
                 return False
             if over is None:  # looked up once, and only for a person holding a people_role of such a step in force
                 over = bool(set(member["roles"]) & {s.people_role for w in self.hub.workflows()
-                                                    for s in w["workflow"].steps if s.internet and s.people_role})
+                                                    for s in w["workflow"].steps if s.people_role and web_access.waits_for_web(s)})
             return over and self.people_now(self.step_of(item)[2]) in member["roles"]
         for r in rows:
             item = self._item_row(r)
@@ -4827,7 +4888,7 @@ class Engine:
                     continue
                 item.update(eligible=ok, reason=why, record=run["record"],
                             **({"run_title": self.hub.run_title(member, run, reach)} if titles else {}))
-                out.append(item)
+                out.append(self.item_given(member, item))
         return out
 
     @_as_reader
@@ -4842,7 +4903,7 @@ class Engine:
             if member is not None and run["record"] and kept_by_reach(self.hub, member, run["record"], reach):
                 continue  # work about a record out of their reach is not on the board they see
             item.update(run_title=self.hub.run_title(member, run, reach), record=run["record"])
-            out.append(item)
+            out.append(self.item_given(member, item))
         return out
 
     def require_in_reach(self, member: dict, item: dict) -> None:
@@ -5307,10 +5368,11 @@ class Engine:
     @staticmethod
     def people_now(step) -> str | None:
         """The role whose people do a step that reads the web while the server's internet access is off (no agent
-        may take it then: ``_agent_fits``): its ``people_role``. None for any other step, or while access is on.
+        may take it then: ``_agent_fits``): its ``people_role``. None for any other step (one that says
+        ``internet_optional`` too, which agents still do), or while access is on.
         Work routed before access was turned off keeps its role, and the people_role's holders may take it too
         (``_refusals``, ``inbox``)."""
-        if getattr(step, "internet", None) and getattr(step, "people_role", None) and not web_access.server_allows():
+        if getattr(step, "people_role", None) and web_access.waits_for_web(step):
             return step.people_role
         return None
 
@@ -5784,7 +5846,7 @@ class Engine:
                       {"name": "comment", "label": "Comment", "type": "text", "required": False, "help": ""}]
         needs, needs_for = self.links_needed(run, step)
         out = {
-            "item": item, "run": {"id": run["id"], "title": self.hub.run_title(member, run), "record": run["record"],
+            "item": self.item_given(member, item), "run": {"id": run["id"], "title": self.hub.run_title(member, run), "record": run["record"],
                                   "workflow": wf.id, "version": run["version"],
                                   "today": self.now().date().isoformat(), "time_zone": self.zone().key},
             "step": {"id": step.id, "title": step.title, "kind": step.kind, "risk": step.risk, "role": step.role,
@@ -5818,9 +5880,13 @@ class Engine:
         if isinstance(said, dict) and said.get("step") == item["step_id"]:  # a person sent this work back to the agents
             out["sent_back"] = {k: said.get(k) for k in ("by", "note", "agent", "agent_note")}
         if step.internet:  # what the step may read of the web: the tools (only a web agent is given any) and the addresses seen
-            seen = self._internet_state(item, data)
+            seen = self._internet_state(item, _own_words(item, step, data))
             out["internet"] = {"tools": web_access.step_tools(hub, member, step) if hub.is_web_agent(member) else [],
                                "seen": seen["urls"], "calls": seen["calls"], "most": web_access.MAX_CALLS}
+            if web_access.without_web(step):   # done without the web this time: the agent is told, and so are the people on it
+                out["internet"]["off"] = web_access.WITHOUT_WEB_SAID
+                if member.get("kind") == "agent":
+                    out["step"]["instructions"] = "\n\n".join(x for x in (instructions, web_access.WITHOUT_WEB) if x)
         if step.sources:  # the organization's own documents the step names: tools for an agent, what it read for a guard
             seen = self._sources_state(item)
             out["sources"] = {
@@ -5833,12 +5899,13 @@ class Engine:
                 # the documents the agent was shown a passage of in this visit: what a draft may cite (a guard reads it)
                 **({"read": seen["docs"]} if member.get("kind") in ("agent", "automation") else {})}
         if step.scratch is not None:  # a scratchpad kept with the item: its tools for an agent, and how far it is for anyone
-            doc = pad.get(hub, item["id"])
+            doc = self._pad_of(member, item["id"], step)
             out["scratch"] = {
                 "tools": [{k: t[k] for k in ("name", "description", "schema")} for t in pad.TOOLS]
                 if member.get("kind") == "agent" else [],
                 **pad.progress(doc, self._expected(step, item, data)),
-                # what is already written, from an earlier visit or an earlier run of the step: names and sizes, never the words
+                # what is already written, from an earlier visit or an earlier run of the step: names and sizes, never the words (an
+                # agent is told of its own only)
                 "sections": pad.rows(doc)}
         return out
 
@@ -5860,22 +5927,28 @@ class Engine:
     # ------------------------------------------------------------------ what a step reads of the web
     def _internet_state(self, item: dict, data: dict | None = None) -> dict:
         """What the item has read of the web in the step it is at now (``items.internet_seen``): ``kept``, the addresses
-        a search result or a page it read named; ``urls``, those and the ones the step's own words name (``data``: what
-        it is given to read), all of which may be read; and the calls made and characters that came back. Each visit
+        a search result or a page it read named (the newest ``MAX_SEEN``); ``urls``, those and the ones the step's own words
+        name (``data``: what it is given to read, :func:`_own_words`), all of which may be read; and the calls made and characters that came back. Each visit
         to a step starts afresh."""
         got = item.get("internet_seen") if isinstance(item.get("internet_seen"), dict) else {}
         if got.get("since") != item.get("step_started_at") or got.get("step") != item.get("step_id"):
             got = {}
         kept = list(got.get("urls") or [])
         urls = list(kept)
-        for u in web_access.addresses(json.dumps(data or {}, default=str)):
+        for u in web_access.addresses_in(data or {}):
             if u not in urls:
                 urls.append(u)
         return {"kept": kept, "urls": urls, "calls": int(got.get("calls") or 0), "chars": int(got.get("chars") or 0)}
 
-    def _internet_reserve(self, item: dict) -> bool:
+    @staticmethod
+    def _web_most(step) -> int:
+        """The characters of web results a step may read in all: ``MAX_TOTAL``, or, for one that works in parts, what ``in_parts`` says
+        one element may (``web_chars``)."""
+        return int((getattr(step, "in_parts", None) or {}).get("web_chars") or web_access.MAX_TOTAL)
+
+    def _internet_reserve(self, item: dict, most: int = web_access.MAX_TOTAL) -> bool:
         """Take one of the step's calls, atomically: the count goes up by one only while it is below ``MAX_CALLS`` and the
-        characters read are below ``MAX_TOTAL``, in one update, so calls that arrive together cannot both take the last.
+        characters read are below ``most`` (:meth:`_web_most`), in one update, so calls that arrive together cannot both take the last.
         False when none is left. A step visit that has none kept yet starts its count here."""
         items, since, step = self.hub.db.items, item.get("step_started_at"), item.get("step_id")
         items.update({"_id": item["id"], "$or": [{"internet_seen": {"$exists": False}}, {"internet_seen.since": {"$ne": since}},
@@ -5883,29 +5956,58 @@ class Engine:
                      {"$set": {"internet_seen": {"since": since, "step": step, "urls": [], "calls": 0, "chars": 0}}})
         return items.find_one_and_update(
             {"_id": item["id"], "internet_seen.since": since, "internet_seen.step": step,
-             "internet_seen.calls": {"$lt": web_access.MAX_CALLS}, "internet_seen.chars": {"$lt": web_access.MAX_TOTAL}},
+             "internet_seen.calls": {"$lt": web_access.MAX_CALLS}, "internet_seen.chars": {"$lt": most}},
             {"$inc": {"internet_seen.calls": 1}}) is not None
 
-    def _internet_keep(self, item: dict, state: dict, body: str) -> str:
-        """The characters of a call's result counted and the addresses it named kept (at most ``MAX_SEEN``); the result
-        cut to what the step has left (``MAX_TOTAL``), counted atomically too. Returns the text kept."""
+    def _internet_keep(self, item: dict, body: str, most: int = web_access.MAX_TOTAL, got: dict | None = None) -> str:
+        """The characters of a call's result counted and the addresses it named kept (the newest ``MAX_SEEN``: one
+        named again is new again, and the oldest go), in one update; the result cut to what the step has left (of ``most``), counted atomically too. What the call read (``got``:
+        ``web_access.run``) is kept for :meth:`web_opened`, as far as the text kept holds it. Returns the text kept."""
         items = self.hub.db.items
         after = items.find_one_and_update(
             {"_id": item["id"], "internet_seen.since": item.get("step_started_at"), "internet_seen.step": item.get("step_id")},
-            {"$inc": {"internet_seen.chars": len(body)}})
+            {"$inc": {"internet_seen.chars": len(body), "internet_seen.seq": 1}})
         if after is None:  # the step was left while it read: nothing of it is kept
             return ""
-        over = max(int(after["internet_seen"]["chars"]) - web_access.MAX_TOTAL, 0)
+        over = max(int(after["internet_seen"]["chars"]) - most, 0)
         if over:  # another call took the room first: this one keeps the rest, and gives back what it cannot
             cut = min(over, len(body))
             body = body[:len(body) - cut]
             items.update({"_id": item["id"]}, {"$inc": {"internet_seen.chars": -cut}})
-        new = [u for u in web_access.addresses(body) if u not in state["kept"]]
-        if new:
-            got = items.find_one_and_update({"_id": item["id"]}, {"$addToSet": {"internet_seen.urls": {"$each": new}}})
-            if len(got["internet_seen"]["urls"]) > web_access.MAX_SEEN:
-                items.update({"_id": item["id"]}, {"$push": {"internet_seen.urls": {"$each": [], "$slice": web_access.MAX_SEEN}}})
+        new = web_access.addresses(body)
+        if new:   # ``$literal``: an address is words from outside, never a part of the update
+            items.update({"_id": item["id"], "internet_seen.since": item.get("step_started_at"), "internet_seen.step": item.get("step_id")},
+                         [{"$set": {"internet_seen.urls": {"$slice": [{"$concatArrays": [
+                             {"$filter": {"input": "$internet_seen.urls", "cond": {"$not": [{"$in": ["$$this", {"$literal": new}]}]}}},
+                             {"$literal": new}]}, -web_access.MAX_SEEN]}}}])
+        seen, opened = after["internet_seen"], [r for r in (got or {}).get("opened") or []
+                                                if (r["url"] in new if r.get("via") else len(body) >= got["enough"])]
+        for where, rows in (("opened", [r for r in opened if not r.get("via")]), ("named", [r for r in opened if r.get("via")])):
+            had = {(r["url"], r.get("via")) for r in seen.get(where) or []}
+            if rows := [{**r, "seq": seen["seq"]} for r in rows if (r["url"], r.get("via")) not in had]:
+                items.update({"_id": item["id"], "internet_seen.since": item.get("step_started_at"), "internet_seen.step": item.get("step_id")},
+                             {"$push": {f"internet_seen.{where}": {"$each": rows, "$slice": -web_access.MAX_OPENED}}})
         return body
+
+    def web_opened(self, run: dict, step_id: str) -> list[dict]:
+        """The pages the agent working a step of ``run`` read with success, in the visit the step's work item is at now, across all the
+        elements of one that works in parts: a list of ``{url, final, title}`` (the address asked for, the one after redirects, "" when it is
+        too long to keep, and the page's title), in the order first read. The hub keeps it, never the model's text, so a script or
+        guard may hold what an agent cites to what it read. An address only named in a result, a refused fetch, one that failed or
+        came back with an error page, a file that is not text, and a page of which the step's limit left the agent no words are not in it.
+        An outside MCP server reads for the agent, so the addresses its successful results named to it are given too, each with
+        ``via``: the server's id. The newest ``web_access.MAX_OPENED`` (1000) pages are kept, and as many addresses with ``via``: the
+        oldest of each go. Titles and addresses are words from outside: escape or frame them. A copy: changing it changes nothing the
+        engine keeps. Empty when the item is not at the step, or nothing was read."""
+        item = ((run.get("steps") or {}).get(step_id) or {}).get("item")
+        row = self.hub.db.items.get(item) if item else None
+        got = (row or {}).get("internet_seen") or {}
+        if not got or got.get("step") != step_id or row.get("step_id") != step_id or got.get("since") != row.get("step_started_at"):
+            return []
+        rows, out = sorted([*(got.get("opened") or []), *(got.get("named") or [])], key=lambda r: r["seq"]), {}
+        for r in rows:   # two calls at once may have kept one page twice
+            out.setdefault((r["url"], r.get("via")), {k: v for k, v in r.items() if k != "seq"})
+        return list(out.values())
 
     def internet(self, member: dict, item_id: str, name: str, args) -> dict:
         """One internet call by a web agent for the step it holds: ``{"body", "error"}``, the framed text of what came
@@ -5913,7 +6015,7 @@ class Engine:
         subject): the step must name the tool (``internet``), the item must be the agent's and a draft a person
         decides on (``web_access.work_barred``), the address of a page read must have been seen (in a search result,
         in a page read, or in the step's own words), and there are at most ``MAX_CALLS`` calls and ``MAX_TOTAL``
-        characters in a step. A refusal says ``refused``; one because the step's calls or characters are spent says
+        characters in a step (in an element of one that works in parts, its ``web_chars``). A refusal says ``refused``; one because the step's calls or characters are spent says
         ``spent`` too (the caller stops asking)."""
         from . import mcp
         from .hub import Denied
@@ -5926,7 +6028,7 @@ class Engine:
         if why:
             raise Denied(why)
         ctxview = self.context(member, item_id)  # what it may read here, checked as for the work itself
-        state = self._internet_state(item, ctxview["context"])
+        state = self._internet_state(item, _own_words(item, step, ctxview["context"]))
         subject = f"item:{item_id}"
         args = args if isinstance(args, dict) else {}
         cause = item.get("cause")
@@ -5939,7 +6041,7 @@ class Engine:
         if problems:
             return {"body": "the arguments have problems: " + "; ".join(problems), "error": True}
         refusal, spent = None, False
-        if not self._internet_reserve(item):  # the call is counted before it is made, so it holds however calls arrive
+        if not self._internet_reserve(item, self._web_most(step)):  # the call is counted before it is made, so it holds however calls arrive
             left = self._internet_state(self.item(item_id))
             refusal = (f"you have made {web_access.MAX_CALLS} calls in this step, which is all it has"
                        if left["calls"] >= web_access.MAX_CALLS else "you have read as much as this step allows")
@@ -5951,7 +6053,7 @@ class Engine:
             said = web_access.refused(hub, member, None, subject, str(name), args, cause, refusal)
             return {**said, "spent": True} if spent else said  # "spent": the step has read all it may: stop asking
         got = web_access.run(hub, member, None, subject, spec, args, cause, pages=self._pages_of(item))
-        body = self._internet_keep(item, state, str(got.get("body") or ""))
+        body = self._internet_keep(item, str(got.get("body") or ""), self._web_most(step), got)
         return {"body": body, "error": bool(got.get("error"))}
 
     # ------------------------------------------------------------------ what a step reads of the organization's documents
@@ -6084,13 +6186,21 @@ class Engine:
         return {"body": got["body"], "error": bool(got.get("unknown"))}
 
     # ------------------------------------------------------------------ the scratchpad of an item
+    def _pad_of(self, member: dict, item_id: str, step) -> dict:
+        """The item's scratchpad as ``member`` is given it at a step: whole for a person or an automation, and for an agent only its
+        own part of it (``scratch.own``). One item walks the steps of a run, so what an agent that reads the organization's documents
+        kept must not reach one that searches the web."""
+        doc = pad.get(self.hub, item_id)
+        return pad.own(doc, member["id"], step.id) if member.get("kind") == "agent" else doc
+
     @_as_reader
     def scratch(self, member: dict, item_id: str, name: str, args) -> dict:
         """One call of a step's scratchpad tools (``scratch_write``, ``scratch_read``, ``scratch_list``: ``nova/scratch.py``) by the
         agent holding the item: ``{"body", "error"}`` (``refused`` as :meth:`internet` says it). The step must say ``scratch``;
         what is kept is kept with the item, and what comes back is framed as content to read. A write is on the track
         (``agent.scratch``: the section, the part and its size, never the words), made in the same transaction as the
-        write, as is a call the scratchpad refuses (a limit passed, a section that is not there)."""
+        write, as is a call the scratchpad refuses (a limit passed, a section that is not there). The agent reads, lists and
+        replaces only what is its own (:meth:`_pad_of`), never what another agent kept at another step of the item."""
         from . import mcp
         from .hub import Denied
         hub = self.hub
@@ -6125,8 +6235,8 @@ class Engine:
                         **base, "status": "ok", "section": got["section"], "part": got["part"], "size": got["size"],
                         "total": got["total"], "sections": got["sections"], "replaced": got["replaced"]})
                 return {"body": f"Kept: section '{got['section']}', part '{got['part']}', {got['size']:,} characters "
-                                f"({pad.progress_words(pad.get(hub, item_id), self._expected(step, item))}).", "error": False}
-            doc = pad.get(hub, item_id)
+                                f"({pad.progress_words(self._pad_of(member, item_id, step), self._expected(step, item))}).", "error": False}
+            doc = self._pad_of(member, item_id, step)
             if name == "scratch_list":
                 return {"body": pad.framed(pad.listing(doc, self._expected(step, item))), "error": False}
             got = pad.read(doc, args["section"], args.get("part"))
@@ -6165,16 +6275,18 @@ class Engine:
     def parts(self, member: dict, item_id: str, args) -> dict:
         """What the runner says of an agent working a step through its list in parts (``in_parts``), one call for each element
         it starts and each it ends: ``{"status": "start", "index", "total"}`` gives the element a fresh count of its reading calls and
-        characters (the web's and the documents'; what was seen, the addresses and documents the answer may cite, is kept), and
-        keeps ``total`` (at most ``in_parts.max``) for the scratchpad's progress; ``"assessed"`` and ``"not_assessed"`` (with a ``why`` of
-        :attr:`PARTS_WHY`) end it, with the calls and prompts it took and the notes still missing. Each is on the track
+        characters (the web's and the documents'), leaves it none of the addresses an earlier element's results named (it may read
+        those its own text names, :func:`_own_words`, and those its own searches find; the documents shown, which the answer may cite,
+        are kept), and keeps ``total`` (at most ``in_parts.max``) for the scratchpad's progress; ``"assessed"`` and ``"not_assessed"`` (with a ``why`` of
+        :attr:`PARTS_WHY`) end it, with the calls and prompts it took, the notes still missing and the questions of its
+        list left open (``in_parts.settle``). Each is on the track
         (``agent.parts``): numbers and a reason word, never a key or a word of the work. ``{"body", "error"}``.
 
         The agent calls this itself, so the fresh counts are bounded where the hub keeps them: ``index`` is 1 to ``in_parts.max``
         (refused in words otherwise), and a visit to the step (``step_started_at``; a release and a re-claim inside it are the
         same visit) gives a fresh count for at most ``max + 2`` starts (the 2 for an element started again after a crash). A start
         past that is on the track and resets nothing, and the answer says ``spent``: the step's reading is at most ``(max + 2)``
-        times the limits one element has (``MAX_CALLS``, ``MAX_TOTAL``, ``MAX_STEP_CALLS``)."""
+        times the limits one element has (``MAX_CALLS``, its ``web_chars``, ``MAX_STEP_CALLS``)."""
         from .hub import Denied
         hub = self.hub
         item, run, wf, step = self._opened(member, item_id)
@@ -6209,14 +6321,14 @@ class Engine:
                 items.update({"_id": item_id, "parts_seen.since": since}, {"$set": {"parts_seen.total": min(data["total"], most)}})
             fresh = items.find_one_and_update(    # counted before it is given, so starts that arrive together cannot pass the bound
                 {"_id": item_id, "parts_seen.since": since, "parts_seen.step": sid, "parts_seen.starts": {"$lt": most + 2}},
-                {"$inc": {"parts_seen.starts": 1}}) is not None
+                {"$inc": {"parts_seen.starts": 1}, "$set": {"parts_seen.index": data["index"]}}) is not None
             if fresh:
-                for seen in ("internet_seen", "sources_seen"):   # a fresh count for the element; what was seen stays
+                for seen in ("internet_seen", "sources_seen"):   # a fresh count for the element, and no address of another's
                     items.update({"_id": item_id, f"{seen}.since": since, f"{seen}.step": sid},
-                                 {"$set": {f"{seen}.calls": 0, **({f"{seen}.chars": 0} if seen == "internet_seen" else {})}})
+                                 {"$set": {f"{seen}.calls": 0, **({f"{seen}.chars": 0, f"{seen}.urls": []} if seen == "internet_seen" else {})}})
             spent = not fresh
         else:
-            data.update({k: whole(k, 0, 100000) for k in ("calls", "prompts", "missing")})
+            data.update({k: whole(k, 0, 100000) for k in ("calls", "prompts", "missing", "open")})
             if status == "not_assessed":
                 data["why"] = args.get("why") if args.get("why") in self.PARTS_WHY else "missing_notes"
         hub.track.append(member, "agent.parts", f"item:{item_id}", run_id=run["id"], cause=item.get("cause"),
@@ -6498,10 +6610,11 @@ class Engine:
             if guard:  # it sees what the answerer was shown, and who answers (a person or an agent)
                 # a model is not the person a guard may ask for
                 by = {"id": member["id"], "kind": "agent" if acting.is_model(member) else member["kind"]}
-                problems = self._to_refuse(member, item, guard(values, {**ctxview, "by": by},
-                                                               **taken(guard, hub=hub)) or [])
+                found = guard(values, {**ctxview, "by": by}, **taken(guard, hub=hub)) or []
+                problems = self._to_refuse(member, item, found)
                 if problems:
-                    raise Invalid("the answer does not pass the step's checks", problems)
+                    raise Invalid("the answer does not pass the step's checks", problems,
+                                  once=all(str(p).startswith(ONCE) for p in found))
             self._require_exit(member, item, step, values.get("outcome"))
             refused = self._refused_move(run, step, values, member)
             if refused:  # finished, its move would fail after it: the record would stay where it is
@@ -6737,14 +6850,16 @@ class Engine:
     def _outside_marked(self, member: dict, item: dict, run: dict, step, values: dict) -> dict:
         """What an agent answered to a step it did from outside words, with the mark the hub puts on it: ``outside =
         {"web": the internet calls made for it, "kind": "web" (it read the web) or "words" (it read text strangers
-        wrote)}``. Worked out here, never taken from the model (an ``outside`` of its own is written over). It goes into
+        wrote), "without": true when the step says it can be done without the web and was: access was off and no call was
+        made}``. Worked out here, never taken from the model (an ``outside`` of its own is written over). It goes into
         the run, the event and what the person who decides on the draft is shown, which says where it came from."""
         hub = self.hub
         kind = self._outside_kind(member, step)
         if not kind:
             return values
         calls = self._internet_state(hub.db.items.get(item["id"]) or item)["calls"]
-        return {**values, "outside": {"web": calls, "kind": kind}}
+        without = kind == "web" and not calls and web_access.without_web(step)
+        return {**values, "outside": {"web": calls, "kind": kind, **({"without": True} if without else {})}}
 
     def acknowledge(self, member: dict, item_id: str) -> dict:
         from .hub import Invalid

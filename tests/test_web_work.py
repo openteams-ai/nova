@@ -702,7 +702,31 @@ class Items:
                     return False
         return True
 
+    def _said(self, row, x, this=None):
+        """What an expression of an update written as a pipeline comes to over the row: the few the engine uses."""
+        if isinstance(x, list):
+            return [self._said(row, y, this) for y in x]
+        if x == "$$this":
+            return this
+        if isinstance(x, str) and x.startswith("$"):
+            at, last = self._at(row, x[1:])
+            return (at or {}).get(last)
+        if not (isinstance(x, dict) and len(x) == 1 and next(iter(x)).startswith("$")):
+            return x
+        (op, v), = x.items()
+        if op == "$literal":
+            return v
+        if op == "$filter":
+            return [y for y in self._said(row, v["input"], this) if self._said(row, v["cond"], y)]
+        got = self._said(row, v, this)
+        return {"$concatArrays": lambda: [y for part in got for y in part], "$not": lambda: not got[0], "$in": lambda: got[0] in got[1],
+                "$slice": lambda: got[0][got[1]:]}[op]()
+
     def _apply(self, row, ops):
+        if isinstance(ops, list):
+            for stage in ops:
+                self._apply(row, {op: {k: self._said(row, v) for k, v in fields.items()} for op, fields in stage.items()})
+            return
         for op, fields in ops.items():
             for path, v in fields.items():
                 at, last = self._at(row, path, make=True)
@@ -710,10 +734,8 @@ class Items:
                     at[last] = v
                 elif op == "$inc":
                     at[last] = at.get(last, 0) + v
-                elif op == "$addToSet":
-                    at[last] = [*at.get(last, []), *[u for u in v["$each"] if u not in at.get(last, [])]]
                 elif op == "$push":
-                    at[last] = [*at.get(last, []), *v["$each"]][:v["$slice"]]
+                    at[last] = [*at.get(last, []), *v["$each"]][v["$slice"]:]
 
     def update(self, flt, ops):
         for row in self.rows.values():
@@ -747,6 +769,7 @@ def reading(monkeypatch):
         context=lambda m, i: {"context": {"input": {"note": "also see https://given.example/page"}}})
     for name in ("_internet_state", "_internet_reserve", "_internet_keep", "internet", "_pages_of"):
         setattr(eng, name, types.MethodType(getattr(Engine, name), eng))
+    eng._web_most = Engine._web_most
     ran, eng.pad = [], ["x" * 5000]   # what each result is padded with
     monkeypatch.setattr(web_access, "work_barred", lambda *a, **kw: None)
     monkeypatch.setattr(web_access, "step_tools", lambda *a, **kw: [SEARCH, FETCH])
@@ -770,6 +793,43 @@ def test_a_page_may_be_read_only_at_an_address_a_search_a_page_or_the_step_itsel
     assert not eng.internet(BOT, "i1", "fetch", {"url": "https://found.example/a"})["error"]  # in what a search named
     assert [r[0] for r in ran] == ["fetch", "search", "fetch"]
     assert rows["i1"]["internet_seen"]["calls"] == 4 and rows["i1"]["internet_seen"]["step"] == "write"
+
+
+def test_the_newest_addresses_are_kept_and_one_that_a_later_search_names_may_be_read(store, monkeypatch):
+    """A long read names more addresses than are kept: the oldest go, never the one just found; one named again is new again. In
+    the database itself, where what is kept is one update."""
+    store.items.insert({"_id": "i1", "id": "i1", "status": "claimed", "claimed_by": "bot", "step_id": "write", "step_started_at": "t0"})
+    said = [f"https://found.example/{n}" for n in range(web_access.MAX_SEEN + 30)] + ["https://found.example/$x"]
+    eng = SimpleNamespace(hub=SimpleNamespace(db=store))
+    for name in ("_internet_state", "_internet_reserve", "_internet_keep"):
+        setattr(eng, name, types.MethodType(getattr(Engine, name), eng))
+    assert eng._internet_reserve(store.items.get("i1"))
+
+    def told(*urls):
+        eng._internet_keep(store.items.get("i1"), " ".join(urls))
+        return store.items.get("i1")["internet_seen"]["urls"]
+    for n in range(0, len(said), 10):
+        got = told(*said[n:n + 10])
+    assert got == said[-web_access.MAX_SEEN:]
+    assert told(got[0], got[5]) == [*got[1:5], *got[6:], got[0], got[5]]     # named again: the newest, and once
+    late = "https://late.example/page"
+    assert told(late)[-1] == late and len(told(late)) == web_access.MAX_SEEN
+    assert late in eng._internet_state(store.items.get("i1"))["urls"] and said[0] not in eng._internet_state(store.items.get("i1"))["urls"]
+    store.items.set("i1", {"step_started_at": "t1"})        # the step was left while it read: nothing of it is kept
+    item = {**store.items.get("i1"), "step_started_at": "t0"}
+    store.items.set("i1", {"internet_seen": {"since": "t1", "step": "write", "urls": [], "calls": 1, "chars": 0}})
+    assert eng._internet_keep(item, said[0]) == "" and store.items.get("i1")["internet_seen"]["urls"] == []
+
+
+def test_an_address_in_the_step_s_words_is_read_as_the_text_is_written(reading):
+    """Not as the JSON of it: there, one at the end of a line, or before a quotation mark, runs on into what follows."""
+    eng, rows, ran = reading
+    eng.context = lambda m, i: {"context": {"input": {"note": "see https://given.example/a\nand \"https://given.example/b\"",
+                                                      "https://given.example/c": [{"x": ("https://given.example/d.",)}, 7, None]}}}
+    for end in "abcd":
+        assert not eng.internet(BOT, "i1", "fetch", {"url": f"https://given.example/{end}"})["error"], end
+    assert eng.internet(BOT, "i1", "fetch", {"url": "https://given.example/e"})["refused"]
+    assert web_access.addresses_in({"a": ["https://x.example/1", "https://x.example/1"]}) == ["https://x.example/1"]
 
 
 def test_a_step_reads_at_most_max_calls_calls_and_a_limited_number_of_characters(reading):
@@ -799,7 +859,8 @@ def test_a_step_reads_at_most_so_many_characters_in_all_and_the_last_result_is_c
     assert rows["i1"]["internet_seen"]["calls"] == 5   # the ones refused for the characters are not counted
 
 
-def test_calls_made_together_cannot_pass_the_cap_on_calls_or_on_characters(store):
+@pytest.mark.parametrize("most", [(), (61000,)])   # a step's own limit, and one an element of a list has (in_parts.web_chars)
+def test_calls_made_together_cannot_pass_the_cap_on_calls_or_on_characters(store, most):
     """The counts are taken in one update on the database each, so calls that arrive at once (a remote runner's) get
     exactly the calls and the characters the step has, never more."""
     import threading
@@ -813,15 +874,15 @@ def test_calls_made_together_cannot_pass_the_cap_on_calls_or_on_characters(store
     got, kept = [], []
 
     def call():
-        if eng._internet_reserve(item):
+        if eng._internet_reserve(item, *most):
             got.append(1)
-            kept.append(len(eng._internet_keep(item, {"kept": []}, "x" * 5000)))
+            kept.append(len(eng._internet_keep(item, "x" * 5000, *most)))
     threads = [threading.Thread(target=call) for _ in range(24)]
     [t.start() for t in threads]
     [t.join() for t in threads]
     seen = store.items.get("i1")["internet_seen"]
     assert len(got) <= web_access.MAX_CALLS and seen["calls"] == len(got)
-    assert sum(kept) == seen["chars"] == min(5000 * len(got), web_access.MAX_TOTAL)
+    assert sum(kept) == seen["chars"] == min(5000 * len(got), *(most or (web_access.MAX_TOTAL,)))
     # and the cap on calls alone, with nothing read
     store.items.set("i1", {"internet_seen": {"since": "t0", "step": "write", "urls": [], "calls": 0, "chars": 0}})
     got.clear()

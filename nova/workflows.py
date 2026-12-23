@@ -271,8 +271,8 @@ def _step_scratch(raw: dict, kind: str, where: str) -> tuple[dict | None, list[s
     return dict(got), []
 
 
-PARTS_DEFAULTS = {"calls": 12, "prompts": 3, "chars": 20000, "max": 50}
-PARTS_CAPS = {"calls": (1, 100), "prompts": (1, 10), "chars": (500, 100000), "max": (1, 100)}   # each budget: its least and most
+PARTS_DEFAULTS = {"calls": 12, "prompts": 3, "chars": 20000, "web_chars": 24000, "max": 50}   # web_chars: ``web_access.MAX_TOTAL``
+PARTS_CAPS = {"calls": (1, 100), "prompts": (1, 10), "chars": (500, 100000), "web_chars": (1000, 200000), "max": (1, 100)}   # each budget: its least and most
 
 
 def parts_entry(over: str, context) -> tuple[str, str | None] | None:
@@ -302,15 +302,17 @@ def _step_in_parts(raw: dict, kind: str, step, where: str) -> tuple[dict | None,
     """A step's ``in_parts`` (``nova/agents/runner.py``, ``AgentRunner._parts``): the agent works through a list the step reads one
     element at a time. ``over`` names a context entry holding the list (or ``<entry>.<field>`` when the entry is a table holding it);
     ``key`` is the field of each element that names it (the name of its scratchpad section); ``notes`` are the parts of that section
-    each element is to get; ``calls`` (reading calls), ``prompts``, ``chars`` (the element's own limit) and ``max`` (elements worked
-    at most) are the budgets for each element, with their defaults. Returns the step's setting with every default filled in."""
+    each element is to get; ``calls`` (reading calls), ``prompts``, ``chars`` (the element's own limit), ``web_chars`` (characters
+    of web results one element may read, held by the hub: ``Engine._internet_keep``) and ``max`` (elements worked at most) are the budgets for each element, with their defaults.
+    ``settle`` (optional) names the note that holds the element's research list (``nova/settle.py``): while a question on it is open and
+    prompts are left, the agent is asked to carry on. Returns the step's setting with every default filled in."""
     if "in_parts" not in raw:
         return None, []
     from . import scratch as pad
     got = raw["in_parts"]
-    allowed = {"over", "key", "notes", *PARTS_DEFAULTS}
+    allowed = {"over", "key", "notes", "settle", *PARTS_DEFAULTS}
     if not isinstance(got, dict) or set(got) - allowed:
-        return None, [f"{where}: in_parts is a table of over, key, notes and the budgets calls, prompts, chars and max"]
+        return None, [f"{where}: in_parts is a table of over, key, notes, settle and the budgets calls, prompts, chars, web_chars and max"]
     problems = []
     over, key = got.get("over"), got.get("key")
     if kind != "task" or raw.get("block"):
@@ -339,6 +341,10 @@ def _step_in_parts(raw: dict, kind: str, step, where: str) -> tuple[dict | None,
         elif len(notes) > pad.MAX_PARTS:
             problems.append(f"{where}: in_parts.notes names {len(notes)} parts and a section holds at most {pad.MAX_PARTS}")
     out = {"over": over, "key": key, "notes": list(notes) if isinstance(notes, list) else []}
+    if "settle" in got:
+        if not isinstance(got["settle"], str) or got["settle"] not in out["notes"]:
+            problems.append(f"{where}: in_parts.settle names one of its notes: the one that holds the element's research list")
+        out["settle"] = got["settle"]
     for name, default in PARTS_DEFAULTS.items():
         v = got.get(name, default)
         low, high = PARTS_CAPS[name]
@@ -448,6 +454,9 @@ class Step:
     # (``nova/web_access.py``); and, on an edge's automation, that it sends the agent's words unread (the workflow's
     # check, ``web_access.work_problems``, says where that may be)
     internet: list = field(default_factory=list)
+    # beside ``internet``: the step can be done without the web. While the server's internet access is off an agent takes it with no
+    # internet tool, and is told so, as is whoever reads what it wrote; without it such a step waits for a person
+    internet_optional: bool = False
     unread: bool = False
     # the organization's own documents an agent doing this step may search and read (``nova/sources.py``: a list of
     # ``{kind, ref | type, in_use?}``), and whom it searches for (``sources_for``: a member, a template as ``assign_to``)
@@ -718,7 +727,7 @@ def parse(source: str, catalog=None) -> Workflow:
             outcome_when=dict(raw.get("outcome_when") or {}), outcome_labels=dict(raw.get("outcome_labels") or {}),
             route=[list(r) for r in raw.get("route") or []] if isinstance(raw.get("route") or [], list) else [],
             internet=list(raw.get("internet") or []) if isinstance(raw.get("internet") or [], list) else [None],
-            unread=raw.get("unread") is True)
+            internet_optional=raw.get("internet_optional") is True, unread=raw.get("unread") is True)
         step.sources, more = _step_sources(raw, kind, step, where)
         problems += more
         step.scratch, more = _step_scratch(raw, kind, where)
@@ -757,6 +766,10 @@ def parse(source: str, catalog=None) -> Workflow:
         if step.internet and (kind != "task" or step.block):
             problems.append(f"{where}: internet is for a plain skill task an agent does, never a decision, a block or "
                             f"an automation")
+        if "internet_optional" in raw and (raw["internet_optional"] is not True or not step.internet):
+            problems.append(f"{where}: internet_optional is true, beside internet (the step can be done without the web, "
+                            f"so an agent takes it while the server's internet access is off), or left out")
+            step.internet_optional = False
         if "unread" in raw and (raw["unread"] is not True or kind != "automation"):
             problems.append(f"{where}: unread is true, on an automation of an edge (it sends an agent's words as they "
                             f"are, and says so)")

@@ -494,7 +494,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 code = 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
                 problems = getattr(exc, "problems", None) or []
                 if is_api:
-                    return code, {"Content-Type": "application/json"}, _json({"error": str(exc), "problems": problems})
+                    return code, {"Content-Type": "application/json"}, _json({
+                        "error": str(exc), "problems": problems, **({"once": True} if getattr(exc, "once", False) else {})})
                 return code, {"Content-Type": "text/html; charset=utf-8"}, self.error_page(req, exc, problems).encode()
         code = 404 if not any(rx.match(path) for _, rx, _, _ in [*self.routes, *module_routes]) else 405
         if is_api:
@@ -594,13 +595,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def _item_for(self, me, iid):
         """An item and its run, for a member who may see it: a notice only by whom (or whose role) it is for; a step
         only by who may see that step on its run's page; neither past a person's directive. Others are told only
-        that there is no such item (an item's title can name a client and why)."""
+        that there is no such item (an item's title can name a client and why). An agent is given it as its step's view
+        is (``Engine.item_given``): without another step's answer, draft or Note."""
         item = self.hub.engine.item(iid)
         run = self.hub.engine.run(item["run_id"])
         if not self.may_see_item(me, item, run):
             self.hub.track.append(me, "access.denied", f"item:{iid}", data={"relation": "reader", "what": "an item"})
             raise NotFound("this item is not yours to open")
-        return item, run
+        return self.hub.engine.item_given(me, item), run
 
     def _run_for(self, me, rid):
         """A run, for a member who may see it (``visibility.may_see_run``). Others are told only that there is no such
@@ -736,6 +738,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return {**ctx, "seen": self.hub.engine.shown_digest(req["me"], iid)}
 
     def api_item_verb(self, req, iid, verb):
+        return self.hub.engine.item_given(req["me"], self._item_verb(req, iid, verb))   # the item as whoever did it may see it
+
+    def _item_verb(self, req, iid, verb):
         me, eng, b = req["me"], self.hub.engine, self.body_json(req)
         if verb == "claim":
             return eng.claim(me, iid)
@@ -2491,7 +2496,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             return runs[rid]
 
         for r in done_rows:
-            it = eng.item(r["id"])
+            it = eng.item_given(me, eng.item(r["id"]))
             run = run_of(it["run_id"])
             if reach.keeps_from(run.get("record")):
                 continue  # work about a record out of reach is not here, and not in the count of what is kept back
@@ -3355,12 +3360,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if note:  # the step says in a line where the earlier work's answers are (the record's own file, say)
             worked = {s.id for s in wf.steps}
             rest = {k: v for k, v in rest.items() if k.split(".", 1)[0] not in worked}
-        if rest or note:  # an earlier step's answer, said in words as its draft would be
+        off = (ctx.get("internet") or {}).get("off") or ""   # the step can be done without the web, and is now
+        if rest or note or off:  # an earlier step's answer, said in words as its draft would be
             said = {k: eng.said_fields(run, wf, k) for k, v in rest.items() if isinstance(v, dict)
                     and k in {s.id for s in wf.steps}}
             (up if read_out else parts).append(
                 f'<details class="section"{" open" if read_out or not on_record else ""}><summary><b>What this step reads'
                 f'</b></summary><div class="card">' + (f'<p class="context-note">{e(note)}</p>' if note else "")
+                + (f'<p class="context-note">{e(off)}</p>' if off else "")
                 + (self._context(rest, wf, me, said) if rest else "") + '</div></details>')
         if ctx.get("draft"):
             by = ctx["draft"].get("by")

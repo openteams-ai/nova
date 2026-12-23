@@ -1,7 +1,7 @@
 """The research list of an agent that settles its own open questions (core contract 1.13, ``nova/settle.py``): its
 parts are pure functions of the markdown task list an agent wrote (``items``, ``unsettled``, ``part``, ``nudge``), and
-``settle`` is a profile key that is true or left out. Nothing calls the module in a turn now; what it does with a list
-is tested directly."""
+``settle`` is a profile key that is true or left out. What the module does with a list is tested directly; a step that works in
+parts uses it on a note of the scratchpad (``in_parts.settle``: tests/test_step_parts.py)."""
 
 import pytest
 

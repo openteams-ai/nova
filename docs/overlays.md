@@ -199,7 +199,7 @@ What an overlay says:
   `choice` with its `choices`), a `help` and `required`. Settings
   shows the group on a page of its own and proposes a change to its fields, which a second policy owner approves
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
-  top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (the people page does not offer it to one). Both together is a problem in the pack.
+  top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (the people page does not offer it to one). Late work of such a group is still taken over by a person of the group its step passes it up to (`escalate_to`). Both together is a problem in the pack.
 - **Words for a module**: `types.<TypeId>` (below).
 - **Leaving out of a module**: `leave_out` names workflows (and the types and views that exist only for them) of the modules it
   uses that this organization never installs (below).
@@ -698,6 +698,9 @@ An agent uses one only when both of these hold:
 }
 ```
 
+Two entries may name the same model for different agents (core 1.90), so that `files` (below) is given to one and not the other; the
+same model listed twice for one agent is a problem in the pack.
+
 Or, for Claude only, a second policy owner approves the agent's profile with that model (see
 [customizing.md](customizing.md)), or a listing proposed under **Settings → Where data goes**: the approval is the
 organization's decision, and it lists the model for that agent beside the overlay's, as Anthropic in region `us` (the
@@ -809,6 +812,7 @@ rely on is this, and no more:
 | `facts` | `title_of`, `released` | the organization's facts workbook |
 | `xlsx_write` | `read_tables` | a workbook's sheets as tables |
 | `templates` | `act_fill_document` | the action `dms.fill-document`, called from a script's own action |
+| | `sort_figures` | a writer's figures parted into those that can go in and those that are wrong, with why, before any is drawn into a document |
 
 - **The engine** an action or provider is given: `skill_of(run, step)` is the step's skill (its prompt block's skill, for a
   block) at the version the run started with, or None.

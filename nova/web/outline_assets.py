@@ -118,10 +118,11 @@ dialog.ot-confirm p{margin:0 0 12px}.ot-confirm .ot-actions{display:flex;gap:8px
 .ot-leaf:hover>.ot-tools,.ot-leaf:focus-within>.ot-tools,.ot-tools:hover,.ot-tools:focus-within,.otree.ot-selecting .ot-tools{opacity:1}
 .ot-node:has(>.ot-tools):has(>details>summary.ot-row:hover,>details>summary.ot-row:focus-within,>.ot-tools:hover,>.ot-tools:focus-within)>details>summary .ot-n{visibility:hidden}
 .ot-pick{width:16px;height:16px;margin:0;cursor:pointer}
-.ot-moveto{display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--radius-sm);cursor:pointer;
+.ot-aside{display:flex;margin:0}
+.ot-moveto,.ot-away{display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--radius-sm);cursor:pointer;
 color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--border)}
-.ot-moveto svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.ot-moveto:hover{background:var(--neutral);color:var(--fg)}.ot-moveto:focus-visible,.ot-pick:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.ot-moveto svg,.ot-away svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ot-moveto:hover,.ot-away:hover{background:var(--neutral);color:var(--fg)}.ot-moveto:focus-visible,.ot-away:focus-visible,.ot-pick:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .ot-row.ot-picked{background:var(--selected-bg)}
 .ot-selbar{display:none;align-items:center;gap:4px 12px;padding:6px 12px;border-bottom:1px solid var(--border);background:var(--selected-bg);font-size:13px}
 .otree.ot-selecting>.ot-selbar{display:flex}
@@ -131,7 +132,7 @@ dialog.ot-picker::backdrop{background:rgba(0,0,0,.35)}
 .ot-picker h2{margin:0 0 8px;font-size:16px;line-height:22px}.ot-picker input[type=search]{width:100%;box-sizing:border-box;margin:0 0 8px}
 .ot-picker select{width:100%;box-sizing:border-box}.ot-picker .ot-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 .ot-note span.ot-line{display:block}
-@media (hover:none){.otree .ot-tools{opacity:1}.otree .ot-row{padding-right:90px}}
+@media (hover:none){.otree .ot-tools{opacity:1}.otree .ot-row{padding-right:90px}.ot-node:has(>.ot-tools>.ot-aside)>details>.ot-row{padding-right:120px}}
 .ot-still .ot-chev::before{transition:none}
 @media (prefers-reduced-motion:reduce){.ot-chev::before{transition:none}}
 """
@@ -170,8 +171,8 @@ OUTLINE_JS = r"""
     const parentLink = (a) => { const d = a.closest("ul").closest("details[data-id]"); return d ? d.querySelector("a.ot-name") : null; };
     let stop = tree.querySelector("a.ot-name[aria-current]") || tree.querySelector("a.ot-name");
     const plus = (a) => { const li = a && a.closest("li"); return li ? li.querySelector(":scope > .ot-add > summary") : null; };
-    const tools = (a) => { const li = a && a.closest("li"); return li ? Array.from(li.querySelectorAll(":scope > .ot-tools > *")) : []; };
-    const mark = (a) => {   // the tab stop: the row's link, and after it that row's box and "Move to…", then its "+"
+    const tools = (a) => { const li = a && a.closest("li"); return li ? Array.from(li.querySelectorAll(":scope > .ot-tools > :not(form), :scope > .ot-tools > form > button")) : []; };
+    const mark = (a) => {   // the tab stop: the row's link, and after it that row's box, "Move to…" and what puts it aside, then its "+"
       const p = plus(stop); if (p) p.tabIndex = -1;
       tools(stop).forEach((t) => { t.tabIndex = -1; });
       if (stop) stop.tabIndex = -1; stop = a;
@@ -181,7 +182,7 @@ OUTLINE_JS = r"""
     };
     function fit() {   // the tab stop is on a link that can be seen
       links().forEach((a) => { a.tabIndex = -1; });
-      tree.querySelectorAll("summary, .ot-tools > *").forEach((s) => { s.tabIndex = -1; });
+      tree.querySelectorAll("summary, .ot-tools > :not(form), .ot-tools > form > button").forEach((s) => { s.tabIndex = -1; });
       if (stop && !shown(stop)) { let up = parentLink(stop); while (up && !shown(up)) up = parentLink(up); stop = up || links()[0]; }
       if (stop) { stop.tabIndex = 0; const q = plus(stop); if (q) q.tabIndex = 0; tools(stop).forEach((t) => { t.tabIndex = 0; }); }
     }

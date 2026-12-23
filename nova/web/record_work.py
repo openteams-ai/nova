@@ -233,7 +233,8 @@ class RecordWork:
         member may not make, each with why, as list items); ``starts`` (the work that walks the record
         they may start, as buttons); ``ends`` (cancelling the work, as buttons); ``recap`` (what the latest move ran,
         for the History tab); ``stop`` (the lozenge of a stop only the run keeps, where the record's status has not
-        caught up with it, or None: the strip rings it as the badge says it) and ``stop_at`` (the id of that stop, or of the
+        caught up with it, or None: the strip rings it as the badge says it), ``aside`` (for a type whose lifecycle only puts a
+        record aside, ``RecordType.only_aside``: that move's button, when they may make it) and ``stop_at`` (the id of that stop, or of the
         state its work ended at); ``now`` (what the workflow strip says under its stages: the one sentence on what the
         record waits for and who, with its due date, and the rest of where it is: a pass, other work about it); ``alerts``
         (what is wrong or was refused: a stuck step, a refused move, an older version, which the page shows above the
@@ -246,13 +247,13 @@ class RecordWork:
         back = f"{url}#work"
         again = req.get("_work") or {}
         # a record being revised says it is in force (``in_force``: the state in use) with the draft named beside it
-        status: list[str] = [self._state_loz(in_force or st, rt)] if rt is not None and rt.lifecycle and st is not None else []
+        status: list[str] = [x for x in (self._state_loz(in_force or st, rt),) if x] if rt is not None and rt.lifecycle and st is not None else []
         in_force_loz = status[0] if status and in_force else None  # the revision in force, beside the draft being written
         if status and beside:
             status.append(f'<span class="rs-item">{e(beside)}</span>')
         waits: list[str] = []  # what the record waits for and who (the strip's sentence), one for each piece of work
         meta: list[str] = []  # beside the title: what it came from
-        if rt is not None and not rt.lifecycle and rec:  # no lifecycle: its flag, when that is a choice, says its state
+        if rt is not None and not rt.stages and rec:  # no lifecycle: its flag, when that is a choice, says its state
             status += [x for x in (self._flag_loz(rt, rec),) if x]
         stuck: list[str] = []  # what is wrong with the work: told whoever is looking
         context: list[str] = []  # what a step of theirs is read with: told only beside that step
@@ -263,7 +264,7 @@ class RecordWork:
         screen = (hub.transition_screen(me, ref) if rt is not None and rt.lifecycle and not editing
                   else {"may": [], "may_not": []})
         by_move = {m["to"] for m in screen["may"] if m.get("does")}
-        in_strip = rt is not None and bool(rt.lifecycle) and not editing  # the workflow strip carries the step's buttons
+        in_strip = rt is not None and bool(rt.stages) and not editing  # the workflow strip carries the step's buttons
         acts: list[dict] = []  # the open steps the member may do, for the strip, one for each piece of work: its title, words and
         # buttons (see ``workflow_strip``). A person may hold two on one record (the draft's own, and a fill-in of it): none hides the other
         stopped = None  # the lozenge of a stop only the run keeps: the strip rings it as the badge says it (``stop_loz``)
@@ -321,7 +322,7 @@ class RecordWork:
                              + retry + "</div>")
             item = hub.db.items.get(run["item"]) if run.get("item") else None
             if item:
-                item = {**item, "id": item.get("id") or item.get("_id")}
+                item = hub.engine.item_given(me, {**item, "id": item.get("id") or item.get("_id")})
             live = item and item.get("status") in ("open", "claimed", "held", "waiting")
             step = None
             if live and item.get("step_id"):
@@ -424,6 +425,12 @@ class RecordWork:
                 stopped_at = ended[1]
         act = acts[0] if acts else None  # the first of them: what a page with one step reads (``parts["act"]``)
         reached = {to for a in acts for to, _ in a["buttons"] if to} | {to for a in acts for to in a.get("leads", ())}  # the states the steps' ways lead to
+        aside = ""  # a record that goes through no stages has no strip: the move that puts it aside is a button of its own
+        if rt is not None and rt.only_aside and rec and not editing:
+            offered, _ = self.move_buttons_by_state(rt, rec, screen["state"], url, screen["may"])
+            aside = "".join(b for v in offered.values() for b in v)
+            if hub.package_of(rec, rt) is None:   # nothing holds it: it has nowhere to be taken out of, and why is not said on every page
+                screen = {**screen, "may_not": []}
         for m in screen["may_not"]:  # a refusal that leads with what cannot be done is said as the dialog says it
             if m["to"] in reached:  # the step's own way makes that move (its button, or its own refusal in the strip): this one would contradict it
                 continue
@@ -441,7 +448,7 @@ class RecordWork:
         keyed = ([f'<a class="rs-item key" href="/{e(key)}" title="Its key: this address opens it">{e(key)}</a>']
                  if key else [])
         # the status is the strip's alone (the stage it rings, a sentence under it); a record with no strip keeps it here
-        strip_says = rt is not None and bool(rt.lifecycle)
+        strip_says = rt is not None and bool(rt.stages)
         head_items = [*keyed, *meta] if strip_says else [*keyed, *status, *[f'<span class="rs-item">{w}</span>' for w in waits],
                                                          *meta]
         head = (f'<div class="rec-status" aria-label="About it">{"".join(head_items)}</div>' if head_items else "")
@@ -472,7 +479,7 @@ class RecordWork:
                 if parts else '<span id="work"></span>')
         return {"head": head, "now": now, "alerts": "".join(alerts), "open": body, "act": act, "acts": acts, "screen": screen,
                 "quiet": quiet, "starts": starts, "ends": "".join(ends), "recap": recap, "stop": stopped,
-                "stop_at": stopped_at, "waits": waits}
+                "stop_at": stopped_at, "waits": waits, "aside": aside}
 
     def _child_work_html(self, me, run: dict, wf, item: dict, again: dict, back: str) -> str:
         """The run's work done side by side with other work (or once per person): one line for each piece in the
@@ -555,9 +562,13 @@ class RecordWork:
         who wrote it, from what, and, on the task, that it is to be read before it is decided on. ``said``: of work that is finished (History), where only that is told."""
         web = (mark or {}).get("kind") == "web"
         what = "the web" if web else "text written outside the organization"
+        who = ("An agent" if not by else by if names_an_agent(by) else f"{by}, an agent,")
+        if web and mark.get("without"):   # the step can be done without the web, and was (``internet_optional``)
+            return (f"Written by {by or 'an agent'} without the web: internet access was off." if said else
+                    f"{who} wrote this draft without the web: internet access was off on this server. No person has checked it. "
+                    f"Read it before you decide.")
         if said:
             return f"Written by {by or 'an agent'} after reading {what}."
-        who = ("An agent" if not by else by if names_an_agent(by) else f"{by}, an agent,")
         # only a draft made after reading the web has pages (sources) to open
         return (f"{who} wrote this draft after reading {what}. No person has checked it. Read it "
                 + ("and open its sources " if web else "") + "before you decide.")
@@ -827,7 +838,7 @@ class RecordWork:
         # the main button: the move the open step makes, else the one forward by the lifecycle's shape (never a side
         # move that leads back, like the client stepping out, nor an ending)
         ahead = next((m["to"] for m in may if m.get("does") and m["to"] in ok), None)
-        if ahead is None:
+        if ahead is None and not rt.only_aside:   # (putting a record aside is no way forward)
             fwd = self.forward_move(rt.lifecycle, st, open_now) if open_now else None
             ahead = fwd["to"] if fwd else None
         out: dict[str, list[str]] = {}

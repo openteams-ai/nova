@@ -378,12 +378,40 @@ It takes two keys, as for a model off the premises:
 - `agents`: the web agents (member ids of agents).
 - `allow_domains`: empty means any public host; otherwise host suffixes (`"python.org"`).
 - `search.provider`: `"searxng"` (your own SearXNG with JSON enabled; `web_search` appears only with it) or `"none"`.
+- `search.url`: where it answers. Leave it out (core 1.90) and the server's own `NOVA_SEARCH_URL` is asked, read each time and never
+  kept with the organization's settings, so the same overlay runs on another server; an address given here stands over it. With
+  neither, or a variable that is not an `http(s)://host` address, `web_search` is not offered, and the agent is told no search is set up.
+  When search engines behind it do not answer, the agent is told which; a search that found nothing while one did not answer is
+  told, and kept on the track, as failed, never as "no results".
 - `mcp`: an approved outside MCP server. Its tools are named `mcp_<id>_<tool>` and reach only the agents listed in its own
   `agents`, a subset of `internet.agents`. `transport` is `"http"` (with `url`) or `"stdio"` (with `command`, such as
   `["uvx", "some-mcp-server"]`). `tools` is an allow-list of tool names, never empty, since an outside server may have tools
   that write. For `http`, `auth_env` is the NAME of an environment variable sent as a Bearer token (https only); for
   `stdio`, `env` lists names of variables to pass on (never `NOVA_*`, `MONGO*` or the hub's API keys).
 - `only` and `comments` are optional, and described next.
+
+**Nova's own outside server: public awards and papers.** `web_fetch` reads only an address the step has already seen, so an
+agent cannot ask a search service a question with it. Nova brings one small read-only server that does, over public services
+that need no key. It is approved like any other, and gives nothing until an overlay names it:
+
+```json
+{
+  "id": "public-data",
+  "title": "Public awards and papers",
+  "transport": "stdio",
+  "command": ["python", "-m", "nova.public_data"],
+  "agents": ["researcher"],
+  "tools": ["awards_search", "nih_projects_search", "grants_search", "papers_search"]
+}
+```
+
+`awards_search` finds contracts and grants the United States government has made (USAspending), `nih_projects_search` projects
+the National Institutes of Health fund (NIH RePORTER), `grants_search` calls for applications (Grants.gov) and `papers_search`
+research papers (OpenAlex, or arXiv). An answer is at most 25 records of short text, each with the address of its public page
+for a person to open. It asks those five hosts and no others, over https, once a call, and never says who is asking. The
+words an agent searches for do go to the service, as with `web_search`. `python` must be one that has Nova installed, as in Nova's image; run
+from a source folder where Nova is not installed, the server does not start and its tools are not offered. OpenAlex gives
+searches without a key a small daily allowance for each network address: past it the tool says so and the agent goes on.
 
 **Limiting an agent's tools: `internet.only`.** A web agent is given every internet tool the overlay gives its agents, unless
 `internet.only` names its tools, `"agent": ["search", "fetch", "mcp:<server id>"]`. It is then given those and no others, in
@@ -421,14 +449,17 @@ no tools are named, so it gives none" as a warning to owners: on the command lin
 
 **A step that reads the web.** A step reads the web only when it says so: `"internet": ["search", "fetch", "mcp:<server id>"]`
 on a plain skill task, for a group a web agent is in. Its work goes in two stages. In the first the agent has only the tools
-the step names, at most 100 calls and 24000 characters of results in all, and its own words in that stage are thrown away.
+the step names, at most 100 calls and 24000 characters of results in all (a step that works
+through a list in parts says how many each element may read, `in_parts.web_chars`), and its own words in that stage are thrown away.
 A page may be fetched only at an address the step has already seen: in a search result, in a page it fetched, or in the
-step's own context. This keeps what it knows from leaving in an address. A long page comes in parts: `web_fetch` takes a `start`
+step's own context; the newest 200 addresses found are kept, so one a late search finds may always be read. This keeps what it knows from leaving in an address. A long page comes in parts: `web_fetch` takes a `start`
 (a character offset into the page's text), each part's last line says where the next one starts while more remains, and the
 page is fetched once for the step visit and kept in memory only, never written. In the second the agent answers the step as any
 step is answered, given what it read, framed as untrusted. Nova puts a mark of its own on that answer (`outside`: how many
 calls, and whether it read the web or text a stranger wrote); the model cannot write one, and cannot hide one. The History
-of the step says so.
+of the step says so. A guard or a script may ask which pages were read: `hub.engine.web_opened(run, "<step>")` gives each page the
+agent read with success (`url`, `final`, `title`), and the addresses an outside server's results named (`via`), as the hub kept
+them, so an answer can be held to citing what was opened.
 
 **What a workflow must do with the draft.** The check is of the workflow's shape, since what runs on an edge runs as the
 workflow, not as the agent:

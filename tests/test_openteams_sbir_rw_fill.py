@@ -15,6 +15,7 @@ from test_openteams_sbir_submission import (  # noqa: F401
     package_docs, pf, read, running, states_of, word_field,
 )
 from nova import filecomments
+from nova.fields import ONCE
 
 
 # ----------------------------------------------------------------------------------------------------------- the skill
@@ -796,22 +797,26 @@ def test_a_refused_figure_leaves_the_words_written_and_is_named_in_a_comment_for
     drawing(firm, monkeypatch, {"work_plan": {"kind": "photo", "source": "x"}}, docref)
     fill_loop(firm, ref)
     assert not kept_sources(firm, docref) and any(v for v in words_of(firm, docref).values())   # the words are there, no figure is
-    assert any("Its figures were not drawn, for a person to make: Figure work_plan:" in c.get("body", c.get("text", str(c))) for c in comments_on(firm, ref))
-    # the step's summary says what the comment holds: the figures, not fields for a person (there are none here)
-    said = json.dumps(list(firm.db.events.find({})), default=str)
-    assert "The figures left for a person are a comment on the submission." in said
-    assert "The fields for a person to answer are a comment" not in said
+    (said,) = [c["text"] for c in file_comments(firm, docref) if "a figure for this field was left out" in c["text"]]
+    assert said.startswith("Please check: ") and "kind must be one of" in said and len(field_marks(firm, docref)) == 1
+    assert "1 to check" in closing_of(firm, ref)[0]["body"]
+    assert not [c for c in comments_on(firm, ref) if "Figures left out" in c["body"]]       # said once, where it belongs
 
 
-def test_a_figure_for_a_field_that_is_not_of_the_chunk_is_not_drawn(firm, monkeypatch, fake):
-    """Undo: hand every figure to the fill whatever the chunk showed and this fails."""
+def test_a_figure_for_a_field_that_is_not_of_the_chunk_is_left_out_and_the_others_are_drawn(firm, monkeypatch, fake):
+    """Undo: hand every figure to the fill whatever the chunk showed, or give up on them all over one, and this fails."""
     fake()
     ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     docref = figure_template(firm, ref)
     drawing(firm, monkeypatch, {"work_plan": PLAN, "elsewhere": PLAN}, docref)
     fill_loop(firm, ref)
-    assert not kept_sources(firm, docref)
-    assert any("Figure elsewhere: not a field of this chunk." in c.get("body", "") for c in comments_on(firm, ref))
+    assert [e["tag"] for e in kept_sources(firm, docref)] == ["work_plan"]
+    (said,) = [c for c in comments_on(firm, ref) if "Figures left out, for a person to make. Figure elsewhere: not a field of this chunk" in c["body"]]
+    assert said["outside"]                                                                # it quotes what the analyst wrote
+    # the step's summary says what the comment holds: the figures, not fields for a person (there are none here)
+    said = json.dumps(list(firm.db.events.find({})), default=str)
+    assert "The figures left for a person are a comment on the submission." in said
+    assert "The fields for a person to answer are a comment" not in said
 
 
 def field_marks(firm, docref) -> list[str]:
@@ -870,6 +875,136 @@ def test_the_comment_on_figures_not_drawn_names_nobody(firm, monkeypatch, fake):
     fill_loop(firm, ref)
     said = [c["body"] for c in comments_on(firm, ref) if "not a field of this chunk" in c["body"]]
     assert said and "Figure priya:" in said[0] and "@" not in said[0]
+
+
+# --------------------------------------------------------------------- a bad figure is told once and costs no other (#436)
+SQUARE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 120" width="680" height="120"><rect width="680" height="120" fill="#eef3fb"/><text x="20" y="60" font-size="15">{}</text></svg>'
+GOOD_SVG = {"kind": "svg", "source": SQUARE.format("Intake desk"), "caption": "The intake"}
+BAD_SVG = {"kind": "svg", "source": SQUARE.format("Intake desk").replace('font-size="15"', 'font-size="5"'), "caption": "The desk"}
+
+
+def refusals(firm) -> list[list[str]]:
+    """Each refusal of an agent's answer for something in its figures, as the track has it."""
+    rows = firm.db.events.find({"action": "item.answer_refused"}, sort=[("seq", 1)])
+    return [r["data"]["problems"] for r in rows if any(p.startswith("figure") for p in r["data"]["problems"])]
+
+
+def redraws(firm, docref) -> list[str]:
+    """The document's history entries of figures drawn into it on their own."""
+    return [c for c in history_comments(firm, docref, "priya") if c.startswith("Drew its figures")]
+
+
+def test_the_guard_tells_an_agent_once_what_is_wrong_with_each_figure_and_a_person_nothing(firm):
+    """Undo: leave the figures out of guard_fill, leave the ONCE mark off, or check a person's too, and this fails."""
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    got = pf(firm).next_to_fill(firm, ref, limit=1000, max_chars=10**7)
+    while got["document"] != docref:
+        pf(firm).fill_document(firm, firm.member("priya"), got["document"], read(firm, got["document"]), {},
+                               mark={f["key"] for f in got["fields"]})
+        got = pf(firm).next_to_fill(firm, ref, limit=1000, max_chars=10**7)
+    shown = firm.pack.providers["dms-next-to-fill"](firm.engine, running(firm, ref), None, firm.member(AGENT))
+    assert shown["figure_tags"] == ["abstract", "work_plan"] and shown["figure_guide"].startswith("Drawing a figure")
+    guard = firm.pack.guards["openteams-sbir-fill"]
+    ctx = {"context": {"provider:dms-next-to-fill": shown}, "by": {"id": AGENT, "kind": "agent"}}
+    answer = {"fields": [f"{t} | A plain answer for {t}." for t in shown["tags"]], "gaps": ""}
+    found = lambda figures, **more: guard({**answer, "figures": figures, **more}, ctx, firm)   # noqa: E731
+    assert found("") == found("{}") == found(None) == found(json.dumps({"work_plan": GOOD_SVG, "abstract": PLAN})) == []
+    other = next(t for t in shown["tags"] if t not in shown["figure_tags"])
+    said = found(json.dumps({"work_plan": BAD_SVG, other: PLAN, "@elsewhere": PLAN, "abstract": GOOD_SVG}))
+    assert all(p.startswith(ONCE) for p in said) and len(said) == 3
+    assert said[0].startswith(ONCE + "figure work_plan: ") and "too small to read" in said[0] and "font size of at least" in said[0]
+    assert said[1].startswith(ONCE + f"figure {other}: that field cannot take a figure") and "work_plan" in said[1]
+    assert said[2].startswith(ONCE + "figure elsewhere: not a field of this chunk") and "@" not in said[2]
+    for odd in ("not JSON", "[1, 2]", "[" * 50_000, 7):
+        (one,) = found(odd)
+        assert one.startswith(ONCE + "figures: ") and "JSON object" in one
+    many = found(json.dumps({f"made_up_{i}": PLAN for i in range(30)}))       # a few are said with why, the rest by name
+    assert len(many) == 5 and many[-1].startswith(ONCE + "these figures are wrong too: made_up_4, ")
+    assert all(len(p) < 340 for p in many[:4])
+    assert guard({**answer, "figures": json.dumps({"work_plan": BAD_SVG})}, {**ctx, "by": {"id": "chloe", "kind": "person"}}, firm) == []
+    both = guard({**answer, "fields": answer["fields"][1:], "figures": "not JSON"}, ctx, firm)   # beside what always refuses
+    assert [p.startswith(ONCE) for p in both] == [False, True]
+
+
+def test_an_agent_told_what_is_wrong_with_a_figure_may_put_it_right(firm, monkeypatch, fake):
+    """Its first answer is refused for the figure alone, in words that reach the model; the second is taken and drawn. Undo:
+    leave the figures out of the guard and the bad one is never told."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    real, told = firm.pack.standins["openteams-sbir-fill"], []
+
+    def standin(ctx):
+        out = real(ctx)
+        if ctx["context"]["provider:dms-next-to-fill"].get("document") != docref:
+            return out
+        told.append(ctx["step"].get("instructions") or "")
+        figure = GOOD_SVG if "figure work_plan:" in told[-1] else BAD_SVG
+        return {**out, "answer": {**out["answer"], "figures": json.dumps({"work_plan": figure})}}
+    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", standin)
+    fill_loop(firm, ref)
+    assert len(told) == 2 and "too small to read" in told[1] and ONCE not in told[1]
+    assert len(refusals(firm)) == 1 and [e["caption"] for e in kept_sources(firm, docref)] == ["The intake"]
+    assert not [c for c in comments_on(firm, ref) if "Figures left out" in c["body"]]
+
+
+def test_a_figure_still_wrong_is_left_out_and_named_and_the_others_and_the_words_go_in(firm, monkeypatch, fake):
+    """Refused once, taken the second time: the good figure is drawn by one write, the one that reads badly is left out with why,
+    and no word waits on either. The answer is longer than a text field takes unless the step says so. Undo: draw them all or
+    none, draw one that fails the check, or take the field's max_length off."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    long = {**GOOD_SVG, "source": GOOD_SVG["source"].replace("</svg>", f"<desc>{'long ' * 6000}</desc></svg>")}
+    answering(firm, monkeypatch, {"work_plan": "Two surveys, then a report."}, [])
+    drawing(firm, monkeypatch, {"abstract": BAD_SVG, "work_plan": long}, docref)
+    fill_loop(firm, ref)
+    assert [e["tag"] for e in kept_sources(firm, docref)] == ["work_plan"] and len(redraws(firm, docref)) == 1
+    assert words_of(firm, docref)["work_plan"] == "Two surveys, then a report." and words_of(firm, docref)["abstract"]
+    (first,) = refusals(firm)
+    assert first[0].startswith("figure abstract: ")
+    (said,) = [c["text"] for c in file_comments(firm, docref) if "a figure for this field was left out" in c["text"]]
+    assert "too small to read" in said and not [c for c in comments_on(firm, ref) if "Figures left out" in c["body"]]
+
+
+def test_why_a_figure_was_left_out_names_nobody_and_gives_no_address(firm, monkeypatch, fake):
+    """The words of a label are the analyst's, and it reads the web. Undo: write why as document control said it."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    drawing(firm, monkeypatch, {"work_plan": {"kind": "svg", "source": SQUARE.format("@priya see https://example.org/x now").replace(
+        'font-size="15"', 'font-size="5"')}}, docref)
+    fill_loop(firm, ref)
+    (said,) = [c["text"] for c in file_comments(firm, docref) if "a figure for this field was left out" in c["text"]]
+    assert "priya see (an address) now" in said and "@" not in said and "example.org" not in said
+
+
+def test_a_figure_only_the_drawing_finds_wrong_costs_no_other(firm, monkeypatch, fake, tmp_path):
+    """With no Graphviz the check passes a DOT figure over (its writer cannot install it) and the one write of them all is
+    refused: they are then drawn one at a time. Undo: stop at the refused write and the chart is lost with the graph."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    drawing(firm, monkeypatch, {"abstract": {"kind": "dot", "source": "digraph { a -> b }"}, "work_plan": PLAN}, docref)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    fill_loop(firm, ref)
+    assert not refusals(firm) and [e["tag"] for e in kept_sources(firm, docref)] == ["work_plan"]
+    (said,) = [c["body"] for c in comments_on(firm, ref) if "Figures left out" in c["body"]]
+    assert "Figure abstract: Graphviz is not installed" in said and "Figure abstract: Figure" not in said
+    assert words_of(firm, docref)["abstract"]
+
+
+def test_a_long_comment_about_a_chunk_is_cut_and_not_lost(firm, monkeypatch, fake):
+    """Undo: hand Nova the whole of a comment past its 5,000 characters and nothing of it is kept."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    answering(firm, monkeypatch, {}, [], gaps="Not shown. " * 360)        # within what gaps may be
+    drawing(firm, monkeypatch, {f"made_up_{i}" * 10: PLAN for i in range(12)}, docref)
+    fill_loop(firm, ref)
+    (said,) = [c["body"] for c in comments_on(firm, ref) if "Figures left out" in c["body"]]
+    assert len(said) == 5000 and said.endswith("\u2026")
 
 
 # ------------------------------------------------------------------------------------------- the company's bid workbook (#269)

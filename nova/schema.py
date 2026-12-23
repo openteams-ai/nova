@@ -731,6 +731,28 @@ class RecordType:
     def states(self) -> list[str]:
         return list((self.lifecycle or {}).get("states") or [])
 
+    def state_of(self, rec: dict | None):
+        """The lifecycle state ``rec`` is in: a record filed before its type had a lifecycle holds none, and is in the
+        first one. None for a type with no lifecycle."""
+        if not self.lifecycle:
+            return None
+        st = first(rec, self.lifecycle["path"])
+        return self.lifecycle.get("initial") if st is None else st
+
+    @property
+    def only_aside(self) -> bool:
+        """Whether its lifecycle only puts a record aside: its first state, and the ``gone`` ones, nothing between. Such a
+        record goes through no stages: it is there, or it was put aside. Its page draws no workflow strip and no status
+        until it is put aside, and lists and searches leave out the ones that are."""
+        lc = self.lifecycle or {}
+        return bool(lc.get("gone")) and set(lc.get("states") or []) == {lc.get("initial"), *lc["gone"]}
+
+    @property
+    def stages(self) -> dict | None:
+        """Its lifecycle, when a record goes through its states as stages (what a workflow strip draws); None for a type with
+        none, or with one that only puts a record aside (``only_aside``)."""
+        return None if self.only_aside else self.lifecycle
+
     def state_label(self, st) -> str:
         """A lifecycle state in words: its label, else its code with the dashes as spaces."""
         if st is None:

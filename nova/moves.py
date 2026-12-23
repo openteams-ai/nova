@@ -72,6 +72,8 @@ class MovesMixin:
         pkg = self.package_of(rec, rt) if self.package_types() and not rt.package else None
         if pkg is not None and pkg.governs and actor.get("kind") != "automation" \
                 and not (pkg.hold == "editable" and to in ((rt.lifecycle or {}).get("gone") or ())):   # put aside: a person's, while editable
+            if to in ((rt.lifecycle or {}).get("gone") or ()) and pkg.hold in ("locked", "frozen"):   # a person's, once it is editable
+                return self.package_lock_words(pkg)
             return (f"it is in {self._package_name(pkg)}, which is {schema.mid_sentence(pkg.rt.state_label(pkg.state))}: that package's "
                     f"own workflow moves it, not a person")
         if t["by"] == "workflow":
@@ -196,7 +198,7 @@ class MovesMixin:
         page's moves and a board's both read this."""
         rt = self.type_for(rt, raw)  # the moves of the workflow this record follows
         lc = rt.lifecycle
-        cur = schema.first(raw, lc["path"])
+        cur = rt.state_of(raw)
         pkg = self.package_of(raw, rt) if self.package_types() and not rt.package else None
         if pkg is not None and pkg.hold == "frozen":
             return []   # its package keeps it as it was (withdrawn): by no one moved, so no way on is offered at all
@@ -364,7 +366,7 @@ class MovesMixin:
             if not rec:
                 raise NotFound(f"there is no {ref}")
             rt = self.type_for(rt, rec)  # the moves of the workflow this record follows
-            old = schema.first(rec, rt.lifecycle["path"])
+            old = rt.state_of(rec)
             t = rt.transition(old, to)
             if t is None or old == to or t.get("entry"):  # a workflow's entry is where a run puts it, not a person
                 raise Invalid(f"{schema.with_article(schema.mid_sentence(rt.label))} does not move from "
@@ -440,7 +442,7 @@ class MovesMixin:
             return {"state": None, "state_label": "", "may": [], "may_not": []}
         raw = self.records.read(rtype, rid)
         rt = self.type_for(rt, raw)  # the moves of the workflow this record follows
-        cur = schema.first(raw, rt.lifecycle["path"])
+        cur = rt.state_of(raw)
         opened = self.open_step(rt, ref) or False
         options = self.move_options(actor, rt, ref, raw, opened)
         made = opened[2].state if opened and opened[2].kind == "task" and opened[2].state else None
@@ -552,6 +554,8 @@ class MovesMixin:
                 continue
             rt = self.type_for(rt, r)
             st = schema.first(r, rt.lifecycle["path"])
+            if rt.only_aside and not self.is_gone(r, rt):   # it goes through no stages: it is there, and nothing more is said
+                continue
             status = rt.status_label(st) if st is not None and st in rt.states() else None
             stop = stops.get(ref)
             if stop:

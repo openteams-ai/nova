@@ -21,7 +21,7 @@ from nova import engine as engmod
 from nova import scratch as pad
 from nova import sources as srcs
 from nova import web_access, workflows as wfmod
-from nova.agents.runner import run_all_local
+from nova.agents.runner import RESULT_LEFT_OUT, fit_conversation, run_all_local
 from nova.hub import Denied, Invalid
 from nova.models import ModelGateway
 
@@ -198,8 +198,9 @@ def parts(**more):
 def test_a_step_names_in_parts_with_the_defaults_filled_in_and_it_turns_the_scratchpad_on():
     step = wfmod.parse(flow(parts())).step("look")
     assert step.in_parts == {"over": "provider:desk-items.items", "key": "name", "notes": ["a", "b"], "calls": 12, "prompts": 3,
-                             "chars": 20000, "max": 50}
+                             "chars": 20000, "web_chars": web_access.MAX_TOTAL, "max": 50}
     assert step.scratch == {}
+    assert wfmod.parse(flow(parts(settle="b"))).step("look").in_parts["settle"] == "b"
     plain = wfmod.parse(flow(parts(over="input.list", calls=5, prompts=1, chars=800, max=2) + ', "scratch": {"expected": 9}')).step("look")
     assert (plain.in_parts["calls"], plain.in_parts["max"], plain.scratch) == (5, 2, {"expected": 9})
     assert wfmod.parse(flow('"risk": "low"')).step("look").in_parts is None
@@ -218,6 +219,11 @@ def test_a_step_names_in_parts_with_the_defaults_filled_in_and_it_turns_the_scra
     (parts(calls=101), "in_parts.calls is a whole number"),
     (parts(prompts=11), "in_parts.prompts is a whole number"),
     (parts(chars=100), "in_parts.chars is a whole number"),
+    (parts(web_chars=999), "in_parts.web_chars is a whole number from 1000 to 200000"),
+    (parts(web_chars=200001), "in_parts.web_chars is a whole number"),
+    (parts(settle="c"), "in_parts.settle names one of its notes"),
+    (parts(settle=["a"]), "in_parts.settle names one of its notes"),
+    (parts(settle=""), "in_parts.settle names one of its notes"),
     (parts(max=101), "in_parts.max is a whole number"),
     (parts(max=True), "in_parts.max is a whole number"),
     (parts(max="3"), "in_parts.max is a whole number"),
@@ -546,3 +552,188 @@ def test_an_element_started_past_the_bound_is_not_assessed_with_the_reason_budge
     lost = model.final[0]["context"]["parts:not_assessed"]
     assert [x["key"] for x in lost] == ["e1", "e2"] and all("reading for its elements was spent" in x["why"] for x in lost)
     assert [e["why"] for e in events(h) if e["status"] == "not_assessed"] == ["budget", "budget"]
+
+
+# ------------------------------------------------------------------------------------------------ the element's research list
+def lists(*prompts, others=("asks", "fit")):
+    """What the agent writes at each prompt: the list ``gaps`` as given for that prompt (None: it writes nothing then), and at the
+    first the other notes."""
+    def plan(part, ctx):
+        n = part["prompt"] - 1
+        out = write_all(part, notes=list(others)) if n == 0 else []
+        if n < len(prompts) and prompts[n] is not None:
+            out.append({"name": "scratch_write", "args": {"section": part["key"], "part": "gaps", "text": prompts[n]}})
+        return out
+    return plan
+
+
+def asked(model, key="e1"):
+    """The person's words that began each prompt after the first."""
+    return [min((c for c in model.prompts_of(key) if c["part"]["prompt"] == n), key=lambda c: len(c["rounds"]))["rounds"][-1]["text"]
+            for n in model.conversations(key)[1:]]
+
+
+def test_an_element_is_asked_to_carry_on_while_a_question_of_its_list_is_open_and_ends_when_each_is_settled_or_let_go(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, settle="gaps", prompts=5)
+    model = Model(lists("- [ ] who owns it\n- [ ] how many", "- [x] who owns it\n- [ ] how many", "- [x] who owns it\n- [-] how many: nothing says"))
+    walk(h, model)
+    assert model.conversations("e1") == [1, 2, 3]                          # the fourth and fifth are not needed
+    first, second = asked(model)
+    assert "- [ ] who owns it\n- [ ] how many" in first and "how many" in second and "who owns it" not in second
+    assert "the note \"gaps\" of the section \"e1\"" in first and "still lacks" not in first
+    assert "The note \"gaps\" is your research list" in model.convos[0]["system"] and "up to 5 prompts" in model.convos[0]["system"]
+    end = [e for e in events(h) if e["status"] != "start"]
+    assert [(e["status"], e["prompts"], e["missing"], e.get("open")) for e in end] == [("assessed", 3, 0, None)]
+    assert "parts:open" not in model.final[0]["context"] and "parts:open" not in model.final[0]["step"]["instructions"]
+
+
+def test_out_of_prompts_an_element_ends_as_assessed_with_its_questions_shown_as_open(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}, {"name": "e2", "text": "two"}]
+    item = started(h)
+    settings(h, item, settle="gaps", prompts=2)
+    model = Model(lambda part, ctx: lists("- [ ] who owns it\n- [ ] how many", None)(part, ctx) if part["key"] == "e1"
+                  else lists("- [x] all of it")(part, ctx))
+    walk(h, model)
+    assert model.conversations("e1") == [1, 2] and model.conversations("e2") == [1]
+    final = model.final[0]
+    assert final["context"]["parts:not_assessed"] == [] and final["context"]["parts:open"] == [{"key": "e1", "open": 2}]
+    assert "- [ ] who owns it" in final["context"]["parts:sections"][0]["text"] and "parts:open" in final["step"]["instructions"]
+    end = [e for e in events(h) if e["status"] != "start"]
+    assert [(e["status"], e["prompts"], e.get("open")) for e in end] == [("assessed", 2, 2), ("assessed", 1, None)]
+    assert "who owns it" not in json.dumps(events(h))                       # the track has the number, never a word
+
+
+def test_missing_notes_and_open_questions_are_asked_for_together_and_a_list_not_written_is_a_missing_note(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, settle="gaps", prompts=3)
+    model = Model(lists(None, "- [ ] who owns it", "- [x] who owns it", others=("asks",)))
+    walk(h, model)
+    first, second = asked(model)
+    assert "still lacks \"fit\", \"gaps\"" in first and "questions open" not in first
+    assert "still lacks \"fit\"" in second and "- [ ] who owns it" in second
+    assert model.final[0]["context"]["parts:not_assessed"][0]["code"] == "missing_notes"      # fit was never written
+
+
+def test_a_step_that_names_no_list_never_reads_one(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    model = Model(lists("- [ ] who owns it"))
+    walk(h, model)
+    assert model.conversations("e1") == [1] and "parts:open" not in model.final[0]["context"]
+    assert "research list" not in model.convos[0]["system"]
+
+
+def test_with_no_reading_calls_left_the_agent_is_told_to_let_go_what_it_cannot_settle(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, settle="gaps", prompts=2, calls=1)
+    model = Model(lambda part, ctx: ([{"name": "sources_list", "args": {}}] if part["prompt"] == 1 else [])
+                  + lists("- [ ] who owns it", "- [-] who owns it: nothing says")(part, ctx))
+    walk(h, model)
+    assert "no reading calls left" in asked(model)[0] and "mark the rest `- [-]` with the reason" in asked(model)[0]
+
+
+def test_a_list_may_be_written_again_at_every_prompt_without_running_out_of_scratch_calls(desk):
+    """An element whose list is written three times a prompt still has a call to write its last note with."""
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, settle="gaps", prompts=4)
+
+    def plan(part, ctx):
+        n = part["prompt"]
+        again = [{"name": "scratch_write", "args": {"section": "e1", "part": "gaps", "text": f"- [ ] who owns it ({n}.{i})"}} for i in range(3)]
+        return again if n < 4 else write_all(part, notes=["asks", "fit"]) + [
+            {"name": "scratch_write", "args": {"section": "e1", "part": "gaps", "text": "- [x] who owns it"}}]
+    walk(h, Model(plan))
+    assert [(e["status"], e["missing"], e.get("open")) for e in events(h) if e["status"] != "start"] == [("assessed", 0, None)]
+
+
+def test_the_calls_of_an_element_are_told_reply_by_reply_so_each_request_begins_with_the_one_before(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, prompts=1)
+    given = []
+
+    def research(ctx):
+        given.append(json.loads(json.dumps(ctx["rounds"])))
+        n = len(given)
+        return {"calls": write_all(ctx["part"], notes=NOTES[:2]) if n == 1 else write_all(ctx["part"], notes=NOTES[2:]) if n == 2 else []}
+    model = Model(None)
+    model.gateway = ModelGateway(None, standins={"digest": model.digest, "research:digest": research}, scripted=True)
+    walk(h, model)
+    assert [[r["role"] for r in g] for g in given] == [["user"], ["user", "assistant", "results"],
+                                                       ["user", "assistant", "results", "assistant", "results"]]
+    assert [len(r["calls"]) for r in given[2] if r["role"] == "assistant"] == [2, 1]
+    assert given[1] == given[2][:3] and given[0] == given[1][:1]
+
+
+# ------------------------------------------------------------------------- a long element is fitted to its model's window
+def told(i, n, at=None, end=""):
+    return {"role": "tool", "id": f"c{i}", "tool": "web_fetch", "args": {"n": i}, "body": body(n, f"page{i}") + end, "error": False,
+            "round": i if at is None else at}
+
+
+def taken(messages):
+    return sum(len(m.get("body") or "") + len(json.dumps(m.get("args") or {})) + 60 for m in messages)
+
+
+def test_a_conversation_past_its_room_loses_the_oldest_results_first_and_says_so_in_their_place():
+    messages = [{"role": "person", "body": body(500, "ask")}, *(told(i, 2000) for i in range(8)), {"role": "agent", "body": "so far"}]
+    assert fit_conversation(messages, taken(messages)) is messages                 # it fits: nothing is touched
+    before = json.dumps(messages)
+    got = fit_conversation(messages, taken(messages) - 1)
+    assert json.dumps(messages) == before and taken(got) <= taken(messages) * 0.6 + 2000
+    out = [m["body"] == RESULT_LEFT_OUT for m in got[1:9]]
+    assert out == sorted(out, reverse=True) and 0 < sum(out) < 8                   # the oldest ones, and only those
+    assert (got[0], got[9]) == (messages[0], messages[9]) and [m["id"] for m in got[1:9]] == [f"c{i}" for i in range(8)]
+    assert fit_conversation(got, taken(messages) - 1) is got                       # and then it fits for a while
+    assert "make the call again" in RESULT_LEFT_OUT and "scratchpad" in RESULT_LEFT_OUT
+
+
+def test_the_last_reply_s_results_are_cut_to_the_room_left_and_keep_their_frame():
+    end = "\n" + web_access.END.strip()
+    messages = [{"role": "person", "body": "ask"}, told(0, 3000), told(1, 9000, at=5, end=end), told(2, 9000, at=5), told(3, 100, at=5)]
+    got = fit_conversation(messages, 6000)
+    assert taken(got) <= 6000 and got[1]["body"] == RESULT_LEFT_OUT and got[4] == messages[4]
+    assert "(cut to make room: the first " in got[2]["body"] and got[2]["body"].endswith(end) and got[3]["body"].endswith("characters)")
+    got = fit_conversation(messages, 500)                                          # no room for words worth keeping
+    assert [m["body"] for m in got[2:4]] == [RESULT_LEFT_OUT] * 2
+    only = [{"role": "person", "body": "x" * 900}]
+    assert fit_conversation(only, 100) == only                                     # the asking is never touched
+
+
+def test_a_long_element_on_a_small_window_is_never_sent_more_than_the_window_holds_and_is_finished(desk, monkeypatch):
+    """Twelve long results on a window of 8,192 tokens: every request fits, the oldest results are said to be left out, and the notes
+    are written."""
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, prompts=1, calls=12)
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+    monkeypatch.setattr(h.engine, "sources", lambda member, iid, tool, args: {"body": body(6000, f"q{args['query']}"), "error": False})
+    sizes, seen = [], []
+
+    def research(ctx):
+        n = len(sizes)
+        sizes.append(len(ctx["system"]) + sum(len(r.get("text") or "") + sum(len(x["text"]) for x in r.get("results") or [])
+                                              for r in ctx["rounds"]))
+        seen.append([x["text"] for r in ctx["rounds"] for x in r.get("results") or []])
+        if n < 12:
+            return {"calls": [{"name": "sources_search", "args": {"query": str(n)}}]}
+        return {"calls": write_all(ctx["part"]) if n == 12 else []}
+    model = Model(None)
+    model.gateway = ModelGateway(None, standins={"digest": model.digest, "research:digest": research}, scripted=True)
+    walk(h, model)
+    assert len(sizes) == 14 and max(sizes) <= model.gateway.prompt_room("standin") < 12 * 6000
+    assert RESULT_LEFT_OUT in seen[11] and seen[11][-1] == body(6000, "q10")       # the newest is whole
+    assert [(e["status"], e["calls"]) for e in events(h) if e["status"] != "start"] == [("assessed", 12)]

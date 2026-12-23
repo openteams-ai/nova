@@ -12,6 +12,11 @@ text that is given back, to the agent that wrote it or to anyone else's model, i
 instructions (:func:`framed`, the frame the mention thread gives an agent's outside-influenced comment). A person reads it
 as it is, with a note saying so (``Engine.scratchpad``, the record page's panel), and only when they may see the item.
 
+**Whose it is.** One item walks the steps of a run, so several agents may write on it. An agent is given only its own part of the
+scratchpad (:func:`own`): the parts it wrote itself, at any step, and the parts written at the step it is on, so one that takes a
+step over finds what was done there. What another agent kept at another step is not listed, read, counted or named to it, and it
+cannot replace it. A person sees all of it.
+
 **Limits**, so no run fills the database: a part holds at most :data:`MAX_PART` characters, a section :data:`MAX_SECTION`
 characters in at most :data:`MAX_PARTS` parts, an item :data:`MAX_SECTIONS` sections and :data:`MAX_TOTAL` characters in all,
 and at most :data:`MAX_WRITES` writes (a part written again is a write too). A write that would pass one is refused in words
@@ -105,6 +110,25 @@ def get(hub, item_id: str) -> dict:
                                            "rev": 0}
 
 
+def is_own(part: dict, agent_id: str, step_id: str) -> bool:
+    """Whether a part is an agent's to read and replace at a step: it wrote it, or it was written at that step."""
+    return part.get("by") == agent_id or part.get("step") == step_id
+
+
+def own(doc: dict, agent_id: str, step_id: str) -> dict:
+    """The scratchpad as an agent at a step is given it: only the parts that are its own (:func:`is_own`), each part asked by itself
+    (a section's own ``by`` and ``step`` say who wrote in it last). A section with none is not there, and the counts and sizes
+    are of what is left."""
+    sections = {}
+    for k, sec in (doc.get("sections") or {}).items():
+        parts = {pk: p for pk, p in sec["parts"].items() if is_own(p, agent_id, step_id)}
+        if parts:
+            last = max(parts.values(), key=lambda p: p.get("at") or "")
+            sections[k] = {**sec, "parts": parts, "size": sum(p["size"] for p in parts.values()),
+                           **{f: last.get(f) for f in ("at", "by", "step")}}
+    return {**doc, "sections": sections, "count": len(sections), "size": sum(s["size"] for s in sections.values())}
+
+
 def rows(doc: dict) -> list[dict]:
     """Each section, in the order it was first written: ``{name, parts: [{name, size}], size, at, by, step}``. No text."""
     out = []
@@ -131,7 +155,8 @@ def progress_words(doc: dict, expected: int | None = None) -> str:
 
 def write(hub, item_id: str, run_id: str | None, by: dict, step_id: str, section, part, text) -> dict:
     """Keep ``text`` as the part ``part`` of the section ``section`` (both replaced if they were there). Raises :class:`Refusal`,
-    saying which limit it would pass, and changes nothing then. Returns ``{section, part, size, total, sections, replaced}``.
+    saying which limit it would pass, and changes nothing then; a part that is not the writer's own (:func:`is_own`) is not replaced,
+    and no refusal says what is in one. The limits are on the whole item, whoever wrote what it holds. Returns ``{section, part, size, total, sections, replaced}``.
     The change is made against the revision it read, and made again when another write got in first."""
     for problem in (name_problem(section, "section", MAX_NAME),
                     name_problem(part if part is not None else DEFAULT_PART, "part", MAX_PART_NAME)):
@@ -151,7 +176,13 @@ def write(hub, item_id: str, run_id: str | None, by: dict, step_id: str, section
         doc = hub.db.scratch.get(item_id)
         sec = (doc["sections"].get(sk) or {})
         was = (sec.get("parts") or {}).get(pk)
+        if was and not is_own(was, by["id"], step_id):
+            raise Refusal(f"you cannot write part '{part}' of section '{section}': that name is taken there. Keep this under another "
+                          f"part's name, or in another section")
         gain = len(text) - (was["size"] if was else 0)
+        if not all(is_own(p, by["id"], step_id) for p in (sec.get("parts") or {}).values()) and (
+                (not was and len(sec["parts"]) >= MAX_PARTS) or sec["size"] + gain > MAX_SECTION):
+            raise Refusal(f"section '{section}' has no room left for this: keep it in another section")   # its limits, no numbers
         if not was and len(sec.get("parts") or {}) >= MAX_PARTS:
             raise Refusal(f"section '{section}' already has {MAX_PARTS} parts, which is all a section holds: write one of "
                           f"them again, or keep this in another section")

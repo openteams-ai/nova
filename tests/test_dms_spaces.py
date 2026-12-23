@@ -117,7 +117,7 @@ def test_controllers_make_spaces_and_writers_make_folders_and_nobody_else_makes_
     assert hub.records.read("DocumentSpace", space["id"])["name"] == "Quality manual"
     folder = _folder(hub, sam, "Forms", sref)    # a writer of documents makes a folder in it, with no review or signature
     hub.update_record(sam, f"DocumentFolder/{folder['id']}", {"title": "Forms and templates"})
-    assert hub.records.read("DocumentFolder", folder["id"]).get("status") is None
+    assert hub.record_type("DocumentFolder").stages is None and hub.records.read("DocumentFolder", folder["id"])["status"] == "active"
     assert not hub.record_type("DocumentFolder").signatures
     assert any(e["action"] == "record.created" for e in hub.db.events.find({"subject": f"DocumentFolder/{folder['id']}"}))
     assert "document-controller" not in liam["roles"] and "document-author" not in liam["roles"]

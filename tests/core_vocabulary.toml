@@ -25,3 +25,9 @@ Document = "an office document, as a file format"
 
 # Words the neutral organization's portal still shows, and the step that takes each out.
 [portal]
+
+# A file's word that is not the core's own to choose: a standard or a service's own names that an integration speaks.
+[[allow]]
+file = "public_data.py"
+words = ["Agency"]
+reason = "USAspending's own names of the columns it is asked for (Awarding Agency, Awarding Sub Agency); its API takes no others"

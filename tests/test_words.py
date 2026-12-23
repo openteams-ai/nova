@@ -60,3 +60,9 @@ def test_a_failing_block_is_told_in_words_not_class_names():
     with pytest.raises(sandbox.SandboxError) as why:
         sandbox.run_code("def run(input):\n    return {'x': 1 / 0}", {})
     assert "divided by zero" in str(why.value) and "ZeroDivisionError" not in str(why.value)
+
+
+def test_an_object_answered_for_a_text_is_kept_as_its_json():
+    """A model asked for JSON as text may send the object. Undo: take ``str`` of it and the text is Python's, not JSON."""
+    spec = [fields.normalize({"name": "data", "type": "text"})]
+    assert fields.coerce(spec, {"data": {"a": [True, None, "d\u00e9j\u00e0"]}})["data"] == '{"a": [true, null, "d\u00e9j\u00e0"]}'

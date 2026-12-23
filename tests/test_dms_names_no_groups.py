@@ -28,7 +28,7 @@ def test_the_module_ships_schemes_and_no_roles_grants_or_access_classes():
     assert not {"roles", "groups", "grants", "data_classes", "access"} & set(doc)
     assert [s["id"] for s in doc["schemes"]] == ["documents", "document-spaces"]
     assert all(s["name"] and s["description"] for s in doc["schemes"])
-    assert doc["module"]["requires_core"] == "1.80"
+    assert doc["module"]["requires_core"] == "1.91"
     m = packmod.load_module("dms", run_code=False)
     assert m.roles == [] and [d["id"] for d in m.data_classes] == ["documents", "document-spaces"]
 

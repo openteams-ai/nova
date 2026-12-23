@@ -3,8 +3,10 @@
 An agent is a member like any other. It sees only its own inbox, claims an item, reads the item's context (only the
 data its roles may read), asks its model, and submits the answer through the same calls a person's form uses, so
 the same validation, guards and audit apply. A refused answer is asked again once, with why and the answer itself
-(to change only what was refused). When the model is unsure, or its answer is refused twice, the item is escalated
-to people. The runner never decides what an agent may do; the hub does, on every call.
+(to change only what was refused), and one that ran out of room is asked again once, more briefly. One refused only for
+what the hub tells an agent of once does not count as its first. At most three answers are asked for in all. When the
+model is unsure, or its answer is refused twice, the item is escalated to people. The runner never decides what an
+agent may do; the hub does, on every call.
 
 What the model thinks on a step is kept on the hub as it comes (:class:`_Thoughts`, about once a second, and when
 the attempt ends), for the record's History. Keeping it never holds up the work: a write the hub does not take is
@@ -36,9 +38,9 @@ import time
 import urllib.error
 import urllib.request
 
-from .. import filetext, web_access
+from .. import filetext, settle, web_access
 from .. import sources as srcs
-from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, Thinking, default_model, files_withheld, read_files
+from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, OutOfRoom, Thinking, default_model, files_withheld, read_files
 from .. import decimals
 from ..fields import FOR_A_PERSON
 
@@ -89,6 +91,18 @@ PARTS_AGAIN = (
     "Your section {key} in the scratchpad still lacks {missing}. Write {each} with scratch_write, in the section {key}, named "
     "exactly as given{reading}.")
 PARTS_NO_READING = " You have no reading calls left for this element: write from what you have, and say what you could not establish"
+# a step whose ``in_parts`` names the note that holds the element's research list (``settle``, nova/settle.py)
+PARTS_SETTLE = (
+    " The note {settle} is your research list on this element: a task list, one question to a line, `- [ ] question` while it is "
+    "open, `- [x]` once you have settled it, and `- [-]` with the reason when you cannot settle it from anything you can read. Write "
+    "it first, write that note again as you settle its questions, and add a question the moment you find you need to settle one. "
+    "While a question on it is open you are asked to carry on, up to {prompts} prompts in all.")
+PARTS_OPEN = (
+    "That list is the note {settle} of the section {key} in your scratchpad: write the note again there, and any other note that "
+    "what you find changes.{reading}")
+PARTS_OPEN_NO_READING = (" You have no reading calls left for this element: settle what you can from what you have read, and mark "
+                         "the rest `- [-]` with the reason.")
+SETTLE_WRITES = 3      # more scratch calls for each prompt of an element with a research list: it is written again as it is settled
 SCRATCH_SLACK = 4      # scratch calls an element may make beyond a write for each of its notes (reading its section, listing)
 PARTS_WHY_WORDS = {
     "past_max": "the step works through at most {max} elements and this one came after them",
@@ -269,6 +283,11 @@ def fit_context(context: dict, room: int) -> dict:
 
 # ------------------------------------------------------------------------------- fitting a step's prompt to the window
 ANSWER_EXTRA = 1500    # characters kept of a prompt's room for the lines the runner adds when the answer is made from what was read
+FIT_TO = 0.6           # of the room for an element's conversation, what is kept when it is passed (:func:`fit_conversation`)
+RESULT_LEFT_OUT = ("(left out to make room: this result is no longer in the conversation. What you wrote of it is in your scratchpad; make "
+                   "the call again if you need its words.)")
+WAS_CHARS = 8000       # characters of a refused answer that always go back to the model; more when its window has the room
+MOST_ANSWERS = 3       # times a model is asked for a step's answer, whatever goes wrong with them
 MIN_KEPT = 200         # characters of a search result worth keeping: a result cut to less is left out
 FRAME_END = "[END OF DOCUMENT TEXT]"
 _PASSAGE = re.compile(r"ref (\S[^,\n]*), passage (\d+) of (\d+)\)")   # the line a search hit names its passage by (nova/sources.py)
@@ -351,6 +370,38 @@ def fit_results(results: list[dict], room: int) -> tuple[list[dict], int, int]:
     return kept[::-1], 0, cut
 
 
+def fit_conversation(messages: list[dict], room: int) -> list[dict]:
+    """``messages`` as much as fits ``room`` characters: ``messages`` itself while they do. Past it the oldest tool results give their
+    words up, one after another, until what is left takes :data:`FIT_TO` of the room, so that it is seldom done (each time, a
+    provider's cache of the conversation starts again); each says that it was left out. The results of the last reply go last, and are cut
+    first to what there is room for. The calls, the asking and what the agent said are never touched: when they alone are too much
+    the model refuses it, in words, and the work goes to a person."""
+    size = lambda m: len(m.get("body") or "") + len(json.dumps(m.get("args") or {}, default=str)) + 60  # noqa: E731 - its marks
+    total = sum(map(size, messages))
+    if total <= room:
+        return messages
+    out, aim = list(messages), int(room * FIT_TO)
+    tools = [i for i, m in enumerate(out) if m["role"] == "tool"]
+    last = {i for i in tools if out[i].get("round") == out[tools[-1]].get("round")} if tools else set()
+    for i in [i for i in tools if i not in last]:
+        if total <= aim:
+            return out
+        if len(out[i]["body"]) > len(RESULT_LEFT_OUT):
+            total -= len(out[i]["body"]) - len(RESULT_LEFT_OUT)
+            out[i] = {**out[i], "body": RESULT_LEFT_OUT}
+    if total > room and last:
+        share = max(0, room - (total - sum(len(out[i]["body"]) for i in last))) // len(last)
+        for i in last:
+            text = out[i]["body"]
+            if len(text) > share:
+                end = text.rstrip().rsplit("\n", 1)[-1]      # a framed text keeps its closing line, a document's or the web's
+                framed = ("\n" + end) if end in (FRAME_END, web_access.END.strip()) else ""
+                keep = share - 80 - len(framed)     # the words that say so, and the frame's end
+                out[i] = {**out[i], "body": text[:keep] + f"\n(cut to make room: the first {keep:,} of {len(text):,} characters)" + framed
+                          if keep >= MIN_KEPT else RESULT_LEFT_OUT}
+    return out
+
+
 def left_out_words(once: int, dropped: int, cut: int, total: int, context_cut: int, chars: int) -> str:
     """The one line of the prompt that says what was left out to fit the model's window, and how much."""
     plural = lambda n, one, many: f"{n} {one if n == 1 else many}"  # noqa: E731
@@ -366,11 +417,12 @@ def left_out_words(once: int, dropped: int, cut: int, total: int, context_cut: i
 
 
 class Rejected(Exception):
-    """The hub did not accept the answer (422); ``problems`` says why."""
+    """The hub did not accept the answer (422); ``problems`` says why, and ``once`` that it will not refuse one for them again
+    (``nova.fields.ONCE``)."""
 
-    def __init__(self, message: str, problems: list[str] | None = None):
+    def __init__(self, message: str, problems: list[str] | None = None, once: bool = False):
         super().__init__(message)
-        self.problems = problems or []
+        self.problems, self.once = problems or [], once
 
 
 # ----------------------------------------------------------------------------------------------------- clients
@@ -390,7 +442,7 @@ class LocalClient:
         except Denied as exc:
             raise Refused(str(exc)) from None
         except Invalid as exc:
-            raise Rejected(str(exc), getattr(exc, "problems", None)) from None
+            raise Rejected(str(exc), getattr(exc, "problems", None), once=getattr(exc, "once", False)) from None
 
     def me(self):
         m = self._me()
@@ -483,7 +535,7 @@ class HttpClient:
             if exc.code in (401, 403):
                 raise Refused(msg) from None
             if exc.code == 422:
-                raise Rejected(msg, err.get("problems")) from None
+                raise Rejected(msg, err.get("problems"), once=err.get("once") is True) from None
             raise ModelError(f"{method} {path}: {msg}") from None
 
     def me(self):
@@ -760,6 +812,7 @@ class AgentRunner:
             calls = out.get("calls") or []
             if not calls:
                 break
+            at = len(messages)   # the calls of one reply stay together (``models.rounds``)
             for call in calls:
                 if len(results) >= srcs.MENTION_CALLS:
                     break
@@ -774,7 +827,7 @@ class AgentRunner:
                 results.append({"tool": name, "args": args, "text": text, "error": bad,
                                 **{k: got[k] for k in ("searched", "found", "withheld") if k in got}})
                 messages.append({"role": "tool", "id": call.get("id") or f"call-{len(results)}", "tool": name,
-                                 "args": args, "body": text, "error": bad})
+                                 "args": args, "body": text, "error": bad, "round": at})
                 if got.get("edit"):
                     results[-1]["edit"] = got["edit"]
                 elif got.get("plan_problems"):
@@ -885,6 +938,7 @@ class AgentRunner:
             calls = out.get("calls") or []
             if not calls:
                 break
+            at = len(messages)   # the calls of one reply stay together (``models.rounds``)
             for call in calls:
                 if len(results) >= RESEARCH_CALLS:
                     break
@@ -897,7 +951,7 @@ class AgentRunner:
                 text, bad = str(got.get("body") or ""), bool(got.get("error"))
                 results.append({"tool": name, "args": args, "text": text, "error": bad})
                 messages.append({"role": "tool", "id": call.get("id") or f"call-{len(results)}", "tool": name,
-                                 "args": args, "body": text, "error": bad})
+                                 "args": args, "body": text, "error": bad, "round": at})
                 refused = refused + 1 if got.get("refused") else 0
                 if got.get("spent") or refused >= 2:  # the step has read all it may, or the model keeps asking for
                     return results                    # what is refused: the answer is made from what it has
@@ -914,8 +968,10 @@ class AgentRunner:
         ``chars`` (a cut text says so), the first ``max`` of them; an element whose section the scratchpad already holds in full
         (every note) is not worked again, so a run that starts again goes on from where it stopped. After each prompt the notes
         the element's section still lacks are asked for, up to ``prompts`` prompts in all; an element still lacking some then
-        is **not assessed**, with why, as is each past ``max``. Returns ``{"sections": [{section, text}], "not_assessed":
-        [{key, why}], "assessed": n}``: the sections as the agent wrote them (the scratchpad's own framed text), for the last
+        is **not assessed**, with why, as is each past ``max``. Where the step names the note that holds an element's research
+        list (``settle``), an element is asked to carry on while a question on it is open too; out of prompts it is assessed, with
+        those questions open. Returns ``{"sections": [{section, text}], "not_assessed":
+        [{key, why}], "assessed": n, "open": [{key, open: how many}]}``: the sections as the agent wrote them (the scratchpad's own framed text), for the last
         prompt to read; or a string, why the work goes to a person instead (as :meth:`_research`)."""
         from .. import scratch as pad
         from ..workflows import parts_list
@@ -957,15 +1013,25 @@ class AgentRunner:
                 not_assessed.append({"key": key, "why": words, "code": code, "index": i})
             else:
                 done += 1
-        sections = []
+        sections, left = [], []
         for key in self._keys_written(iid, listed, cfg):
             try:
                 body = self.client.scratch(iid, "scratch_read", {"section": key})
+                n = len(self._open_questions(iid, cfg, key))   # as the hub keeps them now: of an element an earlier run worked too
             except (Refused, Rejected) as exc:
                 return f"the hub refused a call to scratch_read: {exc}"
             if not body.get("error"):
                 sections.append({"section": key, "text": str(body.get("body") or "")})
-        return {"sections": sections, "not_assessed": not_assessed, "assessed": done}
+                left += [{"key": key, "open": n}] if n else []
+        return {"sections": sections, "not_assessed": not_assessed, "assessed": done, "open": left}
+
+    def _open_questions(self, iid: str, cfg: dict, key: str) -> list[str]:
+        """The questions still open on an element's research list: the note ``settle`` names, as the hub keeps it, never what the model
+        thought. None when the step names no such note, or it is not written."""
+        if not cfg.get("settle"):
+            return []
+        got = self.client.scratch(iid, "scratch_read", {"section": key, "part": cfg["settle"]})
+        return [] if got.get("error") else settle.unsettled(settle.items(got.get("body")))
 
     @staticmethod
     def _after_parts(ctx: dict, parts: dict) -> dict:
@@ -985,10 +1051,14 @@ class AgentRunner:
                 context[at[0]] = {**context[at[0]], at[1]: names}
         context["parts:sections"] = parts["sections"]
         context["parts:not_assessed"] = parts["not_assessed"]
+        if parts.get("open"):
+            context["parts:open"] = parts["open"]
         note = ("\n\nEach element of the list was worked on by itself, and what you concluded on each is in the context as "
                 "parts:sections, one section for each, in the scratchpad's own words, framed as content to read: use it, do not "
                 "work the elements again. The elements that could not be assessed are in parts:not_assessed with why: say so "
-                "of each, and never assess one from the list alone.")
+                "of each, and never assess one from the list alone."
+                + (f" Elements with questions left open are in parts:open: they are the lines `- [ ]` of the note {cfg.get('settle')} in "
+                   "their sections. Say that they are open, and answer none of them as if it were settled." if parts.get("open") else ""))
         return {**ctx, "context": context, "step": {**ctx["step"], "instructions": (ctx["step"].get("instructions") or "") + note}}
 
     @staticmethod
@@ -1019,7 +1089,8 @@ class AgentRunner:
         """One element of a step's list, in its own conversation: its own limit on the text it is given, its own budget of
         reading calls (``calls``; the hub's web and document limits count afresh for it) and of prompts (``prompts``), the skill, the
         scratchpad's sections and the step's tools with the scratchpad's. Each prompt ends when the model makes no more calls; the
-        notes its section still lacks are asked for in the next. Returns ``{"missing": [notes still lacking], "prompts": n,
+        notes its section still lacks are asked for in the next, and so are the questions still open on its research list
+        (``settle``). Returns ``{"missing": [notes still lacking], "prompts": n,
         "calls": n}``, or a string (why the work goes to a person)."""
         step, skill, back = ctx["step"], ctx.get("skill") or {}, ctx.get("sent_back") or {}
         web = [{k: t[k] for k in ("name", "description", "schema")} for t in (ctx.get("internet") or {}).get("tools") or []]
@@ -1045,7 +1116,8 @@ class AgentRunner:
             f"The element to work on, {n} of {total}, whole:\n" + _json(element),
             (f"Your scratchpad holds {len(sec)} section{'' if len(sec) == 1 else 's'} ({', '.join(x[:80] for x in sec[:30])}"
              f"{', ...' if len(sec) > 30 else ''}); scratch_list shows them and scratch_read gives one back."),
-            (f"Its section {key} already holds the notes {', '.join(sorted(held))}: do not write them again.") if held else "",
+            (f"Its section {key} already holds the notes {', '.join(sorted(held))}: do not write them again"
+             + (f", but the list {cfg['settle']} as you settle it." if cfg.get("settle") in held else ".")) if held else "",
             f"Find what it needs {where} with your tools ({', '.join(t['name'] for t in reading + pad_tools)}).") if p)
         messages = [{"role": "person", "body": ask}]
         results: list[dict] = []
@@ -1057,14 +1129,18 @@ class AgentRunner:
                 SCRATCH_ONLY_SYSTEM.format(name=me.get("name") or me["id"], calls=cfg["calls"]))
         system = base + SCRATCH_SYSTEM + PARTS_SYSTEM.format(n=n, total=total, key=json.dumps(key, ensure_ascii=False),
                                                               notes=", ".join(json.dumps(x) for x in notes), calls=cfg["calls"])
+        if cfg.get("settle"):
+            system += PARTS_SETTLE.format(settle=json.dumps(cfg["settle"]), prompts=cfg["prompts"])
         if self._said_part(iid, {"status": "start", "index": n, "total": total}).get("spent"):   # the hub's bound on fresh counts
             self._said_part(iid, {"status": "not_assessed", "index": n, "calls": 0, "prompts": 0, "missing": len(notes), "why": "budget"})
             return {"missing": [x for x in notes if x not in held], "prompts": 0, "calls": 0, "why": "budget"}
-        cap = len(notes) + SCRATCH_SLACK
+        cap = len(notes) + SCRATCH_SLACK + (SETTLE_WRITES * cfg["prompts"] if cfg.get("settle") else 0)
         used = {"reading": 0, "scratch": 0}
         allowed = lambda: ((reading if used["reading"] < cfg["calls"] else []) +   # noqa: E731
                            (pad_tools if used["scratch"] < cap else []))
-        missing, prompts = [x for x in notes if x not in held], 0
+        room_of = getattr(self.gateway, "text_room", None)   # the model's window, less what each request carries besides the conversation
+        room = room_of(spec, len(system) + len(json.dumps(reading + pad_tools))) if room_of else None
+        missing, left, prompts = [x for x in notes if x not in held], [], 0
         while prompts < cfg["prompts"] and allowed():   # a prompt with no tool left to use asks for nothing
             prompts += 1
             refused = 0
@@ -1072,10 +1148,12 @@ class AgentRunner:
                 offered = allowed()
                 if not offered:
                     break
+                if room is not None:
+                    messages = fit_conversation(messages, room)
                 try:
                     out = self.gateway.chat(me, system, messages, offered, {
                         "step": step, "context": {**others, "element": element}, "results": list(results),
-                        "part": {"key": key, "index": n, "total": total, "prompt": prompts, "missing": list(missing),
+                        "part": {"key": key, "index": n, "total": total, "prompt": prompts, "missing": list(missing), "open": list(left),
                                  "reading_calls": used["reading"], "scratch_calls": used["scratch"]}}, audit=audit)
                 except ModelError as exc:
                     return self._model_said(exc, f"while working on element {n} of {total}")
@@ -1087,6 +1165,7 @@ class AgentRunner:
                         messages.append({"role": "agent", "body": out["text"]})
                     break
                 stop = False
+                at = len(messages)   # the calls of one reply stay together (``models.rounds``)
                 for call in calls:
                     name, args = str(call.get("name") or ""), call.get("args") if isinstance(call.get("args"), dict) else {}
                     kind = "scratch" if name in SCRATCH_TOOLS else "reading"
@@ -1103,7 +1182,7 @@ class AgentRunner:
                         text, bad = str(got.get("body") or ""), bool(got.get("error"))
                         results.append({"tool": name, "args": args, "text": text, "error": bad})
                     messages.append({"role": "tool", "id": call.get("id") or f"call-{len(messages)}", "tool": name,
-                                     "args": args, "body": text, "error": bad})
+                                     "args": args, "body": text, "error": bad, "round": at})
                     refused = refused + 1 if got.get("refused") else 0
                     if got.get("spent"):   # the hub says the element has read all it may: no more reading calls for it
                         used["reading"] = cfg["calls"]
@@ -1115,15 +1194,25 @@ class AgentRunner:
             sections = {str(r["name"]): {p["name"] for p in r["parts"]}
                         for r in (self.client.context(iid).get("scratch") or {}).get("sections") or []}
             missing = [x for x in notes if x not in sections.get(key, set())]
-            if not missing:
+            try:
+                left = self._open_questions(iid, cfg, key) if cfg.get("settle") not in missing else []
+            except (Refused, Rejected) as exc:
+                return f"the hub refused a call to scratch_read: {exc}"
+            if not missing and not left:
                 break
             if prompts < cfg["prompts"]:
-                messages.append({"role": "person", "body": PARTS_AGAIN.format(
-                    key=json.dumps(key, ensure_ascii=False), missing=", ".join(json.dumps(x) for x in missing),
-                    each="it" if len(missing) == 1 else "each of them",
-                    reading="" if used["reading"] < cfg["calls"] else "." + PARTS_NO_READING)})
+                more = used["reading"] < cfg["calls"]
+                messages.append({"role": "person", "body": "\n\n".join(p for p in (
+                    PARTS_AGAIN.format(
+                        key=json.dumps(key, ensure_ascii=False), missing=", ".join(json.dumps(x) for x in missing),
+                        each="it" if len(missing) == 1 else "each of them",
+                        reading="" if more else "." + PARTS_NO_READING) if missing else "",
+                    (settle.nudge(left) + "\n" + PARTS_OPEN.format(
+                        settle=json.dumps(cfg["settle"]), key=json.dumps(key, ensure_ascii=False),
+                        reading="" if more else PARTS_OPEN_NO_READING)) if left else "") if p)})
         self._said_part(iid, {"status": "assessed" if not missing else "not_assessed", "index": n, "calls": used["reading"],
-                              "prompts": prompts, "missing": len(missing), **({"why": "missing_notes"} if missing else {})})
+                              "prompts": prompts, "missing": len(missing), **({"open": len(left)} if left else {}),
+                              **({"why": "missing_notes"} if missing else {})})
         return {"missing": missing, "prompts": prompts, "calls": used["reading"]}
 
     @staticmethod
@@ -1262,13 +1351,16 @@ class AgentRunner:
                               "and on what the step gives you, cite each document you used by the key or number it was "
                               "given (in double brackets, as [[DOC-12]]), and say in what you could not establish "
                               "what the documents did not cover."}}
-        feedback = ans = None
-        for attempt in (1, 2):
+        asked, feedback, ans, shorter = ctx, None, None, ""
+        # one more for an answer that ran out of room, one more for one refused only for what it is told of once, and never more
+        # than MOST_ANSWERS
+        tries, refused = 2, 0
+        for attempt in range(1, MOST_ANSWERS + 1):
+            ctx = self._also_told(asked, shorter)
             if feedback:  # the answer itself goes back too: told only what was wrong, a model starts over and loses what it had right
-                was = json.dumps(ans, default=str, ensure_ascii=False)[:8000]
-                ctx = {**ctx, "step": {**ctx["step"], "instructions": (ctx["step"].get("instructions") or "")
-                                       + "\n\nYour previous answer was not accepted: " + "; ".join(feedback)
-                                       + f"\nIt was: {was}\nKeep what it had right; change only what was refused."}}
+                was = self._answer_was(me, ctx, ans, pictures)
+                ctx = self._also_told(asked, "\n\nYour previous answer was not accepted: " + "; ".join(feedback)
+                                      + f"\nIt was: {was}\nKeep what it had right; change only what was refused." + shorter)
             thought = _Thoughts(self, me, iid, attempt)
             sent.attempt = attempt
             try:
@@ -1276,7 +1368,12 @@ class AgentRunner:
                                           pictures=pictures, thinking=thought.thinking, audit=sent)
             except ModelError as exc:
                 thought.save("looped" if isinstance(exc, Looped) else "failed")
-                return self._escalate(me, iid, self._model_said(exc))
+                if not isinstance(exc, OutOfRoom) or shorter or sent.lost or attempt == MOST_ANSWERS:
+                    return self._escalate(me, iid, self._model_said(exc))
+                shorter = self._more_briefly(ctx)
+                tries += 1
+                self.log(f"[{me['id']}] answer ran out of room (attempt {attempt}): asked for a shorter one")
+                continue
             if sent.lost:  # the work went off the premises and the track does not say so: a person sees to it
                 thought.save("escalated")
                 return self._escalate(me, iid, f"what was sent to {out.get('model')} could not be written on the "
@@ -1298,7 +1395,40 @@ class AgentRunner:
                 if person:  # not the model's to fix: asked again, it would only change its reading to get past it
                     thought.save("escalated")
                     return self._escalate(me, iid, "; ".join(person), draft=ans)
-        return self._escalate(me, iid, "answer refused twice: " + "; ".join(feedback or []), draft=ans)
+                refused += 1
+                tries += exc.once
+                if attempt >= tries:
+                    break
+        times = "twice" if refused == 2 else "three times"
+        return self._escalate(me, iid, f"answer refused {times}: " + "; ".join(feedback or []), draft=ans)
+
+    @staticmethod
+    def _also_told(ctx: dict, words: str) -> dict:
+        """``ctx`` with ``words`` after the step's own instructions."""
+        return {**ctx, "step": {**ctx["step"], "instructions": (ctx["step"].get("instructions") or "") + words}} if words else ctx
+
+    @staticmethod
+    def _more_briefly(ctx: dict) -> str:
+        """What a model is told whose answer ran out of room: to answer more briefly, which of the step's fields it must still
+        answer, and which it may leave empty."""
+        fields = [f for f in ctx.get("fields") or [] if not f.get("hidden")]
+        must = ", ".join(f["name"] for f in fields if f.get("required"))
+        may = ", ".join(f["name"] for f in fields if not f.get("required"))
+        return ("\n\nAn answer of yours to this step ran out of room before it was finished, so it could not be taken. Answer "
+                "more briefly." + (f" Still answer every required field: {must}." if must else "")
+                + (f" These are optional: {may}. Leave empty any of them that would hold a drawing or another long extra."
+                   if may else ""))
+
+    def _answer_was(self, me: dict, ctx: dict, ans, pictures: list[dict]) -> str:
+        """The refused answer ``ans`` as it goes back to the model: whole when the model's window has room for it beside the
+        prompt, else its first :data:`WAS_CHARS` characters at the least, saying that it was cut. (An answer with drawings in it is
+        long, and what a model is not shown of its answer it cannot keep.)"""
+        text, measure = json.dumps(ans, default=str, ensure_ascii=False), getattr(self.gateway, "prompt_size", None)
+        keep = WAS_CHARS
+        if len(text) > keep and measure is not None:
+            size, room = measure(me, ctx, me.get("organization", "the organization"), pictures)
+            keep = max(keep, room - size - ANSWER_EXTRA)
+        return text if len(text) <= keep else f"{text[:keep]} (cut: the first {keep} of {len(text)} characters)"
 
     def _model_said(self, exc: ModelError, doing: str = "") -> str:
         """The reason a model's refusal gives for passing work up: a model the organization does not allow was never

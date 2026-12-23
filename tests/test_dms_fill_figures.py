@@ -197,23 +197,25 @@ def test_the_figure_and_its_caption_are_centred_and_stay_together_and_the_number
     said_in = {words(r): r for r in runs if words(r)}
     assert list(said_in) == ["Figure ", "1", ".", " The route"]
     assert all("<w:b/>" in said_in[w] for w in ("Figure ", "1", ".")) and "<w:b/>" not in said_in[" The route"]
-    assert all('<w:sz w:val="18"/>' in r for r in runs)                 # no styles: text of 10 points, a caption of 9
+    assert all('<w:sz w:val="20"/>' in r for r in runs)                 # no styles: text of 10 points, and the caption the same
     cx, cy = map(int, re.search(r'<wp:extent cx="(\d+)" cy="(\d+)"', picture).groups())
     assert cx == (12240 - 2880) * 635 and cy == round(cx / 2)           # the page's text width, in the figure's shape
 
 
-SIZED = [("its own run", '<w:r><w:rPr><w:sz w:val="30"/></w:rPr><w:t>Words.</w:t></w:r>', "", "", 28),
+SIZED = [("its own run", '<w:r><w:rPr><w:sz w:val="30"/></w:rPr><w:t>Words.</w:t></w:r>', "", "", 30),
          ("its paragraph's style", "<w:r><w:t>Words.</w:t></w:r>", '<w:pPr><w:pStyle w:val="Body"/></w:pPr>',
           '<w:style w:type="paragraph" w:styleId="Body"><w:basedOn w:val="Base"/></w:style>'
-          '<w:style w:type="paragraph" w:styleId="Base"><w:rPr><w:rFonts w:ascii="Carlito"/><w:sz w:val="22"/></w:rPr></w:style>', 20),
+          '<w:style w:type="paragraph" w:styleId="Base"><w:rPr><w:rFonts w:ascii="Carlito"/><w:sz w:val="22"/></w:rPr></w:style>', 22),
          ("the default style", "<w:r><w:t>Words.</w:t></w:r>", "",
-          '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:rPr><w:sz w:val="24"/></w:rPr></w:style>', 22),
+          '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:rPr><w:sz w:val="24"/></w:rPr></w:style>', 24),
          ("the document's defaults", "<w:r><w:t>Words.</w:t></w:r>", "",
-          '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="26"/></w:rPr></w:rPrDefault></w:docDefaults>', 24)]
+          '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="26"/></w:rPr></w:rPrDefault></w:docDefaults>', 26)]
 
 
 @pytest.mark.parametrize("why,run,ppr,styles,half", SIZED, ids=[c[0] for c in SIZED])
-def test_a_caption_is_one_point_smaller_than_the_text_of_its_field(tree, why, run, ppr, styles, half):
+def test_a_caption_is_as_large_as_the_text_of_its_field(tree, why, run, ppr, styles, half):
+    """Undo: write it a point smaller, and a document whose text is at the smallest size its package allows is over the limit
+    with its first figure."""
     hub = tree
     held = (f'<w:p>{ppr}<w:sdt><w:sdtPr><w:tag w:val="approach"/></w:sdtPr><w:sdtContent>{run}</w:sdtContent></w:sdt></w:p>')
     data = docx(held, extra={"word/styles.xml": f'<w:styles {W}>{styles}</w:styles>'} if styles else None)
@@ -221,6 +223,7 @@ def test_a_caption_is_one_point_smaller_than_the_text_of_its_field(tree, why, ru
     said = figure_under(hub, out, "approach")[1]
     assert set(re.findall(r'<w:sz w:val="(\d+)"/>', said)) == {str(half)}
     assert ('w:ascii="Carlito"' in said) == ("Carlito" in styles)
+    assert lib(hub).package_fields._format_of(out, {"size": half / 2}, "The document") == []
 
 
 def test_the_source_is_kept_in_the_file_and_not_on_the_record(tree, fake):

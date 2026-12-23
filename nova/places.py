@@ -149,12 +149,15 @@ class Places:
         return None
 
     def closed(self, ref: str) -> bool:
-        """Whether the place takes nothing new: sealed in its lifecycle, or closed by its type's ``adds_when``."""
+        """Whether the place takes nothing new: put aside (a folder removed), sealed in its lifecycle, or closed by its type's
+        ``adds_when``."""
         hub = self.hub
         rec = self.get(ref)
         rt = hub.type_for(self.type_of(ref), rec) if rec else None
         if rt is None:
             return False
+        if hub.is_gone(rec, rt):
+            return True
         lc = rt.lifecycle
         if schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):
             return True
