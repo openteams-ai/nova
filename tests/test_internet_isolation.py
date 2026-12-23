@@ -143,7 +143,7 @@ def test_the_table_is_read_strictly_and_each_refusal_says_why():
                       ({**ok, "agents": "bot"}, "internet.agents is a list"),
                       ({**ok, "allow_domains": ["https://python.org/x"]}, "host suffixes"),
                       ({**ok, "search": {"provider": "google"}}, "provider is searxng or none"),
-                      ({**ok, "search": {"provider": "searxng"}}, "SearXNG instance answers"),
+                      ({**ok, "search": {"provider": "searxng", "url": "search.example"}}, "SearXNG instance answers"),
                       ({**ok, "mcp": [{**ok["mcp"][0], "agents": ["other"]}]}, "other is not in the agents with internet access"),
                       ({**ok, "mcp": [{**ok["mcp"][0], "agents": []}]}, "agents is the list of web agents"),
                       ({**ok, "mcp": [{**ok["mcp"][0], "tools": []}]}, "tools is the list of the tool names allowed, "

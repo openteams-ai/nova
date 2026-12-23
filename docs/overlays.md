@@ -199,7 +199,7 @@ What an overlay says:
   `choice` with its `choices`), a `help` and `required`. Settings
   shows the group on a page of its own and proposes a change to its fields, which a second policy owner approves
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
-  top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (the people page does not offer it to one). Both together is a problem in the pack.
+  top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (the people page does not offer it to one). Late work of such a group is still taken over by a person of the group its step passes it up to (`escalate_to`). Both together is a problem in the pack.
 - **Words for a module**: `types.<TypeId>` (below).
 - **Leaving out of a module**: `leave_out` names workflows (and the types and views that exist only for them) of the modules it
   uses that this organization never installs (below).

@@ -571,7 +571,8 @@ def search(query: str, cfg: dict, *, limit: int = 8) -> list[dict]:
         raise Blocked(f"web search provider {provider!r} is not supported (use \"searxng\" or \"none\")")
     base = str(s.get("url") or "").strip()
     if not base:
-        raise Blocked("web search has no url: set [internet.search] url to the SearXNG instance")
+        raise Blocked("web search has no address: the organization names none ([internet.search] url) and the server names none that "
+                      "can be asked (NOVA_SEARCH_URL)")
     query = (query or "").strip()
     if not query:
         raise Failed("a search needs words to search for")
