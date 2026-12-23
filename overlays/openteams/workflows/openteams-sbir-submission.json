@@ -109,6 +109,8 @@
           "assign_to": "{{record.sme}}",
           "skill": "openteams-sbir-fill",
           "risk": "low",
+          "internet": ["search", "fetch", "mcp:public-data"],
+          "internet_optional": true,
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
           "context": [

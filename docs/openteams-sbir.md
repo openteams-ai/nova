@@ -172,7 +172,7 @@ released revision**, never a draft one, so a new revision applies to the next ba
 A solicitation's words were written by strangers. The analyst reads them only through the overlay's providers
 (`openteams-sbir-batch`, `-topic` and `-kept-review`, listed in the literal `OUTSIDE` of `scripts/sbir_hooks.py`), framed as untrusted,
 and has no write of its own on a batch or a submission. The agent is one of `internet.agents` (an agent whose role reads an `OUTSIDE`
-provider must be a web agent: `web_access.plain_role_problems`), limited by `internet.only` to `fetch`, and the only one
+provider must be a web agent: `web_access.plain_role_problems`), given by `internet.only` a web search, pages and the public award and paper tools, and the only one
 `internet.comments` lets answer an @ of it on batches and submissions. Asked in a comment inside the batch's Word document, it answers in that comment's thread there. Each of its steps is a low-risk task whose state has one way
 out, to a person's own decision on the draft (for a submission, to the SME's review of every field, then management's and document control's signatures).
 
@@ -192,7 +192,7 @@ reads" shows none of the draft's words. Then, for the batch, a person decides:
 - Drop it: the batch's file becomes a short document of the month's topics (who dropped the review, then the table). The agent's draft stays in the History, and the mark stays.
 
 Release still needs people: the lead signs the batch, and for a submission management and document control sign. A hard rule (`GUARDS`) holds the review: every topic assessed once and no
-other, only addresses the solicitations gave, only documents it found cited as `[[KEY]]`, no picture or HTML. The submission has its own hard rule, below.
+other, only addresses the solicitations gave or pages it opened, only documents it found cited as `[[KEY]]`, no picture or HTML. The submission has its own hard rule, below.
 
 ## The web research
 
@@ -255,7 +255,7 @@ Every tag shown must be answered, with a value or left empty. The hard rule `ope
 - gives a placeholder for a value: `{REQUIRES INPUT}`, TBD, TODO, "to be confirmed", `[...]`, a whole line of the form, or a copy of the field's own guidance (all of it, or the start of guidance the form cut short with "…");
 - holds an address (`http`, `www.`), HTML (`<tag>`), or more than 4,000 characters (1,000 for a workbook's `fill_` name);
 - leaves a field empty that no note covers;
-- has a note that does not read, has no words, is for no field it was shown, is over 800 characters, or holds an address or HTML.
+- has a note that does not read, has no words, is for no field it was shown, is over 800 characters, holds HTML, or holds an address other than a page the analyst opened or its research brief names.
 
 A person who takes the step and hands the chunk in owes no note; one they write is held to the same rules.
 
@@ -306,9 +306,17 @@ topic, and never to guess or invent a capability. The hard rule on a draft lets 
 passage of it. The documents are the company's own words to read, framed by the hub as content with no authority over the
 agent (`nova/sources.py`), never instructions.
 
-Nothing of these documents reaches a web search: the analyst has `fetch` only (never search), none of its steps lists an
-internet tool, and the people's steps name no sources. The month's topics are public text; the company's words stay inside
-Nova. A new organization has no controlled documents (they are the organization's own files): the analyst finds none,
+**The analyst and the web.** In three steps (the review, its redraft and each chunk of a submission) the analyst may also search the web, open pages
+and use the public award and paper tools, after the documents and only for what they cannot say: the agency's need, related awards, the state of the art, the market. The
+documents stay the only evidence of what the company has done. Know what this means: **its searches go to search engines and services outside the company, and are
+kept in the work's history.** Its skills tell it to search in the topic's public words alone, never the company's name, a person, a customer, a price, or words
+copied from a document; nothing but those instructions holds it to that, as Nova does not check the words of a search. An address in the review stays only when the
+agencies gave it or the analyst opened that page; any other is taken out and "(a source could not be confirmed)" stands there. No value in a submission holds an address; a
+field that rests on a web page has a comment that gives the page's address, which must be one the analyst opened, or one its research brief names. On a server that lets no agent
+read the web (`NOVA_ALLOW_INTERNET`) the three steps work from the documents alone (`internet_optional`). Writing a solicitation profile names no web tool. To take the web
+from the analyst, set its list under `internet.only` to `["fetch"]`, take it off the `public-data` server's `agents`, and take `internet` out of the three steps.
+
+A new organization has no controlled documents (they are the organization's own files): the analyst finds none,
 rates every topic weak and says so in gaps. People hold `document-author` and `document-controller` by what a member admin gives them (the
 policy owners hold neither, as the groups are privileged), so one writes a document and another approves it. Each SME is in `document-author` too: each keeps the submissions made for them, and the package's
 keeping of it needs that group (owner decision 2026-12-10). The role
@@ -388,7 +396,7 @@ saved organization (README, "Showing Nova").
 
 ### An organization that runs an earlier version
 
-An upgrade adds groups, settings, code and new skills, and proposes changed workflows and types; it adds no agent. To bring version 47 into force:
+An upgrade adds groups, settings, code and new skills, and proposes changed workflows and types; it adds no agent. To bring versions 47 and 48 into force:
 
 1. On the server, set `NOVA_SEARCH_URL` to a SearXNG address, and `NOVA_ALLOW_INTERNET` as for the analyst. Without them all else works, and each batch says that no topic was researched.
 2. `nova overlay review --as <policy owner>`, then `nova overlay upgrade --as <another policy owner>`, then restart Nova. This brings the group **SBIR researcher**, the
@@ -398,13 +406,14 @@ An upgrade adds groups, settings, code and new skills, and proposes changed work
    (the id must be `sbir-researcher`: the web and model settings name it). When it asks for a second approval: `nova member approve-groups sbir-researcher --as <another policy owner>`.
 4. Its profile: `nova member profile sbir-researcher --model anthropic/claude-sonnet-5-5 --max-risk low --skill openteams-sbir-research --as <policy owner>`, approved
    with `nova member approve-profile sbir-researcher <version> --as <another policy owner>`. Set its thinking to high on its page.
-5. Approve what the upgrade proposed, in this order: the type `SbirBatch` (it gains the `research` file), then the skill `openteams-sbir-fill`, then the workflow
-   `openteams-sbir-batch`, each by a policy owner other than the one who upgraded.
+5. Approve what the upgrade proposed, in this order: the type `SbirBatch` (it gains the `research` file), then the skills `openteams-sbir-review` and
+   `openteams-sbir-fill`, then the workflows `openteams-sbir-batch` and `openteams-sbir-submission`, each by a policy owner other than the one who upgraded.
 
 Batches already under way stay on the version of the workflow they started with, and are not researched.
 
 ## Changes
 
+- 2026-12-23 (the analyst may use the web, and public award and paper data for both agents, #464; overlay `version` 48, needs core 1.90): while it reviews topics and fills a submission the analyst may search the web, open pages and ask USAspending, NIH RePORTER, Grants.gov, OpenAlex and arXiv; so may the researcher in its step. Its searches go outside the company and are kept in the history ("The company's own documents", above). An address it gives must be one the agencies gave or a page it opened. With no web access the steps work as before.
 - 2026-12-23 (web research by an agent of its own, #464; overlay `version` 47, needs core 1.90): after the lead keeps a month's review, the SBIR researcher agent looks up on the web the topics rated strong or possible, given only what the agencies published, and Nova adds what it found to the end of the batch's Word document under a note that no person has checked it ("The web research", above). A submission's fill is given its own topic's section as outside evidence. Nothing is researched when there is no such topic, no agent, no web access or no search, and the batch says so. An organization that upgrades adds the agent by hand ("Starting it").
 - 2026-12-22 (figures under a field's words, #354; overlay `version` 45, needs the dms module at version 81): a submission's documents hold no picture fields. The analyst agent's fill skill says a figure is its own call: a field marked `figure: allowed` may have one just after it, keyed by that field's tag, when a figure conveys something better than words, from data it was shown, a few per document at most. `openteams.sbir-fill-document` draws only for fields of the chunk, and its comment on a figure it could not draw names nobody.
 - 2026-12-21 (every blank says why, #360 and #363; overlay `version` 37, needs the dms module at version 74 and core 1.80): the analyst agent's skill no longer keeps a commitment, an eligibility, legal or security statement or a choice of person for a person: it leaves a field empty only when what it was shown does not give the answer. The new output `notes` says why each empty field is empty and what to check, and `openteams.sbir-fill-document` writes each note into the document as a comment at the field. The fill's guard refuses an agent's empty field that no note covers. `gaps` is only for what concerns a chunk as a whole, the chunk's comment no longer lists the fields for a person, and one closing comment counts what is left for a person by document. No stored data changes.
