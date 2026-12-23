@@ -989,7 +989,8 @@ with a button per edge (unsigned).
 - `"review_of": "draft"`: the person sees earlier work's output as a draft, prefilled into the form.
 - `"persons_only": true`: agents may not take it.
 - `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
-  plain skill task for a group a web agent is in may say it. It is read in a first stage of at most 100 calls and 24000 characters,
+  plain skill task for a group a web agent is in may say it. It is read in a first stage of at most 100 calls and 24000 characters
+  (`web_chars` for each element of a list worked in parts),
   of addresses the step has already seen, before the agent answers. See "An agent that reads outside words" below.
 - `"internet_optional": true` (beside `internet` only): the step can be done without the web. While the server's internet access is
   off, a step that names `internet` waits for a person; one that says this is still done by an agent, which is given no internet
@@ -1002,7 +1003,7 @@ with a button per edge (unsigned).
 - `"sources_for": "{{record.keeper}}"`: whom the sources are read for, a template as `assign_to` (else whoever started the run).
 - `"scratch": true` (or `{"expected": 30}`, how many sections the agent is to write; plain skill tasks): the agent keeps its work
   in a scratchpad with the item. See "A scratchpad on a step" below.
-- `"in_parts": {"over": "provider:topics", "key": "topic", "notes": [...], "calls": 12, "prompts": 3, "chars": 20000, "max": 50}`
+- `"in_parts": {"over": "provider:topics", "key": "topic", "notes": [...], "calls": 12, "prompts": 3, "chars": 20000, "web_chars": 24000, "max": 50}`
   (plain skill tasks, never with `for_each`): the agent works through a list the step reads one element at a time. See "Working
   through a list in parts" below.
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
@@ -1078,7 +1079,9 @@ who may not see the item does not see it.
   may not see cannot be replaced. The limits are still the whole item's: give two steps' sections names of their own.
 - **And the rest of the run.** The same holds for what a step answered: an agent that asks for the run, the track, the queue or
   the item is given the data of the steps whose work it may take, and of a step its own step lists whole in `context` (`"review"`,
-  not `"review.summary"`, which gives that field alone). Of any other step, and of every automation, it is told that it was done, not
+  not `"review.summary"`, which gives that field alone). A Note a person leaves with an answer goes with the work to the next one, an
+  agent too; an agent with internet access gets it only when its step names the step it was left on in `context` (whole or a field
+  of it), or could do that step itself. Of any other step, and of every automation, it is told that it was done, not
   what it said. What people see does not change.
 - **On the track.** Each write is `agent.scratch` on the item: the section, the part and its size, never the words. A refused call
   is there too, with why.
@@ -1095,7 +1098,8 @@ conclusions are kept there.
 - `notes`: the parts each element's section is to hold, written by the agent as parts named exactly so (1 to 12, one line each).
 - Budgets for each element, all with defaults: `calls` (reading calls on the web or the documents, 12; the scratchpad's calls come
   on top, a few more than one for each note), `prompts` (3), `chars` (20,000: the element is given whole up to this, a longer
-  text in it cut and marked "(cut: the first N of M characters)") and `max` (50 elements a step; the rest are listed as not
+  text in it cut and marked "(cut: the first N of M characters)"), `web_chars` (24,000: the characters of web results the element may
+  read, which the hub counts and holds; one result has at most 8,000) and `max` (50 elements a step; the rest are listed as not
   assessed). The web's and the documents' per-step limits count afresh for each element, but the hub bounds that: a visit to the
   step gives a fresh count to at most `max` + 2 starts (the 2 for an element started again after a crash; a release and
   re-claim inside the visit is the same visit), so a step's reading is at most (`max` + 2) times what one element may read.
@@ -1110,7 +1114,7 @@ conclusions are kept there.
   elements not assessed and why (`parts:not_assessed`), and writes the step's answer. The list is given to it by keys only.
 - The workflow is refused, when it is read, if `over` is not an entry the step reads (or a field of one), `key` or `notes` is
   missing or a note is not a name a part can have, a budget is not a whole number in range (`calls` 1 to 100, `prompts` 1 to 10,
-  `chars` 500 to 100,000, `max` 1 to 100), the step is not a plain skill task an agent does, or it has `for_each`.
+  `chars` 500 to 100,000, `web_chars` 1,000 to 200,000, `max` 1 to 100), the step is not a plain skill task an agent does, or it has `for_each`.
 - On the track each element is `agent.parts`: its number, how many calls and prompts it took and how many notes were missing, and
   for one not assessed a reason word; never a key or a word of the work. The scratchpad's progress is "n of the elements".
 

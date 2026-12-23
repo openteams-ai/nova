@@ -198,7 +198,7 @@ def parts(**more):
 def test_a_step_names_in_parts_with_the_defaults_filled_in_and_it_turns_the_scratchpad_on():
     step = wfmod.parse(flow(parts())).step("look")
     assert step.in_parts == {"over": "provider:desk-items.items", "key": "name", "notes": ["a", "b"], "calls": 12, "prompts": 3,
-                             "chars": 20000, "max": 50}
+                             "chars": 20000, "web_chars": web_access.MAX_TOTAL, "max": 50}
     assert step.scratch == {}
     plain = wfmod.parse(flow(parts(over="input.list", calls=5, prompts=1, chars=800, max=2) + ', "scratch": {"expected": 9}')).step("look")
     assert (plain.in_parts["calls"], plain.in_parts["max"], plain.scratch) == (5, 2, {"expected": 9})
@@ -218,6 +218,8 @@ def test_a_step_names_in_parts_with_the_defaults_filled_in_and_it_turns_the_scra
     (parts(calls=101), "in_parts.calls is a whole number"),
     (parts(prompts=11), "in_parts.prompts is a whole number"),
     (parts(chars=100), "in_parts.chars is a whole number"),
+    (parts(web_chars=999), "in_parts.web_chars is a whole number from 1000 to 200000"),
+    (parts(web_chars=200001), "in_parts.web_chars is a whole number"),
     (parts(max=101), "in_parts.max is a whole number"),
     (parts(max=True), "in_parts.max is a whole number"),
     (parts(max="3"), "in_parts.max is a whole number"),

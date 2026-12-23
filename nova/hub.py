@@ -12030,7 +12030,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             o = old_steps.get(s.id)
             if s.in_parts and (not o or o.in_parts != s.in_parts):
                 notes.append(f"'{s.title}' has an agent work through {s.in_parts['over']} one element at a time, at most "
-                             f"{s.in_parts['max']}, each with its own reading calls and prompts: an element it cannot finish is "
+                             f"{s.in_parts['max']}, each with its own reading calls and prompts"
+                             + (f" and at most {s.in_parts['web_chars']:,} characters of the web" if s.internet else "") + f": an element it cannot finish is "
                              f"listed as not assessed.")
         for s in new.steps:
             o = old_steps.get(s.id)

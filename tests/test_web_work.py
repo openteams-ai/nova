@@ -767,6 +767,7 @@ def reading(monkeypatch):
         context=lambda m, i: {"context": {"input": {"note": "also see https://given.example/page"}}})
     for name in ("_internet_state", "_internet_reserve", "_internet_keep", "internet", "_pages_of"):
         setattr(eng, name, types.MethodType(getattr(Engine, name), eng))
+    eng._web_most = Engine._web_most
     ran, eng.pad = [], ["x" * 5000]   # what each result is padded with
     monkeypatch.setattr(web_access, "work_barred", lambda *a, **kw: None)
     monkeypatch.setattr(web_access, "step_tools", lambda *a, **kw: [SEARCH, FETCH])
@@ -803,7 +804,7 @@ def test_the_newest_addresses_are_kept_and_one_that_a_later_search_names_may_be_
     assert eng._internet_reserve(store.items.get("i1"))
 
     def told(*urls):
-        eng._internet_keep(store.items.get("i1"), {}, " ".join(urls))
+        eng._internet_keep(store.items.get("i1"), " ".join(urls))
         return store.items.get("i1")["internet_seen"]["urls"]
     for n in range(0, len(said), 10):
         got = told(*said[n:n + 10])
@@ -815,7 +816,7 @@ def test_the_newest_addresses_are_kept_and_one_that_a_later_search_names_may_be_
     store.items.set("i1", {"step_started_at": "t1"})        # the step was left while it read: nothing of it is kept
     item = {**store.items.get("i1"), "step_started_at": "t0"}
     store.items.set("i1", {"internet_seen": {"since": "t1", "step": "write", "urls": [], "calls": 1, "chars": 0}})
-    assert eng._internet_keep(item, {}, said[0]) == "" and store.items.get("i1")["internet_seen"]["urls"] == []
+    assert eng._internet_keep(item, said[0]) == "" and store.items.get("i1")["internet_seen"]["urls"] == []
 
 
 def test_an_address_in_the_step_s_words_is_read_as_the_text_is_written(reading):
@@ -856,7 +857,8 @@ def test_a_step_reads_at_most_so_many_characters_in_all_and_the_last_result_is_c
     assert rows["i1"]["internet_seen"]["calls"] == 5   # the ones refused for the characters are not counted
 
 
-def test_calls_made_together_cannot_pass_the_cap_on_calls_or_on_characters(store):
+@pytest.mark.parametrize("most", [(), (61000,)])   # a step's own limit, and one an element of a list has (in_parts.web_chars)
+def test_calls_made_together_cannot_pass_the_cap_on_calls_or_on_characters(store, most):
     """The counts are taken in one update on the database each, so calls that arrive at once (a remote runner's) get
     exactly the calls and the characters the step has, never more."""
     import threading
@@ -870,15 +872,15 @@ def test_calls_made_together_cannot_pass_the_cap_on_calls_or_on_characters(store
     got, kept = [], []
 
     def call():
-        if eng._internet_reserve(item):
+        if eng._internet_reserve(item, *most):
             got.append(1)
-            kept.append(len(eng._internet_keep(item, {"kept": []}, "x" * 5000)))
+            kept.append(len(eng._internet_keep(item, "x" * 5000, *most)))
     threads = [threading.Thread(target=call) for _ in range(24)]
     [t.start() for t in threads]
     [t.join() for t in threads]
     seen = store.items.get("i1")["internet_seen"]
     assert len(got) <= web_access.MAX_CALLS and seen["calls"] == len(got)
-    assert sum(kept) == seen["chars"] == min(5000 * len(got), web_access.MAX_TOTAL)
+    assert sum(kept) == seen["chars"] == min(5000 * len(got), *(most or (web_access.MAX_TOTAL,)))
     # and the cap on calls alone, with nothing read
     store.items.set("i1", {"internet_seen": {"since": "t0", "step": "write", "urls": [], "calls": 0, "chars": 0}})
     got.clear()

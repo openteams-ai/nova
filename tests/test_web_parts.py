@@ -12,7 +12,7 @@ from nova import web_access
 from test_web_two_agents import FLOW, SCOUT, SCRIBE, bot, org
 
 ITEMS: list = []
-PARTS = {"over": "provider:ropes.items", "key": "name", "notes": ["found"], "calls": 40, "max": 6}
+PARTS = {"over": "provider:ropes.items", "key": "name", "notes": ["found"], "calls": 40, "web_chars": 30000, "max": 6}
 
 
 @pytest.fixture(scope="module")
@@ -109,3 +109,18 @@ def test_a_start_past_the_bound_gives_the_element_neither_a_count_nor_its_addres
     assert s.start(2)["spent"]
     assert not s.call("web_fetch", url="https://maker.example/hemp")["error"]
     assert refused(s.call("web_fetch", url="https://maker.example/nylon"))
+
+
+def test_an_element_reads_as_many_characters_of_the_web_as_the_step_says_and_the_hub_holds_it_to_them(shop):
+    s = shop
+    s.start(1)
+    s.web.pages["https://maker.example/hemp"] = {"text": "x" * 7000}
+    got = [s.call("web_fetch", url="https://maker.example/hemp") for _ in range(7)]
+    assert sum(len(g["body"]) for g in got if not g["error"]) == s.kept()["chars"] == 30000 > web_access.MAX_TOTAL
+    last = [g for g in got if g["error"]]
+    assert last and all(g["spent"] and "read as much as this step allows" in g["body"] for g in last)
+    s.start(2)                                                            # the next element has as many of its own
+    assert not s.call("web_fetch", url="https://maker.example/nylon")["error"]
+    notes = s.h.agent_impact_of(None, s.h.workflow(FLOW)[0])
+    assert any("at most 30,000 characters of the web" in n for n in notes)
+    assert s.h.engine._web_most(types.SimpleNamespace(internet=["fetch"], in_parts=None)) == web_access.MAX_TOTAL
