@@ -556,14 +556,45 @@ def _figures_given(params: dict):
 
 def _figures_read(raw):
     """``raw`` as what it says: text is read as JSON (a model may fence it), anything else is taken as it is. A
-    ``ValueError`` for text that is not JSON."""
+    ``ValueError`` for text that is not JSON. A source may be written over several lines as they are: JSON wants each new line
+    in a string as ``\\n``, and whoever writes JSON inside another answer often forgets the second backslash."""
     if not isinstance(raw, (str, bytes)):
         return raw
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw.strip()).strip()
     try:
-        return json.loads(text)
+        return json.loads(_figures_text(raw), strict=False)
     except RecursionError as e:   # brackets without end
         raise ValueError("nested too deeply") from e
+
+
+def _figures_text(raw: str | bytes) -> str:
+    raw = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+    return re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip()).strip()
+
+
+_ENTRY = re.compile(r'[\s,]*("(?:[^"\\]|\\.){0,200}")\s*:\s*')
+_NEXT_ENTRY = re.compile(r'\}\s*,\s*(?="(?:[^"\\]|\\.){0,200}"\s*:\s*\{\s*"(?:kind|source|caption)"\s*:)')
+
+
+def _figures_apart(text: str) -> tuple[dict, list[tuple[str, str]]]:
+    """The figures of a text that is not JSON as a whole, read one at a time: ``(those that read, [(tag, why)])``. A quote not
+    escaped in one source then costs that figure alone. Both empty when it does not start as an object of figures."""
+    read, got, bad, at = json.JSONDecoder(strict=False), {}, [], 1
+    while text.startswith("{") and (m := _ENTRY.match(text, at)):
+        tag = json.loads(m.group(1), strict=False) if "\\" in m.group(1) else m.group(1)[1:-1]
+        try:
+            spec, at = read.raw_decode(text, m.end())
+            if text[at:].lstrip()[:1] not in ("", ",", "}"):
+                raise json.JSONDecodeError("Expecting ',' delimiter", text, at)
+            got[tag] = spec
+        except (ValueError, RecursionError) as e:
+            where = f", after {text[max(m.end(), e.pos - 30):e.pos]!r}" if isinstance(e, json.JSONDecodeError) else ""
+            got.pop(tag, None)
+            bad.append((tag, f'its JSON breaks{where}: write each double quote inside the source as \\", or use single quotes.'))
+            after = _NEXT_ENTRY.search(text, m.end())
+            if not after:
+                break
+            at = after.end()
+    return got, bad
 
 
 _NOT_JSON = 'The figures are a JSON object keyed by each text field\'s tag, e.g. {"approach": {"kind": "dot", "source": "digraph { a -> b }"}}.'
@@ -590,24 +621,30 @@ def sort_figures(raw, takes, shown=()) -> tuple[dict, list[tuple[str, str]]]:
     whoever wrote the figure can act on. A figure is bad when its tag is not one of ``takes`` (the fields that can take one;
     ``shown``, when given, is every field the writer was given, so that the words say which it is), when it comes after the
     :data:`MAX_FIGURES` one fill draws, when it is not a figure, or when ``lib.figures.check`` finds something wrong with its
-    source. An answer that is wrong as a whole (not JSON, not an object) is one entry with the tag ``""``. Nothing is written
+    source. In a text that is not JSON, the figures that do read are taken and the one where it breaks is bad; an answer that is
+    wrong as a whole (no figure reads, not an object) is one entry with the tag ``""``. Nothing is written
     and no PNG is made. It raises for nothing.
 
     Graphviz has :data:`SORT_SECONDS` in all, so that a writer's twelve graphs cannot hold the caller for two minutes; a
     graph looked at after that is still given :data:`SORT_LEAST`, which any graph a page can show is drawn in."""
     fig = lib.figures   # noqa: F821
+    bad: list[tuple[str, str]] = []
     try:
         given = None if isinstance(raw, str) and not raw.strip() else _figures_read(raw)
     except ValueError:
-        return {}, [("", _NOT_JSON)]
+        try:
+            given, bad = _figures_apart(_figures_text(raw))
+        except ValueError:      # a tag that is no text
+            given = {}
+        if not given and not bad:
+            return {}, [("", _NOT_JSON)]
     if given is None or given in ("", [], {}):
-        return {}, []
+        return {}, bad
     if not isinstance(given, dict):
         return {}, [("", _NOT_OBJECT)]
     takes = [str(t) for t in takes]
     shown = {str(t) for t in shown}
     good: dict = {}
-    bad: list[tuple[str, str]] = []
     deadline = time.monotonic() + SORT_SECONDS
     for n, (tag, spec) in enumerate(given.items()):
         tag = str(tag)

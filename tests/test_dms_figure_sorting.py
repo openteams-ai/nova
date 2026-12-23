@@ -62,6 +62,26 @@ def test_an_answer_that_is_wrong_as_a_whole_is_said_once_and_never_raises(lib, r
     assert good == {} and [t for t, _ in bad] == [""] and said in bad[0][1]
 
 
+def test_one_figure_whose_json_breaks_costs_no_other(lib):
+    """The usual slip: the double quotes of a DOT label not escaped. Undo: give up on a text that is not JSON as a whole."""
+    whole = json.dumps({"a": GOOD, "b": {"kind": "dot", "source": "SRC"}, "c": CHART})
+    broken = whole.replace("SRC", 'digraph { x [label="Intake desk"] }')
+    good, bad = lib.templates.sort_figures(broken, ["a", "b", "c"])
+    assert good == {"a": GOOD, "c": CHART}
+    ((tag, why),) = bad
+    assert tag == "b" and "its JSON breaks, after " in why and "[label=" in why and "double quote" in why
+    good, bad = lib.templates.sort_figures(whole[:-40], ["a", "b", "c"])          # an answer that ends too soon
+    assert list(good) == ["a"] and "c" in dict(bad)
+    assert lib.templates.sort_figures(json.dumps({"a": GOOD}) + " There it is.", ["a"]) == ({"a": GOOD}, [])
+
+
+def test_a_source_may_hold_its_line_breaks_as_they_are(lib):
+    """JSON inside a JSON answer: the outer one turns the inner \\n into a line break. Undo: read the text strictly."""
+    lines = GOOD["source"].replace("><", ">\n\t<")
+    raw = '{"a": {"kind": "svg", "source": "%s"}}' % lines.replace('"', '\\"')
+    assert "\n" in raw and lib.templates.sort_figures(raw, ["a"]) == ({"a": {"kind": "svg", "source": lines}}, [])
+
+
 def test_a_source_that_cannot_be_drawn_is_a_bad_figure_and_never_raises(lib):
     deep = {"type": "bar"}
     for _ in range(3000):
