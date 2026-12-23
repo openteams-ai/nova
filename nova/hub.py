@@ -9478,6 +9478,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     if why is None and member.get("kind") != "automation" and not getattr(self, "_upgrading", False) \
                             and run_id is None:  # a workflow's own move and Nova's are not limited to some people
                         why = self.only_by_refusal(member, rt, t, before)
+                    if why is None and new in (rt.lifecycle.get("gone") or []) and _signature is None and run_id is None \
+                            and member.get("kind") != "automation" and not self.may_delete(member, rtype):
+                        # put aside: the Delete list's, whichever way the move is written (its page, the API, a tool)
+                        why = self._who_words("delete", rt.data_class, f"putting {schema.with_article(schema.mid_sentence(rt.label))} aside")
                     if why is None and _signature is None and acting.reads_as_model(member) \
                             and not self._by_workflow(member, run_id) \
                             and self.state_move_waited_on(rt, ref, after, new) == "moves":
