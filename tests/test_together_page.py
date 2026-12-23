@@ -86,6 +86,18 @@ def test_the_own_page_of_each_links_to_the_whole_and_decides_nothing(hub, server
     assert "Nobody may take" not in html and "is not a record type" not in html
 
 
+def test_the_waiting_list_has_one_entry_for_the_change(hub, server):  # noqa: F811
+    tid = proposed(hub)
+    assert [(w["what"], w["by"], w["href"]) for w in hub.waiting_approvals(M(hub, "amara"))] == [
+        ("A change to the Equipment loan record type, the Lend equipment workflow and the Loans out view", "jo",
+         f"/define/together/{tid}")]
+    _, home = call(server, "GET", "/", token(hub, "amara"))
+    assert "Waiting for a second policy owner (1)" in home and home.count(f"/define/together/{tid}") == 1
+    mine = proposed(hub, pair({**LOAN, "summary": "What is lent"}), by="rana")
+    assert [w["href"] for w in hub.waiting_approvals(M(hub, "rana"))] == [f"/define/together/{tid}"]
+    assert [w["href"] for w in hub.waiting_approvals(M(hub, "rana"), alone=True)] == [f"/define/together/{mine}"]
+
+
 def test_approving_on_the_page_puts_all_of_it_in_force(hub, server):  # noqa: F811
     tid = proposed(hub)
     code, _ = call(server, "POST", f"/define/together/{tid}/approve", token(hub, "amara"), form={})

@@ -4692,11 +4692,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                 + (f": {req['reason']}" if req.get("reason") else ""),
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
         out += self.leave_out_waiting(actor, alone)
+        sets = set()   # those proposed together are one entry: they are approved once, on a page of their own
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
             for row in self.db[table].find({"status": "proposed"}):
+                tid = row.get("together")
+                if tid in sets:
+                    continue
                 if row.get("module") or skip(bool(self.approval_refusal(actor, row))):
                     continue  # (one a module's install or upgrade proposed waits on the module's own page; and the
                     # list is the Approve button's: what its author, or whoever may not approve it, is not offered)
+                if tid:
+                    sets.add(tid)
+                    out.append({"what": f"A change to {self.names_together(tid)}", "by": row["author"],
+                                "at": row["created_at"], "href": f"/define/together/{tid}"})
+                    continue
                 href = (f"/define/{self.PAGES[kind][0]}/{row[col]}#v{row['version']}" if kind in self.PAGES else
                         f"/workflows/{row[col]}#v{row['version']}" if kind == "workflow" else f"/{kind}s/{row[col]}")
                 name = self._definition_name(kind, row[col], row["source"])
