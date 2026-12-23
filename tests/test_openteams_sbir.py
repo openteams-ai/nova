@@ -2244,7 +2244,9 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
     assert all(d["template"] and d["status"] == "released" for d in docs)
     spaces = team.records.search("DocumentSpace", limit=None)
     assert sorted(s["name"] for s in spaces) == ["SBIR Documents", "SBIR Templates"]  # the SBIR process alone: its two spaces
-    assert all(s["private"] is True and sorted(s["reach_roles"]) == sorted(_lib(team).config.SBIR_ROLES) for s in spaces)   # both private, reached by the SBIR roles alone
+    roles = sorted(_lib(team).config.SBIR_ROLES)   # both private, reached by the SBIR roles alone, and the one the work is in by the web researcher's too (#464)
+    assert all(s["private"] is True for s in spaces) and {s["name"]: sorted(s["reach_roles"]) for s in spaces} == {
+        "SBIR Documents": sorted([*roles, "sbir-researcher"]), "SBIR Templates": roles}
     lb, priya = _lib(team), team.member("priya")
     team.engine.start(priya, "openteams-sbir-monthly")     # as the lead does, from the SBIR space
     [b] = batches(team)
