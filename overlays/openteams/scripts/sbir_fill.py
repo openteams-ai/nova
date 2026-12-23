@@ -304,8 +304,11 @@ def guard_fill(values, ctx, hub=None):
 def _pages_named(ctx, hub) -> dict:
     """The addresses a note may name (``sbir_research.known``): the pages this step opened, and those the topic's research brief names (the
     researcher opened them)."""
-    research, run = scripts.sbir_research, (ctx or {}).get("run") or {}   # noqa: F821
+    run = (ctx or {}).get("run") or {}
     brief = (((ctx or {}).get("context") or {}).get("provider:openteams-sbir-kept-review") or {}).get("research")
+    if not brief and not (hub and run.get("id")):
+        return {}
+    research = scripts.sbir_research   # noqa: F821
     opened = research.opened_in(hub.engine, hub.engine.run(run["id"]), str(((ctx or {}).get("step") or {}).get("id") or "")) if hub and run.get("id") else {}
     return {**research.known(web_access.addresses(brief)), **opened}
 
@@ -330,7 +333,7 @@ def _note_problems(raw, tags: list[str], empty: list[str], person: bool, pages: 
             covered.update(mine)
         if len(n["words"]) > MAX_NOTE:
             long.append(named)
-        if ADDRESS.search(scripts.sbir_research.without_addresses(n["words"], pages or {})):   # noqa: F821
+        if ADDRESS.search(scripts.sbir_research.without_addresses(n["words"], pages) if pages else n["words"]):   # noqa: F821
             addresses.append(named)
         if HTML.search(n["words"]):
             tagged.append(named)

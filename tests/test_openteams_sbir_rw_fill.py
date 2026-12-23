@@ -485,7 +485,7 @@ def test_the_notes_are_held_to_plain_short_words_about_fields_that_were_shown():
     assert "for no field you were shown" in said("county | check | Look again.") and "county" in said("county | check | Look again.")
     assert "a note is at most 800 characters: shorten the note for city" in said("city | check | " + "x" * 801)
     assert said("city | check | " + "x" * 800) == ""
-    assert "web addresses" in said("city | check | See www.example.invalid.") and "city" in said("city | check | See www.example.invalid.")
+    assert "only the address of a page you opened" in said("city | check | See www.example.invalid.") and "city" in said("city | check | See www.example.invalid.")
     assert "leave HTML" in said("city | check | <b>Look</b> again.")
     assert said("county, city | check | Look again.") == ""
 
