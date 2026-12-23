@@ -4484,7 +4484,8 @@ class Engine:
         """``item`` as it is handed to ``member``: whole, but to an agent without what another step of the run left on it (one item
         walks them all): the answer, the draft, the send-back, the Note and the history entries of a step whose data it may
         not see (``visibility.Viewer.step_visible``), and what was read (``sources_seen``, ``internet_seen``, ``parts_seen``) at
-        another visit than the one the item is at. A copy when anything is left out."""
+        another visit than the one the item is at. A copy when anything is left out. ``inbox`` and ``queue`` give their items
+        so, and the web's pages of one item; for a person it returns at once, so a list costs them nothing more."""
         if (member or {}).get("kind") != "agent" or item.get("kind") == "notice":
             return item
         viewer = visibility.Viewer(self.hub, member)
@@ -4886,7 +4887,7 @@ class Engine:
                     continue
                 item.update(eligible=ok, reason=why, record=run["record"],
                             **({"run_title": self.hub.run_title(member, run, reach)} if titles else {}))
-                out.append(item)
+                out.append(self.item_given(member, item))
         return out
 
     @_as_reader
@@ -4901,7 +4902,7 @@ class Engine:
             if member is not None and run["record"] and kept_by_reach(self.hub, member, run["record"], reach):
                 continue  # work about a record out of their reach is not on the board they see
             item.update(run_title=self.hub.run_title(member, run, reach), record=run["record"])
-            out.append(item)
+            out.append(self.item_given(member, item))
         return out
 
     def require_in_reach(self, member: dict, item: dict) -> None:
