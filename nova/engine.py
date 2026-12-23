@@ -5833,12 +5833,13 @@ class Engine:
                 # the documents the agent was shown a passage of in this visit: what a draft may cite (a guard reads it)
                 **({"read": seen["docs"]} if member.get("kind") in ("agent", "automation") else {})}
         if step.scratch is not None:  # a scratchpad kept with the item: its tools for an agent, and how far it is for anyone
-            doc = pad.get(hub, item["id"])
+            doc = self._pad_of(member, item["id"], step)
             out["scratch"] = {
                 "tools": [{k: t[k] for k in ("name", "description", "schema")} for t in pad.TOOLS]
                 if member.get("kind") == "agent" else [],
                 **pad.progress(doc, self._expected(step, item, data)),
-                # what is already written, from an earlier visit or an earlier run of the step: names and sizes, never the words
+                # what is already written, from an earlier visit or an earlier run of the step: names and sizes, never the words (an
+                # agent is told of its own only)
                 "sections": pad.rows(doc)}
         return out
 
@@ -6084,13 +6085,21 @@ class Engine:
         return {"body": got["body"], "error": bool(got.get("unknown"))}
 
     # ------------------------------------------------------------------ the scratchpad of an item
+    def _pad_of(self, member: dict, item_id: str, step) -> dict:
+        """The item's scratchpad as ``member`` is given it at a step: whole for a person or an automation, and for an agent only its
+        own part of it (``scratch.own``). One item walks the steps of a run, so what an agent that reads the organization's documents
+        kept must not reach one that searches the web."""
+        doc = pad.get(self.hub, item_id)
+        return pad.own(doc, member["id"], step.id) if member.get("kind") == "agent" else doc
+
     @_as_reader
     def scratch(self, member: dict, item_id: str, name: str, args) -> dict:
         """One call of a step's scratchpad tools (``scratch_write``, ``scratch_read``, ``scratch_list``: ``nova/scratch.py``) by the
         agent holding the item: ``{"body", "error"}`` (``refused`` as :meth:`internet` says it). The step must say ``scratch``;
         what is kept is kept with the item, and what comes back is framed as content to read. A write is on the track
         (``agent.scratch``: the section, the part and its size, never the words), made in the same transaction as the
-        write, as is a call the scratchpad refuses (a limit passed, a section that is not there)."""
+        write, as is a call the scratchpad refuses (a limit passed, a section that is not there). The agent reads, lists and
+        replaces only what is its own (:meth:`_pad_of`), never what another agent kept at another step of the item."""
         from . import mcp
         from .hub import Denied
         hub = self.hub
@@ -6125,8 +6134,8 @@ class Engine:
                         **base, "status": "ok", "section": got["section"], "part": got["part"], "size": got["size"],
                         "total": got["total"], "sections": got["sections"], "replaced": got["replaced"]})
                 return {"body": f"Kept: section '{got['section']}', part '{got['part']}', {got['size']:,} characters "
-                                f"({pad.progress_words(pad.get(hub, item_id), self._expected(step, item))}).", "error": False}
-            doc = pad.get(hub, item_id)
+                                f"({pad.progress_words(self._pad_of(member, item_id, step), self._expected(step, item))}).", "error": False}
+            doc = self._pad_of(member, item_id, step)
             if name == "scratch_list":
                 return {"body": pad.framed(pad.listing(doc, self._expected(step, item))), "error": False}
             got = pad.read(doc, args["section"], args.get("part"))

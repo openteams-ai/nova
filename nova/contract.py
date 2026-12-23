@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.89"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.90"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -135,6 +135,7 @@ CORE_CONTRACT = "1.89"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.87: ``Engine.skill_of(run, step)``, the skill behind a step at the version its run started with, for module and overlay code (it was the private ``_skill``); nothing stored is changed
 # 1.88: a workflow in force that names an action, data provider or start guard nothing loaded gives (a module or an overlay's code stopped offering it) is said, naming the workflow, the step and the name: when a command opens the hub, in ``nova overlay status`` and to policy owners on the Modules page; nothing is switched off and nothing stored is changed
 # 1.89: record types, workflows and views may be proposed together (``Hub.propose_together``, ``Hub.approve_together``): each is still a version of its own definition, and they share a ``together`` id on ``type_versions``, ``workflow_versions`` and ``view_versions`` and in ``data.together`` of their events; one approval signs an event for each, whose ``signed.together`` names them all; approving one alone is refused, and declining or withdrawing one closes all
+# 1.90: a step's scratchpad is an agent's own (``scratch.own``): of what the item's scratchpad holds, an agent lists, reads, counts and replaces only the parts it wrote or that were written at the step it is on, never what another agent kept at another step; people still see all of it, and nothing stored is changed
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

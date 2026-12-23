@@ -1067,6 +1067,10 @@ who may not see the item does not see it.
 
 - **Limits.** A part holds at most 8,000 characters; a section 20,000, in at most 12 parts; an item 100 sections and 500,000
   characters in all, and 500 writes. A write that would pass one is refused in words and changes nothing.
+- **Each agent its own (core 1.90).** One item walks the steps of a run, so several agents may write on its scratchpad. An agent
+  is given only the parts it wrote itself, at any step, and those written at the step it is on (so one that takes a step over goes
+  on from what was done). What another agent kept at another step is not listed, read, counted or named to it, and a part it
+  may not see cannot be replaced. The limits are still the whole item's: give two steps' sections names of their own.
 - **On the track.** Each write is `agent.scratch` on the item: the section, the part and its size, never the words. A refused call
   is there too, with why.
 
