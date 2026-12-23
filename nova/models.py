@@ -250,8 +250,11 @@ def reply_prompt(agent: dict, ctx: dict, organization: str = "the organization",
 
 def rounds(messages: list[dict]) -> list[dict]:
     """A research step's messages as rounds a model API takes: ``user`` (text), ``assistant`` (text and its tool calls) and
-    ``results`` (each call's result, by the call's id: the id of the message that keeps it)."""
+    ``results`` (each call's result, by the call's id: the id of the message that keeps it). The calls of one reply are one
+    round (a tool message's ``round`` says which reply it answers), so what was sent before is never written again in another order:
+    each request begins with the whole of the one before it, which is what a provider's cache can read back."""
     out: list[dict] = []
+    at = None
     for m in messages:
         if m["role"] == "person":
             out.append({"role": "user", "text": m.get("body") or ""})
@@ -261,7 +264,7 @@ def rounds(messages: list[dict]) -> list[dict]:
             call = {"id": m["id"], "name": m.get("tool") or "", "args": m.get("args") or {}}
             res = {"id": m["id"], "name": m.get("tool") or "", "text": m.get("body") or "",
                    "error": bool(m.get("error"))}
-            if out and out[-1]["role"] == "results":
+            if out and out[-1]["role"] == "results" and m.get("round") == at:
                 out[-2]["calls"].append(call)
                 out[-1]["results"].append(res)
                 continue
@@ -269,6 +272,7 @@ def rounds(messages: list[dict]) -> list[dict]:
                 out.append({"role": "assistant", "text": "", "calls": []})
             out[-1]["calls"].append(call)
             out.append({"role": "results", "results": [res]})
+            at = m.get("round")
     return out
 
 
