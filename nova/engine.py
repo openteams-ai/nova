@@ -4770,7 +4770,7 @@ class Engine:
         if not self.hub.takes_work(m, step):
             return False
         if self.hub.is_web_agent(m):
-            if step.kind != "task" or step.risk != "low" or (step.internet and not web_access.server_allows()):
+            if step.kind != "task" or step.risk != "low" or web_access.waits_for_web(step):
                 return False
             if run is not None and web_access.checked(self.hub, self.hub.workflow(run["workflow_id"], run["version"])[0]):
                 return False
@@ -4838,7 +4838,7 @@ class Engine:
                 return False
             if over is None:  # looked up once, and only for a person holding a people_role of such a step in force
                 over = bool(set(member["roles"]) & {s.people_role for w in self.hub.workflows()
-                                                    for s in w["workflow"].steps if s.internet and s.people_role})
+                                                    for s in w["workflow"].steps if s.people_role and web_access.waits_for_web(s)})
             return over and self.people_now(self.step_of(item)[2]) in member["roles"]
         for r in rows:
             item = self._item_row(r)
@@ -5337,10 +5337,11 @@ class Engine:
     @staticmethod
     def people_now(step) -> str | None:
         """The role whose people do a step that reads the web while the server's internet access is off (no agent
-        may take it then: ``_agent_fits``): its ``people_role``. None for any other step, or while access is on.
+        may take it then: ``_agent_fits``): its ``people_role``. None for any other step (one that says
+        ``internet_optional`` too, which agents still do), or while access is on.
         Work routed before access was turned off keeps its role, and the people_role's holders may take it too
         (``_refusals``, ``inbox``)."""
-        if getattr(step, "internet", None) and getattr(step, "people_role", None) and not web_access.server_allows():
+        if getattr(step, "people_role", None) and web_access.waits_for_web(step):
             return step.people_role
         return None
 
@@ -5851,6 +5852,10 @@ class Engine:
             seen = self._internet_state(item, data)
             out["internet"] = {"tools": web_access.step_tools(hub, member, step) if hub.is_web_agent(member) else [],
                                "seen": seen["urls"], "calls": seen["calls"], "most": web_access.MAX_CALLS}
+            if web_access.without_web(step):   # done without the web this time: the agent is told, and so are the people on it
+                out["internet"]["off"] = web_access.WITHOUT_WEB_SAID
+                if member.get("kind") == "agent":
+                    out["step"]["instructions"] = "\n\n".join(x for x in (instructions, web_access.WITHOUT_WEB) if x)
         if step.sources:  # the organization's own documents the step names: tools for an agent, what it read for a guard
             seen = self._sources_state(item)
             out["sources"] = {
@@ -6776,14 +6781,16 @@ class Engine:
     def _outside_marked(self, member: dict, item: dict, run: dict, step, values: dict) -> dict:
         """What an agent answered to a step it did from outside words, with the mark the hub puts on it: ``outside =
         {"web": the internet calls made for it, "kind": "web" (it read the web) or "words" (it read text strangers
-        wrote)}``. Worked out here, never taken from the model (an ``outside`` of its own is written over). It goes into
+        wrote), "without": true when the step says it can be done without the web and was: access was off and no call was
+        made}``. Worked out here, never taken from the model (an ``outside`` of its own is written over). It goes into
         the run, the event and what the person who decides on the draft is shown, which says where it came from."""
         hub = self.hub
         kind = self._outside_kind(member, step)
         if not kind:
             return values
         calls = self._internet_state(hub.db.items.get(item["id"]) or item)["calls"]
-        return {**values, "outside": {"web": calls, "kind": kind}}
+        without = kind == "web" and not calls and web_access.without_web(step)
+        return {**values, "outside": {"web": calls, "kind": kind, **({"without": True} if without else {})}}
 
     def acknowledge(self, member: dict, item_id: str) -> dict:
         from .hub import Invalid

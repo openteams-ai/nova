@@ -991,6 +991,11 @@ with a button per edge (unsigned).
 - `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
   plain skill task for a group a web agent is in may say it. It is read in a first stage of at most 100 calls and 24000 characters,
   of addresses the step has already seen, before the agent answers. See "An agent that reads outside words" below.
+- `"internet_optional": true` (beside `internet` only): the step can be done without the web. While the server's internet access is
+  off, a step that names `internet` waits for a person; one that says this is still done by an agent, which is given no internet
+  tool, is told that it has no web access this time and must not claim to have searched, and whose draft says to the person who
+  reads it that the web was not looked at. Leave it out where an answer without the web would be worth nothing: the step then
+  waits. It stays outside work, with every rule of it.
 - `"sources": ["type:Document@in_use", "tree:DocumentFolder/ab12", "record:Type/id"]` (plain skill tasks): the organization's own
   documents an agent doing this step may search and read, in the forms `type:Type`,
   `tree:Type/id`, `record:Type/id` and `files:Type/id` (`nova/sources.py`). See "Sources on a step" below. A broad `type:Type` source leaves out a record its type ticks as a pattern (`pattern_field`) and what a pattern package holds; naming such a record (`record:`, `tree:`) still reads it.
@@ -1002,7 +1007,7 @@ with a button per edge (unsigned).
   through a list in parts" below.
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
   it goes to this group (a workflow the overlay writes names it; a module's names none, and the work goes to the groups that
-  may take its exits). A step that reads the web (`internet`) goes to it (when a person is in it), for people only, while the server's internet
+  may take its exits). A step that reads the web (`internet`, without `internet_optional`) goes to it (when a person is in it), for people only, while the server's internet
   access is off, and work already waiting for the agent's groups then may be taken by this group's members.
 - `"assign_to": "{{run.record.generalPractitioner}}"`: offered first to that member (still only if eligibility
   allows). It may name an agent: the work goes to it when it is in the groups that may take the state's exits and could take the work (its

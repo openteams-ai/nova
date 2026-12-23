@@ -1041,9 +1041,28 @@ def work_barred(hub, member: dict, item: dict, wf, step, *, taking: bool = True)
                 f"decision, so it is given none of its work: {bad[0]}")
     if not outside_kind(step, hub.web_roles() | {r for r in member.get("roles") or []}, outside_of(hub.pack)):
         return "this step is not one an agent that reads outside words may take"
-    if taking and step.internet and not server_allows():
+    if taking and waits_for_web(step):
         return "internet access is off on this server, so this step waits for a person"
     return None
+
+
+def waits_for_web(step) -> bool:
+    """Whether the step waits for a person because the server's internet access is off: it names ``internet`` and does not say
+    ``internet_optional`` (that it can be done without the web)."""
+    return bool(getattr(step, "internet", None) and not getattr(step, "internet_optional", False) and not server_allows())
+
+
+def without_web(step) -> bool:
+    """Whether an agent does the step without the web now: it says ``internet_optional`` and the server's internet access is off."""
+    return bool(getattr(step, "internet", None) and getattr(step, "internet_optional", False) and not server_allows())
+
+
+# said to the agent, in its instructions, and to the people on the step: the web was not read, and the answer must not say it was
+WITHOUT_WEB = ("You have no web access this time: internet access is off on this server, so you can search for nothing and read no "
+               "page, whatever the instructions above say about the web. Do the step from what else you are given. Never say or "
+               "suggest that you searched the web or read a page, and where the answer would have come from there, say that the "
+               "web was not looked at.")
+WITHOUT_WEB_SAID = "Internet access is off on this server, so an agent does this step without the web."
 
 
 def step_tools(hub, agent: dict, step) -> list[dict]:

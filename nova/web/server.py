@@ -3359,12 +3359,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if note:  # the step says in a line where the earlier work's answers are (the record's own file, say)
             worked = {s.id for s in wf.steps}
             rest = {k: v for k, v in rest.items() if k.split(".", 1)[0] not in worked}
-        if rest or note:  # an earlier step's answer, said in words as its draft would be
+        off = (ctx.get("internet") or {}).get("off") or ""   # the step can be done without the web, and is now
+        if rest or note or off:  # an earlier step's answer, said in words as its draft would be
             said = {k: eng.said_fields(run, wf, k) for k, v in rest.items() if isinstance(v, dict)
                     and k in {s.id for s in wf.steps}}
             (up if read_out else parts).append(
                 f'<details class="section"{" open" if read_out or not on_record else ""}><summary><b>What this step reads'
                 f'</b></summary><div class="card">' + (f'<p class="context-note">{e(note)}</p>' if note else "")
+                + (f'<p class="context-note">{e(off)}</p>' if off else "")
                 + (self._context(rest, wf, me, said) if rest else "") + '</div></details>')
         if ctx.get("draft"):
             by = ctx["draft"].get("by")

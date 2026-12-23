@@ -8,8 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from conftest import item_for, snapshot_hub
 from nova import web_access
+from nova import workflows as wfmod
 from nova.hub import Denied, Hub, Invalid
+from nova.web.server import App
 
 FLOW = "chandlery-lookup"
 SCOUT, SCRIBE, PLAIN = "scout-bot", "scribe-bot", "house-bot"
@@ -130,3 +133,115 @@ def test_an_agent_without_internet_access_never_takes_a_step_that_names_it_befor
     forced = {**h.member(PLAIN), "roles": ["scout", "scribe"]}
     assert not h.engine._agent_fits(forced, wf.step("write"), "find")
     assert h.engine._agent_fits(h.member(SCRIBE), wf.step("write"), "find")
+
+
+# ------------------------------------------------------------------------------------------------ a step that can do without the web
+def at_first_step(h):
+    """The organization's first enquiry, and the item of the step an agent looks it up in."""
+    q = h.create_record(h.member("lena-ross"), "Enquiry", {"title": "Which rope?", "stage": "open"})
+    run = next(r for r in h.engine.runs(record=f"Enquiry/{q['id']}", limit=5) if r["workflow_id"] == FLOW)
+    return run["id"], item_for(h, run, "look")
+
+
+@pytest.fixture(scope="module")
+def folder(tmp_path_factory):
+    return org(tmp_path_factory.mktemp("chandlery"), [bot(SCOUT, "scout"), bot(SCRIBE, "scribe")], step={"internet_optional": True})
+
+
+@pytest.fixture
+def optional(folder, monkeypatch):
+    """The organization whose web steps can do without the web; the server's internet access is off."""
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    monkeypatch.delenv(web_access.ENV, raising=False)
+
+    def build(h):
+        h.install(folder)
+        h.make_first_owner("Lena Ross")
+    return snapshot_hub("web-two-agents:optional", folder, build)
+
+
+def test_with_the_internet_off_a_step_that_can_do_without_the_web_is_done_by_an_agent_that_is_told_so(optional, monkeypatch):
+    h = optional
+    run, item = at_first_step(h)
+    scout, step = h.member(SCOUT), h.workflow(FLOW)[0].step("look")
+    assert h.engine._agent_fits(scout, step, "find") and h.engine.item(item)["status"] == "open"
+    h.engine.claim(scout, item)
+    view = h.engine.context(scout, item)
+    assert view["internet"]["tools"] == [] and view["internet"]["off"] == web_access.WITHOUT_WEB_SAID
+    assert view["step"]["instructions"].endswith(web_access.WITHOUT_WEB) and "Never say or suggest that you searched" in web_access.WITHOUT_WEB
+    got = h.engine.internet(scout, item, "web_fetch", {"url": "https://example.org/a"})
+    assert got["refused"] and "off on this server" in got["body"]
+    assert web_access.outside_kind(step, h.web_roles(), {}) == "web"    # still outside work: a person reads the draft first
+    assert "only one with internet access" in web_access.plain_barred(h, {"id": PLAIN, "kind": "agent"}, step)
+    h.engine.complete(scout, item, {"summary": "Nothing the house holds says which."})
+    lena = h.member("lena-ross")
+    mark = h.engine.context(lena, item)["context"]["look"]["outside"]
+    assert mark == {"web": 0, "kind": "web", "without": True}           # the page it asked for was refused: nothing was read
+
+
+def test_the_people_on_the_step_and_those_who_read_the_draft_are_told_the_web_was_not_looked_at(optional, monkeypatch):
+    h = optional
+    run, item = at_first_step(h)
+    app, lena = App(h, dev=True), h.member("lena-ross")
+    step = h.workflow(FLOW)[0].step("look")
+    assert "context-note\">" + web_access.WITHOUT_WEB_SAID in shown(app, {**lena, "roles": [*lena["roles"], "scout"]}, h.engine.item(item), step)
+    whole = h.engine.context
+    with monkeypatch.context() as m:   # and where the step is given nothing else to read
+        m.setattr(h.engine, "context", lambda *a, **kw: {**whole(*a, **kw), "context": {}})
+        assert web_access.WITHOUT_WEB_SAID in shown(app, {**lena, "roles": [*lena["roles"], "scout"]}, h.engine.item(item), step)
+    h.engine.claim(h.member(SCOUT), item)
+    h.engine.complete(h.member(SCOUT), item, {"summary": "Nothing the house holds says which."})
+    draft = h.engine.context(lena, item)["context"]["look"]
+    assert draft["outside"] == {"web": 0, "kind": "web", "without": True}
+    said = App.outside_words(draft["outside"], "Scout Bot agent")
+    assert "without the web" in said and "No person has checked it" in said and "after reading" not in said
+    assert App.outside_words(draft["outside"], "Scout Bot", said=True) == "Written by Scout Bot without the web: internet access was off."
+    page = shown(app, lena, h.engine.item(item), h.workflow(FLOW)[0].step("read-it"))
+    assert "wrote this draft without the web" in page and "after reading the web" not in page
+
+
+def shown(app, me, item, step) -> str:
+    return "".join(str(x) for w in [app._work_parts(me, item, item["id"], step)] for x in (w["head"], *w["up"], w["tail"]))
+
+
+def test_with_the_internet_on_the_same_step_reads_the_web_and_says_nothing_of_doing_without(optional, monkeypatch):
+    h = optional
+    monkeypatch.setenv(web_access.ENV, "1")
+    run, item = at_first_step(h)
+    scout = h.member(SCOUT)
+    h.engine.claim(scout, item)
+    view = h.engine.context(scout, item)
+    assert [t["name"] for t in view["internet"]["tools"]] == ["web_fetch"] and "off" not in view["internet"]
+    assert "no web access" not in (view["step"]["instructions"] or "")
+    h.engine.complete(scout, item, {"summary": "It says which."})
+    assert h.engine.context(h.member("lena-ross"), item)["context"]["look"]["outside"] == {"web": 0, "kind": "web"}
+
+
+def test_with_the_internet_off_a_step_that_does_not_say_so_waits_for_a_person_as_before(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    monkeypatch.delenv(web_access.ENV, raising=False)
+    h = installed(tmp_path, [bot(SCOUT, "scout"), bot(SCRIBE, "scribe")])
+    run, item = at_first_step(h)
+    assert not h.engine._agent_fits(h.member(SCOUT), h.workflow(FLOW)[0].step("look"), "find")
+    assert "waits for a person" in refused(lambda: h.engine.claim(h.member(SCOUT), item))
+
+
+def test_the_option_is_true_beside_internet_and_the_owners_are_told_of_it(optional):
+    h = optional
+    src = json.loads(h.workflow(FLOW)[0].source)
+    work = src["state"][0]["work"][0]
+
+    def problems(**change):
+        body = json.loads(json.dumps(src))
+        body["state"][0]["work"][0] = {k: v for k, v in {**work, **change}.items() if v is not None}
+        with pytest.raises(Exception) as got:
+            wfmod.parse(json.dumps(body))
+        return f"{got.value} {getattr(got.value, 'problems', '')}"
+    for change in ({"internet": None}, {"internet_optional": "yes"}, {"internet_optional": False}):
+        assert "internet_optional is true, beside internet" in problems(**change), change
+    before = json.loads(json.dumps(src))
+    del before["state"][0]["work"][0]["internet_optional"]
+    told = h.agent_impact_of(wfmod.parse(json.dumps(before)), wfmod.parse(json.dumps(src)))
+    assert [n for n in told if "without the web" in n] == [
+        "'Look it up' can be done without the web: while this server's internet access is off, an agent does it with no search and no "
+        "page, and its draft says so."]
