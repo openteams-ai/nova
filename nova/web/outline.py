@@ -257,13 +257,41 @@ class Tree:
     def tools(self, node: dict, gov) -> str:
         """For a row that may be moved (``movable``): a box to select it with others and a "Move to…" button, beside the row as
         the "+" is, shown on hover and focus (always where there is no hover). Dragging is never the only way to move a row."""
+        put = self.aside(node)
         if not self.movable(node, gov):
-            return ""
+            return f'<span class="ot-tools">{put}</span>' if put else ""
         name = e(self.hub.title(node["rec"]))
         return (f'<span class="ot-tools"><input type="checkbox" class="ot-pick" data-pick="{e(node["ref"])}" '
                 f'aria-label="Select {name}"><button type="button" class="ot-moveto" data-moveto="{e(node["ref"])}" '
                 f'title="Move to…" aria-label="Move {name} to…"><svg viewBox="0 0 24 24" aria-hidden="true">'
-                f'<path d="M4 12h13M13 6l6 6-6 6"/></svg></button></span>')
+                f'<path d="M4 12h13M13 6l6 6-6 6"/></svg></button>{put}</span>')
+
+    def aside(self, node: dict) -> str:
+        """For a row with nothing under it whose type's lifecycle only puts a record aside (``RecordType.only_aside``: a folder),
+        the button that does, when the member may do it now (``Hub.move_options``, the record page's own answer); "" for any
+        other. It asks first, and comes back to what held the record."""
+        hub, rec = self.hub, node["rec"]
+        rt = hub.record_type(rec["resourceType"])
+        if self.me is None or node["kids"] or rt is None or not rt.only_aside:
+            return ""
+        raw = hub.records.read(*node["ref"].split("/", 1))
+        if raw is None:
+            return ""
+        out = ""
+        up = hub.direct_owner(raw, rt)
+        for o in hub.move_options(self.me, rt, node["ref"], raw):
+            t = o["t"]
+            if o["why"] or t["to"] not in rt.lifecycle["gone"] or t["asks"] or t["sign"]:
+                continue
+            words = f'{t["label"]}: {hub.title(rec)}'
+            said = self.pages.move_confirm(rt, t, raw) or f'{t["label"]}?'
+            out += (f'<form method="post" action="{e(self.pages.record_href(node["ref"]))}/move" class="ot-aside">'
+                    f'<input type="hidden" name="to" value="{e(t["to"])}">'
+                    f'<input type="hidden" name="_version" value="{e(str((raw.get("meta") or {}).get("versionId", "")))}">'
+                    + (f'<input type="hidden" name="_back" value="{e(self.pages.record_href(up))}">' if up else "")
+                    + f'<button class="ot-away" title="{e(t["label"])}" aria-label="{e(words)}" data-confirm="{e(said)}">'
+                      f'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button></form>')
+        return out
 
     def draw(self, node: dict, above=None) -> str:
         kind = self.kind(node["rec"])

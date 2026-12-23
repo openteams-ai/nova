@@ -6447,7 +6447,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                        limit: int | None = 200, subject: str | None = None, field: str | None = None,
                        since: str | None = None, until: str | None = None, offset: int = 0,
                        match: dict | None = None, order: dict | None = None, joins: list | None = None,
-                       max_ms: int | None = None) -> list[dict]:
+                       max_ms: int | None = None, aside: bool = False) -> list[dict]:
         """Records as the member may see them (the store's search, then ``redact``), a page of them (``limit`` from
         ``offset``), counted in the database. A search by words matches only what the member may read of each
         record: the database looks for each word in the parts of the record whose data classes they read, so a
@@ -6459,7 +6459,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         does not leak a class); across every type (no ``rtype``), records of types they may not read are left out.
         ``rtype`` may be a list of types (a query over several): the kinds the member may read are worked out first,
         so the page, its offset and the total are of what they may read. ``joins`` and ``max_ms``: see the store's
-        ``search`` (``TooCostly`` when it takes longer).
+        ``search`` (``TooCostly`` when it takes longer). ``aside``: with the records put aside by a lifecycle that does
+        nothing else (a folder removed), which a list and a search leave out (``_listed_where``).
         A type takes in every type under it (one data class: a type under another keeps its parent's).
         ``member`` None (a lookup that sees only what every reader does) and the hub's own automation are not
         checked."""
@@ -6484,7 +6485,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           "records elsewhere")
         # reach: what the member may reach under scopes, in the query itself, so the rows, the offsets and every count
         # beside them leave out what is out of reach (a store that cannot be filtered keeps no scoped types)
-        frag = self.reach_filter(member, kin)
+        frag = self._listed_where(member, kin, match, aside)
         if frag:
             listed["reach"] = frag
         if not text:
@@ -6537,8 +6538,25 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         return self.reach(member).filter(list(types) if types else None)
 
+    def _listed_where(self, member: dict | None, kin: list[str] | None, match: dict | None, aside: bool) -> dict | None:
+        """The database condition of a member's list, search or count: what is in their reach (``reach_filter``) and,
+        unless ``aside``, not a record put aside by a lifecycle that does nothing else (``RecordType.only_aside``: a folder
+        removed). A ``match`` that asks about that type's state sees them. None: no limit."""
+        frag = self.reach_filter(member, kin)
+        if aside or not hasattr(self.records, "reindex"):
+            return frag
+        types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
+        asked = json.dumps(match, default=str) if match is not None else ""
+        out = [{"type": t, f"data.{rt.lifecycle['path']}": {"$in": list(rt.lifecycle["gone"])}}
+               for t, rt in types.items() if rt is not None and rt.only_aside
+               and not re.search(rf"data\.{re.escape(rt.lifecycle['path'])}\b", asked)]
+        if not out:
+            return frag
+        return {"$and": [frag, {"$nor": out}]} if frag else {"$nor": out}
+
     def count_records(self, member: dict | None, rtype=None, *, subject: str | None = None, text: str | None = None,
-                      match: dict | None = None, joins: list | None = None, max_ms: int | None = None) -> int:
+                      match: dict | None = None, joins: list | None = None, max_ms: int | None = None,
+                      aside: bool = False) -> int:
         """How many records :meth:`search_records` would list for the member (a type and those under it, or a list of
         types, or every type), counted in the database with the same reach condition, so a count never differs from its
         list. ``text``, ``match`` and ``joins``: a query's (words in what the member may read, a condition, the records
@@ -6565,7 +6583,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for k, v in (("match", match), ("joins", joins), ("max_ms", max_ms)):
             if v is not None:
                 extra[k] = v
-        return self.records.count(kin, subject=subject, reach=self.reach_filter(member, kin), **extra)
+        return self.records.count(kin, subject=subject, reach=self._listed_where(member, kin, match, aside), **extra)
 
     def _reach_arg(self, member: dict | None, types) -> dict:
         """``{"reach": <condition>}`` for a call to the store's search, or nothing: what a member's own listing adds."""
@@ -9996,7 +10014,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rt = self.record_type_for_reading(rec.get("resourceType", "")) if rec.get("resourceType") else None
         if rt:
             rec = schema.exact(rt, rec)  # 12.3 and 12.30 are the same value of a field kept at two places
-        if rt and rt.lifecycle and not state:
+        if rt and rt.only_aside:   # it goes through no stages: what it says is the same with its first state as with none
+            path = rt.lifecycle["path"].split(".")
+            rec = schema.set_in(rec, path, None) if not state or rt.state_of(rec) == rt.lifecycle["initial"] else rec
+        elif rt and rt.lifecycle and not state:
             rec = schema.put(rec, rt.lifecycle["path"], None)
         if rt and not (state or notes):
             rec = schema.unnoted(rt, rec)
@@ -10373,8 +10394,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         ran = self._run_record(run_id)
         plural = schema.mid_sentence(rt.plural) if rt.plural else schema.mid_sentence(rt.label) + "s"
-        changed_state = bool(rt.lifecycle and before is not None
-                             and schema.first(before, rt.lifecycle["path"]) != schema.first(after, rt.lifecycle["path"]))
+        changed_state = bool(rt.lifecycle and before is not None and rt.state_of(before) != rt.state_of(after))
         for pkg in dict.fromkeys(p for p in (was, now) if p):
             if pkg.hold == "let_go" and pkg is now and (was is None or was.ref != pkg.ref) and ran != pkg.ref:
                 raise Invalid(f"{self.package_closed_words(pkg)} Its {plural} are not {'added' if before is None else 'moved in'}")

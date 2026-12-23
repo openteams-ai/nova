@@ -1663,14 +1663,14 @@ class Engine:
         """Why no work is started by hand about ``record``, or None: the package it is below freezes it (one withdrawn)
         while its own state would let it change (a draft), so any work on it would change what the package keeps as it
         was. A record its own lifecycle locks (one released) is only read by work started on it, which goes on (a
-        released template filled into a new document); a record with no lifecycle (a folder) too."""
+        released template filled into a new document); a record that goes through no stages (a folder) too."""
         hub = self.hub
         if not record or "/" not in record or not hub.package_types():
             return None
         rt = hub.record_type(record.split("/", 1)[0])
         rec = hub.records.read(*record.split("/", 1)) if rt is not None else None
         rt = hub.type_for(rt, rec) if rec is not None else None
-        if rt is None or not rt.lifecycle or schema.first(rec, rt.lifecycle["path"]) in rt.lifecycle.get("locked", []):
+        if rt is None or not rt.stages or schema.first(rec, rt.lifecycle["path"]) in rt.lifecycle.get("locked", []):
             return None
         pkg = hub.package_of(rec, rt)
         if pkg is None or pkg.hold != "frozen":

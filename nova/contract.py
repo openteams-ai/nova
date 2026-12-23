@@ -23,7 +23,7 @@ from datetime import date, datetime
 from . import schema
 from . import decimals
 
-CORE_CONTRACT = "1.89"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
+CORE_CONTRACT = "1.91"  # 1.1: a decimal field (exact text) and a table field (an array of rows); 1.2: a type under
 # another of the pack's (its extends names that type, its core the base at the root) and abstract types; 1.3: a key
 # from a scope record (``key = { from }``, a field marked ``key_code``) and a workflow chosen by a scope record
 # (``workflow = { id, from }``); 1.4: a move that names code working out what it writes (``writes``), a trigger's
@@ -135,6 +135,7 @@ CORE_CONTRACT = "1.89"  # 1.1: a decimal field (exact text) and a table field (a
 # 1.87: ``Engine.skill_of(run, step)``, the skill behind a step at the version its run started with, for module and overlay code (it was the private ``_skill``); nothing stored is changed
 # 1.88: a workflow in force that names an action, data provider or start guard nothing loaded gives (a module or an overlay's code stopped offering it) is said, naming the workflow, the step and the name: when a command opens the hub, in ``nova overlay status`` and to policy owners on the Modules page; nothing is switched off and nothing stored is changed
 # 1.89: record types, workflows and views may be proposed together (``Hub.propose_together``, ``Hub.approve_together``): each is still a version of its own definition, and they share a ``together`` id on ``type_versions``, ``workflow_versions`` and ``view_versions`` and in ``data.together`` of their events; one approval signs an event for each, whose ``signed.together`` names them all; approving one alone is refused, and declining or withdrawing one closes all
+# 1.91: a lifecycle of a first state and ``gone`` ones alone (``RecordType.only_aside``: a record that goes through no stages, only put aside) draws no workflow strip and no status; its move is a button of the record's page and of its row in a tree, each shown only to who may make it now; lists, searches and counts leave out the records put aside unless they ask about the state (``Hub.search_records(aside=True)``), and a signature covers the same with its first state as with none; a record filed before its type had a lifecycle is offered the moves of its first state (``RecordType.state_of``); a place put aside takes nothing new; putting a record aside is the Delete list's by every way of writing it (it was asked only of the move on the page); whoever puts aside what a package held when it was signed counts among who wrote it (``Hub.package_writers``); a package read back as it was signed has each record where it was kept then, also one moved after its last version (``Hub.package_as_signed``: a move makes no version); nothing stored is changed
 NAMESPACE = "ca.nova.core"
 
 # a base field's type, as Avro (datetimes and dates are ISO text: a booking keeps its local time as written)

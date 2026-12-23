@@ -384,7 +384,7 @@ def left_its_start(rt: schema.RecordType, member: dict, rec: dict) -> str | None
     lc = rt.lifecycle
     if member.get("kind") != "agent" or not lc:
         return None
-    st = schema.first(rec, lc["path"])
+    st = rt.state_of(rec)
     if st == lc.get("initial"):
         return None
     return (f"{schema.a_an(schema.mid_sentence(rt.label))} that is {schema.mid_sentence(rt.state_label(st))} is a person's to change: an agent changes a "
@@ -1002,7 +1002,7 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
             if not about or hub.reach(member).keeps_from(about):  # one out of their reach is answered as one not there
                 raise NotFound(f"there is no {a['about']}")
         recs = hub.search_records(member, target, limit=None if a.get("state") else limit,
-                                  text=(a.get("text") or None), subject=about)
+                                  text=(a.get("text") or None), subject=about, aside=bool(a.get("state")))
         if a.get("state"):
             recs = [r for r in recs if schema.first(r, rt.lifecycle["path"]) == a["state"]][:limit]
         found = [_summary(hub, rt, r) for r in recs]
@@ -1074,7 +1074,7 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
                                     comment=a.get("comment"))
             return {**_summary(hub, rt, rec), "_text": f"changed {ref}"}
         rt = hub.type_for(rt, before)  # the moves of the workflow this record follows
-        st = schema.first(before, rt.lifecycle["path"])
+        st = rt.state_of(before)
         t = rt.transition(st, a["to"])
         allowed = moves_for(rt, member)
         if t is None:
