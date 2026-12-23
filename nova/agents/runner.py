@@ -3,9 +3,10 @@
 An agent is a member like any other. It sees only its own inbox, claims an item, reads the item's context (only the
 data its roles may read), asks its model, and submits the answer through the same calls a person's form uses, so
 the same validation, guards and audit apply. A refused answer is asked again once, with why and the answer itself
-(to change only what was refused), and one that ran out of room is asked again once, more briefly: at most three
-answers in all. When the model is unsure, or its answer is refused twice, the item is escalated to people. The runner
-never decides what an agent may do; the hub does, on every call.
+(to change only what was refused), and one that ran out of room is asked again once, more briefly. One refused only for
+what the hub tells an agent of once does not count as its first. At most three answers are asked for in all. When the
+model is unsure, or its answer is refused twice, the item is escalated to people. The runner never decides what an
+agent may do; the hub does, on every call.
 
 What the model thinks on a step is kept on the hub as it comes (:class:`_Thoughts`, about once a second, and when
 the attempt ends), for the record's History. Keeping it never holds up the work: a write the hub does not take is
@@ -369,11 +370,12 @@ def left_out_words(once: int, dropped: int, cut: int, total: int, context_cut: i
 
 
 class Rejected(Exception):
-    """The hub did not accept the answer (422); ``problems`` says why."""
+    """The hub did not accept the answer (422); ``problems`` says why, and ``once`` that it will not refuse one for them again
+    (``nova.fields.ONCE``)."""
 
-    def __init__(self, message: str, problems: list[str] | None = None):
+    def __init__(self, message: str, problems: list[str] | None = None, once: bool = False):
         super().__init__(message)
-        self.problems = problems or []
+        self.problems, self.once = problems or [], once
 
 
 # ----------------------------------------------------------------------------------------------------- clients
@@ -393,7 +395,7 @@ class LocalClient:
         except Denied as exc:
             raise Refused(str(exc)) from None
         except Invalid as exc:
-            raise Rejected(str(exc), getattr(exc, "problems", None)) from None
+            raise Rejected(str(exc), getattr(exc, "problems", None), once=getattr(exc, "once", False)) from None
 
     def me(self):
         m = self._me()
@@ -486,7 +488,7 @@ class HttpClient:
             if exc.code in (401, 403):
                 raise Refused(msg) from None
             if exc.code == 422:
-                raise Rejected(msg, err.get("problems")) from None
+                raise Rejected(msg, err.get("problems"), once=err.get("once") is True) from None
             raise ModelError(f"{method} {path}: {msg}") from None
 
     def me(self):
@@ -1266,7 +1268,9 @@ class AgentRunner:
                               "given (in double brackets, as [[DOC-12]]), and say in what you could not establish "
                               "what the documents did not cover."}}
         asked, feedback, ans, shorter = ctx, None, None, ""
-        tries = 2  # one more for an answer that ran out of room, and never more than MOST_ANSWERS
+        # one more for an answer that ran out of room, one more for one refused only for what it is told of once, and never more
+        # than MOST_ANSWERS
+        tries, refused = 2, 0
         for attempt in range(1, MOST_ANSWERS + 1):
             ctx = self._also_told(asked, shorter)
             if feedback:  # the answer itself goes back too: told only what was wrong, a model starts over and loses what it had right
@@ -1307,9 +1311,12 @@ class AgentRunner:
                 if person:  # not the model's to fix: asked again, it would only change its reading to get past it
                     thought.save("escalated")
                     return self._escalate(me, iid, "; ".join(person), draft=ans)
+                refused += 1
+                tries += exc.once
                 if attempt >= tries:
                     break
-        return self._escalate(me, iid, "answer refused twice: " + "; ".join(feedback or []), draft=ans)
+        times = "twice" if refused == 2 else "three times"
+        return self._escalate(me, iid, f"answer refused {times}: " + "; ".join(feedback or []), draft=ans)
 
     @staticmethod
     def _also_told(ctx: dict, words: str) -> dict:

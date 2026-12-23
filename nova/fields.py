@@ -21,7 +21,8 @@ FOR_A_PERSON = "for a person: "
 # A step's guard says a problem is to be fixed if it can be, and is not worth refusing the answer a second time for, by
 # starting it with this (a figure drawn badly beside words that are fine): an agent is refused for it once, in the words
 # without the mark, and its next answer on that take of the work is taken with it, for the step's own action to deal
-# with what is still wrong. Nobody else is refused for it (``Engine._to_refuse``).
+# with what is still wrong. Nobody else is refused for it (``Engine._to_refuse``). An answer refused for nothing else says so
+# beside its problems (``Invalid.once``), and Nova's runner does not count it as one of the two it asks for.
 ONCE = "once: "
 REF = re.compile(r"[A-Za-z][A-Za-z0-9_]*/[A-Za-z0-9_.-]+")
 

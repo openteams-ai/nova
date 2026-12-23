@@ -1,5 +1,6 @@
-"""How often the runner asks a model for a step's answer: twice in the ordinary case (an answer refused comes back with why), and
-once more when an answer ran out of room, in words that say what to leave out. Never more than three times, whatever goes wrong
+"""How often the runner asks a model for a step's answer: twice in the ordinary case (an answer refused comes back with why), once
+more when an answer ran out of room, in words that say what to leave out, and once more when the first was refused only for
+what an agent is told of once (``nova.fields.ONCE``). Never more than three times, whatever goes wrong
 with them. On the field station's briefing (``tests/station.py``), over both of the runner's clients."""
 
 import pytest
@@ -7,9 +8,11 @@ import pytest
 import station
 from nova import models
 from nova.agents.runner import AgentRunner
+from nova.fields import ONCE
+from nova.hub import Invalid
 from nova.models import ModelError, ModelGateway, OutOfRoom
 from station import firm  # noqa: F401 - a fixture
-from test_guard_once import ANSWER, MUST, check, client, done, on_track  # noqa: F401 - check and client are fixtures
+from test_guard_once import ANSWER, MUST, NICE, answer, check, client, done  # noqa: F401 - check and client are fixtures
 
 ROOM = OutOfRoom("the model ran out of tokens before finishing its answer")
 RAN_OUT = "ran out of room before it was finished"
@@ -88,6 +91,48 @@ def test_what_ran_out_of_room_is_still_said_after_the_shorter_answer_is_refused(
     _, _, third = scout(ROOM, [MUST], CLEAN)
     assert done(scout.hub, scout.run)
     assert "Draft 2" in third and MUST in third and third.count(RAN_OUT) == 1
+
+
+def test_a_refusal_only_for_what_is_told_once_leaves_the_real_retry(scout):
+    _, second, third = scout([ONCE + NICE], [ONCE + NICE, MUST], CLEAN)
+    assert done(scout.hub, scout.run)
+    assert f"not accepted: {NICE}\n" in second and f"not accepted: {MUST}\n" in third
+    assert "Draft 2" in third and "Draft 1" not in third     # only the last answer and what was wrong with it
+
+
+def test_after_it_the_third_answer_refused_goes_to_a_person(scout):
+    scout([ONCE + NICE], [MUST], [MUST])
+    assert note(scout) == f"answer refused three times: {MUST}"
+
+
+def test_a_first_refusal_with_any_other_problem_keeps_two_answers(scout):
+    scout([ONCE + NICE, MUST], [MUST])
+    assert note(scout) == f"answer refused twice: {MUST}"
+
+
+@pytest.mark.parametrize("script, why", [
+    ((ROOM, [ONCE + NICE], [MUST]), f"answer refused twice: {MUST}"),
+    (([ONCE + NICE], ROOM, [MUST]), f"answer refused twice: {MUST}"),
+    (([ONCE + NICE], [MUST], ROOM), f"model failed: {ROOM}")])
+def test_both_together_still_end_at_the_third_answer(scout, script, why):
+    scout(*script)
+    assert note(scout) == why
+
+
+def test_the_hub_says_which_refusal_was_only_for_what_is_told_once(check):  # noqa: F811
+    """By the check's mark, not by the words; an answer whose fields are wrong is refused as any."""
+    hub, finds = check
+    _, item = station.brief_item(hub)
+
+    def once(*problems, **values) -> bool:
+        hub.engine.claim(hub.member(station.AGENT), item)
+        finds(*problems)
+        with pytest.raises(Invalid) as no:
+            answer(hub, item, **values)
+        hub.engine.release(hub.member(station.AGENT), item)
+        return no.value.once
+    assert once(ONCE + NICE) is True and once(ONCE + NICE, ONCE + MUST) is True
+    assert once(NICE) is False and once(ONCE + NICE, MUST) is False and once(ONCE + NICE, title="") is False
 
 
 def test_an_answer_out_of_room_counts_as_an_attempt_on_the_track(check, client, monkeypatch):  # noqa: F811
