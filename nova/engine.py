@@ -1157,6 +1157,22 @@ def home_run(hub, wid: str, *, title: str, started_by: str, cause, record: str |
     return run_id
 
 
+def _own_words(item: dict, step, data: dict) -> dict:
+    """What the step's own words are, for the addresses that may be read: all it is given to read. Of the list a step works through
+    in parts (``in_parts``), only the element it is on, as the hub was told when that one started (:meth:`parts`): the
+    addresses another element's text names are not this one's, and before the first start the list gives none."""
+    if not getattr(step, "in_parts", None):
+        return data
+    at, whole = wfmod.parts_entry(step.in_parts["over"], list(data)), wfmod.parts_list(data, step.in_parts)
+    if at is None or whole is None:
+        return data
+    seen = item.get("parts_seen") if isinstance(item.get("parts_seen"), dict) else {}
+    here = seen.get("step") == item.get("step_id") and seen.get("since") == item.get("step_started_at")
+    n = int(seen.get("index") or 0) if here else 0
+    one = whole[n - 1:n] if n >= 1 else []
+    return {**data, at[0]: one if at[1] is None else {**data[at[0]], at[1]: one}}
+
+
 PAGES_KEPT = 16  # step visits whose fetched pages an engine holds in memory (``Engine._pages_of``), the latest
 _PAGES_LOCK = threading.Lock()
 
@@ -5849,7 +5865,7 @@ class Engine:
         if isinstance(said, dict) and said.get("step") == item["step_id"]:  # a person sent this work back to the agents
             out["sent_back"] = {k: said.get(k) for k in ("by", "note", "agent", "agent_note")}
         if step.internet:  # what the step may read of the web: the tools (only a web agent is given any) and the addresses seen
-            seen = self._internet_state(item, data)
+            seen = self._internet_state(item, _own_words(item, step, data))
             out["internet"] = {"tools": web_access.step_tools(hub, member, step) if hub.is_web_agent(member) else [],
                                "seen": seen["urls"], "calls": seen["calls"], "most": web_access.MAX_CALLS}
             if web_access.without_web(step):   # done without the web this time: the agent is told, and so are the people on it
@@ -5896,15 +5912,15 @@ class Engine:
     # ------------------------------------------------------------------ what a step reads of the web
     def _internet_state(self, item: dict, data: dict | None = None) -> dict:
         """What the item has read of the web in the step it is at now (``items.internet_seen``): ``kept``, the addresses
-        a search result or a page it read named; ``urls``, those and the ones the step's own words name (``data``: what
-        it is given to read), all of which may be read; and the calls made and characters that came back. Each visit
+        a search result or a page it read named (the newest ``MAX_SEEN``); ``urls``, those and the ones the step's own words
+        name (``data``: what it is given to read, :func:`_own_words`), all of which may be read; and the calls made and characters that came back. Each visit
         to a step starts afresh."""
         got = item.get("internet_seen") if isinstance(item.get("internet_seen"), dict) else {}
         if got.get("since") != item.get("step_started_at") or got.get("step") != item.get("step_id"):
             got = {}
         kept = list(got.get("urls") or [])
         urls = list(kept)
-        for u in web_access.addresses(json.dumps(data or {}, default=str)):
+        for u in web_access.addresses_in(data or {}):
             if u not in urls:
                 urls.append(u)
         return {"kept": kept, "urls": urls, "calls": int(got.get("calls") or 0), "chars": int(got.get("chars") or 0)}
@@ -5923,8 +5939,8 @@ class Engine:
             {"$inc": {"internet_seen.calls": 1}}) is not None
 
     def _internet_keep(self, item: dict, state: dict, body: str) -> str:
-        """The characters of a call's result counted and the addresses it named kept (at most ``MAX_SEEN``); the result
-        cut to what the step has left (``MAX_TOTAL``), counted atomically too. Returns the text kept."""
+        """The characters of a call's result counted and the addresses it named kept (the newest ``MAX_SEEN``: one
+        named again is new again, and the oldest go), in one update; the result cut to what the step has left (``MAX_TOTAL``), counted atomically too. Returns the text kept."""
         items = self.hub.db.items
         after = items.find_one_and_update(
             {"_id": item["id"], "internet_seen.since": item.get("step_started_at"), "internet_seen.step": item.get("step_id")},
@@ -5936,11 +5952,12 @@ class Engine:
             cut = min(over, len(body))
             body = body[:len(body) - cut]
             items.update({"_id": item["id"]}, {"$inc": {"internet_seen.chars": -cut}})
-        new = [u for u in web_access.addresses(body) if u not in state["kept"]]
-        if new:
-            got = items.find_one_and_update({"_id": item["id"]}, {"$addToSet": {"internet_seen.urls": {"$each": new}}})
-            if len(got["internet_seen"]["urls"]) > web_access.MAX_SEEN:
-                items.update({"_id": item["id"]}, {"$push": {"internet_seen.urls": {"$each": [], "$slice": web_access.MAX_SEEN}}})
+        new = web_access.addresses(body)
+        if new:   # ``$literal``: an address is words from outside, never a part of the update
+            items.update({"_id": item["id"], "internet_seen.since": item.get("step_started_at"), "internet_seen.step": item.get("step_id")},
+                         [{"$set": {"internet_seen.urls": {"$slice": [{"$concatArrays": [
+                             {"$filter": {"input": "$internet_seen.urls", "cond": {"$not": [{"$in": ["$$this", {"$literal": new}]}]}}},
+                             {"$literal": new}]}, -web_access.MAX_SEEN]}}}])
         return body
 
     def internet(self, member: dict, item_id: str, name: str, args) -> dict:
@@ -5962,7 +5979,7 @@ class Engine:
         if why:
             raise Denied(why)
         ctxview = self.context(member, item_id)  # what it may read here, checked as for the work itself
-        state = self._internet_state(item, ctxview["context"])
+        state = self._internet_state(item, _own_words(item, step, ctxview["context"]))
         subject = f"item:{item_id}"
         args = args if isinstance(args, dict) else {}
         cause = item.get("cause")
@@ -6209,8 +6226,9 @@ class Engine:
     def parts(self, member: dict, item_id: str, args) -> dict:
         """What the runner says of an agent working a step through its list in parts (``in_parts``), one call for each element
         it starts and each it ends: ``{"status": "start", "index", "total"}`` gives the element a fresh count of its reading calls and
-        characters (the web's and the documents'; what was seen, the addresses and documents the answer may cite, is kept), and
-        keeps ``total`` (at most ``in_parts.max``) for the scratchpad's progress; ``"assessed"`` and ``"not_assessed"`` (with a ``why`` of
+        characters (the web's and the documents'), leaves it none of the addresses an earlier element's results named (it may read
+        those its own text names, :func:`_own_words`, and those its own searches find; the documents shown, which the answer may cite,
+        are kept), and keeps ``total`` (at most ``in_parts.max``) for the scratchpad's progress; ``"assessed"`` and ``"not_assessed"`` (with a ``why`` of
         :attr:`PARTS_WHY`) end it, with the calls and prompts it took and the notes still missing. Each is on the track
         (``agent.parts``): numbers and a reason word, never a key or a word of the work. ``{"body", "error"}``.
 
@@ -6253,11 +6271,11 @@ class Engine:
                 items.update({"_id": item_id, "parts_seen.since": since}, {"$set": {"parts_seen.total": min(data["total"], most)}})
             fresh = items.find_one_and_update(    # counted before it is given, so starts that arrive together cannot pass the bound
                 {"_id": item_id, "parts_seen.since": since, "parts_seen.step": sid, "parts_seen.starts": {"$lt": most + 2}},
-                {"$inc": {"parts_seen.starts": 1}}) is not None
+                {"$inc": {"parts_seen.starts": 1}, "$set": {"parts_seen.index": data["index"]}}) is not None
             if fresh:
-                for seen in ("internet_seen", "sources_seen"):   # a fresh count for the element; what was seen stays
+                for seen in ("internet_seen", "sources_seen"):   # a fresh count for the element, and no address of another's
                     items.update({"_id": item_id, f"{seen}.since": since, f"{seen}.step": sid},
-                                 {"$set": {f"{seen}.calls": 0, **({f"{seen}.chars": 0} if seen == "internet_seen" else {})}})
+                                 {"$set": {f"{seen}.calls": 0, **({f"{seen}.chars": 0, f"{seen}.urls": []} if seen == "internet_seen" else {})}})
             spent = not fresh
         else:
             data.update({k: whole(k, 0, 100000) for k in ("calls", "prompts", "missing")})

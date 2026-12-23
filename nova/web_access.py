@@ -117,7 +117,7 @@ STEP_TOOLS = ("search", "fetch")
 MCP_TOOL = re.compile(r"mcp:[a-z][a-z0-9_-]{0,31}")
 MAX_CALLS = 100        # tool calls in one step: a backstop against a loop; the characters read are the real limit
 MAX_TOTAL = 24000      # characters of results, in all, in one step
-MAX_SEEN = 200         # addresses kept on the item
+MAX_SEEN = 200         # addresses of results kept on the item: the newest
 URL = re.compile(r"https?://[^\s\"'<>\)\]\}]+")
 
 
@@ -1082,6 +1082,18 @@ def step_tools(hub, agent: dict, step) -> list[dict]:
 def addresses(text) -> list[str]:
     """The web addresses in a text, in order, each once."""
     return list(dict.fromkeys(m.group(0).rstrip(".,;:") for m in URL.finditer(str(text or ""))))
+
+
+def addresses_in(data) -> list[str]:
+    """The web addresses in the texts of what a step is given (a table, a list, their names and values), in order, each once. Each
+    text is read as it is written: in the JSON of it, an address at the end of a line would run on into the next one."""
+    if isinstance(data, dict):
+        found = [u for k, v in data.items() for u in (*addresses(k), *addresses_in(v))]
+    elif isinstance(data, (list, tuple, set)):
+        found = [u for v in data for u in addresses_in(v)]
+    else:
+        found = addresses(data)
+    return list(dict.fromkeys(found))
 
 
 # ------------------------------------------------------------------------------------------------ what it may write

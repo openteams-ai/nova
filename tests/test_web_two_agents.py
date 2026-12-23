@@ -23,8 +23,9 @@ def bot(aid, group):
             "profile": {"model": "standin", "max_risk": "low", "skills": ["find"]}}
 
 
-def org(root, agents, web=(SCOUT, SCRIBE), step=None):
-    """The organization's folder: ``agents`` in the order given, ``web`` those with internet access, ``step`` more of each web step."""
+def org(root, agents, web=(SCOUT, SCRIBE), step=None, internet=None):
+    """The organization's folder: ``agents`` in the order given, ``web`` those with internet access, ``step`` more of each web step,
+    ``internet`` more of the organization's internet table."""
     d = root / "overlays" / "chandlery"
     for sub in ("skills", "workflows", "types"):
         (d / sub).mkdir(parents=True)
@@ -40,7 +41,7 @@ def org(root, agents, web=(SCOUT, SCRIBE), step=None):
         "organization": {"requires_core": "1.19", "id": "chandlery", "name": "Chandlery", "escalation_role": "lead",
                          "timezone": "America/Toronto"},
         "schemes": [{"id": "desk", "name": "Desk questions", "description": "The desk's questions.", "record_types": ["Enquiry"]}],
-        "groups": groups, "internet": {"agents": list(web), "search": {"provider": "none"}},
+        "groups": groups, "internet": {"agents": list(web), "search": {"provider": "none"}, **(internet or {})},
         "access": {"schemes": {"desk": {"view": ["lead", "scout", "scribe", "house"], "create": ["lead"], "edit": ["lead"],
                                         "delete": ["lead"], "move": ["lead"]}},
                    "workflows": {FLOW: {"start": ["lead"], "exits": {"found": ["scout"], "read": ["lead"], "written": ["scribe"],
