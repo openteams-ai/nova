@@ -2285,6 +2285,11 @@ class CatalogMixin:
         name = remarks.meaning(row["source"]).get("label" if kind == "type" else "title")
         return f"the {name or row[self.KINDS[kind][1]]} {'record type' if kind == 'type' else kind}"
 
+    def names_together(self, tid: str) -> str:
+        """In words, every definition proposed together under this id."""
+        from .hub import _and
+        return _and([self._together_name(k, r) for k, r in self.rows_together(tid)])
+
     def _others_together(self, kind: str, row: dict) -> str:
         """In words, what this version was proposed together with."""
         from .hub import _and
@@ -2344,10 +2349,8 @@ class CatalogMixin:
     def _tell_of_together(self, actor: dict, tid: str, note: str) -> None:
         """One notice for the whole set, to each policy owner who may approve it (``_tell_of_proposal`` is one
         definition's)."""
-        from .hub import _and
-        rows = self.rows_together(tid)
-        kind, row = rows[0]
-        names = _and([self._together_name(k, r) for k, r in rows])
+        kind, row = self.rows_together(tid)[0]
+        names = self.names_together(tid)
         author = self.db.members.get(actor["id"]) or {}
         refused = {m["id"] for m in self.members("person") if self.approval_refusal(m, row)}
         self._tell_approvers(actor, self.track.head()["seq"], {author.get("sponsor") or ""} | refused,

@@ -302,12 +302,15 @@ def test_every_page_of_an_organization_that_is_none_of_ours_says_nothing_of_ours
     own = set(_words_of(hub.pack))
     banned = frozenset(w for w in vocabulary() if w not in own and w not in allowances()["generic"])
     members = list({tuple(m["roles"]) + (m.get("kind", "person"),): m["id"] for m in hub.pack.members}.values())
+    texts = [{"kind": "type", "id": "Job", "source": hub._def_row("type", "Job")["source"]},
+             {"kind": "workflow", "id": "yard-job", "source": hub.workflow("yard-job")[1]["source"]}]
+    together = hub.propose_together(hub.member("mel"), texts, "as they are")["together"]
     shown, leaks, unwalked, failed, pages = set(), {}, [], [], 0
     for method, rx, _fn, _auth in app.routes:
         pattern = rx.pattern.removesuffix("/?$")
         if method != "GET" or pattern in SKIP:
             continue
-        urls = _urls(pattern, ids, hub.pack.subjects)
+        urls = _urls(pattern, ids, hub.pack.subjects, pick={"tid": [together]})
         if not urls:
             unwalked.append(pattern)
         for url in urls:
