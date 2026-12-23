@@ -124,3 +124,83 @@ def test_an_element_reads_as_many_characters_of_the_web_as_the_step_says_and_the
     notes = s.h.agent_impact_of(None, s.h.workflow(FLOW)[0])
     assert any("at most 30,000 characters of the web" in n for n in notes)
     assert s.h.engine._web_most(types.SimpleNamespace(internet=["fetch"], in_parts=None)) == web_access.MAX_TOTAL
+
+
+# ------------------------------------------------------------------------------------------------ the pages read
+def opened(s, step="look"):
+    return s.h.engine.web_opened(s.h.engine.run(s.run), step)
+
+
+def test_the_pages_read_with_success_are_told_in_order_across_the_elements_and_nothing_else_is(shop):
+    s = shop
+    assert opened(s) == []
+    pages = {"https://maker.example/hemp": {"url": "https://maker.example/ropes/hemp", "title": "  Hemp\n rope ", "text": "x" * 9000},
+             "https://found.example/gone": {"status": 404, "text": "No such page."}, "https://found.example/blank": {"text": " \n "},
+             "https://found.example/scan": {"text": "[a PDF, not read: it has no text layer]", "unread": True},
+             "https://found.example/down": web_access_failed()}
+    s.web.pages.update(pages)
+    s.web.hits = [*list(pages)[1:], "https://found.example/only-named", "https://found.example/good"]
+    s.start(1)
+    s.call("web_search", query="hemp")
+    for u in list(pages):
+        s.call("web_fetch", url=u)
+    assert refused(s.call("web_fetch", url="https://never.example/x"))
+    s.call("web_fetch", url="https://maker.example/hemp", start=5000)     # another part of a page already told
+    hemp = {"url": "https://maker.example/hemp", "final": "https://maker.example/ropes/hemp", "title": "Hemp rope"}
+    assert opened(s) == [hemp]
+    s.call("web_fetch", url="https://found.example/good")
+    s.start(2)                                                            # the next element's start keeps what was read
+    s.call("web_fetch", url="https://maker.example/nylon")
+    want = [hemp, {"url": "https://found.example/good", "final": "https://found.example/good", "title": ""},
+            {"url": "https://maker.example/nylon", "final": "https://maker.example/nylon", "title": ""}]
+    assert opened(s) == want
+    opened(s)[0]["url"] = "changed"
+    assert opened(s) == want and opened(s, "write") == [] and opened(s, "gone") == []
+    assert s.h.engine.web_opened({"steps": {"write": {"item": s.item}}}, "write") == []      # the item is at another step
+
+
+def web_access_failed():
+    return type("InternetError", (Exception,), {})("it did not answer")
+
+
+def test_the_addresses_an_outside_server_s_successful_result_names_are_told_with_its_id(shop):
+    s = shop
+    s.start(1)
+    s.web.tool = {"text": "Failed: https://docs.example/failed", "is_error": True}
+    s.call("mcp_docs_lookup")
+    assert opened(s) == []
+    s.web.tool = {"text": "See https://docs.example/a and https://docs.example/b. " + "x" * 8000 + " https://docs.example/cut-off", "is_error": False}
+    s.call("mcp_docs_lookup")
+    s.call("web_fetch", url="https://docs.example/a")
+    via = lambda x: {"url": x, "final": x, "title": "", "via": "docs"}  # noqa: E731
+    assert opened(s) == [via("https://docs.example/a"), via("https://docs.example/b"),
+                         {"url": "https://docs.example/a", "final": "https://docs.example/a", "title": ""}]
+
+
+def test_a_page_the_limit_left_no_words_of_is_not_told_and_the_oldest_go_past_the_bound(shop, monkeypatch):
+    s = shop
+    s.start(1)
+    monkeypatch.setattr(web_access, "MAX_OPENED", 2)
+    s.web.hits = [f"https://found.example/{n}" for n in range(5)]
+    s.call("web_search", query="x")
+    for n in range(3):
+        s.call("web_fetch", url=f"https://found.example/{n}")
+    s.call("web_fetch", url="https://found.example/2")                     # read again: told once, and nothing goes for it
+    assert [r["url"][-1] for r in opened(s)] == ["1", "2"]
+    s.web.tool = {"text": " ".join(f"https://docs.example/{n}" for n in range(9)), "is_error": False}
+    s.call("mcp_docs_lookup")                                             # what a server names never pushes a page read out
+    assert [r["url"] for r in opened(s)] == ["https://found.example/1", "https://found.example/2", "https://docs.example/7", "https://docs.example/8"]
+    left = 30000 - s.kept()["chars"]
+    s.h.db.items.update({"_id": s.item}, {"$inc": {"internet_seen.chars": left - 150}})       # room for the frame of a page alone
+    s.web.pages["https://found.example/3"] = {"text": "y" * 3000}
+    assert len(s.call("web_fetch", url="https://found.example/3")["body"]) == 150
+    assert "https://found.example/3" not in [r["url"] for r in opened(s)]
+
+
+def test_a_new_visit_to_the_step_begins_with_no_page_read(shop):
+    s = shop
+    s.start(1)
+    s.call("web_fetch", url="https://maker.example/hemp")
+    assert len(opened(s)) == 1
+    s.h.db.items.update({"_id": s.item}, {"$set": {"step_started_at": "2099-01-01T00:00:00+00:00"}})
+    assert opened(s) == []
