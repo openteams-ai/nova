@@ -554,6 +554,8 @@ def act_template_from_folder(engine, run, step, params, actor):
         raise ValueError("Give the new template a title.")
     if "/" not in where or not hub.records.read(*where.split("/", 1)):
         raise ValueError("Say where the new template is kept: a document space or a folder.")
+    if (gone := _removed_words(hub, folder)):
+        raise ValueError(gone)
     if where == folder or folder in hub.owner_chain(hub.records.read(*where.split("/", 1))):
         raise ValueError("The template cannot be kept in the folder it is made from: pick a space or a folder outside it.")
     if (why := _place_words(hub, where, folder, "template", "Template")):
@@ -615,7 +617,7 @@ def _folder_in(hub, container: str, name: str) -> str | None:
     """The folder called ``name`` kept directly in ``container`` (the first by id among equals)."""
     owned = hub.owned_directly(container)
     kids = [ref for ref, rec in (hub.records.read_many(owned) if owned else {}).items()
-            if ref.startswith("DocumentFolder/") and _plain(rec.get("title")).casefold() == name.casefold()]
+            if ref.startswith("DocumentFolder/") and not hub.is_gone(rec) and _plain(rec.get("title")).casefold() == name.casefold()]
     return min(kids, key=lambda r: r.split("/", 1)[1]) if kids else None
 
 
@@ -636,7 +638,7 @@ def find_container(hub, where, maker: dict, run_id, make_folders: bool) -> tuple
     here = _space_named(hub, parts[0])
     if here is None and len(parts) == 1:
         named = [f"DocumentFolder/{r['id']}" for r in hub.records.search("DocumentFolder", limit=None)
-                 if _plain(r.get("title")).casefold() == parts[0].casefold()]
+                 if not hub.is_gone(r) and _plain(r.get("title")).casefold() == parts[0].casefold()]
         if len(named) == 1:
             return named[0], ""
         if named:
@@ -773,6 +775,12 @@ def start_guard_use(values, ctx, hub=None) -> list[str]:
     return out
 
 
+def _removed_words(hub, folder: str) -> str:
+    """Words when the folder was removed, so nothing is made from it, else ``""``."""
+    rec = hub.records.read(*folder.split("/", 1)) if "/" in folder else None
+    return f"{_title(rec)} was removed, so no template is made from it." if rec and hub.is_gone(rec) else ""
+
+
 def start_guard_from_folder(values, ctx, hub=None) -> list[str]:
     """``trigger.start_guard`` of dms-folder-to-template."""
     out = []
@@ -781,6 +789,8 @@ def start_guard_from_folder(values, ctx, hub=None) -> list[str]:
     where = _ref(values.get("where"))
     folder = str((ctx.get("run") or {}).get("record") or "")
     place = ""
+    if hub is not None and (gone := _removed_words(hub, folder)):
+        out.append(gone)
     if hub is not None and where and folder:
         rec = hub.records.read(*where.split("/", 1)) if "/" in where else None
         if rec is not None and (where == folder or folder in hub.owner_chain(rec)):

@@ -66,6 +66,25 @@ What a released or reviewed template holds is **locked**, and its page offers no
 kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
 TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
 
+**Remove folder** (version 83) takes an empty folder out of a template or a document package that is a draft. It is a button on
+the folder's page and on its row in the tree, shown only to someone who may make the move: the Move and Delete lists of the
+`documents` scheme, as for Discard draft. By the API it is the change `{"status": "removed"}` of the `DocumentFolder`, and by the
+tools `move_documentfolder` with `to: "removed"`.
+
+- It is refused, saying why, while the folder holds something (*It still holds 2 document folders: move them out first.*), while
+  the template or the package is not a draft (*Locked: part of the template TPL-1, which is released. Revise TPL-1 to change it.*),
+  and for a folder that is in neither. A folder already removed, or a draft discarded, in it counts as nothing, so folders kept in one another
+  are removed from the inside out.
+- It is put aside, never erased (the lifecycle key `gone`, as for a discarded draft): it leaves the tree, the lists, the search, the
+  places offered and what the next release signs, so a package made from that release does not have it. Its link still opens it, its
+  history says who removed it, and nothing is kept in it or made from it again. There is no way back: make a new folder.
+- A revision released before is not changed: read as it was signed, it has the folder, and until the next release a package is still
+  made with it. What was made from the folder keeps its *made from* link.
+- Whoever removes a folder a released revision holds has changed the template, so they are not the one who releases the next one.
+
+To clear folders a template no longer needs: **Revise** the template, move the documents in them up (drag them, or *Move to…*; a move makes
+no new version of a document), remove the inner folders and then the outer ones, and send the template for review as usual.
+
 ## Its content is an office file
 
 The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word file
