@@ -152,6 +152,15 @@ server:
   port: $SEARX_PORT
   limiter: false
   image_proxy: false
+engines:
+  # a server's address gets a CAPTCHA from the first at every search, and time-outs from the second
+  - {name: duckduckgo, disabled: true}
+  - {name: wikidata, disabled: true}
+  # papers, in every search: their low weight puts them after the web's pages, and first when no web engine answers
+  - {name: arxiv, categories: [general, science], weight: 0.3}
+  - {name: openalex, disabled: false, categories: [general, science], weight: 0.3}
+  # papers too, but slow: only when a search asks for papers ("!science" before its words)
+  - {name: crossref, disabled: false, timeout: 5.0}
 YML
 say "starting SearXNG on 127.0.0.1:$SEARX_PORT"
 SEARXNG_SECRET="$(python -c "import secrets; print(secrets.token_hex(32))")"

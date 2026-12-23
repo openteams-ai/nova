@@ -21,8 +21,8 @@ engines. The chart can run one, or use one you run. An agent searches only when 
      JSON: `search.formats: [html, json]` in its `settings.yml`.
 2. **The server's key**, `NOVA_ALLOW_INTERNET: "1"` in `hub.env`. Turning on search does not set it: without it no agent
    is given any web tool.
-3. **The organization's own `internet` settings**: which agents read the web, and `search` with the address of the
-   SearXNG (`docs/customizing.md`, the web agents). With `search.enabled` that address is `http://127.0.0.1:8888`.
+3. **The organization's own `internet` settings**: which agents read the web, and `search` with its provider
+   (`docs/customizing.md`, the web agents).
 
 ```yaml
 search:
@@ -37,12 +37,12 @@ and in the organization's settings:
 ```json
 "internet": {
   "agents": ["researcher"],
-  "search": { "provider": "searxng", "url": "http://127.0.0.1:8888" }
+  "search": { "provider": "searxng" }
 }
 ```
 
-The chart gives Nova the address as `NOVA_SEARCH_URL`, which `nova selfcheck` asks. The agents' searches go to the address
-in the organization's settings, so the two must be the same.
+The chart gives Nova the SearXNG's address as `NOVA_SEARCH_URL`. Agents' searches go there when the organization's settings
+name the provider only, as here. A `url` in the settings stands over it.
 
 To see that search answers, and which engines did not (`my-nova` is `<release>-nova`):
 
@@ -54,8 +54,22 @@ print(len(d['results']), 'results; no answer from', d['unresponsive_engines'])"
 ```
 
 Public engines refuse or slow down an address that asks a lot, and more often one in a cloud provider's range. When few
-engines answer, the results are fewer and poorer, and Nova is not told why: look with the command above. If SearXNG ends, its
+engines answer, the results are fewer and poorer: look with the command above. If SearXNG ends, its
 container is started again, and Nova is out of service for that moment, since a pod is ready only when all its containers are.
+
+### Which engines it asks
+
+With `search.enabled`, SearXNG's own defaults with these changes, the same as in the Tapas app (`scripts/tapas-start.sh`):
+
+| Engine | |
+|---|---|
+| Google (`google cse`) | the web; on by default |
+| arXiv, OpenAlex | papers, in every search. They come after the web's pages, and first when no web engine answers |
+| Crossref | papers, but it takes 2 to 4 seconds: only in a search for papers |
+| DuckDuckGo, Wikidata | off: a CAPTCHA or a time-out when a server asks |
+| Bing | left off: it answers a server with pages that have nothing to do with the question |
+
+`!science` before the words of a search asks the engines for papers alone: `!science photonic wire bonding`.
 
 ### Clusters with network policies
 

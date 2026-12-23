@@ -73,6 +73,19 @@ def test_searxng_listens_on_loopback_only_with_the_start_script_s_settings():
     assert done.returncode == 0, done.stderr
 
 
+def test_papers_come_after_the_web_s_pages_and_no_engine_outlasts_nova_s_wait():
+    """The settings are the start script's too (above). Nova waits 20 seconds for a search, SearXNG for its slowest engine."""
+    script = _script(_parts(_chart("search.enabled=true"))[2])
+    engines = dict(re.findall(r"^  - \{name: (\w+), (.*)\}$", script, re.M))
+    for papers in ("arxiv", "openalex"):
+        assert "categories: [general, science]" in engines[papers] and "weight: 0.3" in engines[papers]
+    assert "disabled: false" in engines["openalex"]             # off in SearXNG's own settings; arXiv is on
+    assert "general" not in engines["crossref"] and "disabled: false" in engines["crossref"]
+    assert float(re.search(r"timeout: ([\d.]+)", engines["crossref"]).group(1)) < 20     # 30 in SearXNG's own
+    assert engines["duckduckgo"] == engines["wikidata"] == "disabled: true"
+    assert "bing" not in engines                                # it answers a server with unrelated pages
+
+
 def test_searxng_is_asked_from_inside_and_never_keeps_nova_from_its_visitors():
     """It listens on loopback, which the kubelet cannot ask, and a container that is not ready takes the whole pod out."""
     search = _parts(_chart("search.enabled=true"))[2]
