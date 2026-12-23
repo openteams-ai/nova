@@ -494,7 +494,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 code = 403 if isinstance(exc, Denied) else 404 if isinstance(exc, NotFound) else 422
                 problems = getattr(exc, "problems", None) or []
                 if is_api:
-                    return code, {"Content-Type": "application/json"}, _json({"error": str(exc), "problems": problems})
+                    return code, {"Content-Type": "application/json"}, _json({
+                        "error": str(exc), "problems": problems, **({"once": True} if getattr(exc, "once", False) else {})})
                 return code, {"Content-Type": "text/html; charset=utf-8"}, self.error_page(req, exc, problems).encode()
         code = 404 if not any(rx.match(path) for _, rx, _, _ in [*self.routes, *module_routes]) else 405
         if is_api:
