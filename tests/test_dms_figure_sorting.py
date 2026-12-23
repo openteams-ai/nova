@@ -80,6 +80,7 @@ def test_a_source_may_hold_its_line_breaks_as_they_are(lib):
     lines = GOOD["source"].replace("><", ">\n\t<")
     raw = '{"a": {"kind": "svg", "source": "%s"}}' % lines.replace('"', '\\"')
     assert "\n" in raw and lib.templates.sort_figures(raw, ["a"]) == ({"a": {"kind": "svg", "source": lines}}, [])
+    assert lib.templates._figures_read(raw) == {"a": {"kind": "svg", "source": lines}}     # as the fill itself reads it
 
 
 def test_a_source_that_cannot_be_drawn_is_a_bad_figure_and_never_raises(lib):
