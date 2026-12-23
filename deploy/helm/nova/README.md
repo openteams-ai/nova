@@ -64,6 +64,7 @@ With `search.enabled`, SearXNG's own defaults with these changes, the same as in
 | Engine | |
 |---|---|
 | Google (`google cse`) | the web; on by default |
+| Yahoo | the web, for when Google refuses |
 | arXiv, OpenAlex | papers, in every search. They come after the web's pages, and first when no web engine answers |
 | Crossref | papers, but it takes 2 to 4 seconds: only in a search for papers |
 | DuckDuckGo, Wikidata | off: a CAPTCHA or a time-out when a server asks |

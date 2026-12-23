@@ -83,6 +83,7 @@ def test_papers_come_after_the_web_s_pages_and_no_engine_outlasts_nova_s_wait():
     assert "general" not in engines["crossref"] and "disabled: false" in engines["crossref"]
     assert float(re.search(r"timeout: ([\d.]+)", engines["crossref"]).group(1)) < 20     # 30 in SearXNG's own
     assert engines["duckduckgo"] == engines["wikidata"] == "disabled: true"
+    assert engines["yahoo"] == "disabled: false"                # the web still answers when Google refuses
     assert "bing" not in engines                                # it answers a server with unrelated pages
 
 

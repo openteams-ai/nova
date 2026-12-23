@@ -129,6 +129,8 @@ spec:
                 # a server's address gets a CAPTCHA from the first at every search, and time-outs from the second
                 - {name: duckduckgo, disabled: true}
                 - {name: wikidata, disabled: true}
+                # a second engine for the web, for when Google refuses
+                - {name: yahoo, disabled: false}
                 # papers, in every search: their low weight puts them after the web's pages, and first when no web engine answers
                 - {name: arxiv, categories: [general, science], weight: 0.3}
                 - {name: openalex, disabled: false, categories: [general, science], weight: 0.3}
