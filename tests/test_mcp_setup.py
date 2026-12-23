@@ -1,12 +1,15 @@
 """The ``setup`` MCP server (issue #82): read, check and propose changes to record types, workflows and views from a chat.
 Its own access list, its read tools, and what it refuses by name."""
 import json
+import urllib.error
+import urllib.request
 
 import pytest
 
 from conftest import M
 from nova import acting, mcp
 from nova.hub import Denied
+from test_check_together import FLOW, LOAN, in_force, loans, with_field
 from test_mcp import call, enable, names, rpc, server, token  # noqa: F401 - server: a fixture
 
 SETUP = "setup"
@@ -510,3 +513,220 @@ def test_a_workflow_proposed_on_a_page_has_no_chat_line(hub):
     hub.propose_workflow(M(hub, "jo"), json.dumps(wf), "by hand")
     html = page(hub, "/workflows/workshop-referral")
     assert "Before you approve" not in html and "What changes for agents" in html and NOTE not in html
+
+
+# ================================================================== several proposed as one (issue 448)
+LOANS_OUT = {"id": "loans-out", "title": "Loans out", "widget": [
+    {"title": "Out", "kind": "table", "source": "records", "type": "EquipmentLoan", "columns": ["item", "due"]}]}
+
+
+def one(kind, doc, **more):
+    return {"kind": kind, "id": doc["id"], "text": json.dumps(doc), **more}
+
+
+def as_one(first, *more, **how):
+    """The arguments of one call: the first is the change, the rest its ``together_with``."""
+    return {**first, "together_with": list(more), **how}
+
+
+def lending(loan=LOAN, flow=FLOW, **how):
+    return as_one(one("type", loan), one("workflow", flow), **how)
+
+
+def test_a_new_type_and_its_workflow_are_checked_as_if_both_were_in_force(hub):
+    on(hub)
+    before = stored(hub)[0]
+    alone = text_of(check(hub, **one("workflow", FLOW)))
+    assert any("'EquipmentLoan' is not a record type" in p for p in alone["problems"])
+    out = text_of(check(hub, **lending()))
+    assert out["ok"] is True and set(out) == {"ok", "definitions"}
+    loan, flow = out["definitions"]
+    assert (loan["kind"], loan["id"], flow["kind"], flow["id"]) == ("type", "EquipmentLoan", "workflow", "equipment-loan")
+    for got in (loan, flow):
+        assert got["problems"] == got["refused_at_approval"] == [] and f'+  "id": "{got["id"]}"' in got["diff"]
+    assert loan["impact"][0].startswith("A new record type, Equipment loan")
+    assert not [n for n in flow["impact"] if "Nobody may take" in n or "names no workflow" in n], flow["impact"]
+    assert stored(hub)[0] == before
+    # today's answer to one definition is not a list of one
+    assert "definitions" not in text_of(check(hub, **one("type", LOAN), together_with=[]))
+
+
+def test_a_new_type_and_its_workflow_are_one_proposal_with_one_link(hub):
+    on(hub)
+    out = text_of(propose(hub, "jo", **lending(note="to lend tools")))
+    tid = out["together"]
+    assert out["status"] == "proposed" and out["link"] == f"/define/together/{tid}"
+    assert [(d["kind"], d["id"], d["version"]) for d in out["definitions"]] == [
+        ("type", "EquipmentLoan", 1), ("workflow", "equipment-loan", 1)]
+    assert all(d["diff"] and d["impact"] and "link" not in d for d in out["definitions"])
+    assert [(k, r["status"], r["author"], r["note"]) for k, r in hub.rows_together(tid)] == [
+        ("type", "proposed", "jo", "to lend tools"), ("workflow", "proposed", "jo", "to lend tools")]
+    assert hub.record_type("EquipmentLoan") is None  # nothing in force
+    told = hub.db.items.find({"kind": "notice", "output.waits": f"together:{tid}"})
+    assert sorted(i["assignee"] for i in told) == ["amara", "rana"] and {i["output"]["where"] for i in told} == {out["link"]}
+
+
+@pytest.mark.parametrize("args, said", [
+    (lending({**LOAN, "title": "{nothing_here}"}), "record type EquipmentLoan: "),
+    (lending(flow=with_field(FLOW, "item", "thing")), "workflow equipment-loan: "),
+    (lending(flow={**FLOW, "id": "another-id"}) | {"together_with": [{**one("workflow", FLOW), "text": "{not json"}]},
+     "workflow equipment-loan: the text is not a JSON definition"),
+    (as_one(one("type", LOAN), {"kind": "type", "id": "Visit", "ops": [{"op": "remove_field", "name": "nothing_here"}]}),
+     "record type Visit: op 1 (remove_field)"),
+    (as_one(one("type", LOAN), {"kind": "type", "id": "Visit", "ops": [{"op": "remove_field", "name": "cancelled_late"}]}),
+     "record type Visit: Appointment request: "),  # a workflow in force it would break
+])
+def test_a_problem_in_one_of_them_is_said_of_it_and_stores_none(hub, args, said):
+    on(hub)
+    before = counts(hub)
+    out = propose(hub, "jo", **args)
+    assert out["isError"] and "nothing was proposed" in text_of(out)["reason"]
+    assert text_of(out)["problems"] and all(p.startswith(said) for p in text_of(out)["problems"]), text_of(out)["problems"]
+    assert counts(hub) == before and not [e for e in hub.track.list(limit=5000) if e["action"].endswith(".proposed")]
+    seen = check(hub, **args)
+    assert text_of(seen)["ok"] is False and said.split(":")[0] in seen["content"][0]["text"]
+
+
+def test_a_member_that_names_nothing_to_change_is_refused_by_name(hub):
+    on(hub)
+    out = check(hub, **as_one(one("type", LOAN), {"kind": "workflow", "id": "equipment-loan", "ops": BAY}))
+    assert out["isError"] and text_of(out)["error"] == "not_found"
+    assert text_of(out)["reason"].startswith("workflow equipment-loan: there is no workflow 'equipment-loan' in force")
+
+
+@pytest.mark.parametrize("kind", ["block", "skill", "action"])
+def test_a_block_a_skill_or_an_action_is_refused_among_them_and_none_is_stored(hub, kind):
+    on(hub)
+    before = counts(hub)
+    for args in (as_one(one("type", LOAN), {"kind": kind, "id": "x", "text": "{}"}),
+                 as_one({"kind": kind, "id": "x", "text": "{}"}, one("type", LOAN))):
+        for out in (check(hub, **args), propose(hub, "jo", **args)):
+            assert out["isError"] and text_of(out)["error"] == "denied" and "changed in Nova" in text_of(out)["reason"]
+    assert counts(hub) == before
+
+
+def test_one_change_holds_six_definitions_and_no_more(hub):
+    on(hub)
+    views = [one("view", {**LOANS_OUT, "id": f"loans-out-{n}"}) for n in range(5)]
+    before = counts(hub)
+    for out in (check(hub, **lending() | {"together_with": [one("workflow", FLOW), *views]}),
+                propose(hub, "jo", **lending() | {"together_with": [one("workflow", FLOW), *views]})):
+        assert out["isError"] and text_of(out)["reason"].startswith("one change holds at most 6 definitions")
+    assert counts(hub) == before
+    out = text_of(propose(hub, "jo", **lending() | {"together_with": [one("workflow", FLOW), *views[:4]]}))
+    assert len(out["definitions"]) == 6
+
+
+def test_each_members_event_says_a_model_wrote_it_through_which_client_and_for_whom(hub):
+    on(hub)
+    loans(hub)
+    ops = [{"op": "set_key", "set": {"summary": "What is lent"}}]
+    with acting.acting_for(hub, M(hub, "jo"), "desk-model") as me:
+        out = mcp.call_tool(hub, SETUP, me, "propose_change", as_one(
+            {"kind": "type", "id": "EquipmentLoan", "ops": ops}, one("workflow", {**FLOW, "summary": "Lend it"})))
+    tid = text_of(out)["together"]
+    evs = {e["subject"]: e for e in hub.track.list(limit=5000) if e["data"].get("together") == tid}
+    assert set(evs) == {"type:EquipmentLoan", "workflow:equipment-loan"}
+    for ev in evs.values():
+        assert ev["action"].endswith(".proposed") and ev["actor"] == "jo"
+        assert ev["data"]["via"] == "model" and ev["data"]["client"] == "desk-model"
+    assert evs["type:EquipmentLoan"]["data"]["ops"] == ops and "ops" not in evs["workflow:equipment-loan"]["data"]
+
+
+def test_a_set_through_the_http_endpoint_carries_the_credentials_client_on_each(hub, server):
+    on(hub)
+    _, _, body = rpc(server, SETUP, token(hub, "jo", [SETUP], on=False), "tools/call",
+                     {"name": "propose_change", "arguments": lending()})
+    assert json.loads(body)["result"]["structuredContent"]["link"].startswith("/define/together/")
+    evs = [*proposed_events(hub, "type"), *proposed_events(hub, "workflow")]
+    assert [(e["data"]["via"], e["data"]["client"]) for e in evs] == [("model", "test client")] * 2
+
+
+def test_the_models_token_cannot_approve_a_set_and_neither_may_its_proposer(hub, server):
+    on(hub)
+    tid = text_of(propose(hub, "rana", **lending()))["together"]
+    tok = token(hub, "amara", [SETUP], on=False)  # Amara may approve it on its page; the chat's credential may not
+    _, _, body = rpc(server, SETUP, tok, "tools/list")
+    offered = {t["name"] for t in json.loads(body)["result"]["tools"]}
+    assert offered == {"list_definitions", "read_definition", "check_change", "propose_change", "list_my_proposals"}
+    req = urllib.request.Request(f"{server}/api/workflows/equipment-loan/1/approve", data=b"{}", method="POST",
+                                 headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(req, timeout=60)
+    assert exc.value.code == 401  # it opens the chat's tools and nothing else of Nova
+    with pytest.raises(Denied, match="whoever proposed a change does not approve it"):
+        hub.approve_together(M(hub, "rana"), tid)
+    assert {r["status"] for _, r in hub.rows_together(tid)} == {"proposed"}
+    hub.approve_together(M(hub, "amara"), tid)
+    assert hub.record_type("EquipmentLoan") and hub.workflow("equipment-loan")
+
+
+def test_a_set_of_remarks_only_still_waits_for_a_second_policy_owner(hub):
+    on(hub)
+    loans(hub)
+    tid = text_of(propose(hub, "rana", **lending({**LOAN, "remark": "words"}, {**FLOW, "remark": "words"})))["together"]
+    assert [r["status"] for _, r in hub.rows_together(tid)] == ["proposed", "proposed"]
+    assert hub._active_row("type", "EquipmentLoan")["version"] == 1  # as it was
+    assert not [e for e in hub.track.list(limit=5000) if e["action"].endswith(".remarked")]
+
+
+def test_a_change_built_on_one_of_a_set_is_told_to_build_on_each_of_them(hub):
+    on(hub)
+    propose(hub, "jo", **lending())
+    loan, flow = one("type", LOAN, based_on=1), one("workflow", FLOW, based_on=1)
+    said = "version 1 was proposed together with workflow equipment-loan (version 1): a change built on it"
+    got = text_of(check(hub, **loan))
+    assert got["ok"] is False and got["problems"][0].startswith(said) and got["diff"]
+    got = text_of(check(hub, **as_one(loan, one("view", LOANS_OUT))))
+    assert got["ok"] is False and [len(d["problems"]) for d in got["definitions"]] == [1, 0]
+    assert got["definitions"][0]["problems"][0].startswith(said)
+    before = counts(hub)
+    out = propose(hub, "jo", **loan)
+    assert out["isError"] and text_of(out)["problems"][0].startswith(said) and counts(hub) == before
+    assert text_of(check(hub, **as_one(loan, flow)))["ok"] is True
+    again = text_of(propose(hub, "jo", **as_one(loan, flow)))
+    assert [d["version"] for d in again["definitions"]] == [2, 2]
+    assert [r["based_on"] for _, r in hub.rows_together(again["together"])] == [1, 1]
+
+
+def test_list_my_proposals_gives_a_set_as_one_entry(hub):
+    on(hub)
+    tid = text_of(propose(hub, "jo", **lending(note="to lend tools")))["together"]
+    apart = text_of(propose(hub, "jo", kind="type", id="Visit", ops=BAY))
+
+    def mine(**a):
+        return text_of(call(hub, SETUP, "jo", "list_my_proposals", a))["proposals"]
+    entry = next(p for p in mine() if "together" in p)
+    waiting = "waiting for approval"
+    assert entry.pop("created_at") and entry == {
+        "together": tid, "status": waiting, "note": "to lend tools", "link": f"/define/together/{tid}", "definitions": [
+            {"kind": "type", "id": "EquipmentLoan", "version": 1, "status": waiting},
+            {"kind": "workflow", "id": "equipment-loan", "version": 1, "status": waiting}]}
+    assert [p["link"] for p in mine() if "together" not in p] == [apart["link"]] and len(mine()) == 2
+    (only,) = mine(kind="workflow")  # the whole of it, asked for by one of its kinds
+    assert only["together"] == tid and len(only["definitions"]) == 2
+    hub.approve_together(M(hub, "amara"), tid)
+    assert mine(kind="workflow")[0]["status"] == "approved, in force"
+    in_force(hub, ("workflow", {**FLOW, "summary": "Lend it"}))
+    (only,) = mine(kind="workflow")
+    assert only["status"] == "approved, some replaced since"
+    assert [d["status"] for d in only["definitions"]] == ["approved, in force", "approved, replaced since"]
+
+
+def test_a_declined_set_is_said_so_once(hub):
+    on(hub)
+    propose(hub, "jo", **lending())
+    hub.withdraw(M(hub, "amara"), "type", "EquipmentLoan", 1, "not now")
+    (entry,) = text_of(call(hub, SETUP, "jo", "list_my_proposals", {}))["proposals"]
+    assert entry["status"] == "declined or withdrawn"
+
+
+def test_the_tools_ask_for_a_new_type_and_its_workflow_in_one_call(hub):
+    on(hub)
+    ts = {t["name"]: t for t in mcp.tools(hub, SETUP, M(hub, "jo"))}
+    assert "Propose a new record type and its workflow together, in one call" in ts["propose_change"]["description"]
+    assert "a new record type and its workflow" in ts["check_change"]["description"]
+    for name in ("check_change", "propose_change"):
+        s = ts[name]["inputSchema"]
+        assert s["required"] == ["kind", "id"]  # a call without it is as it was
+        assert set(s["properties"]["together_with"]["items"]["properties"]) == {"kind", "id", "ops", "text", "based_on"}

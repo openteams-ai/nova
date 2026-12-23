@@ -3,7 +3,9 @@
 Only data is in scope: these three kinds are JSON definitions, and none can hold code (they may *name* an action, a
 check or a block that is already approved). Blocks, skills, agent profiles, actions, scripts and settings are refused by
 name: they are changed in Nova. Nothing here approves, signs, withdraws, retires or rolls back; a change proposed from
-a chat waits for a second policy owner on its page (``docs/plans`` of issue #82).
+a chat waits for a second policy owner on its page (``docs/plans`` of issue #82). Definitions that need each other (a new
+record type and the workflow that moves it) are given in one call (``together_with``), checked as if all were in force
+(``Hub.check_together``) and proposed as one change with one page (``Hub.propose_together``, issue #448).
 
 The server is switched on like every other (``mcp.ask_access``, a second policy owner approves), so an organization can
 open its data servers to everyone and this one to a few.
@@ -14,7 +16,7 @@ import difflib
 
 from . import acting, config_ops, mcp, remarks
 from .catalog import DefinitionError
-from .hub import Denied, HubError, Invalid, NotFound
+from .hub import Denied, HubError, Invalid, NotFound, _and
 
 KINDS = ("type", "workflow", "view")
 KIND_WORDS = {"type": "record type", "workflow": "workflow", "view": "view"}
@@ -43,7 +45,13 @@ CHANGE_PROPS = {"kind": KIND_PROP, "id": ID_PROP,
                 "text": {"type": "string", "description": "the whole definition as JSON, instead of ops"},
                 "based_on": {"type": "integer", "minimum": 1,
                              "description": "a version still waiting for approval, to build on instead of the one in force"}}
-CHANGE_SCHEMA = mcp._obj(CHANGE_PROPS, ["kind", "id"])
+MORE = 5  # the definitions ``together_with`` may add to the one given: what one approver can read as one change
+SET_PROPS = {**CHANGE_PROPS,
+             "together_with": {"type": "array", "items": mcp._obj(CHANGE_PROPS, ["kind", "id"]),
+                               "description": f"up to {MORE} more definitions of the same change, each {{kind, id, ops or "
+                                              f"text, based_on}} as above: checked, approved and in force all together, or "
+                                              f"none of them. A new record type and its workflow go together."}}
+CHANGE_SCHEMA = mcp._obj(SET_PROPS, ["kind", "id"])
 
 
 def tools(hub, member: dict) -> list[dict]:
@@ -68,7 +76,10 @@ def tools(hub, member: dict) -> list[dict]:
                         "add_edge, set_key...) or text (the whole JSON definition, for a new one), and optionally "
                         "based_on (a waiting version to build on). Nothing is stored. Gives problems, diff (against "
                         "what is in force), impact (what approving it changes) and refused_at_approval (workflows "
-                        "it would break).",
+                        "it would break). Check definitions that need each other in one call, the others in "
+                        "together_with: a new record type and its workflow (and a view of them), or a field renamed in "
+                        "both. Each is then checked as if all were in force, and the answer lists them in definitions; "
+                        "when one cannot be read, only that is said.",
          "inputSchema": CHANGE_SCHEMA, "annotations": {**mcp.READ, "title": "Check a change"},
          "_call": ("setup_check", None)},
         {"name": "propose_change", "title": "Propose a change",
@@ -76,14 +87,18 @@ def tools(hub, member: dict) -> list[dict]:
                         "check_change first, so the person sees the diff before this runs. Nothing changes in Nova "
                         "until a second policy owner, not the person who proposed it, approves it on its page; the "
                         "answer gives the link to that page. Give ops or text, and optionally based_on and a short "
-                        "note.",
-         "inputSchema": mcp._obj({**CHANGE_PROPS, "note": {"type": "string", "maxLength": 300,
-                                                            "description": "why, in a sentence (shown to the approvers)"}},
+                        "note. Propose a new record type and its workflow together, in one call: one of them as the "
+                        "change, the other (and a view of them) in together_with, the type's workflow naming the "
+                        "workflow so that new records start it. They are stored all or none, wait on one page, whose "
+                        "link the answer gives, and are approved once.",
+         "inputSchema": mcp._obj({**SET_PROPS, "note": {"type": "string", "maxLength": 300,
+                                                         "description": "why, in a sentence (shown to the approvers)"}},
                                  ["kind", "id"]),
          "annotations": {**mcp.WRITE, "title": "Propose a change"}, "_call": ("setup_propose", None)},
         {"name": "list_my_proposals", "title": "My proposals",
          "description": "The changes you proposed (record types, workflows, views): each one's status, waiting for "
-                        "approval, approved or declined, and the link to its page.",
+                        "approval, approved or declined, and the link to its page. Those proposed together are one entry, "
+                        "with its definitions and one link.",
          "inputSchema": mcp._obj({"kind": {"type": "string", "description": "only this kind (type, workflow or view)"}}),
          "annotations": {**mcp.READ, "title": "My proposals"}, "_call": ("setup_mine", None)},
     ]
@@ -140,22 +155,28 @@ def _normal(source: str) -> str:
         return source
 
 
-def _prepare(hub, member: dict, a: dict) -> dict:
-    """A change as asked, worked out and checked, with nothing stored: the text it comes to, and what is wrong with
-    it, what it would do, and what approving it would break."""
+def _called(x: dict) -> str:
+    """A definition as the chat's answers name it: ``workflow equipment-loan``."""
+    return f"{KIND_WORDS[x['kind']]} {x['id']}"
+
+
+def _worked_out(hub, a: dict) -> dict:
+    """The text a change comes to, not yet checked against the organization: its ops made on what is in force (or on the
+    waiting version it is based on), or the text given, with what is wrong with either. ``active`` and ``under``: the
+    versions in force and built on."""
     kind = _kind(a)
     did = str(a.get("id") or "")
     ops, text, based_on = a.get("ops"), a.get("text"), a.get("based_on")
     if (ops is None) == (text is None):
         raise Invalid("give ops (structural operations on what is in force) or text (the whole definition), one of them")
     table, col = hub.KINDS[kind]
-    active = hub._active_row(kind, did)
+    active, under = hub._active_row(kind, did), None
     if based_on is not None:
         under = hub.db[table].find_one({col: did, "version": int(based_on)})
         if not under or under["status"] != "proposed":
             raise Invalid(f"version {based_on} is not waiting for approval, so a change cannot be built on it: leave "
                           f"based_on out to change what is in force")
-    base = under if based_on is not None else active
+    base = under or active
     notes: list[str] = []
     problems: list[str] = []
     written = None
@@ -174,7 +195,37 @@ def _prepare(hub, member: dict, a: dict) -> dict:
                 problems.append(f"the text's id is {said!r}, not {did!r}")
         except (remarks.TextError, AttributeError) as exc:
             problems.append(f"the text is not a JSON definition: {exc}")
-    diff, impact, refused, parsed = [], [], [], None
+    return {"kind": kind, "id": did, "text": written, "problems": problems, "impact": [], "refused_at_approval": [],
+            "notes": notes, "based_on": based_on, "ops": ops, "active": active, "under": under}
+
+
+def _diff(got: dict) -> str:
+    if got["text"] is None:
+        return ""
+    old = _normal(got["active"]["source"]) if got["active"] else ""
+    return "\n".join(difflib.unified_diff(old.splitlines(), got["text"].splitlines(), "in force", "proposed",
+                                          lineterm="", n=2))
+
+
+def _whole_sets(hub, changes: list[dict]) -> None:
+    """A version proposed together with others is built on only by a change that builds on each of them
+    (``Hub.propose_together`` refuses it otherwise): said here, before it is proposed, with what is left out."""
+    built_on = {(g["kind"], g["id"], g["based_on"]) for g in changes}
+    for g in changes:
+        if not (g["under"] or {}).get("together"):
+            continue
+        rows = [(k, r[hub.KINDS[k][1]], r["version"]) for k, r in hub.rows_together(g["under"]["together"])]
+        if left := [f"{_called({'kind': k, 'id': i})} (version {v})" for k, i, v in rows if (k, i, v) not in built_on]:
+            g["problems"].insert(0, f"version {g['based_on']} was proposed together with {_and(left)}: a change built on "
+                                    f"it is proposed together with one built on each of them (together_with, each with "
+                                    f"its based_on)")
+
+
+def _prepare(hub, member: dict, a: dict) -> dict:
+    """A change as asked, worked out and checked, with nothing stored: the text it comes to, and what is wrong with
+    it, what it would do, and what approving it would break."""
+    got = _worked_out(hub, a)
+    kind, did, written, problems, parsed = got["kind"], got["id"], got["text"], got["problems"], None
     if written is not None and not problems:
         try:
             if kind == "workflow":
@@ -190,34 +241,63 @@ def _prepare(hub, member: dict, a: dict) -> dict:
             problems += [str(exc), *(p for p in exc.problems if p != str(exc))]
         except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:
             problems.append(f"it is not shaped as expected ({type(exc).__name__}: {exc})")
-        written = hub._written(written)
-    if written is not None:
-        old = _normal(active["source"]) if active else ""
-        diff = list(difflib.unified_diff(old.splitlines(), written.splitlines(), "in force", "proposed",
-                                         lineterm="", n=2))
+        written = got["text"] = hub._written(written)
     if parsed is not None and not problems:
         if kind == "workflow":
             try:
                 before = hub.workflow(did)[0]
             except (NotFound, HubError):
                 before = None
-            impact = hub.agent_impact_of(before, parsed)
+            got["impact"] = hub.agent_impact_of(before, parsed)
         else:
-            impact = hub.impact_of(kind, did, hub._def_get(kind, did), hub._def_parse(kind, written))
-        refused = hub.broken_by_text(kind, did, written)
-    return {"kind": kind, "id": did, "text": written, "problems": problems, "diff": "\n".join(diff), "impact": impact,
-            "refused_at_approval": refused, "notes": notes, "based_on": based_on, "ops": ops}
+            got["impact"] = hub.impact_of(kind, did, hub._def_get(kind, did), hub._def_parse(kind, written))
+        got["refused_at_approval"] = hub.broken_by_text(kind, did, written)
+    _whole_sets(hub, [got])
+    return {**got, "diff": _diff(got)}
+
+
+def _prepare_together(hub, a: dict) -> list[dict]:
+    """The change given and those in its ``together_with``, each as ``_prepare`` gives one, checked as if all of them
+    were in force (``Hub.check_together``)."""
+    asked = [a, *a["together_with"]]
+    if len(asked) > MORE + 1:
+        raise Invalid(f"one change holds at most {MORE + 1} definitions, the one given and {MORE} in together_with; this "
+                      f"has {len(asked)}: keep together those that need each other, and propose the rest apart")
+    for x in asked:  # a kind the chat does not change is refused before any of them is read
+        _kind(x)
+    out = []
+    for x in asked:
+        try:
+            out.append(_worked_out(hub, x))
+        except (Invalid, NotFound) as exc:
+            raise type(exc)(f"{_called({'kind': _kind(x), 'id': x.get('id')})}: {exc}") from None
+    if not any(got["problems"] for got in out):  # one that cannot be read: only that is said
+        checked = hub.check_together([{"kind": got["kind"], "id": got["id"], "source": got["text"]} for got in out])
+        for got, x in zip(out, checked, strict=True):
+            got.update(text=x["source"], problems=x["problems"], impact=x["impact"], refused_at_approval=x["broken"])
+    _whole_sets(hub, out)
+    return [{**got, "diff": _diff(got)} for got in out]
+
+
+CHECKED = ("kind", "id", "problems", "diff", "impact", "refused_at_approval", "notes")
 
 
 def _check(hub, member: dict, a: dict) -> dict:
+    if a.get("together_with"):
+        got = _prepare_together(hub, a)
+        wrong = [g for g in got if g["problems"] or g["refused_at_approval"]]
+        n = sum(len(g["problems"]) + len(g["refused_at_approval"]) for g in wrong)
+        return {"ok": not wrong, "definitions": [{k: g[k] for k in CHECKED} for g in got],
+                "_text": f"{n} problem(s), in {_and([_called(g) for g in wrong])}" if wrong else "no problems"}
     got = _prepare(hub, member, a)
-    out = {k: got[k] for k in ("kind", "id", "problems", "diff", "impact", "refused_at_approval", "notes")}
+    out = {k: got[k] for k in CHECKED}
     out["ok"] = not out["problems"] and not out["refused_at_approval"]
     out["_text"] = ("no problems" if out["ok"] else f"{len(out['problems']) + len(out['refused_at_approval'])} problem(s)")
     return out
 
 
 PAGE = {"type": "/define/types/{}#v{}", "view": "/define/views/{}#v{}", "workflow": "/workflows/{}#v{}"}
+TOGETHER_PAGE = "/define/together/{}"  # the one page of what was proposed together
 
 
 def link(kind: str, did: str, version: int) -> str:
@@ -234,15 +314,28 @@ def _client(hub, member: dict, seq: int | None) -> str:
     return str(((ev or {}).get("data") or {}).get("client", {}).get("name") or "chat")
 
 
+def _refuse_problems(problems: list[str], broken: list[str]) -> None:
+    if problems:
+        raise Invalid("the change has problems: nothing was proposed", problems)
+    if broken:
+        raise Invalid("approving this change would break workflows the organization runs: nothing was proposed", broken)
+
+
+def _note(a: dict) -> str:
+    return " ".join(str(a.get("note") or "").split())[:300]
+
+
+def _extra(hub, member: dict, got: dict, seq: int | None) -> dict:
+    """What a proposal's event says besides its version and note: a model wrote it, through which client, by which ops."""
+    return {"via": "model", "client": _client(hub, member, seq), **({"ops": got["ops"]} if got["ops"] else {})}
+
+
 def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
+    if a.get("together_with"):
+        return _propose_together(hub, member, a, seq)
     got = _prepare(hub, member, a)
-    if got["problems"]:
-        raise Invalid("the change has problems: nothing was proposed", got["problems"])
-    if got["refused_at_approval"]:
-        raise Invalid("approving this change would break workflows the organization runs: nothing was proposed",
-                      got["refused_at_approval"])
-    note = " ".join(str(a.get("note") or "").split())[:300]
-    extra = {"via": "model", "client": _client(hub, member, seq), **({"ops": got["ops"]} if got["ops"] else {})}
+    _refuse_problems(got["problems"], got["refused_at_approval"])
+    note, extra = _note(a), _extra(hub, member, got, seq)
     kind, did = got["kind"], got["id"]
     # never the same-meaning shortcut, even for a policy owner: whatever a chat proposes waits for a second one
     if kind == "workflow":
@@ -257,19 +350,58 @@ def _propose(hub, member: dict, a: dict, seq: int | None) -> dict:
                      f"({link(kind, did, version)})"}
 
 
+def _propose_together(hub, member: dict, a: dict, seq: int | None) -> dict:
+    """The change and its ``together_with`` as one proposal, which never takes the same-meaning shortcut either."""
+    got = _prepare_together(hub, a)
+    _refuse_problems([f"{_called(g)}: {p}" for g in got for p in g["problems"]],
+                     [f"{_called(g)}: {p}" for g in got for p in g["refused_at_approval"]])
+    out = hub.propose_together(member, [{"kind": g["kind"], "id": g["id"], "source": g["text"], "based_on": g["based_on"],
+                                         "extra": _extra(hub, member, g, seq)} for g in got], _note(a))
+    version = {(d["kind"], d["id"]): d["version"] for d in out["definitions"]}
+    where = TOGETHER_PAGE.format(out["together"])
+    return {"together": out["together"], "status": "proposed", "link": where,
+            "waits_for": "a second policy owner, not the person who proposed them, who approves them all at once on "
+                         "their page",
+            "definitions": [{"kind": g["kind"], "id": g["id"], "version": version[g["kind"], g["id"]], "diff": g["diff"],
+                             "impact": g["impact"]} for g in got],
+            "_text": f"proposed {_and([_called(g) for g in got])} together: they wait for a second policy owner ({where})"}
+
+
+STATUS_WORDS = {"proposed": "waiting for approval", "active": "approved, in force", "retired": "approved, replaced since",
+                "withdrawn": "declined or withdrawn"}
+
+
+def _status(row: dict) -> str:
+    return STATUS_WORDS.get(row["status"], row["status"])
+
+
+def _set_entry(hub, entry: dict) -> dict:
+    """What was proposed together, as one entry of ``list_my_proposals``: every definition of it, whatever kind was asked
+    for. They wait, and are approved or declined, as one; only what came since can tell them apart."""
+    definitions = [{"kind": k, "id": r[hub.KINDS[k][1]], "version": r["version"], "status": _status(r)}
+                   for k, r in hub.rows_together(entry["together"])]
+    said = {d["status"] for d in definitions}
+    return {"together": entry["together"], "definitions": definitions,
+            "status": said.pop() if len(said) == 1 else "approved, some replaced since",
+            "note": entry["note"], "link": TOGETHER_PAGE.format(entry["together"]), "created_at": entry["created_at"]}
+
+
 def _mine(hub, member: dict, a: dict) -> dict:
     kinds = (_kind(a),) if a.get("kind") else KINDS
-    words = {"proposed": "waiting for approval", "active": "approved, in force", "retired": "approved, replaced since",
-             "withdrawn": "declined or withdrawn"}
-    out = []
+    out, sets = [], set()
     for kind in kinds:
         table, col = hub.KINDS[kind]
         for r in hub.db[table].find({"author": member["id"]}, sort=[("created_at", -1)]):
-            out.append({"kind": kind, "id": r[col], "version": r["version"], "status": words.get(r["status"], r["status"]),
-                        "note": r.get("note") or "", "link": link(kind, r[col], r["version"]),
-                        "created_at": str(r.get("created_at") or "")})
+            said = {"note": r.get("note") or "", "created_at": str(r.get("created_at") or "")}
+            if tid := r.get("together"):
+                if tid not in sets:
+                    sets.add(tid)
+                    out.append({"together": tid, **said})
+                continue
+            out.append({"kind": kind, "id": r[col], "version": r["version"], "status": _status(r),
+                        "note": said["note"], "link": link(kind, r[col], r["version"]), "created_at": said["created_at"]})
     out.sort(key=lambda x: x["created_at"], reverse=True)
-    out = out[:50]
+    out = [_set_entry(hub, x) if "together" in x else x for x in out[:50]]
     return {"proposals": out, "_text": f"{len(out)} proposal(s)"}
 
 
