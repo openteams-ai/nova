@@ -317,6 +317,7 @@ def test_a_dropped_review_goes_straight_to_assigning_with_no_research(team):
     decide(team, "priya", ref, BATCH, "look", "drop")
     assert stop(team, ref) == "under-review" and not run_of(team, ref, BATCH)["steps"].get("research", {}).get("item")
     assert not team.web.asked and not read(team, ref).get("research")
+    assert not [c for c in team.db.live_comments.find({"ref": ref})]                                 # and nothing to explain: nobody kept a review
 
 
 NOT_MADE = {"nothing rated": "the review rated no topic strong or possible", "no agent": "the organization has no active agent in the SBIR researcher group",
@@ -344,6 +345,12 @@ def test_with_nothing_to_research_or_nobody_to_do_it_the_batch_goes_on_and_says_
 
 def test_with_more_topics_than_it_works_through_the_strong_ones_come_first_in_the_batch_s_order_and_the_rest_are_named(team, monkeypatch):
     monkeypatch.setattr(team._lib.research, "MAX_TOPICS", 2)
+    inner, seen = team._lib.drafts._scripted_parts, []
+
+    def later_ones_strong(topic, docs):   # the batch's first topics are only possible, so its order alone would pick them
+        seen.append(topic["number"])
+        return {**inner(topic, docs), "fit": "possible" if len(set(seen)) <= 3 else "strong"}
+    monkeypatch.setattr(team._lib.drafts, "_scripted_parts", later_ones_strong)
     ref = to_research(team)
     rows = read(team, ref)["topics"]
     got, left = team._lib.research.picked(team, read(team, ref))

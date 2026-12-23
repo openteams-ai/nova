@@ -3159,9 +3159,10 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
     assert "Agency" in pack.organization["shortcuts"]
     types = {t for part in pack.all_parts() for t in part.type_sources}
     assert {"Agency", "SbirBatch", "SbirPackage", "DocumentSpace"} <= types and "WikiPage" not in types and "SbirProposal" not in types
-    assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst"]
-    assert pack.internet["agents"] == ["sbir-analyst"] and [s["id"] for s in pack.internet["mcp"]] == ["public-data"] and pack.internet["search"] == {"provider": "none"}
-    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-fill.json", "openteams-sbir-review.json", "openteams-sbir-solicitation.json", "openteams-sbir-template.json"]
+    assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst", "sbir-researcher"]
+    assert pack.internet["agents"] == ["sbir-analyst", "sbir-researcher"] and [s["id"] for s in pack.internet["mcp"]] == ["public-data"]
+    assert pack.internet["search"]["provider"] == "searxng" and "url" not in pack.internet["search"]   # where it answers is the server's to say
+    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-fill.json", "openteams-sbir-research.json", "openteams-sbir-review.json", "openteams-sbir-solicitation.json", "openteams-sbir-template.json"]
 
 
 def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_links_to_its_agency():
@@ -3500,6 +3501,7 @@ def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_wai
     page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]      # noqa: E731
     got = page()
     assert _stages(got) == [("now", "Draft · Collecting topics"), ("future", "Being reviewed"), ("future", "Deciding on the draft"),
+                            ("future", "Picking what to research"), ("future", "Being researched"),
                             ("future", "Assigning topics"), ("future", "Released")]   # the workflow's stages, not draft and released
     assert "Waiting" in _waits(got) and "month's topics" in _waits(got)
     firm._lib.collect.collect(firm, NOON)
@@ -3509,12 +3511,12 @@ def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_wai
     company_documents(firm)
     run_all_local(firm, log=quiet)
     got = page()
-    assert [k for k, _ in _stages(got)] == ["past", "past", "now", "future", "future"]
+    assert [k for k, _ in _stages(got)] == ["past", "past", "now", "future", "future", "future", "future"]
     said = _waits(got)
     assert said.startswith("Waiting for") and "Priya Singh" in said and "Read the review" in said and "due " in said   # who, what, when
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
     got = page()
-    assert [k for k, _ in _stages(got)] == ["past", "past", "past", "now", "future"] and _stages(got)[3][1] == "Draft · Assigning topics"
+    assert [k for k, _ in _stages(got)] == ["past"] * 5 + ["now", "future"] and _stages(got)[5][1] == "Draft · Assigning topics"   # no researcher here: straight on
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
     got = page()
@@ -3540,7 +3542,8 @@ def test_a_batch_off_the_main_course_shows_the_stage_it_is_at_in_its_place(firm,
         httpd.shutdown()
         httpd.server_close()
     assert _stages(got) == [("past", "Collecting topics"), ("now", "Draft · Waiting for the export"), ("future", "Being reviewed"),
-                            ("future", "Deciding on the draft"), ("future", "Assigning topics"), ("future", "Released")]
+                            ("future", "Deciding on the draft"), ("future", "Picking what to research"), ("future", "Being researched"),
+                            ("future", "Assigning topics"), ("future", "Released")]
     assert "attach" in _waits(got).lower() or "Attach" in _waits(got)
 
 
