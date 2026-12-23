@@ -280,6 +280,28 @@ def test_the_sme_can_ask_the_agent_again(team, monkeypatch):
     assert stage(team, ref) == "drafting" and "8 area(s) were looked at" in words_of(team, ref)
 
 
+def test_research_stopped_in_the_middle_of_an_area_goes_on_there_and_finished_areas_cost_nothing_again(team, monkeypatch):
+    class Stopped(BaseException):
+        """The runner's process ends: nothing after it runs."""
+    asked, inner = [], team.pack.standins["research:openteams-sbir-dossier"]
+
+    def area(ctx):
+        n = ctx["part"]["index"]
+        asked.append(n)
+        if asked.count(n) == 2 and n == 4 and len(set(asked)) == 4:
+            raise Stopped
+        return inner(ctx)
+    monkeypatch.setitem(team.pack.standins, "research:openteams-sbir-dossier", area)
+    ref = started(team)
+    with pytest.raises(Stopped):
+        run_all_local(team, log=quiet)
+    assert set(asked) == {1, 2, 3, 4} and stage(team, ref) == "researching"
+    asked.clear()
+    fill_loop(team, ref)
+    assert set(asked) == {4, 5, 6, 7, 8}                                                             # the first three are not asked again
+    assert "8 of 8 areas were finished" in read(team, ref)["dossier_note"]
+
+
 @pytest.mark.parametrize("whole", [True, False])
 def test_an_area_the_sme_names_is_researched_again_and_the_others_are_not(team, monkeypatch, whole):
     say, worked = {"up": True, "round": 1}, []
