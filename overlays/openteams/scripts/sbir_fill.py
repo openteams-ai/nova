@@ -31,10 +31,11 @@ refusing in words that name the tag; a package with no definitions is checked as
 person's fields ``{REQUIRES INPUT}`` (``fill_document`` with ``mark`` never writes one; dms comments each) and, when no field is left
 for the analyst and only a person's are, marks them in every draft document, those the loop never reached too.
 
-Figures (dms 81): the chunk says which of its fields can take one (``figure_tags``) and how to draw it. What is wrong with an
+Figures (dms 82): the chunk says which of its fields can take one (``figure_tags``) and how to draw it. What is wrong with an
 agent's ``figures`` (``templates.sort_figures``: a tag that takes none, a source that cannot be drawn or reads badly once
 printed) refuses its answer once (``nova.fields.ONCE``), so it can fix them; its next answer is taken as it is. The action then
-draws the good ones and leaves out each bad one, saying why. A figure never holds up the words.
+draws the good ones and leaves out each bad one, saying why in a comment at its field in the document (on the submission, when
+it has no field there). A figure never holds up the words.
 
 The action writes only the answers of the chunk it works out again itself, into that one draft document, each unanswered field
 marked ``{REQUIRES INPUT}`` in red for a person, the document's history saying the analyst agent filled them; and, when there is
@@ -62,6 +63,7 @@ MAX_GAPS = 4000
 MAX_NOTE = 800       # characters of one note's words
 FIGURES_SAID = 4     # figures named with why they are wrong, in a refusal or a comment; the others by tag alone
 FIGURE_WHY = 280     # characters of why one figure is wrong
+FIGURE_OUT = "a figure for this field was left out, for a person to draw if it needs one. "   # then why
 MAX_COMMENT = 5000   # characters Nova takes in one comment
 ANSWER_SHOWN = 200   # characters of a refused answer that its note quotes
 # a note's kind, and the words that lead its comment in the document (the closing comment counts the comments by these)
@@ -316,10 +318,14 @@ def guard_fill(values, ctx, hub=None):
     return problems
 
 
+def _short(why: str) -> str:
+    return why if len(why) <= FIGURE_WHY else why[:FIGURE_WHY - 1] + "\u2026"
+
+
 def _figures_bad(bad: list) -> tuple[list[tuple[str, str]], list[str]]:
     """Document control's ``[(tag, why)]`` as it is said: the first :data:`FIGURES_SAID` with why, each cut short, and the tags of
     the others. A tag is the agent's own words, so only plain ones are kept; ``""`` stands for the answer as a whole."""
-    said = [(_plain(tag), why if len(why) <= FIGURE_WHY else why[:FIGURE_WHY - 1] + "\u2026") for tag, why in bad]
+    said = [(_plain(tag), _short(why)) for tag, why in bad]
     return said[:FIGURES_SAID], [tag for tag, _ in said[FIGURES_SAID:]]
 
 
@@ -682,6 +688,11 @@ def act_fill_document(engine, run, step, params, actor):
     agent = _one(params.get("agent")) or "the analyst agent"
     said = f"Filled by {agent}" if str(params.get("by_kind") or "") == "person" else FILLED_BY
     notes = _notes(hub, doc, shown, values, params.get("notes"), by_person)
+    good, bad = {}, []
+    if str(params.get("figures") or "").strip() and not by_person:   # figures the analyst drew: data, checked by document control
+        good, bad = _templates(hub).sort_figures(params.get("figures"), [str(f["key"]) for f in chunk["fields"] if f.get("figure")], shown)
+        notes += [{"keys": [tag], "text": f"{KINDS['check']}: {FIGURE_OUT}{_nameless(_short(why))}"} for tag, why in bad if tag in shown]
+        bad = [(tag, why) for tag, why in bad if tag not in shown]      # nowhere in the document to say it
     with hub.db:   # a document that cannot be written leaves the submission as it was
         got = lib.fill_document(hub, actor, docref, doc, values, mark=empty, run_id=run.get("id"), said=said,
                                 source="" if by_person else sources,   # a person's words are said as they always were, with no source
@@ -692,10 +703,7 @@ def act_fill_document(engine, run, step, params, actor):
         person = list((got or {}).get("person") or [])   # this document's fields the template says a person answers: marked, never written
         _mark_persons(hub, run, actor, ref)   # the last chunk: a person's fields in every document are marked too
         unplaced = _unplaced(list((got or {}).get("unplaced") or []))
-    drew, refused = "", ""
-    if str(params.get("figures") or "").strip() and not by_person:   # figures the analyst drew: data, checked by document control
-        takes = [str(f["key"]) for f in chunk["fields"] if f.get("figure")]
-        drew, refused = _draw_figures(engine, run, step, actor, docref, params.get("figures"), takes, shown)
+    drew, refused = _draw_figures(engine, run, step, actor, docref, good, bad)
     gaps = str(params.get("gaps") or "").replace("@", "").strip()   # a comment that names nobody
     left_out = ""
     if dropped:   # a citation of a document it was not shown: no source, and said once beside the gaps (at most MAX_LEFT_OUT names)
@@ -721,20 +729,18 @@ def act_fill_document(engine, run, step, params, actor):
 
 
 def _nameless(words: str) -> str:
-    """``words`` for a comment that names nobody: what the analyst called a figure is its own text."""
-    return words.replace("@", "")
+    """``words`` for a comment that names nobody and gives no address: what the analyst wrote in a figure is its own text."""
+    return re.sub(r"\S*(?:://|\bwww\.)\S*", "(an address)", words.replace("@", ""), flags=re.I)
 
 
-def _draw_figures(engine, run, step, actor, docref: str, figures, takes: list[str], shown: list[str]) -> tuple[str, str]:
-    """The figures the analyst gave (``{tag: {kind, source, caption}}``, as text) drawn just after fields of the chunk's document.
-    Document control sorts them first (``templates.sort_figures``); the good ones are drawn by one call of ``dms.fill-document``
-    and each bad one is left out, named with why, for a person to make. Only a field of the chunk that can take one (``takes``)
-    does: a figure replaces what a field holds of earlier figures, and other fields are not this step's. The fields' words are
-    already written, and nothing here undoes them or fails the action. ``(what was drawn, what was left out)``, either may be
-    empty."""
+def _draw_figures(engine, run, step, actor, docref: str, good: dict, bad: list) -> tuple[str, str]:
+    """The figures the analyst gave, as document control sorted them (``templates.sort_figures``): the ``good`` drawn just after
+    their fields in the chunk's document by one call of ``dms.fill-document``, and the ``bad`` that have no field there, with any
+    the drawing itself refuses, named with why, for a person to make. Only a field of the chunk that can take a figure does: a
+    figure replaces what a field holds of earlier figures, and other fields are not this step's. The fields' words are already
+    written, and nothing here undoes them or fails the action. ``(what was drawn, what was left out)``, either may be empty."""
     from nova.hub import HubError
-    templates = _templates(engine.hub)
-    good, bad = templates.sort_figures(figures, takes, shown)
+    templates, bad = _templates(engine.hub), list(bad)
 
     def draw(some: dict) -> None:
         templates.act_fill_document(engine, run, step, {"document": docref, "figures": some}, actor)

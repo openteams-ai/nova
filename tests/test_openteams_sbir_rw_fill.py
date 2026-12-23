@@ -797,12 +797,10 @@ def test_a_refused_figure_leaves_the_words_written_and_is_named_in_a_comment_for
     drawing(firm, monkeypatch, {"work_plan": {"kind": "photo", "source": "x"}}, docref)
     fill_loop(firm, ref)
     assert not kept_sources(firm, docref) and any(v for v in words_of(firm, docref).values())   # the words are there, no figure is
-    (said,) = [c for c in comments_on(firm, ref) if "Figures left out, for a person to make. Figure work_plan:" in c["body"]]
-    assert "kind must be one of" in said["body"] and said["outside"]                     # it quotes what the analyst wrote
-    # the step's summary says what the comment holds: the figures, not fields for a person (there are none here)
-    said = json.dumps(list(firm.db.events.find({})), default=str)
-    assert "The figures left for a person are a comment on the submission." in said
-    assert "The fields for a person to answer are a comment" not in said
+    (said,) = [c["text"] for c in file_comments(firm, docref) if "a figure for this field was left out" in c["text"]]
+    assert said.startswith("Please check: ") and "kind must be one of" in said and len(field_marks(firm, docref)) == 1
+    assert "1 to check" in closing_of(firm, ref)[0]["body"]
+    assert not [c for c in comments_on(firm, ref) if "Figures left out" in c["body"]]       # said once, where it belongs
 
 
 def test_a_figure_for_a_field_that_is_not_of_the_chunk_is_left_out_and_the_others_are_drawn(firm, monkeypatch, fake):
@@ -813,7 +811,12 @@ def test_a_figure_for_a_field_that_is_not_of_the_chunk_is_left_out_and_the_other
     drawing(firm, monkeypatch, {"work_plan": PLAN, "elsewhere": PLAN}, docref)
     fill_loop(firm, ref)
     assert [e["tag"] for e in kept_sources(firm, docref)] == ["work_plan"]
-    assert any("Figure elsewhere: not a field of this chunk" in c["body"] for c in comments_on(firm, ref))
+    (said,) = [c for c in comments_on(firm, ref) if "Figures left out, for a person to make. Figure elsewhere: not a field of this chunk" in c["body"]]
+    assert said["outside"]                                                                # it quotes what the analyst wrote
+    # the step's summary says what the comment holds: the figures, not fields for a person (there are none here)
+    said = json.dumps(list(firm.db.events.find({})), default=str)
+    assert "The figures left for a person are a comment on the submission." in said
+    assert "The fields for a person to answer are a comment" not in said
 
 
 def field_marks(firm, docref) -> list[str]:
@@ -961,9 +964,20 @@ def test_a_figure_still_wrong_is_left_out_and_named_and_the_others_and_the_words
     assert words_of(firm, docref)["work_plan"] == "Two surveys, then a report." and words_of(firm, docref)["abstract"]
     (first,) = refusals(firm)
     assert first[0].startswith("figure abstract: ")
-    (said,) = [c for c in comments_on(firm, ref) if "Figures left out" in c["body"]]
-    assert "Figure abstract: " in said["body"] and "too small to read" in said["body"] and "work_plan" not in said["body"]
-    assert said["outside"]
+    (said,) = [c["text"] for c in file_comments(firm, docref) if "a figure for this field was left out" in c["text"]]
+    assert "too small to read" in said and not [c for c in comments_on(firm, ref) if "Figures left out" in c["body"]]
+
+
+def test_why_a_figure_was_left_out_names_nobody_and_gives_no_address(firm, monkeypatch, fake):
+    """The words of a label are the analyst's, and it reads the web. Undo: write why as document control said it."""
+    fake()
+    ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
+    docref = figure_template(firm, ref)
+    drawing(firm, monkeypatch, {"work_plan": {"kind": "svg", "source": SQUARE.format("@priya see https://example.org/x now").replace(
+        'font-size="15"', 'font-size="5"')}}, docref)
+    fill_loop(firm, ref)
+    (said,) = [c["text"] for c in file_comments(firm, docref) if "a figure for this field was left out" in c["text"]]
+    assert "priya see (an address) now" in said and "@" not in said and "example.org" not in said
 
 
 def test_a_figure_only_the_drawing_finds_wrong_costs_no_other(firm, monkeypatch, fake, tmp_path):
@@ -987,9 +1001,7 @@ def test_a_long_comment_about_a_chunk_is_cut_and_not_lost(firm, monkeypatch, fak
     ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     docref = figure_template(firm, ref)
     answering(firm, monkeypatch, {}, [], gaps="Not shown. " * 360)        # within what gaps may be
-    wrong = {"kind": "svg", "source": SQUARE.format("x" * 40).replace('font-size="15"', 'font-size="5"').replace(
-        "</svg>", '<text x="660" y="90" font-size="15">' + "past the edge " * 8 + "</text></svg>")}     # much to say of each
-    drawing(firm, monkeypatch, {"abstract": wrong, "work_plan": wrong} | {f"made_up_{i}" * 6: PLAN for i in range(10)}, docref)
+    drawing(firm, monkeypatch, {f"made_up_{i}" * 10: PLAN for i in range(12)}, docref)
     fill_loop(firm, ref)
     (said,) = [c["body"] for c in comments_on(firm, ref) if "Figures left out" in c["body"]]
     assert len(said) == 5000 and said.endswith("\u2026")
