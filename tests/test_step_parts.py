@@ -21,7 +21,7 @@ from nova import engine as engmod
 from nova import scratch as pad
 from nova import sources as srcs
 from nova import web_access, workflows as wfmod
-from nova.agents.runner import run_all_local
+from nova.agents.runner import RESULT_LEFT_OUT, fit_conversation, run_all_local
 from nova.hub import Denied, Invalid
 from nova.models import ModelGateway
 
@@ -675,3 +675,65 @@ def test_the_calls_of_an_element_are_told_reply_by_reply_so_each_request_begins_
                                                        ["user", "assistant", "results", "assistant", "results"]]
     assert [len(r["calls"]) for r in given[2] if r["role"] == "assistant"] == [2, 1]
     assert given[1] == given[2][:3] and given[0] == given[1][:1]
+
+
+# ------------------------------------------------------------------------- a long element is fitted to its model's window
+def told(i, n, at=None, end=""):
+    return {"role": "tool", "id": f"c{i}", "tool": "web_fetch", "args": {"n": i}, "body": body(n, f"page{i}") + end, "error": False,
+            "round": i if at is None else at}
+
+
+def taken(messages):
+    return sum(len(m.get("body") or "") + len(json.dumps(m.get("args") or {})) + 60 for m in messages)
+
+
+def test_a_conversation_past_its_room_loses_the_oldest_results_first_and_says_so_in_their_place():
+    messages = [{"role": "person", "body": body(500, "ask")}, *(told(i, 2000) for i in range(8)), {"role": "agent", "body": "so far"}]
+    assert fit_conversation(messages, taken(messages)) is messages                 # it fits: nothing is touched
+    before = json.dumps(messages)
+    got = fit_conversation(messages, taken(messages) - 1)
+    assert json.dumps(messages) == before and taken(got) <= taken(messages) * 0.6 + 2000
+    out = [m["body"] == RESULT_LEFT_OUT for m in got[1:9]]
+    assert out == sorted(out, reverse=True) and 0 < sum(out) < 8                   # the oldest ones, and only those
+    assert (got[0], got[9]) == (messages[0], messages[9]) and [m["id"] for m in got[1:9]] == [f"c{i}" for i in range(8)]
+    assert fit_conversation(got, taken(messages) - 1) is got                       # and then it fits for a while
+    assert "make the call again" in RESULT_LEFT_OUT and "scratchpad" in RESULT_LEFT_OUT
+
+
+def test_the_last_reply_s_results_are_cut_to_the_room_left_and_keep_their_frame():
+    end = "\n" + web_access.END.strip()
+    messages = [{"role": "person", "body": "ask"}, told(0, 3000), told(1, 9000, at=5, end=end), told(2, 9000, at=5), told(3, 100, at=5)]
+    got = fit_conversation(messages, 6000)
+    assert taken(got) <= 6000 and got[1]["body"] == RESULT_LEFT_OUT and got[4] == messages[4]
+    assert "(cut to make room: the first " in got[2]["body"] and got[2]["body"].endswith(end) and got[3]["body"].endswith("characters)")
+    got = fit_conversation(messages, 500)                                          # no room for words worth keeping
+    assert [m["body"] for m in got[2:4]] == [RESULT_LEFT_OUT] * 2
+    only = [{"role": "person", "body": "x" * 900}]
+    assert fit_conversation(only, 100) == only                                     # the asking is never touched
+
+
+def test_a_long_element_on_a_small_window_is_never_sent_more_than_the_window_holds_and_is_finished(desk, monkeypatch):
+    """Twelve long results on a window of 8,192 tokens: every request fits, the oldest results are said to be left out, and the notes
+    are written."""
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, prompts=1, calls=12)
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+    monkeypatch.setattr(h.engine, "sources", lambda member, iid, tool, args: {"body": body(6000, f"q{args['query']}"), "error": False})
+    sizes, seen = [], []
+
+    def research(ctx):
+        n = len(sizes)
+        sizes.append(len(ctx["system"]) + sum(len(r.get("text") or "") + sum(len(x["text"]) for x in r.get("results") or [])
+                                              for r in ctx["rounds"]))
+        seen.append([x["text"] for r in ctx["rounds"] for x in r.get("results") or []])
+        if n < 12:
+            return {"calls": [{"name": "sources_search", "args": {"query": str(n)}}]}
+        return {"calls": write_all(ctx["part"]) if n == 12 else []}
+    model = Model(None)
+    model.gateway = ModelGateway(None, standins={"digest": model.digest, "research:digest": research}, scripted=True)
+    walk(h, model)
+    assert len(sizes) == 14 and max(sizes) <= model.gateway.prompt_room("standin") < 12 * 6000
+    assert RESULT_LEFT_OUT in seen[11] and seen[11][-1] == body(6000, "q10")       # the newest is whole
+    assert [(e["status"], e["calls"]) for e in events(h) if e["status"] != "start"] == [("assessed", 12)]

@@ -1110,6 +1110,8 @@ conclusions are kept there.
   prompts. An element still missing notes then is **not assessed**, with why, as is each element past `max`, one without a `key`,
   with a key a section cannot be named by, or whose key an earlier element has. A run that starts again does not work an element
   whose section already holds every note.
+- A long element is fitted to its model's window (core 1.90): when what was read no longer fits, the oldest results leave the
+  conversation, each saying so in its place, and the agent may make the call again; its scratchpad keeps what it wrote.
 - `settle` (core 1.90, may be left out): the name of one of the `notes`, the element's research list: `- [ ] question` while it is open,
   `- [x]` once settled, `- [-]` with the reason when it is let go. While a question on it is open and prompts are left, the runner
   names the open questions and asks the agent to carry on, even when no note is missing. Nova reads the note as the scratchpad keeps
