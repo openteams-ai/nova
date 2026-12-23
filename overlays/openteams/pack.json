@@ -1,5 +1,5 @@
 {
-  "version": "45",
+  "version": "48",
   "base": "base",
   "requires": ["dms>=81"],
   "leave_out": {
@@ -39,6 +39,7 @@
     "escalation_role": "director",
     "requires_core": "1.87",
     "changes": [
+      "48: the researcher agent may search public award and paper data (part of #464): Nova's own read-only outside server (python -m nova.public_data) is approved under internet.mcp for it alone, with its four tools named: awards_search (USAspending), nih_projects_search (NIH RePORTER), grants_search (Grants.gov) and papers_search (OpenAlex and arXiv). It is in the agent's internet.only list and in the research step's internet list. web_fetch reads only an address already seen, so it could not ask these services. The analyst, which reads the company's documents, is not given it. No stored data changes.",
       "45: the analyst's fill skill says a figure is its own call (#354, dms 81): a field marked figure: allowed may have one just after it, when a figure conveys something better than words (a flow, an architecture, a schedule, numbers compared), a few per document at most, from data it was shown; the answer is keyed by that field's tag. There is no picture field any more, and openteams.sbir-fill-document draws only for fields of the chunk; its comment on a figure it could not draw names nobody. Needs dms 81. No stored data changes.",
       "44: the scripts use only public names of Nova and of document control (needs dms 80 and core 1.87). Nothing the organization sees changes, and no stored data.",
       "43: the analyst reviews each of a month's topics on its own (part of #273; the review step says in_parts over the topics, core 1.71). Each topic is given whole, with its own searches of the company's documents and its own prompts, and the analyst keeps nine parts for it in its scratchpad: what it asks for, the past work that matches (by document key), the angle, what is missing, what could rule the company out, the award and the time left, the fit, whether to pursue it and why. Nova writes each topic's section into the batch's Word document from them, exactly as the analyst wrote them, and the analyst writes only the headline, the summary and the ranking. Keeping the review fills each topic's row with the fit, the recommendation and the reason as before and with the other parts in six new columns (asks, matches, angle, missing, rules_out, award). A topic the analyst could not finish is listed as not assessed. A redraft works every topic again (the work item keeps one scratchpad through its steps, so the redraft's sections are named \"redo: \" and the topic's number). The review's assessments field is only for a person who writes the review by hand. The analyst is no longer shown the month's topics as one text of at most 60,000 characters: the topics each get up to 30,000. The fit scoring of #272 is not in this version. No stored data changes.",
@@ -156,10 +157,21 @@
     }
   ],
   "internet": {
-    "agents": ["sbir-analyst"],
+    "agents": ["sbir-analyst", "sbir-researcher"],
     "allow_domains": [],
+    "mcp": [
+      {
+        "id": "public-data",
+        "title": "Public awards and papers",
+        "transport": "stdio",
+        "command": ["python", "-m", "nova.public_data"],
+        "agents": ["sbir-researcher"],
+        "tools": ["awards_search", "nih_projects_search", "grants_search", "papers_search"]
+      }
+    ],
     "only": {
-      "sbir-analyst": ["fetch"]
+      "sbir-analyst": ["fetch"],
+      "sbir-researcher": ["search", "fetch", "mcp:public-data"]
     },
     "comments": {
       "agents": ["sbir-analyst"]
