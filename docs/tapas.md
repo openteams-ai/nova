@@ -124,12 +124,34 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
   may now do) and the workflows approval would refuse.
 - `propose_change` takes the same and a short `note`, and proposes it. It answers with the version, the diff and the link
   to the version's page in Nova. `list_my_proposals` gives the person's own, with their status.
+- **Several definitions as one change.** A new record type and the workflow that moves it need each other, and so do a
+  type and a workflow when a field both use is renamed. `check_change` and `propose_change` take the others in
+  `together_with`: up to five more, each with its own `kind`, `id`, `ops` or `text`, and `based_on`. More than five, or a
+  block, skill or action among them, is refused. For an equipment loan:
+
+  ```json
+  {"kind": "type", "id": "EquipmentLoan", "text": "{...}",
+   "together_with": [{"kind": "workflow", "id": "equipment-loan", "text": "{...}"}],
+   "note": "to keep track of what is lent"}
+  ```
+
+  - `check_change` checks each as if all of them were in force, and answers with `ok` and one entry for each in
+    `definitions`. When one cannot be read, only that is said.
+  - `propose_change` stores all of them or, when one has a problem, none, and names the one with the problem. It answers
+    with each one's version, diff and impact, and one `link`: the page where all of them wait (`/define/together/<id>`).
+  - `list_my_proposals` gives them as one entry, with its `definitions` and that link.
+  - A version proposed this way is built on (`based_on`) only by a change that builds on every one it was proposed with.
+    `check_change` says which are left out.
+
+  The tools' descriptions ask the model to propose a new record type and its workflow together.
 
 **Who approves.** A change from the chat changes nothing until a second policy owner approves it on its page (the organization's owner may approve alone from the page, never from the chat). It never
 takes the shortcut that puts a remarks-only edit into force at once, even for a policy owner; the proposer never
 approves it; and the page says "Proposed from the Tapas chat: a model wrote this for <person>" above its changes. The
 track shows `<kind>.proposed` with `via: "model"` and the client. The chat cannot approve, withdraw, retire, roll back or
-sign.
+sign. Definitions proposed together are approved once, by a second policy owner who wrote none of them, and come into force
+together or not at all; none is approved alone, and declining one declines all. Each keeps its own `<kind>.proposed` event,
+with `via: "model"`, the client and the id they share (`together`).
 
 **Tapas tool marks.** Tapas reads `readOnlyHint` only as a first guess: each tool's mode (read, write or off) is the
 admin's, and a tool with no mode counts as a write. Mark `list_definitions`, `read_definition`, `check_change` and
@@ -138,7 +160,8 @@ twin, `scripts/tapas_local.py connect` sets the modes from Nova's hints again ea
 destructive (an extra "cannot be undone" confirmation) unless the tool says `destructiveHint: false`, which
 `propose_change` does. The person approves a write in Tapas on its arguments alone (each top-level argument is a row on
 the plan card); the answer, with the diff, comes back afterwards. So the model is told to call `check_change` first: the
-person sees the diff in the chat before they approve `propose_change`.
+person sees the diff in the chat before they approve `propose_change`. Several definitions proposed together are one write
+and so one card: the first one's `text` is a row, and `together_with` is a row holding the rest as JSON.
 
 ### Setting it up
 
