@@ -594,13 +594,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def _item_for(self, me, iid):
         """An item and its run, for a member who may see it: a notice only by whom (or whose role) it is for; a step
         only by who may see that step on its run's page; neither past a person's directive. Others are told only
-        that there is no such item (an item's title can name a client and why)."""
+        that there is no such item (an item's title can name a client and why). An agent is given it as its step's view
+        is (``Engine.item_given``): without another step's answer, draft or Note."""
         item = self.hub.engine.item(iid)
         run = self.hub.engine.run(item["run_id"])
         if not self.may_see_item(me, item, run):
             self.hub.track.append(me, "access.denied", f"item:{iid}", data={"relation": "reader", "what": "an item"})
             raise NotFound("this item is not yours to open")
-        return item, run
+        return self.hub.engine.item_given(me, item), run
 
     def _run_for(self, me, rid):
         """A run, for a member who may see it (``visibility.may_see_run``). Others are told only that there is no such
@@ -725,11 +726,10 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 **({"web_agent": True} if self.hub.is_web_agent(me) else {})}
 
     def api_inbox(self, req):
-        return {"items": [self.hub.engine.item_given(req["me"], i) for i in self.hub.engine.inbox(
-            req["me"], include_ineligible=req["query"].get("all") == "1")]}
+        return {"items": self.hub.engine.inbox(req["me"], include_ineligible=req["query"].get("all") == "1")}
 
     def api_queue(self, req):
-        return {"items": [self.hub.engine.item_given(req["me"], i) for i in self.hub.engine.queue(req["me"])]}
+        return {"items": self.hub.engine.queue(req["me"])}
 
     def api_context(self, req, iid):
         """What the item shows, and ``seen``: the hash a decision on it signs (send it back with the decision)."""
@@ -2495,7 +2495,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             return runs[rid]
 
         for r in done_rows:
-            it = eng.item(r["id"])
+            it = eng.item_given(me, eng.item(r["id"]))
             run = run_of(it["run_id"])
             if reach.keeps_from(run.get("record")):
                 continue  # work about a record out of reach is not here, and not in the count of what is kept back

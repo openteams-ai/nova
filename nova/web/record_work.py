@@ -321,7 +321,7 @@ class RecordWork:
                              + retry + "</div>")
             item = hub.db.items.get(run["item"]) if run.get("item") else None
             if item:
-                item = {**item, "id": item.get("id") or item.get("_id")}
+                item = hub.engine.item_given(me, {**item, "id": item.get("id") or item.get("_id")})
             live = item and item.get("status") in ("open", "claimed", "held", "waiting")
             step = None
             if live and item.get("step_id"):

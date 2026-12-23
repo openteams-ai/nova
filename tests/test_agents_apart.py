@@ -309,3 +309,41 @@ def test_a_draft_a_send_back_or_a_note_another_agent_left_on_the_item_is_not_han
     assert h.engine.item_given(h.member("lena"), row) is row
     own = h.engine.item_given(h.member(FIRST), row)                    # the first agent reads what it left
     assert own["agent_draft"] == row["agent_draft"] and own["output"] == row["output"]
+
+
+def test_the_note_another_agent_left_is_on_no_page_of_the_web_for_the_next_agent_and_on_a_person_s_as_it_was(house, monkeypatch):
+    """The work pages read the item themselves: the inbox, the board, the item's own page and the record's show the Note on it."""
+    h, item = house, reviewed(house)
+    said = "zinc-harbour-2291"                                             # not in the record itself, which this agent may read
+    h.db.items.set(item, {"note": f"Note from First agent: {said}"})
+    ref = h.db.runs.get(h.db.items.get(item)["run_id"])["record"]
+    monkeypatch.setattr(App, "_item_home", lambda self, *a, **kw: None)   # the item's own page, as for one who may not open the record
+    app, token = App(h, dev=True), h.issue_token(h.member("lena"), SECOND)
+
+    def pages(headers):
+        out = {}
+        for path in ("/", "/board", f"/items/{item}", f"/records/{ref}"):
+            code, _, got = app.handle("GET", path, headers, b"")
+            assert code == 200, (path, code)
+            out[path] = said in (got if isinstance(got, str) else got.decode())
+        return out
+    agent = {"authorization": f"Bearer {token}"}
+    assert not any(pages(agent).values()), pages(agent)                 # while it waits for the agent
+    h.engine.claim(h.member(SECOND), item)
+    assert not any(pages(agent).values()), pages(agent)                 # and while the agent holds it
+    told = pages({"cookie": "nova_as=lena"})
+    assert told["/board"] and told[f"/items/{item}"] and told[f"/records/{ref}"]
+
+
+def test_what_is_kept_from_an_agent_is_worked_out_for_no_person_s_list(house, monkeypatch):
+    h, item = house, reviewed(house)
+    h.db.items.set(item, {"note": f"Note from First agent: {SECRET}"})
+    asked = []
+    real = h.engine._note_given
+    monkeypatch.setattr(App, "_item_home", lambda self, *a, **kw: None)
+    monkeypatch.setattr(h.engine, "_note_given", lambda member, *a: asked.append(member["id"]) or real(member, *a))
+    for page in ("/", "/board", f"/items/{item}"):
+        assert App(h, dev=True).handle("GET", page, {"cookie": "nova_as=lena"}, b"")[0] == 200
+    assert asked == []
+    h.engine.inbox(h.member(SECOND))
+    assert set(asked) == {SECOND}
