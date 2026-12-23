@@ -519,13 +519,28 @@ class Viewer:
         a step (``review.summary``) discloses that field, which the step's own view gives it, and nothing else of the step."""
         key = ("agent", id(wf))
         if key not in self._wf:
-            skills = (self.me.get("profile") or {}).get("skills") or []
             out: set[str] = set()
             for s in wf.steps:
-                if s.kind == "task" and self.hub.engine._agent_capability(s) in skills and self.hub.takes_work(self.me, s):
+                if self._agent_takes(s):
                     out |= {s.id, *s.context, *([s.review_of] if s.review_of else [])}
             self._wf[key] = (wf, out)
         return self._wf[key][1]
+
+    def _agent_takes(self, s) -> bool:
+        """Whether the step is work this agent may take: a task for its groups that agents may do, by a skill it has."""
+        return (s.kind == "task" and self.hub.engine._agent_capability(s) in ((self.me.get("profile") or {}).get("skills") or [])
+                and self.hub.takes_work(self.me, s))
+
+    def web_note_given(self, wf: Workflow, step_id: str, answered: str) -> bool:
+        """Whether an agent with internet access is handed, at the step ``step_id``, the Note a person gave with their answer to the
+        step ``answered``: only when its step names that one in its ``context`` (whole, or a field of it), or that one is work it may
+        take itself. What people write to each other about what the organization holds does not go to an agent that searches the
+        web unless its step says so."""
+        try:
+            here, there = wf.step(step_id), wf.step(answered)
+        except KeyError:
+            return False
+        return any(c == answered or c.startswith(answered + ".") for c in here.context) or self._agent_takes(there)
 
     def full(self, wf: Workflow) -> bool:
         """Whether the member may read everything the workflow reads (then a run's path tells them nothing new); for an agent, also

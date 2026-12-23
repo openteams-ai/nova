@@ -1079,7 +1079,9 @@ who may not see the item does not see it.
   may not see cannot be replaced. The limits are still the whole item's: give two steps' sections names of their own.
 - **And the rest of the run.** The same holds for what a step answered: an agent that asks for the run, the track, the queue or
   the item is given the data of the steps whose work it may take, and of a step its own step lists whole in `context` (`"review"`,
-  not `"review.summary"`, which gives that field alone). Of any other step, and of every automation, it is told that it was done, not
+  not `"review.summary"`, which gives that field alone). A Note a person leaves with an answer goes with the work to the next one, an
+  agent too; an agent with internet access gets it only when its step names the step it was left on in `context` (whole or a field
+  of it), or could do that step itself. Of any other step, and of every automation, it is told that it was done, not
   what it said. What people see does not change.
 - **On the track.** Each write is `agent.scratch` on the item: the section, the part and its size, never the words. A refused call
   is there too, with why.

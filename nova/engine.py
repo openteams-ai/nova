@@ -4124,7 +4124,7 @@ class Engine:
         """The answer (an ``item.completed`` or ``gate.decided`` event) this ``cause`` leads back to, through the run's own
         automations, as ``hand_note`` follows it; None when it leads to no person's answer (a start, a timer)."""
         for _ in range(60):
-            ev = self.hub.db.events.find_one({"seq": cause}, fields=["seq", "action", "actor", "actor_kind", "cause"]) \
+            ev = self.hub.db.events.find_one({"seq": cause}, fields=["seq", "action", "actor", "actor_kind", "cause", "run_id", "data.step"]) \
                 if isinstance(cause, int) else None
             if ev is None or ev["action"] in ("item.completed", "gate.decided"):
                 return ev
@@ -4502,13 +4502,26 @@ class Engine:
         for k in ("agent_draft", "asked_again"):
             if out.get(k) and not sees((out[k] or {}).get("step")):
                 out[k] = None
-        if out.get("note"):   # a Note goes with the work from the answer before it: another agent's words are not handed on
-            ev = self._answer_event(item.get("cause"))
-            if not here or (str(out["note"]).startswith("Note from ") and ev and ev.get("actor_kind") == "agent"
-                            and ev.get("actor") != member["id"]):
-                out["note"] = ""
+        if out.get("note") and not (here and self._note_given(member, item, viewer, wf)):
+            out["note"] = ""
         out["history"] = [e for e in hist if sees(e.get("step"))]
         return out
+
+    def _note_given(self, member: dict, item: dict, viewer, wf) -> bool:
+        """Whether an agent is handed the item's note. A Note goes with the work from the answer before it (``hand_note``): another
+        agent's is not handed on, and a person's goes to an agent with internet access only as ``Viewer.web_note_given`` says (to
+        any other as it is: handing words to the next one is what it is for). What is said of this step's own work (it was sent
+        back, given to the agent) is for whoever takes it."""
+        if not str(item["note"]).startswith("Note from "):
+            return True
+        ev = self._answer_event(item.get("cause")) or {}
+        if ev.get("actor_kind") == "agent" and ev.get("actor") != member["id"]:
+            return False
+        if not self.hub.is_web_agent(member):
+            return True
+        run = self.hub.db.runs.get(ev.get("run_id")) if ev.get("run_id") else None   # the pass before, where a run ends on a loop
+        return bool(run and run["workflow_id"] == wf.id
+                    and viewer.web_note_given(wf, item.get("step_id"), str((ev.get("data") or {}).get("step") or "")))
 
     @staticmethod
     def _item_row(row: dict) -> dict:

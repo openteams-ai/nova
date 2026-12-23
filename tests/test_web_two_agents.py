@@ -12,6 +12,7 @@ from conftest import item_for, snapshot_hub
 from nova import web_access
 from nova import workflows as wfmod
 from nova.hub import Denied, Hub, Invalid
+from nova.visibility import Viewer
 from nova.web.server import App
 
 FLOW = "chandlery-lookup"
@@ -58,7 +59,7 @@ def org(root, agents, web=(SCOUT, SCRIBE), step=None, internet=None):
 
     def person(wid, reads):
         return [{"id": wid, "title": "Read it", "kind": "task", "persons_only": True, "context": [reads],
-                 "fields": [{"name": "ok", "type": "text", "required": False}]}]
+                 "fields": [{"name": n, "type": "text", "required": False} for n in ("ok", "comment")]}]
     (d / "workflows" / f"{FLOW}.json").write_text(json.dumps({
         "id": FLOW, "title": "Look an enquiry up", "summary": "One agent looks, a person reads, another writes, a person agrees.",
         "record": "Enquiry", "start": {"to": "looking"},
@@ -246,3 +247,79 @@ def test_the_option_is_true_beside_internet_and_the_owners_are_told_of_it(option
     assert [n for n in told if "without the web" in n] == [
         "'Look it up' can be done without the web: while this server's internet access is off, an agent does it with no search and no "
         "page, and its draft says so."]
+
+
+# ------------------------------------------------------------------------------------------------ a person's Note on the way
+WORDS = "It suits our quiet marmalade contract"
+
+
+def noted(h):
+    """The second web agent's step, reached by a person's answer that carried a Note."""
+    run, item = at_first_step(h)
+    h.engine.claim(h.member(SCOUT), item)
+    h.engine.complete(h.member(SCOUT), item, {"summary": "Nothing says which."})
+    h.engine.claim(h.member("lena-ross"), item)
+    h.engine.complete(h.member("lena-ross"), item, {"ok": "yes", "comment": WORDS})
+    assert h.engine.item(item)["step_id"] == "write" and h.engine.item(item)["note"] == f"Note from Lena Ross: {WORDS}"
+    return run, item
+
+
+def given(h, who, item, run) -> str:
+    """Everything the agent is handed of the item, over its own token and in its step's view: as the inbox, the queue, the run, the
+    track, the claim and the context give it."""
+    app = App(h, dev=True)
+    token = h.issue_token(h.member("lena-ross"), who)
+
+    def ask(path, body=None):
+        code, _, got = app.handle("GET" if body is None else "POST", path, {"authorization": f"Bearer {token}"},
+                                  b"" if body is None else json.dumps(body).encode())
+        assert code == 200, (path, got[:300])
+        return got.decode()
+    return "\n".join([ask("/api/inbox"), ask("/api/queue"), ask(f"/api/runs/{run}"), ask(f"/api/events?run={run}"),
+                      ask(f"/api/items/{item}/claim", {}), ask(f"/api/items/{item}/context"),
+                      json.dumps(h.engine.context(h.member(who), item), default=str)])
+
+
+def test_a_person_s_note_is_not_handed_to_a_web_agent_whose_step_does_not_name_the_step_it_was_given_on(optional):
+    h = optional
+    run, item = noted(h)
+    assert WORDS not in given(h, SCRIBE, item, run)
+    assert h.engine.item_given(h.member("lena-ross"), h.engine.item(item))["note"].endswith(WORDS)      # a person's view is whole
+
+
+@pytest.mark.parametrize("entry, comes", [("read-it", True), ("read-it.ok", True), ("read-it-too", False), ("record:read-it", False)])
+def test_a_web_agent_is_handed_the_note_when_its_step_names_that_step_whole_or_by_a_field(optional, entry, comes):
+    h = optional
+    run, item = noted(h)
+    wf = h.workflow(FLOW)[0]
+    kept = list(wf.step("write").context)
+    try:
+        wf.step("write").context.append(entry)
+        assert (WORDS in h.engine.item_given(h.member(SCRIBE), h.engine.item(item))["note"]) is comes
+    finally:
+        wf.step("write").context[:] = kept
+
+
+def test_an_agent_without_internet_access_is_handed_people_s_notes_and_a_web_agent_those_on_its_own_kind_of_work(optional, monkeypatch):
+    h = optional
+    run, item = noted(h)
+    wf, scribe = h.workflow(FLOW)[0], h.member(SCRIBE)
+    assert Viewer(h, scribe).web_note_given(wf, "write", "write") and not Viewer(h, scribe).web_note_given(wf, "write", "look")
+    assert Viewer(h, h.member(SCOUT)).web_note_given(wf, "write", "look")        # work it may take itself
+    assert not Viewer(h, scribe).web_note_given(wf, "write", "gone")
+    monkeypatch.setattr(h, "is_web_agent", lambda m: False)
+    assert h.engine.item_given(scribe, h.engine.item(item))["note"] == f"Note from Lena Ross: {WORDS}"
+
+
+def test_what_a_person_sends_back_to_the_agent_itself_still_arrives(optional):
+    h = optional
+    run, item = noted(h)
+    scribe = h.member(SCRIBE)
+    h.engine.claim(scribe, item)
+    h.engine.release(scribe, item, "I cannot tell which rope.", escalate=True)
+    h.authz.write([("group:scribe", "member", "member:lena-ross")])     # she takes the work the agent passed up
+    h.engine.claim(h.member("lena-ross"), item)
+    h.engine.ask_agent_again(h.member("lena-ross"), item, "Say it in one line.")
+    h.engine.claim(scribe, item)
+    view = h.engine.context(scribe, item)
+    assert view["sent_back"]["note"] == "Say it in one line." == view["item"]["note"] and WORDS not in json.dumps(view, default=str)
