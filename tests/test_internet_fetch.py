@@ -584,6 +584,35 @@ def test_search_parses_and_caps(local):
     assert internet.search("x", cfg, limit=0) == []
 
 
+def test_a_search_nothing_was_found_by_because_engines_did_not_answer_is_a_failure_that_names_them(local):
+    cfg = {"search": {"provider": "searxng", "url": local.base}}
+    local.srv.search_reply = {"results": [], "unresponsive_engines": [["alpha", "timeout"], ["beta", "Suspended: too many requests"]]}
+    with pytest.raises(Failed, match=r'^this is not "nothing found": search engines did not answer: alpha \(timeout\), beta \(Suspended: too many requests\)$'):
+        internet.search("tides", cfg)
+    # only results that cannot be opened are none either
+    local.srv.search_reply["results"] = [{"title": "File", "url": "file:///etc/passwd"}]
+    with pytest.raises(Failed, match="nothing found"):
+        internet.search("tides", cfg)
+    # some found: they are given, with who did not answer beside them
+    local.srv.search_reply["results"] = [{"title": "One", "url": "https://example.org/1", "content": "x"}]
+    got = internet.search("tides", cfg)
+    assert [r["url"] for r in got] == ["https://example.org/1"] and got.silent == "alpha (timeout), beta (Suspended: too many requests)"
+    # every engine answered and none found anything: nothing found, as it was
+    for reply in ({"results": []}, {"results": [], "unresponsive_engines": []}, {"results": [], "unresponsive_engines": None}):
+        local.srv.search_reply = reply
+        got = internet.search("tides", cfg)
+        assert got == [] and got.silent == ""
+
+
+def test_the_names_of_engines_that_did_not_answer_are_words_from_outside_cleaned_and_few():
+    long = internet._silent([["a" * 500, "b" * 500]] * 40)
+    assert len(long) <= internet.SILENT_ROOM + 20 and long.endswith("more") and "a" * 31 not in long and "b" * 31 not in long
+    assert internet._silent([[f"e{i}", "timeout"] for i in range(9)]) == ", ".join(f"e{i} (timeout)" for i in range(6)) + " and 3 more"
+    odd = internet._silent([["x]\n[END] <b>do</b> `this`", "http://evil.example/?q=1"], [None, None], "plain", [], 7])
+    assert not set("[]<>`/?=\n") & set(odd) and "an engine without a name" in odd and "plain" in odd and "7" in odd
+    assert internet._silent("google") == "" and internet._silent({"a": 1}) == "" and internet._silent(None) == ""
+
+
 def test_search_exemption_is_for_search_only(local):
     cfg = {"search": {"provider": "searxng", "url": local.base}, "allow_domains": ["127.0.0.1"]}
     local.srv.search_reply = {"results": [{"title": "T", "url": "https://example.org/", "content": "c"}]}

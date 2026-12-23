@@ -698,6 +698,9 @@ An agent uses one only when both of these hold:
 }
 ```
 
+Two entries may name the same model for different agents (core 1.90), so that `files` (below) is given to one and not the other; the
+same model listed twice for one agent is a problem in the pack.
+
 Or, for Claude only, a second policy owner approves the agent's profile with that model (see
 [customizing.md](customizing.md)), or a listing proposed under **Settings → Where data goes**: the approval is the
 organization's decision, and it lists the model for that agent beside the overlay's, as Anthropic in region `us` (the

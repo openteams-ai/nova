@@ -1595,9 +1595,11 @@ def run(hub, agent: dict, person: dict, cid: str, spec: dict, args: dict, cause,
         if kind == "search":
             ask = {**cfg, "search": {**(cfg.get("search") or {}), "url": search_url(cfg)}}
             hits = internet.search(str(args["query"]), ask, limit=int(args.get("limit") or 8))
+            silent = getattr(hits, "silent", "")
             hits = [h for h in hits if _allowed_host(h.get("url"), cfg.get("allow_domains") or [])]
             text = "\n".join(f"{i}. {h.get('title') or h.get('url')}\n   {h.get('url')}\n   {h.get('snippet') or ''}"
                              for i, h in enumerate(hits, 1)) or "(no results)"
+            text += f"\n(These search engines did not answer, so there may be more to find: {silent})" if silent else ""
             source = "search results"
         elif kind == "fetch":
             start = args.get("start", 0)

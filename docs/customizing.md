@@ -381,6 +381,8 @@ It takes two keys, as for a model off the premises:
 - `search.url`: where it answers. Leave it out (core 1.90) and the server's own `NOVA_SEARCH_URL` is asked, read each time and never
   kept with the organization's settings, so the same overlay runs on another server; an address given here stands over it. With
   neither, or a variable that is not an `http(s)://host` address, `web_search` is not offered, and the agent is told no search is set up.
+  When search engines behind it do not answer, the agent is told which; a search that found nothing while one did not answer is
+  told, and kept on the track, as failed, never as "no results".
 - `mcp`: an approved outside MCP server. Its tools are named `mcp_<id>_<tool>` and reach only the agents listed in its own
   `agents`, a subset of `internet.agents`. `transport` is `"http"` (with `url`) or `"stdio"` (with `command`, such as
   `["uvx", "some-mcp-server"]`). `tools` is an allow-list of tool names, never empty, since an outside server may have tools
