@@ -269,6 +269,7 @@ def fit_context(context: dict, room: int) -> dict:
 
 # ------------------------------------------------------------------------------- fitting a step's prompt to the window
 ANSWER_EXTRA = 1500    # characters kept of a prompt's room for the lines the runner adds when the answer is made from what was read
+WAS_CHARS = 8000       # characters of a refused answer that always go back to the model; more when its window has the room
 MIN_KEPT = 200         # characters of a search result worth keeping: a result cut to less is left out
 FRAME_END = "[END OF DOCUMENT TEXT]"
 _PASSAGE = re.compile(r"ref (\S[^,\n]*), passage (\d+) of (\d+)\)")   # the line a search hit names its passage by (nova/sources.py)
@@ -1265,7 +1266,7 @@ class AgentRunner:
         feedback = ans = None
         for attempt in (1, 2):
             if feedback:  # the answer itself goes back too: told only what was wrong, a model starts over and loses what it had right
-                was = json.dumps(ans, default=str, ensure_ascii=False)[:8000]
+                was = self._answer_was(me, ctx, ans, pictures)
                 ctx = {**ctx, "step": {**ctx["step"], "instructions": (ctx["step"].get("instructions") or "")
                                        + "\n\nYour previous answer was not accepted: " + "; ".join(feedback)
                                        + f"\nIt was: {was}\nKeep what it had right; change only what was refused."}}
@@ -1299,6 +1300,17 @@ class AgentRunner:
                     thought.save("escalated")
                     return self._escalate(me, iid, "; ".join(person), draft=ans)
         return self._escalate(me, iid, "answer refused twice: " + "; ".join(feedback or []), draft=ans)
+
+    def _answer_was(self, me: dict, ctx: dict, ans, pictures: list[dict]) -> str:
+        """The refused answer ``ans`` as it goes back to the model: whole when the model's window has room for it beside the
+        prompt, else its first :data:`WAS_CHARS` characters at the least, saying that it was cut. (An answer with drawings in it is
+        long, and what a model is not shown of its answer it cannot keep.)"""
+        text, measure = json.dumps(ans, default=str, ensure_ascii=False), getattr(self.gateway, "prompt_size", None)
+        keep = WAS_CHARS
+        if len(text) > keep and measure is not None:
+            size, room = measure(me, ctx, me.get("organization", "the organization"), pictures)
+            keep = max(keep, room - size - ANSWER_EXTRA)
+        return text if len(text) <= keep else f"{text[:keep]} (cut: the first {keep} of {len(text)} characters)"
 
     def _model_said(self, exc: ModelError, doing: str = "") -> str:
         """The reason a model's refusal gives for passing work up: a model the organization does not allow was never
