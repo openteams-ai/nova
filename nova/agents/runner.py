@@ -3,8 +3,9 @@
 An agent is a member like any other. It sees only its own inbox, claims an item, reads the item's context (only the
 data its roles may read), asks its model, and submits the answer through the same calls a person's form uses, so
 the same validation, guards and audit apply. A refused answer is asked again once, with why and the answer itself
-(to change only what was refused). When the model is unsure, or its answer is refused twice, the item is escalated
-to people. The runner never decides what an agent may do; the hub does, on every call.
+(to change only what was refused), and one that ran out of room is asked again once, more briefly: at most three
+answers in all. When the model is unsure, or its answer is refused twice, the item is escalated to people. The runner
+never decides what an agent may do; the hub does, on every call.
 
 What the model thinks on a step is kept on the hub as it comes (:class:`_Thoughts`, about once a second, and when
 the attempt ends), for the record's History. Keeping it never holds up the work: a write the hub does not take is
@@ -38,7 +39,7 @@ import urllib.request
 
 from .. import filetext, web_access
 from .. import sources as srcs
-from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, Thinking, default_model, files_withheld, read_files
+from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, OutOfRoom, Thinking, default_model, files_withheld, read_files
 from .. import decimals
 from ..fields import FOR_A_PERSON
 
@@ -270,6 +271,7 @@ def fit_context(context: dict, room: int) -> dict:
 # ------------------------------------------------------------------------------- fitting a step's prompt to the window
 ANSWER_EXTRA = 1500    # characters kept of a prompt's room for the lines the runner adds when the answer is made from what was read
 WAS_CHARS = 8000       # characters of a refused answer that always go back to the model; more when its window has the room
+MOST_ANSWERS = 3       # times a model is asked for a step's answer, whatever goes wrong with them
 MIN_KEPT = 200         # characters of a search result worth keeping: a result cut to less is left out
 FRAME_END = "[END OF DOCUMENT TEXT]"
 _PASSAGE = re.compile(r"ref (\S[^,\n]*), passage (\d+) of (\d+)\)")   # the line a search hit names its passage by (nova/sources.py)
@@ -1263,13 +1265,14 @@ class AgentRunner:
                               "and on what the step gives you, cite each document you used by the key or number it was "
                               "given (in double brackets, as [[DOC-12]]), and say in what you could not establish "
                               "what the documents did not cover."}}
-        feedback = ans = None
-        for attempt in (1, 2):
+        asked, feedback, ans, shorter = ctx, None, None, ""
+        tries = 2  # one more for an answer that ran out of room, and never more than MOST_ANSWERS
+        for attempt in range(1, MOST_ANSWERS + 1):
+            ctx = self._also_told(asked, shorter)
             if feedback:  # the answer itself goes back too: told only what was wrong, a model starts over and loses what it had right
                 was = self._answer_was(me, ctx, ans, pictures)
-                ctx = {**ctx, "step": {**ctx["step"], "instructions": (ctx["step"].get("instructions") or "")
-                                       + "\n\nYour previous answer was not accepted: " + "; ".join(feedback)
-                                       + f"\nIt was: {was}\nKeep what it had right; change only what was refused."}}
+                ctx = self._also_told(asked, "\n\nYour previous answer was not accepted: " + "; ".join(feedback)
+                                      + f"\nIt was: {was}\nKeep what it had right; change only what was refused." + shorter)
             thought = _Thoughts(self, me, iid, attempt)
             sent.attempt = attempt
             try:
@@ -1277,7 +1280,12 @@ class AgentRunner:
                                           pictures=pictures, thinking=thought.thinking, audit=sent)
             except ModelError as exc:
                 thought.save("looped" if isinstance(exc, Looped) else "failed")
-                return self._escalate(me, iid, self._model_said(exc))
+                if not isinstance(exc, OutOfRoom) or shorter or sent.lost or attempt == MOST_ANSWERS:
+                    return self._escalate(me, iid, self._model_said(exc))
+                shorter = self._more_briefly(ctx)
+                tries += 1
+                self.log(f"[{me['id']}] answer ran out of room (attempt {attempt}): asked for a shorter one")
+                continue
             if sent.lost:  # the work went off the premises and the track does not say so: a person sees to it
                 thought.save("escalated")
                 return self._escalate(me, iid, f"what was sent to {out.get('model')} could not be written on the "
@@ -1299,7 +1307,26 @@ class AgentRunner:
                 if person:  # not the model's to fix: asked again, it would only change its reading to get past it
                     thought.save("escalated")
                     return self._escalate(me, iid, "; ".join(person), draft=ans)
+                if attempt >= tries:
+                    break
         return self._escalate(me, iid, "answer refused twice: " + "; ".join(feedback or []), draft=ans)
+
+    @staticmethod
+    def _also_told(ctx: dict, words: str) -> dict:
+        """``ctx`` with ``words`` after the step's own instructions."""
+        return {**ctx, "step": {**ctx["step"], "instructions": (ctx["step"].get("instructions") or "") + words}} if words else ctx
+
+    @staticmethod
+    def _more_briefly(ctx: dict) -> str:
+        """What a model is told whose answer ran out of room: to answer more briefly, which of the step's fields it must still
+        answer, and which it may leave empty."""
+        fields = [f for f in ctx.get("fields") or [] if not f.get("hidden")]
+        must = ", ".join(f["name"] for f in fields if f.get("required"))
+        may = ", ".join(f["name"] for f in fields if not f.get("required"))
+        return ("\n\nAn answer of yours to this step ran out of room before it was finished, so it could not be taken. Answer "
+                "more briefly." + (f" Still answer every required field: {must}." if must else "")
+                + (f" These are optional: {may}. Leave empty any of them that would hold a drawing or another long extra."
+                   if may else ""))
 
     def _answer_was(self, me: dict, ctx: dict, ans, pictures: list[dict]) -> str:
         """The refused answer ``ans`` as it goes back to the model: whole when the model's window has room for it beside the

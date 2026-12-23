@@ -145,7 +145,7 @@ def test_a_refusal_escalates_to_people_and_a_cut_off_answer_is_an_error(api):
     out = api.claude()("claude-sonnet-5-5", "sys", "prompt", {"type": "object"}, {})
     assert out["escalate"] is True and out["answer"] == {} and out["served_by"] == "claude-opus-5-5-20261101"
     api.said = events('{"answer": {"type": "T', stop="max_tokens")
-    with pytest.raises(models.ModelError, match="ran out of tokens"):
+    with pytest.raises(models.OutOfRoom, match="ran out of tokens"):
         api.claude()("claude-sonnet-5-5", "sys", "prompt", {"type": "object"}, {})
 
 
