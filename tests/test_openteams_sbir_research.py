@@ -496,7 +496,7 @@ def test_no_heading_picture_tag_fence_or_record_link_of_the_agent_s_reaches_the_
 
 
 def test_addresses_are_kept_as_they_were_opened_whatever_marks_they_hold(team):
-    clean, word_of = team._lib.research.clean, team._lib.research._for_word
+    clean, word_of = team._lib.research.clean, team._lib.research.for_word
     opened_pages = {k: u.translate(team._lib.research.MARKS) for u in (PAPER, AWARDS) for k in web_access.known_addresses(u)}
     text, gone = clean(f"A paper ({PAPER}), or [the *paper*]({PAPER}), or HTTP://www.AWARDS.example/sbir/list/ (awards).", opened_pages)
     safe = PAPER.replace("(", "%28").replace(")", "%29")

@@ -132,16 +132,19 @@ def provide_topics(engine, run, step, member) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ addresses it opened
-def opened_in(engine, run: dict) -> dict[str, str]:
-    """The addresses the researcher opened in this run, each by the ways it may be written again (what was asked for and where it led),
-    and the address itself."""
+def known(addresses) -> dict[str, str]:
+    """Addresses, each by the ways it may be written again, and the address itself."""
     from nova import web_access
     out: dict[str, str] = {}
-    for got in engine.web_opened(run, STEP):
-        for a in (got.get("url"), got.get("final")):
-            for key in web_access.known_addresses(str(a or "")):
-                out.setdefault(key, str(a).translate(MARKS))
+    for a in addresses:
+        for key in web_access.known_addresses(str(a or "")):
+            out.setdefault(key, str(a).translate(MARKS))
     return out
+
+
+def opened_in(engine, run: dict, step: str = STEP) -> dict[str, str]:
+    """The addresses the agent working ``step`` of this run opened (:func:`known`): what was asked for and where it led."""
+    return known(a for got in engine.web_opened(run, step) for a in (got.get("url"), got.get("final")))
 
 
 def _found(address: str, opened: dict[str, str]) -> str | None:
@@ -162,14 +165,20 @@ def clean(text, opened: dict[str, str]) -> tuple[str, list[str]]:
     """The agent's words as the document may hold them, and the addresses taken out of them: ``(words, [address])``.
 
     A heading mark, a code fence, a picture and a raw HTML tag go (the headings are Nova's own), and a ``[[key]]`` is its words
-    alone (the agent knows no record). An address it opened stays, as it was opened; any other is replaced by :data:`UNCONFIRMED`, a
-    link to one by its words and that."""
-    guards = _lb().guards
+    alone (the agent knows no record). Its addresses are then :func:`cited`'s to hold."""
     text, before = PRIVATE.sub("", _lb().config.block(text, 100000)), None
     while text != before:   # taking one thing out may put another together
         before = text
         text = ESCAPED.sub(r"\1", text)
         text = RECORD_LINK.sub(r"\1", HTML.sub("", AUTOLINK.sub(r"\1", PICTURE.sub("", HEAD.sub("", FENCE.sub("", text))))))
+    return cited(text, opened)
+
+
+def cited(text: str, opened: dict[str, str], bare_names: bool = True) -> tuple[str, list[str]]:
+    """Words with only the addresses in ``opened`` in them, and the addresses taken out: ``(words, [address])``. One that is there stays, as it
+    was opened; any other is replaced by :data:`UNCONFIRMED`, a link to one by its words and that. ``bare_names``: a page named with no
+    ``https://`` or ``www.`` (``x.org/page``) is held to it too. A ``[[key]]`` is left as it is."""
+    guards = _lb().guards
     held: list[str] = []
     gone: list[str] = []
 
@@ -189,7 +198,7 @@ def clean(text, opened: dict[str, str]) -> tuple[str, list[str]]:
         def one(m):
             word = m.group(0)
             core = guards._trim(word.strip("()\"'“”‘’<>,;"))
-            if not core or "\ue100" in word or not _names_a_page(core):
+            if not core or "\ue100" in word or not _names_a_page(core) or not (bare_names or "www." in core.casefold()):
                 return word
             at = _found(core, opened)
             if not at:
@@ -207,10 +216,17 @@ def clean(text, opened: dict[str, str]) -> tuple[str, list[str]]:
             return hold(at if said in ("", at) or UNCONFIRMED in said else f"[{said}]({at})")
         gone.append(m.group(2))
         return f"{label} {UNCONFIRMED}".strip() if UNCONFIRMED not in label else label
+    text = guards.DOC_LINK.sub(lambda m: hold(m.group(0)), text)
     text = words_of(LINK.sub(link, text))
     while HELD.search(text):
         text = HELD.sub(lambda h: held[int(h.group(1))], text)
     return text.strip(), list(dict.fromkeys(gone))
+
+
+def without_addresses(text: str, opened: dict[str, str]) -> str:
+    """The words with the addresses in ``opened`` taken out: what is left holds an address only when one is there that is not."""
+    guards = _lb().guards
+    return guards.ADDRESS.sub(lambda m: m.group(0)[len(guards._trim(m.group(0))):] if _found(guards._trim(m.group(0)), opened) else m.group(0), text)
 
 
 # ------------------------------------------------------------------------------------------------ what the agent wrote
@@ -277,8 +293,8 @@ def _escaped(text: str) -> str:
     return ESCAPE.sub(r"\\\1", text)
 
 
-def _for_word(text: str) -> str:
-    """Cleaned words as the markdown the Word writer reads, each address a link that shows the address itself (its own marks escaped,
+def for_word(text: str) -> str:
+    """Words :func:`cited` gave as the markdown the Word writer reads, each address a link that shows the address itself (its own marks escaped,
     so no part of it reads as emphasis): on paper, and in a submission's brief, which reads the document's words, a source still says
     where it is."""
     def one(m):
@@ -310,7 +326,7 @@ def _section_text(sec: dict) -> str:
                 f"it says that a source could not be confirmed.")
     for name, head in NOTES.items():
         words = sec["parts"].get(name) or "The agent did not write this part."
-        out += f"\n\n**{head}**\n\n{_for_word(_questions(words) if name == 'questions' else words)}"
+        out += f"\n\n**{head}**\n\n{for_word(_questions(words) if name == 'questions' else words)}"
     return out
 
 
@@ -320,11 +336,11 @@ def research_text(sections: list[dict], params: dict, opened: dict[str, str], wh
     text = (f"# {HEADING}\n\n**{_escaped(who)} wrote this part on {today} from pages it opened on the web. No person has checked it: open a source "
             f"before you rely on it. The agent was given only what the agencies published and knows nothing of the company, so nothing "
             f"here says what the company has done or can do.**")
-    text += f"\n\n{_for_word(overview)}" if overview else ""
+    text += f"\n\n{for_word(overview)}" if overview else ""
     text += "".join("\n\n" + _section_text(sec) for sec in sections)
     if missed:
         text += "\n\n## Not researched\n\nThe agent did not get to these topics: " + _escaped(", ".join(missed)) + "."
-    return text + (f"\n\n## What it could not establish\n\n{_for_word(gaps)}" if gaps else "")
+    return text + (f"\n\n## What it could not establish\n\n{for_word(gaps)}" if gaps else "")
 
 
 def appended(word, data: bytes, markdown: str, link=None) -> bytes:

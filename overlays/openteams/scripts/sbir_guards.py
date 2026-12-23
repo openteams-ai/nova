@@ -56,21 +56,21 @@ def _record(hub, ctx, rtype: str):
 
 
 def _text_problems(body: str, allowed: set, pages: list[dict], limit: int, what: str) -> list[str]:
-    """The rules on the words of a draft: no picture, no raw HTML, no address the agency did not give, no [[link]] to a document
-    the agent was not shown, and not too long."""
+    """The rules on the words of a draft: no picture, no raw HTML, no address the agency did not give and the agent did not open
+    (``allowed``), no [[link]] to a document the agent was not shown, and not too long."""
     problems = []
     if len(body) > limit:
         problems.append(f"{what} is {len(body)} characters: keep it under {limit}, with shorter sections and fewer details")
     shown = {_norm(a) for a in allowed}
     for a in dict.fromkeys(_trim(m.group(0)) for m in ADDRESS.finditer(body)):
         if not re.match(r"^https?://[^\s/]+", a, re.I):
-            problems.append(f"{what} names {a}, which is not a web address: use only the addresses the topics gave")
+            problems.append(f"{what} names {a}, which is not a web address: use only the addresses the topics gave, and those of pages you opened")
         elif _norm(a) not in shown:
-            problems.append(f"{what} names {a}, which is not an address the solicitations gave: take it out, or say where the "
-                            f"reader can look in words")
+            problems.append(f"{what} names {a}, which is not an address the solicitations gave, nor a page you opened: take it "
+                            f"out, or say where the reader can look in words")
     for target in dict.fromkeys(LINK_TARGET.findall(body)):
         if not re.match(r"^https?://", target, re.I) and not target.startswith("#"):
-            problems.append(f"a link in {what} points to {target!r}: link only to the addresses the topics gave")
+            problems.append(f"a link in {what} points to {target!r}: link only to the addresses the topics gave, and to pages you opened")
     held = {x.casefold() for p in pages for x in (p.get("key"), p.get("title")) if x}
     for target in dict.fromkeys(m.strip() for m in DOC_LINK.findall(body)):
         if target.casefold() not in held:
@@ -130,7 +130,11 @@ def review_draft(values, ctx, hub) -> list[str]:
     _, batch = _record(hub, ctx, "SbirBatch")
     if batch is None:
         return problems
-    problems += _text_problems(title, _lb().collect.snapshot_links(hub, batch), _pages(ctx), MAX_BODY, "the headline")
+    agent = (ctx.get("by") or {}).get("kind") == "agent"
+    run = hub.engine.run(ctx["run"]["id"]) if agent and (ctx.get("run") or {}).get("id") else None
+    opened = {a for got in (hub.engine.web_opened(run, _step(ctx)) if run else []) for a in (got.get("url"), got.get("final")) if a}
+    allowed = _lb().collect.snapshot_addresses(hub, batch) | opened   # what the agencies gave, and the pages this step opened
+    problems += _text_problems(title, allowed, _pages(ctx), MAX_BODY, "the headline")
     rows = batch.get("topics") or []
     ids = _lb().source.row_ids(rows)   # a topic's number, or SOLICITATION/TOPIC where two rows share a number
     shown = (((ctx.get("context") or {}).get("provider:openteams-sbir-batch") or {}).get("shown"))
@@ -139,7 +143,15 @@ def review_draft(values, ctx, hub) -> list[str]:
     # an agent that worked through the topics in parts kept each topic's assessment in its scratchpad (the runner asked for every part
     # of it, and Nova writes the sections and fills the rows from them): its answer is the headline, the summary and the ranking alone; a
     # person who does the step writes the lines
-    in_parts = bool((ctx.get("step") or {}).get("in_parts")) and (ctx.get("by") or {}).get("kind") == "agent"
+    in_parts = bool((ctx.get("step") or {}).get("in_parts")) and agent
+    if in_parts and run:   # said once: whatever is still wrong then is taken out when Nova writes the document (sbir_pages.scratch_sections)
+        from nova.fields import ONCE
+        gone = [(sec["topic"], n, a) for sec in _lb().pages.scratch_sections(hub, run, batch, ids, at=_step(ctx)) for n, a in sec["gone"]]
+        problems += [ONCE + (f"your notes on {topic} (matches) name {a}: matches is for the company's documents alone, so Nova takes the address out"
+                             if n == "matches" else
+                             f"your notes on {topic} ({n}) name {a}, which the topics did not give and you did not open: Nova takes the address out "
+                             f"and writes there that a source could not be confirmed. Say in gaps which statement this leaves without a source")
+                     for topic, n, a in gone[:20]]
     for line in ([] if in_parts else assessment_lines(values.get("assessments"))):
         parts = [p.strip() for p in line.split("|")]
         if len(parts) < 4:
@@ -169,7 +181,7 @@ def review_draft(values, ctx, hub) -> list[str]:
         if w not in seen:
             problems.append(f"{w} has no assessment: assess every topic you were shown, once")
     problems += _text_problems("\n".join([body, gaps, *assessment_lines(values.get("assessments"))]),
-                               _lb().collect.snapshot_links(hub, batch), _pages(ctx), MAX_BODY, "the review")
+                               allowed, _pages(ctx), MAX_BODY, "the review")
     return problems
 
 
