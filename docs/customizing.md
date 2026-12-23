@@ -390,6 +390,29 @@ It takes two keys, as for a model off the premises:
   `stdio`, `env` lists names of variables to pass on (never `NOVA_*`, `MONGO*` or the hub's API keys).
 - `only` and `comments` are optional, and described next.
 
+**Nova's own outside server: public awards and papers.** `web_fetch` reads only an address the step has already seen, so an
+agent cannot ask a search service a question with it. Nova brings one small read-only server that does, over public services
+that need no key. It is approved like any other, and gives nothing until an overlay names it:
+
+```json
+{
+  "id": "public-data",
+  "title": "Public awards and papers",
+  "transport": "stdio",
+  "command": ["python", "-m", "nova.public_data"],
+  "agents": ["researcher"],
+  "tools": ["awards_search", "nih_projects_search", "grants_search", "papers_search"]
+}
+```
+
+`awards_search` finds contracts and grants the United States government has made (USAspending), `nih_projects_search` projects
+the National Institutes of Health fund (NIH RePORTER), `grants_search` calls for applications (Grants.gov) and `papers_search`
+research papers (OpenAlex, or arXiv). An answer is at most 25 records of short text, each with the address of its public page
+for a person to open. It asks those five hosts and no others, over https, once a call, and never says who is asking. The
+words an agent searches for do go to the service, as with `web_search`. `python` must be one that has Nova installed, as in Nova's image; run
+from a source folder where Nova is not installed, the server does not start and its tools are not offered. OpenAlex gives
+searches without a key a small daily allowance for each network address: past it the tool says so and the agent goes on.
+
 **Limiting an agent's tools: `internet.only`.** A web agent is given every internet tool the overlay gives its agents, unless
 `internet.only` names its tools, `"agent": ["search", "fetch", "mcp:<server id>"]`. It is then given those and no others, in
 a workflow step (a step's own `internet` list is cut down to them), and a call by name for another tool is
