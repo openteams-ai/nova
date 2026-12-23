@@ -284,7 +284,7 @@ tags in `figure_tags`, and gives the drawing guide, once, as `figure_guide`. Nei
 take a figure. The guide is a text of its own after the form, not part of it: a prompt cut to its model's window cuts each
 long text from its end, and lines of the form are read as the template's words.
 
-A fill refuses all its figures when one is wrong. Whoever would rather keep the good ones sorts them first:
+A fill refuses all its figures when one is wrong. Whoever would rather keep the good ones sorts them first (version 82):
 `templates.sort_figures(raw, takes, shown)` answers `({tag: figure} that can go in, [(tag, why)])`. It reads `raw` as the fill
 does, and a figure is bad when its tag is not one of `takes`, when it comes after the twelfth, when it is not a figure, or when
 `figures.check` finds something wrong with its source (below). It writes nothing, makes no PNG and raises for nothing.
