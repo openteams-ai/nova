@@ -1,5 +1,5 @@
 {
-  "version": "47",
+  "version": "48",
   "base": "base",
   "requires": ["dms>=81"],
   "leave_out": {
@@ -46,6 +46,7 @@
     "escalation_role": "director",
     "requires_core": "1.87",
     "changes": [
+      "48: the researcher agent may search public award and paper data (part of #464): Nova's own read-only outside server (python -m nova.public_data) is approved under internet.mcp for it alone, with its four tools named: awards_search (USAspending), nih_projects_search (NIH RePORTER), grants_search (Grants.gov) and papers_search (OpenAlex and arXiv). It is in the agent's internet.only list and in the research step's internet list. web_fetch reads only an address already seen, so it could not ask these services. The analyst, which reads the company's documents, is not given it. No stored data changes.",
       "47: a web researcher agent of its own (#464, needs core 1.90). After the lead keeps a month's review, the new SBIR researcher agent looks up on the web each topic rated strong or possible. It is given only what the agencies published: never the review, its ratings or anything of the company's. Nova adds what it found to the end of the batch's Word document (Research from the web), a section for each topic, under a note that no person has checked it. An address stands there only when the agent opened that page; any other is taken out and the section says a source could not be confirmed. A submission's fill is given its own topic's section as outside evidence, never as evidence of what the company has done. With no such topic, no active researcher, no web access or no search on the server, the batch goes on as before and a comment on it says why; work the agent cannot finish goes to the lead, who goes on without it. New: the group and agent sbir-researcher, the skill openteams-sbir-research, the actions openteams.sbir-pick-research and openteams.sbir-write-research, and the batch's research file. An upgrade adds the group to the SBIR Documents space, but not the agent: docs/openteams-sbir.md says how to add it.",
       "45: the analyst's fill skill says a figure is its own call (#354, dms 81): a field marked figure: allowed may have one just after it, when a figure conveys something better than words (a flow, an architecture, a schedule, numbers compared), a few per document at most, from data it was shown; the answer is keyed by that field's tag. There is no picture field any more, and openteams.sbir-fill-document draws only for fields of the chunk; its comment on a figure it could not draw names nobody. Needs dms 81. No stored data changes.",
       "44: the scripts use only public names of Nova and of document control (needs dms 80 and core 1.87). Nothing the organization sees changes, and no stored data.",
@@ -170,9 +171,19 @@
     "search": {
       "provider": "searxng"
     },
+    "mcp": [
+      {
+        "id": "public-data",
+        "title": "Public awards and papers",
+        "transport": "stdio",
+        "command": ["python", "-m", "nova.public_data"],
+        "agents": ["sbir-researcher"],
+        "tools": ["awards_search", "nih_projects_search", "grants_search", "papers_search"]
+      }
+    ],
     "only": {
       "sbir-analyst": ["fetch"],
-      "sbir-researcher": ["search", "fetch"]
+      "sbir-researcher": ["search", "fetch", "mcp:public-data"]
     },
     "comments": {
       "agents": ["sbir-analyst"]

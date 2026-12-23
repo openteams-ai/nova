@@ -3155,7 +3155,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
     types = {t for part in pack.all_parts() for t in part.type_sources}
     assert {"Agency", "SbirBatch", "SbirPackage", "DocumentSpace"} <= types and "WikiPage" not in types and "SbirProposal" not in types
     assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst"]
-    assert pack.internet["agents"] == ["sbir-analyst"] and pack.internet["mcp"] == [] and pack.internet["search"] == {"provider": "none"}
+    assert pack.internet["agents"] == ["sbir-analyst"] and [s["id"] for s in pack.internet["mcp"]] == ["public-data"] and pack.internet["search"] == {"provider": "none"}
     assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-fill.json", "openteams-sbir-review.json", "openteams-sbir-solicitation.json", "openteams-sbir-template.json"]
 
 
