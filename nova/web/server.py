@@ -725,10 +725,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 **({"web_agent": True} if self.hub.is_web_agent(me) else {})}
 
     def api_inbox(self, req):
-        return {"items": self.hub.engine.inbox(req["me"], include_ineligible=req["query"].get("all") == "1")}
+        return {"items": [self.hub.engine.item_given(req["me"], i) for i in self.hub.engine.inbox(
+            req["me"], include_ineligible=req["query"].get("all") == "1")]}
 
     def api_queue(self, req):
-        return {"items": self.hub.engine.queue(req["me"])}
+        return {"items": [self.hub.engine.item_given(req["me"], i) for i in self.hub.engine.queue(req["me"])]}
 
     def api_context(self, req, iid):
         """What the item shows, and ``seen``: the hash a decision on it signs (send it back with the decision)."""
@@ -736,6 +737,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return {**ctx, "seen": self.hub.engine.shown_digest(req["me"], iid)}
 
     def api_item_verb(self, req, iid, verb):
+        return self.hub.engine.item_given(req["me"], self._item_verb(req, iid, verb))   # the item as whoever did it may see it
+
+    def _item_verb(self, req, iid, verb):
         me, eng, b = req["me"], self.hub.engine, self.body_json(req)
         if verb == "claim":
             return eng.claim(me, iid)

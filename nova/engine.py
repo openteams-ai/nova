@@ -4464,6 +4464,36 @@ class Engine:
             raise NotFound(f"there is no work item {item_id}")
         return self._item_row(row)
 
+    def item_given(self, member: dict, item: dict) -> dict:
+        """``item`` as it is handed to ``member``: whole, but to an agent without what another step of the run left on it (one item
+        walks them all): the answer, the draft, the send-back, the Note and the history entries of a step whose data it may
+        not see (``visibility.Viewer.step_visible``), and what was read (``sources_seen``, ``internet_seen``, ``parts_seen``) at
+        another visit than the one the item is at. A copy when anything is left out."""
+        if (member or {}).get("kind") != "agent" or item.get("kind") == "notice":
+            return item
+        viewer = visibility.Viewer(self.hub, member)
+        wf = viewer.workflow_of_run(item["run_id"])
+        sees = lambda sid: bool(sid and wf and viewer.step_visible(wf, sid)[0])  # noqa: E731
+        here, hist, out = sees(item.get("step_id")), item.get("history") or [], dict(item)
+        for k in ("sources_seen", "internet_seen", "parts_seen"):
+            got = out.get(k) if isinstance(out.get(k), dict) else {}
+            if k in out and not (here and got.get("step") == item.get("step_id") and got.get("since") == item.get("step_started_at")):
+                out.pop(k)
+        if out.get("output") is not None:   # the last answer given on it: whose step it was is in its history
+            made = next((e.get("step") for e in reversed(hist) if e.get("done_at") and e.get("kind") in ("task", "gate")), item.get("step_id"))
+            if not sees(made):
+                out["output"] = None
+        for k in ("agent_draft", "asked_again"):
+            if out.get(k) and not sees((out[k] or {}).get("step")):
+                out[k] = None
+        if out.get("note"):   # a Note goes with the work from the answer before it: another agent's words are not handed on
+            ev = self._answer_event(item.get("cause"))
+            if not here or (str(out["note"]).startswith("Note from ") and ev and ev.get("actor_kind") == "agent"
+                            and ev.get("actor") != member["id"]):
+                out["note"] = ""
+        out["history"] = [e for e in hist if sees(e.get("step"))]
+        return out
+
     @staticmethod
     def _item_row(row: dict) -> dict:
         """An item as ``item`` gives it, from its row (already read, with a list of them)."""
@@ -5784,7 +5814,7 @@ class Engine:
                       {"name": "comment", "label": "Comment", "type": "text", "required": False, "help": ""}]
         needs, needs_for = self.links_needed(run, step)
         out = {
-            "item": item, "run": {"id": run["id"], "title": self.hub.run_title(member, run), "record": run["record"],
+            "item": self.item_given(member, item), "run": {"id": run["id"], "title": self.hub.run_title(member, run), "record": run["record"],
                                   "workflow": wf.id, "version": run["version"],
                                   "today": self.now().date().isoformat(), "time_zone": self.zone().key},
             "step": {"id": step.id, "title": step.title, "kind": step.kind, "risk": step.risk, "role": step.role,

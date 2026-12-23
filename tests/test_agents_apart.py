@@ -20,6 +20,8 @@ from nova import web_access
 from nova.agents.runner import run_all_local
 from nova.hub import Invalid
 from nova.models import ModelGateway
+from nova.visibility import Viewer
+from nova.web.server import App
 
 FIRST, RELIEF, SECOND = "first-bot", "relief-bot", "second-bot"
 FLOW = "boathouse-review"
@@ -46,7 +48,8 @@ def _house_dir() -> str:
     (d / "types" / "Enquiry.json").write_text(json.dumps({
         "id": "Enquiry", "key": "ENQ", "label": "Enquiry", "plural": "Enquiries", "scheme": "desk", "title": "{title}",
         "workflow": {"id": FLOW, "when": "record.stage == 'reviewing'"},
-        "field": [{"name": "title", "type": "string", "required": True}, {"name": "stage", "type": "choice",
+        "field": [{"name": "title", "type": "string", "required": True},
+                  {"name": "found", "type": "text"}, {"name": "stage", "type": "choice",
                   "choices": ["reviewing", "looking-up", "again", "check", "done"], "required": True}],
         "lifecycle": {"field": "stage", "initial": "reviewing", "abandoned": {
             "reviewing": "reviewing", "looking-up": "looking-up", "again": "again", "check": "check"}}}))
@@ -84,12 +87,15 @@ def _house_dir() -> str:
                   {"id": "looking-up", "label": "Looking up", "tone": "active", "work": [{
                       **work("find", "Look things up", "find")[0], "context": ["provider:house-items"],
                       "in_parts": {"over": "provider:house-items.items", "key": "name", "notes": NOTES, "prompts": 1}}]},
-                  {"id": "again", "label": "Again", "tone": "active", "work": work("redo", "Review it again", "review", scratch=True)},
+                  {"id": "again", "label": "Again", "tone": "active", "work": [{
+                      **work("redo", "Review it again", "review", scratch=True)[0], "context": ["record:desk", "find"]}]},
                   {"id": "check", "label": "To check", "tone": "attention", "work": [{
                       "id": "look", "title": "Look at it", "kind": "task", "persons_only": True, "context": ["review", "find"],
                       "fields": [{"name": "ok", "type": "text", "required": False}]}]},
                   {"id": "done", "label": "Done", "tone": "done"}],
-        "edge": [{"id": "reviewed", "from": "reviewing", "to": "looking-up"}, {"id": "found", "from": "looking-up", "to": "again"},
+        "edge": [{"id": "reviewed", "from": "reviewing", "to": "looking-up", "do": [{
+                      "id": "say", "title": "Say what the review found", "action": "record.update",
+                      "params": {"ref": "{{run.record}}", "set": {"found": "{{review.summary}}"}}}]}, {"id": "found", "from": "looking-up", "to": "again"},
                  {"id": "again-done", "from": "again", "to": "check"}, {"id": "checked", "from": "check", "to": "done"}]}))
     HOUSE = str(d)
     return HOUSE
@@ -227,3 +233,79 @@ def test_another_agent_s_section_of_the_same_name_never_counts_as_an_element_s_w
     told = next(c["context"] for c in final if "parts:sections" in c["context"])
     assert [s["section"] for s in told["parts:sections"]] == ["Mast"] and SECRET not in json.dumps(told, default=str)
     assert [x["key"] for x in told["parts:not_assessed"]] == ["Hull"]
+
+
+# ------------------------------------------------------------------------------------------------ the item, the run and the track
+def over_http(h, who, path, body=None):
+    """What an agent's own API token gives it: the JSON of a page of the API, asked as that member."""
+    token = h.issue_token(h.member("lena"), who) if h.member(who)["kind"] == "agent" else None
+    headers = {"authorization": f"Bearer {token}"} if token else {"cookie": f"nova_as={who}"}
+    code, _, got = App(h, dev=True).handle("POST" if body is not None else "GET", path, headers,
+                                           json.dumps(body).encode() if body is not None else b"")
+    assert code == 200, (code, got[:300])
+    return json.loads(got)
+
+
+def test_an_agent_is_told_nothing_of_another_step_s_answer_or_automation_by_the_item_the_run_or_the_track(house):
+    """The first agent's answer is in its ``item.completed`` event, on the item and in the parameters of the automation that acts on
+    it; the second agent, whose step does not list it, finds it in none of them. A person's view is whole."""
+    h, item = house, reviewed(house)
+    run = h.db.items.get(item)["run_id"]
+    h.db.items.update({"_id": item}, {"$set": {"sources_seen": {"since": "an earlier visit", "step": "review", "calls": 1, "warmed": True,
+                                                               "docs": [{"doc": "d", "ref": "r", "key": "", "number": "", "title": SECRET}]}}})
+    ran = h.db.events.find_one({"run_id": run, "action": "action.ran", "subject": "step:say"})
+    assert SECRET in json.dumps(ran["data"]["params"]) and SECRET in json.dumps(h.db.items.get(item)["output"])
+    given = [over_http(h, SECOND, f"/api/items/{item}/claim", {}), over_http(h, SECOND, f"/api/items/{item}/context"),
+             over_http(h, SECOND, "/api/inbox"), over_http(h, SECOND, "/api/queue"),
+             over_http(h, SECOND, f"/api/runs/{run}"), over_http(h, SECOND, "/api/runs"),
+             over_http(h, SECOND, f"/api/events?run={run}"), over_http(h, SECOND, "/api/events?limit=2000")]
+    for got in given:
+        assert SECRET not in json.dumps(got), json.dumps(got)[:2000]
+    row, track = given[1]["item"], given[6]["events"]
+    assert row["output"] is None and "sources_seen" not in row and [e["step"] for e in row["history"]] == ["find"]
+    # the events are there, each saying only that a step that is not its own went on; its own are whole
+    assert not [e for e in track if e["action"] in ("item.completed", "action.ran") and "output" in e["data"]]
+    assert any("work that is another's" in str(e["data"].get("hidden")) for e in track if e["action"] == "action.ran")
+    assert any(e["action"] == "item.claimed" and e["data"].get("step") == "find" for e in track)
+    assert set(given[4]["steps"]) == {"find"}
+    whole = json.dumps([over_http(h, "lena", f"/api/runs/{run}"), over_http(h, "lena", "/api/queue")])
+    assert whole.count(SECRET) >= 3 and "work that is another's" not in whole     # a person's view is as it was
+
+
+def test_an_agent_sees_its_own_steps_and_those_its_step_lists_whole_in_context_and_none_an_automation_does(house):
+    h, item = house, reviewed(house)
+    wf = h.workflow(FLOW)[0]
+    seen = lambda who: {s.id for s in wf.steps if Viewer(h, h.member(who)).step_visible(wf, s.id)[0]}  # noqa: E731
+    assert seen(SECOND) == {"find"}
+    assert seen(FIRST) == {"review", "redo", "find"}                   # its own two, and the one its second lists
+    assert {"review", "find", "redo", "look", "say"} <= seen("lena")
+    view = Viewer(h, h.member(FIRST))
+    assert not view.full(wf) and Viewer(h, h.member("lena")).full(wf)
+    run = h.db.items.get(item)["run_id"]
+    # its own answer is still its own to read, on the item it is no longer working on too
+    assert SECRET in json.dumps(over_http(h, FIRST, f"/api/events?run={run}")) and SECRET in json.dumps(over_http(h, FIRST, "/api/queue"))
+
+
+def test_a_context_entry_that_names_one_field_of_a_step_discloses_nothing_more_of_the_step(house):
+    h, item = house, reviewed(house)
+    wf = h.workflow(FLOW)[0]
+    step = wf.step("find")
+    kept = list(step.context)
+    try:
+        step.context[:] = [*kept, "review.summary"]
+        assert not Viewer(h, h.member(SECOND)).step_visible(wf, "review")[0]
+        step.context[:] = [*kept, "review"]
+        assert Viewer(h, h.member(SECOND)).step_visible(wf, "review")[0]
+    finally:
+        step.context[:] = kept
+
+
+def test_a_draft_a_send_back_or_a_note_another_agent_left_on_the_item_is_not_handed_on(house):
+    h, item = house, reviewed(house)
+    row = {**h.engine.item(item), "agent_draft": {"by": FIRST, "step": "review", "answer": {"summary": SECRET}},
+           "asked_again": {"step": "review", "by": "Lena Ross", "note": SECRET, "agent_note": SECRET}, "note": f"Note from First agent: {SECRET}"}
+    got = h.engine.item_given(h.member(SECOND), row)
+    assert SECRET not in json.dumps(got, default=str) and got["title"] == row["title"]
+    assert h.engine.item_given(h.member("lena"), row) is row
+    own = h.engine.item_given(h.member(FIRST), row)                    # the first agent reads what it left
+    assert own["agent_draft"] == row["agent_draft"] and own["output"] == row["output"]
