@@ -655,3 +655,23 @@ def test_a_list_may_be_written_again_at_every_prompt_without_running_out_of_scra
             {"name": "scratch_write", "args": {"section": "e1", "part": "gaps", "text": "- [x] who owns it"}}]
     walk(h, Model(plan))
     assert [(e["status"], e["missing"], e.get("open")) for e in events(h) if e["status"] != "start"] == [("assessed", 0, None)]
+
+
+def test_the_calls_of_an_element_are_told_reply_by_reply_so_each_request_begins_with_the_one_before(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, prompts=1)
+    given = []
+
+    def research(ctx):
+        given.append(json.loads(json.dumps(ctx["rounds"])))
+        n = len(given)
+        return {"calls": write_all(ctx["part"], notes=NOTES[:2]) if n == 1 else write_all(ctx["part"], notes=NOTES[2:]) if n == 2 else []}
+    model = Model(None)
+    model.gateway = ModelGateway(None, standins={"digest": model.digest, "research:digest": research}, scripted=True)
+    walk(h, model)
+    assert [[r["role"] for r in g] for g in given] == [["user"], ["user", "assistant", "results"],
+                                                       ["user", "assistant", "results", "assistant", "results"]]
+    assert [len(r["calls"]) for r in given[2] if r["role"] == "assistant"] == [2, 1]
+    assert given[1] == given[2][:3] and given[0] == given[1][:1]

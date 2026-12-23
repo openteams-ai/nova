@@ -772,6 +772,7 @@ class AgentRunner:
             calls = out.get("calls") or []
             if not calls:
                 break
+            at = len(messages)   # the calls of one reply stay together (``models.rounds``)
             for call in calls:
                 if len(results) >= srcs.MENTION_CALLS:
                     break
@@ -786,7 +787,7 @@ class AgentRunner:
                 results.append({"tool": name, "args": args, "text": text, "error": bad,
                                 **{k: got[k] for k in ("searched", "found", "withheld") if k in got}})
                 messages.append({"role": "tool", "id": call.get("id") or f"call-{len(results)}", "tool": name,
-                                 "args": args, "body": text, "error": bad})
+                                 "args": args, "body": text, "error": bad, "round": at})
                 if got.get("edit"):
                     results[-1]["edit"] = got["edit"]
                 elif got.get("plan_problems"):
@@ -897,6 +898,7 @@ class AgentRunner:
             calls = out.get("calls") or []
             if not calls:
                 break
+            at = len(messages)   # the calls of one reply stay together (``models.rounds``)
             for call in calls:
                 if len(results) >= RESEARCH_CALLS:
                     break
@@ -909,7 +911,7 @@ class AgentRunner:
                 text, bad = str(got.get("body") or ""), bool(got.get("error"))
                 results.append({"tool": name, "args": args, "text": text, "error": bad})
                 messages.append({"role": "tool", "id": call.get("id") or f"call-{len(results)}", "tool": name,
-                                 "args": args, "body": text, "error": bad})
+                                 "args": args, "body": text, "error": bad, "round": at})
                 refused = refused + 1 if got.get("refused") else 0
                 if got.get("spent") or refused >= 2:  # the step has read all it may, or the model keeps asking for
                     return results                    # what is refused: the answer is made from what it has
@@ -1119,6 +1121,7 @@ class AgentRunner:
                         messages.append({"role": "agent", "body": out["text"]})
                     break
                 stop = False
+                at = len(messages)   # the calls of one reply stay together (``models.rounds``)
                 for call in calls:
                     name, args = str(call.get("name") or ""), call.get("args") if isinstance(call.get("args"), dict) else {}
                     kind = "scratch" if name in SCRATCH_TOOLS else "reading"
@@ -1135,7 +1138,7 @@ class AgentRunner:
                         text, bad = str(got.get("body") or ""), bool(got.get("error"))
                         results.append({"tool": name, "args": args, "text": text, "error": bad})
                     messages.append({"role": "tool", "id": call.get("id") or f"call-{len(messages)}", "tool": name,
-                                     "args": args, "body": text, "error": bad})
+                                     "args": args, "body": text, "error": bad, "round": at})
                     refused = refused + 1 if got.get("refused") else 0
                     if got.get("spent"):   # the hub says the element has read all it may: no more reading calls for it
                         used["reading"] = cfg["calls"]

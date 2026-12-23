@@ -96,3 +96,50 @@ def test_a_step_whose_provider_says_per_visit_lists_it_and_another_step_has_no_s
     assert "provider:dms-still-to-fill" in wf.step("finish").context
     other = h.engine._step_view(scout, h.db.items.get(fill), h.db.runs.get(run["id"]), wf, wf.step("finish"))
     assert "per_visit" not in other
+
+
+# ------------------------------------------------------------------------------------------ a conversation that grows (core 1.90)
+def sent_over_http(monkeypatch) -> list:
+    """What Claude's API is sent, the call itself stubbed: each answers with nothing."""
+    bodies = []
+
+    def sse(url, body, headers, timeout):
+        bodies.append(json.loads(json.dumps(body)))
+        yield from ({"type": "message_start", "message": {"usage": {}}}, {"type": "message_delta", "delta": {"stop_reason": "end_turn"}},
+                    {"type": "message_stop"})
+    monkeypatch.setattr(models, "_sse", sse)
+    return bodies
+
+
+def blocks(body) -> list:
+    """Every block of a request in order, with its side of the conversation, and without the marks for the cache."""
+    return [(m["role"], {k: v for k, v in b.items() if k != "cache_control"}) for m in body["messages"] for b in m["content"]]
+
+
+def test_each_request_of_a_growing_reading_begins_with_the_whole_of_the_one_before_and_marks_its_end_for_the_cache(monkeypatch):
+    """A cache is read back only for what is the same from the start: so a later call is never written in among earlier ones, and what
+    was the end of the last request (its mark) is a block of the next, few blocks from its end."""
+    bodies, claude = sent_over_http(monkeypatch), Anthropic(api_key="test")
+    messages, n = [{"role": "person", "body": "Look it up."}], 0
+    for calls in (1, 3, 1, 1):
+        claude.chat(None, "system words", models.rounds(messages), [], {})
+        at = len(messages)
+        for _ in range(calls):
+            messages.append({"role": "tool", "id": f"c{n}", "tool": "web_fetch", "args": {"n": n}, "body": f"page {n}", "error": False, "round": at})
+            n += 1
+    claude.chat(None, "system words", models.rounds(messages), [], {})
+    assert len(bodies) == 5
+    for before, after in zip(bodies, bodies[1:]):
+        assert blocks(after)[:len(blocks(before))] == blocks(before) and len(blocks(after)) > len(blocks(before))
+        assert before["system"] == after["system"]
+    for body in bodies:
+        marked = [b for m in body["messages"] for b in m["content"] if b.get("cache_control")]
+        assert marked == [body["messages"][-1]["content"][-1]]
+    assert [len(m["content"]) for m in bodies[-1]["messages"]] == [1, 1, 1, 3, 3, 1, 1, 1, 1]   # the three calls of one reply together
+
+
+def test_messages_that_say_no_round_are_one_round_as_before():
+    tool = lambda i: {"role": "tool", "id": f"c{i}", "tool": "t", "args": {}, "body": "x"}  # noqa: E731
+    got = models.rounds([{"role": "person", "body": "a"}, tool(0), tool(1), {"role": "agent", "body": "b"}, tool(2)])
+    assert [(r["role"], len(r.get("calls") or r.get("results") or [])) for r in got] == [
+        ("user", 0), ("assistant", 2), ("results", 2), ("assistant", 1), ("results", 1)]
