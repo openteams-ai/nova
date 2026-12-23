@@ -291,7 +291,7 @@ def _for_word(text: str) -> str:
 def _questions(text: str) -> str:
     """The research list as a document says it: each question with how it ended, in words."""
     from nova import settle
-    said = {"settled": "answered", "dropped": "left open", "open": "not reached"}
+    said = {"settled": "answered", "dropped": "left open", "open": "still open"}
     got = settle.items(text)
     return "\n".join(f"- {q['text']} ({said[q['state']]})" for q in got) if got else text
 
