@@ -221,7 +221,7 @@
     },
     {
       "id": "sbir-researcher",
-      "remark": "not agents_only: core lets nobody but an agent take work routed to such a group, so research past due would hold the batch and its lead could not go on without it",
+      "agents_only": true,
       "name": "SBIR researcher",
       "description": "For the agent that looks up on the web the topics a kept review rated strong or possible. It reads the open web, so it is given nothing of the company's: it may view no document, no space and no record, and its work shows it only what the agencies published about the topics, never how they were rated or why. It reaches the private SBIR document space only because an agent may not take a step about a record its groups do not reach; it can open nothing there. It writes nothing itself: Nova adds its notes to the batch's Word document, marked as checked by no person. Give it only to an agent that has internet access, give that agent no other group, and never give it to a person's account."
     },

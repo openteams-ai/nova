@@ -336,7 +336,16 @@
           "in_parts": {
             "over": "provider:openteams-sbir-research-topics.topics",
             "key": "section",
-            "notes": ["questions", "need", "prior_awards", "state_of_art", "customer", "risks", "open", "sources"],
+            "notes": [
+              "questions",
+              "need",
+              "prior_awards",
+              "state_of_art",
+              "customer",
+              "risks",
+              "open",
+              "sources"
+            ],
             "calls": 40,
             "prompts": 4,
             "chars": 30000,
