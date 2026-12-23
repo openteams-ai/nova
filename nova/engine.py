@@ -4673,8 +4673,9 @@ class Engine:
         taken_over = not is_agent and item["kind"] == "task" and self.people_now(step) in member["roles"]
         if is_agent and item["role"] and hub.role_people_only(item["role"]):
             yield f"the {hub.role_name(item['role'])} is for people only"  # an agent that was given it before it was marked
-        if not is_agent and item["role"] and hub.role_agents_only(item["role"]):
-            yield f"the {hub.role_name(item['role'])} is for agents only"  # a person who was given it before it was marked
+        if not is_agent and item["role"] and hub.role_agents_only(item["role"]) and not escalated_to_them:
+            # a person who was given it before it was marked; not one the late work was passed up to, who takes the work, not the group
+            yield f"the {hub.role_name(item['role'])} is for agents only"
         if not item["assignee"] and not self._takes(member, step, item["role"]) and not escalated_to_them and not taken_over:
             groups = hub.work_takers(step) if hub._is_work_role(step, item["role"]) else None   # the exits' groups, or the group that took it
             yield f"it needs the {hub.role_name(groups or item['role'])}"

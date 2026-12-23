@@ -5,6 +5,7 @@ upgrade; and the group's record and holders follow."""
 
 import argparse
 import json
+import shutil
 import urllib.parse
 
 import pytest
@@ -12,7 +13,9 @@ import pytest
 from conftest import M
 from nova import cli
 from nova import pack as packmod
-from nova.hub import Denied
+from nova import clock
+from nova.hub import Denied, Hub
+import test_agents_apart as boathouse
 from test_groups_access import a_yard
 from test_old_keys_refused import overlay
 
@@ -179,3 +182,61 @@ def test_the_access_of_an_agents_only_group_gets_nothing_a_list_names_for_everyo
     view = lambda gid: next(t for t in hub.access_of_group(gid)["types"] if t["id"] == "Logbook")["can"]["view"]
     assert view("idle") is True             # a group with no members is not told to be agents: everyone's lists reach it
     assert view("night-watch") is False     # one that says agents_only is, members or none
+
+
+# ------------------------------------------------------------------------------------ past-due work of a group of agents only
+@pytest.fixture
+def late(tmp_path, monkeypatch):
+    """The boathouse with the finder's group for agents only, and its step due in a day and passed up to the leads: the work stands
+    at that step. Omar is a person the work is not passed up to."""
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+
+    def make():
+        path = tmp_path / "boathouse"
+        shutil.copytree(boathouse._house_dir(), path)
+        doc = json.loads((path / "pack.json").read_text())
+        next(g for g in doc["groups"] if g["id"] == "finder")["agents_only"] = True
+        doc["groups"].append({"id": "porter", "name": "Porter", "description": "Carries boats."})
+        doc["members"].append({"id": "omar", "name": "Omar Lindqvist", "groups": ["porter"]})
+        doc["access"]["schemes"]["desk"]["view"].append("porter")
+        flow = path / "workflows" / f"{boathouse.FLOW}.json"
+        wf = json.loads(flow.read_text())
+        step = wf["state"][1]["work"][0]
+        step.pop("in_parts")
+        step.update(due="1d", escalate_to="lead", context=["record:desk"])
+        flow.write_text(json.dumps(wf))
+        (path / "pack.json").write_text(json.dumps(doc))
+        hub = Hub(None, pack=str(path))
+        hub.install(str(path))
+        return hub, boathouse.reviewed(hub)
+    return make()
+
+
+def pass_up(hub, item):
+    hub.db.items.set(item, {"due_at": "2000-01-01T01:00:00Z", "created_at": "2000-01-01T00:00:00Z"})
+    hub.engine.tick(clock.real())
+    assert hub.engine.item(item)["escalated"] == 1
+    return hub.db.items.find_one({"kind": "notice", "escalates": item})
+
+
+def test_past_due_work_of_an_agents_only_group_is_taken_and_finished_by_a_person_it_was_passed_up_to_and_no_other(late):
+    hub, item = late
+    eng, lena, omar = hub.engine, M(hub, "lena"), M(hub, "omar")
+    assert eng.eligibility(lena, eng.item(item)) == (False, "the Finder group is for agents only")     # not before it is late
+    note = pass_up(hub, item)
+    assert eng.eligibility(omar, eng.item(item)) == (False, "the Finder group is for agents only")     # nor one it was not passed to
+    with pytest.raises(Denied):
+        eng.claim(omar, item)
+    taken = eng.take_over(lena, note["_id"])
+    assert taken["id"] == item and taken["claimed_by"] == "lena"
+    assert "finder" not in M(hub, "lena")["roles"] and [m["id"] for m in hub.active_holders("finder")] == [boathouse.SECOND]
+    eng.context(lena, item)
+    eng.complete(lena, item, {"summary": "Looked it up by hand."})
+    assert hub.db.items.get(item)["step_id"] == "redo"                         # and the work goes on
+
+
+def test_past_due_work_an_agent_holds_is_taken_off_it_from_the_notice(late):
+    hub, item = late
+    hub.engine.claim(M(hub, boathouse.SECOND), item)
+    note = pass_up(hub, item)
+    assert hub.engine.take_over(M(hub, "lena"), note["_id"])["claimed_by"] == "lena"
