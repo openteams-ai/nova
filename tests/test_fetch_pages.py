@@ -144,6 +144,7 @@ def step(monkeypatch):
         context=lambda m, i: {"context": {"input": {"note": "read https://plan.example/long"}}})
     for name in ("_internet_state", "_internet_reserve", "_internet_keep", "internet", "_pages_of"):
         setattr(eng, name, types.MethodType(getattr(Engine, name), eng))
+    eng._web_most = Engine._web_most
     fetched = []
     net = types.ModuleType("nova.internet")
 

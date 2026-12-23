@@ -119,6 +119,35 @@ def test_the_same_agent_on_another_hosted_model_or_unlisted_is_kept_from_files_a
     assert h.hosted_models("bot")[OPUS]["files"] is True and not h.kept_from_files(h.member("bot") | {"profile": {"model": OPUS}})
 
 
+def test_two_agents_on_one_model_have_files_each_by_its_own_entry_wherever_it_is_asked(desk, monkeypatch):
+    """One entry lets the writer be given files, another lists the same model for the desk's agent and says none: in either order
+    nothing of the first reaches the second, at use, in what is offered, after an approval here, or in the overlay's own words."""
+    h = desk
+    ref, blob = handbook(h)
+    h.db.members.insert({**h.db.members.get("bot"), "_id": "writer", "id": "writer", "name": "Writer agent"})
+    h.authz.write([(r["object"], r["relation"], "member:writer") for r in h.db.tuples.find({"subject": "member:bot"})])
+    theirs, mine = {**ENTRY, "agents": ["writer"], "files": True}, ENTRY
+    for entries in ((theirs, mine), (mine, theirs)):
+        bot = hosted(h, monkeypatch, *entries)
+        h.db.members.set("writer", {"profile": {"model": OPUS, "max_risk": "low", "skills": ["digest"]}})
+        writer = h.member("writer")
+        assert h.files_allowed("writer", OPUS) and not h.files_allowed("bot", OPUS)
+        assert h.kept_from_files(bot) and not h.kept_from_files(writer)
+        assert h.read_file(writer, ref, blob)[0].startswith(b"%PDF")
+        with pytest.raises(Denied, match="has not let it read files"):
+            h.read_file(bot, ref, blob)
+        gw = models.ModelGateway(h, allow_external=True)
+        assert gw.files_allowed(writer, OPUS) and not gw.files_allowed(bot, OPUS)
+        assert "files" not in h.pack_listed("bot", OPUS) and h.pack_listed("writer", OPUS)["files"] is True
+        h.db.set_setting(h.HOSTED_STOPPED, [f"writer|{OPUS}"])      # the organization stops one of them: the other is as it was
+        assert OPUS not in h.hosted_models("writer") and h.hosted_models("bot")[OPUS] == {"provider": "Anthropic", "region": "outside Canada"}
+        h.db.set_setting(h.HOSTED_STOPPED, [])
+    # a listing a second policy owner approved for one says nothing of the other
+    h.db.hosted_listings.insert({"_id": "bot|" + OPUS, "agent_id": "bot", "spec": OPUS, "provider": "Anthropic", "region": "us",
+                                 "files": False, "version": 1, "author": "lena", "approved_by": "omar", "approved_at": "x"})
+    assert h.files_allowed("writer", OPUS) and not h.files_allowed("bot", OPUS)
+
+
 def test_a_pack_says_files_true_or_nothing_and_a_remark_beside_it_works():
     for bad in (False, "yes", 1, None, "true", [True]):
         with pytest.raises(ValueError, match="files is true"):

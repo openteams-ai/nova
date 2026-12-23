@@ -18,6 +18,11 @@ Nova reads that list from what the agent wrote, never from its hidden thinking, 
   "all 3 settled" only when every question is; a question the agent let go (``- [-]``) is "left open" ("Research: 5 settled, 1
   left open"), never counted settled.
 
+**In a step that works through a list in parts** (core contract 1.90) the workflow asks for it, not the profile: ``in_parts.settle`` names
+the note that holds an element's research list. The runner (``AgentRunner._element``) reads that note as the hub keeps it in the
+scratchpad, with :func:`items` and :func:`unsettled`, and asks again with :func:`nudge` while a question is open, bounded by the
+element's ``prompts``. Out of prompts the element ends as assessed, and its questions stay open in the note for whoever reads it.
+
 An agent that does not opt in is never read for a list, never asked to settle and is shown no part. Nothing here gives an
 agent a tool or a write: the list is words in the agent's own messages.
 """

@@ -519,7 +519,8 @@ def _kind(content_type: str) -> str:
 def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 20, https_only: bool = False) -> dict:
     """GET a page and give it as readable text.
 
-    Returns ``{"url": final url, "status", "content_type", "title", "text", "truncated"}``. Raises :class:`Blocked` for
+    Returns ``{"url": final url, "status", "content_type", "title", "text", "truncated"}``, and ``"unread": True`` where ``text`` only
+    says why the page was not read (a scanned PDF, a picture). Raises :class:`Blocked` for
     a URL or host that is refused (at any redirect; with ``https_only``, any hop that is not https) and :class:`Failed` for a request that did not work."""
     cfg = cfg or {}
     final, status, headers, body, truncated = _get(
@@ -533,10 +534,12 @@ def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 2
     if (kind == "html" and not ctype.strip() and b"\x00" in body[:1024]
             and body[:2] not in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         kind = "other"  # no type given and binary: not text (a UTF-16 page with a byte-order mark is text)
+    unread = False
     if kind == "pdf" or body[:5] == b"%PDF-":
         from nova import filetext  # the hub's own reader of a PDF's text layer (pypdf)
         text = filetext.text_of(body, "page.pdf", "application/pdf") if not truncated else None
         if text is None:
+            unread = True
             text = "[a PDF, not read: " + ("it is longer than the size limit]" if truncated
                                            else "it has no text layer, or could not be opened]")
         title = ""
@@ -545,11 +548,11 @@ def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 2
     elif kind == "text":
         title, text = "", _tidy(_decode(body, ctype)) if "json" not in ctype else _decode(body, ctype).strip()
     else:
-        title, text = "", f"[{ctype.split(';', 1)[0].strip() or 'unknown type'}: not text, not read]"
+        unread, title, text = True, "", f"[{ctype.split(';', 1)[0].strip() or 'unknown type'}: not text, not read]"
     if len(text) > MAX_TEXT:
         text, truncated = text[:MAX_TEXT], True
     return {"url": final, "status": status, "content_type": ctype.split(";", 1)[0].strip().lower(),
-            "title": title, "text": text, "truncated": truncated}
+            "title": title, "text": text, "truncated": truncated, **({"unread": True} if unread else {})}
 
 
 # ------------------------------------------------------------------------------------------------- search
@@ -557,8 +560,35 @@ def _clean(text, limit: int) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()[:limit]
 
 
-def search(query: str, cfg: dict, *, limit: int = 8) -> list[dict]:
-    """Ask the organization's SearXNG instance. Returns ``[{"title", "url", "snippet"}]``, at most `limit`."""
+MAX_SILENT = 6         # search engines named among those that did not answer (the rest are counted)
+SILENT_ROOM = 120      # characters their names and reasons may take in all
+
+
+class Hits(list):
+    """What a search found, and in ``silent`` the engines that did not answer it, in words ("" when every one did)."""
+    silent = ""
+
+
+def _silent(rows) -> str:
+    """SearXNG's ``unresponsive_engines`` (a list of ``[name, reason]``) in words: "alpha (timeout), beta (CAPTCHA) and 2 more"; ""
+    for none. The names and reasons are words from outside: letters, digits and a few marks, short, and few of them."""
+    found = []
+    for r in rows if isinstance(rows, (list, tuple)) else []:
+        r = r if isinstance(r, (list, tuple)) else [r]
+        name, why = ([re.sub(r"[^\w .:-]+", " ", _clean(x, 200)).strip()[:30].strip() for x in r[:2]] + ["", ""])[:2]
+        found.append((name or "an engine without a name") + (f" ({why})" if why else ""))
+    named: list[str] = []
+    for one in found[:MAX_SILENT]:
+        if named and len(", ".join([*named, one])) > SILENT_ROOM:
+            break
+        named.append(one)
+    more = len(found) - len(named)
+    return ", ".join(named) + (f" and {more} more" if more else "")
+
+
+def search(query: str, cfg: dict, *, limit: int = 8) -> Hits:
+    """Ask the organization's SearXNG instance. Returns ``[{"title", "url", "snippet"}]``, at most `limit`, with the engines that did
+    not answer in ``silent`` (:class:`Hits`). Nothing found while an engine did not answer is a failure, not an answer: it says so."""
     cfg = cfg or {}
     s = cfg.get("search") or {}
     provider = str(s.get("provider") or "none").strip().lower()
@@ -568,7 +598,8 @@ def search(query: str, cfg: dict, *, limit: int = 8) -> list[dict]:
         raise Blocked(f"web search provider {provider!r} is not supported (use \"searxng\" or \"none\")")
     base = str(s.get("url") or "").strip()
     if not base:
-        raise Blocked("web search has no url: set [internet.search] url to the SearXNG instance")
+        raise Blocked("web search has no address: the organization names none ([internet.search] url) and the server names none that "
+                      "can be asked (NOVA_SEARCH_URL)")
     query = (query or "").strip()
     if not query:
         raise Failed("a search needs words to search for")
@@ -587,7 +618,8 @@ def search(query: str, cfg: dict, *, limit: int = 8) -> list[dict]:
         data = json.loads(body.decode("utf-8", errors="replace"))
     except ValueError:
         raise Failed("the search instance did not answer with JSON") from None
-    out: list[dict] = []
+    out = Hits()
+    out.silent = _silent(data.get("unresponsive_engines")) if isinstance(data, dict) else ""
     cap = max(0, int(limit))
     for r in (data.get("results") or []) if isinstance(data, dict) else []:
         if not isinstance(r, dict):
@@ -599,4 +631,6 @@ def search(query: str, cfg: dict, *, limit: int = 8) -> list[dict]:
             continue
         out.append({"title": _clean(r.get("title"), 300), "url": link,
                     "snippet": _clean(r.get("content") or r.get("snippet"), 600)})
+    if not out and cap and out.silent:
+        raise Failed(f"this is not \"nothing found\": search engines did not answer: {out.silent}")
     return out

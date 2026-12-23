@@ -666,12 +666,12 @@ class PolicyMixin:
     # ------------------------------------------------------------------ internet access, agent by agent
     def internet_tools_available(self, aid: str) -> list[dict]:
         """What an agent may be given to read the internet with, as ``[{"name", "label"}]``: ``search`` (when the overlay
-        names a search the organization runs), ``fetch``, and ``mcp:<id>`` for each outside server the overlay approved for
+        asks for a search and it or the server says where one answers: ``web_access.search_url``), ``fetch``, and ``mcp:<id>`` for each outside server the overlay approved for
         this agent (a server's approval names its agents: a policy owner here chooses among what was approved)."""
         from . import web_access
         cfg = web_access.config(self.pack)
         out = []
-        if (cfg.get("search") or {}).get("provider") == "searxng":
+        if web_access.search_url(cfg):
             out.append({"name": "search", "label": "Search the web"})
         out.append({"name": "fetch", "label": "Read a page"})
         out += [{"name": f"mcp:{x['id']}", "label": f"{x.get('title') or x['id']} (an outside server)"}

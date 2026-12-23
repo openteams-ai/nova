@@ -80,6 +80,16 @@ def test_every_model_the_providers_api_lists_is_offered_when_the_server_allows_a
     assert again[0]["label"] == "claude-new-9"  # an API that names no display name is shown by its id
 
 
+def test_a_model_in_two_entries_is_offered_to_the_agents_of_both(api):
+    """The form reads who a model is listed for: neither entry hides the other's agents."""
+    class Hub:
+        class pack:
+            models = {"hosted": [{"provider": "Anthropic", "region": "outside Canada", "agents": ["scribe-agent"], "models": [OPUS], "files": True},
+                                 {"provider": "Anthropic", "region": "outside Canada", "agents": ["scout-agent"], "models": [OPUS]}]}
+    got = next(m for m in gateway(Hub()).offered()["models"] if m["spec"] == OPUS)["hosted"]
+    assert got == {"provider": "Anthropic", "region": "outside Canada", "agents": ["scribe-agent", "scout-agent"]}
+
+
 def test_the_form_says_why_no_hosted_model_is_offered(api):
     """Rule: the hosted group is there even when it cannot be used, with a reason: hosted models are off on this
     server, the provider's key is not set, or the provider did not answer (and nothing is asked when it is off or

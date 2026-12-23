@@ -508,13 +508,20 @@ HARD_CHARTS = [BAR, LINE, GANTT,
 
 @pytest.mark.parametrize("spec", HARD_CHARTS, ids=range(len(HARD_CHARTS)))
 def test_novas_own_charts_pass_the_check(fig, spec):
-    assert fig.problems(fig.draw("chart", spec)["svg"]) == []
+    """At any width; one taller than a page is the only thing its writer can put right, and is told in its own words."""
+    svg = fig.draw("chart", spec)["svg"]
+    if float(parsed(svg).get("height")) * 468 / 680 <= 612:
+        assert fig.problems(svg) == fig.check("chart", spec) == []
+    else:
+        (said,) = fig.check("chart", spec)
+        assert "taller than a page" in said and "fewer tasks" in said
 
 
 def test_charts_keep_their_text_apart_even_measured_at_full_width(fig, monkeypatch):
     monkeypatch.setattr(fig, "_narrow_factor", lambda family: 1.0)    # the check's own allowance taken away
     for spec in HARD_CHARTS:
-        assert fig.problems(fig.draw("chart", spec)["svg"]) == [], spec
+        found = fig.problems(fig.draw("chart", spec)["svg"])     # how small it prints is another matter: a chart taller than a page
+        assert [p for p in found if "too small to read" not in p] == [], spec
 
 
 def test_text_too_small_on_the_page_is_named_with_the_size_to_use(fig):
@@ -662,6 +669,18 @@ def test_long_odd_values_do_not_hold_the_check_up(fig, body, attrs):
     assert time.monotonic() - started < 10
 
 
+def test_the_copy_made_for_the_png_has_whole_text_sizes_and_the_drawing_keeps_its_own(fig):
+    """Collabora draws letters at whole sizes and places them by the size said: a label of 10.5 stood right of its box's middle."""
+    body = ('<text x="9" y="20" font-size="10.50">a</text><text x="9" y="40" font-size="12.4px">b</text>'
+            '<text x="9" y="60" style="fill:#000; font-size: 9.5px; font-weight:bold">c</text><text x="9" y="80" font-size="14">d</text>'
+            '<text x="9" y="90" font-size="10.5pt">e</text><text x="9" y="95" font-size="0.2">f</text>')
+    svg = fig.clean_svg(drawing(body))
+    copy = fig._print_copy(svg).decode()
+    assert re.findall(r'font-size="([^"]*)"', copy) == ["11", "12", "14", "10.5pt", "1"]
+    assert "font-size: 10px" in copy and "font-weight:bold" in copy
+    assert b'font-size="10.50"' in svg and b"9.5px" in svg      # what goes into the document is the drawing as it was
+
+
 def test_the_check_looks_at_so_many_texts_and_no_more(fig):
     assert fig.problems(drawing(label("Fine") * 600 + label("Tiny", x=10, size=4))) == []
 
@@ -739,3 +758,44 @@ def test_an_ordinary_dot_graph_with_default_settings_passes_and_a_very_wide_one_
     assert fig.check("dot", 'digraph { rankdir=LR; node [shape=box]; "Sensor" -> "Edge computer" -> "Store" -> "Dashboard" }') == []
     wide = "digraph { rankdir=LR; " + " -> ".join(f'"Step number {i}"' for i in range(8)) + " }"
     assert "too small to read" in fig.check("dot", wide)[0]
+
+
+# ------------------------------------------------------------------------------------------------- a graph as a page shows it
+def test_a_dot_graph_is_drawn_in_the_guide_s_look_and_its_source_may_say_otherwise(fig, need_dot):
+    """Undo: run dot with no defaults and the graph is black ovals in Times."""
+    low = fig.draw("dot", 'digraph { a -> b [label="then"]; b [fillcolor="#1f5fbf" fontcolor=white] }')["svg"].decode()
+    assert "<ellipse" not in low and "Times" not in low and 'font-family="Helvetica' in low
+    assert low.count('fill="#eef3fb"') == 1 and 'fill="#1f5fbf"' in low and 'stroke="#5b6675"' in low
+
+
+def test_a_small_dot_graph_stands_on_a_page_wide_canvas_and_is_not_blown_up(fig, monkeypatch, tmp_path):
+    """Placed as wide as the page's 468 points, a unit is still a point. Undo: leave the canvas as dot made it, 100 points wide,
+    and three boxes fill the page."""
+    fake_dot(tmp_path, monkeypatch, "/bin/cat >/dev/null; echo '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100pt\" "
+             "height=\"188pt\" viewBox=\"0.00 0.00 100.00 188.00\"><g/></svg>'")
+    root = parsed(fig.draw("dot", "digraph { a }")["svg"])
+    assert (root.get("width"), root.get("height"), root.get("viewBox")) == ("468pt", "188pt", "-184.00 0.00 468.00 188.00")
+    assert root[0].tag == SVG + "rect" and root[0].get("x") == "-184.00" and root[0].get("fill") == "#ffffff"
+
+
+def test_a_dot_graph_wider_than_the_page_or_of_no_known_size_is_left_as_dot_made_it(fig):
+    for attrs in ('width="600pt" height="90pt" viewBox="0 0 600 90"', 'viewBox="0 0 60 90"', 'width="60pt" height="90pt"'):
+        given = svg_of(attrs).encode()
+        assert fig._page_wide(given) == given
+
+
+def test_text_in_a_drawing_taller_than_the_page_is_judged_at_the_size_it_is_placed(fig):
+    """680 by 1800 units is placed 612 points high, so 15 units print at 5.1 points. Undo: judge by the width alone."""
+    tall = drawing(label("Intake desk", size=15), 'viewBox="0 0 680 1800" width="680" height="1800"')
+    (said,) = fig.problems(tall)
+    assert "would print at 5.1 pt" in said and "at least 24, or make the drawing shorter" in said
+    assert fig.problems(drawing(label("Intake desk", size=15), 'viewBox="0 0 680 880" width="680" height="880"')) == []
+
+
+def test_a_grid_line_does_not_run_through_a_bar_s_value(fig):
+    """96 stands where the line of 100 is, 60 stands clear of any. Undo: write the number over the line."""
+    svg = fig.draw("chart", {"type": "bar", "x": ["a", "b"], "series": [{"name": "Hours", "values": [96, 60]}]})["svg"]
+    (clear,) = [e for e in parsed(svg).iter(SVG + "rect") if e.get("class") == "clear"]
+    (text,) = [e for e in parsed(svg).iter(SVG + "text") if e.text == "96"]
+    x, y, wide, high = (float(clear.get(k)) for k in ("x", "y", "width", "height"))
+    assert x < float(text.get("x")) < x + wide and y < float(text.get("y")) - 5 < y + high and clear.get("fill") == "#ffffff"

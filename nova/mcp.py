@@ -899,8 +899,9 @@ def _conn_data(conn: dict | None) -> dict:
 
 
 def _item(hub, member: dict, item: dict) -> dict:
-    """An item in a tool's answer: whole, but to a model only what it is (``acting.brief_item``)."""
-    return acting.brief_item(hub, member, item) if acting.is_model(member) else item
+    """An item in a tool's answer: whole, but to a model only what it is (``acting.brief_item``), and to an agent
+    without what another's step left on it (``Engine.item_given``)."""
+    return acting.brief_item(hub, member, item) if acting.is_model(member) else hub.engine.item_given(member, item)
 
 
 def _mark_run(hub, member: dict, run: dict) -> None:

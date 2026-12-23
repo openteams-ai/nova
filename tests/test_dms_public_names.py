@@ -36,7 +36,7 @@ SURFACE = {
     "folders": {"released_revision": "hub actor ref", "may_read_record": "hub actor ref rec"},
     "facts": {"title_of": "hub", "released": "hub title"},
     "xlsx_write": {"read_tables": "data"},
-    "templates": {"act_fill_document": "engine run step params actor"},
+    "templates": {"act_fill_document": "engine run step params actor", "sort_figures": "raw takes shown"},
 }
 
 
@@ -166,6 +166,13 @@ def test_the_last_value_of_a_drop_down_is_the_choice_it_was_last_set_to(lib):
                 '</w:dropDownList></w:sdtPr><w:sdtContent><w:r><w:t>High</w:t></w:r></w:sdtContent></w:sdt>')
     assert wc.last_value(wc.scan(control(' w:lastValue="h&amp;1"'))[0]) == "h&1"
     assert wc.last_value(wc.scan(control(""))[0]) is None
+
+
+def test_sort_figures_gives_those_that_can_go_in_as_they_were_and_the_others_with_why(lib):
+    chart = {"kind": "chart", "source": {"type": "bar", "x": ["North"], "series": [{"name": "Hours", "values": [3]}]}}
+    good, bad = lib.templates.sort_figures({"tides": chart, "moon": chart, "sun": {"kind": "photo", "source": "x"}},
+                                           ["tides", "sun"], ["tides", "moon", "sun"])
+    assert good == {"tides": chart} and [t for t, _ in bad] == ["moon", "sun"] and all(why for _, why in bad)
 
 
 # --------------------------------------------------------------------------------------------- records and the engine

@@ -58,6 +58,38 @@ def test_a_search_gives_only_the_results_on_the_allowed_domains_framed_and_is_on
     assert "(no results)" in call_tool(h, WEB, "web_search", {"query": "none"})["body"]
 
 
+def test_the_model_is_told_which_search_engines_did_not_answer_and_a_search_that_failed_is_told_as_failed(
+        team, fakes, internet_on, monkeypatch):
+    from nova import internet as real
+    h = team
+    internet(h, monkeypatch, search=SEARCH, allow_domains=["example.org"])
+    failed = type("Failed", (type("InternetError", (Exception,), {}),), {})
+
+    def answers(*rows, silent=""):
+        hits = real.Hits(rows)
+        hits.silent = silent
+        return lambda q, cfg, *, limit=8: hits
+
+    def fails(q, cfg, *, limit=8):
+        raise failed('this is not "nothing found": search engines did not answer: alpha (timeout)')
+    fake = sys.modules["nova.internet"]
+    fake.search = answers({"title": "One", "url": "https://example.org/1", "snippet": "x"}, silent="alpha (timeout)")
+    out = call_tool(h, WEB, "web_search", {"query": "tides"})
+    assert not out.get("error") and "1. One" in out["body"]
+    assert out["body"].count("(These search engines did not answer, so there may be more to find: alpha (timeout))") == 1
+    assert out["body"].index("alpha (timeout)") > out["body"].index("1. One")
+    fake.search = answers({"title": "Else", "url": "https://other.example/1", "snippet": "x"}, silent="alpha (timeout)")   # none it may read
+    said = call_tool(h, WEB, "web_search", {"query": "tides"})["body"]
+    assert "(no results)" in said and "did not answer" in said
+    fake.search = answers()
+    said = call_tool(h, WEB, "web_search", {"query": "tides"})["body"]
+    assert "(no results)" in said and "did not answer" not in said
+    fake.search = fails
+    out = call_tool(h, WEB, "web_search", {"query": "tides"})
+    assert out["error"] and 'not "nothing found"' in out["body"] and "alpha (timeout)" in out["body"] and "(no results)" not in out["body"]
+    assert [e["status"] for e in events(h, kind="search")] == ["ok", "ok", "ok", "failed"]
+
+
 def test_a_search_with_no_domains_listed_gives_every_result(team, fakes, internet_on, monkeypatch):
     internet(team, monkeypatch, search=SEARCH)
     sys.modules["nova.internet"].search = lambda q, cfg, *, limit=8: [
@@ -143,6 +175,47 @@ def test_what_an_outside_server_lists_is_kept_a_while_and_one_that_does_not_answ
     assert "mcp_docs_lookup" in tool_names(h, WEB) and len(asked) == 3
     internet(h, monkeypatch, mcp=[{**DOCS, "tools": ["lookup", "delete"]}])  # another table: asked for again
     assert tool_names(h, WEB) == {"web_fetch", "mcp_docs_lookup", "mcp_docs_delete"} and len(asked) == 4
+
+
+# ------------------------------------------------------------------------------- where a search is asked (core 1.90)
+OWN, SERVERS = "http://own.example:8080", "http://server.example:8888"
+
+
+@pytest.mark.parametrize("url, server, asked", [
+    (OWN, None, OWN),                                   # the organization's own
+    (None, SERVERS, SERVERS),                           # the server's, for an organization that names none
+    (OWN, SERVERS, OWN),                                # both: the organization's
+    (OWN, "not an address", OWN),
+    (None, None, ""), (None, "", ""),                   # neither
+    (None, "search.example:8888", ""), (None, "file:///etc/passwd", ""), (None, "http://two words", "")])    # not an address to ask
+def test_a_search_is_asked_at_the_organization_s_address_else_the_server_s_and_with_neither_there_is_none(
+        team, fakes, internet_on, monkeypatch, url, server, asked):
+    h, told = team, []
+    monkeypatch.delenv(web_access.SEARCH_ENV, raising=False)
+    if server is not None:
+        monkeypatch.setenv(web_access.SEARCH_ENV, server)
+    table = web_access.parse({"agents": [WEB], "search": {"provider": "searxng", **({"url": url} if url else {})}}, "x")
+    assert table["search"] == {"provider": "searxng", **({"url": url} if url else {})}     # the server's is not in what is pinned
+    monkeypatch.setattr(h.pack, "internet", table)
+    sys.modules["nova.internet"].search = lambda q, cfg, *, limit=8: told.append(cfg["search"]) or []
+    assert ("web_search" in tool_names(h, WEB)) is bool(asked)
+    assert ("search" in {t["name"] for t in h.internet_tools_available(WEB)}) is bool(asked)          # and the policy page's list
+    note = web_access.web_tools_note(h, M(h, WEB))
+    assert note == "" if asked else note.startswith(NOTE["no_search"])
+    if asked:
+        call_tool(h, WEB, "web_search", {"query": "tide tables"})
+        assert told == [{"provider": "searxng", "url": asked}] and h.pack.internet == table
+
+
+def test_the_server_s_search_address_is_read_when_it_is_used_and_serves_no_organization_that_has_no_search(
+        team, internet_on, monkeypatch):
+    internet(team, monkeypatch, search={"provider": "searxng"})
+    monkeypatch.delenv(web_access.SEARCH_ENV, raising=False)
+    assert "web_search" not in tool_names(team, WEB)
+    monkeypatch.setenv(web_access.SEARCH_ENV, SERVERS)
+    assert "web_search" in tool_names(team, WEB)
+    internet(team, monkeypatch, search={"provider": "none"})
+    assert "web_search" not in tool_names(team, WEB)
 
 
 # ------------------------------------------------------------------------------------------------ what the model is told

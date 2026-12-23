@@ -109,9 +109,10 @@ class NotFound(HubError):
 class Invalid(HubError):
     status = 422
 
-    def __init__(self, message: str, problems: list[str] | None = None):
+    def __init__(self, message: str, problems: list[str] | None = None, once: bool = False):
         super().__init__(message)
         self.problems = problems or [message]
+        self.once = once  # an agent's answer refused only for what it is told of once (``nova.fields.ONCE``)
 
 
 class ProviderMissing(Invalid):
@@ -12055,6 +12056,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         notes += web_access.unread_in(new, self.pack)  # what it sends from an agent's words without a person reading them
         for s in new.steps:
             o = old_steps.get(s.id)
+            if s.internet_optional and (not o or not o.internet_optional):
+                notes.append(f"'{s.title}' can be done without the web: while this server's internet access is off, an agent does "
+                             f"it with no search and no page, and its draft says so.")
             if s.internet and (not o or o.internet != s.internet):
                 notes.append(f"'{s.title}' lets an agent read {', '.join(s.internet)}: what it brings back goes to a "
                              f"person to decide on before anything is saved or sent.")
@@ -12067,7 +12071,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             o = old_steps.get(s.id)
             if s.in_parts and (not o or o.in_parts != s.in_parts):
                 notes.append(f"'{s.title}' has an agent work through {s.in_parts['over']} one element at a time, at most "
-                             f"{s.in_parts['max']}, each with its own reading calls and prompts: an element it cannot finish is "
+                             f"{s.in_parts['max']}, each with its own reading calls and prompts"
+                             + (f" and at most {s.in_parts['web_chars']:,} characters of the web" if s.internet else "") + f": an element it cannot finish is "
                              f"listed as not assessed.")
         for s in new.steps:
             o = old_steps.get(s.id)

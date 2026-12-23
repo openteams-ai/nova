@@ -99,7 +99,7 @@ THINKING_LEVELS = ("low", "medium", "high", "max")
 # Claude models that show their thinking when asked (``thinking.display: "summarized"``); others are not asked
 ANTHROPIC_SUMMARIZED = ("claude-fable-5", "claude-mythos-5", "claude-opus-5", "claude-opus-4-7", "claude-opus-4-8",
                         "claude-sonnet-5", "claude-haiku-5")
-ANSWER_TOKENS = 32000  # the room a step's answer has on Claude, its thinking included (streamed)
+ANSWER_TOKENS = 64000  # the room a step's answer has on Claude, its thinking included (streamed): the most every current model takes
 
 PICTURE_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 MAX_SHOWN = 20 * 1024 * 1024  # bytes of pictures shown with one step, all told (sent as base64, a third more)
@@ -132,6 +132,11 @@ class NotReady(ModelError):
 
 class Looped(ModelError):
     """The model's thinking went round in a loop, and its call was stopped."""
+
+
+class OutOfRoom(ModelError):
+    """The model stopped because its answer reached the most tokens it may write: what it wrote is cut off, and no answer.
+    Asked again, it may answer more briefly (the runner does, once)."""
 
 
 LOOP_TAIL = 200    # characters at the end of the thinking that, said LOOP_REPEATS times in it, are a loop
@@ -250,8 +255,11 @@ def reply_prompt(agent: dict, ctx: dict, organization: str = "the organization",
 
 def rounds(messages: list[dict]) -> list[dict]:
     """A research step's messages as rounds a model API takes: ``user`` (text), ``assistant`` (text and its tool calls) and
-    ``results`` (each call's result, by the call's id: the id of the message that keeps it)."""
+    ``results`` (each call's result, by the call's id: the id of the message that keeps it). The calls of one reply are one
+    round (a tool message's ``round`` says which reply it answers), so what was sent before is never written again in another order:
+    each request begins with the whole of the one before it, which is what a provider's cache can read back."""
     out: list[dict] = []
+    at = None
     for m in messages:
         if m["role"] == "person":
             out.append({"role": "user", "text": m.get("body") or ""})
@@ -261,7 +269,7 @@ def rounds(messages: list[dict]) -> list[dict]:
             call = {"id": m["id"], "name": m.get("tool") or "", "args": m.get("args") or {}}
             res = {"id": m["id"], "name": m.get("tool") or "", "text": m.get("body") or "",
                    "error": bool(m.get("error"))}
-            if out and out[-1]["role"] == "results":
+            if out and out[-1]["role"] == "results" and m.get("round") == at:
                 out[-2]["calls"].append(call)
                 out[-1]["results"].append(res)
                 continue
@@ -269,6 +277,7 @@ def rounds(messages: list[dict]) -> list[dict]:
                 out.append({"role": "assistant", "text": "", "calls": []})
             out[-1]["calls"].append(call)
             out.append({"role": "results", "results": [res]})
+            at = m.get("round")
     return out
 
 
@@ -515,10 +524,14 @@ def prompt_sizes(system: str, prompt: str, ctx: dict) -> dict:
             "results": sum(wide(got[k]) for k in AFTER_HELD[:2] if k in got), "total": len(system) + len(prompt)}
 
 
-def parse_answer(text: str) -> dict:
+def parse_answer(text: str, cut: bool = False) -> dict:
+    """The answer in a model's words. ``cut``: its server says it stopped at its limit, so words that do not parse are an answer
+    that ran :class:`OutOfRoom`."""
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
+        if cut:
+            raise OutOfRoom("the model ran out of tokens before finishing its answer") from None
         raise ModelError(f"the model did not return JSON: {exc}") from None
     if not isinstance(data, dict) or not isinstance(data.get("answer"), dict):
         raise ModelError("the model's answer is not an object with an 'answer'")
@@ -901,9 +914,10 @@ class Ollama:
         resp = self._chat(body, thinking)
         msg = resp.get("message") or {}
         if not (msg.get("content") or "").strip():
-            raise ModelError(f"the model gave no answer (stopped: {resp.get('done_reason') or 'unknown'}, "
-                             f"{resp.get('prompt_eval_count', '?')} tokens read)")
-        return parse_answer(msg["content"])
+            raise (OutOfRoom if resp.get("done_reason") == "length" else ModelError)(
+                f"the model gave no answer (stopped: {resp.get('done_reason') or 'unknown'}, "
+                f"{resp.get('prompt_eval_count', '?')} tokens read)")
+        return parse_answer(msg["content"], cut=resp.get("done_reason") == "length")
 
     def read(self, model, prompt, pictures, ctx) -> str:
         """What a reading model writes for the pictures, asked ``prompt`` as it is (``/api/generate``: no system
@@ -1009,7 +1023,7 @@ class LiteLLM:
         choice = (resp.get("choices") or [{}])[0]
         if thinking is not None:  # what the proxy says the model reasoned, when it does
             thinking.whole((choice.get("message") or {}).get("reasoning_content"))
-        return parse_answer((choice.get("message") or {}).get("content") or "")
+        return parse_answer((choice.get("message") or {}).get("content") or "", cut=choice.get("finish_reason") == "length")
 
     def read(self, model, prompt, pictures, ctx) -> str:
         content = [{"type": "text", "text": prompt}] + [
@@ -1193,7 +1207,7 @@ class Anthropic:
         if stop == "refusal":
             return {"answer": {}, "escalate": True, "reason": "the model declined this step", **used}
         if stop == "max_tokens":
-            raise ModelError("the model ran out of tokens before finishing its answer")
+            raise OutOfRoom("the model ran out of tokens before finishing its answer")
         text = "".join(b.get("text", "") for b in resp.get("content") or [] if b.get("type") == "text")
         return {**parse_answer(text), **used}
 
@@ -1287,7 +1301,7 @@ class ModelGateway:
         (:data:`ANSWER_TOKENS`), a quarter of a local window up to 8192."""
         window = self.context_window(spec)
         name = (spec or "standin").partition("/")[0]
-        return min(ANSWER_TOKENS, window // 4) if name == "anthropic" else min(8192, window // 4)
+        return min(ANSWER_TOKENS, window // 3) if name == "anthropic" else min(8192, window // 4)
 
     def prompt_room(self, spec: str) -> int:
         """The characters a step's prompt (the system prompt and the prompt) may have for this model: its window, less the room
@@ -1391,8 +1405,11 @@ class ModelGateway:
         yet listed; a person may ask for it, :meth:`hostable`). ``hosted`` says, for each such provider, why none
         is offered when none is (``why``), so a person is told, not left to wonder. A model off the premises behind
         another server (an Ollama cloud model, a LiteLLM route) is offered only where the organization lists it."""
-        listed = {spec: {"provider": h["provider"], "region": h["region"], "agents": list(h["agents"])}
-                  for h in self.policy() for spec in h["models"]}
+        listed: dict[str, dict] = {}
+        for h in self.policy():   # a model may be in more than one entry, each for its own agents
+            for spec in h["models"]:
+                one = listed.setdefault(spec, {"provider": h["provider"], "region": h["region"], "agents": []})
+                one["agents"] += [a for a in h["agents"] if a not in one["agents"]]
         models, unreached, hosted = [], {}, []
         for name, b in self.backends.items():
             if not hasattr(b, "models"):

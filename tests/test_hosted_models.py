@@ -25,7 +25,10 @@ def test_a_pack_lists_which_agents_may_use_a_model_off_the_premises_and_says_whe
                       ({"hosted": [{**ENTRY, "models": ["claude-sonnet-5-5"]}]}, "is not a model"),
                       ({"hosted": [{**ENTRY, "models": ["openai/gpt-5"]}]}, "is not a model"),
                       ({"hosted": [{**ENTRY, "agents": [""]}]}, "agents is a list"),
-                      ({"hosted": [ENTRY, ENTRY]}, "listed already, in entry 1")):
+                      ({"hosted": [ENTRY, ENTRY]}, "listed already for documents-agent, in entry 1"),
+                      ({"hosted": [ENTRY, {**ENTRY, "agents": ["scout", "tax-agent"]}]}, "listed already for tax-agent, in entry 1"),
+                      ({"hosted": [{**ENTRY, "models": ENTRY["models"] * 2}]}, "listed already"),
+                      ({"hosted": [{**ENTRY, "agents": []}, {**ENTRY, "agents": []}]}, "listed already, in entry 1")):
         with pytest.raises(ValueError, match=says):
             _models(bad, "pack.json")
 
