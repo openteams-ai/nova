@@ -45,7 +45,7 @@ WHY = "The topic no longer fits our plan."
 # ---------------------------------------------------------------------------------------------------------------------- helpers
 def standin_analyst(h):
     """The analyst agent holds the review and the fill skills (the ``firm`` fixture may still hold the old application skill)."""
-    h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-fill"]}})
+    h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-dossier", "openteams-sbir-fill"]}})
 
 
 def open_item(h, run, step):
@@ -287,7 +287,8 @@ def test_the_analyst_is_shown_the_topic_in_full_the_batch_s_kept_review_and_the_
     assert chunk["found"] and chunk["package"] == firm.key_of(ref) and chunk["tags"] and chunk["left"] >= len(chunk["tags"])
     assert chunk["document"].startswith("Document/") and chunk["form"]
     step_context = firm.workflow(WF)[0].step("fill").context
-    assert set(step_context) == {"provider:dms-next-to-fill", "provider:openteams-sbir-topic", "provider:openteams-sbir-kept-review", "provider:openteams-sbir-facts"}
+    assert set(step_context) == {"provider:dms-next-to-fill", "provider:openteams-sbir-topic", "provider:openteams-sbir-kept-review", "provider:openteams-sbir-facts",
+                                 "provider:openteams-sbir-dossier", "provider:openteams-sbir-dossier-notes"}
 
 
 def own_review(h, markdown, numbers=("DEMO-C01-01",), bare=False):

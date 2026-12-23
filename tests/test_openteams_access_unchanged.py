@@ -13,6 +13,11 @@ NEWER_HERE = NEWER + (
     "exit:openteams-sbir-submission/found:", "exit:openteams-sbir-submission/missing:", "exit:openteams-sbir-submission/check-again:",
     "exit:openteams-sbir-submission/use-this:", "exit:openteams-sbir-submission/new-template:",
     "exit:openteams-sbir-submission/withdraw-missing:",   # the submission's finding of its template and Template missing
+    "exit:openteams-sbir-batch/nothing-to-research:", "exit:openteams-sbir-batch/to-look-up:",   # #464: Nova's own ways past and to the web research
+    "exit:openteams-sbir-batch/researched:",   # and the researcher agent's, which its group alone takes
+    "exit:openteams-sbir-submission/to-look-into:", "exit:openteams-sbir-submission/not-researched:",
+    "exit:openteams-sbir-submission/researched:", "exit:openteams-sbir-submission/research-again:",
+    "exit:openteams-sbir-submission/without-research:",   # #464: the deep research before the fill
 )
 # What a member holds now that it did not before, by the owner's decision, matched exactly (no prefix) and only for the member
 # named: the owner decided on #270 (2026-12-18) that the analyst agent views document spaces (View only: no create, edit or

@@ -2,7 +2,11 @@
   "remark": [
     "finding: a submission is made with no documents. Its first state looks up the released SbirTemplate for its agency and phase (its parent agency's when the agency has none) and makes its documents from it (openteams.sbir-use-template); no general template is used by itself.",
     "template-missing: with none released, the submission waits for its lead, who makes a new template (a draft the dms-template workflow takes to review and release), chooses Check again once one is released, chooses a released template to use, or withdraws it.",
-    "The stops (finding, template-missing, filling, next, controller, with-agency, selected, not-selected, withdrawn-after) are not values of a package's status:",
+    "to-research, researching, dossier-failed: before the first field is filled, the analyst agent researches this one proposal in depth on the web and in the",
+    "company's documents (dossier, in parts over the organization's research areas), and its one edge saves the notes as an internal Word document in the",
+    "submission's own dossier field, never one of the package's documents (openteams.sbir-write-dossier, unread: the owner approved on 2026-12-23 that the fill uses it",
+    "with no person's approval in between). With no web for agents on the server the state to-research goes straight to the fill and the submission says so.",
+    "The stops (finding, template-missing, to-research, researching, dossier-failed, filling, next, controller, with-agency, selected, not-selected, withdrawn-after) are not values of a package's status:",
     "a submission is drafting through filling, next and drafting, in review through review and controller, and released from its release to",
     "the agency's answer. The lifecycle states are the package's (drafting, review, approved, released, withdrawn). Withdrawn before it is",
     "released it is the package's own withdrawal (dms.withdraw-package on the edge, before the move: it writes the reason and closes the work open on the package's documents); withdrawn once released, it stays",
@@ -17,7 +21,8 @@
   "summary": [
     "A submission is made with no documents: it looks up the released SBIR template of its agency and phase, and waits in Template missing, with its lead, when there is none.",
     "A submission is the package of documents made from its released template, for one solicitation topic, from picked to the agency's answer.",
-    "The analyst agent fills the package's fields a chunk of a document at a time, from the topic, the month's kept review and the company's",
+    "The analyst agent first researches this one proposal in depth, on the web and in the company's documents, and Nova saves its notes on the submission,",
+    "marked as checked by no person. It then fills the package's fields a chunk of a document at a time, from the topic, that research, the month's kept review and the company's",
     "released documents; what it cannot establish it leaves, and each is marked {REQUIRES INPUT} in red for a person. When no field is left to",
     "fill, the SME finishes the documents and sends the package to management (it is refused while any field is empty, still shows",
     "guidance, or is marked). A manager approves the submission for the agency (signed) or sends it back with a note; a document controller",
@@ -98,6 +103,128 @@
       ]
     },
     {
+      "id": "to-research",
+      "label": "Checking for the web",
+      "tone": "waiting",
+      "help": "Nova sees whether this submission can be researched in depth: it needs an agent that may search the web. When it cannot, the submission says so and why, and the analyst agent starts to fill it.",
+      "work": [
+        {
+          "id": "check",
+          "title": "See whether the submission can be researched in depth",
+          "kind": "automation",
+          "action": "openteams.sbir-check-dossier",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "researching",
+      "label": "Being researched",
+      "tone": "active",
+      "help": "The analyst agent researches this one proposal in depth, an area at a time, on the web and in the company's documents. Nova saves what it wrote on the submission, for the fill, under a note that no person has checked it.",
+      "work": [
+        {
+          "id": "dossier",
+          "title": "Research this submission in depth",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "openteams-sbir-dossier",
+          "risk": "low",
+          "internet": ["search", "fetch", "mcp:public-data"],
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.sme}}",
+          "context": ["provider:openteams-sbir-research-areas", "unsaved.comment"],
+          "in_parts": {
+            "over": "provider:openteams-sbir-research-areas.areas",
+            "key": "section",
+            "notes": ["questions", "summary", "findings", "evidence", "fit", "against", "use", "open", "sources", "pages"],
+            "calls": 40,
+            "prompts": 5,
+            "chars": 40000,
+            "web_chars": 150000,
+            "max": 12,
+            "settle": "questions"
+          },
+          "due": "12h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "argument",
+              "label": "Strongest argument",
+              "type": "text",
+              "help": "the strongest case for this proposal, in a few sentences. The agent's notes on each area are saved as it wrote them. Leave all four empty to go on without this summary"
+            },
+            {
+              "name": "risks",
+              "label": "Main risks",
+              "type": "text",
+              "help": "what is most likely to lose it, in a few sentences"
+            },
+            {
+              "name": "contradictions",
+              "label": "Where the areas disagree",
+              "type": "text",
+              "help": "where one area says otherwise than another"
+            },
+            {
+              "name": "decisions",
+              "label": "What a person must decide",
+              "type": "text",
+              "help": "what is left for a person to decide or find out"
+            },
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text",
+              "help": "only for a person who goes on in the agent's place: it is said on the submission, and the agent that fills it is shown it. An agent leaves it empty"
+            }
+          ],
+          "instructions": [
+            "Research each area given, one at a time, as your skill says, and keep these parts in your scratchpad, in the section named for the area, each part",
+            "named exactly so: questions, summary, findings, evidence, fit, against, use, open, sources and pages. When every area is worked through, write the",
+            "strongest argument, the main risks, where the areas disagree and what a person must decide. Nova saves all of it on the submission as it was",
+            "written, under a note that no person has checked it, and the documents are filled with it.",
+            "If this work came to a person, the agent could not finish it: choose Go on to the fill with nothing filled in, and the submission goes on with",
+            "whatever the agent kept by then. Or ask the agent again: it finishes what is missing. To have a finished area researched again too, write",
+            "again: and its short name or name in your words to it, as in again: awards, market (or again: all). The short names are in its notes, after dossier:."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dossier-failed",
+      "label": "Research not saved",
+      "tone": "attention",
+      "help": "The deep research could not be saved on the submission. Its SME has it tried again, or goes on to the fill without it.",
+      "work": [
+        {
+          "id": "unsaved",
+          "title": "Have the research saved again, or go on without it",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.sme}}",
+          "context": ["dossier"],
+          "fields": [
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text",
+              "help": "what the agent should know: it is shown this whichever way you choose. To have a finished area researched again, write again: and its short name or name, as in again: awards, market, or again: all"
+            }
+          ],
+          "context_note": "The summary the agent wrote is shown here. Its notes on each area are kept with this work, and an area it finished is not researched again.",
+          "due": "1d",
+          "escalate_to": "sbir-manager",
+          "instructions": [
+            "Nova could not save the deep research on this submission. Choose Try again: the agent finishes what is missing and Nova saves it (to have a",
+            "finished area researched again too, write again: and its short name or name in the note, as in again: awards, market, or again: all). Or choose",
+            "Go on without it: the documents are filled without the research, and the submission says that it has none."
+          ]
+        }
+      ]
+    },
+    {
       "id": "filling",
       "label": "Being filled",
       "tone": "active",
@@ -115,7 +242,10 @@
             "provider:dms-next-to-fill",
             "provider:openteams-sbir-topic",
             "provider:openteams-sbir-kept-review",
-            "provider:openteams-sbir-facts"
+            "provider:openteams-sbir-facts",
+            "provider:openteams-sbir-dossier",
+            "provider:openteams-sbir-dossier-notes",
+            "unsaved.comment"
           ],
           "due": "2h",
           "escalate_to": "sbir-manager",
@@ -148,7 +278,7 @@
           ],
           "instructions": [
             "Fill the chunk of the submission's documents shown under What this step reads (the form): answer each of its tags, one line each,",
-            "from the topic, the month's kept review, the digest of what the package already says and the company's own controlled documents",
+            "from the topic, the deep research made for this submission, the month's kept review, the digest of what the package already says and the company's own controlled documents",
             "(search them for what the chunk asks about). When these give the answer, write it, whatever kind of field it is: a person reviews and signs the whole package.",
             "Leave a tag's value empty only when they do not give it: it is then marked for a person, and notes says why, one line for each question",
             "(TAG, TAG | missing, decision or check | the words). Nova puts each line in the document as a comment at its field.",
@@ -190,7 +320,7 @@
           "persons_only": true,
           "assign_to": "{{record.sme}}",
           "context": ["fill"],
-          "context_note": "The analyst agent's answers are in the package's documents, marked as filled by it; a field it could not answer is marked {REQUIRES INPUT} in red, and a comment in the document says why.",
+          "context_note": "The analyst agent's answers are in the package's documents, marked as filled by it; a field it could not answer is marked {REQUIRES INPUT} in red, and a comment in the document says why. The deep research they were filled with is on the submission's page, under About the deep research: no person has checked it, so check what the documents took from it.",
           "due": "{{record.close_date}} - 10d",
           "escalate_to": "sbir-manager",
           "warn": "dms-package-left",
@@ -412,14 +542,14 @@
       "id": "found",
       "label": "Template found",
       "from": "finding",
-      "to": "filling",
-      "remark": "Taken when the edge above does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none; it has none so that the strip draws the whole course through filling."
+      "to": "to-research",
+      "remark": "Taken when the edge above does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none; it has none so that the strip draws the whole course through the research and the filling."
     },
     {
       "id": "check-again",
       "label": "Check again",
       "from": "template-missing",
-      "to": "filling",
+      "to": "to-research",
       "do": [
         {
           "id": "recheck",
@@ -436,7 +566,7 @@
       "id": "use-this",
       "label": "Use this template",
       "from": "template-missing",
-      "to": "filling",
+      "to": "to-research",
       "do": [
         {
           "id": "use-chosen",
@@ -501,6 +631,64 @@
             "managers": true,
             "reason": "{{pick.reason}}"
           }
+        }
+      ]
+    },
+    {
+      "id": "not-researched",
+      "label": "No deep research",
+      "from": "to-research",
+      "to": "filling",
+      "when": "check.research == false"
+    },
+    {
+      "id": "to-look-into",
+      "label": "Research it in depth",
+      "from": "to-research",
+      "to": "researching",
+      "remark": "Taken when the edge above does not hold; it has no condition so that the strip draws the whole course through the research."
+    },
+    {
+      "id": "researched",
+      "label": "Go on to the fill",
+      "from": "researching",
+      "to": "next",
+      "do": [
+        {
+          "id": "write-dossier",
+          "title": "Save the deep research on the submission, as the agent wrote it",
+          "action": "openteams.sbir-write-dossier",
+          "unread": true,
+          "params": {
+            "argument": "{{dossier.argument}}",
+            "risks": "{{dossier.risks}}",
+            "contradictions": "{{dossier.contradictions}}",
+            "decisions": "{{dossier.decisions}}",
+            "agent": "{{dossier.by_name}}",
+            "by_kind": "{{dossier.by_kind}}",
+            "comment": "{{dossier.comment}}",
+            "outside": "{{dossier.outside}}"
+          },
+          "on_fail": "dossier-failed"
+        }
+      ]
+    },
+    {
+      "id": "research-again",
+      "label": "Try again",
+      "from": "dossier-failed",
+      "to": "researching"
+    },
+    {
+      "id": "without-research",
+      "label": "Go on without it",
+      "from": "dossier-failed",
+      "to": "next",
+      "do": [
+        {
+          "id": "say-without",
+          "title": "Say on the submission that it has no deep research",
+          "action": "openteams.sbir-without-dossier"
         }
       ]
     },

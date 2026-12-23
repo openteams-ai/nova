@@ -21,7 +21,7 @@ SONNET = "anthropic/claude-sonnet-5-5"
 def test_the_overlay_pins_its_internet_table():
     p = packmod.load(str(OVERLAY), run_code=False, run_modules=False)
     assert p.internet["agents"] == [WEB, RESEARCHER] and p.internet["allow_domains"] == []
-    assert p.internet["only"] == {WEB: ["fetch"], RESEARCHER: ["fetch", "mcp:public-data", "search"]}  # the analyst cannot search with words from the company's documents
+    assert p.internet["only"] == {WEB: ["fetch", "mcp:public-data", "search"], RESEARCHER: ["fetch", "mcp:public-data", "search"]}  # a step lists which of them it may use
     assert p.internet["search"]["provider"] == "searxng" and not p.internet["search"].get("url")   # the server says which one answers (NOVA_SEARCH_URL)
     lists = p.access["schemes"]   # they are in no list that writes, and in none of the organization's powers
     for one in (WEB, RESEARCHER):
@@ -32,13 +32,13 @@ def test_the_overlay_pins_its_internet_table():
         assert agent["kind"] == "agent" and not agent["profile"].get("direct_writes")
 
 
-def test_only_the_researcher_may_search_the_public_awards_and_papers():
-    """Nova's own outside server, each of its tools named, and never the analyst's, which reads the company's documents."""
+def test_only_the_two_sbir_agents_may_search_the_public_awards_and_papers():
+    """Nova's own outside server, each of its tools named."""
     (server,) = packmod.load(str(OVERLAY), run_code=False, run_modules=False).internet["mcp"]
     assert server["command"] == ["python", "-m", public_data.__name__] and server["transport"] == "stdio"
-    assert server["agents"] == [RESEARCHER] and server["tools"] == list(public_data.TOOLS)
+    assert server["agents"] == [WEB, RESEARCHER] and server["tools"] == list(public_data.TOOLS)
     only = packmod.load(str(OVERLAY), run_code=False, run_modules=False).internet["only"]
-    assert [a for a, tools in only.items() if f"mcp:{server['id']}" in tools] == [RESEARCHER]
+    assert [a for a, tools in only.items() if f"mcp:{server['id']}" in tools] == [WEB, RESEARCHER]
 
 
 @pytest.fixture

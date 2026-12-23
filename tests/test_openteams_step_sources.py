@@ -44,28 +44,28 @@ def listed(h, item):
     return got, [line.split(" | ") for line in got["body"].splitlines() if " | " in line and "Each line:" not in line]
 
 
-def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and_it_still_has_no_web_search(firm):
+def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and_only_the_deep_research_reads_the_web(firm):
     h = firm
     spec = [{"kind": "type", "type": "Document", "in_use": True}]
     batch, submission = h.workflow("openteams-sbir-batch")[0], h.workflow("openteams-sbir-submission")[0]
-    for wf, ids, who in ((batch, ("review", "redo"), "{{record.keeper}}"), (submission, ("fill",), "{{record.sme}}")):
+    for wf, ids, who in ((batch, ("review", "redo"), "{{record.keeper}}"), (submission, ("dossier", "fill"), "{{record.sme}}")):
         for sid in ids:
             assert wf.step(sid).role == "sbir-analyst" and wf.step(sid).sources == spec and wf.step(sid).sources_for == who
     others = [s for wf in (batch, submission) for s in wf.steps if s.role != "sbir-analyst"]
     assert others and not any(s.sources for s in others)    # the people's steps name none
     assert "dms" in [m.id for m in h.pack.modules]
-    # the analyst keeps fetch only: no web search, in any step, whatever the steps name
+    # the analyst may search and fetch, and a step gives it only what the step names: the deep research alone does (#464)
     analyst = h.member(AGENT)
-    assert web_access.only_of(h.pack, AGENT) == ["fetch"]
-    assert {t["kind"] for t in web_access.internet_tools(h, analyst)} <= {"fetch"}
+    assert set(web_access.only_of(h.pack, AGENT)) == {"search", "fetch", "mcp:public-data"}
     for wf in (batch, submission):
-        assert all(web_access.step_tools(h, analyst, s) == [] for s in wf.steps if s.role == "sbir-analyst")
+        assert all(web_access.step_tools(h, analyst, s) == [] for s in wf.steps if s.role == "sbir-analyst" and s.id != "dossier")
+    assert {t["kind"] for t in web_access.step_tools(h, analyst, submission.step("dossier"))} == {"fetch"}   # no search is set up here
     assert h.may_read(analyst, "Document") and h.may_read(analyst, "SbirBatch")   # documents, as a grant: the batches are company documents too (owner's decision 2026-12-10)
 
 
-def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_is_for_and_none_of_them_reads_the_web(firm):
+def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_is_for_and_only_the_deep_research_reads_the_web(firm):
     """The company's own words reach the analyst only through the step's sources, as the person the step is for may read them,
-    and never through a web tool: no step of the overlay lists an internet tool, the analyst has no search, and the steps people take
+    and never through a web tool: only the deep research of a submission lists internet tools, and the steps people take
     name no sources (nothing of the documents is offered to anyone who is not the agent)."""
     h = firm
     analyst_profile(h)
@@ -80,7 +80,7 @@ def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_
             by_step[(wid, sid)] = h.workflow(wid)[0].step(sid)
     for wid, wf in (("openteams-sbir-batch", h.workflow("openteams-sbir-batch")[0]), ("openteams-sbir-submission", h.workflow("openteams-sbir-submission")[0])):
         for st in wf.steps:
-            assert not st.internet, (wid, st.id)           # no step lists search or fetch: nothing goes to the web
+            assert bool(st.internet) == (st.id in ("dossier", "research")), (wid, st.id)   # the researcher's, which is given no sources, and the deep research
             assert bool(st.sources) == (st.role == "sbir-analyst"), (wid, st.id)
     assert all(st.sources == [{"kind": "type", "type": "Document", "in_use": True}] for st in by_step.values())
     # a live item of each kind of drafting step: the submission's fill, and the batch's review (made again by a redraft)

@@ -224,7 +224,7 @@ def guard_fill(values, ctx, hub=None):
     a workbook's ``fill_`` name). A line ``TAG |`` with no value is the way to say what it was shown does not give the answer, and
     is allowed with a note: a field left empty that no note covers is refused, unless a person hands the chunk in (``ctx["by"]``).
     Of the notes: a line that does not read, one with no words, one for no field it was shown, one over :data:`MAX_NOTE` characters
-    and one holding an address or HTML. A person's decision on the step (``outcome``) has no rule of its own."""
+    and one holding HTML or an address the submission's deep research does not name. A person's decision on the step (``outcome``) has no rule of its own."""
     if "outcome" in (values or {}):
         return []
     shown = _shown(ctx)
@@ -292,7 +292,8 @@ def guard_fill(values, ctx, hub=None):
     if long:
         problems.append(f"an answer is at most {limit} characters: shorten " + ", ".join(long[:10]))
     person = str(((ctx or {}).get("by") or {}).get("kind") or "") == "person"
-    problems += _note_problems(values.get("notes"), tags, [t for t in tags if seen.get(t) == ""], person)
+    known = scripts.sbir_dossier.addresses_of(hub, str(((ctx or {}).get("run") or {}).get("record") or ""))   # noqa: F821 - what the deep research names
+    problems += _note_problems(values.get("notes"), tags, [t for t in tags if seen.get(t) == ""], person, known)
     gaps = str(values.get("gaps") or "")
     if len(gaps) > MAX_GAPS:
         problems.append(f"gaps is longer than {MAX_GAPS} characters: say what you could not establish in a few sentences")
@@ -301,9 +302,10 @@ def guard_fill(values, ctx, hub=None):
     return problems
 
 
-def _note_problems(raw, tags: list[str], empty: list[str], person: bool) -> list[str]:
+def _note_problems(raw, tags: list[str], empty: list[str], person: bool, known: set = frozenset()) -> list[str]:
     """What the guard refuses of the ``notes`` of a chunk whose fields are ``tags``, ``empty`` of them left empty. A person who
-    hands a chunk in owes no note."""
+    hands a chunk in owes no note. ``known``: the addresses the submission's deep research names, the only ones a note may give."""
+    from nova.web_access import known_addresses
     notes, bad = notes_of(raw, empty)
     problems = []
     if bad:
@@ -321,7 +323,7 @@ def _note_problems(raw, tags: list[str], empty: list[str], person: bool) -> list
             covered.update(mine)
         if len(n["words"]) > MAX_NOTE:
             long.append(named)
-        if ADDRESS.search(n["words"]):
+        if ADDRESS.search(n["words"]) and not known_addresses(n["words"]) <= known:
             addresses.append(named)
         if HTML.search(n["words"]):
             tagged.append(named)
@@ -332,7 +334,7 @@ def _note_problems(raw, tags: list[str], empty: list[str], person: bool) -> list
     if long:
         problems.append(f"a note is at most {MAX_NOTE} characters: shorten the note for " + "; ".join(long[:10]))
     if addresses:
-        problems.append("leave web addresses (http, www) out of notes: say where to look in words: " + "; ".join(addresses[:10]))
+        problems.append("a note gives no web address (http, www) but one the deep research names: say where to look in words: " + "; ".join(addresses[:10]))
     if tagged:
         problems.append("leave HTML (a tag between < and >) out of notes: write plain words: " + "; ".join(tagged[:10]))
     blank = [t for t in empty if t not in covered]
