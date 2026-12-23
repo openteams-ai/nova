@@ -4164,15 +4164,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def move_groups(self, rtype: str | None) -> list[str]:
         """The groups on the Move list of a record type's scheme: who takes an exit that lists none of its own."""
-        return list(self._taker_lists()[1].get(self.class_of(rtype) or "", [])) if rtype else []
+        return list(self._taker_lists()[1].get(self.class_or_none(rtype) or "", [])) if rtype else []
 
-    def exit_takers(self, wid: str, edge: str) -> list[str]:
-        """The groups that take an exit: its own list, else the Move list of the record type its workflow is about."""
+    def exit_takers(self, wid: str, edge: str, record: str | None = None) -> list[str]:
+        """The groups that take an exit: its own list, else the Move list of the record type its workflow is about.
+        ``record`` names that type for a workflow being checked, which need not be the one in force (or in force at all)."""
         own = self.exit_groups(wid, edge)
         if own:
             return own
         try:
-            return self.move_groups(self.workflow(wid)[0].record)
+            return self.move_groups(record or self.workflow(wid)[0].record)
         except NotFound:
             return []
 
@@ -4231,24 +4232,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         the web after the files are read, and a module's workflow is read before the organization lists its groups."""
         out = []
         for s in wf.steps:
-            if s.kind in ("task", "gate") and s.exits and not self.work_takers(s):
+            if s.kind in ("task", "gate") and s.exits and not self.work_takers(s, wf.record):
                 about = (f"nobody may move {schema.mid_sentence(self.record_type(wf.record).label) if self.record_type(wf.record) else wf.record} "
                          f"records" if wf.record else "the workflow is about no record type")
                 out.append(f"Nobody may take '{s.title}' in {wf.title}: none of the ways out of its state lists a group, and {about}.")
         return out
 
-    def work_takers(self, step) -> list[str]:
+    def work_takers(self, step, record: str | None = None) -> list[str]:
         """The groups that take a step's work: those that take the exits out of its state (each exit's own list, or the
         Move list of the record type where it lists none), in order. Empty where no group may take them (no exit lists
         one and the Move list is empty: ``assign_to`` does not change it, a person named is limited to those who take the
-        exits) and for a step with no exits."""
+        exits) and for a step with no exits. ``record``: as ``exit_takers``."""
         wid, exits = getattr(step, "workflow", ""), getattr(step, "exits", None) or []
         if not wid or not exits or step.kind not in ("task", "gate"):
             return []
         own = {e: self.exit_groups(wid, e) for e in exits}
         groups = [g for e in exits for g in own[e]]
         if not all(own.values()):
-            groups += self.exit_takers(wid, next(e for e in exits if not own[e]))
+            groups += self.exit_takers(wid, next(e for e in exits if not own[e]), record)
         return list(dict.fromkeys(groups))
 
     def work_role(self, step) -> str | None:

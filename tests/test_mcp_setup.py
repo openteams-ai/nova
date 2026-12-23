@@ -198,6 +198,16 @@ def test_a_workflow_change_gives_a_diff_and_what_agents_may_do(hub, monkeypatch)
     assert out["impact"][0] == "Agents may now: x." and seen == [("workshop-referral", "workshop-referral")]
 
 
+def test_a_new_workflow_is_not_said_to_have_work_nobody_may_take(hub):
+    on(hub)
+    doc = json.loads(hub._active_row("workflow", "workshop-referral")["source"])
+    doc["id"] = "second-referral"
+    assert hub.move_groups(doc["record"])
+    out = text_of(check(hub, kind="workflow", id="second-referral", text=json.dumps(doc)))
+    assert out["problems"] == [] and out["impact"]
+    assert not [n for n in out["impact"] if "Nobody may take" in n], out["impact"]
+
+
 def test_an_unknown_action_or_skill_in_a_workflow_is_refused_in_the_checks_words(hub):
     on(hub)
     src = hub._active_row("workflow", "workshop-referral")["source"]
