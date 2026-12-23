@@ -706,6 +706,7 @@ fieldset.preview-form{border:1px dashed var(--border-bold);box-shadow:none;min-w
 .preview-form>.req-note{margin:0 0 12px}
 .preview-form>legend{padding:0 8px;font-size:14px;line-height:20px;font-weight:600;color:var(--fg)}
 .type-preview h4{margin:12px 0 0;font-size:14px;line-height:20px}
+.loz.type-mark{white-space:normal;overflow-wrap:anywhere;text-transform:none}
 details.type-keeps{margin:0 0 16px}
 form.tabbed fieldset.tabpanel{border-top:0;margin-top:0;padding-top:0}
 form.tabbed fieldset.tabpanel>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}

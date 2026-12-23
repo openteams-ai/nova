@@ -621,8 +621,14 @@ class RecordPages:
         return cid, f' id="{cid}"' + (f' aria-describedby="{cid}-help"' if described else "")
 
     @staticmethod
-    def _label_words(f) -> str:
-        return e(str(f.get("label") or f.get("name") or "")) + (REQ if f.get("required") else "")
+    def mark_html(words: str) -> str:
+        """What a proposed type changes of a field ("New", "Changed: now required"), as a tag; "" for nothing."""
+        return f' <span class="loz {"new" if words == "New" else "moved"} type-mark">{e(words)}</span>' if words else ""
+
+    def _label_words(self, f) -> str:
+        """A field's label as its control's; in the preview of a proposed type (``_mark``) with what is changed of it."""
+        return (e(str(f.get("label") or f.get("name") or "")) + (REQ if f.get("required") else "")
+                + self.mark_html(f.get("_mark", "")))
 
     def _labelled(self, f, ctl: str, cid: str, helps: list[str]) -> str:
         """A control in its label; its help below the label, read with the control (``aria-describedby``)."""
