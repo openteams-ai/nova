@@ -648,6 +648,13 @@ class Store:
             req.gens = self._load_gens(None)
         return req.gens.get(coll)
 
+    def written(self) -> dict | None:
+        """The counter of every cached collection as this request reads them: equal ones mean nothing was written to any of them
+        in between. None where one cannot say (outside a request that only reads, after a write of its own, or a collection
+        never written through the store)."""
+        vers = {coll: self._cache_ver(coll) for coll in sorted(self.cached)}
+        return None if None in vers.values() else vers
+
     def _cache_may_keep(self, coll: str, ver) -> bool:
         """What was just read under ``ver`` is that version's rows: always in a transaction (its snapshot is what the
         counter names), in a request only when the counter has not moved since (a writer may have committed between

@@ -162,17 +162,52 @@ def _named(hub, f: dict, v) -> str:
         return mid if f["type"] == "member" else (ref or mid)
 
 
+class _KeptOfDefinitions:
+    """An attribute of the hub that holds what was worked out from the definitions in force. Every thread of the process
+    shares it, but a thread that tries texts nobody has approved (``CatalogMixin._as_if_in_force``) has its own for as long
+    as it does: no other thread reads what comes of them, and none of it is there afterwards."""
+
+    def __set_name__(self, owner, name):
+        self.name = name
+
+    @staticmethod
+    def _held(hub) -> dict:
+        kept = getattr(hub.__dict__.get("_trial"), "kept", None)
+        return hub.__dict__ if kept is None else kept
+
+    def __get__(self, hub, owner=None):
+        if hub is None:
+            return self
+        try:
+            return self._held(hub)[self.name]
+        except KeyError:
+            raise AttributeError(self.name) from None
+
+    def __set__(self, hub, value) -> None:
+        self._held(hub)[self.name] = value
+
+
 class CatalogMixin:
     """Mixed into Hub. Expects ``self.db``, ``self.pack``, ``self.track`` and the change-control helpers."""
 
     # ------------------------------------------------------------------ cache
+    _defs = _KeptOfDefinitions()          # what each text parsed to, and what was worked out from the types together
+    _sealed_ok = _KeptOfDefinitions()     # the versions found to be as the track sealed them
+    broken_types = _KeptOfDefinitions()   # the types that cannot be read, and why
+    restrictions = _KeptOfDefinitions()   # what a subject's directives withhold, read by the types in force
+
     def _defs_reset(self) -> None:
-        self._defs: dict = {}
-        once = self.__dict__.get("_once")
-        if once is not None and getattr(once, "rows", None) is not None:
-            once.rows = None  # a definition changed in this very request: it reads the database from here on
+        self._defs = {}
+        self._request_forgets()
         if hasattr(self, "restrictions"):
             self.restrictions.reset()
+
+    def _request_forgets(self) -> None:
+        """A definition changed in this very request: it reads the database, and works out what its reader reaches, from
+        here on."""
+        once = self.__dict__.get("_once")
+        if once is not None:
+            once.rows = once.reach = None
 
     @contextlib.contextmanager
     def definitions_read_once(self):
@@ -391,7 +426,7 @@ class CatalogMixin:
                           f"{schema.ROOT}, and {' → '.join(chain)} → {t} is longer")
         rt = self.record_type(ext)
         if rt is None:
-            why = self.__dict__.get("broken_types", {}).get(ext)
+            why = getattr(self, "broken_types", {}).get(ext)
             return None, f"extends: {ext} cannot be read" + (f" ({why})" if why else "")
         return rt, None
 
@@ -423,10 +458,12 @@ class CatalogMixin:
         try:
             rt = self._def_of_row("type", row)
         except DefinitionError as exc:
-            self.__dict__.setdefault("broken_types", {})[tid] = str(exc)
+            if not hasattr(self, "broken_types"):
+                self.broken_types = {}
+            self.broken_types[tid] = str(exc)
             return None
         if rt is not None:  # read now: whatever was said of it before is no longer so
-            self.__dict__.get("broken_types", {}).pop(tid, None)
+            getattr(self, "broken_types", {}).pop(tid, None)
         if rt is not None:
             rt = self._as_used(rt, row)
         if rt is not None or version is not None:
@@ -1523,7 +1560,8 @@ class CatalogMixin:
     def _descendant_problems(self, rt: schema.RecordType) -> list[str]:
         """Each type under this one, read again under it as checked: a new version that one of them would no longer
         hold under is refused. The types under those are read the same way, under them."""
-        checking = self.__dict__.setdefault("_rechecking", set())
+        # per thread: a type being checked in one is no reason for another, checking a text of its own, to pass it unread
+        checking = self.__dict__.setdefault("_rechecking", threading.local()).__dict__.setdefault("types", set())
         if rt.id in checking:
             return []
         checking.add(rt.id)
@@ -2163,13 +2201,17 @@ class CatalogMixin:
     @contextlib.contextmanager
     def _as_if_in_force(self, texts):
         """For the length of the block, in this thread, each of ``texts`` (``(kind, id, source)``) is the version in force
-        of its definition: all are put there in one transaction that is always undone, and what was kept of them is
-        forgotten. A check that compares a type with the one in force finds that one in ``_trial.before``."""
+        of its definition: all are put there in one transaction that is always undone. Another thread that reads the
+        database meanwhile waits for it to end (the store's lock), and what this one works out from the texts is kept apart
+        (``_trial.kept``, ``_KeptOfDefinitions``) and dropped. A check that compares a type with the one in force finds
+        that one in ``_trial.before``."""
         from .db import utcnow
+        from .restrictions import Restrictions
         trial = self.__dict__.setdefault("_trial", threading.local())
         before = {did: self.record_type(did) for kind, did, _ in texts if kind == "type"}
-        broken = dict(self.__dict__.get("broken_types", {}))
-        keys = []
+        around = getattr(trial, "kept", None), getattr(trial, "before", None)
+        trial.kept = {"_defs": {}, "_sealed_ok": set(self._sealed_ok), "broken_types": dict(getattr(self, "broken_types", {})),
+                      "restrictions": Restrictions(self)}
 
         class Undone(Exception):
             pass
@@ -2183,8 +2225,7 @@ class CatalogMixin:
                                            "source": source, "author": "", "note": "", "created_at": utcnow(),
                                            "approved_by": None, "approved_at": None, "module": ""})
                     # nothing sealed it: it is read as if the track had
-                    keys.append((kind, did, version, "active", hashlib.sha256(source.encode()).hexdigest()))
-                    self._sealed_ok.add(keys[-1])
+                    self._sealed_ok.add((kind, did, version, "active", hashlib.sha256(source.encode()).hexdigest()))
                 self._defs_reset()
                 trial.before = before
                 yield
@@ -2192,12 +2233,10 @@ class CatalogMixin:
         except Undone:
             pass
         finally:
-            trial.before = None
-            self._sealed_ok.difference_update(keys)
-            self._defs_reset()
-            self.__dict__["broken_types"] = broken
+            trial.kept, trial.before = around
+            self._request_forgets()
 
-    def check_together(self, items: list[dict]) -> list[dict]:
+    def check_together(self, items: list[dict], during=None) -> list[dict]:
         """What is wrong with several definitions meant to come into force at once, each checked as if all of them were
         (a new record type and the workflow that moves it; a field renamed in both), with nothing stored. ``items``:
         ``{kind, id, source}`` each, a record type, workflow or view. For each, in the same order: ``{kind, id, source,
@@ -2205,7 +2244,7 @@ class CatalogMixin:
         the approver) and the workflows in force, none of them in ``items``, that it would break.
 
         Each text is read alone first: when one cannot be, only that is said, for what the others say of it would only
-        repeat it."""
+        repeat it. ``during``: called once with the answer while they still are as if in force (a page draws them then)."""
         from .hub import HubError, Invalid
         names = [(x["kind"], x["id"]) for x in items]
         if bad := [k for k, _ in names if k not in ("type", "workflow", "view")]:
@@ -2254,9 +2293,8 @@ class CatalogMixin:
                 # another go on to the checks, which say so)
                 if self._extends_of(out["type", did]["source"]) not in unread:
                     out["type", did]["problems"] = ps
-            if any(got["problems"] for got in out.values()):
-                return list(out.values())
-            for (kind, did), got in out.items():
+            read = not any(got["problems"] for got in out.values())
+            for (kind, did), got in out.items() if read else ():
                 new = []
                 if kind == "workflow":
                     got["problems"] = problems_of(lambda: new.append(self.check_workflow(given[kind, did])))
@@ -2270,6 +2308,8 @@ class CatalogMixin:
                                  self.impact_of(kind, did, before[kind, did], self._def_get(kind, did)))
                 if kind == "type":
                     got["broken"] = [p for p in self._workflows_broken_by("type", did, flows) if p not in held[did]]
+            if during:
+                during(list(out.values()))
         return list(out.values())
 
     TOGETHER = ("type", "workflow", "view")  # what is proposed together, in the order it is put in force
@@ -2284,6 +2324,11 @@ class CatalogMixin:
         """A proposed version by its own text's name, which one not yet in force has nowhere else."""
         name = remarks.meaning(row["source"]).get("label" if kind == "type" else "title")
         return f"the {name or row[self.KINDS[kind][1]]} {'record type' if kind == 'type' else kind}"
+
+    def names_together(self, tid: str) -> str:
+        """In words, every definition proposed together under this id."""
+        from .hub import _and
+        return _and([self._together_name(k, r) for k, r in self.rows_together(tid)])
 
     def _others_together(self, kind: str, row: dict) -> str:
         """In words, what this version was proposed together with."""
@@ -2344,10 +2389,8 @@ class CatalogMixin:
     def _tell_of_together(self, actor: dict, tid: str, note: str) -> None:
         """One notice for the whole set, to each policy owner who may approve it (``_tell_of_proposal`` is one
         definition's)."""
-        from .hub import _and
-        rows = self.rows_together(tid)
-        kind, row = rows[0]
-        names = _and([self._together_name(k, r) for k, r in rows])
+        kind, row = self.rows_together(tid)[0]
+        names = self.names_together(tid)
         author = self.db.members.get(actor["id"]) or {}
         refused = {m["id"] for m in self.members("person") if self.approval_refusal(m, row)}
         self._tell_approvers(actor, self.track.head()["seq"], {author.get("sponsor") or ""} | refused,

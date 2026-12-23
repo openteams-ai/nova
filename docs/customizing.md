@@ -26,6 +26,8 @@ Two things hold at every level:
   other policy owners, on their work and in the list of what waits for a second policy owner; it is closed once the
   change is approved, declined or withdrawn. A second change to the record structure is made on top of the first one
   waiting, never from the version in force, so it does not drop it.
+  A record type, its workflow and a view may be proposed together. They then wait as one entry, on one page that shows
+  what each of them changes as if all were in force, and are approved or declined once. The page of each links there.
 - **The rules are not configurable.** Every agent has an owner, agents never sign, high-risk agent work is held for
   its owner, and every event is on the signed track. A module or overlay decides *what* is high risk and *who* signs. It cannot
   switch the rule off. The README lists the rules.
