@@ -452,7 +452,9 @@ step's own context; the newest 200 addresses found are kept, so one a late searc
 page is fetched once for the step visit and kept in memory only, never written. In the second the agent answers the step as any
 step is answered, given what it read, framed as untrusted. Nova puts a mark of its own on that answer (`outside`: how many
 calls, and whether it read the web or text a stranger wrote); the model cannot write one, and cannot hide one. The History
-of the step says so.
+of the step says so. A guard or a script may ask which pages were read: `hub.engine.web_opened(run, "<step>")` gives each page the
+agent read with success (`url`, `final`, `title`), and the addresses an outside server's results named (`via`), as the hub kept
+them, so an answer can be held to citing what was opened.
 
 **What a workflow must do with the draft.** The check is of the workflow's shape, since what runs on an edge runs as the
 workflow, not as the agent:

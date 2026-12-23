@@ -5957,13 +5957,14 @@ class Engine:
              "internet_seen.calls": {"$lt": web_access.MAX_CALLS}, "internet_seen.chars": {"$lt": most}},
             {"$inc": {"internet_seen.calls": 1}}) is not None
 
-    def _internet_keep(self, item: dict, body: str, most: int = web_access.MAX_TOTAL) -> str:
+    def _internet_keep(self, item: dict, body: str, most: int = web_access.MAX_TOTAL, got: dict | None = None) -> str:
         """The characters of a call's result counted and the addresses it named kept (the newest ``MAX_SEEN``: one
-        named again is new again, and the oldest go), in one update; the result cut to what the step has left (of ``most``), counted atomically too. Returns the text kept."""
+        named again is new again, and the oldest go), in one update; the result cut to what the step has left (of ``most``), counted atomically too. What the call read (``got``:
+        ``web_access.run``) is kept for :meth:`web_opened`, as far as the text kept holds it. Returns the text kept."""
         items = self.hub.db.items
         after = items.find_one_and_update(
             {"_id": item["id"], "internet_seen.since": item.get("step_started_at"), "internet_seen.step": item.get("step_id")},
-            {"$inc": {"internet_seen.chars": len(body)}})
+            {"$inc": {"internet_seen.chars": len(body), "internet_seen.seq": 1}})
         if after is None:  # the step was left while it read: nothing of it is kept
             return ""
         over = max(int(after["internet_seen"]["chars"]) - most, 0)
@@ -5977,7 +5978,34 @@ class Engine:
                          [{"$set": {"internet_seen.urls": {"$slice": [{"$concatArrays": [
                              {"$filter": {"input": "$internet_seen.urls", "cond": {"$not": [{"$in": ["$$this", {"$literal": new}]}]}}},
                              {"$literal": new}]}, -web_access.MAX_SEEN]}}}])
+        seen, opened = after["internet_seen"], [r for r in (got or {}).get("opened") or []
+                                                if (r["url"] in new if r.get("via") else len(body) >= got["enough"])]
+        for where, rows in (("opened", [r for r in opened if not r.get("via")]), ("named", [r for r in opened if r.get("via")])):
+            had = {(r["url"], r.get("via")) for r in seen.get(where) or []}
+            if rows := [{**r, "seq": seen["seq"]} for r in rows if (r["url"], r.get("via")) not in had]:
+                items.update({"_id": item["id"], "internet_seen.since": item.get("step_started_at"), "internet_seen.step": item.get("step_id")},
+                             {"$push": {f"internet_seen.{where}": {"$each": rows, "$slice": -web_access.MAX_OPENED}}})
         return body
+
+    def web_opened(self, run: dict, step_id: str) -> list[dict]:
+        """The pages the agent working a step of ``run`` read with success, in the visit the step's work item is at now, across all the
+        elements of one that works in parts: a list of ``{url, final, title}`` (the address asked for, the one after redirects, "" when it is
+        too long to keep, and the page's title), in the order first read. The hub keeps it, never the model's text, so a script or
+        guard may hold what an agent cites to what it read. An address only named in a result, a refused fetch, one that failed or
+        came back with an error page, a file that is not text, and a page of which the step's limit left the agent no words are not in it.
+        An outside MCP server reads for the agent, so the addresses its successful results named to it are given too, each with
+        ``via``: the server's id. The newest ``web_access.MAX_OPENED`` (1000) pages are kept, and as many addresses with ``via``: the
+        oldest of each go. Titles and addresses are words from outside: escape or frame them. A copy: changing it changes nothing the
+        engine keeps. Empty when the item is not at the step, or nothing was read."""
+        item = ((run.get("steps") or {}).get(step_id) or {}).get("item")
+        row = self.hub.db.items.get(item) if item else None
+        got = (row or {}).get("internet_seen") or {}
+        if not got or got.get("step") != step_id or row.get("step_id") != step_id or got.get("since") != row.get("step_started_at"):
+            return []
+        rows, out = sorted([*(got.get("opened") or []), *(got.get("named") or [])], key=lambda r: r["seq"]), {}
+        for r in rows:   # two calls at once may have kept one page twice
+            out.setdefault((r["url"], r.get("via")), {k: v for k, v in r.items() if k != "seq"})
+        return list(out.values())
 
     def internet(self, member: dict, item_id: str, name: str, args) -> dict:
         """One internet call by a web agent for the step it holds: ``{"body", "error"}``, the framed text of what came
@@ -6023,7 +6051,7 @@ class Engine:
             said = web_access.refused(hub, member, None, subject, str(name), args, cause, refusal)
             return {**said, "spent": True} if spent else said  # "spent": the step has read all it may: stop asking
         got = web_access.run(hub, member, None, subject, spec, args, cause, pages=self._pages_of(item))
-        body = self._internet_keep(item, str(got.get("body") or ""), self._web_most(step))
+        body = self._internet_keep(item, str(got.get("body") or ""), self._web_most(step), got)
         return {"body": body, "error": bool(got.get("error"))}
 
     # ------------------------------------------------------------------ what a step reads of the organization's documents

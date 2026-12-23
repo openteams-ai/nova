@@ -392,13 +392,13 @@ def test_a_pdf_goes_through_filetext(reach):
     r = internet.fetch(f"{reach.base}/pdf", {})
     assert r["content_type"] == "application/pdf" and "Annual report figures" in r["text"]
     blank = internet.fetch(f"{reach.base}/blankpdf", {})
-    assert blank["text"].startswith("[a PDF, not read")
+    assert blank["text"].startswith("[a PDF, not read") and blank["unread"] is True
 
 
 def test_anything_else_is_its_content_type_only(reach):
     r = internet.fetch(f"{reach.base}/image", {})
     assert r["content_type"] == "image/png" and r["title"] == ""
-    assert "image/png" in r["text"] and "not read" in r["text"] and "PNG" not in r["text"]
+    assert "image/png" in r["text"] and "not read" in r["text"] and "PNG" not in r["text"] and r["unread"] is True
 
 
 def test_an_error_status_is_returned_not_raised(reach):

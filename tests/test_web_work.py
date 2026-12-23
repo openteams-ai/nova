@@ -734,6 +734,8 @@ class Items:
                     at[last] = v
                 elif op == "$inc":
                     at[last] = at.get(last, 0) + v
+                elif op == "$push":
+                    at[last] = [*at.get(last, []), *v["$each"]][v["$slice"]:]
 
     def update(self, flt, ops):
         for row in self.rows.values():
