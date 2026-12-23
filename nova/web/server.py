@@ -172,6 +172,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         # processes to read, and in memory here to compare against (a hub with no state folder has no self-check)
         self.selfcheck_token = tapas.make_selfcheck_token(hub.state_dir) if self.tapas and hub.state_dir else ""
         self._local = threading.local()  # per request (one thread each): who is reading
+        self._sets, self._sets_lock = {}, threading.Lock()  # changes to several definitions, worked out (``_worked_out``)
         # who and what the work is about, from the pack: clients and matters in a firm;
         # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
         # organization may name none (a team that only keeps documents, say): no such pages, and ``main`` is None. A hub with no pack at all (a test of

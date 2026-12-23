@@ -7,6 +7,7 @@ import re
 import pytest
 
 from conftest import M
+from nova.web.server import App
 from test_check_together import FLOW, LOAN, in_force, kept, loans, pair, with_field
 from test_flow_view_in_browser import SCRIPT, served
 from test_owner_alone_pages import has_button, sign_in
@@ -165,6 +166,68 @@ def test_one_line_says_a_model_wrote_it_from_the_chat(hub, server):  # noqa: F81
     html = page(hub, server, tid)
     assert html.count("Proposed from the Tapas chat: a model wrote this for") == 1
     assert html.index("from-chat") < html.index('id="type-EquipmentLoan"')
+
+
+@pytest.fixture
+def trials(hub, monkeypatch):
+    """One entry for each time texts were put in force to be tried."""
+    seen, real = [], hub._as_if_in_force
+    monkeypatch.setattr(hub, "_as_if_in_force", lambda texts: seen.append(1) or real(texts))
+    return seen
+
+
+def drawn(html):
+    """What the page shows of the definitions, the same for every reader."""
+    return html[html.index('<nav aria-label="On this page">'):html.index('id="decide"')]
+
+
+def test_an_unchanged_change_is_worked_out_once_for_every_reader(hub, server, trials):  # noqa: F811
+    tid = proposed(hub)
+    trials.clear()
+    first, again, theirs = (page(hub, server, tid, who) for who in ("amara", "amara", "jo"))
+    assert len(trials) == 1
+    assert drawn(first) == drawn(again) == drawn(theirs) and "Preview: create an equipment loan" in drawn(first)
+    assert "Approve and sign" in again and "Approve and sign" not in theirs   # who may decide is never kept
+
+
+def test_two_changes_that_wait_are_each_shown_as_their_own(hub, server):  # noqa: F811
+    tids = [proposed(hub, pair({**LOAN, "label": label})) for label in ("Tool loan", "Book loan")]
+    for tid, label in zip(tids, ("tool", "book"), strict=True):
+        assert f"Preview: create a {label} loan" in page(hub, server, tid)
+
+
+def test_what_is_in_force_changing_between_two_views_works_it_out_again(hub, server, trials):  # noqa: F811
+    loans(hub)
+    tid = proposed(hub, pair(with_field(LOAN, "item", "thing"), with_field(FLOW, "item", "thing")))
+    assert "None of it can be approved" not in page(hub, server, tid)
+    in_force(hub, ("workflow", {**copy.deepcopy(FLOW), "id": "loan-reminder", "title": "Remind of a loan"}))
+    trials.clear()
+    assert "None of it can be approved" in page(hub, server, tid) and len(trials) == 1
+
+
+def test_a_record_made_between_two_views_is_counted(hub, server):  # noqa: F811
+    loans(hub)
+    tid = proposed(hub, pair({**LOAN, "summary": "What is lent"}, {**FLOW, "summary": "Lend it"}))
+    assert "1 equipment loans exist" not in page(hub, server, tid)
+    hub.create_record(M(hub, "amara"), "EquipmentLoan", {"item": "ladder"})
+    assert "1 equipment loans exist" in page(hub, server, tid)
+
+
+def test_an_agent_switched_off_between_two_views_is_no_longer_marked(hub, server, trials):  # noqa: F811
+    tid = proposed(hub)
+    page(hub, server, tid)
+    trials.clear()
+    hub.db.members.update({"_id": "scribe-agent"}, {"$set": {"status": "inactive"}})
+    page(hub, server, tid)
+    assert len(trials) == 1
+
+
+def test_only_the_last_few_are_kept(hub):
+    app = App(hub, dev=True)
+    for n in range(app.SETS_KEPT + 1):
+        tid = proposed(hub, pair({**LOAN, "summary": f"What is lent, {n}"}))
+        assert app.handle("GET", f"/define/together/{tid}", {"cookie": "nova_as=amara"}, b"")[0] == 200
+    assert len(app._sets) == app.SETS_KEPT
 
 
 def test_there_is_no_page_for_a_change_nobody_proposed(hub, server):  # noqa: F811

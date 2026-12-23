@@ -8,6 +8,7 @@ Agents may propose (definitions are data, never code); only people approve.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import re
 import urllib.parse
@@ -260,14 +261,7 @@ class DefinitionPages:
         """The change while it waits: the chat's line, each definition, then the decision."""
         hub = self.hub
         parts = [(kind, row[hub.KINDS[kind][1]], row) for kind, row in rows]
-        checked = hub.check_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in parts])
-        unfit = any(x["problems"] or x["broken"] for x in checked)
-        # what is in force, read before the others stand in for it
-        versions = [hub.versions(did) if kind == "workflow" else hub.definition_versions(kind, did) for kind, did, _ in parts]
-        was = {did: hub.record_type(did) for kind, did, _ in parts if kind == "type"}
-        with hub._as_if_in_force([(kind, did, row["source"]) for kind, did, row in parts]):
-            drawn = [self._one_of_set(kind, did, row, seen, was.get(did), got, unfit)
-                     for (kind, did, row), seen, got in zip(parts, versions, checked, strict=True)]
+        drawn, unfit = self._worked_out(parts)
         chat = next(filter(None, (self.from_chat_note(k, d, r["version"], r["author"]) for k, d, r in parts)), "")
         names = {(kind, did): e(schema.sentence(hub._together_name(kind, row))) for kind, did, row in parts}
         links = "".join(f'<li><a href="#{e(kind)}-{e(did)}">{name}</a></li>' for (kind, did), name in names.items())
@@ -279,7 +273,54 @@ class DefinitionPages:
             stop = "<p>None of it can be approved: it does not fit what is in force now, as said below.</p>"
         said = f'<div class="flash warning stale" role="status">{stop}</div>' if stop else ""
         return (f'{chat}{said}<nav aria-label="On this page"><ul>{links}<li><a href="#decide">The decision</a></li></ul></nav>'
-                f'{"".join(drawn)}{self._decide_together(me, tid, parts[0][2], bool(stop))}')
+                f'{drawn}{self._decide_together(me, tid, parts[0][2], bool(stop))}')
+
+    SETS_KEPT = 4
+
+    def _worked_out(self, parts: list[tuple]) -> tuple[str, bool]:
+        """Each definition of a change as the page shows it, the same for every reader, and whether something is wrong with one.
+        Working it out holds the store's lock while the texts stand as if in force, so it is done once for each state
+        (``_state_of_set``) and the last few are kept, in this process and for this page only: an approval always checks
+        afresh (``Hub.approve_together``)."""
+        hub, state = self.hub, self._state_of_set(parts)
+        with self._sets_lock:
+            pack, kept = self._sets.get(state) or (None, None)
+        if kept and pack is hub.pack:   # another one is other code: a module installed, an overlay upgraded
+            return kept
+        # what is in force, read before the others stand in for it
+        versions = [hub.versions(did) if kind == "workflow" else hub.definition_versions(kind, did) for kind, did, _ in parts]
+        was = {did: hub.record_type(did) for kind, did, _ in parts if kind == "type"}
+        drawn, wrong = [], []
+
+        def draw(checked):
+            wrong.extend(x for x in checked if x["problems"] or x["broken"])
+            drawn.extend(self._one_of_set(kind, did, row, seen, was.get(did), got, bool(wrong))
+                         for (kind, did, row), seen, got in zip(parts, versions, checked, strict=True))
+        hub.check_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in parts], draw)
+        out = "".join(drawn), bool(wrong)
+        if state:
+            with self._sets_lock:
+                self._sets[state] = hub.pack, out
+                while len(self._sets) > self.SETS_KEPT:
+                    del self._sets[next(iter(self._sets))]
+        return out
+
+    def _state_of_set(self, parts: list[tuple]) -> str | None:
+        """A digest of all that the page of a change is worked out from: its texts; the definitions, settings, groups and lists
+        in force, by the store's counters of them (any write to one raises it); the members, whose agents a graph names; and the
+        records its types are checked against, by how many there are and the last one written. None when it cannot be told."""
+        db = self.hub.db
+        if (written := db.written()) is None:
+            return None
+        texts = [(kind, did, row["version"], hashlib.sha256(row["source"].encode()).hexdigest()) for kind, did, row in parts]
+        types = {t for kind, did, _ in parts if kind == "type" for t in self.hub.family(did)}
+        # a list of choices may be made from any record, and so may one a type inherits
+        far = any(word in row["source"] for _, _, row in parts for word in ('"choices_from"', '"extends"'))
+        records = {} if far else {"type": {"$in": sorted(types)}}
+        last = db.records.find_one(records, sort=[("updated_at", -1)], fields=["updated_at"]) or {}
+        members = db.members.find({}, sort=[("_id", 1)], fields=["id", "kind", "name", "status", "sponsor", "profile"])
+        said = json.dumps([texts, written, db.records.count(records), last.get("updated_at"), members], sort_keys=True, default=str)
+        return hashlib.sha256(said.encode()).hexdigest()
 
     def _one_of_set(self, kind: str, did: str, row: dict, versions: list[dict], was, got: dict, unfit: bool) -> str:
         """One definition of the change, drawn while all of them stand as if in force. ``got``: what ``Hub.check_together`` said

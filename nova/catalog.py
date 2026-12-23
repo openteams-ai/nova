@@ -2197,7 +2197,7 @@ class CatalogMixin:
             self._defs_reset()
             self.__dict__["broken_types"] = broken
 
-    def check_together(self, items: list[dict]) -> list[dict]:
+    def check_together(self, items: list[dict], during=None) -> list[dict]:
         """What is wrong with several definitions meant to come into force at once, each checked as if all of them were
         (a new record type and the workflow that moves it; a field renamed in both), with nothing stored. ``items``:
         ``{kind, id, source}`` each, a record type, workflow or view. For each, in the same order: ``{kind, id, source,
@@ -2205,7 +2205,7 @@ class CatalogMixin:
         the approver) and the workflows in force, none of them in ``items``, that it would break.
 
         Each text is read alone first: when one cannot be, only that is said, for what the others say of it would only
-        repeat it."""
+        repeat it. ``during``: called once with the answer while they still are as if in force (a page draws them then)."""
         from .hub import HubError, Invalid
         names = [(x["kind"], x["id"]) for x in items]
         if bad := [k for k, _ in names if k not in ("type", "workflow", "view")]:
@@ -2254,9 +2254,8 @@ class CatalogMixin:
                 # another go on to the checks, which say so)
                 if self._extends_of(out["type", did]["source"]) not in unread:
                     out["type", did]["problems"] = ps
-            if any(got["problems"] for got in out.values()):
-                return list(out.values())
-            for (kind, did), got in out.items():
+            read = not any(got["problems"] for got in out.values())
+            for (kind, did), got in out.items() if read else ():
                 new = []
                 if kind == "workflow":
                     got["problems"] = problems_of(lambda: new.append(self.check_workflow(given[kind, did])))
@@ -2270,6 +2269,8 @@ class CatalogMixin:
                                  self.impact_of(kind, did, before[kind, did], self._def_get(kind, did)))
                 if kind == "type":
                     got["broken"] = [p for p in self._workflows_broken_by("type", did, flows) if p not in held[did]]
+            if during:
+                during(list(out.values()))
         return list(out.values())
 
     TOGETHER = ("type", "workflow", "view")  # what is proposed together, in the order it is put in force
