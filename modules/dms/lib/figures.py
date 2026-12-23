@@ -864,11 +864,29 @@ def _view_box(root) -> tuple[float, float, float, float] | None:
     return tuple(got)
 
 
+_PLAIN_SIZE = re.compile(r"(\d{1,4}\.\d{1,6})(px)?")
+_SIZE_SAID = re.compile(r"((?:^|;)\s{0,9}font-size\s{0,9}:\s{0,9})(\d{1,4}\.\d{1,6})(?=(?:px)?\s{0,9}(?:;|$))", re.I)
+
+
+def _whole_sizes(root) -> None:
+    """Every text size to its nearest whole number. Collabora draws letters at whole sizes only but places them by the size
+    said, so text of 10.5 in the middle of a box would stand right of the middle in the PNG. They are drawn no differently."""
+    def whole(n: str) -> str:
+        return str(max(1, int(float(n) + .5)))
+    for el in root.iter():
+        said = _PLAIN_SIZE.fullmatch((el.get("font-size") or "").strip())
+        if said:
+            el.set("font-size", whole(said[1]))
+        if "font-size" in (el.get("style") or "").lower():
+            el.set("style", _SIZE_SAID.sub(lambda m: m[1] + whole(m[2]), el.get("style")))
+
+
 def _print_copy(svg: bytes) -> bytes:
     """A copy of the cleaned ``svg`` for the converter, sized so that its PNG has :data:`PNG_PER_UNIT` pixels for each unit
     of the drawing (of its viewBox, when it has one), at most :data:`MAX_PNG_SIDE` on a side. ``svg`` itself when its size
-    cannot be known."""
+    cannot be known. Its text has whole sizes (:func:`_whole_sizes`)."""
     root = ET.fromstring(svg)
+    _whole_sizes(root)
     box, w, h = _view_box(root), _length(root.get("width")), _length(root.get("height"))
     if box and w and h:
         k = PNG_PER_UNIT * max(box[2] / w, box[3] / h)

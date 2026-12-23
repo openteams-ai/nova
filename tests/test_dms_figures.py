@@ -669,6 +669,18 @@ def test_long_odd_values_do_not_hold_the_check_up(fig, body, attrs):
     assert time.monotonic() - started < 10
 
 
+def test_the_copy_made_for_the_png_has_whole_text_sizes_and_the_drawing_keeps_its_own(fig):
+    """Collabora draws letters at whole sizes and places them by the size said: a label of 10.5 stood right of its box's middle."""
+    body = ('<text x="9" y="20" font-size="10.50">a</text><text x="9" y="40" font-size="12.4px">b</text>'
+            '<text x="9" y="60" style="fill:#000; font-size: 9.5px; font-weight:bold">c</text><text x="9" y="80" font-size="14">d</text>'
+            '<text x="9" y="90" font-size="10.5pt">e</text><text x="9" y="95" font-size="0.2">f</text>')
+    svg = fig.clean_svg(drawing(body))
+    copy = fig._print_copy(svg).decode()
+    assert re.findall(r'font-size="([^"]*)"', copy) == ["11", "12", "14", "10.5pt", "1"]
+    assert "font-size: 10px" in copy and "font-weight:bold" in copy
+    assert b'font-size="10.50"' in svg and b"9.5px" in svg      # what goes into the document is the drawing as it was
+
+
 def test_the_check_looks_at_so_many_texts_and_no_more(fig):
     assert fig.problems(drawing(label("Fine") * 600 + label("Tiny", x=10, size=4))) == []
 
