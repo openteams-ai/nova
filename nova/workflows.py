@@ -271,8 +271,8 @@ def _step_scratch(raw: dict, kind: str, where: str) -> tuple[dict | None, list[s
     return dict(got), []
 
 
-PARTS_DEFAULTS = {"calls": 12, "prompts": 3, "chars": 20000, "max": 50}
-PARTS_CAPS = {"calls": (1, 100), "prompts": (1, 10), "chars": (500, 100000), "max": (1, 100)}   # each budget: its least and most
+PARTS_DEFAULTS = {"calls": 12, "prompts": 3, "chars": 20000, "web_chars": 24000, "max": 50}   # web_chars: ``web_access.MAX_TOTAL``
+PARTS_CAPS = {"calls": (1, 100), "prompts": (1, 10), "chars": (500, 100000), "web_chars": (1000, 200000), "max": (1, 100)}   # each budget: its least and most
 
 
 def parts_entry(over: str, context) -> tuple[str, str | None] | None:
@@ -302,15 +302,15 @@ def _step_in_parts(raw: dict, kind: str, step, where: str) -> tuple[dict | None,
     """A step's ``in_parts`` (``nova/agents/runner.py``, ``AgentRunner._parts``): the agent works through a list the step reads one
     element at a time. ``over`` names a context entry holding the list (or ``<entry>.<field>`` when the entry is a table holding it);
     ``key`` is the field of each element that names it (the name of its scratchpad section); ``notes`` are the parts of that section
-    each element is to get; ``calls`` (reading calls), ``prompts``, ``chars`` (the element's own limit) and ``max`` (elements worked
-    at most) are the budgets for each element, with their defaults. Returns the step's setting with every default filled in."""
+    each element is to get; ``calls`` (reading calls), ``prompts``, ``chars`` (the element's own limit), ``web_chars`` (characters
+    of web results one element may read, held by the hub: ``Engine._internet_keep``) and ``max`` (elements worked at most) are the budgets for each element, with their defaults. Returns the step's setting with every default filled in."""
     if "in_parts" not in raw:
         return None, []
     from . import scratch as pad
     got = raw["in_parts"]
     allowed = {"over", "key", "notes", *PARTS_DEFAULTS}
     if not isinstance(got, dict) or set(got) - allowed:
-        return None, [f"{where}: in_parts is a table of over, key, notes and the budgets calls, prompts, chars and max"]
+        return None, [f"{where}: in_parts is a table of over, key, notes and the budgets calls, prompts, chars, web_chars and max"]
     problems = []
     over, key = got.get("over"), got.get("key")
     if kind != "task" or raw.get("block"):
