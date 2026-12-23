@@ -6,7 +6,8 @@
     "answer, the lead attaches the month's export and loads it); the analyst agent drafts a review of them against what the company",
     "has done (its own controlled documents), and its review is written into the batch's Word document at once, under a note that says",
     "who drafted it (an agent's is marked as not checked by a person); the lead reads it there and keeps it (what they changed in it stays), has it redrafted once (the new draft",
-    "replaces it; the first stays in the History), or drops it; then the lead picks an SME in the Assignee drop-down of each topic to pursue, in",
+    "replaces it; the first stays in the History), or drops it. When the lead keeps it, the researcher agent looks up on the web each topic it rated",
+    "strong or possible (it is given only what the agency published), and what it found is added to the end of the document, marked as not checked. Then the lead picks an SME in the Assignee drop-down of each topic to pursue, in",
     "the table of topics in the batch's Word document, and accepts the batch, which makes a submission (a package of the released submission template's documents, filled by the analyst agent) for each",
     "assigned topic and writes its key in the table; or rejects the whole batch. Every way the",
     "batch ends releases it, signed by the lead (accepted, rejected, or closed without topics), or by the workflow when a month found no",
@@ -188,7 +189,8 @@
             {
               "name": "comment",
               "label": "Note",
-              "type": "text"
+              "type": "text",
+              "help": "goes with the batch to whoever has it next; the web researcher is not shown it"
             }
           ]
         }
@@ -294,8 +296,78 @@
             {
               "name": "comment",
               "label": "Note",
-              "type": "text"
+              "type": "text",
+              "help": "goes with the batch to whoever has it next; the web researcher is not shown it"
             }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-research",
+      "label": "Picking what to research",
+      "tone": "waiting",
+      "help": "Nova looks for topics the kept review rated strong or possible: on to the researcher agent when there are any, straight on to assigning the topics when there are none, when there is no researcher agent, or when agents cannot search the web on this server (a comment on the batch says which).",
+      "work": [
+        {
+          "id": "pick",
+          "title": "See which topics are worth looking up on the web",
+          "kind": "automation",
+          "action": "openteams.sbir-pick-research",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "researching",
+      "label": "Being researched",
+      "tone": "active",
+      "help": "The researcher agent looks up each topic on the web. It is given only what the agency published, never the review or anything of the company's. When it cannot finish, the SBIR lead can go on without it.",
+      "work": [
+        {
+          "id": "research",
+          "title": "Look up on the web the topics worth a closer look",
+          "kind": "task",
+          "assign_to": "{{record.keeper}}",
+          "skill": "openteams-sbir-research",
+          "risk": "low",
+          "internet": ["search", "fetch"],
+          "context": ["provider:openteams-sbir-research-topics"],
+          "in_parts": {
+            "over": "provider:openteams-sbir-research-topics.topics",
+            "key": "section",
+            "notes": ["questions", "need", "prior_awards", "state_of_art", "customer", "risks", "open", "sources"],
+            "calls": 40,
+            "prompts": 4,
+            "chars": 30000,
+            "web_chars": 150000,
+            "max": 20,
+            "settle": "questions"
+          },
+          "due": "4h",
+          "escalate_to": "sbir-lead",
+          "people_role": "sbir-lead",
+          "fields": [
+            {
+              "name": "overview",
+              "label": "Overview",
+              "type": "text",
+              "help": "what the research found across the topics, in a few sentences. The agent's notes on each topic are added to the batch's Word document as it wrote them. Leave this empty to go on without research"
+            },
+            {
+              "name": "gaps",
+              "label": "What could not be established",
+              "type": "text",
+              "help": "what the research could not establish, in a few sentences"
+            }
+          ],
+          "instructions": [
+            "Look up each topic you are given on the web, one at a time, as your skill says, and keep these parts in your scratchpad, in the section",
+            "named for the topic, each part named exactly so: questions, need, prior_awards, state_of_art, customer, risks, open and sources.",
+            "When every topic is worked through you write the overview and the gaps. Nova adds your parts to the batch's Word document as you wrote",
+            "them, under a note that no person has checked them.",
+            "If this work came to a person, the agent could not finish it: choose Go on to assigning with nothing filled in, and the batch goes on.",
+            "Whatever the agent kept by then is added to the document."
           ]
         }
       ]
@@ -311,11 +383,13 @@
           "kind": "gate",
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
+          "context": ["research"],
+          "context_note": "The topics are in the table in this batch's Word document. When the researcher agent looked some of them up on the web, what it found is at the end of that document, under a note that no person has checked it.",
           "due": "7d",
           "escalate_to": "sbir-manager",
           "instructions": [
             "Open the batch's Word document and, in its table of topics, pick a person (an SME) from the list in the Assignee drop-down",
-            "of each topic worth a submission. Then accept the batch: each assigned topic becomes a submission of its own, a package of the",
+            "of each topic worth a submission (what the researcher agent found on the web about them, if anything, is at the end of the document). Then accept the batch: each assigned topic becomes a submission of its own, a package of the",
             "submission template's documents with that person as its SME and its key written in the table's Submission column, and the analyst fills it. Or",
             "reject the whole batch, and say why in your comment. Either way your decision signs that you close this month's batch."
           ],
@@ -458,7 +532,7 @@
       "id": "keep",
       "label": "Keep it",
       "from": "to-keep",
-      "to": "under-review",
+      "to": "to-research",
       "do": [
         {
           "id": "file",
@@ -665,7 +739,7 @@
       "id": "keep-again",
       "label": "Keep it",
       "from": "to-keep-again",
-      "to": "under-review",
+      "to": "to-research",
       "do": [
         {
           "id": "file-again",
@@ -839,6 +913,42 @@
       ]
     },
     {
+      "id": "nothing-to-research",
+      "label": "Nothing to look up on the web",
+      "from": "to-research",
+      "to": "under-review",
+      "when": "pick.topics == 0"
+    },
+    {
+      "id": "to-look-up",
+      "label": "Topics to look up on the web",
+      "from": "to-research",
+      "to": "researching",
+      "remark": "Taken when the edge above does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none; it has none so that the strip draws the whole course through the research."
+    },
+    {
+      "id": "researched",
+      "label": "Go on to assigning",
+      "from": "researching",
+      "to": "under-review",
+      "do": [
+        {
+          "id": "write-research",
+          "title": "Add what the researcher agent found to the batch's Word document",
+          "action": "openteams.sbir-write-research",
+          "unread": true,
+          "params": {
+            "overview": "{{research.overview}}",
+            "gaps": "{{research.gaps}}",
+            "agent": "{{research.by_name}}",
+            "by_kind": "{{research.by_kind}}",
+            "outside": "{{research.outside}}"
+          },
+          "on_fail": "under-review"
+        }
+      ]
+    },
+    {
       "id": "accept",
       "label": "Accept the batch",
       "from": "under-review",
@@ -951,7 +1061,7 @@
     }
   ],
   "remark": [
-    "The stops (pending, to-load, drafting, to-keep, redrafting, to-keep-again, under-review) are not values of a controlled document's status:",
+    "The stops (pending, to-load, drafting, to-keep, redrafting, to-keep-again, to-research, researching, under-review) are not values of a controlled document's status:",
     "the batch is a draft through all of them, and the edges that close it move it to released. The record page's strip shows the open stop."
   ]
 }

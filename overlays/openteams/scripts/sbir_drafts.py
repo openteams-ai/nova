@@ -3,7 +3,7 @@
 review works through each topic by itself (the step's ``in_parts``): the reading stand-in searches the controlled documents in force for the
 topic and keeps each part of its assessment in the scratchpad, from the words the topic and the best document share, and the review stand-in writes
 the headline, the summary and the ranking from the sections: a plain, honest scripted draft that says it was written without a model, built to pass the same hard rules a model's must.
-The fill's own stand-in is ``sbir_fill.fill_standin``."""
+The fill's own stand-in is ``sbir_fill.fill_standin``. The web researcher's are at the end (``web_standin``, ``web_answer_standin``)."""
 
 import re
 
@@ -167,3 +167,69 @@ def review_standin(ctx):
 
 def _first(text: str) -> str:
     return " ".join(str(text).split())[:200]
+
+
+# ------------------------------------------------------------------------------------------------ the web research
+QUESTIONS = ("Who holds awards for work like this, and for how much?", "What is the state of the art?", "What speaks against pursuing it?")
+
+
+def _web_parts(topic: dict, page: str) -> dict[str, str]:
+    """The parts of one topic's research, scripted: it says it was written without a model, and cites the one page it opened (none when
+    it opened none)."""
+    seen = f"See [the page it opened]({page})." if page else "No page was opened."
+    said = "Written without a model (the stand-in): it opens the first page a search gives and reads no further."
+    return {
+        "questions": "\n".join(f"- [{'x' if page else '-'}] {q}" + ("" if page else " (nothing could be opened)") for q in QUESTIONS),
+        "need": f"The agency asks for: {' '.join(topic['title'].split())[:200]}. {seen}",
+        "prior_awards": f"None was established. {said}", "state_of_art": f"{said} {seen}",
+        "customer": "Not established by the stand-in.",
+        "risks": "Nothing was found against it, which says little: one page was read." if page else "Nothing was looked up.",
+        "open": "Every question needs a reader: the stand-in weighs nothing.",
+        "sources": f"- [The page it opened]({page})" if page else "None: no page was opened."}
+
+
+def web_standin(ctx):
+    """``STANDINS["research:openteams-sbir-research"]``: the researcher's work on one topic with no model. It writes its questions first, searches the
+    web for the topic's title when the step gives it a search, opens the first address the search gave, then writes each part
+    still missing, citing the page it opened. With no search (a server that has none) it opens nothing."""
+    from nova import web_access
+    if not ctx.get("part"):
+        return {"text": "I have what I kept."}
+    topics = _topics(ctx)
+    if not topics:
+        return {"text": "There is no topic here to research."}
+    topic, tools = topics[0], ctx.get("tools") or []
+    results = [r for r in ctx.get("results") or [] if isinstance(r, dict)]
+    key, missing = ctx["part"]["key"], ctx["part"].get("missing") or []
+
+    def write(n, text):
+        return {"name": "scratch_write", "args": {"section": key, "part": n, "text": text}}
+
+    def ran(name):
+        return next((r for r in results if r.get("tool") == name), None)
+    if not results and "questions" in missing:
+        return {"calls": [write("questions", "\n".join(f"- [ ] {q}" for q in QUESTIONS))]}
+    if "web_search" in tools and ran("web_search") is None:
+        return {"calls": [{"name": "web_search", "args": {"query": topic["title"][:200]}}]}
+    found = ran("web_search") or {}
+    hits = web_access.addresses(found.get("text")) if found and not found.get("error") else []
+    if "web_fetch" in tools and hits and ran("web_fetch") is None:
+        return {"calls": [{"name": "web_fetch", "args": {"url": hits[0]}}]}
+    parts = _web_parts(topic, hits[0] if hits and ran("web_fetch") and not ran("web_fetch").get("error") else "")
+    wrote = {(r.get("args") or {}).get("part") for r in results if r.get("tool") == "scratch_write" and not r.get("error")}
+    todo = [n for n in missing if n != "questions" and n not in wrote]
+    if not todo:
+        return {"text": "I have written what I found for this topic."}
+    return {"calls": [write(n, parts[n]) for n in ["questions", *todo] if n in parts]}
+
+
+def web_answer_standin(ctx):
+    """``STANDINS["openteams-sbir-research"]``: the researcher's last answer, scripted: how many topics it worked through, and that nothing was
+    weighed."""
+    got = ctx.get("context") or {}
+    kept, lost = got.get("parts:sections") or [], got.get("parts:not_assessed") or []
+    if not kept and not lost:
+        return {"answer": {}, "escalate": True, "reason": "no topics were shown, so there is nothing to research"}
+    return {"answer": {"overview": f"{len(kept)} of {len(kept) + len(lost)} topic(s) were looked up on the web, each apart from the others.",
+                       "gaps": "Written without a model (the stand-in): nothing here was weighed."},
+            "reason": "written from the sections kept for each topic"}

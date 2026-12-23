@@ -392,6 +392,16 @@
       "help": "the solicitations and topics kept, as they were read, so the month can be checked later"
     },
     {
+      "remark": "show: the same words are at the end of the batch's Word document, where people read and correct them; this copy says which topic each part is about, for the topic's submission",
+      "name": "research",
+      "label": "What was found on the web",
+      "type": "attachment",
+      "accept": ["json"],
+      "by": "workflow",
+      "show": false,
+      "help": "what the researcher agent found on the web about each topic, as it was written into the Word document, by topic"
+    },
+    {
       "name": "outcome",
       "label": "What the batch ended with",
       "type": "text",

@@ -303,8 +303,8 @@ def test_the_test_organization_keeps_the_templates_in_their_own_private_space_an
     roles = sorted(org.pack.scripts.sbir_config.SBIR_ROLES)
     templates, documents = sbir_space(org, "SBIR Templates"), sbir_space(org, "SBIR Documents")
     assert templates and documents and templates["id"] != documents["id"]
-    for space in (templates, documents):
-        assert space["private"] is True and sorted(space["reach_roles"]) == roles   # the templates are read by no more people than the work
+    for space, more in ((templates, []), (documents, ["sbir-researcher"])):   # the work's space is reached by the researcher agent too, which may view nothing in it
+        assert space["private"] is True and sorted(space["reach_roles"]) == sorted([*roles, *more])   # the templates are read by no more people than the work
     assert [d["owned_by"]["reference"] for d in templates_of(org)] == [f"DocumentSpace/{templates['id']}"]
     org.engine.start(org.member("priya"), "openteams-sbir-monthly")
     (batch,) = [b for b in org.records.search("SbirBatch", limit=None)]

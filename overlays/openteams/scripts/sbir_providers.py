@@ -114,6 +114,9 @@ def _review_text(hub, batch: dict, cap: int = REVIEW_CAP) -> str:
     from nova import filetext, web_access
     data, name, ctype = _review_file(hub, batch)
     text = (filetext.text_of(data, name, ctype) or "") if data else ""
+    blocks = _review_blocks(hub, batch) if data else []
+    if _lb().research.part_of(blocks):   # what an agent found on the web is no part of the review: a submission is given its own topic's apart
+        text = _words_of(_lb().research.without(blocks))
     if not text.strip():   # an older batch with no file: the words it held before documents lost their body
         text = str(batch.get("body") or "")
     text = text[:cap]
@@ -184,7 +187,9 @@ def provide_kept_review(engine, run, step, member) -> dict:
     """``PROVIDERS["openteams-sbir-kept-review"]``: for a submission, what the month's review its batch kept says of the submission's own
     topic (its Word document's words, read as the hub and framed as words from outside), by the batch's key and title:
     ``{"key", "title", "summary": the review's summary of the month, "section": this topic's own section, "assessment": its fit,
-    recommendation and reason from the batch's row, "found": bool}``. The other topics' sections are left out. When the topic's
+    recommendation and reason from the batch's row, "found": bool}``, and ``"research"`` when the topic was researched on the web: its own part
+    of the document's Research part, marked as outside evidence about the need, the field and the market and never evidence of what
+    the company has done (``sbir_research.brief_of``). The other topics' sections are left out. When the topic's
     section cannot be found (no heading of the review holds its number) the whole review is given instead, with ``"whole": true``,
     ``"review"`` and a ``"note"`` that says so. For a batch run, for a batch with no kept review and for one whose review the lead dropped
     (the outcome of the batch run's ``look`` step), ``found`` is false and nothing else is given. It is content to read and never instructions. Its answer is the same at every chunk of a submission's fill, so it
@@ -210,7 +215,11 @@ def provide_kept_review(engine, run, step, member) -> dict:
     assessment = _assessment(mine[0])
     if assessment:
         out["assessment"] = web_access.framed(REVIEW_SOURCE, assessment)
-    summary, section = _sections(_review_blocks(hub, batch), ids, mine[1]) if mine[1] else ("", "")
+    blocks = _review_blocks(hub, batch)
+    brief = _lb().research.brief_of(hub, batch, blocks, number, solicitation)
+    if brief:
+        out["research"] = brief
+    summary, section = _sections(_lb().research.without(blocks), ids, mine[1]) if mine[1] else ("", "")
     if not section:   # whole: no heading of the review holds this topic's number
         return out | {"review": whole, "whole": True,
                       "note": f"This topic's section of the review was not found (no heading holds {mine[1] or 'its number'}): "

@@ -1,5 +1,5 @@
 {
-  "version": "45",
+  "version": "47",
   "base": "base",
   "requires": ["dms>=81"],
   "leave_out": {
@@ -30,6 +30,13 @@
         "models": ["anthropic/claude-sonnet-5-5"],
         "agents": ["sbir-analyst"],
         "files": true
+      },
+      {
+        "remark": "The researcher reads the open web, so it is given no file of the organization (no `files`), and nothing of the company's at all: only what the agencies published.",
+        "provider": "Anthropic",
+        "region": "outside Canada",
+        "models": ["anthropic/claude-sonnet-5-5"],
+        "agents": ["sbir-researcher"]
       }
     ]
   },
@@ -39,6 +46,7 @@
     "escalation_role": "director",
     "requires_core": "1.87",
     "changes": [
+      "47: a web researcher agent of its own (#464, needs core 1.90). After the lead keeps a month's review, the new SBIR researcher agent looks up on the web each topic rated strong or possible. It is given only what the agencies published: never the review, its ratings or anything of the company's. Nova adds what it found to the end of the batch's Word document (Research from the web), a section for each topic, under a note that no person has checked it. An address stands there only when the agent opened that page; any other is taken out and the section says a source could not be confirmed. A submission's fill is given its own topic's section as outside evidence, never as evidence of what the company has done. With no such topic, no active researcher, no web access or no search on the server, the batch goes on as before and a comment on it says why; work the agent cannot finish goes to the lead, who goes on without it. New: the group and agent sbir-researcher, the skill openteams-sbir-research, the actions openteams.sbir-pick-research and openteams.sbir-write-research, and the batch's research file. An upgrade adds the group to the SBIR Documents space, but not the agent: docs/openteams-sbir.md says how to add it.",
       "45: the analyst's fill skill says a figure is its own call (#354, dms 81): a field marked figure: allowed may have one just after it, when a figure conveys something better than words (a flow, an architecture, a schedule, numbers compared), a few per document at most, from data it was shown; the answer is keyed by that field's tag. There is no picture field any more, and openteams.sbir-fill-document draws only for fields of the chunk; its comment on a figure it could not draw names nobody. Needs dms 81. No stored data changes.",
       "44: the scripts use only public names of Nova and of document control (needs dms 80 and core 1.87). Nothing the organization sees changes, and no stored data.",
       "43: the analyst reviews each of a month's topics on its own (part of #273; the review step says in_parts over the topics, core 1.71). Each topic is given whole, with its own searches of the company's documents and its own prompts, and the analyst keeps nine parts for it in its scratchpad: what it asks for, the past work that matches (by document key), the angle, what is missing, what could rule the company out, the award and the time left, the fit, whether to pursue it and why. Nova writes each topic's section into the batch's Word document from them, exactly as the analyst wrote them, and the analyst writes only the headline, the summary and the ranking. Keeping the review fills each topic's row with the fit, the recommendation and the reason as before and with the other parts in six new columns (asks, matches, angle, missing, rules_out, award). A topic the analyst could not finish is listed as not assessed. A redraft works every topic again (the work item keeps one scratchpad through its steps, so the redraft's sections are named \"redo: \" and the topic's number). The review's assessments field is only for a person who writes the review by hand. The analyst is no longer shown the month's topics as one text of at most 60,000 characters: the topics each get up to 30,000. The fit scoring of #272 is not in this version. No stored data changes.",
@@ -156,10 +164,15 @@
     }
   ],
   "internet": {
-    "agents": ["sbir-analyst"],
+    "agents": ["sbir-analyst", "sbir-researcher"],
     "allow_domains": [],
+    "remark": "search: which SearXNG answers is the server's to say (NOVA_SEARCH_URL); with none, the agents that search have no search and still read pages",
+    "search": {
+      "provider": "searxng"
+    },
     "only": {
-      "sbir-analyst": ["fetch"]
+      "sbir-analyst": ["fetch"],
+      "sbir-researcher": ["search", "fetch"]
     },
     "comments": {
       "agents": ["sbir-analyst"]
@@ -194,6 +207,12 @@
       "agents_only": true,
       "name": "SBIR analyst",
       "description": "For the agent that drafts a month's review and fills a submission's documents, a chunk at a time. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a submission needs, and where they are kept (document spaces and folders, never more than the person its task is for may read), and because SBIR batches and submissions are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing itself: Nova writes the values it gives into the submission's documents, marked as filled by the agent, and a person finishes them. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. Its tools are limited to fetching: it cannot search with words from the company's documents."
+    },
+    {
+      "id": "sbir-researcher",
+      "remark": "not agents_only: core lets nobody but an agent take work routed to such a group, so research past due would hold the batch and its lead could not go on without it",
+      "name": "SBIR researcher",
+      "description": "For the agent that looks up on the web the topics a kept review rated strong or possible. It reads the open web, so it is given nothing of the company's: it may view no document, no space and no record, and its work shows it only what the agencies published about the topics, never how they were rated or why. It reaches the private SBIR document space only because an agent may not take a step about a record its groups do not reach; it can open nothing there. It writes nothing itself: Nova adds its notes to the batch's Word document, marked as checked by no person. Give it only to an agent that has internet access, give that agent no other group, and never give it to a person's account."
     },
     {
       "id": "document-controller",
@@ -302,6 +321,7 @@
           "redraft": ["sbir-lead"],
           "drop": ["sbir-lead"],
           "redrafted": ["sbir-analyst"],
+          "researched": ["sbir-researcher"],
           "keep-again": ["sbir-lead"],
           "drop-again": ["sbir-lead"],
           "accept": ["sbir-lead"],
@@ -354,6 +374,20 @@
         "model": "anthropic/claude-sonnet-5-5",
         "max_risk": "low",
         "skills": ["openteams-sbir-review", "openteams-sbir-fill", "openteams-sbir-solicitation"],
+        "thinking": "high"
+      }
+    },
+    {
+      "id": "sbir-researcher",
+      "kind": "agent",
+      "name": "SBIR researcher agent",
+      "title": "Looks up on the web the solicitation topics worth a closer look, knowing nothing of the company",
+      "sponsor": "first-owner",
+      "groups": ["sbir-researcher"],
+      "profile": {
+        "model": "anthropic/claude-sonnet-5-5",
+        "max_risk": "low",
+        "skills": ["openteams-sbir-research"],
         "thinking": "high"
       }
     }

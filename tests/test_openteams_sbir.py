@@ -468,13 +468,13 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
                     "openteams.sbir-accept-batch", "openteams.sbir-use-template", "openteams.sbir-new-template", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
                     "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-supersede-profile",
-                    "openteams.sbir-write-table", "openteams.sbir-read-assignees"}
-    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile"}   # the review and the filled chunk, written unread into the record's own files
+                    "openteams.sbir-write-table", "openteams.sbir-read-assignees", "openteams.sbir-pick-research", "openteams.sbir-write-research"}
+    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-write-research"}   # the review, the research and the filled chunk, written unread into the record's own files
     assert {"openteams-sbir-review", "openteams-sbir-fill", "openteams.sbir-start"} <= set(m.guards) and "openteams.sbir-withdraw-start" not in m.guards
     assert {"openteams-sbir-review", "openteams-sbir-fill"} <= set(m.standins)
     assert "openteams.sbir-collect" in m.ticks and m.ticks["openteams.sbir-collect"]["every"] >= 30
     assert {"openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review"} <= set(m.outside_read)
-    pack = SimpleNamespace(outside_read={k: "x" for k in ("openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review")}, outside={}, unread=m.unread,
+    pack = SimpleNamespace(outside_read={k: "x" for k in ("openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review", "openteams-sbir-research-topics")}, outside={}, unread=m.unread,
                            unread_read=m.unread_read, internet={"agents": ["x"], "mcp": []})
     life = {"openteams-sbir-batch": {"draft", "review", "released", "retiring", "superseded", "discarded"},   # the controlled document's statuses
             "openteams-sbir-submission": {"drafting", "review", "approved", "released", "withdrawn"}}       # the package's
@@ -482,7 +482,7 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
         wf = workflows.parse(m.workflow_sources[wid])
         for st in wf.steps:
             st._resolve = m.step_takers   # who takes each step's work: the overlay's access lists (a step names no role)
-        assert web_access.work_problems(wf, frozenset({"sbir-analyst"}), pack, frozenset(life[wid])) == [], wid
+        assert web_access.work_problems(wf, frozenset({"sbir-analyst", "sbir-researcher"}), pack, frozenset(life[wid])) == [], wid
         # a step that reads a stranger's words is outside work whoever holds the role: an agent that is not a web agent is barred
         assert web_access.has_outside_work(wf, frozenset({"sbir-analyst"}), pack)
 
@@ -519,7 +519,7 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
         if m.get("kind") == "agent":
             assert not set(m.get("groups") or []) & {"sbir-lead", "sbir-manager", "sbir-sme"}, m["id"]
     assert overlay["organization"]["sbir"]["stand_in"] is True and "lead" not in overlay["organization"]["sbir"]
-    assert list(members) == ["sbir-analyst"] and agent["sponsor"] == "first-owner"   # the overlay names no person: they come from Tapas
+    assert list(members) == ["sbir-analyst", "sbir-researcher"] and agent["sponsor"] == members["sbir-researcher"]["sponsor"] == "first-owner"   # the overlay names no person: they come from Tapas
 
 
 def test_the_overlay_names_its_groups_and_types_in_the_organization_s_own_words():
@@ -529,7 +529,7 @@ def test_the_overlay_names_its_groups_and_types_in_the_organization_s_own_words(
     own = {r["id"]: r for r in pack.roles if r["id"].startswith("sbir-")}
     assert {k: v["name"] for k, v in own.items()} == {
         "sbir-lead": "SBIR lead", "sbir-manager": "SBIR manager", "sbir-sme": "SBIR subject-matter expert",
-        "sbir-analyst": "SBIR analyst"}
+        "sbir-analyst": "SBIR analyst", "sbir-researcher": "SBIR researcher"}
     assert all(v.get("description") for v in own.values())
     assert not hasattr(pack, "role_words") and pack.type_words == {}   # its own, not a module's words set without replacing them
     assert not [g for m in pack.modules for g in m.roles if g["id"].startswith("sbir-")]   # none of them is a module's
@@ -1874,7 +1874,7 @@ def test_the_demo_makes_the_private_sbir_documents_space_and_a_started_batch_is_
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     team = openteams_org(monkeypatch)
     [space] = [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents"]
-    assert space["private"] is True and sorted(space["reach_roles"]) == sorted(_lib(team).config.SBIR_ROLES)
+    assert space["private"] is True and sorted(space["reach_roles"]) == sorted(_lib(team).config.WORK_ROLES)   # the researcher agent's too, for its step about a batch
     assert not [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Submissions"]
     team.engine.start(team.member("priya"), "openteams-sbir-monthly")
     [b] = batches(team)
@@ -3430,11 +3430,11 @@ def test_the_monthly_collection_leaves_the_roles_a_document_controller_set_on_th
     version = read(firm, ref)["meta"]["versionId"]
     firm._lib.pages.ensure_space(firm, priya, cfg)
     assert read(firm, ref)["meta"]["versionId"] == version
-    # a space that lists none is given the four
+    # a space that lists none is given the four and the researcher agent's
     bare = {k: v for k, v in read(firm, ref).items() if k != "reach_roles"}
     firm.records.update("DocumentSpace", ref.split("/", 1)[1], bare)
     firm._lib.pages.ensure_space(firm, {"id": "hub", "kind": "automation", "name": "Nova"}, cfg)   # nobody reaches it: Nova's own hand fills it in
-    assert read(firm, ref)["reach_roles"] == SBIR_FOUR
+    assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher"]
 
 
 def test_a_hub_installed_before_the_space_listed_roles_is_given_them_by_the_overlay_s_upgrade(firm):
@@ -3445,7 +3445,7 @@ def test_a_hub_installed_before_the_space_listed_roles_is_given_them_by_the_over
     assert "openteams-1-sbir-space-roles" in firm.pack.upgrades
     firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") or [] if u != "openteams-1-sbir-space-roles"])
     firm.run_pack_upgrades()
-    assert read(firm, ref)["reach_roles"] == SBIR_FOUR and read(firm, ref)["private"] is True
+    assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher"] and read(firm, ref)["private"] is True
     assert ref in [f"DocumentSpace/{r['id']}" for r in firm.search_records(ethan, "DocumentSpace", limit=None)]
     assert firm.db.events.find_one({"action": "organization.upgrade_applied", "data.upgrade": "openteams-1-sbir-space-roles"})
 

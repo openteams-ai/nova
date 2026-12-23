@@ -17,10 +17,11 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 | SBIR batch (`SbirBatch`, key `SBIRB`), a kind of the document control module's `Document`, kept in its month's `Topics` folder (below) | "SBIR topics: December 2026": one month's new topics, who leads the review, and one document: a Word file ("Topics, summary and review"), made from the monthly summary template (below): a note on who drafted and who kept it, then the template's fields (the month, the number of new topics, their programs, the lead and the date), a table of the month's topics (one row a topic: its number as a link, title, agency, program, closing date, the analyst's fit, recommendation and reason once the review is kept, the Assignee drop-down the lead picks from, and the key of the submission made for it), the summary of what people decided and the review. The batch also holds a `topics` table, Nova's own copy of what was collected, written by the workflow alone and shown nowhere. It is a draft while the analyst and the lead work, and released, signed by the lead ("I close this month's batch": the batch has no read-and-understood signature), when it closes |
 | SBIR submission (`SbirPackage`, key `SBIR`, as in SBIR-12), a kind of the document control module's `DocumentPackage`, kept in the `Submissions` folder of its batch's month | The complete submission for one topic: a package of the documents of the released "SBIR submission template", made when the lead accepts the batch and kept by the topic's SME. It holds the topic's fields (the batch it was picked from, the topic's number, solicitation, agency, branch, program, phase, closing date, link, the analyst's fit and reason), its SME and manager, when it was submitted and the agency's answer. The record is the package: there is no other record for the topic. It is a draft while the analyst agent and the SME fill it, in review for management and then for document control, released when document control releases it, or withdrawn |
 | `openteams-sbir-monthly` | The clock opens the month's batch on the first (the clock does nothing when the month already has a batch, so a tick never makes a duplicate; a lead may start it by hand at any time, and there is no limit of one batch a month: the first run keeps the plain label, "December 2026", and each further run is labelled "December 2026-1", "December 2026-2" ... by `batch_label` in `sbir_config.py`, kept in the batch's `run` field. All of a month's runs share the month's folders. A batch's topics are those no earlier batch holds, so a further run in a month finds only what is new since) |
-| `openteams-sbir-batch` | Collecting, the analyst's review written into the batch's Word file, the lead keeping it, the lead assigning the topics in the table of its Word file and accepting the batch (a submission for each assigned topic) or rejecting it |
+| `openteams-sbir-batch` | Collecting, the analyst's review written into the batch's Word file, the lead keeping it, the researcher agent looking up on the web the topics worth a closer look (below, "The web research"), the lead assigning the topics in the table of its Word file and accepting the batch (a submission for each assigned topic) or rejecting it |
 | `openteams-sbir-submission` | A submission's own workflow, started when it is made: the analyst agent fills it one chunk of one document at a time, the SME finishes it, management signs it off for the agency, document control signs its release, the lead submits it and records the agency's answer, and the withdrawals (below) |
 | `sbir-lead`, `sbir-manager`, `sbir-sme` | The people's groups. They reach the private SBIR space (below: the space lists the four SBIR groups itself, so no other private space is open to them) and may view, create, edit, delete and move the records of the scheme `sbir` (the agencies); put people only in them. The lead and each SME also need `document-author` to write on a batch or a submission |
 | `sbir-analyst`, `openteams-sbir-review`, `openteams-sbir-fill` | The agent's group and skills. The group reaches the private SBIR space so the analyst can do its batch and submission work, and may read SBIR batches and submissions as company documents |
+| `sbir-researcher`, `openteams-sbir-research` | The researcher agent's group and skill. It searches the open web and reads nothing of the company's. The group is meant for that agent alone (it does not say `agents_only`: the lead could then not take over research that is past due), is in no list that views, creates or edits anything, and reaches the SBIR Documents space only so that the agent may take its one step about a batch there |
 | `openteams-sbir-batches`, `openteams-sbir-submissions` | The views of each |
 | Agency (`Agency`, key `AGY`), a kind of the core's `Subject` | The agency a solicitation comes from (name; code: DOE, NSF, NASA), the one thing the organization's work is about, as every organization names one. Until the organization has Agency records, the `organization.sbir.agencies` setting names the agencies; a submission links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
 
@@ -35,7 +36,7 @@ the agency's answer is recorded on the submission in its `result` field while it
 
 | Batch | Is |
 |---|---|
-| Collecting topics, Waiting for the export, Being reviewed, Being redrafted, Assigning topics | Draft, the stage a stop of the workflow |
+| Collecting topics, Waiting for the export, Being reviewed, Being redrafted, Being researched, Assigning topics | Draft, the stage a stop of the workflow |
 | Released | Released at every close: topics accepted, all rejected, released without topics (each a decision of the lead, signed by the lead), or no new topics found (no one decides, so there is no signature) |
 
 ### A submission's states
@@ -175,7 +176,7 @@ provider must be a web agent: `web_access.plain_role_problems`), limited by `int
 `internet.comments` lets answer an @ of it on batches and submissions. Asked in a comment inside the batch's Word document, it answers in that comment's thread there. Each of its steps is a low-risk task whose state has one way
 out, to a person's own decision on the draft (for a submission, to the SME's review of every field, then management's and document control's signatures).
 
-On the one edge out of each drafting step (the review and its redraft, and each chunk of a submission) the workflow runs one
+On the one edge out of each drafting step (the review and its redraft, the web research, and each chunk of a submission) the workflow runs one
 automation that says `unread = true`, the core's one exception to "a person decides first" (`web_access.work_problems`; an
 action the overlay lists in `UNREAD`, each parameter one placeholder over that step's output): `openteams.sbir-write-draft` writes the review straight into the batch's Word file
 while the batch is a draft, and `openteams.sbir-fill-document` writes a chunk's answers straight into a submission's document while it is a draft. The batch's file is written under
@@ -193,12 +194,46 @@ reads" shows none of the draft's words. Then, for the batch, a person decides:
 Release still needs people: the lead signs the batch, and for a submission management and document control sign. A hard rule (`GUARDS`) holds the review: every topic assessed once and no
 other, only addresses the solicitations gave, only documents it found cited as `[[KEY]]`, no picture or HTML. The submission has its own hard rule, below.
 
+## The web research
+
+When the lead keeps the review (the first draft or a second one), an automation (`openteams.sbir-pick-research`) counts the topics the
+review rated strong or possible. With some, the batch goes to **Being researched**, where the SBIR researcher agent looks each one up on the
+open web, and then to Assigning topics. It goes straight to Assigning topics, with a comment on the batch that says no topic was
+researched and why, when the review rated none so, when the group holds no active agent, when the server lets no agent read the web
+(`NOVA_ALLOW_INTERNET`), or when no web search is set up (`NOVA_SEARCH_URL`, the address of the SearXNG that answers; the overlay names the
+provider, not the address). A dropped review is never researched. At most 20 topics are researched, the strong ones first; the document names the rest.
+
+**What the agent is given.** Only what the agencies published of those topics: number, title, solicitation, dates, address and
+description (the provider `openteams-sbir-research-topics`). Not how the review rated a topic, why, what past work matches, or
+any other word of the analyst's, the lead's or the company's. Its step names no `sources`, its entry under the hosted models has no `files`, its group may view
+nothing, and core shows an agent only its own steps of a run and only its own sections of a work item's scratchpad. What it searches for goes to
+outside search engines, and all it could put there is public already. The one thing it can work out is that the topics it was given are the ones somebody
+wants to know more about. `tests/test_openteams_sbir_research.py` tries every page, tool and file as this agent.
+
+**What it writes.** For each topic, a section of its scratchpad named `research: ` and the topic, with eight parts: the questions it set itself, the
+need, related awards and who holds them, the state of the art, who would use it and who would buy it, the evidence against pursuing it, what could not be
+found, and the sources. It is asked again until each of its questions is answered or dropped with a reason. Then the edge's unread automation,
+`openteams.sbir-write-research`, adds a part, **Research from the web**, to the end of the batch's Word document: a section for each topic with the
+same headings each time, under a note that an agent which reads the web wrote it, that no person has checked it, and that nothing in it says what the
+company has done. The review and the topics table with its drop-downs are not touched. The batch keeps the same words by topic (its `research` file).
+
+**Sources.** An address reaches the document only if the agent opened that page in this step. The agent is told once of any other; one
+that is still there is taken out, and "(a source could not be confirmed)" stands in its place. That an address was opened does not show that the page says what the agent
+wrote: open it before you rely on it. Pictures, HTML, headings and record links of the agent's never reach the document.
+
+**It never holds a batch.** Work the agent passes up goes to the lead, and a lead may take over work past due (four hours), who goes on without filling
+anything in: what the agent had kept by then is added under its name, and when it had kept nothing, nothing is written. When the write fails, the batch goes on to Assigning topics and the lead is
+shown the agent's overview there.
+
+**What a submission gets.** The analyst agent that fills a submission is given its own topic's section, as it stands in the batch's document (so what the
+lead corrected or took out holds), without the agent's questions, at most 12,000 characters, marked as outside evidence that never shows what the company has done.
+
 ## How the analyst fills a submission
 
 A submission has about 350 fields over its documents, too many for one answer. The analyst agent fills it one chunk of one document at a time: at most 30 fields, or 24,000 characters of form, in a call. A topic takes about 15 to 25 calls. Each call is shown:
 
 - the topic, as outside words (the provider `openteams-sbir-topic`);
-- this topic's section of the kept monthly review (`openteams-sbir-kept-review`);
+- this topic's section of the kept monthly review, and its section of the web research when it was researched (`openteams-sbir-kept-review`);
 - the company's released documents, as sources, read as the submission's SME may read them (the analyst searches them and reads more of one, and cites a document by its key);
 - the chunk's form (the dms provider `dms-next-to-fill`): each field's tag, title and the words around it, and its guidance (the template's own instructions for it, while the field still shows them, on one line and at most 400 characters), from the first draft document that has a field still to fill;
 - a digest of what the package already says, cut at 12,000 characters, so that names and numbers agree from one document to the next.
@@ -348,8 +383,26 @@ the model for the agent under Settings, hosted models, or the server has no key)
 a setting or environment variable name: whoever looks after the server is the one who changes it. To show it with data in it, load a
 saved organization (README, "Showing Nova").
 
+### An organization that runs an earlier version
+
+An upgrade adds groups, settings, code and new skills, and proposes changed workflows and types; it adds no agent. To bring version 47 into force:
+
+1. On the server, set `NOVA_SEARCH_URL` to a SearXNG address, and `NOVA_ALLOW_INTERNET` as for the analyst. Without them all else works, and each batch says that no topic was researched.
+2. `nova overlay review --as <policy owner>`, then `nova overlay upgrade --as <another policy owner>`, then restart Nova. This brings the group **SBIR researcher**, the
+   skill, the web and model settings and the code. At the restart the group is added to the SBIR Documents space (`openteams-2-sbir-researcher-reach`), unless
+   someone took the analyst's group off that space; then add it there by hand.
+3. Add the agent before its workflow: `nova member add sbir-researcher "SBIR researcher agent" --kind agent --sponsor <person> --group sbir-researcher --as <member admin>`
+   (the id must be `sbir-researcher`: the web and model settings name it). When it asks for a second approval: `nova member approve-groups sbir-researcher --as <another policy owner>`.
+4. Its profile: `nova member profile sbir-researcher --model anthropic/claude-sonnet-5-5 --max-risk low --skill openteams-sbir-research --as <policy owner>`, approved
+   with `nova member approve-profile sbir-researcher <version> --as <another policy owner>`. Set its thinking to high on its page.
+5. Approve what the upgrade proposed, in this order: the type `SbirBatch` (it gains the `research` file), then the skill `openteams-sbir-fill`, then the workflow
+   `openteams-sbir-batch`, each by a policy owner other than the one who upgraded.
+
+Batches already under way stay on the version of the workflow they started with, and are not researched.
+
 ## Changes
 
+- 2026-12-23 (web research by an agent of its own, #464; overlay `version` 47, needs core 1.90): after the lead keeps a month's review, the SBIR researcher agent looks up on the web the topics rated strong or possible, given only what the agencies published, and Nova adds what it found to the end of the batch's Word document under a note that no person has checked it ("The web research", above). A submission's fill is given its own topic's section as outside evidence. Nothing is researched when there is no such topic, no agent, no web access or no search, and the batch says so. An organization that upgrades adds the agent by hand ("Starting it").
 - 2026-12-22 (figures under a field's words, #354; overlay `version` 45, needs the dms module at version 81): a submission's documents hold no picture fields. The analyst agent's fill skill says a figure is its own call: a field marked `figure: allowed` may have one just after it, keyed by that field's tag, when a figure conveys something better than words, from data it was shown, a few per document at most. `openteams.sbir-fill-document` draws only for fields of the chunk, and its comment on a figure it could not draw names nobody.
 - 2026-12-21 (every blank says why, #360 and #363; overlay `version` 37, needs the dms module at version 74 and core 1.80): the analyst agent's skill no longer keeps a commitment, an eligibility, legal or security statement or a choice of person for a person: it leaves a field empty only when what it was shown does not give the answer. The new output `notes` says why each empty field is empty and what to check, and `openteams.sbir-fill-document` writes each note into the document as a comment at the field. The fill's guard refuses an agent's empty field that no note covers. `gaps` is only for what concerns a chunk as a whole, the chunk's comment no longer lists the fields for a person, and one closing comment counts what is left for a person by document. No stored data changes.
 - 2026-12-20 (the website's CSV, issue 125; overlay `version` 42): collection reads SBIR.gov's topic search for real. `scripts/sbir_source.py` has `connect_site` (a public outside service for `https://www.sbir.gov`, allowed to submit the form on `/topics` and nothing else) and `fetch_export` (presses the Download button with status Open, the agencies followed and the program when exactly one, and reads the CSV with `parse_export`). `_step` tries it first, in one read; a failure (a refusal, or a file that is not a topic export) is kept in the batch's collection state, so it is not asked again, and the API is the second try in the same tick; the attached export stays the third. No stored data changes; `stand_in` is as it was.
