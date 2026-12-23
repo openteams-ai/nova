@@ -725,10 +725,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 **({"web_agent": True} if self.hub.is_web_agent(me) else {})}
 
     def api_inbox(self, req):
-        return {"items": self.hub.engine.inbox(req["me"], include_ineligible=req["query"].get("all") == "1")}
+        return {"items": [self.hub.engine.item_given(req["me"], i) for i in self.hub.engine.inbox(
+            req["me"], include_ineligible=req["query"].get("all") == "1")]}
 
     def api_queue(self, req):
-        return {"items": self.hub.engine.queue(req["me"])}
+        return {"items": [self.hub.engine.item_given(req["me"], i) for i in self.hub.engine.queue(req["me"])]}
 
     def api_context(self, req, iid):
         """What the item shows, and ``seen``: the hash a decision on it signs (send it back with the decision)."""
@@ -736,6 +737,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return {**ctx, "seen": self.hub.engine.shown_digest(req["me"], iid)}
 
     def api_item_verb(self, req, iid, verb):
+        return self.hub.engine.item_given(req["me"], self._item_verb(req, iid, verb))   # the item as whoever did it may see it
+
+    def _item_verb(self, req, iid, verb):
         me, eng, b = req["me"], self.hub.engine, self.body_json(req)
         if verb == "claim":
             return eng.claim(me, iid)
@@ -3355,12 +3359,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if note:  # the step says in a line where the earlier work's answers are (the record's own file, say)
             worked = {s.id for s in wf.steps}
             rest = {k: v for k, v in rest.items() if k.split(".", 1)[0] not in worked}
-        if rest or note:  # an earlier step's answer, said in words as its draft would be
+        off = (ctx.get("internet") or {}).get("off") or ""   # the step can be done without the web, and is now
+        if rest or note or off:  # an earlier step's answer, said in words as its draft would be
             said = {k: eng.said_fields(run, wf, k) for k, v in rest.items() if isinstance(v, dict)
                     and k in {s.id for s in wf.steps}}
             (up if read_out else parts).append(
                 f'<details class="section"{" open" if read_out or not on_record else ""}><summary><b>What this step reads'
                 f'</b></summary><div class="card">' + (f'<p class="context-note">{e(note)}</p>' if note else "")
+                + (f'<p class="context-note">{e(off)}</p>' if off else "")
                 + (self._context(rest, wf, me, said) if rest else "") + '</div></details>')
         if ctx.get("draft"):
             by = ctx["draft"].get("by")

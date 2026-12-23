@@ -149,7 +149,9 @@ class FlowDetails:
         if w.not_by:
             items.append({"k": "Not by", "t": _list([self._not_by(ctx, n) for n in w.not_by])})
         if w.internet:
-            items.append({"k": "May read the web", "t": _list(w.internet)})
+            items.append({"k": "May read the web", "t": _list(w.internet), **(
+                {"s": "While this server's internet access is off, an agent does it without the web, and says so."}
+                if w.internet_optional else {})})
         if w.instructions:
             items.append({"t": "What it is told to do" if w.kind in ("task", "gate") else "About it",
                           "more": w.instructions.strip()})

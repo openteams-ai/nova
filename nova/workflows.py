@@ -448,6 +448,9 @@ class Step:
     # (``nova/web_access.py``); and, on an edge's automation, that it sends the agent's words unread (the workflow's
     # check, ``web_access.work_problems``, says where that may be)
     internet: list = field(default_factory=list)
+    # beside ``internet``: the step can be done without the web. While the server's internet access is off an agent takes it with no
+    # internet tool, and is told so, as is whoever reads what it wrote; without it such a step waits for a person
+    internet_optional: bool = False
     unread: bool = False
     # the organization's own documents an agent doing this step may search and read (``nova/sources.py``: a list of
     # ``{kind, ref | type, in_use?}``), and whom it searches for (``sources_for``: a member, a template as ``assign_to``)
@@ -718,7 +721,7 @@ def parse(source: str, catalog=None) -> Workflow:
             outcome_when=dict(raw.get("outcome_when") or {}), outcome_labels=dict(raw.get("outcome_labels") or {}),
             route=[list(r) for r in raw.get("route") or []] if isinstance(raw.get("route") or [], list) else [],
             internet=list(raw.get("internet") or []) if isinstance(raw.get("internet") or [], list) else [None],
-            unread=raw.get("unread") is True)
+            internet_optional=raw.get("internet_optional") is True, unread=raw.get("unread") is True)
         step.sources, more = _step_sources(raw, kind, step, where)
         problems += more
         step.scratch, more = _step_scratch(raw, kind, where)
@@ -757,6 +760,10 @@ def parse(source: str, catalog=None) -> Workflow:
         if step.internet and (kind != "task" or step.block):
             problems.append(f"{where}: internet is for a plain skill task an agent does, never a decision, a block or "
                             f"an automation")
+        if "internet_optional" in raw and (raw["internet_optional"] is not True or not step.internet):
+            problems.append(f"{where}: internet_optional is true, beside internet (the step can be done without the web, "
+                            f"so an agent takes it while the server's internet access is off), or left out")
+            step.internet_optional = False
         if "unread" in raw and (raw["unread"] is not True or kind != "automation"):
             problems.append(f"{where}: unread is true, on an automation of an edge (it sends an agent's words as they "
                             f"are, and says so)")

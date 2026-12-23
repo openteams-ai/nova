@@ -6,7 +6,11 @@ a transcript in a run's input, lab values in an event. So step data carries the 
 * a task or gate step carries the classes in its ``context``, plus those of the step it reviews (transitively);
 * an automation, a run's input, and an event that starts workflows carry every class the workflow reads.
 
-A member sees step data only if they may read every class it carries. Everything else about the run (who did what,
+A member sees step data only if they may read every class it carries. An agent sees less: only the data of the steps whose work
+it may take, and of those its own steps name whole in their ``context`` (``Viewer._agent_steps``), whatever classes the rest
+carry. One run may have an agent that reads the organization's documents and another that searches the web, and what the first
+found must not reach the second through the run, the track or a work item. An automation is nobody's work, so its parameters are
+no agent's to see. Everything else about the run (who did what,
 when, because of what) stays visible: that is the audit, and it holds no record content. Signatures stay visible.
 
 A field may have a data class of its own (``data_class`` on the field: a visit's reason is restricted, its time is
@@ -503,13 +507,33 @@ class Viewer:
         except KeyError:
             return False, ["unknown step"]
         classes = step_classes(wf, step)
+        if self.me and self.me.get("kind") == "agent" and step_id not in self._agent_steps(wf):
+            return False, [*self.missing(classes), self.NOT_ITS_WORK]
         return self.may_read_classes(classes), self.missing(classes)
 
+    NOT_ITS_WORK = "work that is another's"   # why an agent is not shown a step it does not do
+
+    def _agent_steps(self, wf: Workflow) -> set[str]:
+        """The steps an agent may see the data of: those whose work it may take (a task for its groups that agents may do, by a
+        skill it has), and those one of them lists whole in its ``context`` or reviews. A ``context`` entry that names one field of
+        a step (``review.summary``) discloses that field, which the step's own view gives it, and nothing else of the step."""
+        key = ("agent", id(wf))
+        if key not in self._wf:
+            skills = (self.me.get("profile") or {}).get("skills") or []
+            out: set[str] = set()
+            for s in wf.steps:
+                if s.kind == "task" and self.hub.engine._agent_capability(s) in skills and self.hub.takes_work(self.me, s):
+                    out |= {s.id, *s.context, *([s.review_of] if s.review_of else [])}
+            self._wf[key] = (wf, out)
+        return self._wf[key][1]
+
     def full(self, wf: Workflow) -> bool:
-        """Whether the member may read everything the workflow reads (then a run's path tells them nothing new)."""
+        """Whether the member may read everything the workflow reads (then a run's path tells them nothing new); for an agent, also
+        whether every step is one it may see."""
         key = ("full", id(wf))
         if key not in self._wf:
-            self._wf[key] = (wf, self.may_read_classes(workflow_classes(wf)))  # wf kept: its id stays its own
+            self._wf[key] = (wf, self.may_read_classes(workflow_classes(wf)) and (
+                (self.me or {}).get("kind") != "agent" or all(self.step_visible(wf, s.id)[0] for s in wf.steps)))  # wf kept: its id stays its own
         return self._wf[key][1]
 
     def edge_visible(self, wf: Workflow, edge_id: str) -> bool:
@@ -581,7 +605,7 @@ class Viewer:
             ok, missing = self.step_visible(wf, sid)
             masked = not ok or (action == "step.skipped" and sid in self.conditional(wf) and not self.full(wf))
             if masked:
-                missing = missing or self.missing(workflow_classes(wf))
+                missing = missing or self.missing(workflow_classes(wf)) or [self.NOT_ITS_WORK]
                 return {**ev, "subject": "step", "data": {"hidden": f"{self.HIDDEN_STEP}: {', '.join(missing)}"}}
         if data and self._names_kept(ev, data):
             # the event, or the run it belongs to, names a record out of the member's reach somewhere in its data (an

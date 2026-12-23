@@ -423,7 +423,7 @@ no tools are named, so it gives none" as a warning to owners: on the command lin
 on a plain skill task, for a group a web agent is in. Its work goes in two stages. In the first the agent has only the tools
 the step names, at most 100 calls and 24000 characters of results in all, and its own words in that stage are thrown away.
 A page may be fetched only at an address the step has already seen: in a search result, in a page it fetched, or in the
-step's own context. This keeps what it knows from leaving in an address. A long page comes in parts: `web_fetch` takes a `start`
+step's own context; the newest 200 addresses found are kept, so one a late search finds may always be read. This keeps what it knows from leaving in an address. A long page comes in parts: `web_fetch` takes a `start`
 (a character offset into the page's text), each part's last line says where the next one starts while more remains, and the
 page is fetched once for the step visit and kept in memory only, never written. In the second the agent answers the step as any
 step is answered, given what it read, framed as untrusted. Nova puts a mark of its own on that answer (`outside`: how many

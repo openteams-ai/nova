@@ -117,7 +117,7 @@ STEP_TOOLS = ("search", "fetch")
 MCP_TOOL = re.compile(r"mcp:[a-z][a-z0-9_-]{0,31}")
 MAX_CALLS = 100        # tool calls in one step: a backstop against a loop; the characters read are the real limit
 MAX_TOTAL = 24000      # characters of results, in all, in one step
-MAX_SEEN = 200         # addresses kept on the item
+MAX_SEEN = 200         # addresses of results kept on the item: the newest
 URL = re.compile(r"https?://[^\s\"'<>\)\]\}]+")
 
 
@@ -375,7 +375,8 @@ def _workflows(pack, quick: bool = False) -> dict:
 def web_roles_of(pack) -> frozenset:
     """The roles web agents hold, as the pack names them (a hub reads its own members: ``Hub.web_roles``)."""
     web = set(config(pack).get("agents") or ())
-    return frozenset(r for p in pack.all_parts() for m in p.members if m.get("id") in web
+    parts = pack.all_parts() if web and hasattr(pack, "all_parts") else ()
+    return frozenset(r for p in parts for m in p.members if m.get("id") in web
                      for r in m.get("roles") or [])
 
 
@@ -756,7 +757,7 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
     names ``internet``, or that reads a provider in ``pack.outside``. For outside work W in state S:
 
     * W is low risk, a plain skill step (no block, no ``for_each``); one that names ``internet`` is for a role a web
-      agent holds, and an ``mcp:<id>`` it names is a server the pack approves;
+      agent holds or is declared with (:func:`web_roles_of`), and an ``mcp:<id>`` it names is a server the pack approves;
     * S has exactly one edge E, with no ``when`` and no automation that diverts or says where a failure goes, and
       E has no automation (the exception below);
     * E leads to a state T all of whose work is for a person only (:func:`person_only`), and each piece of it lists W's
@@ -825,7 +826,9 @@ def work_problems(wf, web_roles, pack, lifecycle=frozenset()) -> list[str]:
         if w.block or w.for_each:
             problems.append(f"{at}: an agent reads outside words here, so it is a plain skill step: no block and no "
                             f"for_each")
-        if w.internet and not set(w.takers) & set(web_roles):
+        # who could take it: a group a web agent is in now, or one the organization's files put a web agent in that is not made
+        # yet (its agents are made one at a time). This sentence alone counts those; what is outside work goes by ``web_roles``
+        if w.internet and not set(w.takers) & (set(web_roles) | web_roles_of(pack)):
             problems.append(f"{at}: names internet, but no agent with internet access is in a group that takes it")
         for name in w.internet:
             if name.startswith("mcp:") and name[4:] not in servers:
@@ -1003,7 +1006,7 @@ def unread_declared(pack) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------ taking the work
-_CHECKED: dict = {}   # (workflow source digest, roles, outside, unread, servers, record states) -> its problems: the check is pure
+_CHECKED: dict = {}   # (workflow source digest, roles, declared roles, outside, unread, servers, record states) -> its problems: the check is pure
 
 
 def checked(hub, wf, web_roles=None) -> list[str]:
@@ -1011,7 +1014,7 @@ def checked(hub, wf, web_roles=None) -> list[str]:
     roles = frozenset(web_roles if web_roles is not None else hub.web_roles())
     states = states_for(hub, wf, roles)   # a type's lifecycle changes by a reviewed version: it is part of the key
     key = (hashlib.sha256((wf.source or f"{wf.id}\n{wf.steps!r}\n"
-                          + json.dumps(wf.shape, sort_keys=True, default=str)).encode()).hexdigest(), roles, tuple(sorted(outside_of(pack))),
+                          + json.dumps(wf.shape, sort_keys=True, default=str)).encode()).hexdigest(), roles, web_roles_of(pack), tuple(sorted(outside_of(pack))),
            json.dumps(unread_of(pack), sort_keys=True, default=str),
            tuple(m["id"] for m in (getattr(pack, "internet", None) or {}).get("mcp", [])), tuple(sorted(states)))
     got = _CHECKED.get(key)
@@ -1038,9 +1041,28 @@ def work_barred(hub, member: dict, item: dict, wf, step, *, taking: bool = True)
                 f"decision, so it is given none of its work: {bad[0]}")
     if not outside_kind(step, hub.web_roles() | {r for r in member.get("roles") or []}, outside_of(hub.pack)):
         return "this step is not one an agent that reads outside words may take"
-    if taking and step.internet and not server_allows():
+    if taking and waits_for_web(step):
         return "internet access is off on this server, so this step waits for a person"
     return None
+
+
+def waits_for_web(step) -> bool:
+    """Whether the step waits for a person because the server's internet access is off: it names ``internet`` and does not say
+    ``internet_optional`` (that it can be done without the web)."""
+    return bool(getattr(step, "internet", None) and not getattr(step, "internet_optional", False) and not server_allows())
+
+
+def without_web(step) -> bool:
+    """Whether an agent does the step without the web now: it says ``internet_optional`` and the server's internet access is off."""
+    return bool(getattr(step, "internet", None) and getattr(step, "internet_optional", False) and not server_allows())
+
+
+# said to the agent, in its instructions, and to the people on the step: the web was not read, and the answer must not say it was
+WITHOUT_WEB = ("You have no web access this time: internet access is off on this server, so you can search for nothing and read no "
+               "page, whatever the instructions above say about the web. Do the step from what else you are given. Never say or "
+               "suggest that you searched the web or read a page, and where the answer would have come from there, say that the "
+               "web was not looked at.")
+WITHOUT_WEB_SAID = "Internet access is off on this server, so an agent does this step without the web."
 
 
 def step_tools(hub, agent: dict, step) -> list[dict]:
@@ -1060,6 +1082,18 @@ def step_tools(hub, agent: dict, step) -> list[dict]:
 def addresses(text) -> list[str]:
     """The web addresses in a text, in order, each once."""
     return list(dict.fromkeys(m.group(0).rstrip(".,;:") for m in URL.finditer(str(text or ""))))
+
+
+def addresses_in(data) -> list[str]:
+    """The web addresses in the texts of what a step is given (a table, a list, their names and values), in order, each once. Each
+    text is read as it is written: in the JSON of it, an address at the end of a line would run on into the next one."""
+    if isinstance(data, dict):
+        found = [u for k, v in data.items() for u in (*addresses(k), *addresses_in(v))]
+    elif isinstance(data, (list, tuple, set)):
+        found = [u for v in data for u in addresses_in(v)]
+    else:
+        found = addresses(data)
+    return list(dict.fromkeys(found))
 
 
 # ------------------------------------------------------------------------------------------------ what it may write

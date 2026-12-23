@@ -12015,6 +12015,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         notes += web_access.unread_in(new, self.pack)  # what it sends from an agent's words without a person reading them
         for s in new.steps:
             o = old_steps.get(s.id)
+            if s.internet_optional and (not o or not o.internet_optional):
+                notes.append(f"'{s.title}' can be done without the web: while this server's internet access is off, an agent does "
+                             f"it with no search and no page, and its draft says so.")
             if s.internet and (not o or o.internet != s.internet):
                 notes.append(f"'{s.title}' lets an agent read {', '.join(s.internet)}: what it brings back goes to a "
                              f"person to decide on before anything is saved or sent.")

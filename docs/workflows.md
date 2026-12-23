@@ -991,6 +991,11 @@ with a button per edge (unsigned).
 - `"internet": ["search", "fetch", "mcp:<server id>"]`: what an agent that reads the web may read for this step, and only a
   plain skill task for a group a web agent is in may say it. It is read in a first stage of at most 100 calls and 24000 characters,
   of addresses the step has already seen, before the agent answers. See "An agent that reads outside words" below.
+- `"internet_optional": true` (beside `internet` only): the step can be done without the web. While the server's internet access is
+  off, a step that names `internet` waits for a person; one that says this is still done by an agent, which is given no internet
+  tool, is told that it has no web access this time and must not claim to have searched, and whose draft says to the person who
+  reads it that the web was not looked at. Leave it out where an answer without the web would be worth nothing: the step then
+  waits. It stays outside work, with every rule of it.
 - `"sources": ["type:Document@in_use", "tree:DocumentFolder/ab12", "record:Type/id"]` (plain skill tasks): the organization's own
   documents an agent doing this step may search and read, in the forms `type:Type`,
   `tree:Type/id`, `record:Type/id` and `files:Type/id` (`nova/sources.py`). See "Sources on a step" below. A broad `type:Type` source leaves out a record its type ticks as a pattern (`pattern_field`) and what a pattern package holds; naming such a record (`record:`, `tree:`) still reads it.
@@ -1002,7 +1007,7 @@ with a button per edge (unsigned).
   through a list in parts" below.
 - `people_role`: when an agent's work here goes back to people (its sponsor rejected it, or the agent gave it up),
   it goes to this group (a workflow the overlay writes names it; a module's names none, and the work goes to the groups that
-  may take its exits). A step that reads the web (`internet`) goes to it (when a person is in it), for people only, while the server's internet
+  may take its exits). A step that reads the web (`internet`, without `internet_optional`) goes to it (when a person is in it), for people only, while the server's internet
   access is off, and work already waiting for the agent's groups then may be taken by this group's members.
 - `"assign_to": "{{run.record.generalPractitioner}}"`: offered first to that member (still only if eligibility
   allows). It may name an agent: the work goes to it when it is in the groups that may take the state's exits and could take the work (its
@@ -1067,6 +1072,14 @@ who may not see the item does not see it.
 
 - **Limits.** A part holds at most 8,000 characters; a section 20,000, in at most 12 parts; an item 100 sections and 500,000
   characters in all, and 500 writes. A write that would pass one is refused in words and changes nothing.
+- **Each agent its own (core 1.90).** One item walks the steps of a run, so several agents may write on its scratchpad. An agent
+  is given only the parts it wrote itself, at any step, and those written at the step it is on (so one that takes a step over goes
+  on from what was done). What another agent kept at another step is not listed, read, counted or named to it, and a part it
+  may not see cannot be replaced. The limits are still the whole item's: give two steps' sections names of their own.
+- **And the rest of the run.** The same holds for what a step answered: an agent that asks for the run, the track, the queue or
+  the item is given the data of the steps whose work it may take, and of a step its own step lists whole in `context` (`"review"`,
+  not `"review.summary"`, which gives that field alone). Of any other step, and of every automation, it is told that it was done, not
+  what it said. What people see does not change.
 - **On the track.** Each write is `agent.scratch` on the item: the section, the part and its size, never the words. A refused call
   is there too, with why.
 
@@ -1087,6 +1100,8 @@ conclusions are kept there.
   step gives a fresh count to at most `max` + 2 starts (the 2 for an element started again after a crash; a release and
   re-claim inside the visit is the same visit), so a step's reading is at most (`max` + 2) times what one element may read.
   An element that starts past that is not assessed, with why.
+- Each element has web addresses of its own (core 1.90): it may read a page its own text or the rest of what the step is given
+  names, or one its own searches and pages find, and starts with none an earlier element found.
 - After each prompt the runner checks which notes of the element's section are still missing and asks for them, up to `prompts`
   prompts. An element still missing notes then is **not assessed**, with why, as is each element past `max`, one without a `key`,
   with a key a section cannot be named by, or whose key an earlier element has. A run that starts again does not work an element
