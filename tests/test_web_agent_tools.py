@@ -58,6 +58,38 @@ def test_a_search_gives_only_the_results_on_the_allowed_domains_framed_and_is_on
     assert "(no results)" in call_tool(h, WEB, "web_search", {"query": "none"})["body"]
 
 
+def test_the_model_is_told_which_search_engines_did_not_answer_and_a_search_that_failed_is_told_as_failed(
+        team, fakes, internet_on, monkeypatch):
+    from nova import internet as real
+    h = team
+    internet(h, monkeypatch, search=SEARCH, allow_domains=["example.org"])
+    failed = type("Failed", (type("InternetError", (Exception,), {}),), {})
+
+    def answers(*rows, silent=""):
+        hits = real.Hits(rows)
+        hits.silent = silent
+        return lambda q, cfg, *, limit=8: hits
+
+    def fails(q, cfg, *, limit=8):
+        raise failed('this is not "nothing found": search engines did not answer: alpha (timeout)')
+    fake = sys.modules["nova.internet"]
+    fake.search = answers({"title": "One", "url": "https://example.org/1", "snippet": "x"}, silent="alpha (timeout)")
+    out = call_tool(h, WEB, "web_search", {"query": "tides"})
+    assert not out.get("error") and "1. One" in out["body"]
+    assert out["body"].count("(These search engines did not answer, so there may be more to find: alpha (timeout))") == 1
+    assert out["body"].index("alpha (timeout)") > out["body"].index("1. One")
+    fake.search = answers({"title": "Else", "url": "https://other.example/1", "snippet": "x"}, silent="alpha (timeout)")   # none it may read
+    said = call_tool(h, WEB, "web_search", {"query": "tides"})["body"]
+    assert "(no results)" in said and "did not answer" in said
+    fake.search = answers()
+    said = call_tool(h, WEB, "web_search", {"query": "tides"})["body"]
+    assert "(no results)" in said and "did not answer" not in said
+    fake.search = fails
+    out = call_tool(h, WEB, "web_search", {"query": "tides"})
+    assert out["error"] and 'not "nothing found"' in out["body"] and "alpha (timeout)" in out["body"] and "(no results)" not in out["body"]
+    assert [e["status"] for e in events(h, kind="search")] == ["ok", "ok", "ok", "failed"]
+
+
 def test_a_search_with_no_domains_listed_gives_every_result(team, fakes, internet_on, monkeypatch):
     internet(team, monkeypatch, search=SEARCH)
     sys.modules["nova.internet"].search = lambda q, cfg, *, limit=8: [

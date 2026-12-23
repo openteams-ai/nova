@@ -560,8 +560,35 @@ def _clean(text, limit: int) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip()[:limit]
 
 
-def search(query: str, cfg: dict, *, limit: int = 8) -> list[dict]:
-    """Ask the organization's SearXNG instance. Returns ``[{"title", "url", "snippet"}]``, at most `limit`."""
+MAX_SILENT = 6         # search engines named among those that did not answer (the rest are counted)
+SILENT_ROOM = 120      # characters their names and reasons may take in all
+
+
+class Hits(list):
+    """What a search found, and in ``silent`` the engines that did not answer it, in words ("" when every one did)."""
+    silent = ""
+
+
+def _silent(rows) -> str:
+    """SearXNG's ``unresponsive_engines`` (a list of ``[name, reason]``) in words: "alpha (timeout), beta (CAPTCHA) and 2 more"; ""
+    for none. The names and reasons are words from outside: letters, digits and a few marks, short, and few of them."""
+    found = []
+    for r in rows if isinstance(rows, (list, tuple)) else []:
+        r = r if isinstance(r, (list, tuple)) else [r]
+        name, why = ([re.sub(r"[^\w .:-]+", " ", _clean(x, 200)).strip()[:30].strip() for x in r[:2]] + ["", ""])[:2]
+        found.append((name or "an engine without a name") + (f" ({why})" if why else ""))
+    named: list[str] = []
+    for one in found[:MAX_SILENT]:
+        if named and len(", ".join([*named, one])) > SILENT_ROOM:
+            break
+        named.append(one)
+    more = len(found) - len(named)
+    return ", ".join(named) + (f" and {more} more" if more else "")
+
+
+def search(query: str, cfg: dict, *, limit: int = 8) -> Hits:
+    """Ask the organization's SearXNG instance. Returns ``[{"title", "url", "snippet"}]``, at most `limit`, with the engines that did
+    not answer in ``silent`` (:class:`Hits`). Nothing found while an engine did not answer is a failure, not an answer: it says so."""
     cfg = cfg or {}
     s = cfg.get("search") or {}
     provider = str(s.get("provider") or "none").strip().lower()
@@ -591,7 +618,8 @@ def search(query: str, cfg: dict, *, limit: int = 8) -> list[dict]:
         data = json.loads(body.decode("utf-8", errors="replace"))
     except ValueError:
         raise Failed("the search instance did not answer with JSON") from None
-    out: list[dict] = []
+    out = Hits()
+    out.silent = _silent(data.get("unresponsive_engines")) if isinstance(data, dict) else ""
     cap = max(0, int(limit))
     for r in (data.get("results") or []) if isinstance(data, dict) else []:
         if not isinstance(r, dict):
@@ -603,4 +631,6 @@ def search(query: str, cfg: dict, *, limit: int = 8) -> list[dict]:
             continue
         out.append({"title": _clean(r.get("title"), 300), "url": link,
                     "snippet": _clean(r.get("content") or r.get("snippet"), 600)})
+    if not out and cap and out.silent:
+        raise Failed(f"this is not \"nothing found\": search engines did not answer: {out.silent}")
     return out
