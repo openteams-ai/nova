@@ -10056,17 +10056,33 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def package_as_signed(self, member: dict, ref: str, sig: dict) -> dict[str, dict]:
         """The records a package governed when it was signed (``sig``: one of ``signatures``), each as it stood then (the
-        version the manifest pins), as ``member`` may read them: ``{ref: record}``. A record they may not read, or one that
-        has no such version, or is withheld from them (``reachable``), is left out."""
+        version the manifest pins, where it was kept then), as ``member`` may read them: ``{ref: record}``. A record they
+        may not read, or one that has no such version, or is withheld from them (``reachable``), is left out."""
         out = {}
         for c, m in (sig.get("manifest") or {}).items():
             ctype, cid = c.split("/", 1)
             row = self.db.record_versions.find_one({"type": ctype, "id": cid, "version": m["version"]}, fields=["data"])
             if row and self.may_read(member, ctype):
-                seen = self.redact(member, row["data"])
+                seen = self.redact(member, self._placed_as_signed(c, row["data"], m, sig.get("seq")))
                 if self.reachable([seen]):   # one withheld from the member's reach is left out, as in any list
                     out[c] = seen
         return out
+
+    def _placed_as_signed(self, ref: str, data: dict, m: dict, seq: int | None) -> dict:
+        """The version ``data`` of a record a manifest pins (``m``: its ``version`` and ``digest``), kept where it was when the
+        signature ``seq`` was given. Moving a record makes no version (``place``), so one moved after its last version is
+        still, in that version, where it was before; the digest signed covers where it was. When the version alone is not what
+        was signed, the last move before the signature is put on it, and taken only if that is."""
+        rt = self.record_type_for_reading(ref.split("/", 1)[0])
+        if rt is None or not rt.owner or seq is None or m.get("digest") in (self._own_digest(data), self._own_digest(data, notes=True)):
+            return data
+        move = self.db.events.find_one({"subject": {"$in": self.refs_of(ref)}, "action": "record.moved", "seq": {"$lt": seq}},
+                                       sort=[("seq", DESC)])
+        if move is None:
+            return data
+        moved = schema.put(data, rt.owner["path"], move["data"]["to"])
+        moved = {k: v for k, v in self.owner_follows_parent(rt, data, moved).items() if v is not None}
+        return moved if m.get("digest") in (self._own_digest(moved), self._own_digest(moved, notes=True)) else data
 
     def _carried_by(self, ref: str, version: int, run: str | None) -> bool:
         """Whether every version of a record after ``version`` (0: from its first) was written by ``run``: the work
