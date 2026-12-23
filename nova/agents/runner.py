@@ -281,6 +281,9 @@ def fit_context(context: dict, room: int) -> dict:
 
 # ------------------------------------------------------------------------------- fitting a step's prompt to the window
 ANSWER_EXTRA = 1500    # characters kept of a prompt's room for the lines the runner adds when the answer is made from what was read
+FIT_TO = 0.6           # of the room for an element's conversation, what is kept when it is passed (:func:`fit_conversation`)
+RESULT_LEFT_OUT = ("(left out to make room: this result is no longer in the conversation. What you wrote of it is in your scratchpad; make "
+                   "the call again if you need its words.)")
 MIN_KEPT = 200         # characters of a search result worth keeping: a result cut to less is left out
 FRAME_END = "[END OF DOCUMENT TEXT]"
 _PASSAGE = re.compile(r"ref (\S[^,\n]*), passage (\d+) of (\d+)\)")   # the line a search hit names its passage by (nova/sources.py)
@@ -361,6 +364,38 @@ def fit_results(results: list[dict], room: int) -> tuple[list[dict], int, int]:
         kept.append(one)
         left -= _wide(one) + 12
     return kept[::-1], 0, cut
+
+
+def fit_conversation(messages: list[dict], room: int) -> list[dict]:
+    """``messages`` as much as fits ``room`` characters: ``messages`` itself while they do. Past it the oldest tool results give their
+    words up, one after another, until what is left takes :data:`FIT_TO` of the room, so that it is seldom done (each time, a
+    provider's cache of the conversation starts again); each says that it was left out. The results of the last reply go last, and are cut
+    first to what there is room for. The calls, the asking and what the agent said are never touched: when they alone are too much
+    the model refuses it, in words, and the work goes to a person."""
+    size = lambda m: len(m.get("body") or "") + len(json.dumps(m.get("args") or {}, default=str)) + 60  # noqa: E731 - its marks
+    total = sum(map(size, messages))
+    if total <= room:
+        return messages
+    out, aim = list(messages), int(room * FIT_TO)
+    tools = [i for i, m in enumerate(out) if m["role"] == "tool"]
+    last = {i for i in tools if out[i].get("round") == out[tools[-1]].get("round")} if tools else set()
+    for i in [i for i in tools if i not in last]:
+        if total <= aim:
+            return out
+        if len(out[i]["body"]) > len(RESULT_LEFT_OUT):
+            total -= len(out[i]["body"]) - len(RESULT_LEFT_OUT)
+            out[i] = {**out[i], "body": RESULT_LEFT_OUT}
+    if total > room and last:
+        share = max(0, room - (total - sum(len(out[i]["body"]) for i in last))) // len(last)
+        for i in last:
+            text = out[i]["body"]
+            if len(text) > share:
+                end = text.rstrip().rsplit("\n", 1)[-1]      # a framed text keeps its closing line, a document's or the web's
+                framed = ("\n" + end) if end in (FRAME_END, web_access.END.strip()) else ""
+                keep = share - 80 - len(framed)     # the words that say so, and the frame's end
+                out[i] = {**out[i], "body": text[:keep] + f"\n(cut to make room: the first {keep:,} of {len(text):,} characters)" + framed
+                          if keep >= MIN_KEPT else RESULT_LEFT_OUT}
+    return out
 
 
 def left_out_words(once: int, dropped: int, cut: int, total: int, context_cut: int, chars: int) -> str:
@@ -772,6 +807,7 @@ class AgentRunner:
             calls = out.get("calls") or []
             if not calls:
                 break
+            at = len(messages)   # the calls of one reply stay together (``models.rounds``)
             for call in calls:
                 if len(results) >= srcs.MENTION_CALLS:
                     break
@@ -786,7 +822,7 @@ class AgentRunner:
                 results.append({"tool": name, "args": args, "text": text, "error": bad,
                                 **{k: got[k] for k in ("searched", "found", "withheld") if k in got}})
                 messages.append({"role": "tool", "id": call.get("id") or f"call-{len(results)}", "tool": name,
-                                 "args": args, "body": text, "error": bad})
+                                 "args": args, "body": text, "error": bad, "round": at})
                 if got.get("edit"):
                     results[-1]["edit"] = got["edit"]
                 elif got.get("plan_problems"):
@@ -897,6 +933,7 @@ class AgentRunner:
             calls = out.get("calls") or []
             if not calls:
                 break
+            at = len(messages)   # the calls of one reply stay together (``models.rounds``)
             for call in calls:
                 if len(results) >= RESEARCH_CALLS:
                     break
@@ -909,7 +946,7 @@ class AgentRunner:
                 text, bad = str(got.get("body") or ""), bool(got.get("error"))
                 results.append({"tool": name, "args": args, "text": text, "error": bad})
                 messages.append({"role": "tool", "id": call.get("id") or f"call-{len(results)}", "tool": name,
-                                 "args": args, "body": text, "error": bad})
+                                 "args": args, "body": text, "error": bad, "round": at})
                 refused = refused + 1 if got.get("refused") else 0
                 if got.get("spent") or refused >= 2:  # the step has read all it may, or the model keeps asking for
                     return results                    # what is refused: the answer is made from what it has
@@ -1096,6 +1133,8 @@ class AgentRunner:
         used = {"reading": 0, "scratch": 0}
         allowed = lambda: ((reading if used["reading"] < cfg["calls"] else []) +   # noqa: E731
                            (pad_tools if used["scratch"] < cap else []))
+        room_of = getattr(self.gateway, "text_room", None)   # the model's window, less what each request carries besides the conversation
+        room = room_of(spec, len(system) + len(json.dumps(reading + pad_tools))) if room_of else None
         missing, left, prompts = [x for x in notes if x not in held], [], 0
         while prompts < cfg["prompts"] and allowed():   # a prompt with no tool left to use asks for nothing
             prompts += 1
@@ -1104,6 +1143,8 @@ class AgentRunner:
                 offered = allowed()
                 if not offered:
                     break
+                if room is not None:
+                    messages = fit_conversation(messages, room)
                 try:
                     out = self.gateway.chat(me, system, messages, offered, {
                         "step": step, "context": {**others, "element": element}, "results": list(results),
@@ -1119,6 +1160,7 @@ class AgentRunner:
                         messages.append({"role": "agent", "body": out["text"]})
                     break
                 stop = False
+                at = len(messages)   # the calls of one reply stay together (``models.rounds``)
                 for call in calls:
                     name, args = str(call.get("name") or ""), call.get("args") if isinstance(call.get("args"), dict) else {}
                     kind = "scratch" if name in SCRATCH_TOOLS else "reading"
@@ -1135,7 +1177,7 @@ class AgentRunner:
                         text, bad = str(got.get("body") or ""), bool(got.get("error"))
                         results.append({"tool": name, "args": args, "text": text, "error": bad})
                     messages.append({"role": "tool", "id": call.get("id") or f"call-{len(messages)}", "tool": name,
-                                     "args": args, "body": text, "error": bad})
+                                     "args": args, "body": text, "error": bad, "round": at})
                     refused = refused + 1 if got.get("refused") else 0
                     if got.get("spent"):   # the hub says the element has read all it may: no more reading calls for it
                         used["reading"] = cfg["calls"]
