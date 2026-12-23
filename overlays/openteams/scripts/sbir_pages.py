@@ -58,16 +58,22 @@ def templates_space_of(hub, cfg: dict) -> dict | None:
     return _space_named(hub, cfg.get("templates_space"))
 
 
+def space_roles(templates: bool) -> list[str]:
+    """The groups an SBIR space lists as reaching it: the four SBIR ones, and for the space the work is in the researcher agent's too
+    (it takes a step about the batch there; it may view nothing in it)."""
+    return list(_lb().config.SBIR_ROLES if templates else _lb().config.WORK_ROLES)
+
+
 def fill_roles(hub, actor, space: dict, templates: bool = False) -> dict:
     """The SBIR space, private and listing the SBIR roles when it lists none (a space made before it listed roles, or before it
     could). A list that is there is the document controllers' to change (dropping one role, say) and is left as it is: only
-    an empty or missing one is filled in, and nothing here compares the list with the four roles. Returns the space as it is
+    an empty or missing one is filled in, and nothing here compares the list with the SBIR groups. Returns the space as it is
     after."""
     if hub.record_type("DocumentSpace").field("reach_roles") is None:
         return space
     want = {"private": True, **({"holds_templates": True} if templates and hub.record_type("DocumentSpace").field("holds_templates") else {})}
     if not list(space.get("reach_roles") or []):
-        want["reach_roles"] = list(_lb().config.SBIR_ROLES)
+        want["reach_roles"] = space_roles(templates)
     if all(space.get(k) == v for k, v in want.items()):
         return space
     return hub.update_record(actor, f"DocumentSpace/{space['id']}", {**space, **want})
@@ -76,13 +82,13 @@ def fill_roles(hub, actor, space: dict, templates: bool = False) -> dict:
 def ensure_space(hub, actor, cfg: dict, owner: str = "", which: str = "space") -> dict:
     """The space: found, or made as a private document space with one line saying what is in it. A space that is found and is not private
     is made so (SBIR work is private: only the SBIR roles, which the space lists itself, and who it lists see what is in it);
-    one that lists no roles gets the four SBIR roles, and a list a document controller changed is left alone. A name that is a key and
+    one that lists no groups gets the SBIR ones (:func:`space_roles`), and a list a document controller changed is left alone. A name that is a key and
     finds nothing cannot be made: said in words. ``which``: ``"space"`` (where each month's work is filed) or ``"templates_space"``
     (where the SBIR templates are kept: private with the same roles, so they are read by no more people than the work). ``owner`` is not
     used (a space has no keeper); it stays so a caller that gives it still works."""
     templates = which == "templates_space"
     found = (templates_space_of if templates else space_of)(hub, cfg)
-    roles = list(_lb().config.SBIR_ROLES)
+    roles = space_roles(templates)
     if found is not None:
         return fill_roles(hub, actor, found, templates)
     name = cfg[which]

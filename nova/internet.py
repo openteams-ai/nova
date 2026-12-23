@@ -519,7 +519,8 @@ def _kind(content_type: str) -> str:
 def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 20, https_only: bool = False) -> dict:
     """GET a page and give it as readable text.
 
-    Returns ``{"url": final url, "status", "content_type", "title", "text", "truncated"}``. Raises :class:`Blocked` for
+    Returns ``{"url": final url, "status", "content_type", "title", "text", "truncated"}``, and ``"unread": True`` where ``text`` only
+    says why the page was not read (a scanned PDF, a picture). Raises :class:`Blocked` for
     a URL or host that is refused (at any redirect; with ``https_only``, any hop that is not https) and :class:`Failed` for a request that did not work."""
     cfg = cfg or {}
     final, status, headers, body, truncated = _get(
@@ -533,10 +534,12 @@ def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 2
     if (kind == "html" and not ctype.strip() and b"\x00" in body[:1024]
             and body[:2] not in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         kind = "other"  # no type given and binary: not text (a UTF-16 page with a byte-order mark is text)
+    unread = False
     if kind == "pdf" or body[:5] == b"%PDF-":
         from nova import filetext  # the hub's own reader of a PDF's text layer (pypdf)
         text = filetext.text_of(body, "page.pdf", "application/pdf") if not truncated else None
         if text is None:
+            unread = True
             text = "[a PDF, not read: " + ("it is longer than the size limit]" if truncated
                                            else "it has no text layer, or could not be opened]")
         title = ""
@@ -545,11 +548,11 @@ def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 2
     elif kind == "text":
         title, text = "", _tidy(_decode(body, ctype)) if "json" not in ctype else _decode(body, ctype).strip()
     else:
-        title, text = "", f"[{ctype.split(';', 1)[0].strip() or 'unknown type'}: not text, not read]"
+        unread, title, text = True, "", f"[{ctype.split(';', 1)[0].strip() or 'unknown type'}: not text, not read]"
     if len(text) > MAX_TEXT:
         text, truncated = text[:MAX_TEXT], True
     return {"url": final, "status": status, "content_type": ctype.split(";", 1)[0].strip().lower(),
-            "title": title, "text": text, "truncated": truncated}
+            "title": title, "text": text, "truncated": truncated, **({"unread": True} if unread else {})}
 
 
 # ------------------------------------------------------------------------------------------------- search

@@ -5,18 +5,19 @@ fills field by field before the SME finishes it, a manager signs it off, documen
 programs and words, who leads, and the space the batches sit in are the overlay's settings (``[organization.sbir]``).
 
 What it holds: ``ACTIONS`` (open the month's batch, read an export, write the analyst's draft review into the record's own
-Word document, keep it or drop it, accept a batch (one submission for each topic the lead assigned in the table of its Word document), fill a chunk of a
+Word document, keep it or drop it, pick the topics to research on the web and write what the researcher agent found, accept a batch (one submission for each topic the lead assigned in the table of its Word document), fill a chunk of a
 submission's documents with the analyst's answers, write the closed batch's summary into its Word document, tell the lead and the managers of a withdrawal
 or the agency's answer),
-``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a submission's kept review), ``GUARDS`` (the hard
+``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a submission's kept review; what the researcher is shown: the topics alone), ``GUARDS`` (the hard
 rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
 ``TICKS`` (the collection, every 60 seconds, one page at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
 hold what these call.
 
 The agent only drafts. What it reads of a stranger's words reaches it through ``OUTSIDE`` (below), so the core checks that every
-step of it leads to a person's own decision (``nova/web_access.py``), and nothing is made or moved before that. The writes before
-it are ``UNREAD``'s: the review, as the agent wrote it, into the draft record's own Word document, under a note that no person has
-checked it, for the lead to keep, send back or drop; and its answers to one chunk of the fields of a submission's documents
+step of it leads to a person's own decision (``nova/web_access.py``), and nothing is made or moved before that. The researcher agent reads the open web, so
+it is given nothing of the company's or the analyst's (``sbir_research.py``). The writes before a person reads
+are ``UNREAD``'s: the review, as the agent wrote it, into the draft record's own Word document, under a note that no person has
+checked it, for the lead to keep, send back or drop; what the researcher found, into a part of its own of the same draft; and the analyst's answers to one chunk of the fields of a submission's documents
 (``sbir_fill.act_fill_document``) into that submission's draft documents, what it could not answer marked ``{REQUIRES INPUT}`` in red,
 for the SME and then a manager and document control to read there before anything is released."""
 
@@ -33,6 +34,8 @@ ACTIONS = {"openteams.sbir-open-batch": _act("collect", "act_open_batch"), "open
            "openteams.sbir-stop-collecting": _act("collect", "act_stop_collecting"),
            "openteams.sbir-write-draft": _act("pages", "act_write_draft"),
            "openteams.sbir-keep-review": _act("pages", "act_keep_review"),
+           "openteams.sbir-pick-research": _act("research", "act_pick_research"),
+           "openteams.sbir-write-research": _act("research", "act_write_research"),
            "openteams.sbir-fill-document": _act("fill", "act_fill_document"),
            "openteams.sbir-accept-batch": _act("assign", "act_accept_batch"),
            "openteams.sbir-use-template": _act("assign", "act_use_template"),
@@ -66,6 +69,14 @@ ACTION_PARAMS = {
         {"name": "person", "label": "Kept by", "type": "string", "help": "the person who keeps it, normally {{<step>.by_name}} (\"a person\" when not given)"},
         {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the draft when its agent read words from outside (kind web or words)"},
         {"name": "blank", "label": "Drop the draft", "type": "boolean", "help": "true: the batch's draft is dropped and its document says the month's topics alone"},
+    ],
+    "openteams.sbir-pick-research": [],
+    "openteams.sbir-write-research": [
+        {"name": "overview", "label": "Overview", "type": "text", "help": "what the research found across the topics, {{<step>.overview}}; each topic's own part is written from the agent's scratchpad"},
+        {"name": "gaps", "label": "What it could not establish", "type": "text", "help": "what the researcher could not establish, {{<step>.gaps}}; written at the end of the part"},
+        {"name": "agent", "label": "Written by", "type": "string", "help": "the researcher agent's name, normally {{<step>.by_name}}; said in the note on what it wrote"},
+        {"name": "by_kind", "label": "Written by (kind)", "type": "string", "help": "{{<step>.by_kind}}: \"person\" when a person finished the step in the agent's place: what the agent had kept by then is written, and nothing when it had kept nothing"},
+        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the answer when its agent read words from outside (kind web or words)"},
     ],
     "openteams.sbir-fill-document": [
         {"name": "fields", "label": "Answers", "type": "json", "help": "the analyst's answers, one line each, TAG | value, with [[DOC-12]] citations; text or a list of lines, {{<step>.fields}}"},
@@ -161,25 +172,38 @@ def _provide_kept_review(engine, run, step, member):
     return scripts.sbir_providers.provide_kept_review(engine, run, step, member)   # noqa: F821
 
 
-PROVIDERS = {"openteams-sbir-batch": _provide_batch, "openteams-sbir-topic": _provide_topic, "openteams-sbir-kept-review": _provide_kept_review}
+def _provide_research_topics(engine, run, step, member):
+    return scripts.sbir_research.provide_topics(engine, run, step, member)   # noqa: F821
+
+
+PROVIDERS = {"openteams-sbir-batch": _provide_batch, "openteams-sbir-topic": _provide_topic, "openteams-sbir-kept-review": _provide_kept_review,
+             "openteams-sbir-research-topics": _provide_research_topics}
 
 # What the core's check of outside work reads (nova/web_access.py): the providers whose words strangers wrote. A step an agent
 # does that reads one is outside work, so its answer is only a draft a person decides on. openteams-sbir-kept-review is listed too: it carries
 # the kept review, itself made of words from outside. Written as a literal table: it is read with ast, never run.
 OUTSIDE = {"openteams-sbir-batch": "the titles and descriptions of solicitation topics (SBIR and STTR ones, for instance), written by the agencies and whoever republished them",
            "openteams-sbir-topic": "the title and description of one solicitation topic (an SBIR or STTR one, for instance) and its solicitation, written by the agency",
-           "openteams-sbir-kept-review": "the batch's kept review of a month's topics, made of words from outside"}
+           "openteams-sbir-kept-review": "the batch's kept review of a month's topics, made of words from outside, and what an agent found on the web about one of them",
+           "openteams-sbir-research-topics": "the titles and descriptions of the solicitation topics to research (SBIR and STTR ones, for instance), written by the agencies and whoever republished them"}
 
 # The automations that may carry an outside-work step's answer before a person has read it (nova/web_access.py): the one unread
-# automation on the edge out of each of the analyst's steps. The review's writes the draft, as the agent wrote it, into the draft
+# automation on the edge out of each of the agents' steps. The review's writes the draft, as the agent wrote it, into the draft
 # record's own Word document, under a note that no person has checked it; the person's next step reads it there and keeps it, asks
-# for another draft or drops it. The submission's writes the agent's answers into the submission's draft documents and nothing
+# for another draft or drops it. The research's adds what the researcher found on the web to the end of the same draft document, for the
+# lead to read while assigning the topics. The submission's writes the agent's answers into the submission's draft documents and nothing
 # else; the SME's finishing and the two signatures follow, and nothing is made, moved or released before. A literal table, read
 # with ast, never run.
 UNREAD = {"openteams.sbir-write-draft": {
               "params": ["title", "body", "assessments", "gaps", "agent", "by_kind", "outside"],
               "words": "writes the analyst agent's review, as it wrote it, into the batch's own Word document while the batch is a draft, "
                        "under a note that no person has checked it, for the lead to keep, send back or drop"},
+          "openteams.sbir-write-research": {
+              "params": ["overview", "gaps", "agent", "by_kind", "outside"],
+              "words": "adds what the researcher agent found on the web about each topic, as it wrote it, at the end of the batch's own Word document "
+                       "while the batch is a draft, under a note that an agent which reads the web wrote it and no person has checked it, every "
+                       "address it had not opened taken out, and keeps the same words on the batch by topic, for the lead to read while assigning "
+                       "the topics"},
           "openteams.sbir-fill-document": {
               "params": ["fields", "notes", "gaps", "figures", "agent", "by_kind", "outside"],
               "words": "writes the fields the analyst agent answered, as it answered them, into the one draft document of the submission "
@@ -211,7 +235,11 @@ def _template_guard(values, ctx, hub=None):
     return scripts.sbir_assign.guard_pick(values, ctx, hub=hub)   # noqa: F821
 
 
-GUARDS = {"openteams-sbir-review": _review_guard, "openteams-sbir-fill": _fill_guard, "openteams-sbir-template": _template_guard,
+def _research_guard(values, ctx, hub=None):
+    return scripts.sbir_research.guard_research(values, ctx, hub=hub)   # noqa: F821
+
+
+GUARDS = {"openteams-sbir-review": _review_guard, "openteams-sbir-research": _research_guard, "openteams-sbir-fill": _fill_guard, "openteams-sbir-template": _template_guard,
           "openteams.sbir-start": _start_guard}
 
 
@@ -228,7 +256,16 @@ def _research_standin(ctx):
     return scripts.sbir_drafts.research_standin(ctx)   # noqa: F821
 
 
+def _web_standin(ctx):
+    return scripts.sbir_drafts.web_standin(ctx)   # noqa: F821
+
+
+def _web_answer_standin(ctx):
+    return scripts.sbir_drafts.web_answer_standin(ctx)   # noqa: F821
+
+
 STANDINS = {"openteams-sbir-review": _review_standin, "openteams-sbir-fill": _fill_standin,
+            "openteams-sbir-research": _web_answer_standin, "research:openteams-sbir-research": _web_standin,
             "research:openteams-sbir-review": _research_standin, "research:openteams-sbir-fill": _research_standin}
 
 
