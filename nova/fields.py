@@ -6,6 +6,7 @@ checked here, never executed.
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date, datetime
 
@@ -226,7 +227,8 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
             continue
         try:
             if typ in ("text", "string", "member"):
-                val = str(val).strip()
+                # an answer that should be JSON written as text may come as the object itself: its JSON, not Python's words for it
+                val = json.dumps(val, ensure_ascii=False) if typ == "text" and isinstance(val, dict) else str(val).strip()
                 if typ == "string" and "\n" in val:
                     val = " ".join(val.split())
                 limit = f.get("max_length") or (20000 if typ == "text" else 500)
