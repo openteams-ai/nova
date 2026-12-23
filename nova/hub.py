@@ -11734,7 +11734,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except wfmod.DefinitionError as exc:
             raise Invalid("the workflow no longer validates", exc.problems) from None
         meaning = meaning or f"I approve version {version} of the {wf.title} workflow"
-        self._check_hand_over(wf)
+        self._check_hand_over(wf, self._workflow_in_force(wid))
         with self.db:
             unread = web_access.unread_in(wf, self.pack)
             self._activate("workflow", actor, wid, version, row, meaning,
@@ -11743,13 +11743,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._upgrades_after(actor)  # records of its type that nothing walks yet are picked up now
         return {"workflow_id": wid, "version": version}
 
-    def _check_hand_over(self, wf) -> None:
+    def _workflow_in_force(self, wid: str) -> wfmod.Workflow | None:
+        """The workflow's version in force, or None: there is none, or it does not pass today's rules."""
+        try:
+            return self.workflow(wid)[0]
+        except (NotFound, Unreadable):
+            return None
+
+    def _check_hand_over(self, wf, cur) -> None:
         """A version that stops starting itself on its record's events (``record.*:T``) leaves the starting to the
         type, so the type in force must name it first; approved the other way round, new records of the type would
-        start nothing."""
-        try:
-            cur = self.workflow(wf.id)[0]
-        except (NotFound, Unreadable):  # none in force, or one that starts nothing: this version is the way back
+        start nothing. ``cur``: the version it replaces (``_workflow_in_force``)."""
+        if cur is None:  # none in force, or one that starts nothing: this version is the way back
             return
         t = cur.record or ""
         before = (cur.event or "").startswith("record.") and (cur.event or "").endswith(f":{t}")
