@@ -220,8 +220,9 @@ class DefinitionPages:
         return [((hub.db.roles.get(role) or {}).get("name") or role, what) for role, what in sorted(held.items())]
 
     def _type_summary(self, did: str, version) -> str:
-        """A record type in force, read as a form is: what it has (its fields, states and signatures) and who decides,
-        in words. Its JSON is one fold below (``page_definition``), and "Propose a change" opens the form."""
+        """A record type in force: its preview (its states and the form people meet, ``type_preview.py``), with what it keeps
+        as a table folded under it, then what is signed and who decides, in words. Its JSON is one fold below
+        (``page_definition``), and "Propose a change" opens the form."""
         rt = self.hub.record_types().get(did)
         if rt is None:
             return ""
@@ -231,16 +232,15 @@ class DefinitionPages:
         if rt.extends:
             base = self.hub.record_types().get(rt.extends)
             out.append(f'<p class="muted">It builds on <b>{e(base.label if base else rt.extends)}</b> and has all of its fields.</p>')
+        out.append(self.type_preview(rt))
         rows = "".join(
             f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
             f'<td>{e(self._field_kind(f))}</td><td>{"Yes" if f.get("required") else ""}</td></tr>'
             for f in rt.fields if f.get("name") and not f.get("hidden"))
         if rows:
-            out.append('<h3>What it keeps</h3><div class="tablewrap"><table><thead><tr><th scope="col">Field</th>'
-                       f'<th scope="col">Value</th><th scope="col">Required</th></tr></thead><tbody>{rows}</tbody></table></div>')
-        if rt.lifecycle and rt.lifecycle.get("states"):
-            states = ", ".join(e(rt.state_label(s)) for s in rt.lifecycle["states"])
-            out.append(f"<h3>Where it can be</h3><p>{states}</p>")
+            out.append('<details class="type-keeps"><summary>What it keeps</summary><div class="tablewrap"><table><thead><tr>'
+                       '<th scope="col">Field</th><th scope="col">Value</th><th scope="col">Required</th></tr></thead>'
+                       f'<tbody>{rows}</tbody></table></div></details>')
         if rt.signatures:
             out.append("<h3>What is signed</h3><ul>" + "".join(
                 f"<li>{e(str(g.get('meaning') or 'A signature'))}</li>" for g in rt.signatures) + "</ul>")
