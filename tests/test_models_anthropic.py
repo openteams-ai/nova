@@ -57,10 +57,12 @@ def api():
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             api.sent.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
-            said = api.said
+            said = api.next.pop(0) if api.next else api.said
             if isinstance(said, tuple):
                 self.send_response(said[0])
                 self.send_header("Content-Type", "application/json")
+                for k, v in (said[2] if len(said) > 2 else {}).items():
+                    self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(json.dumps(said[1]).encode())
                 return
@@ -79,6 +81,7 @@ def api():
 
     class Api:
         sent: list = []
+        next: list = []   # what each coming call is answered, before ``said``
         said = events()
         url = f"http://127.0.0.1:{server.server_address[1]}"
 
@@ -86,7 +89,7 @@ def api():
             return models.Anthropic(api_key="test-key", base_url=self.url, **kw)
 
     api = Api()
-    api.sent = []
+    api.sent, api.next = [], []
     yield api
     server.shutdown()
     server.server_close()
@@ -149,13 +152,56 @@ def test_a_refusal_escalates_to_people_and_a_cut_off_answer_is_an_error(api):
         api.claude()("claude-sonnet-5-5", "sys", "prompt", {"type": "object"}, {})
 
 
-def test_an_error_in_the_stream_or_a_refused_request_is_a_model_error(api):
-    api.said = events()[:3] + [{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}]
-    with pytest.raises(models.ModelError, match="overloaded_error: Overloaded"):
+OVERLOADED = {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    """The seconds waited between tries, with no waiting."""
+    got = []
+    monkeypatch.setattr(models, "pause", got.append)
+    return got
+
+
+@pytest.mark.parametrize("trouble", [(529, OVERLOADED), (429, OVERLOADED), (500, OVERLOADED), (503, OVERLOADED),
+                                     events(thinking="It is a T5, I")[:4] + [OVERLOADED],   # an error once it had begun
+                                     events(thinking="It is a T5, I")[:4]])                 # and a connection that just ended
+def test_a_call_the_service_could_not_answer_is_made_again_and_its_thinking_starts_anew(api, waits, trouble):
+    """A long piece of work makes hundreds of calls: one that meets a busy moment waits and asks again, the same words, and
+    the answer is as if nothing had happened."""
+    api.next, api.said = [trouble, trouble], events(thinking="The slip is a T4.")
+    thinking = models.Thinking()
+    out = api.claude()("claude-opus-5-5", "sys", "prompt", {"type": "object"}, {}, thinking=thinking)
+    assert out["answer"] == {"type": "T4"} and thinking.text == "The slip is a T4."
+    assert waits == [2, 5] and len(api.sent) == 3 and api.sent[0][2] == api.sent[1][2] == api.sent[2][2]
+
+
+def test_the_wait_the_service_asks_for_is_kept_to_within_a_limit(api, waits):
+    api.next = [(429, OVERLOADED, {"Retry-After": "45"}), (429, OVERLOADED, {"Retry-After": "86400"}),
+                (429, OVERLOADED, {"Retry-After": "Wed, 23 Dec 2026 22:00:00 GMT"})]
+    assert api.claude()("claude-opus-5-5", "sys", "prompt", {"type": "object"}, {})["answer"] == {"type": "T4"}
+    assert waits == [45, models.LONGEST_WAIT, 15]
+
+
+def test_a_service_that_stays_busy_or_out_of_reach_is_a_model_error_in_the_end(api, waits):
+    api.said = events()[:3] + [OVERLOADED]
+    with pytest.raises(models.ModelError, match="overloaded_error: Overloaded.*asked 10 times"):
         api.claude()("claude-sonnet-5-5", "sys", "prompt", {"type": "object"}, {})
+    assert waits == list(models.WAITS) and len(api.sent) == 10
+    away = models.Anthropic(api_key="k", base_url="http://127.0.0.1:9")   # nothing listens there
+    with pytest.raises(models.ModelError, match="cannot reach"):
+        away("claude-sonnet-5-5", "sys", "prompt", {"type": "object"}, {})
+    assert waits == [*models.WAITS, *models.WAITS]
+
+
+def test_a_refused_request_is_a_model_error_at_once(api, waits):
     api.said = (400, {"type": "error", "error": {"type": "invalid_request_error", "message": "bad schema"}})
     with pytest.raises(models.ModelError, match="answered 400.*bad schema"):
         api.claude()("claude-sonnet-5-5", "sys", "prompt", {"type": "object"}, {})
+    api.said = events()[:3] + [{"type": "error", "error": {"type": "invalid_request_error", "message": "too long"}}]
+    with pytest.raises(models.ModelError, match="too long"):
+        api.claude()("claude-sonnet-5-5", "sys", "prompt", {"type": "object"}, {})
+    assert len(api.sent) == 2 and not waits
 
 
 def test_a_tool_using_turn_puts_a_streamed_tool_call_back_together(api):

@@ -272,7 +272,7 @@ def test_a_model_is_given_as_long_as_it_takes(monkeypatch):
     models.LiteLLM(url="http://litellm.invalid")("gemma", "sys", "prompt", {}, {"step": {"id": "s"}})
     models.Anthropic(api_key="k", base_url="http://anthropic.invalid")("claude", "sys", "prompt", {}, {})
     assert waited.pop("api/chat") == [None, None]
-    assert waited.pop("v1/chat/completions") == [None] and waited.pop("v1/messages") == [None]
+    assert waited.pop("v1/chat/completions") == [None] and waited.pop("v1/messages") == [models.SILENCE]   # of silence, not of answering
     o.models()
     assert waited.pop("api/tags") == [3] and waited.pop("api/show") == [3]
     assert not waited
