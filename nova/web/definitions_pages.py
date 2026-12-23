@@ -8,6 +8,7 @@ Agents may propose (definitions are data, never code); only people approve.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import re
 import urllib.parse
@@ -17,6 +18,8 @@ from .. import remarks
 from .. import schema
 from .. import views as viewmod
 from .. import decimals
+from .. import type_changes
+from ..workflows import DefinitionError
 
 KINDS = {"types": ("type", "Record types", "record type"), "views": ("view", "Views", "view"),
          "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
@@ -71,6 +74,8 @@ class DefinitionPages:
         R("GET", rf"/define/{k}/(?P<did>[\w-]+)/edit", self.page_definition_edit)
         R("POST", rf"/define/{k}/(?P<did>[\w-]+)/(?P<ver>\d{{1,9}})/(?P<verb>approve|withdraw|rollback)",
           self.post_definition_verb)
+        R("GET", r"/define/together/(?P<tid>[\w-]+)", self.page_together)
+        R("POST", r"/define/together/(?P<tid>[\w-]+)/(?P<verb>approve|withdraw)", self.post_together)
         R("POST", r"/define/(?P<kinds>types|views|skills|workflows|blocks)/(?P<did>[\w-]+)/"
                   r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
@@ -147,19 +152,15 @@ class DefinitionPages:
             main.append(summary + text if summary else
                         f'<div class="section"><h2>In force: v{active["version"]}</h2>'
                         f'<pre class="code">{e(active["source"])}</pre></div>')
-        rows = []
+        rows, proposals = [], []
         for v in versions:
-            extra = ""
-            if v["status"] == "proposed":
+            if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
+                proposals.append(self._part_of_set(kind, v))
+            elif v["status"] == "proposed":
                 try:
                     impact = hub.impact(kind, did, v["version"])
                 except Exception as exc:  # noqa: BLE001 - a proposal that no longer checks is shown as such
                     impact = list(getattr(exc, "problems", [str(exc)]))
-                warn = "".join(f'<div class="flash warning"><p>{e(n)}</p></div>' for n in impact) or \
-                    "<p class='muted'>Nothing changes for records, workflows or agents.</p>"
-                diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
-                                                      v["source"].splitlines(), "in force", f"v{v['version']}",
-                                                      lineterm=""))
                 buttons = ""
                 if (newer := hub.stale_by(v)) is not None:
                     buttons += self._stale_note(newer)
@@ -174,28 +175,224 @@ class DefinitionPages:
                                 f'<input id="r{v["version"]}" name="reason" placeholder="Reason"><button class="secondary">'
                                 f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
                 chat = self.from_chat_note(kind, did, v["version"], v["author"])
-                extra = (f'<div class="card"><h3>Before you approve</h3>{chat}{warn}<details open><summary>Changes to the '
-                         f'text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
-                         f'<div class="filters">{buttons}</div></div>')
+                was = hub.record_type(did) if kind == "type" and active else None
+                # below the table, not in it: a form in a table's cell does not fold to a phone's width
+                proposals.append(f'<div class="card"><h3>Before you approve v{v["version"]}</h3>{chat}'
+                                 f'{self._proposed_text(kind, v, active, was, self._impact_notes(impact))}'
+                                 f'<div class="filters">{buttons}</div></div>')
             back = ""
             if owner and v["status"] == "retired":
                 back = (f'<form method="post" action="/define/{kinds}/{e(did)}/{v["version"]}/rollback" class="inline">'
                         f'<button class="secondary">Propose going back to this</button></form>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"] or "")}</td>'
-                        f'<td>{self.who(v["approved_by"]) if v.get("approved_by") else ""}</td><td>{back}</td></tr>'
-                        + (f'<tr><td colspan="6">{extra}</td></tr>' if extra else ""))
+                        f'<td>{self.who(v["approved_by"]) if v.get("approved_by") else ""}</td><td>{back}</td></tr>')
         main.append('<div class="section"><h2>Versions</h2><div class="tablewrap"><table><thead><tr>'
                     '<th scope="col">Version</th><th scope="col">Status</th><th scope="col">Author</th>'
                     '<th scope="col">Note</th><th scope="col">Approved by</th><th scope="col">'
                     '<span class="visually-hidden">Actions</span></th></tr></thead><tbody>' + "".join(rows)
-                    + "</tbody></table></div></div>")
+                    + f'</tbody></table></div>{"".join(proposals)}</div>')
         main.append(self.retire_section(req, kinds, did, bool(active)))
         name = self._name_of(kind, did, versions)
         if kind == "type" and (hub.record_types().get(did) or None) is not None:   # Definition and Access, as tabs
             main.insert(0, self.access_tabs(req, f"/define/types/{did}", "first", "Definition"))
         return self.layout(req, name, "".join(main), crumbs=[(f"/define/{kinds}", title)],
                            actions=f'<a class="btn" href="/define/{kinds}/{e(did)}/edit">Propose a change</a>')
+
+    @staticmethod
+    def _impact_notes(impact: list[str]) -> str:
+        """What a proposed record type, view or skill changes, for its approver."""
+        return "".join(f'<div class="flash warning"><p>{e(n)}</p></div>' for n in impact) or \
+            "<p class='muted'>Nothing changes for records, workflows or agents.</p>"
+
+    def _proposed_text(self, kind: str, v: dict, active: dict | None, was, impact: str) -> str:
+        """A proposed version as its approver reads it: a record type's preview, what it changes (``impact``, as HTML), and the
+        text's diff, folded under a preview and open without one. ``was``: the record type in force."""
+        diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
+                                              v["source"].splitlines(), "in force", f"v{v['version']}", lineterm=""))
+        preview = self._proposed_type(v, active, was) if kind == "type" else ""
+        return (f'{preview}{impact}<details{"" if preview else " open"}><summary>Changes to the text</summary>'
+                f'<pre class="diff">{self._diff(diff)}</pre></details>')
+
+    def _proposed_type(self, v: dict, active: dict | None, was) -> str:
+        """A proposed record type as people will meet it (``type_preview.py``), with what it changes from the version in force
+        (``was``, None when there is none or it cannot be read) marked on its fields. "" for a text that cannot be read: its
+        problems and its text say so."""
+        try:
+            rt = self.hub.draft_type(v["source"])
+        except DefinitionError:
+            return ""
+        if not active:
+            said = "No version is in force: everything in this one is new."
+        elif was is None:
+            said = f"v{active['version']}, the version in force, cannot be read, so no change is marked."
+        elif not type_changes.compare(was, rt):
+            said = f"Its fields are those of v{active['version']}, the version in force."
+        else:
+            said = (f"Compared with v{active['version']}, the version in force: a field that changes says how, and one it "
+                    f"removes is listed after the form.")
+        return f'<p class="muted">{said}</p>{self.type_preview(rt, was)}'
+
+    # ------------------------------------------------------------------------------------------ several, as one change
+    def _part_of_set(self, kind: str, v: dict) -> str:
+        """On a definition's own page, a version proposed together with others: where all of them are read and decided. Nothing
+        is worked out here, for on its own it would be checked against what is in force without the others."""
+        return (f'<div class="card"><h3>v{v["version"]} is part of a larger change</h3>'
+                f'<p>It was proposed together with {e(self.hub._others_together(kind, v))}. They come into force together, or '
+                f'not at all.</p><p><a class="btn" href="/define/together/{e(v["together"])}">See the whole change</a></p></div>')
+
+    def page_together(self, req, tid):
+        """Definitions proposed as one change (``Hub.propose_together``): what each changes, worked out and drawn as if all of
+        them were in force, and one decision for the whole."""
+        from ..hub import NotFound
+        hub, me = self.hub, req["me"]
+        rows = hub.rows_together(tid)
+        if not rows:
+            raise NotFound("there is no such proposed change")
+        first = rows[0][1]
+        head = (f'<p>Proposed by {self.who(first["author"])} on {self._at(first["created_at"])}. One approval puts all of it '
+                f'in force, or none of it.</p>' + (f'<p>Note: {e(first["note"])}</p>' if first["note"] else ""))
+        waits = first["status"] == "proposed"   # they are approved, declined and replaced all at once
+        body = head + (self._undecided(me, tid, rows) if waits else self._decided(rows))
+        return self.layout(req, f"A change to {hub.names_together(tid)}", body, crumbs=[("/", "Your work")],
+                           scripts=("nodegraph.js",) if "data-wf-view" in body else ())
+
+    def _undecided(self, me: dict, tid: str, rows: list[tuple[str, dict]]) -> str:
+        """The change while it waits: the chat's line, each definition, then the decision."""
+        hub = self.hub
+        parts = [(kind, row[hub.KINDS[kind][1]], row) for kind, row in rows]
+        drawn, unfit = self._worked_out(parts)
+        chat = next(filter(None, (self.from_chat_note(k, d, r["version"], r["author"]) for k, d, r in parts)), "")
+        names = {(kind, did): e(schema.sentence(hub._together_name(kind, row))) for kind, did, row in parts}
+        links = "".join(f'<li><a href="#{e(kind)}-{e(did)}">{name}</a></li>' for (kind, did), name in names.items())
+        stop = "".join(f"<p>{names[kind, did]} has changed since: version {newer} was approved after this was proposed.</p>"
+                       for kind, did, newer in hub.stale_together(tid))
+        if stop:
+            stop += "<p>None of it can be approved: propose all of it again on what is in force.</p>"
+        elif unfit:
+            stop = "<p>None of it can be approved: it does not fit what is in force now, as said below.</p>"
+        said = f'<div class="flash warning stale" role="status">{stop}</div>' if stop else ""
+        return (f'{chat}{said}<nav aria-label="On this page"><ul>{links}<li><a href="#decide">The decision</a></li></ul></nav>'
+                f'{drawn}{self._decide_together(me, tid, parts[0][2], bool(stop))}')
+
+    SETS_KEPT = 4
+
+    def _worked_out(self, parts: list[tuple]) -> tuple[str, bool]:
+        """Each definition of a change as the page shows it, the same for every reader, and whether something is wrong with one.
+        Working it out holds the store's lock while the texts stand as if in force, so it is done once for each state
+        (``_state_of_set``) and the last few are kept, in this process and for this page only: an approval always checks
+        afresh (``Hub.approve_together``)."""
+        hub, state = self.hub, self._state_of_set(parts)
+        with self._sets_lock:
+            pack, kept = self._sets.get(state) or (None, None)
+        if kept and pack is hub.pack:   # another one is other code: a module installed, an overlay upgraded
+            return kept
+        # what is in force, read before the others stand in for it
+        versions = [hub.versions(did) if kind == "workflow" else hub.definition_versions(kind, did) for kind, did, _ in parts]
+        was = {did: hub.record_type(did) for kind, did, _ in parts if kind == "type"}
+        drawn, wrong = [], []
+
+        def draw(checked):
+            wrong.extend(x for x in checked if x["problems"] or x["broken"])
+            drawn.extend(self._one_of_set(kind, did, row, seen, was.get(did), got, bool(wrong))
+                         for (kind, did, row), seen, got in zip(parts, versions, checked, strict=True))
+        hub.check_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in parts], draw)
+        out = "".join(drawn), bool(wrong)
+        if state:
+            with self._sets_lock:
+                self._sets[state] = hub.pack, out
+                while len(self._sets) > self.SETS_KEPT:
+                    del self._sets[next(iter(self._sets))]
+        return out
+
+    def _state_of_set(self, parts: list[tuple]) -> str | None:
+        """A digest of all that the page of a change is worked out from: its texts; the definitions, settings, groups and lists
+        in force, by the store's counters of them (any write to one raises it); the members, whose agents a graph names; and the
+        records its types are checked against, by how many there are and the last one written. None when it cannot be told."""
+        db = self.hub.db
+        if (written := db.written()) is None:
+            return None
+        texts = [(kind, did, row["version"], hashlib.sha256(row["source"].encode()).hexdigest()) for kind, did, row in parts]
+        types = {t for kind, did, _ in parts if kind == "type" for t in self.hub.family(did)}
+        # a list of choices may be made from any record, and so may one a type inherits
+        far = any(word in row["source"] for _, _, row in parts for word in ('"choices_from"', '"extends"'))
+        records = {} if far else {"type": {"$in": sorted(types)}}
+        last = db.records.find_one(records, sort=[("updated_at", -1)], fields=["updated_at"]) or {}
+        members = db.members.find({}, sort=[("_id", 1)], fields=["id", "kind", "name", "status", "sponsor", "profile"])
+        said = json.dumps([texts, written, db.records.count(records), last.get("updated_at"), members], sort_keys=True, default=str)
+        return hashlib.sha256(said.encode()).hexdigest()
+
+    def _one_of_set(self, kind: str, did: str, row: dict, versions: list[dict], was, got: dict, unfit: bool) -> str:
+        """One definition of the change, drawn while all of them stand as if in force. ``got``: what ``Hub.check_together`` said
+        of it; ``unfit``: something is wrong with one of them, so what this one changes may not have been worked out;
+        ``versions`` and ``was``: its versions, and the record type in force, from before."""
+        active = next((x for x in versions if x["status"] == "active"), None)
+        wrong = [*got["problems"], *got["broken"]]
+        if wrong:
+            impact = ('<div class="error" role="alert"><p>It does not fit what is in force now:</p><ul>'
+                      + "".join(f"<li>{e(schema.sentence(p))}</li>" for p in wrong) + "</ul></div>")
+        elif unfit and not got["impact"]:
+            impact = '<p class="muted">What else it changes is not worked out while another of them has problems.</p>'
+        else:
+            impact = self._impact_list(got["impact"]) if kind == "workflow" else self._impact_notes(got["impact"])
+        drawn = (self._proposed_flow(row, versions, impact, f"set-{did}") if kind == "workflow" else
+                 self._proposed_text(kind, row, active, was if active else None, impact))
+        return (f'<section class="section" id="{e(kind)}-{e(did)}"><h2>{e(schema.sentence(self.hub._together_name(kind, row)))}</h2>'
+                f'{drawn}</section>')
+
+    def _decide_together(self, me: dict, tid: str, row: dict, stopped: bool) -> str:
+        """One Approve and one Decline for the whole change; in place of Approve, why this person or anyone may not. ``row``: one
+        of them, any (``approval_refusal`` answers for all); ``stopped``: the top of the page says why nobody may."""
+        hub = self.hub
+        owner = me["kind"] == "person" and hub.is_policy_owner(me)
+        action, refused = f"/define/together/{e(tid)}", hub.approval_refusal(me, row)
+        if stopped:
+            approve = '<p class="muted">None of it can be approved, as said at the top of this page.</p>'
+        elif not owner:
+            approve = f'<p class="muted">It waits for {e(hub.policy_owners_words())} who did not propose it.</p>'
+        elif not refused:
+            approve = (f'<form method="post" action="{action}/approve" class="filters"><button class="primary">Approve and sign'
+                       f'</button></form>')
+        elif hub.may_approve_alone(me, refused):
+            approve = self._alone_form(me, f"{action}/approve")
+        else:
+            approve = f'<p class="muted">You may not approve this: {e(refused)}.</p>'
+        mine = row["author"] == me["id"]
+        decline = (f'<form method="post" action="{action}/withdraw" class="filters"><label class="visually-hidden" '
+                   f'for="why">Reason</label><input id="why" name="reason" placeholder="Reason"><button class="secondary">{"Withdraw" if mine else "Decline"}</button></form>'
+                   ) if mine or owner else ""
+        return f'<section class="card" id="decide"><h2>The decision</h2>{approve}{decline}</section>'
+
+    def _decided(self, rows: list[tuple[str, dict]]) -> str:
+        """What became of the change, and each definition's own page."""
+        hub, (kind, row) = self.hub, rows[0]
+        if row.get("replaced_by"):
+            said = "<p>Replaced by a later change that carries it, now approved.</p>"
+        elif row.get("approved_by"):
+            said = f'<p>Approved by {self.who(row["approved_by"])} on {self._at(row["approved_at"])}.</p>'
+        else:
+            ev = hub.db.events.find_one({"action": f"{kind}.withdrawn", "subject": f"{kind}:{row[hub.KINDS[kind][1]]}",
+                                         "data.version": row["version"]}) or {"actor": row["author"], "data": {}}
+            why = ev["data"].get("reason")
+            said = (f'<p>{"Withdrawn" if ev["actor"] == row["author"] else "Declined"} by {self.who(ev["actor"])}'
+                    f'{": " + e(why) if why else ""}. None of it came into force.</p>')
+        pages = {"type": "/define/types/", "view": "/define/views/", "workflow": "/workflows/"}
+        links = "".join(f'<li><a href="{pages[k]}{e(r[hub.KINDS[k][1]])}#v{r["version"]}">'
+                        f'{e(schema.sentence(hub._together_name(k, r)))}</a>, v{r["version"]}</li>' for k, r in rows)
+        return f'<div class="card" role="status">{said}<ul>{links}</ul></div>'
+
+    def post_together(self, req, tid, verb):
+        hub, me, f = self.hub, req["me"], self.form(req)
+        if verb == "approve":
+            hub.approve_together(me, tid, alone=self._alone_reason(req, f))
+        else:
+            from ..hub import NotFound
+            rows = hub.rows_together(tid)
+            if not rows:
+                raise NotFound("there is no such proposed change")
+            kind, row = rows[0]   # withdrawing one closes them all
+            hub.withdraw(me, kind, row[hub.KINDS[kind][1]], row["version"], f.get("reason", ""))
+        raise self._redirect(f"/define/together/{tid}")
 
     def _who_decides(self, did: str) -> list[tuple[str, list[str]]]:
         """Who signs off the work on a record type, in one place: each role that holds a decision (a gate or an approval)
@@ -220,8 +417,9 @@ class DefinitionPages:
         return [((hub.db.roles.get(role) or {}).get("name") or role, what) for role, what in sorted(held.items())]
 
     def _type_summary(self, did: str, version) -> str:
-        """A record type in force, read as a form is: what it has (its fields, states and signatures) and who decides,
-        in words. Its JSON is one fold below (``page_definition``), and "Propose a change" opens the form."""
+        """A record type in force: its preview (its states and the form people meet, ``type_preview.py``), with what it keeps
+        as a table folded under it, then what is signed and who decides, in words. Its JSON is one fold below
+        (``page_definition``), and "Propose a change" opens the form."""
         rt = self.hub.record_types().get(did)
         if rt is None:
             return ""
@@ -231,16 +429,15 @@ class DefinitionPages:
         if rt.extends:
             base = self.hub.record_types().get(rt.extends)
             out.append(f'<p class="muted">It builds on <b>{e(base.label if base else rt.extends)}</b> and has all of its fields.</p>')
+        out.append(self.type_preview(rt))
         rows = "".join(
             f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
             f'<td>{e(self._field_kind(f))}</td><td>{"Yes" if f.get("required") else ""}</td></tr>'
             for f in rt.fields if f.get("name") and not f.get("hidden"))
         if rows:
-            out.append('<h3>What it keeps</h3><div class="tablewrap"><table><thead><tr><th scope="col">Field</th>'
-                       f'<th scope="col">Value</th><th scope="col">Required</th></tr></thead><tbody>{rows}</tbody></table></div>')
-        if rt.lifecycle and rt.lifecycle.get("states"):
-            states = ", ".join(e(rt.state_label(s)) for s in rt.lifecycle["states"])
-            out.append(f"<h3>Where it can be</h3><p>{states}</p>")
+            out.append('<details class="type-keeps"><summary>What it keeps</summary><div class="tablewrap"><table><thead><tr>'
+                       '<th scope="col">Field</th><th scope="col">Value</th><th scope="col">Required</th></tr></thead>'
+                       f'<tbody>{rows}</tbody></table></div></details>')
         if rt.signatures:
             out.append("<h3>What is signed</h3><ul>" + "".join(
                 f"<li>{e(str(g.get('meaning') or 'A signature'))}</li>" for g in rt.signatures) + "</ul>")

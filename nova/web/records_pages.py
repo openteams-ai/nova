@@ -146,7 +146,10 @@ class RecordPages:
         ``Engine.fields_for``: only those who may be given work about it (``Engine.may_be_given``) are offered.
         ``_team_of``: the scope record a record's own field falls under, when it lists its members or is limited
         (``Hub.scope_to_name_in``): only those it may name are offered, whoever is named now kept and shown;
-        ``_reach_of``: the same for a field that stamps who raised the record, bound by who reaches the scope alone."""
+        ``_reach_of``: the same for a field that stamps who raised the record, bound by who reaches the scope alone.
+        ``_preview``: a type's preview (``type_preview.py``) offers nobody."""
+        if f.get("_preview"):
+            return []
         kinds = ("person", "agent") if f.get("agents") else ("person",)
         out = [m for k in kinds for m in self.hub.members(k) if m["status"] == "active"]
         if "_agents" in f:
@@ -618,8 +621,14 @@ class RecordPages:
         return cid, f' id="{cid}"' + (f' aria-describedby="{cid}-help"' if described else "")
 
     @staticmethod
-    def _label_words(f) -> str:
-        return e(str(f.get("label") or f.get("name") or "")) + (REQ if f.get("required") else "")
+    def mark_html(words: str) -> str:
+        """What a proposed type changes of a field ("New", "Changed: now required"), as a tag; "" for nothing."""
+        return f' <span class="loz {"new" if words == "New" else "moved"} type-mark">{e(words)}</span>' if words else ""
+
+    def _label_words(self, f) -> str:
+        """A field's label as its control's; in the preview of a proposed type (``_mark``) with what is changed of it."""
+        return (e(str(f.get("label") or f.get("name") or "")) + (REQ if f.get("required") else "")
+                + self.mark_html(f.get("_mark", "")))
 
     def _labelled(self, f, ctl: str, cid: str, helps: list[str]) -> str:
         """A control in its label; its help below the label, read with the control (``aria-describedby``)."""
@@ -832,12 +841,15 @@ class RecordPages:
         blank ones (left blank, a row is dropped). The "Add a row" button adds more; without the script, saving and
         editing again does. A column only a workflow writes is not in it (the record's page shows it), except in a
         table whose rows only the workflow makes (``_grid_fixed``): there its row key and title are shown on each
-        row, read-only, to say which row is which, and no blank rows are offered."""
-        name = f["path"]
+        row, read-only, to say which row is which, and no blank rows are offered. In a type's preview
+        (``_preview``) nothing adds or removes a row, and the columns only a workflow writes are named below; below the
+        form (``kept``: a table the form does not ask for) it is every column over one blank row."""
+        name, preview = f["path"], f.get("_preview")
         rows = [r for r in (rows or []) if isinstance(r, dict)]
-        fixed = self._grid_fixed(f)
-        blank = 0 if fixed else max(0, min(3, (f.get("max_rows") or schema.MAX_ROWS) - len(rows)))
-        cols = [c for c in f["columns"] if c.get("by") != "workflow"]
+        kept = preview == "kept"
+        fixed = self._grid_fixed(f) and not kept
+        blank = 1 if kept else 0 if fixed else max(0, min(3, (f.get("max_rows") or schema.MAX_ROWS) - len(rows)))
+        cols = [{**c, "_preview": preview} if preview else c for c in f["columns"] if kept or c.get("by") != "workflow"]
         labels = self._grid_labels(f) if fixed else []
         if fixed and not (rows and cols):
             return ""
@@ -879,13 +891,16 @@ class RecordPages:
             for i, row in enumerate(rows + [{}] * blank))
         keyed = [c["label"] for c in cols if c.get("row_key")]
         helps = ([f["help"]] if f.get("help") else []) + (
-            [] if fixed else ["A row left blank is dropped" + (f", and so is one with no {keyed[0].lower()}." if keyed else ".")])
+            [] if fixed or kept else ["A row left blank is dropped" + (f", and so is one with no {keyed[0].lower()}." if keyed else ".")])
+        if preview and not kept and (theirs := [c["label"] for c in f["columns"] if c.get("by") == "workflow"]):
+            helps.append(f"The workflow writes: {', '.join(theirs)}.")
         # each help a sentence of its own (a capital, a full stop), so they read apart under the grid
         says = " ".join(h[:1].upper() + h[1:] + ("" if h[-1:] in ".!?" else ".") for h in (x.strip() for x in helps) if h)
-        add = "" if fixed else '<button type="button" class="btn subtle" data-grid-add hidden>Add a row</button>'
+        add = "" if fixed or preview else '<button type="button" class="btn subtle" data-grid-add hidden>Add a row</button>'
         # data-wide: a row of inputs side by side asks the dialog it opens in for room, as a broad map does
-        return (f'<fieldset class="grid" data-grid="{e(name)}" data-wide data-rows="{len(rows) + blank}" '
-                f'data-max="{f.get("max_rows") or schema.MAX_ROWS}"><legend>{self._label_words(f)}</legend>'
+        grows = "" if preview else (f' data-grid="{e(name)}" data-wide data-rows="{len(rows) + blank}" '
+                                    f'data-max="{f.get("max_rows") or schema.MAX_ROWS}"')
+        return (f'<fieldset class="grid"{grows}><legend>{self._label_words(f)}</legend>'
                 f'<input type="hidden" name="{e(name)}" value="rows">'
                 f'<div class="tablewrap"><table class="rows"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
                 f'</div>{add}' + (f'<small class="help">{e(says)}</small>' if says else "") + '</fieldset>')
@@ -1445,8 +1460,10 @@ class RecordPages:
         return self._labelled(f, ctl, cid, helps)
 
     def _input(self, f, rec, me) -> str:
-        """A form control for a field, filled from the record (none for a field of a class they may not write)."""
-        if not visibility.may_field(self.hub, me, f, write=True):
+        """A form control for a field, filled from the record (none for a field of a class they may not write). In a
+        type's preview (``_preview``) it is drawn whoever reads it, and offers no person and no record."""
+        preview = f.get("_preview")
+        if not preview and not visibility.may_field(self.hub, me, f, write=True):
             return ""
         name = f["path"].removesuffix(".*")
         vals = [v for v in schema.get(rec, schema.locate(rec, f["path"], f.get("with"))) if v not in (None, "")] \
@@ -1461,6 +1478,10 @@ class RecordPages:
                 spec["_reach_of" if f.get("form_default") == "me" else "_team_of"] = team
         if f["type"] == "table":
             return self._table_grid(f, vals[0] if vals else [], me)
+        if preview and f["type"] in ("member", "reference"):
+            return self._preview_pick(f, name)
+        if preview and f["type"] == "attachment":
+            return self._file_box(f, name, [f["help"]] if f.get("help") else [])
         if f["type"] == "reference":
             # a list field (list = true) holds its references as one list; a path through a list (x.*) one each
             refs = [schema.ref_of(x) for v in vals for x in (v if isinstance(v, list) else [v]) if schema.ref_of(x)]
@@ -1533,7 +1554,9 @@ class RecordPages:
         if choices is not None and f.get("choices_from") and val not in (None, "") and \
                 str(val) not in [str(c["value"]) for c in choices]:  # one the list no longer gives: kept as it is
             choices.append({"value": val, "label": str(val)})
-        if f["type"] == "markdown":  # the editor starts from the text as its reader sees it, and offers the titles
+        if preview and f["type"] == "markdown":  # a plain box: the editor the script makes of one is not kept off by ``disabled``
+            spec = {**spec, "type": "text", "help": " · ".join(h for h in (f.get("help"), "Formatted text") if h)}
+        elif f["type"] == "markdown":  # the editor starts from the text as its reader sees it, and offers the titles
             rt = self.hub.record_type((rec or {}).get("resourceType", "")) if rec else None
             spec["_start"] = self.markdown_html(str(val or ""), rec if rt else None, me)
             if rt:
@@ -1544,15 +1567,22 @@ class RecordPages:
                 spec["_titles"] = sorted({self.hub.title(r) for r in self.hub.records.search(rt.id, limit=300, **self.hub._reach_arg(me, [rt.id]))})
         return self._field(spec, choices, val)
 
-    def _new_files(self, rt, me) -> list[dict]:
+    def _new_files(self, rt, me, preview: bool = False) -> list[dict]:
         """The attachment fields a new record's form takes a file for: shown, at a path a form writes, not a
-        workflow's, of a class the member may write, and on the type's create screen when it has one."""
+        workflow's, of a class the member may write (a type's ``preview`` has them all), and on the type's create
+        screen when it has one."""
         screen = rt.screen("create")
         named = {n for t in screen for n in t["fields"]} if screen is not None else None
-        hidden = {f["name"] for f in visibility.hidden_fields(self.hub, me, rt, write=True)}
+        hidden = set() if preview else {f["name"] for f in visibility.hidden_fields(self.hub, me, rt, write=True)}
         return [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
                 and f.get("show", True) is not False and schema.written_by(rt, f) == "anyone" and f["name"] not in hidden
                 and (named is None or f["name"] in named)]
+
+    def _file_box(self, f, name: str, helps: list[str]) -> str:
+        """An attachment field's file box, in its label."""
+        cid, ids = self._control_id(name, bool(helps))
+        req = " required" if f.get("required") else ""
+        return self._labelled(f, f'<input type="file" name="{e(name)}"{ids}{req} data-max-bytes="{self.hub.MAX_FILE}">', cid, helps)
 
     def _new_files_html(self, rt, me, kept: dict | None) -> str:
         """A file box for each of them; a form shown again after a refusal asks for its files again (a browser
@@ -1564,12 +1594,11 @@ class RecordPages:
             name = f["path"].removesuffix(".*")
             helps = ([f["help"]] if f.get("help") else []) + [f"at most {self.hub.MAX_FILE // (1024 * 1024)} MB"] + (
                 ["choose the file again"] if (kept or {}).get("_files") else [])
-            cid, ids = self._control_id(name, True)
             blanks = [] if f["path"].endswith(".*") else self.blank_kinds_for(f)
             if not blanks:
-                req = " required" if f.get("required") else ""
-                out.append(self._labelled(f, f'<input type="file" name="{e(name)}"{ids}{req} data-max-bytes="{self.hub.MAX_FILE}">', cid, helps))
+                out.append(self._file_box(f, name, helps))
                 continue
+            cid, ids = self._control_id(name, True)
             chosen = ((kept or {}).get("_blank") or {}).get(name, blanks[0][0])
             opts = "".join(f'<option value="{e(k)}"{" selected" if k == chosen else ""}>Blank {e(lbl.lower())} (.{e(k)})</option>'
                            for k, lbl in blanks)
@@ -1639,12 +1668,18 @@ class RecordPages:
 
     def _tabbed(self, tabs: list[dict], draw, key: str, extra: str = "") -> str:
         """Tabs drawn as labelled groups, with links between them when there are several (no script needed).
-        ``extra``: html that ends the first part (the form's file boxes: they belong with its first page, before Next)."""
+        ``extra``: html that ends the first part (the form's file boxes: they belong with its first page, before Next).
+        With no ``key`` they are groups one under the other, with no links and no ids (a type's preview, of which a page
+        may show several)."""
         tabs = [t for t in tabs if t["fields"]]
         if not tabs:
             return extra
         if len(tabs) == 1 and not tabs[0]["label"]:
             return "".join(draw(f) for f in tabs[0]["fields"]) + extra
+        if not key:
+            return "".join(f'<fieldset class="tabpanel"><legend>{e(t["label"] or "Details")}</legend>'
+                           f'{"".join(draw(f) for f in t["fields"])}{extra if n == 0 else ""}</fieldset>'
+                           for n, t in enumerate(tabs))
         ids = [f"{key}-{i}" for i in range(len(tabs))]
         nav = ('<nav class="tabs form-tabs" aria-label="Parts of the form">' + "".join(
             f'<a href="#{i}">{e(t["label"] or "Details")}</a>' for i, t in zip(ids, tabs)) + "</nav>") \
@@ -1673,26 +1708,29 @@ class RecordPages:
                             r'<\1 aria-invalid="true"', inputs)
         return inputs
 
-    def _inputs(self, rt, rec, me, op: str = "edit", skip=(), files: str = "") -> str:
+    def _inputs(self, rt, rec, me, op: str = "edit", skip=(), files: str = "", draw=None) -> str:
         """The form's controls: the type's screen for ``op`` (create, edit) in its tabs, or, with no screen, every
         field with the pack's ``advanced`` ones (whole structures, as JSON) folded away below. ``skip``: names of
         fields the form does not offer (a part's owner, set already). ``files``: the file boxes, which end the form's
-        first part (before Next)."""
+        first part (before Next). ``draw``: how a field is drawn in place of ``_form_input``, in a type's preview, where the
+        tabs are groups one under the other."""
         tabs = self._on_screen(rt, op)
         rec = {"resourceType": rt.id, **rec} if rec else rec  # (a new record's seed names its type: its scope's team)
         if skip:
             tabs = [{**t, "fields": [f for f in t["fields"] if f["name"] not in skip]} for t in tabs] \
                 if tabs is not None else None
             rt = _Without(rt, skip)
+        key = "" if draw else f"{op}-{rt.id.lower()}"
+        draw = draw or (lambda f: self._form_input(rt, f, rec, me))
         if tabs is not None:
-            out = self._tabbed(tabs, lambda f: self._form_input(rt, f, rec, me), f"{op}-{rt.id.lower()}", files)
+            out = self._tabbed(tabs, draw, key, files)
             if op == "edit":  # the whole values (as JSON) stay in reach below the screen, as without one
-                adv = "".join(self._form_input(rt, f, rec, me) for f in self._advanced_off_screen(rt, op))
+                adv = "".join(draw(f) for f in self._advanced_off_screen(rt, op))
                 if adv:
                     out += f'<details class="advanced"><summary>All values, as JSON</summary>{adv}</details>'
             return out
-        plain = "".join(self._form_input(rt, f, rec, me) for f in self._editable(rt) if not f.get("advanced"))
-        adv = "".join(self._form_input(rt, f, rec, me) for f in self._editable(rt) if f.get("advanced"))
+        plain = "".join(draw(f) for f in self._editable(rt) if not f.get("advanced"))
+        adv = "".join(draw(f) for f in self._editable(rt) if f.get("advanced"))
         if adv:
             plain += (f'<details class="advanced"><summary>All values, as JSON</summary><p class="muted">Only for what '
                       f'the fields above do not cover (a second phone, an old address).</p>{adv}</details>')

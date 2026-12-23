@@ -4164,15 +4164,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def move_groups(self, rtype: str | None) -> list[str]:
         """The groups on the Move list of a record type's scheme: who takes an exit that lists none of its own."""
-        return list(self._taker_lists()[1].get(self.class_of(rtype) or "", [])) if rtype else []
+        return list(self._taker_lists()[1].get(self.class_or_none(rtype) or "", [])) if rtype else []
 
-    def exit_takers(self, wid: str, edge: str) -> list[str]:
-        """The groups that take an exit: its own list, else the Move list of the record type its workflow is about."""
+    def exit_takers(self, wid: str, edge: str, record: str | None = None) -> list[str]:
+        """The groups that take an exit: its own list, else the Move list of the record type its workflow is about.
+        ``record`` names that type for a workflow being checked, which need not be the one in force (or in force at all)."""
         own = self.exit_groups(wid, edge)
         if own:
             return own
         try:
-            return self.move_groups(self.workflow(wid)[0].record)
+            return self.move_groups(record or self.workflow(wid)[0].record)
         except NotFound:
             return []
 
@@ -4231,24 +4232,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         the web after the files are read, and a module's workflow is read before the organization lists its groups."""
         out = []
         for s in wf.steps:
-            if s.kind in ("task", "gate") and s.exits and not self.work_takers(s):
+            if s.kind in ("task", "gate") and s.exits and not self.work_takers(s, wf.record):
                 about = (f"nobody may move {schema.mid_sentence(self.record_type(wf.record).label) if self.record_type(wf.record) else wf.record} "
                          f"records" if wf.record else "the workflow is about no record type")
                 out.append(f"Nobody may take '{s.title}' in {wf.title}: none of the ways out of its state lists a group, and {about}.")
         return out
 
-    def work_takers(self, step) -> list[str]:
+    def work_takers(self, step, record: str | None = None) -> list[str]:
         """The groups that take a step's work: those that take the exits out of its state (each exit's own list, or the
         Move list of the record type where it lists none), in order. Empty where no group may take them (no exit lists
         one and the Move list is empty: ``assign_to`` does not change it, a person named is limited to those who take the
-        exits) and for a step with no exits."""
+        exits) and for a step with no exits. ``record``: as ``exit_takers``."""
         wid, exits = getattr(step, "workflow", ""), getattr(step, "exits", None) or []
         if not wid or not exits or step.kind not in ("task", "gate"):
             return []
         own = {e: self.exit_groups(wid, e) for e in exits}
         groups = [g for e in exits for g in own[e]]
         if not all(own.values()):
-            groups += self.exit_takers(wid, next(e for e in exits if not own[e]))
+            groups += self.exit_takers(wid, next(e for e in exits if not own[e]), record)
         return list(dict.fromkeys(groups))
 
     def work_role(self, step) -> str | None:
@@ -4691,11 +4692,20 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                 + (f": {req['reason']}" if req.get("reason") else ""),
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
         out += self.leave_out_waiting(actor, alone)
+        sets = set()   # those proposed together are one entry: they are approved once, on a page of their own
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
             for row in self.db[table].find({"status": "proposed"}):
+                tid = row.get("together")
+                if tid in sets:
+                    continue
                 if row.get("module") or skip(bool(self.approval_refusal(actor, row))):
                     continue  # (one a module's install or upgrade proposed waits on the module's own page; and the
                     # list is the Approve button's: what its author, or whoever may not approve it, is not offered)
+                if tid:
+                    sets.add(tid)
+                    out.append({"what": f"A change to {self.names_together(tid)}", "by": row["author"],
+                                "at": row["created_at"], "href": f"/define/together/{tid}"})
+                    continue
                 href = (f"/define/{self.PAGES[kind][0]}/{row[col]}#v{row['version']}" if kind in self.PAGES else
                         f"/workflows/{row[col]}#v{row['version']}" if kind == "workflow" else f"/{kind}s/{row[col]}")
                 name = self._definition_name(kind, row[col], row["source"])
@@ -11148,13 +11158,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return out
 
     def _propose(self, kind: str, actor: dict, did: str, source: str, note: str, module: str | None = None,
-                 extra: dict | None = None, tell: bool = False, based_on: int | None = None) -> dict:
+                 extra: dict | None = None, tell: bool = False, based_on: int | None = None,
+                 together: str | None = None) -> dict:
         """A version waiting for a policy owner who did not write it. ``tell``: the policy owners who may approve it get
         a notice on their work (a change somebody asked for; an install's or upgrade's own proposals are told on the
         module's page). ``based_on``: the proposed version whose text this one carries on (a change made on top of
         one still waiting): whoever wrote it is not a second person for this one either (``approval_refusal``), and
         when this one goes into force the earlier one is closed as replaced (``_activate``). Only a version still
-        waiting is built on: a declined, withdrawn or approved one is not."""
+        waiting is built on: a declined, withdrawn or approved one is not. ``together``: the id it shares with the others
+        it is proposed with (``propose_together``, which alone builds on a version that has one)."""
         table, col = self.KINDS[kind]
         source = self._written(source)
         with self.db:
@@ -11163,13 +11175,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if not under or under["status"] != "proposed":
                     raise Invalid(f"version {based_on} is no longer waiting for approval, so a change cannot be built "
                                   f"on it: make the change again on what is in force")
+                if under.get("together") and not together:
+                    raise Invalid(f"version {based_on} was proposed together with {self._others_together(kind, under)}: "
+                                  f"a change built on it is proposed together with one built on each of them")
             version = (self.db[table].max("version", {col: did}) or 0) + 1
             self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "proposed",
                                    "source": source, "author": actor["id"], "note": note, "created_at": utcnow(),
                                    "approved_by": None, "approved_at": None, "module": module or "",
-                                   **({"based_on": based_on} if based_on is not None else {})})
+                                   **({"based_on": based_on} if based_on is not None else {}),
+                                   **({"together": together} if together else {})})
             seq = self.track.append(actor, f"{kind}.proposed", f"{kind}:{did}",
-                                    data={"version": version, "note": note, **(extra or {})})
+                                    data={"version": version, "note": note, **(extra or {}),
+                                          **({"together": together} if together else {})})
             if tell:
                 self._tell_of_proposal(kind, actor, did, version, note, seq, source)
         return {f"{kind}_id": did, "version": version}
@@ -11246,8 +11263,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """Why this person may not approve ``row`` though they are a policy owner, or None: the one place that says so,
         for every approval (a definition's version, a policy change, a module's removal: a row with its ``author``)
         and for the pages and lists that offer it (no one is shown a button that ends in a refusal). A version built on one still waiting (``based_on``) carries that one's text, so whoever
-        wrote any version in that chain is no second person for it."""
-        for i, proposal in enumerate(self._proposal_chain(row)):
+        wrote any version in that chain is no second person for it; and one proposed together with others is approved
+        with them, so whoever may not approve one of them may approve none."""
+        rows = [r for _, r in self.rows_together(row["together"])] if row.get("together") else [row]
+        for i, proposal in [(i, p) for r in rows for i, p in enumerate(self._proposal_chain(r))]:
             mine = "" if i == 0 else " in the change it builds on"
             if proposal["author"] == actor["id"]:
                 return ("whoever proposed a change does not approve it" if i == 0 else
@@ -11300,17 +11319,31 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Denied(why)
         return extra
 
-    def _approvable(self, kind: str, actor: dict, did: str, version: int, alone: str = "") -> dict:
+    def _approvable(self, kind: str, actor: dict, did: str, version: int, alone: str = "",
+                    together: str | None = None) -> dict:
+        """The proposed version, when this person may approve it. ``together``: the id of the set being approved
+        (``approve_together``); a version that is part of one is approved no other way."""
         table, col = self.KINDS[kind]
         row = self.db[table].find_one({col: did, "version": version})
         if not row or row["status"] != "proposed":
             raise Invalid("only a proposed version can be approved")
+        if row.get("together") and row["together"] != together:
+            raise Invalid(f"this version was proposed together with {self._others_together(kind, row)}: they are "
+                          f"approved together, not one alone")
         if actor["kind"] != "person":
             raise Denied(f"{schema.a_an(kind)} change is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", f"approve {kind} changes")
         return {**row, "_alone": self._approval_alone(actor, row, alone)}   # (``_activate`` reads it; never stored)
 
-    def _activate(self, kind: str, actor: dict, did: str, version: int, row: dict, meaning: str, extra=None) -> None:
+    def _waits(self, kind: str, row: dict) -> str:
+        """What the notices of a proposed version say waits (``_tell_approvers``): one proposed together with others has one
+        notice with them."""
+        return f"together:{row['together']}" if row.get("together") else f"{kind}:{row[self.KINDS[kind][1]]}@{row['version']}"
+
+    def _activate(self, kind: str, actor: dict, did: str, version: int, row: dict, meaning: str, extra=None,
+                  together: dict | None = None) -> None:
+        """Put a proposed version in force, with its signed event. ``together``: the whole set it is approved with, which
+        what is signed names (``approve_together``)."""
         table, col = self.KINDS[kind]
         digest = hashlib.sha256(row["source"].encode()).hexdigest()
         newer = self.db[table].find_one({col: did, "status": "active", "version": {"$gt": version}})
@@ -11322,21 +11355,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                   {"$set": {"status": "active", "approved_by": actor["id"], "approved_at": utcnow()}})
         if n != 1:  # someone else approved, withdrew or declined it a moment ago
             raise Invalid(f"version {version} is no longer proposed")
-        self._settle_approval(f"{kind}:{did}@{version}")
+        self._settle_approval(self._waits(kind, row))
         for earlier in self._proposal_chain(row)[1:]:  # what it was built on is in force within it: not left waiting
             if self.db[table].update({col: did, "version": earlier["version"], "status": "proposed"},
                                      {"$set": {"status": "withdrawn", "replaced_by": version}}):
-                self._settle_approval(f"{kind}:{did}@{earlier['version']}")
+                self._settle_approval(self._waits(kind, earlier))
                 self.track.append(actor, f"{kind}.withdrawn", f"{kind}:{did}",
                                   data={"version": earlier["version"],
-                                        "reason": f"replaced by version {version}, which carries it"})
+                                        "reason": f"replaced by version {version}, which carries it",
+                                        **({"together": earlier["together"]} if earlier.get("together") else {})})
         alone = row.get("_alone") or {}
         self.track.append(actor, f"{kind}.approved", f"{kind}:{did}",
-                          data={"version": version, "source_sha256": digest, **(extra or {}), **alone},
+                          data={"version": version, "source_sha256": digest, **(extra or {}), **alone,
+                                **({"together": together["id"]} if together else {})},
                           signed={kind: did, "version": version, "source_sha256": digest,
-                                  "meaning": self._alone_meaning(meaning) if alone else meaning})
+                                  "meaning": self._alone_meaning(meaning) if alone else meaning,
+                                  **({"together": together} if together else {})})
 
     def _withdraw(self, kind: str, actor: dict, did: str, version: int, reason: str) -> None:
+        """Close a proposed version: its author takes it back, or a policy owner declines it. One proposed together with
+        others closes them all."""
         table, col = self.KINDS[kind]
         with self.db:
             row = self.db[table].find_one({col: did, "version": version})
@@ -11344,10 +11382,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid("only a proposed version can be withdrawn or declined")
             if row["author"] != actor["id"] and not self.is_policy_owner(actor):
                 raise Denied("only its author or a policy owner may withdraw a proposal")
-            self.db[table].update({col: did, "version": version, "status": "proposed"},
-                                  {"$set": {"status": "withdrawn"}})
-            self._settle_approval(f"{kind}:{did}@{version}")
-            self.track.append(actor, f"{kind}.withdrawn", f"{kind}:{did}", data={"version": version, "reason": reason})
+            tid = row.get("together")
+            for k, r in self.rows_together(tid) if tid else [(kind, row)]:
+                self.db[self.KINDS[k][0]].update({"_id": r["_id"], "status": "proposed"}, {"$set": {"status": "withdrawn"}})
+                self.track.append(actor, f"{k}.withdrawn", f"{k}:{r[self.KINDS[k][1]]}",
+                                  data={"version": r["version"], "reason": reason, **({"together": tid} if tid else {})})
+            self._settle_approval(self._waits(kind, row))
 
     def check_workflow(self, source: str, *, approving: bool = False, legacy: bool = False) -> wfmod.Workflow:
         """Parse a workflow and check it against this organization: the pack's roles, skills and actions, and the blocks
@@ -11733,7 +11773,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         except wfmod.DefinitionError as exc:
             raise Invalid("the workflow no longer validates", exc.problems) from None
         meaning = meaning or f"I approve version {version} of the {wf.title} workflow"
-        self._check_hand_over(wf)
+        self._check_hand_over(wf, self._workflow_in_force(wid))
         with self.db:
             unread = web_access.unread_in(wf, self.pack)
             self._activate("workflow", actor, wid, version, row, meaning,
@@ -11742,13 +11782,18 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self._upgrades_after(actor)  # records of its type that nothing walks yet are picked up now
         return {"workflow_id": wid, "version": version}
 
-    def _check_hand_over(self, wf) -> None:
+    def _workflow_in_force(self, wid: str) -> wfmod.Workflow | None:
+        """The workflow's version in force, or None: there is none, or it does not pass today's rules."""
+        try:
+            return self.workflow(wid)[0]
+        except (NotFound, Unreadable):
+            return None
+
+    def _check_hand_over(self, wf, cur) -> None:
         """A version that stops starting itself on its record's events (``record.*:T``) leaves the starting to the
         type, so the type in force must name it first; approved the other way round, new records of the type would
-        start nothing."""
-        try:
-            cur = self.workflow(wf.id)[0]
-        except (NotFound, Unreadable):  # none in force, or one that starts nothing: this version is the way back
+        start nothing. ``cur``: the version it replaces (``_workflow_in_force``)."""
+        if cur is None:  # none in force, or one that starts nothing: this version is the way back
             return
         t = cur.record or ""
         before = (cur.event or "").startswith("record.") and (cur.event or "").endswith(f":{t}")

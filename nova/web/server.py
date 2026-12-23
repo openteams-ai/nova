@@ -98,6 +98,7 @@ from .dashboard_pages import DashboardPages
 from .definitions_pages import HELP_REMARK, DefinitionPages
 from .flow_details import FlowDetails
 from .structure_pages import StructurePages
+from .type_preview import TypePreview
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
@@ -161,7 +162,7 @@ def _json(obj) -> bytes:
 # ================================================================================================== the app
 class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
-          SearchPages, TapasPages):
+          SearchPages, TapasPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
         self.hub, self.dev, self.oidc = hub, dev, oidc
         # Nova as a Tapas app: Tapas's gateway signs people in (``nova/integrations/tapas.py``); Nova's own sign-in,
@@ -171,6 +172,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         # processes to read, and in memory here to compare against (a hub with no state folder has no self-check)
         self.selfcheck_token = tapas.make_selfcheck_token(hub.state_dir) if self.tapas and hub.state_dir else ""
         self._local = threading.local()  # per request (one thread each): who is reading
+        self._sets, self._sets_lock = {}, threading.Lock()  # changes to several definitions, worked out (``_worked_out``)
         # who and what the work is about, from the pack: clients and matters in a firm;
         # customers and products in a factory. Each has its pages under its own path; the first is the main one. An
         # organization may name none (a team that only keeps documents, say): no such pages, and ``main`` is None. A hub with no pack at all (a test of
@@ -4523,12 +4525,10 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                          + (f"; if not, {names.get(who, who)} is told" if who else ""))))
         rows, proposals = [], []  # a proposal stands under the table: in a cell, a phone cut its words off
         for v in versions:
-            if v["status"] == "proposed":
+            if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
+                proposals.append(self._part_of_set("workflow", v))
+            elif v["status"] == "proposed":
                 impact = hub.agent_impact(wid, v["version"])
-                diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
-                                                      v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
-                impact_html = ("<ul>" + "".join(f"<li>{e(n)}</li>" for n in impact) + "</ul>") if impact else \
-                    "<p class='muted'>No change to what agents may do.</p>"
                 approve = ""
                 if (newer := hub.stale_by(v)) is not None:
                     approve = self._stale_note(newer)
@@ -4543,18 +4543,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     withdraw = (f'<form method="post" action="/workflows/{e(wid)}/{v["version"]}/withdraw" class="inline">'
                                 f'<label>Why <input name="reason"></label> <button class="secondary">'
                                 f'{"Withdraw" if v["author"] == me["id"] else "Decline"}</button></form>')
-                words, marks = self._what_changes(v, versions, diff)
-                try:
-                    pwf, _ = hub.workflow(wid, v["version"])
-                    # drawn as the active one is, and as clickable: an approver reads what each automation does first
-                    pflow = '<h3>The proposed flow</h3>' + (
-                        self._workflow_graph(pwf, v["source"], "", f"v{v['version']}", v["version"], marks)
-                        if pwf.shape else self._flow(pwf, legend=False))
-                except (NotFound, Invalid):  # a proposal today's rules no longer pass: its text below, no drawing
-                    pflow = ""
                 chat = self.from_chat_note("workflow", wid, v["version"], v["author"])
-                proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}{words}'
-                                 f'<h3>What changes for agents</h3>{impact_html}{pflow}'
+                proposals.append(f'<div class="card"><p><b>Proposed: v{v["version"]}</b></p>{chat}'
+                                 f'{self._proposed_flow(v, versions, self._impact_list(impact), f"v{v['version']}")}'
                                  f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
@@ -4575,6 +4566,30 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                            actions=f'<a class="btn" href="/workflows/{e(wid)}/edit">Edit workflow</a>'
                                    + (self.bpmn_download_link(wid) if wf else ""),
                            scripts=("nodegraph.js",) if any("data-wf-view" in m for m in main) else ())
+
+    @staticmethod
+    def _impact_list(impact: list[str]) -> str:
+        """What a proposed workflow changes about what agents may do, for its approver."""
+        return ("<ul>" + "".join(f"<li>{e(n)}</li>" for n in impact) + "</ul>") if impact else \
+            "<p class='muted'>No change to what agents may do.</p>"
+
+    def _proposed_flow(self, v: dict, versions: list[dict], impact: str, uid: str) -> str:
+        """A proposed workflow version as its approver reads it: what it changes in words, the text's diff folded under
+        them, what changes for agents (``impact``, as HTML), and its graph, marked. ``versions``: every version of it, with the
+        one in force; ``uid`` tells this graph from the others of the page."""
+        active = next((x for x in versions if x["status"] == "active"), None)
+        diff = "\n".join(difflib.unified_diff((active["source"] if active else "").splitlines(),
+                                              v["source"].splitlines(), "active", f"v{v['version']}", lineterm=""))
+        words, marks = self._what_changes(v, versions, diff)
+        try:
+            pwf, _ = self.hub.workflow(v["workflow_id"], v["version"])
+            # drawn as the active one is, and as clickable: an approver reads what each automation does first
+            pflow = '<h3>The proposed flow</h3>' + (
+                self._workflow_graph(pwf, v["source"], "", uid, v["version"], marks)
+                if pwf.shape else self._flow(pwf, legend=False))
+        except (NotFound, Invalid):  # a proposal today's rules no longer pass: its text below, no drawing
+            pflow = ""
+        return f'{words}<h3>What changes for agents</h3>{impact}{pflow}'
 
     @staticmethod
     def _stale_note(newer: int) -> str:

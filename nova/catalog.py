@@ -20,13 +20,14 @@ import re
 import threading
 
 from . import acting
-from . import definitions, remarks
+from . import definitions, ids, remarks
 from . import defaults, expr, schema
 from . import reach as reachmod
+from . import type_changes
 from . import views as viewmod
-from . import views_history, views_query
+from . import views_history, views_query, web_access
 from .pack import parse_skill
-from .store import DESC
+from .store import ASC, DESC
 from .workflows import DefinitionError, no_comments
 
 
@@ -161,17 +162,52 @@ def _named(hub, f: dict, v) -> str:
         return mid if f["type"] == "member" else (ref or mid)
 
 
+class _KeptOfDefinitions:
+    """An attribute of the hub that holds what was worked out from the definitions in force. Every thread of the process
+    shares it, but a thread that tries texts nobody has approved (``CatalogMixin._as_if_in_force``) has its own for as long
+    as it does: no other thread reads what comes of them, and none of it is there afterwards."""
+
+    def __set_name__(self, owner, name):
+        self.name = name
+
+    @staticmethod
+    def _held(hub) -> dict:
+        kept = getattr(hub.__dict__.get("_trial"), "kept", None)
+        return hub.__dict__ if kept is None else kept
+
+    def __get__(self, hub, owner=None):
+        if hub is None:
+            return self
+        try:
+            return self._held(hub)[self.name]
+        except KeyError:
+            raise AttributeError(self.name) from None
+
+    def __set__(self, hub, value) -> None:
+        self._held(hub)[self.name] = value
+
+
 class CatalogMixin:
     """Mixed into Hub. Expects ``self.db``, ``self.pack``, ``self.track`` and the change-control helpers."""
 
     # ------------------------------------------------------------------ cache
+    _defs = _KeptOfDefinitions()          # what each text parsed to, and what was worked out from the types together
+    _sealed_ok = _KeptOfDefinitions()     # the versions found to be as the track sealed them
+    broken_types = _KeptOfDefinitions()   # the types that cannot be read, and why
+    restrictions = _KeptOfDefinitions()   # what a subject's directives withhold, read by the types in force
+
     def _defs_reset(self) -> None:
-        self._defs: dict = {}
-        once = self.__dict__.get("_once")
-        if once is not None and getattr(once, "rows", None) is not None:
-            once.rows = None  # a definition changed in this very request: it reads the database from here on
+        self._defs = {}
+        self._request_forgets()
         if hasattr(self, "restrictions"):
             self.restrictions.reset()
+
+    def _request_forgets(self) -> None:
+        """A definition changed in this very request: it reads the database, and works out what its reader reaches, from
+        here on."""
+        once = self.__dict__.get("_once")
+        if once is not None:
+            once.rows = once.reach = None
 
     @contextlib.contextmanager
     def definitions_read_once(self):
@@ -390,7 +426,7 @@ class CatalogMixin:
                           f"{schema.ROOT}, and {' → '.join(chain)} → {t} is longer")
         rt = self.record_type(ext)
         if rt is None:
-            why = self.__dict__.get("broken_types", {}).get(ext)
+            why = getattr(self, "broken_types", {}).get(ext)
             return None, f"extends: {ext} cannot be read" + (f" ({why})" if why else "")
         return rt, None
 
@@ -422,14 +458,14 @@ class CatalogMixin:
         try:
             rt = self._def_of_row("type", row)
         except DefinitionError as exc:
-            self.__dict__.setdefault("broken_types", {})[tid] = str(exc)
+            if not hasattr(self, "broken_types"):
+                self.broken_types = {}
+            self.broken_types[tid] = str(exc)
             return None
         if rt is not None:  # read now: whatever was said of it before is no longer so
-            self.__dict__.get("broken_types", {}).pop(tid, None)
-        if rt is not None and rt.workflow and rt.lifecycle:
-            rt = self._with_workflow_moves(rt, row)
-        if rt is not None and any(f.get("choices_from") for f in rt.fields):
-            rt = self._with_provided_choices(rt)
+            getattr(self, "broken_types", {}).pop(tid, None)
+        if rt is not None:
+            rt = self._as_used(rt, row)
         if rt is not None or version is not None:
             return rt
         if ever_defined():
@@ -441,6 +477,32 @@ class CatalogMixin:
         if key not in self._defs:
             self._defs[key] = schema.permissive(tid, dc, (self.pack.record_labels or {}).get(tid))
         return self._defs[key]
+
+    def _as_used(self, rt, row: dict | None):
+        """A type as read from its text, with what the organization has beside it: its workflow's moves and words, and the
+        choices a provider gives. ``row``: the stored version it was read from (None: text that is not stored)."""
+        if rt.workflow and rt.lifecycle:
+            rt = self._with_workflow_moves(rt, row)
+        if any(f.get("choices_from") for f in rt.fields):
+            rt = self._with_provided_choices(rt)
+        return rt
+
+    def draft_type(self, source: str) -> schema.RecordType:
+        """The record type a text would be if it were in force, for a page that shows it (a proposed version, an unsaved
+        change): under its parent, its workflow and its providers as they are now. Nothing is stored, and a text that cannot be
+        read raises DefinitionError and marks no type as broken (``record_type(id, version)`` would). It is read, not
+        checked against the organization (``check_definition``). ``source``: the whole text, with what modules added
+        (``with_module_additions``)."""
+        parent = self._parent_read(source)
+        key = ("draft type", self._sha(source), parent.chain if parent is not None else ())
+        defs = self._defs  # a change elsewhere empties it for the next read: this one finishes with what it had
+        if key not in defs:
+            rt = self._def_parse("type", source)
+            # its chain as a stored version's is (``_def_of_row``), from the text: what is kept by it (its workflow's moves) is
+            # this text's alone, never another draft's or the version in force's
+            rt.chain = ((rt.id, "draft", self._sha(source)),) + (parent.chain if parent is not None else ())
+            defs[key] = rt
+        return self._as_used(defs[key], None)
 
     def _own_workflow(self, rt):
         """The workflow a type names (``workflow``), as its version in force reads (or the version a record's run
@@ -1316,7 +1378,8 @@ class CatalogMixin:
         override role."""
         if rt.members.restricted:
             return []
-        was = self.record_type(rt.id)
+        before = getattr(self.__dict__.get("_trial"), "before", None) or {}  # tried as in force: ``rt`` is itself in the table
+        was = before[rt.id] if rt.id in before else self.record_type(rt.id)
         if was is not None and was.members and not was.members.restricted:
             return []
         empty = [r["_id"] for r in self.db.records.find({"type": rt.id}, fields=["data"])
@@ -1497,7 +1560,8 @@ class CatalogMixin:
     def _descendant_problems(self, rt: schema.RecordType) -> list[str]:
         """Each type under this one, read again under it as checked: a new version that one of them would no longer
         hold under is refused. The types under those are read the same way, under them."""
-        checking = self.__dict__.setdefault("_rechecking", set())
+        # per thread: a type being checked in one is no reason for another, checking a text of its own, to pass it unread
+        checking = self.__dict__.setdefault("_rechecking", threading.local()).__dict__.setdefault("types", set())
         if rt.id in checking:
             return []
         checking.add(rt.id)
@@ -2039,19 +2103,20 @@ class CatalogMixin:
                 if old.data_class != new.data_class:
                     notes.append(f"Its records move from the {old.data_class} to the {new.data_class} scheme: "
                                  f"who may do what with them changes.")
-                before, after = {f["name"]: f for f in old.fields}, {f["name"]: f for f in new.fields}
-                for n in sorted(set(after) - set(before)):
+                changes, after = type_changes.compare(old, new), {f["name"]: f for f in new.fields}
+                for n in sorted(changes.new):
                     notes.append(f"New field {after[n]['label']}" + (" (required: existing records without it can no"
                                                                      " longer be saved until it is filled)"
                                                                      if after[n]["required"] else "") + ".")
-                for n in sorted(set(before) - set(after)):
-                    notes.append(f"Field {before[n]['label']} is removed" +
+                for f in sorted(changes.removed, key=lambda f: f["name"]):
+                    notes.append(f"Field {f['label']} is removed" +
                                  (": records that hold it keep it; it is no longer shown or changed" if new.strict else "") + ".")
-                for n in sorted(set(before) & set(after)):
-                    if after[n]["required"] and not before[n]["required"]:
+                was = {f["name"]: f for f in old.fields}
+                for n in sorted(changes.changed):
+                    if "required" in changes.changed[n] and after[n]["required"]:
                         notes.append(f"{after[n]['label']} becomes required.")
-                    if before[n]["type"] != after[n]["type"]:
-                        notes.append(f"{after[n]['label']} changes from {before[n]['type']} to {after[n]['type']}.")
+                    if "type" in changes.changed[n]:
+                        notes.append(f"{after[n]['label']} changes from {was[n]['type']} to {after[n]['type']}.")
                 if (old.lifecycle or {}) != (new.lifecycle or {}):
                     notes.append("Its lifecycle changes: check which moves only a workflow may make.")
             notes += self._reach_impact(old, new)
@@ -2102,14 +2167,16 @@ class CatalogMixin:
                             "; no group reaches every one") + ".")
         return notes
 
-    def _workflows_broken_by(self, kind: str, did: str) -> list[str]:
+    def _workflows_broken_by(self, kind: str, did: str, apart=()) -> list[str]:
         """Active workflows that no longer validate after a change to a skill, record type or block they depend on
-        (a type's change is one to every type under it)."""
+        (a type's change is one to every type under it). ``apart``: the ids of those left out, checked elsewhere."""
         if kind not in ("skill", "type", "block"):
             return []
         problems, kin = [], set(self.family(did)) if kind == "type" else set()
         for w in self.workflows():
             wf = w["workflow"]
+            if wf.id in apart:
+                continue
             uses = ((kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record in kin) or
                     (kind == "block" and any(s.block == did for s in wf.steps)))
@@ -2125,34 +2192,259 @@ class CatalogMixin:
         """Active workflows that approving ``source`` as the next version of this definition would break, said as
         ``approve`` would refuse it, without storing anything: the version is put in force inside a transaction that is
         undone, and what was already wrong with them is not counted. Only a record type's change can break one."""
-        from .db import utcnow
         if kind != "type":
             return []
-        table, col = self.KINDS[kind]
         held = self._workflows_broken_by(kind, did)
-        version = (self.db[table].max("version", {col: did}) or 0) + 1
-        digest = hashlib.sha256(source.encode()).hexdigest()
-        key = (kind, did, version, "active", digest)  # nothing sealed it: it is read as if the track had
-        broken: list[str] = []
+        with self._as_if_in_force([(kind, did, source)]):
+            return [p for p in self._workflows_broken_by(kind, did) if p not in held]
+
+    @contextlib.contextmanager
+    def _as_if_in_force(self, texts):
+        """For the length of the block, in this thread, each of ``texts`` (``(kind, id, source)``) is the version in force
+        of its definition: all are put there in one transaction that is always undone. Another thread that reads the
+        database meanwhile waits for it to end (the store's lock), and what this one works out from the texts is kept apart
+        (``_trial.kept``, ``_KeptOfDefinitions``) and dropped. A check that compares a type with the one in force finds
+        that one in ``_trial.before``."""
+        from .db import utcnow
+        from .restrictions import Restrictions
+        trial = self.__dict__.setdefault("_trial", threading.local())
+        before = {did: self.record_type(did) for kind, did, _ in texts if kind == "type"}
+        around = getattr(trial, "kept", None), getattr(trial, "before", None)
+        trial.kept = {"_defs": {}, "_sealed_ok": set(self._sealed_ok), "broken_types": dict(getattr(self, "broken_types", {})),
+                      "restrictions": Restrictions(self)}
 
         class Undone(Exception):
             pass
         try:
             with self.db:
-                self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
-                self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "active",
-                                       "source": source, "author": "", "note": "", "created_at": utcnow(),
-                                       "approved_by": None, "approved_at": None, "module": ""})
-                self._sealed_ok.add(key)
+                for kind, did, source in texts:
+                    table, col = self.KINDS[kind]
+                    version = (self.db[table].max("version", {col: did}) or 0) + 1
+                    self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
+                    self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "active",
+                                           "source": source, "author": "", "note": "", "created_at": utcnow(),
+                                           "approved_by": None, "approved_at": None, "module": ""})
+                    # nothing sealed it: it is read as if the track had
+                    self._sealed_ok.add((kind, did, version, "active", hashlib.sha256(source.encode()).hexdigest()))
                 self._defs_reset()
-                broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
+                trial.before = before
+                yield
                 raise Undone
         except Undone:
             pass
         finally:
-            self._sealed_ok.discard(key)
+            trial.kept, trial.before = around
+            self._request_forgets()
+
+    def check_together(self, items: list[dict], during=None) -> list[dict]:
+        """What is wrong with several definitions meant to come into force at once, each checked as if all of them were
+        (a new record type and the workflow that moves it; a field renamed in both), with nothing stored. ``items``:
+        ``{kind, id, source}`` each, a record type, workflow or view. For each, in the same order: ``{kind, id, source,
+        problems, impact, broken}``: its text as it would be stored, what is wrong with it, what it would change (for
+        the approver) and the workflows in force, none of them in ``items``, that it would break.
+
+        Each text is read alone first: when one cannot be, only that is said, for what the others say of it would only
+        repeat it. ``during``: called once with the answer while they still are as if in force (a page draws them then)."""
+        from .hub import HubError, Invalid
+        names = [(x["kind"], x["id"]) for x in items]
+        if bad := [k for k, _ in names if k not in ("type", "workflow", "view")]:
+            raise Invalid(f"only record types, workflows and views are checked together, not {schema.a_an(bad[0])}")
+        if twice := [n for i, n in enumerate(names) if n in names[:i]]:
+            raise Invalid(f"the {twice[0][0]} {twice[0][1]} is named twice")
+        out = {n: {"kind": n[0], "id": n[1], "source": x["source"], "problems": [], "impact": [], "broken": []}
+               for n, x in zip(names, items, strict=True)}
+        given = {}  # as written, before the writer's layout: a comment is refused there
+        for (kind, did), got in out.items():
+            try:
+                said = remarks.raw(got["source"]).get("id")
+                if said != did:
+                    got["problems"].append(f"the text's id is {said!r}, not {did!r}")
+                    continue
+                given[kind, did] = self.with_module_additions(kind, got["source"]) if kind in DEFINITIONS else got["source"]
+                got["source"] = self._written(given[kind, did])
+            except (remarks.TextError, AttributeError) as exc:
+                got["problems"].append(f"the text is not a JSON definition: {exc}")
+            except Invalid as exc:
+                got["problems"] += [str(exc), *(p for p in exc.problems if p != str(exc))]
+
+        def problems_of(read) -> list[str]:
+            try:
+                read()
+            except DefinitionError as exc:
+                return list(exc.problems)
+            except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:  # a shape the parser missed
+                return [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]
+            return []
+
+        def in_force(kind, did):
+            try:
+                return self.workflow(did)[0] if kind == "workflow" else self._def_get(kind, did)
+            except (HubError, DefinitionError):  # none, or one that cannot be read
+                return None
+        types = [did for kind, did in given if kind == "type"]
+        flows = {did for kind, did in given if kind == "workflow"}
+        before = {n: in_force(*n) for n in given}
+        held = {did: self._workflows_broken_by("type", did, flows) for did in types}
+        with self._as_if_in_force([(*n, out[n]["source"]) for n in given]):
+            unread = {did: ps for did in types if (ps := problems_of(lambda: self._def_get("type", did)))}
+            unread.update({did: got["problems"] for (kind, did), got in out.items() if kind == "type" and got["problems"]})
+            for did, ps in unread.items():
+                # one that cannot be read only because the one it extends cannot is not said again (types that extend one
+                # another go on to the checks, which say so)
+                if self._extends_of(out["type", did]["source"]) not in unread:
+                    out["type", did]["problems"] = ps
+            read = not any(got["problems"] for got in out.values())
+            for (kind, did), got in out.items() if read else ():
+                new = []
+                if kind == "workflow":
+                    got["problems"] = problems_of(lambda: new.append(self.check_workflow(given[kind, did])))
+                    if new:  # a block counts only when it is approved: none comes into force with these
+                        got["problems"] = self._block_problems(new[0], approving=True)
+                else:
+                    got["problems"] = problems_of(lambda: new.append(self.check_definition(kind, given[kind, did])))
+                if got["problems"]:
+                    continue
+                got["impact"] = (self.agent_impact_of(before[kind, did], new[0]) if kind == "workflow" else
+                                 self.impact_of(kind, did, before[kind, did], self._def_get(kind, did)))
+                if kind == "type":
+                    got["broken"] = [p for p in self._workflows_broken_by("type", did, flows) if p not in held[did]]
+            if during:
+                during(list(out.values()))
+        return list(out.values())
+
+    TOGETHER = ("type", "workflow", "view")  # what is proposed together, in the order it is put in force
+
+    def rows_together(self, tid: str) -> list[tuple[str, dict]]:
+        """The versions proposed together under this id, whatever became of them, as ``(kind, row)``: the record types,
+        then the workflows, then the views."""
+        return [(kind, row) for kind in self.TOGETHER
+                for row in self.db[self.KINDS[kind][0]].find({"together": tid}, sort=[(self.KINDS[kind][1], ASC)])]
+
+    def _together_name(self, kind: str, row: dict) -> str:
+        """A proposed version by its own text's name, which one not yet in force has nowhere else."""
+        name = remarks.meaning(row["source"]).get("label" if kind == "type" else "title")
+        return f"the {name or row[self.KINDS[kind][1]]} {'record type' if kind == 'type' else kind}"
+
+    def names_together(self, tid: str) -> str:
+        """In words, every definition proposed together under this id."""
+        from .hub import _and
+        return _and([self._together_name(k, r) for k, r in self.rows_together(tid)])
+
+    def _others_together(self, kind: str, row: dict) -> str:
+        """In words, what this version was proposed together with."""
+        from .hub import _and
+        return _and([self._together_name(k, r) for k, r in self.rows_together(row["together"])
+                     if (k, r["_id"]) != (kind, row["_id"])])
+
+    def stale_together(self, tid: str) -> list[tuple[str, str, int]]:
+        """Those proposed together under this id that are stale (``stale_by``), as ``(kind, id, the version approved
+        since)``: one is enough for none of them to be approved."""
+        return [(kind, row[self.KINDS[kind][1]], newer) for kind, row in self.rows_together(tid)
+                if (newer := self.stale_by(row)) is not None]
+
+    def _fit_together(self, items: list[dict], refusal: str) -> list[dict]:
+        """``check_together``, refused with every problem, each said of its definition."""
+        from .hub import Invalid
+        got = self.check_together(items)
+        problems = [f"{'record type' if g['kind'] == 'type' else g['kind']} {g['id']}: {p}"
+                    for g in got for p in [*g["problems"], *g["broken"]]]
+        if problems:
+            raise Invalid(refusal, problems)
+        return got
+
+    def propose_together(self, actor: dict, items: list[dict], note: str = "") -> dict:
+        """Propose several record types, workflows and views as one change: all are stored or none is, and a policy owner
+        approves them once (``approve_together``). ``items``: ``{kind, id, source}`` each, and optionally ``based_on`` (the
+        version still waiting that its text carries on; when that one is part of a set, every one of the set is built on)
+        and ``extra`` (more for its event). Each stays a version of its own definition; they share the ``together`` id
+        this gives back."""
+        from .hub import Denied, Invalid, _and
+        if actor.get("status") != "active":
+            raise Denied("an inactive member cannot propose changes")
+        if len(items) < 2:
+            raise Invalid("two definitions or more are proposed together: one is proposed on its own")
+        tid = ids.new("set-")
+        with self.db:
+            got = self._fit_together(items, "the definitions have problems together: nothing was proposed")
+            built_on = {(x["kind"], f"{x['id']}@{x['based_on']}") for x in items if x.get("based_on") is not None}
+            for kind, key in sorted(built_on):
+                under = self.db[self.KINDS[kind][0]].get(key)
+                if not under or not under.get("together"):
+                    continue
+                if left := [self._together_name(k, r) for k, r in self.rows_together(under["together"])
+                            if (k, r["_id"]) not in built_on]:
+                    raise Invalid(f"{self._together_name(kind, under)} was proposed together with {_and(left)}: a change "
+                                  f"built on it is proposed together with one built on each of them")
+            out = []
+            for item, x in sorted(zip(items, got, strict=True), key=lambda p: self.TOGETHER.index(p[1]["kind"])):
+                unread = (web_access.unread_in(self._parsed_workflow(x["source"]), self.pack)
+                          if x["kind"] == "workflow" else [])
+                new = self._propose(x["kind"], actor, x["id"], x["source"], note, based_on=item.get("based_on"),
+                                    extra={**(item.get("extra") or {}), **({"unread": unread} if unread else {})},
+                                    together=tid)
+                out.append({"kind": x["kind"], "id": x["id"], "version": new["version"]})
+            self._tell_of_together(actor, tid, note)
+        return {"together": tid, "definitions": out}
+
+    def _tell_of_together(self, actor: dict, tid: str, note: str) -> None:
+        """One notice for the whole set, to each policy owner who may approve it (``_tell_of_proposal`` is one
+        definition's)."""
+        kind, row = self.rows_together(tid)[0]
+        names = self.names_together(tid)
+        author = self.db.members.get(actor["id"]) or {}
+        refused = {m["id"] for m in self.members("person") if self.approval_refusal(m, row)}
+        self._tell_approvers(actor, self.track.head()["seq"], {author.get("sponsor") or ""} | refused,
+                             f"A change to {names} waits for your approval",
+                             f"{actor.get('name') or actor['id']} proposed a change to {names}, to come into force together"
+                             + (f": {note}" if note else "") + ". A policy owner who did not write it approves it once, or "
+                             "declines it, on its page.", f"/define/together/{tid}", waits=self._waits(kind, row))
+
+    def approve_together(self, actor: dict, tid: str, meaning: str = "", alone: str = "") -> dict:
+        """Put everything proposed together under this id in force, or none of it. One approval signs an event for each
+        definition, and each names them all. Who may approve is as for one (``approval_refusal`` answers for the whole set),
+        and the owner's reason for approving alone is kept on each event."""
+        from .hub import Invalid, NotFound
+        found = [(kind, row[self.KINDS[kind][1]], row) for kind, row in self.rows_together(tid)]
+        if not found:
+            raise NotFound(f"nothing was proposed together as {tid!r}")
+        rows = [(kind, did, self._approvable(kind, actor, did, row["version"], alone, together=tid))
+                for kind, did, row in found]
+        if stale := self.stale_together(tid):
+            raise Invalid("what was proposed together is out of date, so none of it is approved: propose it again on "
+                          "what is in force", [f"version {v} of the {'record type' if k == 'type' else k} {d} was approved "
+                                               f"after this was proposed" for k, d, v in stale])
+        whole = {"id": tid, "definitions": [{"kind": kind, "id": did, "version": row["version"],
+                                             "source_sha256": self._sha(row["source"])} for kind, did, row in rows]}
+        types = [did for kind, did, _ in rows if kind == "type"]
+        try:
+            with self.db:
+                self._fit_together([{"kind": kind, "id": did, "source": row["source"]} for kind, did, row in rows],
+                                   "the definitions no longer fit together")
+                # what is in force until now: once these are, it can no longer be asked for
+                before = {did: self.record_type(did) for did in types}
+                flows = {did: self._workflow_in_force(did) for kind, did, _ in rows if kind == "workflow"}
+                for kind, did, row in rows:
+                    unread = (web_access.unread_in(self._parsed_workflow(row["source"]), self.pack)
+                              if kind == "workflow" else [])
+                    said = meaning or (f"I approve version {row['version']} of {self._together_name(kind, row)}, together "
+                                       f"with {self._others_together(kind, row)}")
+                    self._activate(kind, actor, did, row["version"], row, said,
+                                   extra={"unread": unread} if unread else None, together=whole)
+                self._defs_reset()
+                for wid, cur in flows.items():
+                    wf = self.workflow(wid)[0]
+                    self._check_hand_over(wf, cur)
+                    self._sync_starters(wf)
+                for did in types:
+                    self._release_runs(actor, before[did], None)
+                    self._scopes_given(before[did], did)
+        except BaseException:  # undone: what was read of them meanwhile as in force is forgotten
+            self._sealed_ok.difference_update({(x["kind"], x["id"], x["version"], "active", x["source_sha256"])
+                                               for x in whole["definitions"]})
             self._defs_reset()
-        return broken
+            raise
+        self._upgrades_after(actor)  # once, for all of them
+        return {"together": tid, "definitions": [{k: x[k] for k in ("kind", "id", "version")} for x in whole["definitions"]]}
 
     # ------------------------------------------------------------------ retire and roll back, for every kind
     def workflow_module(self, did: str, row: dict | None = None) -> str | None:

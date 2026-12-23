@@ -928,11 +928,14 @@ class RecordWork:
     def stage_html(stage: dict, kind: str, now: str | None = None) -> str:
         """One stage as a list item, as the strip and View workflow draw it: ``kind`` is ``past`` (plain), ``now``
         (ringed, with the slow pulse) or ``future`` (greyed); the words say it too, for who does not see colour.
-        ``now``: the lozenge to ring (where the page says the stage in more words)."""
+        ``now``: the lozenge to ring (where the page says the stage in more words). ``any``: a stage of no record (a
+        type's preview), neither behind nor ahead."""
         loz = now or f'<span class="loz {stage["tone"]}">{e(stage["label"])}</span>'
         if kind == "now":
             return (f'<li class="wfs-now" aria-current="step"><span class="visually-hidden">Now: </span>'
                     f'<span class="wfs-ring">{loz}</span>')
+        if kind == "any":
+            return f'<li class="wfs-any">{loz}'
         said = "done" if kind == "past" else "not yet"
         return f'<li class="wfs-{kind}">{loz}<span class="visually-hidden"> ({said})</span>'
 

@@ -1,7 +1,7 @@
 """UI 7.2-7.4 and phase 8: narrow screens, accessibility and the visual system. There is no browser here, so these read the
 style sheet, the script and the HTML the server draws: the tokens pass 4.5:1, nothing is faded by opacity, the page holds its
-breakpoints and its six sizes, the filters are labelled, a refusal is tied to its field, and a type's page opens on what it
-keeps and who decides."""
+breakpoints and its six sizes, the filters are labelled, a refusal is tied to its field, and a type's page opens on its
+preview and who decides."""
 
 import json
 import re
@@ -302,14 +302,16 @@ def test_each_settings_entry_has_its_own_icon(notes):  # noqa: F811
     assert len(icons) == len(set(icons)), icons
 
 
-def test_a_types_page_opens_on_what_it_keeps_and_who_decides_with_its_json_folded(notes):  # noqa: F811
+def test_a_types_page_opens_on_its_preview_and_who_decides_with_its_table_and_json_folded(notes):  # noqa: F811
     hub, srv = notes
     page = call(srv, "GET", "/define/types/Document", token(hub, "rana"))[1]
-    assert "<h3>What it keeps</h3>" in page and "<h3>Who decides</h3>" in page
+    preview, keeps = page.index('<section class="type-preview">'), page.index("<summary>What it keeps</summary>")
+    assert preview < keeps < page.index("<h3>Who decides</h3>")   # the preview first, the table folded under it
+    assert '<fieldset class="card preview-form" disabled><legend>Preview: create ' in page
     assert re.search(r"<li><b>Document controller</b>: [^<]*Approve the document for use", page)
     assert page.count("<h3>Who decides</h3>") == 1          # in one place, not once for each workflow
     fold = re.search(r"<details class=\"section\"><summary>The text of v\d+ \(JSON\)</summary><pre class=\"code\">", page)
-    assert fold and page.index("What it keeps") < fold.start() and "<details class=\"section\" open" not in page
+    assert fold and keeps < fold.start() and "<details class=\"section\" open" not in page
     # the type's own page proposes changes in the form
     assert 'href="/define/types/Document/edit">Propose a change' in page
 

@@ -26,6 +26,8 @@ Two things hold at every level:
   other policy owners, on their work and in the list of what waits for a second policy owner; it is closed once the
   change is approved, declined or withdrawn. A second change to the record structure is made on top of the first one
   waiting, never from the version in force, so it does not drop it.
+  A record type, its workflow and a view may be proposed together. They then wait as one entry, on one page that shows
+  what each of them changes as if all were in force, and are approved or declined once. The page of each links there.
 - **The rules are not configurable.** Every agent has an owner, agents never sign, high-risk agent work is held for
   its owner, and every event is on the signed track. A module or overlay decides *what* is high risk and *who* signs. It cannot
   switch the rule off. The README lists the rules.
@@ -41,7 +43,7 @@ restart. What still needs a file, or the command line, is listed after the table
 | Team | `/team` | people, agents and services: their groups, owners, and an agent's model, skills and risk limit |
 | Modules | `/modules` | which modules are installed, each installed one with why it is here |
 | Workflows | `/workflows` | how work moves: draw it in the diagram editor, or edit its JSON |
-| Record types | `/define/types` | what you keep records of: fields, lifecycle states, signature meanings |
+| Record types | `/define/types` | what you keep records of: fields, lifecycle states, signature meanings. A type's page opens on a preview of its states and its create form, with what the workflow writes and what a move asks for below it. A proposed version shows the same preview before it is approved: a field that is new, changed or moved says so in its label, removed fields are listed after the form, and the text's changes fold under it |
 | Record structure | `/define/structure` | what is part of what, and the links between records |
 | Views | `/define/views` | boards, tables and dashboards |
 | Blocks | `/blocks` | reusable steps: Python, an agent prompt, or a call to an outside engine |

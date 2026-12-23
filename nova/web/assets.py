@@ -671,6 +671,9 @@ input:focus,select:focus,textarea:focus{background:var(--input-hover);border-col
 /* the border is the focus ring for text controls; a transparent outline keeps it visible in forced-colours mode */
 input:not([type=checkbox]):not([type=radio]):focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid transparent}
 input:disabled,select:disabled,textarea:disabled{background:var(--disabled-bg);color:var(--disabled-fg);cursor:not-allowed;border-style:dashed}
+/* a type's preview (type_preview.py): its controls are disabled but there to be read, so nothing in it is dimmed */
+.preview-form :is(input,select,textarea):disabled{background:var(--input-bg);color:var(--fg);opacity:1;cursor:default}
+.preview-form input[type=file]::file-selector-button{color:var(--subtle)}
 input[aria-invalid=true],select[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger)}
 input[type=checkbox],input[type=radio]{display:inline-block;width:16px;height:16px;min-height:0;margin:0 8px 0 0;padding:0;
 vertical-align:middle;accent-color:var(--brand);box-shadow:none}
@@ -699,6 +702,12 @@ fieldset.tabpanel{border:0;border-top:1px solid var(--border);margin:16px 0 0;pa
 fieldset.tabpanel:first-of-type{border-top:0;margin-top:0}
 fieldset.tabpanel>legend{font-size:14px;line-height:20px;font-weight:600;color:var(--fg);padding:0 8px 0 0}
 fieldset.tabpanel:target>legend{color:var(--selected-fg)}
+fieldset.preview-form{border:1px dashed var(--border-bold);box-shadow:none;min-width:0}
+.preview-form>.req-note{margin:0 0 12px}
+.preview-form>legend{padding:0 8px;font-size:14px;line-height:20px;font-weight:600;color:var(--fg)}
+.type-preview h4{margin:12px 0 0;font-size:14px;line-height:20px}
+.loz.type-mark{white-space:normal;overflow-wrap:anywhere;text-transform:none}
+details.type-keeps{margin:0 0 16px}
 form.tabbed fieldset.tabpanel{border-top:0;margin-top:0;padding-top:0}
 form.tabbed fieldset.tabpanel>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 form.tabbed nav.form-tabs a[aria-selected=true]{color:var(--selected-fg);border-bottom-color:currentColor;font-weight:600}
@@ -721,6 +730,8 @@ label.radio:has(>input.opt-input:checked){border-color:var(--brand);box-shadow:i
 background:var(--selected-bg);color:var(--selected-fg)}
 label.radio:has(>input.opt-input:focus-visible){outline:2px solid var(--brand);outline-offset:2px}
 label.radio:has(>input.opt-input:disabled){opacity:.6;cursor:not-allowed}
+.preview-form label.radio:has(>input.opt-input:disabled){opacity:1;cursor:default}
+.preview-form label.radio:has(>input.opt-input:disabled:not(:checked)):hover{background:var(--surface)}
 label.radio>small{display:block;color:var(--subtle);font-weight:400;font-size:12px;line-height:16px}
 label.radio:has(>input.opt-input:checked)>small{color:var(--subtle)}
 fieldset.options.decide label.radio{min-width:160px}

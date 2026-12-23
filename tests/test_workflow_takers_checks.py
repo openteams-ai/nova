@@ -81,3 +81,26 @@ def test_work_no_group_may_take_is_warned_of_a_persons_too_and_one_that_is_taken
     # and a group on the Move list takes it
     hub2, _ = a_yard(tmp_path / "again", monkeypatch, lambda doc: (nobody(doc), doc["access"]["schemes"]["yardwork"].update(move=["dock-office"])))
     assert not [w for w in hub2.access_warnings() if "Nobody may take" in w]
+
+
+def a_new_workflow(hub):
+    """The yard job's text under an id nothing is in force by, and which no list of ``access`` names."""
+    return hub.check_workflow(source(hub, lambda d: d.update(id="yard-second")))
+
+
+def nobody_notes(hub, wf) -> list[str]:
+    return [n for n in hub.agent_impact_of(None, wf) if "Nobody may take" in n]
+
+
+def test_a_new_workflow_is_taken_by_the_move_list_of_the_record_type_it_names(tmp_path, monkeypatch):
+    hub, _ = a_yard(tmp_path, monkeypatch, lambda doc: None)
+    assert hub.move_groups("Job")
+    assert nobody_notes(hub, a_new_workflow(hub)) == []
+
+
+def test_a_new_workflow_no_exit_list_and_no_move_list_takes_is_warned_of(tmp_path, monkeypatch):
+    hub, _ = a_yard(tmp_path, monkeypatch, lambda doc: doc["access"]["schemes"]["yardwork"].update(move=[]))
+    said = nobody_notes(hub, a_new_workflow(hub))
+    assert ("Warning: Nobody may take 'Estimate the job' in Yard job: none of the ways out of its state lists a group, and "
+            "nobody may move yard job records.") in said, said
+    assert hub.move_groups("Nothing") == []   # a type the organization does not have: no group, and nothing raised
