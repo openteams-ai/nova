@@ -6610,10 +6610,11 @@ class Engine:
             if guard:  # it sees what the answerer was shown, and who answers (a person or an agent)
                 # a model is not the person a guard may ask for
                 by = {"id": member["id"], "kind": "agent" if acting.is_model(member) else member["kind"]}
-                problems = self._to_refuse(member, item, guard(values, {**ctxview, "by": by},
-                                                               **taken(guard, hub=hub)) or [])
+                found = guard(values, {**ctxview, "by": by}, **taken(guard, hub=hub)) or []
+                problems = self._to_refuse(member, item, found)
                 if problems:
-                    raise Invalid("the answer does not pass the step's checks", problems)
+                    raise Invalid("the answer does not pass the step's checks", problems,
+                                  once=all(str(p).startswith(ONCE) for p in found))
             self._require_exit(member, item, step, values.get("outcome"))
             refused = self._refused_move(run, step, values, member)
             if refused:  # finished, its move would fail after it: the record would stay where it is

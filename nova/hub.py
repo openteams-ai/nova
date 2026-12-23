@@ -109,9 +109,10 @@ class NotFound(HubError):
 class Invalid(HubError):
     status = 422
 
-    def __init__(self, message: str, problems: list[str] | None = None):
+    def __init__(self, message: str, problems: list[str] | None = None, once: bool = False):
         super().__init__(message)
         self.problems = problems or [message]
+        self.once = once  # an agent's answer refused only for what it is told of once (``nova.fields.ONCE``)
 
 
 class ProviderMissing(Invalid):

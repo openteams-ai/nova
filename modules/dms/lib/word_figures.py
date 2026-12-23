@@ -419,8 +419,8 @@ def _style_chain(styles: str, style: str):
 
 def _caption_look(styles: str, paragraph: str, run: str, guidance: bool) -> tuple[str, str, str]:
     """``(font, colour, size)``, the run properties of a caption under the field whose paragraph is ``paragraph`` and whose
-    words are in ``run`` (run properties): its font, one point smaller than it, and its colour unless the field only shows
-    guidance."""
+    words are in ``run`` (run properties): its font and size (a page with a smallest type size holds captions to it too), and its colour
+    unless the field only shows guidance."""
     style = re.search(r'<w:pStyle\s+w:val="([^"]*)"', paragraph)
     default = next((m for m in re.findall(r"<w:style\b[^>]*>", styles)
                     if _attr(m, "type") == "paragraph" and _attr(m, "default") in ("1", "true", "on")), "")
@@ -434,7 +434,7 @@ def _caption_look(styles: str, paragraph: str, run: str, guidance: bool) -> tupl
         return next((m for m in (re.search(pattern, x) for x in among) if m), None)
     fonts = first(r"<w:rFonts\b[^<>]*/>", chain[:-1])
     size = first(r'<w:sz\s+w:val="(\d+)"', chain)
-    half = max(12, (int(size.group(1)) if size else 20) - 2)
+    half = max(12, int(size.group(1)) if size else 20)
     colour = None if guidance else first(r"<w:color\b[^<>]*/>", [run])
     if colour and lib.word_controls._RED_COLOR.fullmatch(colour.group(0)):   # noqa: F821 - the mark's red
         colour = None
