@@ -2693,6 +2693,7 @@ def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no
     page = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
     assert read(firm, ref)["status"] == "draft"
     assert _stages(page) == [("past", "Collecting topics"), ("past", "Being reviewed"), ("now", "Draft · Deciding on the draft"),
+                             ("future", "Picking what to research"), ("future", "Being researched"),   # #464: the web research, before the assigning
                              ("future", "Assigning topics"), ("future", "Released")]
     assert "by its workflow" not in page and 'class="wfs-next"' not in page
     rt = firm.record_type("SbirBatch")
