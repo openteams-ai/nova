@@ -303,14 +303,16 @@ def _step_in_parts(raw: dict, kind: str, step, where: str) -> tuple[dict | None,
     element at a time. ``over`` names a context entry holding the list (or ``<entry>.<field>`` when the entry is a table holding it);
     ``key`` is the field of each element that names it (the name of its scratchpad section); ``notes`` are the parts of that section
     each element is to get; ``calls`` (reading calls), ``prompts``, ``chars`` (the element's own limit), ``web_chars`` (characters
-    of web results one element may read, held by the hub: ``Engine._internet_keep``) and ``max`` (elements worked at most) are the budgets for each element, with their defaults. Returns the step's setting with every default filled in."""
+    of web results one element may read, held by the hub: ``Engine._internet_keep``) and ``max`` (elements worked at most) are the budgets for each element, with their defaults.
+    ``settle`` (optional) names the note that holds the element's research list (``nova/settle.py``): while a question on it is open and
+    prompts are left, the agent is asked to carry on. Returns the step's setting with every default filled in."""
     if "in_parts" not in raw:
         return None, []
     from . import scratch as pad
     got = raw["in_parts"]
-    allowed = {"over", "key", "notes", *PARTS_DEFAULTS}
+    allowed = {"over", "key", "notes", "settle", *PARTS_DEFAULTS}
     if not isinstance(got, dict) or set(got) - allowed:
-        return None, [f"{where}: in_parts is a table of over, key, notes and the budgets calls, prompts, chars, web_chars and max"]
+        return None, [f"{where}: in_parts is a table of over, key, notes, settle and the budgets calls, prompts, chars, web_chars and max"]
     problems = []
     over, key = got.get("over"), got.get("key")
     if kind != "task" or raw.get("block"):
@@ -339,6 +341,10 @@ def _step_in_parts(raw: dict, kind: str, step, where: str) -> tuple[dict | None,
         elif len(notes) > pad.MAX_PARTS:
             problems.append(f"{where}: in_parts.notes names {len(notes)} parts and a section holds at most {pad.MAX_PARTS}")
     out = {"over": over, "key": key, "notes": list(notes) if isinstance(notes, list) else []}
+    if "settle" in got:
+        if not isinstance(got["settle"], str) or got["settle"] not in out["notes"]:
+            problems.append(f"{where}: in_parts.settle names one of its notes: the one that holds the element's research list")
+        out["settle"] = got["settle"]
     for name, default in PARTS_DEFAULTS.items():
         v = got.get(name, default)
         low, high = PARTS_CAPS[name]

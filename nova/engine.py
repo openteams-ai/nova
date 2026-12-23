@@ -6276,7 +6276,8 @@ class Engine:
         characters (the web's and the documents'), leaves it none of the addresses an earlier element's results named (it may read
         those its own text names, :func:`_own_words`, and those its own searches find; the documents shown, which the answer may cite,
         are kept), and keeps ``total`` (at most ``in_parts.max``) for the scratchpad's progress; ``"assessed"`` and ``"not_assessed"`` (with a ``why`` of
-        :attr:`PARTS_WHY`) end it, with the calls and prompts it took and the notes still missing. Each is on the track
+        :attr:`PARTS_WHY`) end it, with the calls and prompts it took, the notes still missing and the questions of its
+        list left open (``in_parts.settle``). Each is on the track
         (``agent.parts``): numbers and a reason word, never a key or a word of the work. ``{"body", "error"}``.
 
         The agent calls this itself, so the fresh counts are bounded where the hub keeps them: ``index`` is 1 to ``in_parts.max``
@@ -6325,7 +6326,7 @@ class Engine:
                                  {"$set": {f"{seen}.calls": 0, **({f"{seen}.chars": 0, f"{seen}.urls": []} if seen == "internet_seen" else {})}})
             spent = not fresh
         else:
-            data.update({k: whole(k, 0, 100000) for k in ("calls", "prompts", "missing")})
+            data.update({k: whole(k, 0, 100000) for k in ("calls", "prompts", "missing", "open")})
             if status == "not_assessed":
                 data["why"] = args.get("why") if args.get("why") in self.PARTS_WHY else "missing_notes"
         hub.track.append(member, "agent.parts", f"item:{item_id}", run_id=run["id"], cause=item.get("cause"),

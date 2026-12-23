@@ -200,6 +200,7 @@ def test_a_step_names_in_parts_with_the_defaults_filled_in_and_it_turns_the_scra
     assert step.in_parts == {"over": "provider:desk-items.items", "key": "name", "notes": ["a", "b"], "calls": 12, "prompts": 3,
                              "chars": 20000, "web_chars": web_access.MAX_TOTAL, "max": 50}
     assert step.scratch == {}
+    assert wfmod.parse(flow(parts(settle="b"))).step("look").in_parts["settle"] == "b"
     plain = wfmod.parse(flow(parts(over="input.list", calls=5, prompts=1, chars=800, max=2) + ', "scratch": {"expected": 9}')).step("look")
     assert (plain.in_parts["calls"], plain.in_parts["max"], plain.scratch) == (5, 2, {"expected": 9})
     assert wfmod.parse(flow('"risk": "low"')).step("look").in_parts is None
@@ -220,6 +221,9 @@ def test_a_step_names_in_parts_with_the_defaults_filled_in_and_it_turns_the_scra
     (parts(chars=100), "in_parts.chars is a whole number"),
     (parts(web_chars=999), "in_parts.web_chars is a whole number from 1000 to 200000"),
     (parts(web_chars=200001), "in_parts.web_chars is a whole number"),
+    (parts(settle="c"), "in_parts.settle names one of its notes"),
+    (parts(settle=["a"]), "in_parts.settle names one of its notes"),
+    (parts(settle=""), "in_parts.settle names one of its notes"),
     (parts(max=101), "in_parts.max is a whole number"),
     (parts(max=True), "in_parts.max is a whole number"),
     (parts(max="3"), "in_parts.max is a whole number"),
@@ -548,3 +552,106 @@ def test_an_element_started_past_the_bound_is_not_assessed_with_the_reason_budge
     lost = model.final[0]["context"]["parts:not_assessed"]
     assert [x["key"] for x in lost] == ["e1", "e2"] and all("reading for its elements was spent" in x["why"] for x in lost)
     assert [e["why"] for e in events(h) if e["status"] == "not_assessed"] == ["budget", "budget"]
+
+
+# ------------------------------------------------------------------------------------------------ the element's research list
+def lists(*prompts, others=("asks", "fit")):
+    """What the agent writes at each prompt: the list ``gaps`` as given for that prompt (None: it writes nothing then), and at the
+    first the other notes."""
+    def plan(part, ctx):
+        n = part["prompt"] - 1
+        out = write_all(part, notes=list(others)) if n == 0 else []
+        if n < len(prompts) and prompts[n] is not None:
+            out.append({"name": "scratch_write", "args": {"section": part["key"], "part": "gaps", "text": prompts[n]}})
+        return out
+    return plan
+
+
+def asked(model, key="e1"):
+    """The person's words that began each prompt after the first."""
+    return [min((c for c in model.prompts_of(key) if c["part"]["prompt"] == n), key=lambda c: len(c["rounds"]))["rounds"][-1]["text"]
+            for n in model.conversations(key)[1:]]
+
+
+def test_an_element_is_asked_to_carry_on_while_a_question_of_its_list_is_open_and_ends_when_each_is_settled_or_let_go(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, settle="gaps", prompts=5)
+    model = Model(lists("- [ ] who owns it\n- [ ] how many", "- [x] who owns it\n- [ ] how many", "- [x] who owns it\n- [-] how many: nothing says"))
+    walk(h, model)
+    assert model.conversations("e1") == [1, 2, 3]                          # the fourth and fifth are not needed
+    first, second = asked(model)
+    assert "- [ ] who owns it\n- [ ] how many" in first and "how many" in second and "who owns it" not in second
+    assert "the note \"gaps\" of the section \"e1\"" in first and "still lacks" not in first
+    assert "The note \"gaps\" is your research list" in model.convos[0]["system"] and "up to 5 prompts" in model.convos[0]["system"]
+    end = [e for e in events(h) if e["status"] != "start"]
+    assert [(e["status"], e["prompts"], e["missing"], e.get("open")) for e in end] == [("assessed", 3, 0, None)]
+    assert "parts:open" not in model.final[0]["context"] and "parts:open" not in model.final[0]["step"]["instructions"]
+
+
+def test_out_of_prompts_an_element_ends_as_assessed_with_its_questions_shown_as_open(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}, {"name": "e2", "text": "two"}]
+    item = started(h)
+    settings(h, item, settle="gaps", prompts=2)
+    model = Model(lambda part, ctx: lists("- [ ] who owns it\n- [ ] how many", None)(part, ctx) if part["key"] == "e1"
+                  else lists("- [x] all of it")(part, ctx))
+    walk(h, model)
+    assert model.conversations("e1") == [1, 2] and model.conversations("e2") == [1]
+    final = model.final[0]
+    assert final["context"]["parts:not_assessed"] == [] and final["context"]["parts:open"] == [{"key": "e1", "open": 2}]
+    assert "- [ ] who owns it" in final["context"]["parts:sections"][0]["text"] and "parts:open" in final["step"]["instructions"]
+    end = [e for e in events(h) if e["status"] != "start"]
+    assert [(e["status"], e["prompts"], e.get("open")) for e in end] == [("assessed", 2, 2), ("assessed", 1, None)]
+    assert "who owns it" not in json.dumps(events(h))                       # the track has the number, never a word
+
+
+def test_missing_notes_and_open_questions_are_asked_for_together_and_a_list_not_written_is_a_missing_note(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, settle="gaps", prompts=3)
+    model = Model(lists(None, "- [ ] who owns it", "- [x] who owns it", others=("asks",)))
+    walk(h, model)
+    first, second = asked(model)
+    assert "still lacks \"fit\", \"gaps\"" in first and "questions open" not in first
+    assert "still lacks \"fit\"" in second and "- [ ] who owns it" in second
+    assert model.final[0]["context"]["parts:not_assessed"][0]["code"] == "missing_notes"      # fit was never written
+
+
+def test_a_step_that_names_no_list_never_reads_one(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    model = Model(lists("- [ ] who owns it"))
+    walk(h, model)
+    assert model.conversations("e1") == [1] and "parts:open" not in model.final[0]["context"]
+    assert "research list" not in model.convos[0]["system"]
+
+
+def test_with_no_reading_calls_left_the_agent_is_told_to_let_go_what_it_cannot_settle(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, settle="gaps", prompts=2, calls=1)
+    model = Model(lambda part, ctx: ([{"name": "sources_list", "args": {}}] if part["prompt"] == 1 else [])
+                  + lists("- [ ] who owns it", "- [-] who owns it: nothing says")(part, ctx))
+    walk(h, model)
+    assert "no reading calls left" in asked(model)[0] and "mark the rest `- [-]` with the reason" in asked(model)[0]
+
+
+def test_a_list_may_be_written_again_at_every_prompt_without_running_out_of_scratch_calls(desk):
+    """An element whose list is written three times a prompt still has a call to write its last note with."""
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, settle="gaps", prompts=4)
+
+    def plan(part, ctx):
+        n = part["prompt"]
+        again = [{"name": "scratch_write", "args": {"section": "e1", "part": "gaps", "text": f"- [ ] who owns it ({n}.{i})"}} for i in range(3)]
+        return again if n < 4 else write_all(part, notes=["asks", "fit"]) + [
+            {"name": "scratch_write", "args": {"section": "e1", "part": "gaps", "text": "- [x] who owns it"}}]
+    walk(h, Model(plan))
+    assert [(e["status"], e["missing"], e.get("open")) for e in events(h) if e["status"] != "start"] == [("assessed", 0, None)]
