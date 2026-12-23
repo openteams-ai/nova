@@ -210,6 +210,9 @@ nothing, and core shows an agent only its own steps of a run and only its own se
 outside search engines, and all it could put there is public already. The one thing it can work out is that the topics it was given are the ones somebody
 wants to know more about. `tests/test_openteams_sbir_research.py` tries every page, tool and file as this agent.
 
+**Where it looks.** Web search and web pages, and the four read-only tools of Nova's own outside server over public data (`public-data` under `internet.mcp`):
+awards (USAspending), NIH projects (NIH RePORTER), grant opportunities (Grants.gov) and papers (OpenAlex and arXiv). A record one of them gave counts as a page opened.
+
 **What it writes.** For each topic, a section of its scratchpad named `research: ` and the topic, with eight parts: the questions it set itself, the
 need, related awards and who holds them, the state of the art, who would use it and who would buy it, the evidence against pursuing it, what could not be
 found, and the sources. It is asked again until each of its questions is answered or dropped with a reason. Then the edge's unread automation,

@@ -331,7 +331,7 @@
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-research",
           "risk": "low",
-          "internet": ["search", "fetch"],
+          "internet": ["search", "fetch", "mcp:public-data"],
           "context": ["provider:openteams-sbir-research-topics"],
           "in_parts": {
             "over": "provider:openteams-sbir-research-topics.topics",
