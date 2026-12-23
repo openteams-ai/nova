@@ -73,6 +73,8 @@ import time
 import unicodedata
 
 ENV = "NOVA_ALLOW_INTERNET"
+SEARCH_ENV = "NOVA_SEARCH_URL"     # the server's own SearXNG, for an organization that names none (:func:`search_url`)
+SEARCH_URL = re.compile(r"https?://[^\s/]+(/\S*)?")
 SEARCH_PROVIDERS = ("searxng", "none")
 TRANSPORTS = ("http", "stdio")
 TOP_KEYS = {"agents", "allow_domains", "search", "mcp", "only", "comments"}
@@ -128,6 +130,18 @@ def server_allows() -> bool:
     return os.environ.get(ENV) == "1"
 
 
+def search_url(cfg: dict) -> str:
+    """Where web search is asked: the organization's own ``internet.search.url`` when it gives one, else the server's
+    ``NOVA_SEARCH_URL``, held to the same shape. "" when the organization has no search (provider "none"), or neither names an address
+    that can be asked: then there is no web search. The server's is read each time it is needed and is never written in the
+    pinned table: it is the server's to change, as its internet switch is."""
+    search = (cfg or {}).get("search") or {}
+    if search.get("provider") != "searxng":
+        return ""
+    url = str(search.get("url") or "").strip() or os.environ.get(SEARCH_ENV, "").strip()
+    return url if SEARCH_URL.fullmatch(url) else ""
+
+
 # ------------------------------------------------------------------------------------------------ the pack's table
 def parse(doc, where: str, *, in_force: bool = False) -> dict:
     """``[internet]`` and its ``[[internet.mcp]]``: which agents are web agents, the domains they may read, the search
@@ -158,8 +172,9 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
     if provider not in SEARCH_PROVIDERS:
         raise ValueError(f"{where}: internet.search.provider is {' or '.join(SEARCH_PROVIDERS)}, not {provider!r}")
     url = str(search.get("url") or "").strip()
-    if provider == "searxng" and not re.fullmatch(r"https?://[^\s/]+(/\S*)?", url):
-        raise ValueError(f"{where}: internet.search.url: say where the SearXNG instance answers (http://host:port)")
+    if provider == "searxng" and url and not SEARCH_URL.fullmatch(url):
+        raise ValueError(f"{where}: internet.search.url: say where the SearXNG instance answers (http://host:port), or leave it out "
+                         f"for the one the server names ({SEARCH_ENV})")
     servers, seen = [], set()
     entries = doc.get("mcp") or []
     if not isinstance(entries, list):
@@ -1442,7 +1457,7 @@ def internet_tools(hub, agent: dict) -> list[dict]:
     cfg = config(hub.pack)
     only = only_of(hub.pack, agent["id"])  # an agent limited in ``[internet.only]`` is given those and no others
     out = []
-    if (cfg.get("search") or {}).get("provider") == "searxng" and (only is None or "search" in only):
+    if search_url(cfg) and (only is None or "search" in only):
         out.append({**SEARCH_TOOL, "kind": "search"})
     if only is None or "fetch" in only:
         out.append({**FETCH_TOOL, "kind": "fetch"})
@@ -1578,10 +1593,13 @@ def run(hub, agent: dict, person: dict, cid: str, spec: dict, args: dict, cause,
         return {"body": "internet access is not available in this build of Nova", "error": True}
     try:
         if kind == "search":
-            hits = internet.search(str(args["query"]), cfg, limit=int(args.get("limit") or 8))
+            ask = {**cfg, "search": {**(cfg.get("search") or {}), "url": search_url(cfg)}}
+            hits = internet.search(str(args["query"]), ask, limit=int(args.get("limit") or 8))
+            silent = getattr(hits, "silent", "")
             hits = [h for h in hits if _allowed_host(h.get("url"), cfg.get("allow_domains") or [])]
             text = "\n".join(f"{i}. {h.get('title') or h.get('url')}\n   {h.get('url')}\n   {h.get('snippet') or ''}"
                              for i, h in enumerate(hits, 1)) or "(no results)"
+            text += f"\n(These search engines did not answer, so there may be more to find: {silent})" if silent else ""
             source = "search results"
         elif kind == "fetch":
             start = args.get("start", 0)
@@ -1659,7 +1677,7 @@ def web_tools_note(hub, agent: dict) -> str:
                 "search or page fetch here. If asked for something from the web, say that plainly; do not say "
                 "you only handle this organisation's own topics.")
     only = only_of(hub.pack, agent["id"])
-    search = (config(hub.pack).get("search") or {}).get("provider") == "searxng" and (only is None or "search" in only)
+    search = bool(search_url(config(hub.pack))) and (only is None or "search" in only)
     fetch = only is None or "fetch" in only
     if search:
         return "" if fetch else ("You can search the web, but this organization does not let you read a page here; say "

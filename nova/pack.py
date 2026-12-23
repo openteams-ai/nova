@@ -1838,7 +1838,8 @@ def _models(doc, where: str) -> dict:
     that no entry lists for an agent is refused for it, in its profile and when it is used, whatever the hub's
     ``NOVA_ALLOW_EXTERNAL_MODELS`` says: both must allow it. An entry may also say ``"files": true``: the agents it
     lists, on a model it lists, are then given files as an agent on the premises is (their bytes, words and pictures),
-    still only those they may read by every other rule; left out, such an agent is given none. It is pinned with the
+    still only those they may read by every other rule; left out, such an agent is given none. A model may be in more than one
+    entry, for different agents, and what an entry says of files is said of its own agents alone. It is pinned with the
     pack's other settings, so it changes only by a reviewed pack upgrade (a person's approval of an agent's profile
     lists a model, never files)."""
     if doc is None:
@@ -1861,16 +1862,18 @@ def _models(doc, where: str) -> dict:
             raise ValueError(f"{at}: models is a list of the models it allows (backend/name)")
         if not isinstance(agents, list) or not all(isinstance(x, str) and x.strip() for x in agents):
             raise ValueError(f"{at}: agents is a list of the agents (member ids) that may use them")
+        names = sorted({a.strip() for a in agents})
         for spec in specs:
             backend, _, name = spec.partition("/")
             if backend not in HOSTED_BACKENDS or not name:
                 raise ValueError(f"{at}: {spec!r} is not a model (backend/name; backend is "
                                  f"{', '.join(HOSTED_BACKENDS)})")
-            if spec in seen:
-                raise ValueError(f"{at}: {spec} is listed already, in entry {seen[spec]}")
-            seen[spec] = n
+            for a in names or [""]:   # two entries may list a model for different agents, one of them with files
+                if (spec, a) in seen:
+                    raise ValueError(f"{at}: {spec} is listed already" + (f" for {a}" if a else "") + f", in entry {seen[spec, a]}")
+                seen[spec, a] = n
         hosted.append({"provider": provider, "region": region, "models": list(specs),
-                       "agents": sorted({a.strip() for a in agents}),
+                       "agents": names,
                        **({"files": True} if e.get("files") else {})})
     return {"hosted": hosted} if hosted else {}
 

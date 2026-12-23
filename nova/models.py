@@ -1391,8 +1391,11 @@ class ModelGateway:
         yet listed; a person may ask for it, :meth:`hostable`). ``hosted`` says, for each such provider, why none
         is offered when none is (``why``), so a person is told, not left to wonder. A model off the premises behind
         another server (an Ollama cloud model, a LiteLLM route) is offered only where the organization lists it."""
-        listed = {spec: {"provider": h["provider"], "region": h["region"], "agents": list(h["agents"])}
-                  for h in self.policy() for spec in h["models"]}
+        listed: dict[str, dict] = {}
+        for h in self.policy():   # a model may be in more than one entry, each for its own agents
+            for spec in h["models"]:
+                one = listed.setdefault(spec, {"provider": h["provider"], "region": h["region"], "agents": []})
+                one["agents"] += [a for a in h["agents"] if a not in one["agents"]]
         models, unreached, hosted = [], {}, []
         for name, b in self.backends.items():
             if not hasattr(b, "models"):
