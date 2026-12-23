@@ -1560,7 +1560,8 @@ class CatalogMixin:
     def _descendant_problems(self, rt: schema.RecordType) -> list[str]:
         """Each type under this one, read again under it as checked: a new version that one of them would no longer
         hold under is refused. The types under those are read the same way, under them."""
-        checking = self.__dict__.setdefault("_rechecking", set())
+        # per thread: a type being checked in one is no reason for another, checking a text of its own, to pass it unread
+        checking = self.__dict__.setdefault("_rechecking", threading.local()).__dict__.setdefault("types", set())
         if rt.id in checking:
             return []
         checking.add(rt.id)

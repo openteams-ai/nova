@@ -13,11 +13,12 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from conftest import M, snapshot_hub
-from nova import views
+from nova import schema, views
+from nova.schema import DefinitionError
 from test_check_together import FLOW, LOAN, in_force, item, pair, with_field
 from test_core_is_neutral import NEUTRAL
 from test_package_folder import BINDER, CRATE, _build
-from test_reach_core import CLIENT, ENGAGEMENT, _world
+from test_reach_core import AUDIT, CLIENT, ENGAGEMENT, _world
 
 LONG = 120  # seconds: only so that a broken test ends; nothing is decided by it
 CLIENTS = {"id": "clients", "title": "Clients", "widget": [
@@ -128,3 +129,32 @@ def test_the_request_that_tried_them_goes_on_with_what_is_approved(hub):
         with hub._as_if_in_force(tried(item("type", client))):
             assert hub.reader_may_name(rec)
         assert not hub.reader_may_name(rec)
+
+
+def test_a_type_being_checked_in_one_thread_is_still_checked_whole_in_another(hub, other, monkeypatch):
+    """A type is read with the types under it, and one met again on the way is passed over: only on the way of the same
+    check, not because another thread is checking it."""
+    _world(hub)
+    bad = json.dumps(changed(ENGAGEMENT, abstract=False, field=[
+        *tomllib.loads(ENGAGEMENT)["field"], {"name": "status", "type": "choice", "choices": ["a", "b"]}],
+        lifecycle={"field": "status", "initial": "a"}))
+    in_force(hub, ("type", {**changed(AUDIT), "field": [{"name": "status", "type": "date"}]}))
+
+    def problems():
+        try:
+            hub.check_definition("type", bad)
+        except DefinitionError as exc:
+            return exc.problems
+        return []
+    alone = problems()
+    assert [p for p in alone if "Audit would no longer hold" in p], alone
+    found, parse = [], schema.parse
+    mine = threading.get_ident()
+
+    def meanwhile(source, catalog=None, **more):
+        if catalog is hub and more.get("parent") is not None and threading.get_ident() == mine and not found:
+            found.append(other.submit(problems).result(LONG))  # this check has come to the types under Engagement
+        return parse(source, catalog, **more)
+    monkeypatch.setattr(schema, "parse", meanwhile)
+    assert problems() == alone
+    assert found == [alone]
