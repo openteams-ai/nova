@@ -1316,7 +1316,8 @@ class CatalogMixin:
         override role."""
         if rt.members.restricted:
             return []
-        was = self.record_type(rt.id)
+        before = getattr(self.__dict__.get("_trial"), "before", None) or {}  # tried as in force: ``rt`` is itself in the table
+        was = before[rt.id] if rt.id in before else self.record_type(rt.id)
         if was is not None and was.members and not was.members.restricted:
             return []
         empty = [r["_id"] for r in self.db.records.find({"type": rt.id}, fields=["data"])
@@ -2102,14 +2103,16 @@ class CatalogMixin:
                             "; no group reaches every one") + ".")
         return notes
 
-    def _workflows_broken_by(self, kind: str, did: str) -> list[str]:
+    def _workflows_broken_by(self, kind: str, did: str, apart=()) -> list[str]:
         """Active workflows that no longer validate after a change to a skill, record type or block they depend on
-        (a type's change is one to every type under it)."""
+        (a type's change is one to every type under it). ``apart``: the ids of those left out, checked elsewhere."""
         if kind not in ("skill", "type", "block"):
             return []
         problems, kin = [], set(self.family(did)) if kind == "type" else set()
         for w in self.workflows():
             wf = w["workflow"]
+            if wf.id in apart:
+                continue
             uses = ((kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record in kin) or
                     (kind == "block" and any(s.block == did for s in wf.steps)))
@@ -2125,34 +2128,123 @@ class CatalogMixin:
         """Active workflows that approving ``source`` as the next version of this definition would break, said as
         ``approve`` would refuse it, without storing anything: the version is put in force inside a transaction that is
         undone, and what was already wrong with them is not counted. Only a record type's change can break one."""
-        from .db import utcnow
         if kind != "type":
             return []
-        table, col = self.KINDS[kind]
         held = self._workflows_broken_by(kind, did)
-        version = (self.db[table].max("version", {col: did}) or 0) + 1
-        digest = hashlib.sha256(source.encode()).hexdigest()
-        key = (kind, did, version, "active", digest)  # nothing sealed it: it is read as if the track had
-        broken: list[str] = []
+        with self._as_if_in_force([(kind, did, source)]):
+            return [p for p in self._workflows_broken_by(kind, did) if p not in held]
+
+    @contextlib.contextmanager
+    def _as_if_in_force(self, texts):
+        """For the length of the block, in this thread, each of ``texts`` (``(kind, id, source)``) is the version in force
+        of its definition: all are put there in one transaction that is always undone, and what was kept of them is
+        forgotten. A check that compares a type with the one in force finds that one in ``_trial.before``."""
+        from .db import utcnow
+        trial = self.__dict__.setdefault("_trial", threading.local())
+        before = {did: self.record_type(did) for kind, did, _ in texts if kind == "type"}
+        broken = dict(self.__dict__.get("broken_types", {}))
+        keys = []
 
         class Undone(Exception):
             pass
         try:
             with self.db:
-                self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
-                self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "active",
-                                       "source": source, "author": "", "note": "", "created_at": utcnow(),
-                                       "approved_by": None, "approved_at": None, "module": ""})
-                self._sealed_ok.add(key)
+                for kind, did, source in texts:
+                    table, col = self.KINDS[kind]
+                    version = (self.db[table].max("version", {col: did}) or 0) + 1
+                    self.db[table].update({col: did, "status": "active"}, {"$set": {"status": "retired"}}, many=True)
+                    self.db[table].insert({"_id": f"{did}@{version}", col: did, "version": version, "status": "active",
+                                           "source": source, "author": "", "note": "", "created_at": utcnow(),
+                                           "approved_by": None, "approved_at": None, "module": ""})
+                    # nothing sealed it: it is read as if the track had
+                    keys.append((kind, did, version, "active", hashlib.sha256(source.encode()).hexdigest()))
+                    self._sealed_ok.add(keys[-1])
                 self._defs_reset()
-                broken = [p for p in self._workflows_broken_by(kind, did) if p not in held]
+                trial.before = before
+                yield
                 raise Undone
         except Undone:
             pass
         finally:
-            self._sealed_ok.discard(key)
+            trial.before = None
+            self._sealed_ok.difference_update(keys)
             self._defs_reset()
-        return broken
+            self.__dict__["broken_types"] = broken
+
+    def check_together(self, items: list[dict]) -> list[dict]:
+        """What is wrong with several definitions meant to come into force at once, each checked as if all of them were
+        (a new record type and the workflow that moves it; a field renamed in both), with nothing stored. ``items``:
+        ``{kind, id, source}`` each, a record type, workflow or view. For each, in the same order: ``{kind, id, source,
+        problems, impact, broken}``: its text as it would be stored, what is wrong with it, what it would change (for
+        the approver) and the workflows in force, none of them in ``items``, that it would break.
+
+        Each text is read alone first: when one cannot be, only that is said, for what the others say of it would only
+        repeat it."""
+        from .hub import HubError, Invalid
+        names = [(x["kind"], x["id"]) for x in items]
+        if bad := [k for k, _ in names if k not in ("type", "workflow", "view")]:
+            raise Invalid(f"only record types, workflows and views are checked together, not {schema.a_an(bad[0])}")
+        if twice := [n for i, n in enumerate(names) if n in names[:i]]:
+            raise Invalid(f"the {twice[0][0]} {twice[0][1]} is named twice")
+        out = {n: {"kind": n[0], "id": n[1], "source": x["source"], "problems": [], "impact": [], "broken": []}
+               for n, x in zip(names, items, strict=True)}
+        given = {}  # as written, before the writer's layout: a comment is refused there
+        for (kind, did), got in out.items():
+            try:
+                said = remarks.raw(got["source"]).get("id")
+                if said != did:
+                    got["problems"].append(f"the text's id is {said!r}, not {did!r}")
+                    continue
+                given[kind, did] = self.with_module_additions(kind, got["source"]) if kind in DEFINITIONS else got["source"]
+                got["source"] = self._written(given[kind, did])
+            except (remarks.TextError, AttributeError) as exc:
+                got["problems"].append(f"the text is not a JSON definition: {exc}")
+            except Invalid as exc:
+                got["problems"] += [str(exc), *(p for p in exc.problems if p != str(exc))]
+
+        def problems_of(read) -> list[str]:
+            try:
+                read()
+            except DefinitionError as exc:
+                return list(exc.problems)
+            except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:  # a shape the parser missed
+                return [f"it is not shaped as expected ({type(exc).__name__}: {exc})"]
+            return []
+
+        def in_force(kind, did):
+            try:
+                return self.workflow(did)[0] if kind == "workflow" else self._def_get(kind, did)
+            except (HubError, DefinitionError):  # none, or one that cannot be read
+                return None
+        types = [did for kind, did in given if kind == "type"]
+        flows = {did for kind, did in given if kind == "workflow"}
+        before = {n: in_force(*n) for n in given}
+        held = {did: self._workflows_broken_by("type", did, flows) for did in types}
+        with self._as_if_in_force([(*n, out[n]["source"]) for n in given]):
+            unread = {did: ps for did in types if (ps := problems_of(lambda: self._def_get("type", did)))}
+            unread.update({did: got["problems"] for (kind, did), got in out.items() if kind == "type" and got["problems"]})
+            for did, ps in unread.items():
+                # one that cannot be read only because the one it extends cannot is not said again (types that extend one
+                # another go on to the checks, which say so)
+                if self._extends_of(out["type", did]["source"]) not in unread:
+                    out["type", did]["problems"] = ps
+            if any(got["problems"] for got in out.values()):
+                return list(out.values())
+            for (kind, did), got in out.items():
+                new = []
+                if kind == "workflow":
+                    got["problems"] = problems_of(lambda: new.append(self.check_workflow(given[kind, did])))
+                    if new:  # a block counts only when it is approved: none comes into force with these
+                        got["problems"] = self._block_problems(new[0], approving=True)
+                else:
+                    got["problems"] = problems_of(lambda: new.append(self.check_definition(kind, given[kind, did])))
+                if got["problems"]:
+                    continue
+                got["impact"] = (self.agent_impact_of(before[kind, did], new[0]) if kind == "workflow" else
+                                 self.impact_of(kind, did, before[kind, did], self._def_get(kind, did)))
+                if kind == "type":
+                    got["broken"] = [p for p in self._workflows_broken_by("type", did, flows) if p not in held[did]]
+        return list(out.values())
 
     # ------------------------------------------------------------------ retire and roll back, for every kind
     def workflow_module(self, did: str, row: dict | None = None) -> str | None:
