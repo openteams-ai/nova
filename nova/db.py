@@ -79,6 +79,9 @@ SHAPES = {
     "counters": ("the sequence's name", "n holder"),
     # the counter of each collection the process keeps (store.py): raised in the transaction of each write to it
     "cache_gens": ("the collection's name", "gen tok"),
+    # the text of each version of a Frame a policy change or an agent's profile names (nova/frames.py), as it was read from the
+    # organization's Frames registry: written once, never changed; what an agent is given is this copy
+    "frame_copies": ("the sha256 of its text", "name version description text chars unseen fetched_at fetched_by"),
     # the organization's overlay as Nova keeps and runs it (nova/overlay_store.py): one document per distinct contents;
     # files: a list of {path, data}; source: the folder a reviewed candidate was read from
     "overlay_files": ("the files digest", "folder version kept_at kept_by source files"),

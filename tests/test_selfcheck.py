@@ -351,7 +351,7 @@ def test_anchors_that_are_not_a_database_or_do_not_answer_are_named(live, monkey
 def test_no_check_writes_and_none_asks_as_a_person(live, server):
     """The self-check only reads: it writes no record, event, request or pick, and sends no ``X-Tapas-*`` header."""
     hub, app, port = live
-    assert [n for n, _ in selfcheck.CHECKS] == ["nova answers", "mongo", "secrets", "search", "collabora", "outside hosts",
+    assert [n for n, _ in selfcheck.CHECKS] == ["nova answers", "mongo", "secrets", "search", "frames", "collabora", "outside hosts",
                                                 "no viewer is refused", "anchors", "sandbox", "prefix", "modules"]
     assert not [n for n, fn in selfcheck.CHECKS if getattr(fn, "writes", False)]
     import inspect

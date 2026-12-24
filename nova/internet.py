@@ -63,6 +63,13 @@ _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _TEST_REACHABLE: frozenset = frozenset()
 
 
+def installers_own(env: str) -> bool:
+    """Whether an environment variable holds what the installer set for the Frames registry alone (nova/frames.py): its
+    credential goes to the registry's address and nowhere else, so nothing in Nova (an overlay's MCP server, a module's
+    outside service) may name it as its own."""
+    return str(env or "").strip().upper().startswith("NOVA_FRAMES_")
+
+
 class InternetError(Exception):
     """Base of what this module raises."""
 

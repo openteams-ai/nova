@@ -70,6 +70,8 @@ import threading
 import time
 import urllib.parse
 
+from . import internet
+
 CLIENT_NAME = "nova-mcp-client"
 CLIENT_VERSION = "1"
 PROTOCOL = "2025-11-25"
@@ -286,6 +288,8 @@ class _Http(_Client):
         if env:
             if not isinstance(env, str) or not _ENV_NAME.match(env):
                 raise McpError(f"MCP server {sid}: auth_env must be the name of an environment variable")
+            if internet.installers_own(env):
+                raise McpError(f"MCP server {sid}: auth_env names a credential that is for the Frames registry alone")
             token = os.environ.get(env, "").strip()
             if not token:
                 raise McpError(f"MCP server {sid}: the environment variable {env} named by auth_env is not set")
