@@ -486,7 +486,7 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
         wf = workflows.parse(m.workflow_sources[wid])
         for st in wf.steps:
             st._resolve = m.step_takers   # who takes each step's work: the overlay's access lists (a step names no role)
-        assert web_access.work_problems(wf, frozenset({"sbir-analyst", "sbir-researcher"}), pack, frozenset(life[wid])) == [], wid
+        assert web_access.work_problems(wf, frozenset({"sbir-analyst", "sbir-researcher", "sbir-reviewer"}), pack, frozenset(life[wid])) == [], wid
         # a step that reads a stranger's words is outside work whoever holds the role: an agent that is not a web agent is barred
         assert web_access.has_outside_work(wf, frozenset({"sbir-analyst"}), pack)
 
