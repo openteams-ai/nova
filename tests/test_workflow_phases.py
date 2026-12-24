@@ -83,4 +83,14 @@ def test_a_submission_shows_the_stages_it_went_through_and_the_page_of_its_workf
     rows = [[re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td>(.*?)</td>", r, re.S)] for r in table.split("<tr")[2:]]
     assert [html.unescape(r[0]) for r in rows] == [w for _, w in got] and [r[1] for r in rows][:4] == ["Done", "Done", "Now", "Not yet"]
     assert "Checking" not in table                                        # Nova's own steps on the way are not what happened
+    import json
+    drawn = next(g for g in (json.loads(html.unescape(x)) for x in re.findall(r'<script type="application/json"[^>]*>(.*?)</script>', page("/workflow"), re.S))
+                 if isinstance(g, dict) and "nodes" in g)
+    by = {n["id"]: " ".join(n["title"]) if isinstance(n["title"], list) else n["title"] for n in drawn["nodes"]}
+    assert list(by.values())[:5] == ["Start", "Template", "Research", "Writing", "Agent review"] and "Document control" in by.values()   # the stages, not the statuses
+    wires = {(by[w["from"]], by[w["to"]]): w for w in drawn["edges"]}
+    assert wires["Management review", "Document control"]["dim"] and ("Document control", "Released, to submit") in wires
+    assert [w["num"] for w in drawn["edges"] if w.get("num")] and wires["With the SME", "Management review"]["on"]
+    assert ("Management review", "With the SME") in wires and "or: Withdrawn" in str(drawn["nodes"])   # sent back; put aside
+    assert [n["title"] for n in drawn["nodes"] if n.get("current")] == [["With the SME"]]
     assert rows[1][3].startswith("Being filled") and rows[1][2] and not rows[3][2] and not rows[3][3]

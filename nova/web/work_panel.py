@@ -524,15 +524,16 @@ class WorkPanel:
             taken = {m["edge"] for s in journey["stages"] for m in self._moves_of(s) if m.get("edge")}
             marks = {"visited": {s["state"] for s in journey["stages"]}, "current": st, "taken": taken}
             # a workflow whose stages are more than the lifecycle's statuses (a batch collecting, being reviewed, assigning) is what
-            # this record moves by: its stages come first, open; the document lifecycle is behind them, folded
+            # this record moves by: the map is of its stages, not of the statuses; every state and way out is under it, folded
             own = any(x.get("id") not in rt.lifecycle["states"] for x in (wf.shape.get("states") or []))
-            outline = (f'<details class="lc-moves"{" open" if own else ""}><summary>Its workflow, stage by stage</summary>'
+            outline = (f'<details class="lc-moves"><summary>Its workflow, stage by stage</summary>'
                        f'{self._states_view(wf, marks, me)}</details>')
-        life = f'{self._lifecycle_drawing(rt, st, journey)}{self._lifecycle_table(rt, st)}'
-        if own:
-            life = f'<details class="lc-moves"><summary>Its status, as a document</summary>{life}</details>'
         stop = hub.stops_of(me, [rec]).get(ref)
         been = hub.states_been(me, rt, ref) or []
+        if own:  # its statuses are only part of where it can be: the map is of the stages, as the strip has them
+            life = self._map_html(self.stage_map(rt, wf, stop["at"] if stop else st, [x["state"] for x in been]))
+        else:
+            life = f'{self._lifecycle_drawing(rt, st, journey)}{self._lifecycle_table(rt, st)}'
         stages, here = self.workflow_stages(rt, st, stop["at"] if stop else None, [x["state"] for x in been])
         at = [x["id"] for x in stages].index(here) if here in [x["id"] for x in stages] else None
         now_word = next((x["label"] for x in stages if x["id"] == here), rt.state_label(st))  # the stage, as the strip says it
@@ -541,7 +542,7 @@ class WorkPanel:
             for n, x in enumerate(stages)) + "</ol>" + self._stages_table(stages, at, been, wf, rt)) if stages else ""
         body = (f'<div data-modal-body class="lc-modal"><h2>How {e(self._lower(rt.plural))} move</h2>'
                 f'<p class="muted">{e(hub.title(rec))} is <b>{e(now_word)}</b>.{e(came)}</p>'
-                f'{stage_list}{outline + life if own else life + outline}'
+                f'{stage_list}{life + outline}'
                 f'<div class="filters"><a class="btn secondary" href="{url}" data-modal-close>Close</a></div></div>')
         return self.layout(req, f"Workflow: {hub.title(rec)}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rtype}", rt.plural), (url, hub.title(rec)),
@@ -752,9 +753,105 @@ class WorkPanel:
                  f'now {rt.state_label(st)}')
         return {"nodes": nodes, "edges": wires, "label": label}
 
+    def stage_map(self, rt, wf, here: str | None, been: list[str]) -> dict:
+        """The map of a workflow whose stages are more than its record's statuses, as ``lifecycle_map`` gives one: a box
+        for each stage as the strip has them (a phase, or a state with none), a wire for each way between two of them,
+        and the way this record came (``been``) numbered. A state a record never waits in, and that is in no phase, is
+        no box: the wire goes on through it. A way to an end three or more stages have is said on each of them."""
+        from .. import states as statesmod
+        shape = self._phased(rt, wf.shape) or wf.shape
+        by_id = {x["id"]: x for x in shape["states"]}
+        through = {s for s, x in by_id.items() if not x.get("phase") and s != here and statesmod.passes_through(wf, s)}
+        group = lambda s: by_id[s].get("phase") or f"\x00{s}"  # noqa: E731 - a state by itself is never a phase's name
+        groups: dict = {}
+        for s in by_id:
+            if s not in through:
+                groups.setdefault(group(s), []).append(s)
+        words = lambda s: by_id[s].get("label") or (rt.state_label(s) if s in rt.states() else schema.state_words(s))  # noqa: E731
+        name = lambda g: words(g[1:]) if g.startswith("\x00") else g  # noqa: E731
+
+        def ends_in(s: str, seen=()) -> list[str]:
+            if s not in through:
+                return [s]
+            return [y for x in shape["edges"] if x.get("from") == s and s not in seen for y in ends_in(x["to"], (*seen, s))]
+        pairs: dict = {}  # (stage, stage) -> the edges between them
+        for x in shape["edges"]:
+            if x.get("from") in by_id and x["from"] not in through:
+                for to in (y for lands in (x.get("lands") or [x["to"]]) for y in ends_in(lands)):
+                    if group(to) != group(x["from"]):
+                        pairs.setdefault((group(x["from"]), group(to)), []).append(x)
+        way = [s for s in been if s in by_id and s not in through]
+        route, took = {}, {}
+        steps = [(a, b) for a, b in zip(way, way[1:]) if group(a) != group(b)]
+        for n, (a, b) in enumerate(steps, 1):
+            pair = (group(a), group(b))
+            route.setdefault(pair, []).append(n)
+            pairs.setdefault(pair, [])
+            made = next((x["label"] for x in pairs[pair] if x.get("from") == a and b in (x.get("lands") or [x["to"]]) and x.get("label")), None)
+            if made and made not in took.setdefault(pair, []):
+                took[pair].append(made)
+        out_of = {a for a, _ in pairs}
+        into: dict = {}
+        for a, b in pairs:
+            if b not in out_of:
+                into.setdefault(b, []).append(a)
+        said: dict = {}
+        for a, b in list(pairs):
+            if len(into.get(b, [])) >= 3 and (a, b) not in route and any(x == a and y != b for x, y in pairs):
+                said.setdefault(a, []).append(b)
+                del pairs[(a, b)]
+        now = group(here) if here in by_id else None
+        visited = {group(s) for s in way} | ({now} if now else set())
+        first = group(way[0]) if way else group((ends_in(shape["start"]["to"]) or [shape["start"]["to"]])[0])
+        ids = {g: f"g{n}" for n, g in enumerate(groups)}
+        wrap = lambda text: textwrap.wrap(text, self.MAP_TITLE, max_lines=2, placeholder="…")  # noqa: E731
+        nodes = [{"id": "start", "kind": "start", "w": 96, "h": 40, "pill": True, "title": "Start",
+                  "label": "Start: where a record begins"}]
+        joined = {x for pair in pairs for x in pair} | visited | {first}
+        for g, of in groups.items():
+            if g not in joined:
+                continue
+            current, note = g == now, "or: " + ", ".join(name(b) for b in said[g]) if g in said else ""
+            heading = wrap(name(g)) or [name(g)]
+            state = words(here) if current and words(here) != name(g) else ""
+            lines = [*(wrap(state) if state else []), *(wrap(note) if note else []), *(["where it is now"] if current else [])]
+            told = "; ".join(x for x in (name(g), state, note, "where it is now" if current else
+                                         "been there" if g in visited else "not been there") if x)
+            nodes.append({"id": ids[g], "kind": "state", "w": self.MAP_W, "title": heading, "lines": lines,
+                          "h": max(24, 15 * len(heading) + 8) + (15 * len(lines) + 9 if lines else 6), "current": current,
+                          "tone": self.TONE_CLASS.get(by_id[here if current else of[0]].get("tone") or "", "default"),
+                          "dim": bool(way) and g not in visited, "label": told, "tip": told})
+        begins = shape["start"].get("label")
+        wires = [{"id": "w0", "from": "start", "to": ids[first], "trail": bool(way), "dim": False,
+                  "tip": f"A {self._lower(rt.label)} starts in {name(first)}",
+                  **({"text": begins, "label": f"{begins}: where it began, in {name(first)}"} if begins and way else {})}]
+        for (a, b), moves in pairs.items():
+            auto = bool(moves) and all(by_id[x["from"]].get("automated") for x in moves)
+            mine = [x for x in moves if x["from"] == here and not by_id[here].get("automated")]
+            came, ends = route.get((a, b)), f"{name(a)} to {name(b)}"
+            names = list(dict.fromkeys(x["label"] for x in moves if x.get("label"))) or ["Moved"]
+            wire = {"id": f"w{len(wires)}", "from": ids[a], "to": ids[b], "auto": auto, "on": bool(mine) and not came,
+                    "dim": bool(way) and not came and not mine,
+                    "tip": f"{ends}: {'; '.join(names)} ({'its workflow makes it' if auto else 'made by hand'})"}
+            wires.append(wire)
+            if came:
+                nums = [str(n) for n in came]
+                wire["num"] = ", ".join(nums)
+            if came or mine:
+                text = "; ".join(took.get((a, b)) or list(dict.fromkeys(x["label"] for x in mine if x.get("label"))) or names[:1])
+                wire.update(text=text, label=", ".join(x for x in (
+                    f"{text}: {ends}", f"step {wire['num']} of the way it came" if came else "",
+                    "a way out of where it is" if mine else "", "only its workflow makes it" if auto else "") if x))
+        label = (f"How {self._lower(rt.label)} records move: {', '.join(name(g) for g in groups if g in joined)}"
+                 + (f"; now {name(now)}" if now else ""))
+        return {"nodes": nodes, "edges": wires, "label": label}
+
     def _lifecycle_drawing(self, rt, st, journey: dict | None = None) -> str:
-        """The map (``lifecycle_map``) where the page's script draws it, with its key."""
-        graph = self.lifecycle_map(rt, st, journey)
+        """The map of a record's statuses (``lifecycle_map``), with its key."""
+        return self._map_html(self.lifecycle_map(rt, st, journey))
+
+    def _map_html(self, graph: dict) -> str:
+        """A map (``lifecycle_map``, ``stage_map``) where the page's script draws it, with its key."""
         legend = ['<span class="lc-key cur"></span> where it is now']
         if any(w.get("num") for w in graph["edges"]):
             legend.append('<span class="lc-key came"></span> the way it came, in order')

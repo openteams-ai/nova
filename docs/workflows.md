@@ -831,6 +831,10 @@ strip then draws each phase once, in place of its states, and the one the record
 is not drawn as passed. View workflow has a table under the strip: each stage, when the record came to it and what it went
 through there.
 
+View workflow's map is of the same stages where a workflow has more of them than its record has statuses (`stage_map`,
+`nova/web/work_panel.py`): the ways between them, the way the record came numbered, and every state under it, folded.
+Any other record's map is of its statuses (`lifecycle_map`).
+
 Ahead of the record is the workflow's **main course**: from the start state, each state's first listed edge
 that has no `when`, does not go back round a loop and does not lead only to a side end (a state with the tone `ended`:
 Discarded). Where every such edge leads only to side ends, the first edge with a `when` that leads on to a proper end is
