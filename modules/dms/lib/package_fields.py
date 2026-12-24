@@ -204,13 +204,20 @@ def package_documents(hub, pkg: str) -> list[tuple[str, dict]]:
     return [(r, d) for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None]
 
 
+def counted_documents(hub, pkg: str) -> list[tuple[str, dict]]:
+    """The documents a package is judged by: all it holds but those marked as intentionally left blank (dms 84), which have no
+    field to fill, no limit to keep and no part in what is sent."""
+    return [(r, d) for r, d in package_documents(hub, pkg) if not lib.left_blank.is_blank(d)]   # noqa: F821
+
+
 def still_to_fill(hub, pkg: str, required_only: bool = False) -> list[tuple[str, dict, list[dict]]]:
-    """Each document in the package with a field still to fill, and those fields: ``(ref, record, [field])``. With
+    """Each document in the package with a field still to fill, and those fields: ``(ref, record, [field])``; none of a document
+    marked as intentionally left blank. With
     ``required_only``, a field its template defines as not required is left out (one with no definition, or no definitions at
     all, is still counted: it is required, as every field is without one)."""
     out = []
     defs = definitions_of(hub, pkg) if required_only else {}
-    for ref, doc in package_documents(hub, pkg):
+    for ref, doc in counted_documents(hub, pkg):
         left = [f for f in document_fields(hub, doc) or [] if f["state"] != "filled"
                 and not (defs and (d := definition_of(defs, f["key"])) and not d["required"])]
         if left:
@@ -551,7 +558,7 @@ def limit_problems(hub, record: dict) -> tuple[list[str], list[str]]:
     if not limits or not record.get("id"):
         return [], []
     rtype = record.get("resourceType") or "DocumentPackage"
-    docs = package_documents(hub, f"{rtype}/{record['id']}")
+    docs = counted_documents(hub, f"{rtype}/{record['id']}")
     problems, notes = [], []
     if limits.get("fields"):
         problems += _word_problems(hub, docs, limits["fields"])
@@ -850,7 +857,7 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
                   said: str = "Filled", source: str | dict = "", by: str = "", notes: list | None = None) -> dict | None:
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
     filled and what is marked, by field title. None when the document
-    is not a draft, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`).
+    is not a draft, is marked as intentionally left blank, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`).
     With ``mark``, a field the template's definitions say a person answers (dms 66) is never written from ``values`` and is marked
     like an unknown, and its title is named after the marks in the history and in ``person`` of the answer (only when there is one).
 
@@ -874,7 +881,7 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     nothing changes but a note could not be placed, no version is written and the answer still says ``unplaced``; a
     document that is not filled at all (not a draft, no file) answers None, its notes placed nowhere. ``notes=None``
     writes no comment."""
-    if doc.get("status") != "draft":
+    if doc.get("status") != "draft" or lib.left_blank.is_blank(doc):   # noqa: F821 - its file stays as it was made
         return None
     got = _file(hub, doc)
     if got is None:
@@ -947,7 +954,7 @@ def fill_package(hub, actor: dict, pkg: str, values: dict, mark=False, run_id=No
     ``values`` do (each document that has a note's field gets it); given (``[]`` too), the answer also holds ``noted``
     (the comments added in all) and ``unplaced`` (the notes no document took)."""
     done, noted, placed = [], 0, set()
-    for ref, doc in package_documents(hub, pkg):
+    for ref, doc in counted_documents(hub, pkg):
         got = fill_document(hub, actor, ref, doc, values, mark=mark, run_id=run_id, said=said, source=source, notes=notes)
         if not got:
             continue
@@ -999,7 +1006,7 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
     works for reaches the package."""
     chunk, left, documents, person = None, 0, 0, 0
     defs = definitions_of(hub, pkg)
-    for ref, doc in package_documents(hub, pkg):
+    for ref, doc in counted_documents(hub, pkg):
         if doc.get("status") != "draft":
             continue
         got = _file(hub, doc)
@@ -1035,7 +1042,7 @@ def person_left(hub, pkg: str) -> int:
     if not defs:
         return 0
     n = 0
-    for ref, doc in package_documents(hub, pkg):
+    for ref, doc in counted_documents(hub, pkg):
         if doc.get("status") == "draft":
             n += sum(1 for f in document_fields(hub, doc) or []
                      if f["state"] != "filled" and (d := definition_of(defs, f["key"])) and d["by"] == "person")
@@ -1054,7 +1061,7 @@ def _held(data: bytes, ext: str) -> dict[str, str]:
 def _held_by_document(hub, pkg: str) -> list[tuple[str, dict, dict[str, str]]]:
     """Each document of a package that holds a filled field, in the package's order: ``(ref, record, {tag: its words on one line})``."""
     out = []
-    for ref, doc in package_documents(hub, pkg):
+    for ref, doc in counted_documents(hub, pkg):
         got = _file(hub, doc)
         try:
             held = _held(*got) if got else {}

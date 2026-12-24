@@ -270,6 +270,40 @@
     },
     {
       "remark": [
+        "left_blank: the mark that a document of a package is intentionally left blank (lib/left_blank.py): the words its title carries.",
+        "by: written by dms-leave-blank and dms-needed-after-all, or by a step's automation for an agent, never typed. It is no note:",
+        "the package's release signature covers which of its documents are left blank, and why"
+      ],
+      "name": "left_blank",
+      "label": "Left blank",
+      "type": "string",
+      "by": "workflow",
+      "show": false
+    },
+    {
+      "name": "blank_because",
+      "label": "Intentionally left blank because",
+      "type": "text",
+      "by": "workflow",
+      "show": "record.left_blank != null and record.left_blank != ''",
+      "help": "why this document is not needed this time: it is not part of what is sent, and its fields are not asked for"
+    },
+    {
+      "name": "blank_by",
+      "label": "Marked as left blank by",
+      "type": "member",
+      "by": "workflow",
+      "show": "record.left_blank != null and record.left_blank != ''"
+    },
+    {
+      "name": "blank_on",
+      "label": "Marked as left blank on",
+      "type": "date",
+      "by": "workflow",
+      "show": "record.left_blank != null and record.left_blank != ''"
+    },
+    {
+      "remark": [
         "made_from: set when a template's file is made into this document (dms.use-template) or a folder's into a template",
         "(dms.template-from-folder): a reference, never a pin, so the source's later changes never stop this one being signed",
         "by: written by the workflow that made it, never typed"
@@ -310,6 +344,11 @@
     {
       "remark": "code: when the file of a .dotx, .xltx or .potx changes, each problem that would make the template misfill or be unsafe to read refuses the save (lib/template_check.py)",
       "code": "dms.template-file"
+    },
+    {
+      "remark": "code: a document marked as intentionally left blank keeps its file as it was made: the mark comes off before anything is written in it",
+      "when": "record.left_blank != null and record.left_blank != ''",
+      "code": "dms.left-blank"
     }
   ],
   "lifecycle": {

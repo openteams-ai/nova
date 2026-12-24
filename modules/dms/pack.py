@@ -20,12 +20,14 @@ OPEN = ("assigned", "overdue")                       # a training record still w
 
 
 def summarize(rec: dict, is_a=None) -> str:
-    """A document's name with its number: any kind of document (a kind of the Document type) shows its document number."""
+    """A document's name with its number: any kind of document (a kind of the Document type) shows its document number, and one marked
+    as intentionally left blank says so wherever it is named."""
     kind = rec.get("resourceType") or ""
     if not (is_a(kind, "Document") if is_a else kind == "Document"):
         return ""
     num = f"{rec['number']} " if rec.get("number") else ""
-    return f"{num}{rec.get('title', '')}".strip()
+    blank = f" ({rec['left_blank']})" if rec.get("left_blank") else ""
+    return f"{num}{rec.get('title', '')}{blank}".strip()
 
 
 def _ref(v) -> str:
@@ -292,7 +294,8 @@ def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
     """Release one draft document, as dms-document's approve edge does for the one it walks: its status is released, its
     first issue is revision 1 (a revision it has keeps its number), it is in force from today and due for review a year
     on, what it was returned for is cleared, and whoever it names is asked to read it (``ask``, unless the organization
-    runs no training). A document already released is left as it is. It is written as the run that releases the package it
+    runs no training). One marked as intentionally left blank is released as marked: no yearly review, and nobody is asked to read
+    it. A document already released is left as it is. It is written as the run that releases the package it
     is in: the one write that package's lock lets through. Returns ``{"reference", "released", "asked"}``."""
     doc = hub.records.read(*ref.split("/", 1))
     if doc is None:
@@ -303,6 +306,9 @@ def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
     number = 1 if doc.get("revision") in (None, "") else _revision(doc)   # a first issue is revision 1, as approved by hand
     new = {**doc, "status": "released", "revision": number, "effective": today.isoformat(),
            "review_by": _a_year_on(today).isoformat(), "returned_because": "", "revise_asked": False}
+    if lib.left_blank.is_blank(doc):   # noqa: F821 - released as marked, so the record is whole; there is nothing in it to read or review
+        hub.update_record(actor, ref, {**new, "review_by": doc.get("review_by")}, run_id=run["id"])
+        return {"reference": ref, "released": True, "asked": []}
     hub.update_record(actor, ref, new, run_id=run["id"])
     asked = ask(hub, engine, run, actor, ref, hub.records.read(*ref.split("/", 1)), days)["asked"] if _training_run(hub) else []
     return {"reference": ref, "released": True, "asked": asked}
@@ -310,7 +316,7 @@ def publish(hub, engine, run, actor, ref: str, days: int = DAYS) -> dict:
 
 def act_release_package(engine, run, step, params, actor):
     """dms.release-package: release each document a package holds (``package``: the run's record), each through
-    ``publish``, as the package's own run. The package is let go when it moves to released, and each document is then walked
+    ``publish``, as the package's own run; one marked as intentionally left blank with them, as it is marked. The package is let go when it moves to released, and each document is then walked
     by its own workflow from where it stands."""
     hub = engine.hub
     pkg = _ref(params.get("package")) or str(run.get("record") or "")
@@ -327,8 +333,10 @@ def act_release_package(engine, run, step, params, actor):
             if got["released"]:
                 done.append(ref)
                 asked += got["asked"]
-    return {"released": done, "asked": asked,
-            "summary": f"Released {len(done)} document{'' if len(done) == 1 else 's'} in {hub.key_of(pkg) or pkg}."}
+    blank = [r for r, _ in lib.left_blank.in_package(hub, pkg)]   # noqa: F821
+    return {"released": done, "asked": asked, "left_blank": blank,
+            "summary": f"Released {len(done)} document{'' if len(done) == 1 else 's'} in {hub.key_of(pkg) or pkg}"
+                       + (f", {len(blank)} of them intentionally left blank and not part of what is sent." if blank else ".")}
 
 
 def act_withdraw_package(engine, run, step, params, actor):
@@ -382,25 +390,28 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     Named as this member may see them; a warning only, it refuses nothing.
 
     A package whose every field is required (dms 26) is not approved as it is: the approval says, before anyone decides, why
-    approving it is refused (``dms.package-filled``'s words: each document and each field still to fill), and [] once all are."""
+    approving it is refused (``dms.package-filled``'s words: each document and each field still to fill), and [] once all are.
+
+    Last, for a package, the documents in it that are intentionally left blank, each with why and who marked it (dms 84)."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     if "/" not in ref:
         return []
     one = hub.is_a(ref.split("/", 1)[0], "Document")
+    blank = [] if one else lib.left_blank.lines(hub, ref, member)   # noqa: F821
     pkg = {} if one else (hub.records.read(*ref.split("/", 1)) or {})
     if not one and (pkg.get("limits") or pkg.get("every_field_required")):
         pf = lib.package_fields   # noqa: F821
         problems, notes = pf.limit_problems(hub, pkg) if pkg.get("limits") else ([], [])
         left = pf.still_to_fill(hub, ref, required_only=True) if pkg.get("every_field_required") else []
         return ([f"Approving it is refused. {pf.limits_refusal(hub, ref, problems)}"] if problems else []) + notes \
-            + ([f"Approving it is refused. {pf.refusal(hub, ref, left)}"] if left else [])
+            + ([f"Approving it is refused. {pf.refusal(hub, ref, left)}"] if left else []) + blank
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
-    docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None}
+    docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None and not lib.left_blank.is_blank(d)}   # noqa: F821
     left = [r for r, d in docs.items() if d.get("status") != "released"
             and lib.package_fields.has_unfilled(hub, d)]   # noqa: F821
     if not left:
-        return []
+        return blank
     shown = dict(zip(left, hub.redact_all(member, [docs[r] for r in left])))
 
     def name(r: str) -> str:
@@ -414,7 +425,7 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     return [f"{len(left)} of the {len(docs)} documents in {pkg} still {has} fields to fill: approving releases {it} with "
             f"the template's guidance still in those fields. Fill {it} in first (Fill in its fields, on each document's "
             f"page), or approve {it} as {'they are' if len(left) > 1 else 'it is'}.",
-            *sorted(name(r) for r in left)]
+            *sorted(name(r) for r in left), *blank]
 
 
 def provide_package_left(engine, run, step, member) -> list[str]:
@@ -422,7 +433,8 @@ def provide_package_left(engine, run, step, member) -> list[str]:
     field is required is not sent on while any field of its documents is still to fill, so the dialog says what is left first. A line
     saying how many fields are left in how many documents, then a line for each document with its key and title and the titles of
     the fields still to fill (only drafts count; no tag is named). The package is the run's record, or the one its record names in
-    ``package``. [] when there is none, it does not require every field, or none is left (nothing is shown)."""
+    ``package``. [] when there is none, it does not require every field, or none is left (nothing is shown). Last, the documents of the
+    package that are intentionally left blank, each with why and who marked it: whoever sends it on sees them (dms 84)."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     rec = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
@@ -437,13 +449,14 @@ def provide_package_left(engine, run, step, member) -> list[str]:
     if rec.get("limits"):
         problems, notes = lib.package_fields.limit_problems(hub, rec)   # noqa: F821
         over = ([f"The package {hub.key_of(ref) or ref} is over its limits and is not sent on while it is:", *problems] if problems else []) + notes
+    blank = lib.left_blank.lines(hub, ref, member)   # noqa: F821
     docs = lib.package_fields.unfilled_fields(hub, ref, required_only=True) if rec.get("every_field_required") else []   # noqa: F821
     if not docs:
-        return over
+        return over + blank
     n = sum(len(d["fields"]) for d in docs)
     return over + [f"The package {hub.key_of(ref) or ref} has {n} field{'' if n == 1 else 's'} left to fill in {len(docs)} "
             f"document{'' if len(docs) == 1 else 's'}: it is not sent on while any is. Each document's page has Fill in its fields.",
-            *[f"{d['document']} {d['title']}".strip() + ": " + ", ".join(f["title"] for f in d["fields"]) for d in docs]]
+            *[f"{d['document']} {d['title']}".strip() + ": " + ", ".join(f["title"] for f in d["fields"]) for d in docs], *blank]
 
 
 def provide_next_to_fill(engine, run, step, member) -> dict:
@@ -520,7 +533,7 @@ def panel_fields_to_fill(hub, member, ref: str, rec: dict) -> dict | None:
     """The card of a draft's page that says which of its fields are still to fill, read from its file (a copy made from a
     template, a Word file attached later and one saved in the office editor alike): each by its title in the document and
     how it is unfilled. None for a document that is not a draft, a template, or has none left."""
-    if rec.get("status") != "draft" or rec.get("template"):
+    if rec.get("status") != "draft" or rec.get("template") or lib.left_blank.is_blank(rec):   # noqa: F821
         return None
     left = [f for f in lib.package_fields.document_fields(hub, rec) or [] if f["state"] != "filled"]   # noqa: F821
     if not left:
@@ -690,6 +703,8 @@ def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
 
 
 PANELS = {"dms.fields-to-fill": {"of": "Document", "show": panel_fields_to_fill},
+          "dms.left-blank": {"of": "Document", "show": lib.left_blank.panel_document},   # noqa: F821 - lib/left_blank.py
+          "dms.left-blank-in-package": {"of": "DocumentPackage", "show": lib.left_blank.panel_package},   # noqa: F821
           "dms.page-watch": {"of": "WatchedPage", "show": panel_page_watch}}
 TICKS = {"dms.watch-pages": {"every": 900, "run": tick_watch_pages, "name": "Page watch"}}
 
@@ -878,6 +893,7 @@ def check_template_ready(record: dict, hub, before=None) -> list[str]:
 CHECKS = {"dms.folder-tree": check_folder_tree, "dms.folder-removable": check_folder_removable, "dms.template-ready": check_template_ready,
           "dms.never-released": check_never_released, "dms.page-address": check_page_address,
           "dms.template-file": lib.template_check.check_template_file,   # noqa: F821 - lib/template_check.py: a .dotx, .xltx or .potx upload
+          "dms.left-blank": lib.left_blank.check_file,   # noqa: F821 - lib/left_blank.py: a document left blank is not written in
           "dms.package-filled": lib.package_fields.check_package_filled}   # noqa: F821 - lib/package_fields.py: every field filled
 
 SPACE_NAME = "Controlled documents"  # the space an upgrade finds or makes for documents that had no space
@@ -1033,7 +1049,9 @@ ACTIONS.update(lib.templates.ACTIONS)   # noqa: F821 - templates: filling a rele
 ACTIONS.update(lib.folders.ACTIONS)   # noqa: F821 - folders: a template used, a template made from a folder (lib/folders.py)
 ACTIONS.update(lib.package_fields.ACTIONS)   # noqa: F821 - a package's fields: what is left, filled from values (lib/package_fields.py)
 ACTIONS.update(lib.field_definitions.ACTIONS)   # noqa: F821 - a template's field list refreshed from its documents (lib/field_definitions.py)
+ACTIONS.update(lib.left_blank.ACTIONS)   # noqa: F821 - a document of a package intentionally left blank (lib/left_blank.py)
 GUARDS = dict(lib.templates.GUARDS)   # noqa: F821
+GUARDS.update(lib.left_blank.GUARDS)   # noqa: F821
 GUARDS.update(lib.folders.GUARDS)   # noqa: F821
 STANDINS = dict(lib.templates.STANDINS)   # noqa: F821
 
@@ -1094,6 +1112,10 @@ ACTION_PARAMS = {
          "help": "each field still unfilled after holds {REQUIRES INPUT} in red, for a person to write"},
         {"name": "said", "label": "Said in each document's history", "type": "string",
          "help": "what leads the list of fields filled, such as 'Filled by the analyst agent'"},
+    ],
+    "dms.leave-blank": [
+        {"name": "reason", "label": "Why", "type": "text", "required": True,
+         "help": "why the run's document is left blank, in one or two sentences; or {{input.<field>}}"},
     ],
     "dms.withdraw-package": [
         {"name": "package", "label": "Package", "type": "string", "required": True,

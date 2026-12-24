@@ -396,6 +396,31 @@ stopped by it.
 **Fill in its fields** counts a marked field as still to fill, so the button is offered for a document that holds a mark.
 Typing over a mark in the office editor fills the field, but the words keep the red until the person changes their colour.
 
+## A document intentionally left blank (version 84)
+
+A template holds every document that may be needed. One that does not apply this time is not deleted and not filled with
+nothing: it is marked **intentionally left blank**, with why.
+
+- **Leave it blank** (`dms-leave-blank`), on the document's page, asks for the reason (one or two sentences) and marks it.
+  **Needed after all** (`dms-needed-after-all`) takes the mark off, and its fields are to fill again. Both are for a person who
+  holds the document or may write documents, while the package is being drafted: in review, approved or withdrawn, nothing
+  changes. An organization that lists who starts each workflow lists these two (`access.workflows`).
+- **A marked document is not asked about.** Its open fields are not still to fill, so the send, the approval and
+  `dms.package-filled` pass over it; it is not in `dms-next-to-fill`, its values are not in the digest, and no limit of the
+  package (words, sections, pages, format) is held against it.
+- **Its file stays as it was made.** Nothing is written into it, and a save that changes the file is refused in words while the
+  mark is on (the code `dms.left-blank`): take the mark off first. Words typed in the office editor are not lost: the
+  editor's refused save keeps them, as any refused save does.
+- **It is said.** Its title reads "Letter of support (intentionally left blank)" wherever it is named, so in the package's
+  outline too. Its own page and the package's give the reason, who marked it and when, and so does the dialog of whoever sends the package
+  on (`dms-package-left`) and whoever approves it (`dms-still-to-fill`). The release signature covers the marks.
+- **The release** releases it with the others, as it is marked, so that the record is whole. It is not part of what is sent,
+  has no yearly review, and nobody is asked to read it. Revised later, it is a draft again and the mark comes off there.
+- **An agent** starts neither workflow. The automation of a workflow's own step may mark a document for the agent that decided it
+  (`left_blank.mark(engine, actor, ref, reason, by, run_id)`), and `left_blank.agent_refusal(hub, ref)` says, in words, why it may
+  not: the document is always needed, a person changed it, a field of it was filled by anyone but Nova from a record, or a person
+  took the mark off it before.
+
 ## Write a body into a template's place (version 40)
 
 `lib/word_write.py` `fill_place(data, tag, markdown, link=None)` writes a body into a Word file's place for one: a fill-in field tagged `tag`
