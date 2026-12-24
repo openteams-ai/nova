@@ -254,6 +254,7 @@
           "context": [
             "provider:dms-next-to-fill",
             "provider:openteams-sbir-topic",
+            "provider:openteams-sbir-asks",
             "provider:openteams-sbir-kept-review",
             "provider:openteams-sbir-facts",
             "provider:openteams-sbir-dossier",
@@ -288,6 +289,13 @@
               "type": "text",
               "max_length": 1000000,
               "help": "one JSON object keyed by the tag of each field a figure illustrates (one marked figure: allowed), {kind: dot, chart or svg, source, caption}; empty when there is none"
+            },
+            {
+              "name": "left_blank",
+              "label": "Why the document is left blank",
+              "type": "text",
+              "max_length": 400,
+              "help": "only for a document the form says may be left blank, when it is plain that it is not needed: why, in one or two sentences, in place of any answer; empty otherwise"
             }
           ],
           "instructions": [
@@ -296,6 +304,7 @@
             "(search them for what the chunk asks about). When these give the answer, write it, whatever kind of field it is: a person reviews and signs the whole package.",
             "Leave a tag's value empty only when they do not give it: it is then marked for a person, and notes says why, one line for each question",
             "(TAG, TAG | missing, decision or check | the words). Nova puts each line in the document as a comment at its field.",
+            "When the form says that the document may be left blank and it is plain that it is not needed, say why in left_blank and answer no field.",
             "Never guess, never write a placeholder, and keep remarks out of the values. Nova writes your answers into the document, and then asks for the next chunk."
           ]
         }
@@ -390,7 +399,8 @@
           "meanings": {
             "withdraw-review": "I withdraw this submission"
           },
-          "say_why": ["send-back", "withdraw-review"]
+          "say_why": ["send-back", "withdraw-review"],
+          "warn": "dms-left-blank"
         }
       ]
     },
@@ -458,7 +468,7 @@
           "assign_to": "{{record.lead}}",
           "persons_only": true,
           "instructions": [
-            "The submission's documents are released. Submit them to the agency on its portal, then say the confirmation the portal gave. Or withdraw the",
+            "The submission's documents are released; the ones that are intentionally left blank are not part of what is sent. Submit them to the agency on its portal, then say the confirmation the portal gave. Or withdraw the",
             "submission, with a reason."
           ],
           "fields": [
@@ -478,7 +488,8 @@
               "required": true,
               "outcomes": ["withdraw-submitted"]
             }
-          ]
+          ],
+          "warn": "dms-left-blank"
         }
       ]
     },
@@ -722,6 +733,8 @@
             "gaps": "{{fill.gaps}}",
             "notes": "{{fill.notes}}",
             "figures": "{{fill.figures}}",
+            "left_blank": "{{fill.left_blank}}",
+            "by": "{{fill.by}}",
             "agent": "{{fill.by_name}}",
             "by_kind": "{{fill.by_kind}}",
             "outside": "{{fill.outside}}"

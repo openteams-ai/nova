@@ -1,7 +1,7 @@
 {
-  "version": "50",
+  "version": "51",
   "base": "base",
-  "requires": ["dms>=83"],
+  "requires": ["dms>=84"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -46,6 +46,7 @@
     "escalation_role": "director",
     "requires_core": "1.91",
     "changes": [
+      "51: a document of a submission that does not apply is left blank, not filled or deleted (#476). The submission template holds every document an agency may take; one that is not always needed says when it is, at its field Needed only when. When the analyst agent comes to such a document and nobody has written in it, it decides first whether it applies, from the topic, what the solicitation's approved profile asks for (the new provider openteams-sbir-asks), the deep research and the company's documents. When it is plain that it does not, the agent says why in the new answer left_blank, and the same automation that writes its answers marks the document as intentionally left blank, with that reason; when it is not sure, it fills what it can and leaves the question to the subject-matter expert. It never leaves blank a document that is always needed, one a person changed or one with a field filled in. The fields of a marked document are not asked for, no page limit is held against it, and the deep research does not look for them. The subject-matter expert, the manager, the document controller and the lead who submits are shown which documents are left blank and why. A document author marks one, or takes a mark off, on its page (Leave it blank, Needed after all). No agent's words are written in a field that signs or certifies in somebody's name (a tag or title with signature, signed by, date signed, certify or attest): it is marked for a person, whatever the template says of who answers it. A template that says of no document when it is needed is filled as before. Submissions under way keep the version of the workflow they started with. Needs dms 84. No stored data changes.",
       "50: the topics may come from a file from the start (part of #464). When the lead attaches the month's export to a batch before its topics are collected, the batch holds what the file holds and SBIR.gov is not asked: the way in for a topic SBIR.gov does not list yet, such as one in pre-release. A file that cannot be read says why on the batch, and the lead attaches another. The type SbirBatch says so at its Export field. No stored data changes.",
       "49: each submission is researched in depth before it is filled (part of #464; needs core 1.91 and dms 83). After its template is found, the analyst agent works through the research areas of organization.sbir.research_areas (the agency's need, awards, the state of the art, approaches, compliance, competitors, the market, cost), one at a time, on the web and in the company's documents, and keeps ten notes for each, among them the evidence with its dates and addresses, what speaks against it and what the proposal should say. It searches little and reads much, and an area starts from the pages the earlier ones opened; areas in which no search worked are named at the top. Nova saves them as the agent wrote them in one internal Word document on the submission (its new dossier field), under a note that no person has checked it, and the fill uses it at once: the owner approved on 2026-12-23 that this one write needs no person's approval in between. The document is not one of the package's: it is never sent to the agency, has no page limit or field to fill and is not released. An address the agent did not open and a document it was not shown are taken out, and the text says they could not be confirmed. The fill is given every area's summary at each chunk and in full the areas that match the chunk's fields. With no web search for agents on the server a submission goes straight to its fill and says that no deep research was made, and why; research that cannot be saved goes to the SME, who tries again or goes on without it, and an SME takes over research that is past its due date. Submissions already on their way keep the version they started on. No stored data changes.",
       "48: the analyst agent may use the web, and both agents may ask public award and paper data (part of #464, needs core 1.91 and dms 83). While it reviews a month's topics, reviews them again and fills a submission, the analyst may search the web, read pages and use the four tools of Nova's own read-only outside server (python -m nova.public_data, approved under internet.mcp): awards_search (USAspending), nih_projects_search (NIH RePORTER), grants_search (Grants.gov) and papers_search (OpenAlex and arXiv). The researcher has the same tools for its step. The company's documents stay the only evidence of what the company has done; the web is for the agency's need, related awards, the state of the art and the market. The analyst's searches go to search engines and services outside the company and are kept in the history. Its skills tell it to search in the topic's public words alone, never the company's name, a person, a customer, a price or words of a company document; Nova does not check the words of a search. An address in a review must be one the agencies gave or a page the analyst opened; any other is taken out and the review says a source could not be confirmed. A value in a submission still holds no address; a note may name a page the analyst opened. On a server that lets no agent read the web, all three steps work as before. Writing a solicitation profile does not use the web. No stored data changes.",
@@ -471,6 +472,12 @@
         "exits": {
           "fill": ["document-author"]
         }
+      },
+      "dms-leave-blank": {
+        "start": ["document-author"]
+      },
+      "dms-needed-after-all": {
+        "start": ["document-author"]
       },
       "dms-document": {
         "exits": {
