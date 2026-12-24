@@ -1041,7 +1041,7 @@ class RecordWork:
         been = self.hub.states_been(me, rt, ref)
         stages, here = self.workflow_stages(rt, st, parts.get("stop_at"), [x["state"] for x in been or []])
         acts = parts["acts"] if "acts" in parts else ([parts["act"]] if parts.get("act") else [])  # a person may hold more than one
-        wf = self._stage_shape(rt)[1]
+        shape, wf = self._stage_shape(rt)
         told = wf is None or not getattr(wf, "shape", None) or Viewer(self.hub, me).full(wf)
         mine = {to for to, v in buttons.items() if v} | {to for act in acts for to, _ in act["buttons"] if to}
         stages = self._near_stages(rt, stages, here, [x["state"] for x in been or []], None if told else mine)
@@ -1069,9 +1069,9 @@ class RecordWork:
             if do and kind != "now":
                 li += f'<span class="wfs-do">{"".join(do)}</span>'
             items.append(li + "</li>")
-        if at == 0:  # nothing behind it, and at an end nothing ahead: said, so that neither looks left out
+        if at == 0:  # nothing behind it, and at an end no way on (nor back, nor one the viewer is not told of): said, so that neither looks left out
             items.insert(0, '<li class="wfs-none">Starts here</li>')
-        if at == len(stages) - 1:
+        if at is not None and not (offered or step_btns or loose) and not any(x.get("from") == here for x in shape["edges"]):
             items.append('<li class="wfs-none">Ends here</li>')
         others = [b for to, v in offered.items() if to not in on or (on[to] == at and to != here) for b in v]  # moves to no other stage shown
         extra = ""

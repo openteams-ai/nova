@@ -407,3 +407,16 @@ def test_the_office_pages_carry_the_prefix_and_say_same_origin_in_tapas_mode(doc
         assert f"script-src 'self' 'sha256-{digest}'" in h["Content-Security-Policy"], query
         assert PREFIX + PREFIX not in text  # never twice
     pfx.forget()
+
+
+def test_a_record_whose_only_way_on_is_back_does_not_say_it_ends_there(hub, server):
+    """"Ends here" is said at an end, not where the one way on is back to the stage it came from."""
+    flow = BRIEF.split('[[lifecycle.transition]]\nfrom = ["review"]\nto = "published"', 1)[0]    # the review only goes back
+    assert flow != BRIEF
+    _in_force(hub, flow.replace(', "published", "dropped"]', "]"))
+    jo = M(hub, "jo")
+    ref = f"Brief/{hub.create_record(jo, 'Brief', {'title': 'Rota'})['id']}"
+    hub.move_record(jo, ref, "review")
+    strip = strip_of(call(server, "GET", f"/records/{ref}", token(hub, "jo"))[1])
+    assert stages_of(strip) == [("past", "Draft"), ("now", "Review")] and "Ends here" not in strip
+    assert "Send back" in item_of(strip, "Draft")
