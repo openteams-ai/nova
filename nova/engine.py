@@ -38,6 +38,7 @@ from . import blocks as blockmod
 from . import clock
 from . import ids as newid
 from . import expr
+from . import frames
 from . import schema
 from . import visibility
 from . import sources as srcs
@@ -4500,6 +4501,7 @@ class Engine:
             made = next((e.get("step") for e in reversed(hist) if e.get("done_at") and e.get("kind") in ("task", "gate")), item.get("step_id"))
             if not sees(made):
                 out["output"] = None
+        out.pop("frames_given", None)   # its step's view gives them
         for k in ("agent_draft", "asked_again"):
             if out.get(k) and not sees((out[k] or {}).get("step")):
                 out[k] = None
@@ -4945,18 +4947,60 @@ class Engine:
         with self.hub.db:
             item = self.item(item_id)
             self._require_eligible(member, item)
-            if item["status"] == "claimed":
+            given, broken = self._frames_now(member, item)
+            if item["status"] == "claimed" and not broken:
                 return item
             if item["kind"] == "notice":
                 raise Invalid("a notice is acknowledged, not claimed")
-            self.hub.db.items.set(item_id, {"status": "claimed", "claimed_by": member["id"], "updated_at": utcnow()})
-            entry = next((e for e in reversed(item.get("history") or []) if e.get("step") == item["step_id"]
-                          and not e.get("done_at")), None)
-            if entry is not None and not entry.get("taken_at"):
-                self._hist_update(item_id, item["step_id"], taken_at=utcnow())
-            self.hub.track.append(member, "item.claimed", f"item:{item_id}", run_id=item["run_id"],
-                                  cause=cause or item["cause"], data={"step": item["step_id"]})
+            if item["status"] != "claimed":
+                kept = {"step": item["step_id"], "frames": given} if given else None
+                self.hub.db.items.set(item_id, {"status": "claimed", "claimed_by": member["id"], "updated_at": utcnow(),
+                                                **({"frames_given": kept} if kept or item.get("frames_given") else {})})
+                entry = next((e for e in reversed(item.get("history") or []) if e.get("step") == item["step_id"]
+                              and not e.get("done_at")), None)
+                if entry is not None and not entry.get("taken_at"):
+                    self._hist_update(item_id, item["step_id"], taken_at=utcnow())
+                self.hub.track.append(member, "item.claimed", f"item:{item_id}", run_id=item["run_id"],
+                                      cause=cause or item["cause"],
+                                      data={"step": item["step_id"], **({"frames": given} if given else {})})
+            if broken:   # it was to work with those words or not at all: a person takes the work, and is told why
+                self.release(member, item_id, broken, escalate=True)
+        if broken:
+            raise Invalid(broken)
         return self.item(item_id)
+
+    def _frames_now(self, member: dict, item: dict) -> tuple[list[dict], str]:
+        """The Frames in force for this agent as it takes a step (``nova/agent_frames.py``), as refs, which the item keeps
+        (``frames_given``) and the track names, so what it is given does not change under its work; and why it cannot be given
+        them, in words, when a copy Nova keeps is not the text that was approved. None for a person."""
+        refs = self._frames_for(member, item)
+        try:
+            for r in refs:
+                frames.kept(self.hub.db, r)
+        except frames.Broken as exc:
+            return refs, (f"{exc}, so {member['name']} is not given this work: a policy owner takes the Frame off its list, or "
+                          f"approves it again")
+        return refs, ""
+
+    def _frames_for(self, member: dict, item: dict) -> list[dict]:
+        """The Frames this member works the item with: an agent's own work only (never a person's, whoever had it before, and
+        never a notice), those it was taken with, or those in force while nobody has taken it."""
+        if member.get("kind") != "agent" or item["kind"] not in ("task", "gate"):
+            return []
+        if item["status"] != "claimed":
+            return self.hub.frames_of(member)
+        held = item.get("frames_given") or {}
+        return (held.get("frames") or []) if held.get("step") == item["step_id"] else []
+
+    def _frames_view(self, member: dict, item: dict) -> dict | None:
+        """The Frames a step gives this agent, with their text framed (:func:`nova.frames.framed`): those it took the work with, or,
+        for work nobody has taken, those it would. Never a part of ``context``: an address in one is no address the step named."""
+        refs = self._frames_for(member, item)
+        try:
+            return frames.framed([frames.kept(self.hub.db, r) for r in refs])
+        except frames.Broken as exc:   # changed since it was taken: nothing is made of words nobody approved
+            from .hub import Invalid
+            raise Invalid(f"{exc}: this work cannot be done with it") from None
 
     DRAFT_MOST = 20000  # characters of an escalating agent's draft kept for whoever takes over
 
@@ -5113,14 +5157,14 @@ class Engine:
     MODEL_USES = ("answer", "read", "reply")
     MODEL_OUTCOMES = ("answered", "escalated", "failed")
     USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-    SIZE_KEYS = ("system", "instructions", "results", "total", "room")   # characters of a prompt's parts (``sizes``; ``context`` too: one number a key)
+    SIZE_KEYS = ("system", "instructions", "frames", "results", "total", "room")   # characters of a prompt's parts (``sizes``; ``context`` too: one number a key)
 
     def model_used(self, member: dict, item_id: str, data: dict) -> int:
         """On the track (``item.model_used``): what an agent's model was sent for the item the agent holds (a model off the
         premises, and a model here too, which has no provider, region or listing to say), as its runner says it sent it: the model asked and the one that served it, any file a runner says it
         sent (names, types and sizes, never their bytes: none goes from a runner that holds to the rule that a file
         stays on the premises, and one that does not is written all the same), the tokens it used, the sizes in characters of what it
-        was sent (``sizes``: the system prompt, the instructions, each context entry by its key, what its searches brought back, the
+        was sent (``sizes``: the system prompt, the instructions, the Frames, each context entry by its key, what its searches brought back, the
         whole and the room its window allows; and ``local`` for a model on the premises, which is told too), what it was doing (answering the step,
         reading a picture, replying to a mention) and how that ended. Who runs the model and where is the
         organization's pack's to say (``[[models.hosted]]``), not the runner's; a model the pack does not list for the
@@ -5869,6 +5913,8 @@ class Engine:
             "schema": json_schema([f for f in fields if not f.get("hidden")], self._choice_ctx(fields, data, run)),
             "choices": {f["name"]: self._choices(f, data, run) for f in fields if f["type"] == "choice" or f.get("choices_from")},
         }
+        if (given := self._frames_view(member, item)):   # the organization's context for its agents
+            out["frames"] = given
         if per_visit:
             out["per_visit"] = per_visit
         if step.in_parts:  # the agent works through a list one element at a time (``AgentRunner._parts``)
@@ -6628,8 +6674,10 @@ class Engine:
                 raise Invalid(self.cant(step, why))
             if item["status"] == "open":  # Done on an open item takes it first, on the record: nobody presses
                 # Assign to me only to be allowed to finish
+                given = self._frames_for(member, item)   # an agent's: those in the view it answered from
                 hub.track.append(member, "item.claimed", f"item:{item_id}", run_id=item["run_id"],
-                                 cause=cause or item["cause"], data={"step": item["step_id"], "how": "taken by finishing it"})
+                                 cause=cause or item["cause"], data={"step": item["step_id"], "how": "taken by finishing it",
+                                                                     **({"frames": given} if given else {})})
             if member["kind"] == "agent" and step.risk == "high":
                 return self._hold(member, item, run, step, values, action="item.completed")
             return self._finish(member, item, run, step, values, action="item.completed", cause=cause)
@@ -7170,6 +7218,7 @@ class Engine:
 
     # ------------------------------------------------------------------ clock work a module brings (TICKS)
     CLOCK_ACTOR = {"id": "clock", "kind": "automation", "name": "Nova", "status": "active"}
+    FRAMES_TICK = "core.frames"
     TICK_FAILS = 3  # failures in a row that raise the escalation role's notice
 
     def _module_ticks(self, now_utc: datetime) -> list[str]:
@@ -7182,6 +7231,8 @@ class Engine:
         A function that raises stops nothing: ``_tick_failed``. Returns the ids that ran."""
         hub = self.hub
         table = dict(getattr(hub.pack, "ticks", None) or {}) if hub.pack else {}
+        if frames.is_set():   # the core's own: whether the registry has a newer version of a Frame agents are given
+            table[self.FRAMES_TICK] = {"every": 3600, "run": lambda hub, now: hub.look_at_frames(self.CLOCK_ACTOR)}
         ran = []
         for tid in sorted(table):
             if hub.module_problems.get(tid.partition(".")[0]):

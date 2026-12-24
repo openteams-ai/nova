@@ -284,7 +284,7 @@ without tz data, refuses to open.
 `deploy/helm/nova` is a Helm chart: Nova (one replica: one Nova process per database), MongoDB as a one-node
 replica set on a persistent volume, and the state and the track's anchors on volumes of their own. The secret comes
 from an existing Kubernetes Secret. On first start the chart sets the organization up from its overlay (`init --if-new`).
-Web search for agents (SearXNG in Nova's pod, or one you run) is an option, off by default: `deploy/helm/nova/README.md`.
+Web search for agents (SearXNG in Nova's pod, or one you run) is an option, off by default, and so is a Frames registry: `deploy/helm/nova/README.md`.
 On Nebari, add it as a `helm_extensions` entry: `deploy/nebari/nova.nebari-config.yaml` has the entry and the
 steps before it. Put the cluster in the region the organization's data must stay in.
 
@@ -671,6 +671,11 @@ escalates, fails, or its reply is refused twice) says so in the thread, and why,
 person brings an agent into a thread: an `@` an agent writes tells the people it names but never another agent, so two
 agents never answer each other forever. A member whom the subject's directive keeps the file from is not mentioned on
 it, as one whose groups do not reach it is not; a directive made after the mention is respected when it is read.
+
+**Frames.** An organization that writes context for its agents in a Frames registry (its words, what it holds to) can have Nova give it
+to them: for every agent, or for one. A Frame is given at one version, whose text a second policy owner has read and approved, from a copy
+Nova keeps, so the registry can be away or change its mind. It gives an agent words, never a tool, a record or a permission, and the track names
+the Frames each step was given (`docs/customizing.md`, "Frames").
 
 **Agents that read outside words.** An agent with internet access, or one given text a stranger wrote, writes no record, sends
 nothing and starts nothing. In a workflow it may be given a step whose answer is only a draft, and

@@ -109,6 +109,8 @@ def _token(env: str | None, what: str) -> str:
         raise Unset(f"no environment variable is named for {what}, so nothing was sent")
     if not isinstance(env, str) or not _ENV_NAME.match(env):
         raise Unset(f"{what} names {str(env)[:40]!r}, which is not the name of an environment variable")
+    if internet.installers_own(env):
+        raise Unset(f"{env}, named for {what}, is for the organization's Frames registry alone, so nothing was sent")
     value = os.environ.get(env, "").strip()
     if not value:
         raise Unset(f"the environment variable {env}, named for {what}, is not set, so nothing was sent")

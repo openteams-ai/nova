@@ -208,6 +208,20 @@ def search_answers(ctx: Context):
         raise CheckFailed("the answer is JSON but has no results list")
 
 
+@check("frames")
+def frames_answer(ctx: Context):
+    """The organization's Frames registry answers Nova with a list of Frames. What it lists is not printed, only how many."""
+    from . import frames
+    if not str(ctx.env.get(frames.URL_ENV, "")).strip():
+        return None   # most have none: nothing to say of it
+    try:
+        found = frames.look(TIMEOUT)
+    except frames.FramesError as exc:   # Nova's own words, with nothing secret in them
+        raise CheckFailed(str(exc)) from None
+    if not found:
+        return "the Frames registry answers, and there is no Frame in it that Nova may read"
+
+
 @check("collabora")
 def collabora_answers(ctx: Context):
     """When Collabora runs in the pod (``NOVA_COLLABORA_LOCAL``, set by the start script once coolwsd answered): it answers

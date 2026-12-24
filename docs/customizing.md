@@ -51,6 +51,7 @@ restart. What still needs a file, or the command line, is listed after the table
 | Groups | `/records` (type Group) | each group of people (and agents): its members, its history and its comments. A group is a record; people join it from the people page |
 | Access | `/settings/access` | who may do what, by person and by group, read only. Change a scheme's lists on its record type's **Access** tab, and a workflow's Start and exit lists on the workflow's |
 | Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (stop, replace, files), and what each agent reads the internet with, whether it answers mentions, and the addresses agents with internet access may read |
+| Frames | `/settings/frames` | the context every agent is given, from the organization's Frames registry (below). Shown once Nova has one |
 | Your overlay's own settings | `/settings/declared/<key>` | the groups of settings the overlay declares (openteams: SBIR work: the default lead, the space and the names of a month's folders) |
 | Connections (MCP) | `/settings/connections` | which MCP servers are switched on, and tokens for clients |
 
@@ -315,6 +316,50 @@ up on this server and names `ANTHROPIC_API_KEY`. Nothing is sent and no other mo
 **Which web tools an agent has, as the same overlay says.** `internet.only` names them for each agent (see "Internet access" below). The
 overlay's researcher searches the open web and is given nothing of the organization's. Its analyst reads the organization's documents and may
 search too: only its instructions keep those words out of a search. Both write nothing in Nova: a person reads each draft and decides.
+
+### Frames: the organization's context for its agents
+
+A *Frame* is a page of context the organization writes once and uses in many places: what its words mean, what it holds to, who
+its people are. Frames are written and versioned in a **Frames registry**, a service of its own that speaks MCP. Nova reads them
+from there and gives them to its agents. It never writes one.
+
+Whoever installs Nova names the registry (`NOVA_FRAMES_URL`, the address of its MCP endpoint, and a credential of an account that
+may only read there). Nothing inside Nova can change either. Without an address nothing on the pages mentions Frames.
+
+There are two lists. **Every agent** is given the Frames on Settings, Frames. **One agent** may be given more, on its own page
+(or `nova member profile <agent> --frame NAME@VERSION`). A Frame on both lists is given once: where the two name different versions, the
+agent is given the version on its own list.
+
+A Frame steers an agent, so a list changes as a skill does:
+
+1. A policy owner (or, for one agent, whoever may change its profile) picks a Frame at one version. Nova reads its text and keeps it.
+2. A second policy owner sees the whole text, and what changed since the version given before, and approves it. Taking a Frame
+   away waits for approval too: it may hold a limit.
+3. From the next step an agent takes, it is given Nova's copy of that text. A step already taken goes on with the Frames it was
+   taken with, and the track names each one and its version.
+
+So the registry can be down, or a Frame changed, unpublished or deleted there, and working agents notice nothing. Nova looks at the registry
+once an hour. When it has another version of a Frame agents are given, each policy owner gets one notice, and Settings, Frames
+shows what changed with a button that proposes it. Until that is approved, nothing changes.
+
+What a Frame cannot do:
+
+- **Give an agent anything but words.** It brings no tool, group, record or permission, and an address written in one is not an
+  address an agent with internet access may read. Nova's own rules, the skill and the step come before it: the agent is told so, and nothing written in a
+  Frame can end it early or pass for one of Nova's lines.
+- **Be too long.** One Frame is at most 20,000 characters, all an agent is given at most 40,000, and a list holds at most 10. More is refused in words
+  when it is asked for. Nothing is cut.
+- **Be changed in Nova's copy.** If the kept text is not the one that was approved, the agent is given no work: it goes to a person, with why.
+
+Good to know:
+
+- A Frame goes to the model its agent runs on. For an agent on a model off the premises, the Frame leaves the premises with the
+  rest of the step: approve for such an agent only what may.
+- Agents are given Frames for a workflow step. An agent that answers a mention is given none, and neither is a model that reads a page's picture.
+- The kept copies are part of the organization's export, so one restored elsewhere works without the registry. The registry's address and credential are not.
+- An overlay names no Frame, and neither does a workflow step.
+
+On the command line: `nova frames list`, `look`, `propose NAME@VERSION ...`, `approve VERSION`, each with `--as MEMBER`.
 
 ### Internet access: an agent that reads words from outside the organization
 

@@ -217,6 +217,8 @@ def parse(doc, where: str, *, in_force: bool = False) -> dict:
                 if not isinstance(e[key], str) or not (ENV_NAME if key == "auth_env" else HEADER_NAME).fullmatch(e[key]):
                     raise ValueError(f"{at}: {key} is {'the name of an environment variable' if key == 'auth_env' else 'a header name'}, "
                                      f"never the secret itself")
+                if key == "auth_env" and _lazy("internet").installers_own(e[key]):
+                    raise ValueError(f"{at}: auth_env names a credential that is for the Frames registry alone")
                 extra[key] = e[key]
         if "auth_header" in extra and "auth_env" not in extra:
             raise ValueError(f"{at}: auth_header needs auth_env, the variable that holds what it carries")

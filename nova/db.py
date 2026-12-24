@@ -79,6 +79,9 @@ SHAPES = {
     "counters": ("the sequence's name", "n holder"),
     # the counter of each collection the process keeps (store.py): raised in the transaction of each write to it
     "cache_gens": ("the collection's name", "gen tok"),
+    # the text of each version of a Frame a policy change or an agent's profile names (nova/frames.py), as it was read from the
+    # organization's Frames registry: written once, never changed; what an agent is given is this copy
+    "frame_copies": ("the sha256 of its text", "name version description text chars unseen fetched_at fetched_by"),
     # the organization's overlay as Nova keeps and runs it (nova/overlay_store.py): one document per distinct contents;
     # files: a list of {path, data}; source: the folder a reviewed candidate was read from
     "overlay_files": ("the files digest", "folder version kept_at kept_by source files"),
@@ -100,8 +103,8 @@ SHAPES = {
     "roles": ("id", "id name description module people_only agents_only made_by changed_by pack_text"),
     "data_classes": ("id", "id name description module made_by changed_by pack_text"),
     # a change to the organization's access, settings and outside reach proposed under Settings, one document per version, approved
-    # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted or internet; key says which
-    # (the class or role id, the setting's key, "agent|model", "allow_domains"); payload is what it would put in force
+    # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted, internet or frames; key says which
+    # (the class or role id, the setting's key, "agent|model", "allow_domains", "everyone"); payload is what it would put in force
     "policy_changes": ('"kind|key@version"', "kind key version status payload author note created_at approved_by approved_at"),
     "tuples": ('"object#relation@subject"', "object relation subject"),
     "tokens": ("token_hash", "token_hash member label created_at revoked issued_by scope servers client"),
@@ -184,7 +187,7 @@ SHAPES = {
     "items": ("id", "id n run_id step_id kind title role assignee persons_only status claimed_by output note cause "
                     "created_at updated_at due_at escalated priority escalate_next escalates repeats "
                     "step_title history parent_id children wave step_started_at waiting resting internet_seen sources_seen parts_seen "
-                    "asked_again agent_draft hands"),
+                    "asked_again agent_draft hands frames_given"),
     "events": ("seq", "seq at actor actor_kind action subject run_id cause data prev hash signature mac"),
     # an agent's scratchpad for one work item (nova/scratch.py): one document for each item, its sections written so far, each
     # with its parts (name, text, size, at, by, step, n) and counts; ``rev`` is the revision a write is made against, ``writes``

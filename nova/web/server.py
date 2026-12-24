@@ -220,6 +220,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         R("POST", r"/api/blocks/check", self.api_check_block)
         R("POST", r"/api/blocks/(?P<bid>[\w-]+)/(?P<ver>\d+)/approve", self.api_approve_block)
         R("GET", r"/api/members", self.api_members)
+        R("GET", r"/api/frames", self.api_frames)
+        R("GET", r"/api/frames/(?P<sha>[0-9a-f]{64})", self.api_frame)
         R("POST", r"/api/members/(?P<mid>[\w-]+)/status", self.api_member_status)
         R("POST", r"/api/members/(?P<mid>[\w-]+)/tokens", self.api_member_token)
         R("POST", r"/api/members", self.api_member_add)
@@ -977,6 +979,18 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def api_member_profiles(self, req, mid):
         return {"versions": [{k: v for k, v in r.items() if k != "_id"} for r in self.hub.agent_profile_versions(mid)]}
 
+    def api_frames(self, req):
+        """The Frames every agent is given and each agent's own, and what the last look at the registry found."""
+        hub = self.hub
+        if not hub.may_read_frames(req["me"]):
+            raise Denied("Frames are read by whoever may propose or approve one")
+        return {"everyone": hub.frames_for_all(), "registry": hub.frames_seen(),
+                "agents": {m["id"]: m["profile"]["frames"] for m in hub.members("agent") if (m["profile"] or {}).get("frames")}}
+
+    def api_frame(self, req, sha):
+        """The text of a Frame Nova keeps, by its digest: what an approver reads, and names in ``frames_read``."""
+        return self.hub.frame_text(req["me"], sha)
+
     def api_member_token(self, req, mid):
         return {"token": self.hub.issue_token(req["me"], mid, self.body_json(req).get("label", ""))}
 
@@ -999,7 +1013,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                              str(b.get("note", "")))
         if verb == "approve-profile":
             return hub.approve_agent_profile(me, mid, int(b.get("version", 0)), str(b.get("meaning", "")),
-                                             self._alone_reason(req, b))
+                                             self._alone_reason(req, b), b.get("frames_read") or ())
         if verb == "withdraw-profile":
             hub.withdraw_agent_profile(me, mid, int(b.get("version", 0)), str(b.get("reason", "")))
             return {"withdrawn": True}
@@ -1104,6 +1118,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                  ("/define/skills", "Skills", "what agents know how to do", "skill"),
                  ("/settings/data-location", "Where data goes", "the law, models off the premises and internet access",
                   "globe"),
+                 *([("/settings/frames", "Frames", "the context every agent is given, from the Frames registry", "skill")]
+                   if self.hub.frames_offered() else []),
                  *[(f"/settings/declared/{g['key']}", g["label"], g["description"] or "this organization's own settings",
                     "sliders") for g in self.hub.declared_groups().values()],
                  ("/settings/connections", "Connections (MCP)", "servers agents and tools connect to", "plug")]
@@ -6361,6 +6377,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                      for x in xs) or "none"
                 rows.append(("Skills", skills(prof["skills"], new.get("skills", [])),
                              skills(new.get("skills", []), prof["skills"])))
+            texts, read = "", ""
+            if (new.get("frames") or []) != (prof.get("frames") or []):
+                rows.append(("Frames of its own", e(self.frames_words(prof.get("frames") or [])),
+                             e(self.frames_words(new.get("frames") or []))))
+                texts, read = self._frames_to_read(me, hub.frame_changes(prof.get("frames") or [], new.get("frames") or []))
             table = "".join(f'<tr><th scope="row">{k}</th><td>{a}</td><td>{b}</td></tr>' for k, a, b in rows)
             away = new.get("model", "")
             if away and away != prof.get("model", "") and away not in hub.hosted_models(mid) and hub.off_premises(away):
@@ -6371,11 +6392,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             btns = ""
             if hub.is_policy_owner(me) and me["kind"] == "person" and me["id"] != prop["author"]:
                 btns += (f'<form method="post" action="/team/{e(mid)}/approve-profile" class="inline"><input '
-                         f'type="hidden" name="version" value="{prop["version"]}"><button>Approve version '
+                         f'type="hidden" name="version" value="{prop["version"]}">{read}<button>Approve version '
                          f'{prop["version"]}</button></form>')
             elif me["id"] == prop["author"] and hub.may_approve_alone(me, "you proposed it"):
                 btns += self._alone_form(me, f"/team/{e(mid)}/approve-profile",
-                                         f'<input type="hidden" name="version" value="{prop["version"]}">')
+                                         f'<input type="hidden" name="version" value="{prop["version"]}">{read}')
             if me["id"] == prop["author"] or hub.is_policy_owner(me):
                 btns += (f'<form method="post" action="/team/{e(mid)}/withdraw-profile" class="inline"><input '
                          f'type="hidden" name="version" value="{prop["version"]}"><button class="secondary">'
@@ -6384,7 +6405,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        f'{self.member_name(prop["author"])} proposed version {prop["version"]} of what {e(m["name"])} '
                        f'may do{": " + e(prop["note"]) if prop["note"] else ""}. Nothing changes until it is approved.'
                        f'</p><div class="tablewrap"><table><thead><tr><th scope="col"></th><th scope="col">In force'
-                       f'</th><th scope="col">Proposed</th></tr></thead><tbody>{table}</tbody></table></div>'
+                       f'</th><th scope="col">Proposed</th></tr></thead><tbody>{table}</tbody></table></div>{texts}'
                        f'<div class="actions">{btns}</div></div>')
         if admin or m["sponsor"] == me["id"]:
             risks = "".join(f'<label class="radio"><input type="radio" class="opt-input" name="max_risk" value="{r}"'
@@ -6397,7 +6418,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             out.append(f'<h2>What it may do</h2><form method="post" action="/team/{e(mid)}/profile" class="card">'
                        f'<p class="muted">A change that adds (a higher risk, a skill, another model) is proposed, '
                        f'not made: it takes effect when a policy owner other than you approves it. Lowering the risk or '
-                       f'the most thinking a person may choose, taking skills away or turning direct changes off, and nothing else, takes effect at once. Every version is kept, on '
+                       f'the most thinking a person may choose, taking skills away or turning direct changes off, and nothing else, takes effect at once'
+                       f'{" (a Frame taken away waits for approval too: it may hold a limit)" if hub.frames_offered() else ""}. Every version is kept, on '
                        f'the track.</p>'
                        f'{self._model_picks(mid, prof)}'
                        f'<fieldset class="choices options"><legend>Highest risk it may take</legend>{risks}</fieldset>'
@@ -6416,7 +6438,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        f'{" checked" if prof.get("settle") else ""}> It settles its questions before it answers'
                        f'</label><p class="muted">It keeps a list of the questions it has to settle, shown as '
                        f'its progress, and is asked to carry on, a few times at most, while one is open.</p></fieldset>'
-                       f'{source_words.form(hub, me, prof.get("answer_sources"))}'
+                       f'{source_words.form(hub, me, prof.get("answer_sources"))}{self._own_frames(me, m, prof)}'
                        f'<label>Why (for the reviewer)<input name="note" placeholder="what the change is for"></label>'
                        f'<button>Propose the change</button></form>')
         versions = hub.agent_profile_versions(mid)
@@ -6431,7 +6453,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'{e(", ".join(self.human(x) for x in v["profile"].get("skills", [])))}'
                 f'{" · changes records directly" if v["profile"].get("direct_writes") else ""}'
                 f'{" · settles its questions before answering" if v["profile"].get("settle") else ""}'
-                f'{" · reads " + e(source_words.list_words(hub, me, v["profile"]["answer_sources"])) + " to answer a mention" if v["profile"].get("answer_sources") else ""}</td>'
+                f'{" · reads " + e(source_words.list_words(hub, me, v["profile"]["answer_sources"])) + " to answer a mention" if v["profile"].get("answer_sources") else ""}'
+                f'{" · Frames: " + e(self.frames_words(v["profile"]["frames"])) if v["profile"].get("frames") else ""}</td>'
                 f'<td>{self.who(v["author"]) if hub.db.members.get(v["author"]) else e(v["note"])}</td>'
                 f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>' for v in versions)
             out.append(f'<details><summary>Profile versions ({len(versions)})</summary><div class="tablewrap"><table>'
@@ -6439,6 +6462,19 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        f'<th scope="col">Proposed by</th><th scope="col">Approved by</th></tr></thead><tbody>{rows}'
                        f'</tbody></table></div></details>')
         return out
+
+    def _own_frames(self, me, m, prof) -> str:
+        """The part of an agent's form that chooses the Frames of its own, with what it is given besides. Nothing where this Nova
+        has no Frames."""
+        hub = self.hub
+        if not hub.frames_offered():
+            return ""
+        everyone = hub.frames_for_all()
+        return (f'<fieldset class="choices options"><legend>Frames of its own</legend><input type="hidden" name="frames" value="1">'
+                f'<p class="muted">{e(self.FRAMES_ARE)} Every agent is given: {e(self.frames_words(everyone))} '
+                f'(<a href="/settings/frames">Frames</a>, under Settings). A Frame on both lists is given once: where the two name '
+                f'different versions, this agent is given the one chosen here.</p>{self._frames_state()}'
+                f'{self._frames_news(me, prof.get("frames") or [])}{self._frame_picks(prof.get("frames") or [])}</fieldset>')
 
     def _member_admin_forms(self, me, m) -> list[str]:
         hub, mid, out = self.hub, m["id"], []
@@ -6577,10 +6613,14 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                                                     "direct_writes": bool(f.get("direct_writes")),
                                                     "settle": bool(f.get("settle")),
                                                     "answer_sources": source_words.from_form(
-                                                        hub, me, f, hub.member(mid)["profile"].get("answer_sources"))},
+                                                        hub, me, f, hub.member(mid)["profile"].get("answer_sources")),
+                                                    **({"frames": self.frame_choices(
+                                                        f, hub.member(mid)["profile"].get("frames") or [])}
+                                                       if f.get("frames") else {})},
                                           str(f.get("note", "")))
             elif verb == "approve-profile":
-                hub.approve_agent_profile(me, mid, int(f.get("version") or 0), alone=self._alone_reason(req, f))
+                hub.approve_agent_profile(me, mid, int(f.get("version") or 0), alone=self._alone_reason(req, f),
+                                          frames_read=f.get("frames_read") or ())
             elif verb == "withdraw-profile":
                 hub.withdraw_agent_profile(me, mid, int(f.get("version") or 0), str(f.get("reason", "")))
             elif verb == "ask-disable":

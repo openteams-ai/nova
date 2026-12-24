@@ -37,6 +37,18 @@ spec:
   {{- if and (or $search.enabled $search.url) (hasKey (.Values.hub.env | default dict) "NOVA_SEARCH_URL") }}
   {{- fail "the search values set NOVA_SEARCH_URL: take it out of hub.env (for a SearXNG you run, set search.url)" }}
   {{- end }}
+  {{- $frames := .Values.frames | default dict }}
+  {{- $framesToken := $frames.tokenSecret | default dict }}
+  {{- if and $framesToken.name (not $frames.url) }}
+  {{- fail "frames.tokenSecret is the credential for a Frames registry: set frames.url, or leave frames.tokenSecret.name empty" }}
+  {{- end }}
+  {{- if $frames.url }}
+  {{- range $name := list "NOVA_FRAMES_URL" "NOVA_FRAMES_TOKEN" "NOVA_FRAMES_TOKEN_FILE" }}
+  {{- if hasKey ($.Values.hub.env | default dict) $name }}
+  {{- fail (printf "the frames values set the Frames registry: take %s out of hub.env" $name) }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
   replicas: 1             # one Nova process per database
   strategy: { type: Recreate }
   selector:
@@ -89,12 +101,21 @@ spec:
             {{- else if $search.url }}
             - { name: NOVA_SEARCH_URL, value: {{ $search.url | quote }} }
             {{- end }}
+            {{- if $frames.url }}
+            - { name: NOVA_FRAMES_URL, value: {{ $frames.url | quote }} }
+            {{- if $framesToken.name }}
+            - { name: NOVA_FRAMES_TOKEN_FILE, value: "/run/frames/token" }
+            {{- end }}
+            {{- end }}
           {{- with .Values.hub.envFrom }}
           envFrom: {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
             - { name: state, mountPath: /state }
             - { name: anchors, mountPath: /anchors }
+            {{- if $framesToken.name }}
+            - { name: frames-token, mountPath: /run/frames, readOnly: true }
+            {{- end }}
             {{- with .Values.hub.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -181,6 +202,10 @@ spec:
         {{- if $search.enabled }}
         - name: search-tmp
           emptyDir: { sizeLimit: 256Mi }
+        {{- end }}
+        {{- if $framesToken.name }}
+        - name: frames-token
+          secret: { secretName: {{ $framesToken.name }}, items: [{ key: {{ $framesToken.key | default "token" }}, path: token }] }
         {{- end }}
         {{- with .Values.hub.extraVolumes }}
         {{- toYaml . | nindent 8 }}

@@ -72,7 +72,24 @@ With `search.enabled`, SearXNG's own defaults with these changes, the same as in
 
 `!science` before the words of a search asks the engines for papers alone: `!science photonic wire bonding`.
 
-### Clusters with network policies
+## Frames for agents
+
+Off by default. With the address of the organization's Frames registry, a policy owner can pick Frames (context it keeps for its
+agents) and a second approve them, on Settings, Frames (`docs/customizing.md`):
+
+```yaml
+frames:
+  url: http://frames.frames.svc:8080/mcp
+  tokenSecret:
+    name: nova-frames    # kubectl create secret generic nova-frames --from-file=token=./token
+```
+
+The credential is that of an account that may only read in the registry. Nova signs in nowhere to get one: where the registry
+takes only tokens that expire, have something renew the Secret. It is mounted as a file and read at each call, so a new one is
+used within a minute or two, with no restart. While it is expired, agents go on with the Frames already approved, and Settings,
+Frames says the registry refused Nova.
+
+## Clusters with network policies
 
 The chart has no NetworkPolicy. If your cluster denies traffic by default, allow Nova's pod
 (`app.kubernetes.io/name: nova`, `app.kubernetes.io/component: hub`) to go out to:
@@ -80,6 +97,7 @@ The chart has no NetworkPolicy. If your cluster denies traffic by default, allow
 - DNS (port 53, UDP and TCP);
 - with `search.enabled`: public addresses on port 443, for the search engines;
 - with `search.url`: your SearXNG, on its port. The way out to the search engines is then that SearXNG's;
+- with `frames.url`: the Frames registry, on its port;
 - with `NOVA_ALLOW_INTERNET`: public addresses on ports 443 and 80, for the pages agents read.
 
 Rules apply to a whole pod: Nova's container can reach what SearXNG's can. What an agent may read is held by Nova itself (the

@@ -38,7 +38,7 @@ import time
 import urllib.error
 import urllib.request
 
-from .. import filetext, settle, web_access
+from .. import filetext, frames, settle, web_access
 from .. import sources as srcs
 from ..models import LEFT_OUT, Looped, ModelError, ModelGateway, NotAllowed, OutOfRoom, Thinking, default_model, files_withheld, read_files
 from .. import decimals
@@ -899,8 +899,9 @@ class AgentRunner:
         where = (("in the organization's documents" + (" and on the web" if web else "")) if docs else
                  "on the web" if web else "in what the step gives you")
         held = (ctx.get("scratch") or {}).get("sections") or []
+        rule, given = frames.before(ctx)   # the organization's Frames: before the skill and the step, as in the answer's prompt
         ask = "\n\n".join(p for p in (
-            f"Step: {step['title']} (for {ctx['run']['title']})",
+            given, f"Step: {step['title']} (for {ctx['run']['title']})",
             ("How to do it:\n" + skill["instructions"]) if skill.get("instructions") else "",
             ("For this step:\n" + step["instructions"]) if step.get("instructions") else "",
             (f"{back.get('by') or 'A person'} sent this work back to you after you passed it up, and said: "
@@ -921,7 +922,7 @@ class AgentRunner:
                                         web=SOURCES_WEB if web else "") if docs else
                   RESEARCH_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS) if web else
                   SCRATCH_ONLY_SYSTEM.format(name=me.get("name") or me["id"], calls=RESEARCH_CALLS)) + (
-                      SCRATCH_SYSTEM if pad else "")
+                      SCRATCH_SYSTEM if pad else "") + rule
         room = self._room_for_results(me, ctx, spec, len(system) + len(ask))
         if room is not None and room <= 0:
             self.log(f"[{me['id']}] no room left in the model's window for what its searches bring back: it answers "
@@ -1106,8 +1107,9 @@ class AgentRunner:
         where = (("in the organization's documents" + (" and on the web" if web else "")) if docs else
                  "on the web" if web else "in what the step gives you")
         sec = [f"{r['name']}" for r in (ctx.get("scratch") or {}).get("sections") or []]
+        rule, given = frames.before(ctx)   # the organization's Frames: before the skill and the step, as in the answer's prompt
         ask = "\n\n".join(p for p in (
-            f"Step: {step['title']} (for {ctx['run']['title']})",
+            given, f"Step: {step['title']} (for {ctx['run']['title']})",
             ("How to do it:\n" + skill["instructions"]) if skill.get("instructions") else "",
             ("For this step:\n" + step["instructions"]) if step.get("instructions") else "",
             (f"{back.get('by') or 'A person'} sent this work back to you after you passed it up, and said: "
@@ -1131,6 +1133,7 @@ class AgentRunner:
                                                               notes=", ".join(json.dumps(x) for x in notes), calls=cfg["calls"])
         if cfg.get("settle"):
             system += PARTS_SETTLE.format(settle=json.dumps(cfg["settle"]), prompts=cfg["prompts"])
+        system += rule
         if self._said_part(iid, {"status": "start", "index": n, "total": total}).get("spent"):   # the hub's bound on fresh counts
             self._said_part(iid, {"status": "not_assessed", "index": n, "calls": 0, "prompts": 0, "missing": len(notes), "why": "budget"})
             return {"missing": [x for x in notes if x not in held], "prompts": 0, "calls": 0, "why": "budget"}

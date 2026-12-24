@@ -7161,7 +7161,7 @@ ol.jr-stages li.jr-line{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:cent
 .jr-fold ul{margin:4px 0 0 20px;padding:0;color:var(--subtle);font-size:13px;list-style:disc}
 ol.jr-stages .jr-fold li{padding:1px 0}
 .jr-line>.jr-fold{margin:0}
-.jr-passed,.jr-refused,.jr-outside{flex-basis:100%;line-height:24px}.jr-passed .who{margin-right:2px}.jr-who:empty{display:none}
+.jr-passed,.jr-refused,.jr-outside,.jr-frames{flex-basis:100%;line-height:24px}.jr-passed .who{margin-right:2px}.jr-who:empty{display:none}
 .jr-then{margin:8px 0 0 4px;padding-left:12px;border-left:2px solid var(--line)}.jr-then>p{margin:0 0 4px}
 .jr-move.nested{border:0;background:none;padding:0;margin:0 0 4px}
 .jr-live{margin:12px 0 0}

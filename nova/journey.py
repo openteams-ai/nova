@@ -84,7 +84,7 @@ class JourneyMixin:
                      "seconds", "now", "entered": {"how", "by", "label", "from"} | None, "by", "lines", "moves"}
             line  = {"kind": "work", "what": "task" | "decision" | "wait" | "automatic", "title", "status", "by",
                      "for", "at", "done_at", "seconds", "since", "chose", "signed", "approved_by", "via_move",
-                     "error", "thoughts", "retrievals"}
+                     "error", "thoughts", "retrievals", "frames" (an agent's step done with Frames: "name version" each)}
                   | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many)}
                   | {"kind": "relocated", "at", "by", "from", "to"} (moved to another place: no version)
                   | {"kind": "signature", "at", "by", "meaning"}
@@ -203,7 +203,7 @@ class _Journey:
                 fields=["seq", "at", "actor", "actor_kind", "action", "cause", "run_id", "signature", "data.step",
                         "data.output.outcome", "data.output.comment", "data.error", "data.state", "data.reason", "data.why",
                         "data.approved_by", "data.attested", "data.failed", "data.ms", "data.how", "data.note",
-                        "data.attempt", "data.problems", "data.from", "data.to", "data.claimed", "data.switched_off",
+                        "data.attempt", "data.problems", "data.from", "data.to", "data.claimed", "data.frames", "data.switched_off",
                         "data.level"])
         if before is not None:
             self.events = [e for e in self.events if e["seq"] < before]
@@ -727,11 +727,12 @@ class _Journey:
         opened = next((e for e in evs if e["action"] in ("step.activated", "step.waiting", "step.queued")), first)
         claimed = next((e for e in reversed(evs) if e["action"] == "item.claimed"), None)
         item = self.items.get(st.get("item")) if st.get("item") else None
+        given = [] if withheld or claimed is None else [f"{f['name']} {f['version']}" for f in (claimed.get("data") or {}).get("frames") or []]
         line = {"kind": "work", "title": step.title or sid, "at": opened["at"] if opened else None,
                 "done_at": None, "seconds": None, "by": None, "for": None, "assigned": None, "people_only": False,
                 "passed": None, "since": None, "chose": None,
                 "signed": False, "approved_by": None, "via_move": via_move, "error": None, "thoughts": thoughts,
-                "retrievals": looked,
+                "retrievals": looked, **({"frames": given} if given else {}),
                 "what": {"task": "task", "gate": "decision", "wait": "wait"}.get(step.kind, "automatic"),
                 # an agent's answers the hub refused (``Engine._answer_refused``), each with the hub's reasons
                 "refusals": [] if withheld else [
