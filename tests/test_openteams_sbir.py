@@ -513,7 +513,7 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
     assert agent["profile"]["max_risk"] == "low" and agent["profile"]["thinking"] == "high"
-    assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-fill", "openteams-sbir-solicitation"]
+    assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-dossier", "openteams-sbir-fill", "openteams-sbir-solicitation"]
     assert "sbir-analyst" in overlay["internet"]["agents"] and overlay["internet"]["only"]["sbir-analyst"] == ["search", "fetch", "mcp:public-data"]
     assert overlay["internet"]["comments"]["agents"] == ["sbir-analyst"]
     assert any("sbir-analyst" in h["agents"] for h in overlay["models"]["hosted"])
