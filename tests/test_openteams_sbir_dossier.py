@@ -187,6 +187,9 @@ def test_an_element_never_passes_the_step_s_own_limit_and_the_topic_gives_way_wi
     monkeypatch.setattr(team._lib.providers, "provide_topic", lambda *a: {"topic": "TOPIC X: long\n" + "word\n" * 20000, "found": True})
     monkeypatch.setattr(team._lib.dossier, "_brief", lambda *a: "brief\n" * 5000)
     monkeypatch.setattr(team._lib.dossier, "_required", lambda *a: ["cost and labor rates " + "x " * 300] * 40)
+    monkeypatch.setattr(team._lib.dossier, "_asked", lambda *a: ["cost and labor rates " + "x " * 300] * 40)
+    opened = [f"https://papers.example/{n}/" + "x" * 80 for n in range(200)]
+    monkeypatch.setattr(team._lib.dossier, "web_by_area", lambda hub, run, listed: {a["id"]: {"opened": opened, "searches": 0, "worked": 0} for a in listed})
     got = team._lib.dossier.provide_areas(team.engine, run_of(team, ref, WF), None, None)["areas"]
     limit = team.workflow(WF)[0].step("dossier").in_parts["chars"]
     assert max(len(json.dumps(e, ensure_ascii=False, indent=1)) for e in got) < limit

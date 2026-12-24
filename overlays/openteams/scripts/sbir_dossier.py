@@ -269,8 +269,11 @@ def provide_areas(engine, run, step, member) -> dict:
                    "brief": web_access.framed("the short brief from the month's review: a start, to check and go beyond", cut(brief, BRIEF_CAP)) if brief else "",
                    "requirements": web_access.framed("what the solicitation asks for", needs[a["id"]]) if needs[a["id"]] else "",
                    "asks": asks[a["id"]]}
-        room = min(TOPIC_CAP, max(2000, ELEMENT_ROOM - len(json.dumps(element, ensure_ascii=False, indent=1))))
-        out.append({**element, "topic": web_access.framed(_lb().providers.SOURCE, cut(topic, room))})
+        element["topic"] = web_access.framed(_lb().providers.SOURCE, cut(topic, TOPIC_CAP))
+        over = len(json.dumps(element, ensure_ascii=False, indent=1)) - ELEMENT_ROOM   # as the step counts it: a line's end is two characters
+        if over > 0:
+            element["topic"] = web_access.framed(_lb().providers.SOURCE, cut(topic, max(2000, TOPIC_CAP - over)))
+        out.append(element)
     return {"areas": out, "count": len(out)}
 
 
