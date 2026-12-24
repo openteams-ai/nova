@@ -459,6 +459,14 @@ def provide_package_left(engine, run, step, member) -> list[str]:
             *[f"{d['document']} {d['title']}".strip() + ": " + ", ".join(f["title"] for f in d["fields"]) for d in docs], *blank]
 
 
+def provide_left_blank(engine, run, step, member) -> list[str]:
+    """``dms-left-blank``, a ``warn`` that refuses nothing: the documents of the run's package that are intentionally left blank, each
+    with why and who marked it (``left_blank.lines``), for whoever decides on the package or sends its documents out. The package is
+    the run's record. [] when none is."""
+    ref = str(run.get("record") or "")
+    return lib.left_blank.lines(engine.hub, ref, member) if engine.hub.is_a(ref.split("/", 1)[0], "DocumentPackage") else []   # noqa: F821
+
+
 def provide_next_to_fill(engine, run, step, member) -> dict:
     """``dms-next-to-fill``: the next chunk of the run's document package to fill (the run's record is a document package, or a
     kind of one): one document's next fields, as a form to read, with what the package says so far. ``{found, package,
@@ -531,7 +539,7 @@ provide_next_to_fill.per_visit = True
 
 
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left,
-             "dms-next-to-fill": provide_next_to_fill,
+             "dms-next-to-fill": provide_next_to_fill, "dms-left-blank": provide_left_blank,
              **lib.templates.PROVIDERS,   # noqa: F821
              **lib.field_definitions.PROVIDERS}   # noqa: F821 - lib/field_definitions.py: the field list of a template
 

@@ -413,7 +413,8 @@ nothing: it is marked **intentionally left blank**, with why.
   editor's refused save keeps them, as any refused save does.
 - **It is said.** Its title reads "Letter of support (intentionally left blank)" wherever it is named, so in the package's
   outline too. Its own page and the package's give the reason, who marked it and when, and so does the dialog of whoever sends the package
-  on (`dms-package-left`) and whoever approves it (`dms-still-to-fill`). The release signature covers the marks.
+  on (`dms-package-left`) and whoever approves it (`dms-still-to-fill`); a workflow of an organization's own may say it at any
+  step with the `warn` `dms-left-blank`, which gives those lines alone. The release signature covers the marks.
 - **The release** releases it with the others, as it is marked, so that the record is whole. It is not part of what is sent,
   has no yearly review, and nobody is asked to read it. Revised later, it is a draft again and the mark comes off there.
 - **A template says when a document is needed**: *Needed only when* (`needed_when`, one line) on a document of the template, empty

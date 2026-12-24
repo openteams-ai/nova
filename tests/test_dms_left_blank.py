@@ -146,6 +146,8 @@ def test_whoever_sends_and_whoever_approves_the_package_is_told_which_are_left_b
     run = {"id": "r", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": pkg, "started_by": "sam"}
     line = f"{h.key_of(cover)} Cover letter: {WHY} (marked by {M(h, 'sam')['name']} on {read(h, cover)['blank_on']})"
     head = f"1 document of {h.key_of(pkg)} is intentionally left blank and is not part of what is sent:"
+    assert h.pack.providers["dms-left-blank"](h.engine, run, None, M(h, "amara")) == [head, line]
+    assert h.pack.providers["dms-left-blank"](h.engine, {**run, "record": cover}, None, M(h, "amara")) == []      # it speaks of a package
     for name in ("dms-package-left", "dms-still-to-fill"):
         got = h.pack.providers[name](h.engine, run, None, M(h, "amara"))
         assert got[-2:] == [head, line] and any("Costs" in w for w in got[:-2]), name
