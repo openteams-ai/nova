@@ -82,4 +82,5 @@ def test_a_submission_shows_the_stages_it_went_through_and_the_page_of_its_workf
     table = page("/workflow").split("wfs-table", 1)[1].split("</table>", 1)[0]
     rows = [[re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td>(.*?)</td>", r, re.S)] for r in table.split("<tr")[2:]]
     assert [html.unescape(r[0]) for r in rows] == [w for _, w in got] and [r[1] for r in rows][:4] == ["Done", "Done", "Now", "Not yet"]
+    assert "Checking" not in table                                        # Nova's own steps on the way are not what happened
     assert rows[1][3].startswith("Being filled") and rows[1][2] and not rows[3][2] and not rows[3][3]

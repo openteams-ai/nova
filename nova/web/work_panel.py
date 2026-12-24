@@ -560,7 +560,7 @@ class WorkPanel:
             went = [b for b in been if b["state"] in x["states"]]
             count: dict = {}
             for b in went if n <= at else []:
-                if own and statesmod.runs_itself(shape, b["state"]) and b["state"] != x["id"]:
+                if own and statesmod.runs_itself(shape, b["state"]) and not (n == at and b["state"] == x["id"]):
                     continue
                 count[b["state"]] = count.get(b["state"], 0) + 1
             did = ", ".join(e(own.get(s) or rt.state_label(s)) + (f" ({k} times)" if k > 1 else "") for s, k in count.items())
