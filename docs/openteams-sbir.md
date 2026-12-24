@@ -149,6 +149,9 @@ batch and waited out (5 minutes, then 30); after three in a row, or three days w
 lead attaches the month's export (JSON in the API's shape, or a CSV) and chooses Load the export. Each batch says what it was
 narrowed by and how many topics it left out.
 
+A lead who has the topics already attaches the file to the batch's Export field **before** they are collected: the batch then holds what the file holds, and SBIR.gov is not asked.
+It is the way in for a topic SBIR.gov does not list yet, such as one in pre-release. A file that cannot be read says why on the batch, which then waits for another.
+
 ## The two Word templates
 
 What the batch's own Word file and a submission's documents look like is document control's to own, not this code's. Each is made from a **template**: a

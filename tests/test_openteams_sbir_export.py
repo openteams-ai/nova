@@ -8,7 +8,8 @@ import json
 
 import pytest
 
-from test_openteams_sbir import NOON, attach, decide, firm, read, refused, settings_with, to_load  # noqa: F401  (firm: the overlay's hub)
+from test_openteams_sbir import (NOON, attach, batches, decide, firm, item_for, read, ref_of, refused, run_of, sbir_gov, settings_with,  # noqa: F401
+                                  to_load)  # noqa: F401  (firm: the overlay's hub)
 
 HEADER = ('"Topic Title","Topic Description","Topic Number",Phase,Program,Agency,Branch,"Close Date","Release Date","Open Date",'
           '"Solicitation Agency URL","Solicitation Status","Solicitation Year",SBIRTopicLink')
@@ -127,3 +128,35 @@ def test_the_lead_loads_the_website_s_file_and_its_topics_land_in_the_batch(firm
     assert sorted((r["agency"], r["topic_number"]) for r in b["topics"] if r["topic_number"] == "T-100") == [("DOE", "T-100"), ("NSF", "T-100")]
     assert {r["close_date"] for r in b["topics"]} == {"2027-01-20", "2027-02-03", "2027-03-10", "2027-06-02"}
     assert next(r for r in b["topics"] if r["topic_number"] == "T-200")["link"] == "https://funds.example/dod-2027"
+
+
+def begun(h, monkeypatch, **settings):
+    """A month a lead has begun, its topics not collected yet, and SBIR.gov (invented), which would answer."""
+    fake = sbir_gov(h, monkeypatch, **settings)
+    h.engine._now = NOON
+    h.engine.start(h.member("priya"), "openteams-sbir-monthly")
+    (b,) = batches(h)
+    return fake, ref_of("SbirBatch", b)
+
+
+def test_a_file_attached_before_the_topics_are_collected_is_what_the_batch_holds_and_sbir_gov_is_not_asked(firm, monkeypatch):
+    """The way in for a topic SBIR.gov does not list yet (one in pre-release): no failure is needed first."""
+    fake, ref = begun(firm, monkeypatch, agencies=["DOD"])
+    attach(firm, ref, website_csv(), name="topics.csv")
+    firm._lib.collect.collect(firm, NOON)
+    b = read(firm, ref)
+    assert [r["topic_number"] for r in b["topics"]] == ["T-200"] and b["snapshot"]["blob"] and not b.get("fetch_error")
+    assert not fake.calls and not fake.site.calls
+    assert item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "review")
+
+
+def test_a_file_attached_early_that_does_not_read_says_why_and_the_lead_attaches_another(firm, monkeypatch):
+    fake, ref = begun(firm, monkeypatch, agencies=["DOD"])
+    attach(firm, ref, b"not,an\nexport,at all\n", name="topics.csv")
+    firm._lib.collect.collect(firm, NOON)
+    b = read(firm, ref)
+    assert "The attached export was not read: this is not an SBIR export" in b["fetch_error"] and "SBIR.gov was not asked" in b["fetch_error"]
+    assert not b.get("topics") and not fake.calls and not fake.site.calls
+    attach(firm, ref, website_csv(), name="topics.csv")
+    decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded")
+    assert [r["topic_number"] for r in read(firm, ref)["topics"]] == ["T-200"]
