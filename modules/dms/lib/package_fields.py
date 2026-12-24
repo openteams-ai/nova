@@ -886,7 +886,7 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
 
     ``over`` (dms 85) names fields that may be written again although they hold words: whoever calls has seen to whose words they are
     (``scores.change_fields``: an agent's, that no person changed)."""
-    if doc.get("status") != "draft" or lib.left_blank.is_blank(doc):   # noqa: F821 - its file stays as it was made
+    if doc.get("status") != "draft" or lib.left_blank.is_blank(doc):   # noqa: F821 - its file says only that it is left blank
         return None
     got = _file(hub, doc)
     if got is None:

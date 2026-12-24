@@ -3,9 +3,10 @@ one that does not apply this time is marked so, with why, in place of being dele
 
 **The mark** is four fields of the Document, written by a workflow only: ``left_blank`` (the words its title carries wherever it is
 named, so the package's outline says so), ``blank_because`` (one or two sentences), ``blank_by`` (who marked it) and ``blank_on``
-(the day). They are covered by the package's release signature, as its other fields are. The document's file stays as it was
-made: nothing is written into it, and while the mark is on, a save that changes the file is refused (``dms.left-blank``), so a
-document is never both written and said to be blank.
+(the day). They are covered by the package's release signature, as its other fields are. With the mark the document's file becomes
+a Word document that holds one line, :data:`PAGE`, and nothing of the form (dms 86): whoever opens, prints or sends it sees that it
+is blank on purpose. The reason is on the record alone. While the mark is on, a save that changes the file is refused
+(``dms.left-blank``), so a document is never both written and said to be blank.
 
 **What it changes.** The document is not among those a package is judged by (:func:`package_fields.counted_documents`): its open
 fields are not still to fill, no chunk of it is offered to whoever fills the package, its values are not in the digest, no
@@ -14,14 +15,19 @@ page and on its own. The release releases it with the others, as marked, so that
 what is sent, is given no yearly review, and nobody is asked to read it.
 
 **Who marks.** A person who may write the document marks it and takes the mark off (the workflows dms-leave-blank and
-dms-needed-after-all, started on its page) while the package is being drafted. Taking it off brings its fields back.
+dms-needed-after-all, started on its page) while the package is being drafted. Taking it off brings back the file the document had
+before the mark, with its fields and what was written in them.
 An agent never starts them. A step's automation may mark a document for the agent that decided it (:func:`mark`, ``by`` the
 agent), and then only one that :func:`agent_refusal` finds nobody has written in. Standard library only."""
 
-from nova import clock
-from nova.store import ASC
+from pathlib import PurePath
+
+from nova import clock, office_write
+from nova.store import ASC, DESC
 
 WORDS = "intentionally left blank"   # what a marked document's title says after its name
+PAGE = "Intentionally left blank"    # all that a marked document's file says
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MOST = 400                           # characters of a reason: one or two sentences
 PLACE = {"owned_by", "parent", "meta"}   # what a move to another folder changes: not writing in the document
 
@@ -106,8 +112,22 @@ def agent_refusal(hub, ref: str, doc: dict | None = None) -> str:
     return ""
 
 
+def _page(hub, actor: dict, doc: dict) -> dict:
+    """The file of a document left blank, stored: a Word document that says :data:`PAGE` and nothing else, whatever kind of file the form is."""
+    held = doc.get("file") if isinstance(doc.get("file"), dict) else {}
+    name = PurePath(str(held.get("name") or "")).stem or _name(doc)
+    return hub.add_file(actor, "Document", office_write.docx(_name(doc), [("p", PAGE)]), f"{name}.docx", WORD)
+
+
+def _file_before(hub, ref: str) -> dict | None:
+    """The file a marked document had when the mark was put on: its last version without the mark. None when that version is not kept, or had none."""
+    rtype, rid = ref.split("/", 1)
+    row = next((r for r in hub.db.record_versions.find({"type": rtype, "id": rid}, sort=[("version", DESC)]) if not is_blank(r["data"])), None)
+    return (row["data"].get("file") or None) if row else None
+
+
 def mark(engine, actor: dict, ref: str, reason, by: str, run_id: str | None) -> dict:
-    """Mark a document as intentionally left blank, for the member ``by``, with ``reason``. For anyone but a person what
+    """Mark a document as intentionally left blank, for the member ``by``, with ``reason``; its file then says only that. For anyone but a person what
     :func:`agent_refusal` says is refused. Raises ValueError, in words, when it may not be."""
     hub = engine.hub
     doc = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
@@ -120,14 +140,15 @@ def mark(engine, actor: dict, ref: str, reason, by: str, run_id: str | None) -> 
     if (why := why or reason_problem(reason)):
         raise ValueError(why)
     said = _one(reason)
-    hub.update_record(actor, ref, {"left_blank": WORDS, "blank_because": said, "blank_by": member["id"],
+    hub.update_record(actor, ref, {"file": _page(hub, actor, doc), "left_blank": WORDS, "blank_because": said, "blank_by": member["id"],
                                    "blank_on": clock.local(engine.instant(), engine.zone()).date().isoformat()}, run_id=run_id,
                       comment=f"{_named(member)} marked it as {WORDS}: {said}")
     return {"document": ref, "summary": f"{_name(doc)} is marked as {WORDS}: {said}"}
 
 
 def unmark(engine, actor: dict, ref: str, by: str, run_id: str | None) -> dict:
-    """Take the mark off a document for the person ``by``: its fields are still to fill again. Raises ValueError, in words."""
+    """Take the mark off a document for the person ``by``: the file it had before comes back, and its fields are still to fill again. Raises
+    ValueError, in words."""
     hub = engine.hub
     doc = hub.records.read(*ref.split("/", 1)) if "/" in ref else None
     member = hub.db.members.get(str(by or "")) or {}
@@ -136,9 +157,11 @@ def unmark(engine, actor: dict, ref: str, by: str, run_id: str | None) -> dict:
         why = "Only a person says that a document marked as left blank is needed after all."
     if why:
         raise ValueError(why)
-    hub.update_record(actor, ref, {"left_blank": "", "blank_because": "", "blank_by": None, "blank_on": None}, run_id=run_id,
+    before = _file_before(hub, ref)
+    hub.update_record(actor, ref, {**({"file": before} if before else {}), "left_blank": "", "blank_because": "", "blank_by": None, "blank_on": None}, run_id=run_id,
                       comment=f"{_named(member)} said it is needed after all; it was {WORDS}: {_one(doc.get('blank_because'))}")
-    return {"document": ref, "summary": f"{_name(doc)} is needed after all: its fields are to fill again."}
+    return {"document": ref, "summary": f"{_name(doc)} is needed after all: " + ("its fields are to fill again." if before else
+                                         "the form it had is not kept, so attach the file it needs.")}
 
 
 def _off_problem(hub, ref: str, doc: dict | None) -> str:
@@ -188,8 +211,8 @@ def panel_document(hub, member, ref: str, rec: dict) -> dict | None:
         return None
     return {"title": "Intentionally left blank", "tags": [{"text": "Not part of what is sent", "tone": "ended"}],
             "lines": [_one(rec.get("blank_because")), f"It was {_who(hub, rec)}."],
-            "note": "Its file is as it was made, and its fields are not asked for. Someone who may write it takes the mark off "
-                    "with Needed after all, where that is offered, before anything is written in it."}
+            "note": "Its file says only that it is left blank. Someone who may write it brings the form back with Needed after all, "
+                    "where that is offered."}
 
 
 def panel_package(hub, member, ref: str, rec: dict) -> dict | None:

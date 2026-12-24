@@ -77,8 +77,7 @@ def test_the_analyst_leaves_a_document_blank_that_does_not_apply_and_everyone_af
     assert [c.get("needed_when") for c in seen] == [WHEN, *[None] * (len(seen) - 1)]             # it is the first chunk, and the only such one
     assert len(seen) > 1 and all(c["document"] != letter for c in seen[1:])                      # the next chunk is another document's, and it is not asked again
     states = states_of(h, ref)
-    assert {v for (t, _), v in states.items() if t.startswith(LETTER)} == {"guidance", "filled"}    # only what Nova filled when it was made
-    assert {k for (t, k), v in states.items() if t.startswith(LETTER) and v == "filled"} == {"topic_number", "proposal_key"}
+    assert not [k for t, k in states if t.startswith(LETTER)]                                     # its file holds nothing of the form
     assert all(v == "filled" for (t, _), v in states.items() if not t.startswith(LETTER))
     closing = " ".join(str(c.get("text") or c.get("body")) for c in comments_on(h, ref))
     assert f"{h.key_of(letter)}: intentionally left blank ({WHY.rstrip('.')})." in closing

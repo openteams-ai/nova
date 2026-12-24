@@ -357,7 +357,7 @@
       "code": "dms.template-file"
     },
     {
-      "remark": "code: a document marked as intentionally left blank keeps its file as it was made: the mark comes off before anything is written in it",
+      "remark": "code: the file of a document marked as intentionally left blank says only that: the mark comes off before anything is written in it",
       "when": "record.left_blank != null and record.left_blank != ''",
       "code": "dms.left-blank"
     }

@@ -1,6 +1,10 @@
 """A document of a package intentionally left blank (dms 84): the mark with its reason, who and when; what a package no longer
-asks of a marked document; that its file stays as it was made; how it is said to whoever approves the package; the release; and
+asks of a marked document; that its file says only that it is left blank (dms 86), and is the form again after; how it is said to whoever approves the package; the release; and
 taking the mark off. Every file is a few invented bytes built in code."""
+import io
+import re
+import zipfile
+
 import pytest
 
 from conftest import M
@@ -11,6 +15,7 @@ from test_module_workflows import open_run, runs
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 WHY = "No partner takes part, so no letter is needed."
+ONLY = "Intentionally left blank"   # all that the file of a marked document says
 
 
 def blank(h, doc_ref: str, who: str = "sam", reason: str = WHY):
@@ -25,6 +30,12 @@ def by_run(h, ref_: str, data: dict) -> None:
     """Write what only a workflow writes, as one does."""
     run = {"id": "run-made", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": ref_, "started_by": "sam"}
     h.update_record(h.engine.automation_actor(run), ref_, data, run_id=run["id"])
+
+
+def says(h, r: str) -> str:
+    """Every word in the file of a document, the header and footer included."""
+    z = zipfile.ZipFile(io.BytesIO(file_of(h, r)))
+    return " ".join(re.sub(r"<[^>]+>", " ", " ".join(z.read(n).decode() for n in z.namelist() if re.match(r"word/(document|header|footer|comments)", n))).split())
 
 
 def words_of(exc) -> str:
@@ -48,7 +59,8 @@ def test_a_person_marks_a_document_with_a_reason_and_the_package_asks_nothing_mo
     assert got["blank_because"] == WHY and got["blank_by"] == "sam" and got["blank_on"] and got["status"] == "draft"
     assert h.title(got) == "Cover letter (intentionally left blank)" and got["title"] == "Cover letter"
     assert h.title({**got, "number": "FRM-1"}) == "FRM-1 Cover letter (intentionally left blank)"      # its number is still said first
-    assert file_of(h, cover) == before                                        # nothing is written into it
+    page = file_of(h, cover)
+    assert page != before and says(h, cover) == ONLY                          # nothing of the form, and not the reason
     said = refusal(h, pkg)
     assert "Cover letter" not in said and "Costs" in said and "3 fields in 1 document " in said
     pf = dlib(h).package_fields
@@ -58,7 +70,7 @@ def test_a_person_marks_a_document_with_a_reason_and_the_package_asks_nothing_mo
     fill(h, pkg, {"client": "Acme (invented)", "theme": "Moving the depot", "lead": "Sam", "rate": 120, "start": "2027-01-04"}, mark=True)
     run = {"id": "r", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": pkg, "started_by": "sam"}   # nor by a script that names the document itself
     assert pf.fill_document(h, h.engine.automation_actor(run), cover, read(h, cover), {"client": "Acme (invented)"}, run_id="r") is None
-    assert file_of(h, cover) == before
+    assert file_of(h, cover) == page
     assert pf.next_to_fill(h, pkg) is None
     send(h, pkg)
     assert status(h, pkg) == "review"
@@ -93,6 +105,36 @@ def test_its_file_does_not_change_while_the_mark_is_on_and_undoing_it_brings_the
     assert h.title(got) == "Cover letter" and "Cover letter" in refusal(h, pkg)
     assert dlib(h).package_fields.next_to_fill(h, pkg)["left"] == 6
     h.update_record(sam, cover, {"file": other})
+
+
+def test_a_workbook_left_blank_is_the_same_one_line_page_and_its_form_comes_back_with_what_was_written_in_it(dms):
+    h = dms
+    pkg, cover, costs = parts(h)
+    fill(h, pkg, {"client": "Acme (invented)", "rate": 120})
+    held = {r: (read(h, r)["file"], file_of(h, r)) for r in (cover, costs)}
+    for r in (cover, costs):
+        blank(h, r)
+        assert says(h, r) == ONLY and read(h, r)["file"]["name"].endswith(".docx")
+        h.update_record(M(h, "sam"), r, {"change_summary": "Looked at while it is blank."})   # a version between the mark and its end
+        needed(h, r)
+        assert (read(h, r)["file"], file_of(h, r)) == held[r]                 # the very file, its name and kind too
+        blank(h, r)
+        assert says(h, r) == ONLY
+        needed(h, r)
+        assert file_of(h, r) == held[r][1]
+
+
+def test_a_document_whose_form_is_not_kept_is_needed_after_all_and_says_that_it_wants_a_file(dms):
+    h = dms
+    _, cover, _ = parts(h)
+    blank(h, cover)
+    rtype, rid = cover.split("/")
+    for v in h.db.record_versions.find({"type": rtype, "id": rid}):
+        if not v["data"].get("left_blank"):
+            h.db.record_versions.delete({"_id": v["_id"]})
+    run = {"id": "r", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": cover, "started_by": "sam"}
+    got = dlib(h).left_blank.unmark(h.engine, h.engine.automation_actor(run), cover, "sam", "r")
+    assert "attach the file it needs" in got["summary"] and not read(h, cover).get("left_blank") and says(h, cover) == ONLY
 
 
 def test_a_mark_needs_a_short_reason_a_draft_of_a_package_being_drafted_and_someone_who_may_write_it(dms):
@@ -173,7 +215,7 @@ def test_it_is_released_with_its_package_as_marked_with_no_yearly_review_and_nob
     decide(h, pkg, "approve", workflow="dms-package")
     got, other = read(h, cover), read(h, costs)
     assert (got["status"], other["status"]) == ("released", "released") and got["revision"] == 1
-    assert got["left_blank"] and got["blank_because"] == WHY and not got.get("review_by") and other["review_by"]
+    assert says(h, cover) == ONLY and got["left_blank"] and got["blank_because"] == WHY and not got.get("review_by") and other["review_by"]
     asked = [t for t in h.records.search("TrainingRecord", limit=None)]
     assert [str(t["document"]).count(costs.split("/")[1]) for t in asked] == [1]
     out = h.db.runs.get(open_run_id(h, pkg))
@@ -182,7 +224,7 @@ def test_it_is_released_with_its_package_as_marked_with_no_yearly_review_and_nob
         needed(h, cover)
     h.update_record(M(h, "sam"), cover, {"status": "draft", "revision_reason": "It is wanted now"})   # its own again: revised, and needed
     needed(h, cover)
-    assert not read(h, cover).get("left_blank")
+    assert not read(h, cover).get("left_blank") and says(h, cover) != ONLY   # the form is back
 
 
 def open_run_id(h, pkg: str) -> str:

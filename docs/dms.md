@@ -408,7 +408,9 @@ nothing: it is marked **intentionally left blank**, with why.
 - **A marked document is not asked about.** Its open fields are not still to fill, so the send, the approval and
   `dms.package-filled` pass over it; it is not in `dms-next-to-fill`, its values are not in the digest, and no limit of the
   package (words, sections, pages, format) is held against it.
-- **Its file stays as it was made.** Nothing is written into it, and a save that changes the file is refused in words while the
+- **Its file says only that** (version 86): a Word document with the one line "Intentionally left blank", whatever kind of file the
+  form is. The reason is on the document's page, not in the file. Needed after all brings back the file it had, with what was
+  written in it. Nothing is written into the blank page, and a save that changes the file is refused in words while the
   mark is on (the code `dms.left-blank`): take the mark off first. Words typed in the office editor are not lost: the
   editor's refused save keeps them, as any refused save does.
 - **It is said.** Its title reads "Letter of support (intentionally left blank)" wherever it is named, so in the package's
