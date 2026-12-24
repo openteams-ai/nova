@@ -10,7 +10,7 @@ from nova import filetext
 from nova.agents.runner import run_all_local
 from nova.hub import Invalid
 from pdfs import make_pdf
-from test_openteams_sbir import AGENT, firm, read, run_of  # noqa: F401
+from test_openteams_sbir import AGENT, firm, read, run_of, settings_with  # noqa: F401
 
 WF = "openteams-sbir-solicitation"
 
@@ -96,6 +96,12 @@ GOOD = {"sections": [{"phase": "Phase I", "order": 1, "heading": "A", "max_words
     ({"sections": [{"phase": "I", "heading": "A"}]}, "order"),
     ({"max_proposals": 1.5}, "whole"),
     ({"sections": [{"phase": "I", "order": n, "heading": "H"} for n in range(1, 70)]}, "at most"),
+    ({"criteria": [{"phase": "I", "order": 1}]}, "give its name"),
+    ({"criteria": [{"phase": "I", "name": "Merit"}]}, "give its order"),
+    ({"criteria": [{"phase": "I", "order": 1, "name": "Merit"}, {"phase": "I", "order": 2, "name": "MERIT"}]}, "there twice"),
+    ({"criteria": [{"phase": "I", "order": 1, "name": "Merit", "weight": 60}, {"phase": "I", "order": 2, "name": "Team"}]}, "give each its weight, or none"),
+    ({"criteria": [{"phase": "I", "order": 1, "name": "Merit", "weight": 0}]}, "positive"),
+    ({"criteria": [{"phase": "I", "order": n, "name": f"C{n}"} for n in range(1, 14)]}, "at most 12"),
 ])
 def test_guard_refuses_in_words(sol, bad, word):
     g = lib(sol).guard
@@ -213,3 +219,47 @@ def test_limits_portal_and_headings():
     assert L.heading_problems(PROFILE, "I", ["Technical Objectives"]) == ["The solicitation asks for the section “Identification and Significance”, which the template does not have."]
     out = L.heading_problems(PROFILE, "I", ["2 Technical Objectives", "1 Identification"])
     assert len(out) == 1 and "comes before" in out[0]
+
+
+# ------------------------------------------------------------------------------------------------- what the agency scores by
+def scored_by(h, *rows, phase="I"):
+    return lib(h).criteria_for(h, {"criteria": [dict(zip(("phase", "order", "name", "weight"), r)) for r in rows]}, phase)
+
+
+def test_the_criteria_are_drafted_with_the_profile_and_kept_by_phase(sol):
+    h = sol
+    ref = drafted(h)
+    assert [(c["name"], c["order"]) for c in read(h, ref)["criteria"] if c["phase"] == "I"] == [("Technical merit", 1), ("The team", 2)]
+    approve(h, ref)
+    got = lib(h).criteria_for(h, lib(h).profile_for(h, "DEMO-2027-01"), "Phase II")
+    assert [(c["name"], c["weight"]) for c in got["criteria"]] == [("Results of Phase I", 60), ("Commercial potential", 40)]
+    assert got["weights"] == "solicitation" and "solicitation's own" in got["said"]
+
+
+def test_two_criteria_that_count_the_same_share_an_order(sol):
+    rows = [{"phase": "I", "order": 1, "name": "Merit"}, {"phase": "I", "order": 1, "name": "Team"}, {"phase": "II", "order": 1, "name": "Merit"}]
+    assert lib(sol).parse({"criteria": rows})[1] == []
+
+
+def test_an_order_alone_is_weighed_by_the_organization_and_says_so(sol):
+    h = sol
+    rows = [("I", 3, "Cost"), ("I", 1, "Merit"), ("I", 1, "Impact"), ("I", 2, "Team"), ("I", 9, "Plan"), ("II", 1, "Results")]
+    got = scored_by(h, *rows)
+    assert [(c["name"], c["weight"]) for c in got["criteria"]] == [("Merit", 3), ("Impact", 3), ("Team", 2), ("Cost", 1), ("Plan", 1)]
+    assert got["weights"] == "organization" and "organization's own" in got["said"] and "not the agency's" in got["said"]
+    settings_with(h, criteria_weights=[50, 10])
+    assert [c["weight"] for c in scored_by(h, *rows)["criteria"]] == [50, 50, 10, 10, 10]
+    for bad in ([], [0], ["5"], 5, [True]):
+        settings_with(h, criteria_weights=bad)
+        with pytest.raises(ValueError, match="criteria_weights is a list"):
+            scored_by(h, *rows)
+    assert [c["weight"] for c in scored_by(h, ("I", 1, "Merit", 7))["criteria"]] == [7]     # the solicitation's own need no setting
+
+
+def test_a_weight_a_person_left_out_by_hand_is_never_mixed_with_the_agencys(sol):
+    got = scored_by(sol, ("I", 1, "Merit", 60), ("I", 2, "Team", None), ("I", None, "Plan", None))
+    assert got["weights"] == "organization" and [(c["name"], c["weight"]) for c in got["criteria"]] == [("Merit", 3), ("Team", 2), ("Plan", 1)]
+
+
+def test_a_profile_with_no_criteria_says_nothing_of_them(sol):
+    assert lib(sol).criteria_for(sol, None, "I") == {"criteria": [], "weights": "", "said": ""} == scored_by(sol, ("II", 1, "Results"))

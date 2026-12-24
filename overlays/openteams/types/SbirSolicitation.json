@@ -1,7 +1,7 @@
 {
   "remark": [
     "What one SBIR solicitation asks of a proposal: its number, agency, the sections of each phase's technical volume (heading, order, guidance, words), the page limits,",
-    "what is typed into the agency's portal, the options and the format. The analyst agent drafts it from the solicitation's file; the SBIR lead reads it and approves it",
+    "what is typed into the agency's portal, the options, the format and the criteria the agency scores by. The analyst agent drafts it from the solicitation's file; the SBIR lead reads it and approves it",
     "(signed) or sends it back, and may edit its tables by hand while it is checked. A newer one in force with the same solicitation number supersedes the older.",
     "A plain record of the sbir scheme: the file is the solicitation as the agency gave it, words from outside that only the overlay's provider shows the agent."
   ],
@@ -13,7 +13,7 @@
   "scheme": "sbir",
   "order": 55,
   "title": "{solicitation_number}[: {title}]",
-  "summary": "What an SBIR solicitation asks of a proposal: sections, limits, portal parts, options and format.",
+  "summary": "What an SBIR solicitation asks of a proposal: sections, limits, portal parts, options, format and what it is scored by.",
   "workflow": {
     "id": "openteams-sbir-solicitation",
     "when": "record.status == 'drafting'"
@@ -218,6 +218,49 @@
           "label": "What it is",
           "type": "text",
           "max_length": 1000
+        }
+      ]
+    },
+    {
+      "remark": "what the reviewer agent scores a submission by. weight: only when the solicitation gives one; with an order alone, the organization's own weights are used and said to be its own (organization.sbir.criteria_weights)",
+      "name": "criteria",
+      "label": "What the agency scores by",
+      "type": "table",
+      "max_rows": 24,
+      "help": "the solicitation's evaluation criteria: a filled submission is scored by them before its SME reads it",
+      "column": [
+        {
+          "name": "phase",
+          "label": "Phase",
+          "type": "choice",
+          "choices": ["I", "II"]
+        },
+        {
+          "name": "order",
+          "label": "Order",
+          "type": "number",
+          "min": 1,
+          "help": "1 is the most important; two that count the same share a number"
+        },
+        {
+          "name": "name",
+          "label": "Criterion",
+          "type": "string",
+          "max_length": 200
+        },
+        {
+          "name": "asks",
+          "label": "What it asks",
+          "type": "text",
+          "max_length": 2000
+        },
+        {
+          "name": "weight",
+          "label": "Weight",
+          "type": "number",
+          "min": 1,
+          "max": 1000,
+          "help": "only when the solicitation gives one (a percentage or points); then every criterion of the phase has one"
         }
       ]
     },

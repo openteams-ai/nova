@@ -5,21 +5,26 @@ guard (``GUARDS["openteams-sbir-solicitation"]``) checks it hard, an unread auto
 into the record's fields and tables, the SBIR lead approves it (signed) or sends it back, and approving it supersedes an older profile
 in force with the same solicitation number (``openteams.sbir-supersede-profile``).
 
-For the rest of the overlay: ``profile_for(hub, number)`` (the profile in force), ``limits_for``, ``portal_for`` and
+For the rest of the overlay: ``profile_for(hub, number)`` (the profile in force), ``limits_for``, ``portal_for``, ``criteria_for`` and
 ``heading_problems`` (the profile's sections of a phase against the headings of a released template)."""
 
 import json
 import re
 
 PHASES = {"i": "I", "1": "I", "phase i": "I", "phase 1": "I", "ii": "II", "2": "II", "phase ii": "II", "phase 2": "II"}
-KEYS = {"agency", "title", "max_proposals", "font", "font_size", "font_size_max", "margins_in", "header", "sections", "page_limits", "portal_parts", "options"}
+KEYS = {"agency", "title", "max_proposals", "font", "font_size", "font_size_max", "margins_in", "header", "sections", "page_limits", "portal_parts", "options", "criteria"}
 TABLES = {"sections": {"phase", "order", "heading", "guidance", "max_words"}, "page_limits": {"phase", "document", "max_pages"},
-          "portal_parts": {"phase", "name", "what", "limit"}, "options": {"phase", "months", "what"}}
-MAX_ROWS = {"sections": 60, "page_limits": 40, "portal_parts": 40, "options": 20}
+          "portal_parts": {"phase", "name", "what", "limit"}, "options": {"phase", "months", "what"},
+          "criteria": {"phase", "order", "name", "asks", "weight"}}
+MAX_ROWS = {"sections": 60, "page_limits": 40, "portal_parts": 40, "options": 20, "criteria": 24}
 SHORT = {"agency": 200, "title": 300, "font": 60, "header": 500, "heading": 200, "document": 200, "name": 200, "limit": 200}
-LONG = {"guidance": 2000, "what": 1000}
+LONG = {"guidance": 2000, "what": 1000, "asks": 2000}
 MAX_PROFILE = 60000   # characters of the profile the analyst writes (what it reads is bounded by its model's window)
 MAX_GAPS = 4000
+MAX_CRITERIA = 12        # criteria of one phase: a reviewer reads the whole submission once for each
+MAX_WEIGHT = 1000
+LAST = 10 ** 9
+ORDER_WEIGHTS = [3, 2, 1]   # the weights Nova uses when a solicitation gives only an order and the organization set none (``criteria_weights``)
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}   # a workflow's own actor reaches its own record only: the older profile is another
 HTML = re.compile(r"</?[A-Za-z!?][^>]*>")
 ADDRESS = re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.-]*://|\bwww\.", re.I)
@@ -108,14 +113,14 @@ def parse(raw) -> tuple[dict, list[str]]:
                 v = r.get(c)
                 if v is None:
                     continue
-                if c in ("order", "max_words", "max_pages", "months"):
+                if c in ("order", "max_words", "max_pages", "months", "weight"):
                     if not _num(v) or v <= 0 or v != int(v) or v > 100000:
                         problems.append(f"{where}: {c} is a positive whole number, not {str(v)[:30]!r}")
                     else:
                         row[c] = int(v)
                 elif text_ok(f"{where}: {c}", v, SHORT.get(c) or LONG[c]):
                     row[c] = v.strip()
-            need = {"sections": "heading", "page_limits": "document", "portal_parts": "name"}.get(table)
+            need = {"sections": "heading", "page_limits": "document", "portal_parts": "name", "criteria": "name"}.get(table)
             if need and not row.get(need):
                 problems.append(f"{where}: give its {need}")
             if table == "sections":
@@ -125,7 +130,20 @@ def parse(raw) -> tuple[dict, list[str]]:
                     problems.append(f"{where}: order {row['order']} is used twice in phase {ph}: orders are unique within a phase")
                 else:
                     orders.add((ph, row["order"]))
+            if table == "criteria":
+                if "order" not in row:
+                    problems.append(f"{where}: give its order (1 is the most important; two that count the same share one)")
+                if row.get("name"):
+                    if (ph, row["name"].casefold()) in orders:
+                        problems.append(f"{where}: {row['name'][:60]} is there twice in phase {ph}")
+                    orders.add((ph, row["name"].casefold()))
             made.append(row)
+        for ph in ("I", "II") if table == "criteria" else ():
+            mine = [r for r in made if r["phase"] == ph]
+            if len(mine) > MAX_CRITERIA:
+                problems.append(f"criteria has {len(mine)} rows of phase {ph}: at most {MAX_CRITERIA}")
+            if len({"weight" in r for r in mine}) > 1:
+                problems.append(f"criteria: some of phase {ph} have a weight and some have none: give each its weight, or none when the solicitation gives only an order")
         out[table] = made
     return out, problems
 
@@ -149,7 +167,11 @@ def standin(ctx):
                          {"phase": "II", "order": 1, "heading": "Phase I Objectives and Results", "guidance": "Summarize Phase I.", "max_words": 900}],
             "page_limits": [{"phase": "I", "document": "Technical Proposal", "max_pages": 15}, {"phase": "II", "document": "Technical Proposal", "max_pages": 35}],
             "portal_parts": [{"phase": "I", "name": "Technical Abstract", "what": "A summary of the work", "limit": "250 words"}],
-            "options": [{"phase": "II", "months": 12, "what": "A Phase II option year"}]}
+            "options": [{"phase": "II", "months": 12, "what": "A Phase II option year"}],
+            "criteria": [{"phase": "I", "order": 1, "name": "Technical merit", "asks": "Is the approach sound, and is it new?"},
+                         {"phase": "I", "order": 2, "name": "The team", "asks": "Can the people named do the work?"},
+                         {"phase": "II", "order": 1, "name": "Results of Phase I", "asks": "Did Phase I show that it can be done?", "weight": 60},
+                         {"phase": "II", "order": 2, "name": "Commercial potential", "asks": "Who will buy it?", "weight": 40}]}
     return {"answer": {"profile": json.dumps(prof), "gaps": ""}, "reason": "a fixed profile, written without a model"}
 
 
@@ -261,7 +283,7 @@ def profile_for(hub, solicitation_number):
 def _rows(profile, table, phase):
     ph = phase_of(phase)
     rows = [r for r in (profile or {}).get(table) or [] if phase_of(r.get("phase")) == ph]
-    return sorted(rows, key=lambda r: r.get("order") or 0) if table == "sections" else rows
+    return sorted(rows, key=lambda r: r.get("order") or 0) if table in ("sections", "criteria") else rows
 
 
 def limits_for(profile, phase) -> dict:
@@ -276,6 +298,30 @@ def portal_for(profile, phase) -> list[dict]:
     """The portal parts of a phase as ``[{heading: name, guidance: what + limit}]``."""
     return [{"heading": r.get("name") or "", "guidance": " ".join(x for x in (str(r.get("what") or "").strip(), f"Limit: {r['limit']}." if r.get("limit") else "") if x)}
             for r in _rows(profile, "portal_parts", phase)]
+
+
+def criteria_for(hub, profile, phase) -> dict:
+    """What the agency scores a proposal of a phase by: ``{"criteria": [{"name", "asks", "order", "weight"}], "weights", "said"}``, the
+    most important first. ``weights`` is ``solicitation`` when it gives them, ``organization`` when it does not weigh every one (then each weight is
+    the organization's own, ``organization.sbir.criteria_weights``: the first is for the first place, the last also for every place after it),
+    and empty when the profile names no criteria. ``said`` is the sentence that says whose the weights are, wherever they are shown."""
+    place = lambda r: r.get("order") or LAST   # noqa: E731 - a row a person left without its place comes last
+    rows = sorted((r for r in _rows(profile, "criteria", phase) if r.get("name")), key=place)[:MAX_CRITERIA]
+    if not rows:
+        return {"criteria": [], "weights": "", "said": ""}
+    given = all(r.get("weight") for r in rows)
+    if not given:
+        mine = ((hub.organization or {}).get("sbir") or {}).get("criteria_weights")
+        if mine is None:
+            mine = ORDER_WEIGHTS
+        if not isinstance(mine, list) or not mine or not all(isinstance(w, int) and not isinstance(w, bool) and 0 < w <= MAX_WEIGHT for w in mine):
+            raise ValueError(f"The SBIR settings: criteria_weights is a list of whole numbers from 1 to {MAX_WEIGHT}, the most important place first")
+        places = sorted({place(r) for r in rows})
+    return {"criteria": [{"name": r["name"], "asks": r.get("asks") or "", "order": int(r.get("order") or 0),   # 0: none given
+                          "weight": int(r["weight"]) if given else mine[min(places.index(place(r)), len(mine) - 1)]} for r in rows],
+            "weights": "solicitation" if given else "organization",
+            "said": "The weights are the solicitation's own." if given else
+                    "The solicitation gives no weight for each criterion: the weights are this organization's own, by their order of importance, not the agency's."}
 
 
 def _norm(heading) -> str:
