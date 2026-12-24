@@ -904,12 +904,13 @@ class RecordWork:
         return {"id": sid, "label": schema.stage_words(rt.status_label(inside) if inside in rt.states() else None, said),
                 "tone": self.TONE_CLASS.get(words.get("tone") or "", "default"), "states": [sid]}
 
-    def _near_stages(self, rt, stages: list[dict], here: str | None, been: list[str] | None = None) -> list[dict]:
+    def _near_stages(self, rt, stages: list[dict], here: str | None, been: list[str] | None = None, only=None) -> list[dict]:
         """Of a record's stages (``workflow_stages``), the ones its page's strip draws: the one it came from, the one it is at and
         each one it can come to next (``states.next_states``), the main course first. Where it came from is read
         from ``been`` (``Hub.states_been``): the last stage it waited in before this one, so one sent back came from the stage that
         sent it; the stage before it where its history does not say. A way back to that stage is on it, not drawn again, unless
-        it is the main course on. All of them where the record is at none of them."""
+        it is the main course on. ``only``: for a viewer who may not read all the workflow reads, the states their own moves lead
+        to; a branch off the main course is drawn only for those (None: every one). All the stages where the record is at none."""
         from .. import states as statesmod
         at = next((n for n, x in enumerate(stages) if x["id"] == here), None)
         if at is None:
@@ -936,6 +937,8 @@ class RecordWork:
         ahead: dict = {}
         for sid in statesmod.next_states(shape, here, through):
             n, stage = stage_of(sid)
+            if n <= at and only is not None and not only.intersection(stage["states"]):
+                continue  # a way the workflow has that the viewer is not told of
             if stage["id"] != here and (n > at or stage["states"] not in [x["states"] for x in behind]):
                 ahead.setdefault(tuple(stage["states"]), (n if n > at else len(stages), stage))
         return [*behind, stages[at], *[x for _, x in sorted(ahead.values(), key=lambda x: x[0])]]
@@ -1037,11 +1040,14 @@ class RecordWork:
         buttons, later = self.move_buttons_by_state(rt, rec, st, url, screen["may"])
         been = self.hub.states_been(me, rt, ref)
         stages, here = self.workflow_stages(rt, st, parts.get("stop_at"), [x["state"] for x in been or []])
-        stages = self._near_stages(rt, stages, here, [x["state"] for x in been or []])
+        acts = parts["acts"] if "acts" in parts else ([parts["act"]] if parts.get("act") else [])  # a person may hold more than one
+        wf = self._stage_shape(rt)[1]
+        told = wf is None or not getattr(wf, "shape", None) or Viewer(self.hub, me).full(wf)
+        mine = {to for to, v in buttons.items() if v} | {to for act in acts for to, _ in act["buttons"] if to}
+        stages = self._near_stages(rt, stages, here, [x["state"] for x in been or []], None if told else mine)
         ids = [x["id"] for x in stages]
         at = ids.index(here) if here in ids else None
         on = {s: n for n, x in enumerate(stages) for s in x["states"]}  # a state -> the stage that stands for it (ahead, where it is both behind and ahead)
-        acts = parts["acts"] if "acts" in parts else ([parts["act"]] if parts.get("act") else [])  # a person may hold more than one
         step_btns: dict[int, list[str]] = {}  # the open steps' buttons, by the stage each leads to
         loose: list[tuple[str, list[str]]] = []  # and the ones that lead to no stage shown, each step's by its own title
         for act in acts:

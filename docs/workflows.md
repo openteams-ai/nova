@@ -820,6 +820,7 @@ just begun says "Starts here", and one at an end "Ends here". Where it came from
 the last stage it waited in, from its own history: a record sent back came from the stage that sent it. A way back to that
 stage is on it, unless it is also the main course on. The
 main course is first of what is next, then the other ways: a branch, or an end where a record is put aside.
+A viewer who may not read all the workflow reads is told of those other ways only where a move of their own leads there.
 
 The stages are the workflow's own, not only the record's status (`workflow_stages`; `stage_path` in `nova/states.py`).
 The one the record is at is ringed with a slow pulse (still under `prefers-reduced-motion`), the one behind it is

@@ -672,7 +672,7 @@ id = "rejected"
 '''
 
 
-def test_a_record_page_says_each_place_its_workflow_moves_it_once_though_two_ways_lead_there(hub, server):
+def test_a_record_page_says_each_place_its_workflow_moves_it_once_though_two_ways_lead_there(hub, server, monkeypatch):
     rana, amara = M(hub, "rana"), M(hub, "amara")
     _type(hub, REQ.replace('workflow = { id = "req-flow", when = "record.status == \'review\'" }\n', ""), "Req")
     hub.approve_workflow(amara, "req-flow", hub.propose_workflow(rana, REQ_FLOW, "reqs")["version"])
@@ -693,6 +693,12 @@ def test_a_record_page_says_each_place_its_workflow_moves_it_once_though_two_way
     assert len(rejected) == 1 and ways(rejected[0], "reject") == 1 and stages.index(">Approved<") < stages.index(">Rejected<")
     assert ways(strip, "approve") == 1 and ways(strip, "approve-noted") == 1 and ways(strip, "reject") == 1
     assert "<h2>Decide</h2>" not in page
+    # one who may not read all the workflow reads is told of a way off the main course only where a move of their own leads there
+    strip_for = lambda who: call(server, "GET", f"/records/{ref}", token(hub, who))[1].split('class="wf-strip"', 1)[1].split("</section>", 1)[0]  # noqa: E731
+    assert ">Rejected</span>" in strip_for("rana") and "/decide?outcome=" not in strip_for("rana")
+    monkeypatch.setattr("nova.web.record_work.Viewer.full", lambda self, wf: False)
+    assert ">Rejected</span>" not in strip_for("rana") and ">Approved</span>" in strip_for("rana")
+    assert ">Rejected</span>" in strip_for("amara")
 
 
 def test_who_viewed_a_record_says_how_in_words_never_an_id(hub, server):
