@@ -470,8 +470,9 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
                     "openteams.sbir-accept-batch", "openteams.sbir-use-template", "openteams.sbir-new-template", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
                     "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-supersede-profile",
                     "openteams.sbir-write-table", "openteams.sbir-read-assignees", "openteams.sbir-pick-research", "openteams.sbir-write-research",
-                    "openteams.sbir-check-dossier", "openteams.sbir-write-dossier", "openteams.sbir-without-dossier"}
-    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-write-research", "openteams.sbir-write-dossier"}   # the review, the research, the deep research and the filled chunk, written unread into the record's own files
+                    "openteams.sbir-check-dossier", "openteams.sbir-write-dossier", "openteams.sbir-without-dossier",
+                    "openteams.sbir-start-scoring", "openteams.sbir-scoring-next", "openteams.sbir-save-score", "openteams.sbir-leave-suggestions"}
+    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-write-research", "openteams.sbir-write-dossier", "openteams.sbir-save-score"}   # the review, the research, the deep research, the filled chunk and the reviewer's score, written unread into the record's own files
     assert {"openteams-sbir-review", "openteams-sbir-fill", "openteams.sbir-start"} <= set(m.guards) and "openteams.sbir-withdraw-start" not in m.guards
     assert {"openteams-sbir-review", "openteams-sbir-fill"} <= set(m.standins)
     assert "openteams.sbir-collect" in m.ticks and m.ticks["openteams.sbir-collect"]["every"] >= 30
@@ -508,7 +509,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=83"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=85"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
@@ -521,7 +522,7 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
         if m.get("kind") == "agent":
             assert not set(m.get("groups") or []) & {"sbir-lead", "sbir-manager", "sbir-sme"}, m["id"]
     assert overlay["organization"]["sbir"]["stand_in"] is True and "lead" not in overlay["organization"]["sbir"]
-    assert list(members) == ["sbir-analyst", "sbir-researcher"] and agent["sponsor"] == members["sbir-researcher"]["sponsor"] == "first-owner"   # the overlay names no person: they come from Tapas
+    assert list(members) == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"] and {m["sponsor"] for m in members.values()} == {"first-owner"}   # the overlay names no person: they come from Tapas
 
 
 def test_the_overlay_names_its_groups_and_types_in_the_organization_s_own_words():
@@ -531,7 +532,7 @@ def test_the_overlay_names_its_groups_and_types_in_the_organization_s_own_words(
     own = {r["id"]: r for r in pack.roles if r["id"].startswith("sbir-")}
     assert {k: v["name"] for k, v in own.items()} == {
         "sbir-lead": "SBIR lead", "sbir-manager": "SBIR manager", "sbir-sme": "SBIR subject-matter expert",
-        "sbir-analyst": "SBIR analyst", "sbir-researcher": "SBIR researcher"}
+        "sbir-analyst": "SBIR analyst", "sbir-researcher": "SBIR researcher", "sbir-reviewer": "SBIR reviewer"}
     assert all(v.get("description") for v in own.values())
     assert not hasattr(pack, "role_words") and pack.type_words == {}   # its own, not a module's words set without replacing them
     assert not [g for m in pack.modules for g in m.roles if g["id"].startswith("sbir-")]   # none of them is a module's
@@ -3160,10 +3161,10 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
     assert "Agency" in pack.organization["shortcuts"]
     types = {t for part in pack.all_parts() for t in part.type_sources}
     assert {"Agency", "SbirBatch", "SbirPackage", "DocumentSpace"} <= types and "WikiPage" not in types and "SbirProposal" not in types
-    assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst", "sbir-researcher"]
-    assert pack.internet["agents"] == ["sbir-analyst", "sbir-researcher"] and [s["id"] for s in pack.internet["mcp"]] == ["public-data"]
+    assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"]
+    assert pack.internet["agents"] == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"] and [s["id"] for s in pack.internet["mcp"]] == ["public-data"]
     assert pack.internet["search"]["provider"] == "searxng" and "url" not in pack.internet["search"]   # where it answers is the server's to say
-    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-dossier.json", "openteams-sbir-fill.json", "openteams-sbir-research.json", "openteams-sbir-review.json", "openteams-sbir-solicitation.json", "openteams-sbir-template.json"]
+    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-dossier.json", "openteams-sbir-fill.json", "openteams-sbir-research.json", "openteams-sbir-review.json", "openteams-sbir-reviewer.json", "openteams-sbir-solicitation.json", "openteams-sbir-template.json"]
 
 
 def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_links_to_its_agency():
@@ -3437,11 +3438,11 @@ def test_the_monthly_collection_leaves_the_roles_a_document_controller_set_on_th
     version = read(firm, ref)["meta"]["versionId"]
     firm._lib.pages.ensure_space(firm, priya, cfg)
     assert read(firm, ref)["meta"]["versionId"] == version
-    # a space that lists none is given the four and the researcher agent's
+    # a space that lists none is given the four, the researcher agent's and the reviewer agent's
     bare = {k: v for k, v in read(firm, ref).items() if k != "reach_roles"}
     firm.records.update("DocumentSpace", ref.split("/", 1)[1], bare)
     firm._lib.pages.ensure_space(firm, {"id": "hub", "kind": "automation", "name": "Nova"}, cfg)   # nobody reaches it: Nova's own hand fills it in
-    assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher"]
+    assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher", "sbir-reviewer"]
 
 
 def test_a_hub_installed_before_the_space_listed_roles_is_given_them_by_the_overlay_s_upgrade(firm):
@@ -3452,7 +3453,7 @@ def test_a_hub_installed_before_the_space_listed_roles_is_given_them_by_the_over
     assert "openteams-1-sbir-space-roles" in firm.pack.upgrades
     firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") or [] if u != "openteams-1-sbir-space-roles"])
     firm.run_pack_upgrades()
-    assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher"] and read(firm, ref)["private"] is True
+    assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher", "sbir-reviewer"] and read(firm, ref)["private"] is True
     assert ref in [f"DocumentSpace/{r['id']}" for r in firm.search_records(ethan, "DocumentSpace", limit=None)]
     assert firm.db.events.find_one({"action": "organization.upgrade_applied", "data.upgrade": "openteams-1-sbir-space-roles"})
 

@@ -1,7 +1,7 @@
 {
-  "version": "50",
+  "version": "52",
   "base": "base",
-  "requires": ["dms>=83"],
+  "requires": ["dms>=85"],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -37,6 +37,14 @@
         "region": "outside Canada",
         "models": ["anthropic/claude-sonnet-5-5"],
         "agents": ["sbir-researcher"]
+      },
+      {
+        "remark": "The reviewer judges a submission against the company's own documents, so it may read the released ones, as the analyst may (`files`). It is another model than the one that filled the submission, so that the two do not share the same blind spots.",
+        "provider": "Anthropic",
+        "region": "outside Canada",
+        "models": ["anthropic/claude-opus-5-5"],
+        "agents": ["sbir-reviewer"],
+        "files": true
       }
     ]
   },
@@ -46,6 +54,7 @@
     "escalation_role": "director",
     "requires_core": "1.91",
     "changes": [
+      "52: a reviewer agent that scores a filled submission and says how to raise the score (#477, needs dms 85). A solicitation's profile has a table of the criteria the agency scores by, drafted by the analyst and checked by the lead with the rest; a solicitation that gives only an order is weighed by organization.sbir.criteria_weights, and the score says that the weights are the organization's own. The new SBIR reviewer agent (its own group, model and skill; no web tool) scores one criterion at a time from 1 to 5, given only the submission's documents, the topic, what the solicitation asks and that criterion: never the research, the fill's notes, the company's documents or another score. In a step of its own it then checks the statements that cite a company document against that document, the figures and names between the documents, the solicitation's limits and rules, and the documents left blank. A quoted passage that is not in its document and a suggestion whose place is not there are refused once and then left out, and counted. The total is worked out by code. The owner approved on 2026-12-23 that the scores and suggestions are saved with no person's approval in between; they are an agent's estimate, stop nothing and are never sent to the agency. This version adds the parts; the submission's workflow uses them from its next change. At the restart the reviewer's group is added to the SBIR Documents space. No other stored data changes.",
       "50: the topics may come from a file from the start (part of #464). When the lead attaches the month's export to a batch before its topics are collected, the batch holds what the file holds and SBIR.gov is not asked: the way in for a topic SBIR.gov does not list yet, such as one in pre-release. A file that cannot be read says why on the batch, and the lead attaches another. The type SbirBatch says so at its Export field. No stored data changes.",
       "49: each submission is researched in depth before it is filled (part of #464; needs core 1.91 and dms 83). After its template is found, the analyst agent works through the research areas of organization.sbir.research_areas (the agency's need, awards, the state of the art, approaches, compliance, competitors, the market, cost), one at a time, on the web and in the company's documents, and keeps ten notes for each, among them the evidence with its dates and addresses, what speaks against it and what the proposal should say. It searches little and reads much, and an area starts from the pages the earlier ones opened; areas in which no search worked are named at the top. Nova saves them as the agent wrote them in one internal Word document on the submission (its new dossier field), under a note that no person has checked it, and the fill uses it at once: the owner approved on 2026-12-23 that this one write needs no person's approval in between. The document is not one of the package's: it is never sent to the agency, has no page limit or field to fill and is not released. An address the agent did not open and a document it was not shown are taken out, and the text says they could not be confirmed. The fill is given every area's summary at each chunk and in full the areas that match the chunk's fields. With no web search for agents on the server a submission goes straight to its fill and says that no deep research was made, and why; research that cannot be saved goes to the SME, who tries again or goes on without it, and an SME takes over research that is past its due date. Submissions already on their way keep the version they started on. No stored data changes.",
       "48: the analyst agent may use the web, and both agents may ask public award and paper data (part of #464, needs core 1.91 and dms 83). While it reviews a month's topics, reviews them again and fills a submission, the analyst may search the web, read pages and use the four tools of Nova's own read-only outside server (python -m nova.public_data, approved under internet.mcp): awards_search (USAspending), nih_projects_search (NIH RePORTER), grants_search (Grants.gov) and papers_search (OpenAlex and arXiv). The researcher has the same tools for its step. The company's documents stay the only evidence of what the company has done; the web is for the agency's need, related awards, the state of the art and the market. The analyst's searches go to search engines and services outside the company and are kept in the history. Its skills tell it to search in the topic's public words alone, never the company's name, a person, a customer, a price or words of a company document; Nova does not check the words of a search. An address in a review must be one the agencies gave or a page the analyst opened; any other is taken out and the review says a source could not be confirmed. A value in a submission still holds no address; a note may name a page the analyst opened. On a server that lets no agent read the web, all three steps work as before. Writing a solicitation profile does not use the web. No stored data changes.",
@@ -365,9 +374,9 @@
     }
   ],
   "internet": {
-    "agents": ["sbir-analyst", "sbir-researcher"],
+    "agents": ["sbir-analyst", "sbir-researcher", "sbir-reviewer"],
     "allow_domains": [],
-    "remark": "search: which SearXNG answers is the server's to say (NOVA_SEARCH_URL); with none, the agents that search have no search and still read pages",
+    "remark": "search: which SearXNG answers is the server's to say (NOVA_SEARCH_URL); with none, the agents that search have no search and still read pages. sbir-reviewer is in agents only because what it reads was written by strangers and by an agent that read the web, and among agents only one listed here may; no step of its names a web tool, so it is given none",
     "search": {
       "provider": "searxng"
     },
@@ -426,6 +435,12 @@
       "description": "For the agent that looks up on the web the topics a kept review rated strong or possible. It reads the open web, so it is given nothing of the company's: it may view no document, no space and no record, and its work shows it only what the agencies published about the topics, never how they were rated or why. It reaches the private SBIR document space only because an agent may not take a step about a record its groups do not reach; it can open nothing there. It writes nothing itself: Nova adds its notes to the batch's Word document, marked as checked by no person. Give it only to an agent that has internet access, give that agent no other group, and never give it to a person's account."
     },
     {
+      "id": "sbir-reviewer",
+      "agents_only": true,
+      "name": "SBIR reviewer",
+      "description": "For the agent that scores a filled submission by the agency's criteria and says how to raise the score, before a person reads it. It is not the analyst that filled the documents: give it to another agent. While it scores it is shown only the submission's documents, the topic, what the solicitation asks and one criterion; while it checks the submission's statements it may also read the company's released controlled documents, as the person the task is for may read them. It has no web tool. It reaches the private SBIR document space, as its work on a submission needs. It writes nothing itself: Nova saves its scores and suggestions on the submission, as an agent's estimate. Give it only to an agent listed under internet, never to a person's account."
+    },
+    {
       "id": "document-controller",
       "name": "Document controller",
       "description": "Reviews and approves controlled documents for use."
@@ -440,18 +455,25 @@
     "remark": [
       "everyone: everyone who works here reads the documents they must follow (and signs they understood them), and where they are kept",
       "sbir-lead, sbir-manager, sbir-sme: sbir: now the agencies alone (Agency); the SBIR batches and submissions are controlled documents in the private SBIR document space, which these roles reach (DocumentSpace)",
-      "sbir-analyst: documents: the company's own controlled documents, which it draws on for what the company has done (the dms grants give `everyone` the documents, and `everyone` is for people: an agent reads them only through a grant like this one). It is shown only the released ones, as the person its step is for may read them (the steps' sources). It also reads where they are kept (the document spaces here, the folders with the documents), so it can list a space's or a folder's documents and search within one, never more than the person its step is for may read; it creates, edits and moves nothing there"
+      "sbir-analyst: documents: the company's own controlled documents, which it draws on for what the company has done (the dms grants give `everyone` the documents, and `everyone` is for people: an agent reads them only through a grant like this one). It is shown only the released ones, as the person its step is for may read them (the steps' sources). It also reads where they are kept (the document spaces here, the folders with the documents), so it can list a space's or a folder's documents and search within one, never more than the person its step is for may read; it creates, edits and moves nothing there",
+      "sbir-reviewer: documents, read only and for the same reason as sbir-analyst: it checks what a submission says of the company against the company's own documents"
     ],
     "schemes": {
       "document-spaces": {
-        "view": ["everyone", "sbir-analyst", "document-controller"],
+        "view": ["everyone", "sbir-analyst", "sbir-reviewer", "document-controller"],
         "create": ["document-controller"],
         "edit": ["document-controller"],
         "delete": ["document-controller"],
         "move": ["document-controller"]
       },
       "documents": {
-        "view": ["everyone", "sbir-analyst", "document-controller", "document-author"],
+        "view": [
+          "everyone",
+          "sbir-analyst",
+          "sbir-reviewer",
+          "document-controller",
+          "document-author"
+        ],
         "create": ["document-controller", "document-author"],
         "edit": ["document-controller", "document-author"],
         "delete": ["document-controller", "document-author"],
@@ -607,6 +629,20 @@
         "model": "anthropic/claude-sonnet-5-5",
         "max_risk": "low",
         "skills": ["openteams-sbir-research"],
+        "thinking": "high"
+      }
+    },
+    {
+      "id": "sbir-reviewer",
+      "kind": "agent",
+      "name": "SBIR reviewer agent",
+      "title": "Scores each filled submission by the agency's own criteria and says how to raise the score",
+      "sponsor": "first-owner",
+      "groups": ["sbir-reviewer"],
+      "profile": {
+        "model": "anthropic/claude-opus-5-5",
+        "max_risk": "low",
+        "skills": ["openteams-sbir-reviewer"],
         "thinking": "high"
       }
     }

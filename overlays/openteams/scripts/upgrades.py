@@ -20,11 +20,8 @@ def upgrade_space_roles(hub, actor):
     return {"spaces": 1}
 
 
-def upgrade_researcher_reach(hub, actor):
-    """openteams-2-sbir-researcher-reach: the private space the month's SBIR work is in lists the researcher agent's group too, so that the agent
-    can take its step about a batch there. Only a space that lists the analyst's group gets it (one whose list a document
-    controller changed to leave the agents out stays so), and the templates space never does. A space that has the group, or
-    is not there, is left as it is. None until the space type has the field in force."""
+def _reach(hub, actor, group: str):
+    """Add ``group`` to the space the month's SBIR work is in: see :func:`upgrade_researcher_reach`."""
     space_type = hub.record_type("DocumentSpace")
     if space_type is None or space_type.field("reach_roles") is None:
         return None
@@ -34,10 +31,24 @@ def upgrade_researcher_reach(hub, actor):
         return {"spaces": 0}
     space = scripts.sbir_pages.space_of(hub, cfg)   # noqa: F821
     listed = list((space or {}).get("reach_roles") or [])
-    if "sbir-analyst" not in listed or "sbir-researcher" in listed:
+    if "sbir-analyst" not in listed or group in listed:
         return {"spaces": 0}
-    hub.update_record(actor, f"DocumentSpace/{space['id']}", {**space, "reach_roles": [*listed, "sbir-researcher"]})
+    hub.update_record(actor, f"DocumentSpace/{space['id']}", {**space, "reach_roles": [*listed, group]})
     return {"spaces": 1}
 
 
-UPGRADES = {"openteams-1-sbir-space-roles": upgrade_space_roles, "openteams-2-sbir-researcher-reach": upgrade_researcher_reach}
+def upgrade_researcher_reach(hub, actor):
+    """openteams-2-sbir-researcher-reach: the private space the month's SBIR work is in lists the researcher agent's group too, so that the agent
+    can take its step about a batch there. Only a space that lists the analyst's group gets it (one whose list a document
+    controller changed to leave the agents out stays so), and the templates space never does. A space that has the group, or
+    is not there, is left as it is. None until the space type has the field in force."""
+    return _reach(hub, actor, "sbir-researcher")
+
+
+def upgrade_reviewer_reach(hub, actor):
+    """openteams-3-sbir-reviewer-reach: the same for the reviewer agent's group, so that the agent can take its steps about a submission there."""
+    return _reach(hub, actor, "sbir-reviewer")
+
+
+UPGRADES = {"openteams-1-sbir-space-roles": upgrade_space_roles, "openteams-2-sbir-researcher-reach": upgrade_researcher_reach,
+            "openteams-3-sbir-reviewer-reach": upgrade_reviewer_reach}
