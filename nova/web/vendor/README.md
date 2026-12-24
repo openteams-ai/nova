@@ -100,4 +100,4 @@ d3-* modules and their types) are pinned by the lockfile.
 
 The file's SHA-256 (a test holds it to the file):
 
-sha256 (nodegraph.js): 8a251206896304de5c3ac9d7df20ab3958e089897181945b7a4be09cd1c42e7b
+sha256 (nodegraph.js): 729108deb35da2185aee5e301ec41e0abe6ce609f295200db5ce4d84086a7cc4

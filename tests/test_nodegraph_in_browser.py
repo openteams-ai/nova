@@ -385,6 +385,30 @@ def test_a_name_on_a_wire_follows_its_box_stays_over_the_boxes_and_is_not_dragge
     assert got["under"] and got["top"], got
 
 
+def test_wires_that_go_far_up_or_down_one_gap_to_the_same_box_do_not_lie_on_each_other():
+    """Two ways that ended at one box turned at the same place in the gap before it and read as one line."""
+    got = played("""run(async () => {
+      const g = { label: "A fan", storageKey: null, nodes: [{ id: "in", kind: "start", w: 96, h: 40, title: "In", pick: "in", label: "In" }], edges: [] };
+      const box = (id) => g.nodes.push({ id, kind: "do", w: 200, h: 50, title: [id], lines: [], pick: id, label: id });
+      for (let i = 0; i < 12; i++) box("m" + i);
+      box("end");
+      for (let i = 0; i < 12; i++) g.edges.push({ id: "a" + i, from: "in", to: "m" + i }, { id: "b" + i, from: "m" + i, to: "end" });
+      make(g);
+      const cells = Object.fromEntries([...host.querySelectorAll("path.ng-edge")].map((p) => {
+        const on = new Set();
+        for (let at = 0; at < p.getTotalLength(); at += 2) {
+          const q = p.getPointAtLength(at), r = p.getPointAtLength(at + 1);
+          if (Math.abs(r.y - q.y) > 3 * Math.abs(r.x - q.x)) on.add(Math.round(q.x / 2) + ":" + Math.round(q.y / 2));
+        }
+        return [p.dataset.wire, on];
+      }));
+      const ids = Object.keys(cells);
+      out.wires = ids.length;
+      out.shared = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => [a, b, [...cells[a]].filter((c) => cells[b].has(c)).length])).filter((x) => x[2] > 15);
+    });""")
+    assert got["wires"] == 24 and not got["shared"], got["shared"]
+
+
 def test_what_the_keyboard_reaches_far_down_the_drawing_is_on_the_screen_and_not_only_in_the_box():
     """The browser scrolls the page to where the focused thing is when focus moves; the graph then pans it back into
     its box, which the page has by then scrolled past. The page has to come back to the box too."""

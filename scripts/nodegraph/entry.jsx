@@ -130,6 +130,27 @@ function arrange(nodes, edges, tight) {
     routes.set(e.id, r);
   }
 
+  // where each way forward turns: in the middle of the gap, but the ones that go far up or down the same gap turn beside
+  // each other, or two that end at one box would lie on each other. Of two that end at one box the nearest turns first,
+  // of two that leave one box the one that goes farthest: so they do not cross
+  const turns = new Map();
+  for (const e of forward) {
+    const r = routes.get(e.id), end = g.node(e.to == null ? STUB + e.id : e.to);
+    let x = column[e.from].hi, y = g.node(e.from).y;
+    const turn = (x1, y1) => {
+      const t = { m: (x + x1) / 2, w: x1 - x, y, y1 }, k = `${Math.round(x)} ${y1 > y}`;
+      if (Math.abs(y1 - y) > 2 * PILL_H) turns.set(k, [...(turns.get(k) || []), t]);
+      return t;
+    };
+    r.turns = r.through.map((p) => { const c = cols.get(Math.round(p.x)), t = turn(c.lo, p.y); x = c.hi; y = p.y; return t; });
+    r.turns.push(turn(e.to == null ? end.x : column[e.to].lo, end.y));
+  }
+  for (const [k, set] of turns) {
+    const way = k.endsWith("true") ? 1 : -1;
+    set.sort((p, q) => way * (q.y - p.y || q.y1 - p.y1));
+    set.forEach((t, i) => { t.m += (i - (set.length - 1) / 2) * Math.min(8, t.w / 2 / set.length); });
+  }
+
   // the ways back: out of the right port, down the gap right of its column, along a lane under the graph, up the gap
   // left of the box it goes to. Each takes its own place in a gap, and the shortest ways take the highest lanes
   const order = [...cols.values()].sort((a, b) => a.x - b.x);
@@ -159,7 +180,7 @@ function arrange(nodes, edges, tight) {
   return { at, column, columns: cols, routes, pills, back, loose };
 }
 
-const curve = (x0, y0, x1, y1) => { const m = (x0 + x1) / 2; return `C${m} ${y0} ${m} ${y1} ${x1} ${y1}`; };
+const curve = (x0, y0, x1, y1, m) => `C${m} ${y0} ${m} ${y1} ${x1} ${y1}`;
 function rounded(pts, r = 8) {  // a line through the points, its corners rounded
   const p = pts.filter((q, i) => !i || q[0] !== pts[i - 1][0] || q[1] !== pts[i - 1][1]);
   let d = `M${p[0][0]} ${p[0][1]}`;
@@ -188,13 +209,13 @@ function wire(e, byId, lay, moved) {
       box: [[r.xi, y1], [r.xo, r.lane]] };
   }
   let x = lay.column[e.from].hi, y = y0, d = `M${x0} ${y0}L${x} ${y0}`;
-  for (const p of r.through) {
+  for (const [i, p] of r.through.entries()) {
     const col = lay.columns.get(Math.round(p.x));
-    d += curve(x, y, col.lo, p.y) + `L${col.hi} ${p.y}`;
+    d += curve(x, y, col.lo, p.y, r.turns[i].m) + `L${col.hi} ${p.y}`;
     x = col.hi; y = p.y;
   }
   const last = m ? lay.column[e.to].lo : x1;
-  d += curve(x, y, Math.min(last, tip), y1) + `L${tip} ${y1}`;
+  d += curve(x, y, Math.min(last, tip), y1, r.turns[r.through.length].m) + `L${tip} ${y1}`;
   return { d, pill: r.pill, box: r.through.map((p) => [p.x, p.y]) };
 }
 
