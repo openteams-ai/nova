@@ -7187,10 +7187,15 @@ RECPAGE_CSS = r"""
 ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}
 .wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
-/* every stage is always in sight: a long strip goes on over rows, never out of sight behind a scroll (#91). The chevron belongs to the
+/* the strip on a record is where it came from, where it is and where it can go next (#91): between two it can go to is "or". What does
+   not fit goes on over rows, never out of sight behind a scroll. The chevron belongs to the
    stage it leads on from, so no row starts with one, and each stage keeps its moves in its own column, never wider than the strip. */
 .wfs>li{max-width:min(260px,100%)}
 @media (min-width:641px){.wfs>li:not(:last-child)::after{content:"\203A";content:"\203A" / "";position:absolute;right:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}}
+.wfs>li.wfs-none{font-size:13px;line-height:20px;color:var(--subtle)}
+.wf-strip .wfs>li.wfs-future:not(:last-child)::after{content:"or";content:"or" / "";right:-22px;font-size:13px}
+@media (max-width:640px){.wf-strip ol.wfs{padding-right:24px}.wf-strip .wfs>li:not(:last-child)::after{content:"\203A";content:"\203A" / "";position:absolute;right:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}
+.wf-strip .wfs>li.wfs-future:not(:last-child)::after{content:"or";content:"or" / "";right:-22px;font-size:13px}}
 .wfs>li>.wfs-do .btn{max-width:100%;white-space:normal;text-align:left;height:auto;min-height:32px;overflow-wrap:anywhere}
 .wfs-open{position:absolute;left:0;right:0;top:0;height:24px;border-radius:var(--radius-sm)}.wfs-open:hover{box-shadow:0 0 0 1px var(--border)}
 table.wfs-table td{vertical-align:top}table.wfs-table tr.here td{font-weight:600}

@@ -883,48 +883,83 @@ class RecordWork:
         the record is at one; else the stage is its status. ``states``: every state a stage stands for: itself or, where
         the workflow's states name their ``phase``, all of that phase (``states.in_phases``)."""
         from .. import states as statesmod
-        hub = self.hub
+        shape, wf = self._stage_shape(rt)
+        words = {x["id"]: x for x in shape["states"]}
+        here = at if at in words else st if st in words else None
+        way = statesmod.way_taken(shape, here, been) if here else statesmod.stage_path(shape, here)
+        if wf is not None and (shape := self._phased(rt, shape)):
+            return self._phase_stages(rt, shape, way, here), here
+        out = [self._state_stage(rt, words.get(sid) or {}, sid, st if sid == at else None) for sid in way
+               if sid == here or wf is None or not statesmod.passes_through(wf, sid)]  # the run never waits there: it is not a stage
+        return (out if been and here in been else self._stopped_at(rt, out, here)), here
+
+    def _state_stage(self, rt, words: dict, sid: str, inside: str | None = None) -> dict:
+        """One state as a stage of its own. ``words``: the workflow's for it; ``inside``: the status a stop only the
+        workflow keeps is inside, where the record is at it."""
+        if sid in rt.states():  # a status of the record: its own words lead, then the workflow's (In review · Management review)
+            return {"id": sid, "label": schema.stage_words(rt.status_label(sid), rt.state_label(sid)),
+                    "tone": self._state_tone(sid, rt), "states": [sid]}
+        # a stop only the workflow keeps: after the status it is inside (Draft · Deciding on the draft) where the record is at it
+        said = words.get("label") or schema.state_words(sid)
+        return {"id": sid, "label": schema.stage_words(rt.status_label(inside) if inside in rt.states() else None, said),
+                "tone": self.TONE_CLASS.get(words.get("tone") or "", "default"), "states": [sid]}
+
+    def _near_stages(self, rt, stages: list[dict], here: str | None, been: list[str] | None = None) -> list[dict]:
+        """Of a record's stages (``workflow_stages``), the ones its page's strip draws: the one it came from, the one it is at and
+        each one it can come to next (``states.next_states``), the main course first. Where it came from is read
+        from ``been`` (``Hub.states_been``): the last stage it waited in before this one, so one sent back came from the stage that
+        sent it; the stage before it where its history does not say. A way back to that stage is on it, not drawn again, unless
+        it is the main course on. All of them where the record is at none of them."""
+        from .. import states as statesmod
+        at = next((n for n, x in enumerate(stages) if x["id"] == here), None)
+        if at is None:
+            return stages
+        shape, wf = self._stage_shape(rt)
+        phased = self._phased(rt, shape) if wf is not None else None
+        shape = phased or shape
+        by_id = {x["id"]: x for x in shape["states"]}
+        through = lambda s: wf is not None and not phased and statesmod.passes_through(wf, s)  # noqa: E731
+
+        def stage_of(sid: str) -> tuple[int, dict]:
+            known = next((n for n, x in enumerate(stages) if sid in x["states"]), None)
+            if known is not None:
+                return known, stages[known]
+            name = by_id[sid].get("phase")
+            return -1, {**self._state_stage(rt, by_id[sid], sid), **({"label": name, "states": [
+                x["id"] for x in shape["states"] if x.get("phase") == name]} if name else {})}
+        if been and been[-1] == here:
+            last = next((s for s in reversed(been) if s in by_id and s not in stages[at]["states"]
+                         and not statesmod.runs_itself(shape, s) and not through(s)), None)
+            behind = [stage_of(last)[1]] if last else []
+        else:
+            behind = stages[max(at - 1, 0):at]
+        ahead: dict = {}
+        for sid in statesmod.next_states(shape, here, through):
+            n, stage = stage_of(sid)
+            if stage["id"] != here and (n > at or stage["states"] not in [x["states"] for x in behind]):
+                ahead.setdefault(tuple(stage["states"]), (n if n > at else len(stages), stage))
+        return [*behind, stages[at], *[x for _, x in sorted(ahead.values(), key=lambda x: x[0])]]
+
+    def _stage_shape(self, rt) -> tuple[dict, object]:
+        """The states and edges a record's stages are read from, and its workflow: the workflow's own where it is written as
+        states and edges, else the type's lifecycle in the same shape. The workflow is None when there is none to read."""
         try:
-            wf = hub._own_workflow(rt)
+            wf = self.hub._own_workflow(rt)
         except Exception:  # noqa: BLE001 - a workflow that cannot be read: the lifecycle is the stages
             wf = None
         shape = getattr(wf, "shape", None) or {}
         if shape.get("states") and (shape.get("start") or {}).get("to"):
-            words = {x["id"]: x for x in shape["states"]}
-            here = at if at in words else st if st in words else None
-        else:
-            lc = rt.lifecycle
-            edges = []
-            for i, t in enumerate(lc["transition"]):
-                if t.get("abandon") or t.get("entry"):
-                    continue
-                for f in t["from"]:
-                    if f != "*" and f != t["to"]:
-                        edges.append({"id": f"t{i}-{f}", "from": f, "to": t["to"], "do": [],
-                                      "when": "back" if self._undoing(t) else None})
-            shape = {"start": {"to": lc.get("initial") or lc["states"][0]},
-                     "states": [{"id": x} for x in lc["states"]], "edges": edges}
-            words = {x["id"]: {} for x in shape["states"]}
-            here = st if st in words else None
-        way = statesmod.way_taken(shape, here, been) if here else statesmod.stage_path(shape, here)
-        if wf is not None and (shape := self._phased(rt, shape)):
-            return self._phase_stages(rt, shape, way, here), here
-        out = []
-        for sid in way:
-            if sid != here and wf is not None and statesmod.passes_through(wf, sid):  # the run never waits there: it is not a stage
+            return shape, wf
+        lc, edges = rt.lifecycle, []
+        for i, t in enumerate(lc["transition"]):
+            if t.get("abandon") or t.get("entry"):
                 continue
-            w = words.get(sid) or {}
-            if sid in rt.states():  # a status of the record: its own words lead, then the workflow's (In review · Management review)
-                said, status = rt.state_label(sid), rt.status_label(sid)
-                out.append({"id": sid, "label": schema.stage_words(status, said),
-                            "tone": self._state_tone(sid, rt)})
-            else:  # a stop only the workflow keeps: after the status it is inside (Draft · Deciding on the draft) where the record is at it
-                said = w.get("label") or schema.state_words(sid)
-                inside = rt.status_label(st) if sid == at and st in rt.states() else None
-                out.append({"id": sid, "label": schema.stage_words(inside, said),
-                            "tone": self.TONE_CLASS.get(w.get("tone") or "", "default")})
-            out[-1]["states"] = [sid]
-        return (out if been and here in been else self._stopped_at(rt, out, here)), here
+            for f in t["from"]:
+                if f != "*" and f != t["to"]:
+                    edges.append({"id": f"t{i}-{f}", "from": f, "to": t["to"], "do": [],
+                                  "when": "back" if self._undoing(t) else None})
+        return {"start": {"to": lc.get("initial") or lc["states"][0]},
+                "states": [{"id": x} for x in lc["states"]], "edges": edges}, wf
 
     def _phased(self, rt, shape: dict) -> dict | None:
         """The workflow's shape with the phase of each state, or None when no state names one. A record that finishes on
@@ -986,8 +1021,8 @@ class RecordWork:
         return f'<li class="wfs-{kind}">{loz}<span class="visually-hidden"> ({said})</span>'
 
     def workflow_strip(self, me, ref: str, rt, rec: dict, st, url: str, parts: dict) -> str:
-        """The record's workflow, above its content: its stages in order (``workflow_stages``), the one it is at ringed
-        with a slow pulse, the ones behind it plain and the ones ahead greyed; under them, in one sentence, what it
+        """The record's workflow, above its content: the stage it came from, plain, the one it is at, ringed with a slow
+        pulse, and each one it can come to next, greyed (``_near_stages``; View workflow has them all); under them, in one sentence, what it
         waits for and who, with the due date (``parts["now"]``). Each stage carries the move buttons that lead to it
         when the member may make them (the buttons of ``record_work_parts``' screen, the record page's one way to move
         a record: the same dialogs, the same checks); a move that leads to no stage shown has its buttons in a group of
@@ -1002,9 +1037,10 @@ class RecordWork:
         buttons, later = self.move_buttons_by_state(rt, rec, st, url, screen["may"])
         been = self.hub.states_been(me, rt, ref)
         stages, here = self.workflow_stages(rt, st, parts.get("stop_at"), [x["state"] for x in been or []])
+        stages = self._near_stages(rt, stages, here, [x["state"] for x in been or []])
         ids = [x["id"] for x in stages]
         at = ids.index(here) if here in ids else None
-        on = {s: n for n, x in enumerate(stages) for s in x["states"]}  # a state -> the stage that stands for it
+        on = {s: n for n, x in enumerate(stages) for s in x["states"]}  # a state -> the stage that stands for it (ahead, where it is both behind and ahead)
         acts = parts["acts"] if "acts" in parts else ([parts["act"]] if parts.get("act") else [])  # a person may hold more than one
         step_btns: dict[int, list[str]] = {}  # the open steps' buttons, by the stage each leads to
         loose: list[tuple[str, list[str]]] = []  # and the ones that lead to no stage shown, each step's by its own title
@@ -1022,11 +1058,15 @@ class RecordWork:
         for n, stage in enumerate(stages):
             kind = "now" if n == at else "past" if at is not None and n < at else "future"
             li = self.stage_html(stage, kind)  # the open step's title is not here: "Waiting for <who>: <title>" under the strip says it once
-            do = step_btns.get(n, []) + [b for s in stage["states"] for b in offered.get(s, [])]
+            do = step_btns.get(n, []) + [b for s in stage["states"] if on[s] == n for b in offered.get(s, [])]
             li += f'<a class="wfs-open" href="{url}/workflow" data-modal tabindex="-1" aria-hidden="true"></a>'
             if do and kind != "now":
                 li += f'<span class="wfs-do">{"".join(do)}</span>'
             items.append(li + "</li>")
+        if at == 0:  # nothing behind it, and at an end nothing ahead: said, so that neither looks left out
+            items.insert(0, '<li class="wfs-none">Starts here</li>')
+        if at == len(stages) - 1:
+            items.append('<li class="wfs-none">Ends here</li>')
         others = [b for to, v in offered.items() if to not in on or (on[to] == at and to != here) for b in v]  # moves to no other stage shown
         extra = ""
         multi = len(acts) > 1  # one person's two open steps: each one's moves sit under a line of its own that names it

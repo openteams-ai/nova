@@ -87,7 +87,7 @@ def test_the_strip_draws_the_stages_with_the_one_it_is_at_ringed_and_the_buttons
     page = call(server, "GET", f"/records/{ref}", tok)[1]
     strip = strip_of(page)
     assert '<ol class="wfs">' in strip and "Came from" not in strip
-    assert stages_of(strip) == [("now", "Draft"), ("future", "Review"), ("future", "Published")]   # the workflow's stages
+    assert stages_of(strip) == [("now", "Draft"), ("future", "Review")] and "Starts here" in strip   # not the whole path
     now = strip.split('class="wfs-now"', 1)[1].split("</li>", 1)[0]
     assert 'aria-current="step"' in strip and "wfs-ring" in now and "Now: " in now
     review = item_of(strip, "Review")
@@ -101,11 +101,18 @@ def test_the_strip_draws_the_stages_with_the_one_it_is_at_ringed_and_the_buttons
     assert code == 303
     strip = strip_of(call(server, "GET", f"/records/{ref}", tok)[1])
     assert stages_of(strip) == [("past", "Draft"), ("now", "Review"), ("future", "Published")]
+    assert "Starts here" not in strip and "Ends here" not in strip
     assert "Send back" in item_of(strip, "Draft")
     assert hub.came_from(jo, ref) == "draft"
     # and the moves were not changed: made from the strip, they ask and refuse as before
     code, _ = call(server, "POST", f"/records/{ref}/move", tok, form={"to": "draft"})
     assert code == 303 and hub.records.read(*ref.split("/"))["status"] == "draft"
+    strip = strip_of(call(server, "GET", f"/records/{ref}", tok)[1])                     # sent back: it came from the review, and goes there again
+    assert stages_of(strip) == [("past", "Review"), ("now", "Draft"), ("future", "Review")] and "Starts here" not in strip
+    assert "Send for review" not in item_of(strip, "Review") and strip.count(">Send for review") == 1   # its button is on the way ahead
+    hub.move_record(jo, ref, "dropped")
+    strip = strip_of(call(server, "GET", f"/records/{ref}", tok)[1])
+    assert "Ends here" in strip and [k for k, _ in stages_of(strip)] == ["past", "now"]
 
 
 def test_the_stages_say_how_they_stand_in_words_and_the_ringed_one_pulses_slowly_unless_motion_is_off(hub, server):

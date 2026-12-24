@@ -384,13 +384,10 @@ def test_an_outcome_that_leads_to_no_state_shown_is_in_a_group_named_for_the_ste
     rt, rec = hub.record_type(ref.split("/", 1)[0]), hub.records.read(*ref.split("/", 1))
     st = schema.first(rec, rt.lifecycle["path"])
     parts = app.record_work_parts({"me": me}, ref, rt, rec, st, f"/records/{ref}")
-    shown = {x["id"] for x in app.workflow_stages(rt, st, parts.get("stop_at"))[0]}
-    assert parts["act"] and [to in shown for to, _ in parts["act"]["buttons"]] == [True, False]  # Done is shown; not reached is a stop off the main course
     strip = app.workflow_strip(me, ref, rt, rec, st, f"/records/{ref}", parts)
-    group = strip.split('class="wfs-act"', 1)[1].split("</div>", 1)[0]  # the way that leads to no stage shown is grouped, the other is beside its stage
-    assert 'role="group" aria-label="Call the customer"' in strip and "Could not reach" in group and group.count("<a ") == 1
-    # another way to end it that leads to no state shown (it stays here, or the workflow does not say) is grouped too
-    parts["act"]["buttons"] = [(None, '<a class="btn primary" data-x="stay">Stay…</a>'), *parts["act"]["buttons"]]
+    assert len(parts["act"]["buttons"]) == 2 and strip.count('class="wfs-do"') == 2 and 'class="wfs-act"' not in strip   # reached and not: each on its stage
+    # a way to a state that is not next, and another way to end it that leads to no state shown (it stays here, or the workflow does not say) is grouped too
+    parts["act"]["buttons"] = [(None, '<a class="btn primary" data-x="stay">Stay…</a>'), ("nowhere-near", '<a class="btn">Far…</a>'), *parts["act"]["buttons"]]
     strip = app.workflow_strip(me, ref, rt, rec, st, f"/records/{ref}", parts)
     group = strip.split('class="wfs-act"', 1)[1].split("</div>", 1)[0]
     assert 'data-x="stay"' in group and 'role="group" aria-label="Call the customer"' in group and "Call the customer" in group

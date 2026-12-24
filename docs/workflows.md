@@ -813,10 +813,17 @@ to the people who can read the project.)
 
 ### The strip: the workflow's stages
 
-The workflow strip at the top of a record's page draws the workflow's own stages in order, not only the record's
-status (`workflow_stages`, `RecordWork.workflow_strip` in `nova/web/record_work.py`; `stage_path` in `nova/states.py`).
-Every stage is in sight: a long strip goes on over rows. The stage the record is at is ringed with a slow pulse (still under `prefers-reduced-motion`), stages it has passed are
-plain and stages ahead are greyed in quiet colours, never faded; each says so in words for a screen reader. The moves a
+The workflow strip at the top of a record's page draws three things: the stage the record came from, the one it is at,
+and each stage it can come to next, with "or" between them (`RecordWork.workflow_strip`, `_near_stages` in
+`nova/web/record_work.py`; `next_states` in `nova/states.py`). The whole path is in **View workflow**. A record that has
+just begun says "Starts here", and one at an end "Ends here". Where it came from is
+the last stage it waited in, from its own history: a record sent back came from the stage that sent it. A way back to that
+stage is on it, unless it is also the main course on. The
+main course is first of what is next, then the other ways: a branch, or an end where a record is put aside.
+
+The stages are the workflow's own, not only the record's status (`workflow_stages`; `stage_path` in `nova/states.py`).
+The one the record is at is ringed with a slow pulse (still under `prefers-reduced-motion`), the one behind it is
+plain and those ahead are greyed in quiet colours, never faded; each says so in words for a screen reader. The moves a
 person may make sit on the stage they lead to; a move that leads to no stage drawn goes under "Other moves". One sentence
 under the strip says what the record waits for, who holds it and when it is due. A stage that is a status of the record
 reads "Status · Stage" where the record is at it ("Draft · Deciding on the draft").

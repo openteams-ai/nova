@@ -27,6 +27,8 @@ def test_every_stage_of_a_long_workflow_strip_is_in_sight_over_rows_and_none_is_
     the chevron belongs to the stage it leads on from: no row starts with one."""
     assert "flex-wrap:wrap" in CSS.split("ol.wfs{", 1)[1].split("}", 1)[0]
     assert not re.search(r"ol\.wfs[^{]*\{[^}]*(overflow|nowrap)", CSS) and ".wf-strip>ol.wfs" not in JS
+    narrow = CSS.split("@media (max-width:640px){.wf-strip ol.wfs{", 1)[1].split("}}", 1)[0]   # on a phone too, with room kept for them
+    assert ".wf-strip .wfs>li:not(:last-child)::after{" in narrow and 'content:"or"' in narrow and "padding-right:24px" in narrow
     assert ".wfs>li:not(:last-child)::after{" in CSS and ".wfs>li+li::before" not in CSS
     assert ".wfs>li{max-width:min(260px,100%)}" in CSS
     moves = re.search(r"\.wfs>li>\.wfs-do \.btn\{([^}]*)\}", CSS).group(1)
@@ -119,7 +121,7 @@ def test_on_a_narrow_screen_a_details_label_is_a_line_over_its_value_and_a_value
 
 def test_the_open_step_s_title_is_said_once_in_the_strip(hub, server):
     """F5: the title was the stage's heading, then the sentence ("Waiting for ...: title") and then the label of the buttons that lead to no
-    stage. The sentence has it; the group says "Or" and is named for the step by its aria-label (not by text)."""
+    stage drawn. The sentence has it; the group says "Or" and is named for the step by its aria-label (not by text)."""
     from tests.workshop_shapes import LAB, _pat
     from conftest import follow_up_run, item_for
     run = hub.engine.start(M(hub, "meter-feed"), "workshop-reading-review", record=_pat(hub),
@@ -131,14 +133,17 @@ def test_the_open_step_s_title_is_said_once_in_the_strip(hub, server):
     page = call(server, "GET", f"/records/{run['record']}", token(hub, "noor"))[1]
     strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
     assert "wfs-step" not in strip and strip.count("<b>Call the customer</b>") == 1
-    group = strip.split('class="wfs-act"', 1)[1].split("</div>", 1)[0]
-    assert re.search(r'class="wfs-k"><span aria-hidden="true">Or</span>', group) and "visually-hidden" not in group
-    assert 'class="wfs-act" role="group" aria-label="Call the customer"' in strip  # the name is an attribute, not text
-    # with no button beside a stage the group is not an "Or" to anything: no word over it
+    assert strip.count('class="wfs-do"') == 2 and 'class="wfs-act"' not in strip      # each way to end it is on the stage it leads to
     app, ref = App(hub), run["record"]
     rt, rec = hub.record_type(ref.split("/", 1)[0]), hub.records.read(*ref.split("/", 1))
     me = M(hub, "noor")
     parts = app.record_work_parts({"me": me}, ref, rt, rec, schema.first(rec, rt.lifecycle["path"]), f"/records/{ref}")
+    parts["act"]["buttons"] = [*parts["act"]["buttons"], (None, '<a class="btn primary">Another way</a>')]
+    both = app.workflow_strip(me, ref, rt, rec, schema.first(rec, rt.lifecycle["path"]), f"/records/{ref}", parts)
+    group = both.split('class="wfs-act"', 1)[1].split("</div>", 1)[0]                  # one that leads to no stage drawn
+    assert re.search(r'class="wfs-k"><span aria-hidden="true">Or</span>', group) and "visually-hidden" not in group
+    assert 'class="wfs-act" role="group" aria-label="Call the customer"' in both  # the name is an attribute, not text
+    # with no button beside a stage the group is not an "Or" to anything: no word over it
     parts["act"]["buttons"] = [(None, '<a class="btn primary">Only way</a>')]
     alone = app.workflow_strip(me, ref, rt, rec, schema.first(rec, rt.lifecycle["path"]), f"/records/{ref}", parts)
     assert 'aria-hidden="true">Or<' not in alone and "Only way" in alone and "wfs-act" in alone

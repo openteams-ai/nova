@@ -349,6 +349,26 @@ def runs_itself(shape: dict, sid: str) -> bool:
     return bool(state.get("automated")) and sid != (shape.get("start") or {}).get("to") and bool(state.get("out"))
 
 
+def next_states(shape: dict, current: str, through=lambda sid: False) -> list[str]:
+    """The states a record at ``current`` can come to next, as its workflow lists the ways out, each once: past the states
+    that are only on the way (``runs_itself``, or ``through``). Not one of the phase it is in, but what follows that one:
+    a phase is where the record is, as its page draws it. Empty at an end."""
+    states = {s["id"]: s for s in shape.get("states") or [] if s.get("id")}
+    phase = lambda sid: states[sid].get("phase")  # noqa: E731
+    out, seen, todo = [], {current}, [current]
+    while todo:
+        at = todo.pop(0)
+        for to in (x for e in shape.get("edges") or [] if e.get("from") == at for x in (e.get("lands") or [e.get("to")])):
+            if to not in states or to in seen:
+                continue
+            seen.add(to)
+            if runs_itself(shape, to) or through(to) or (phase(to) and phase(to) == phase(current)):
+                todo.append(to)
+            else:
+                out.append(to)
+    return out
+
+
 def in_phases(shape: dict, way: list[str], current: str | None) -> list[dict]:
     """The stages of a workflow whose states name a ``phase``: ``[{"phase", "states", "when"}]`` for the states ``way``
     (``way_taken``), each phase once, in the order the record comes to it. A state with no phase is a stage by itself

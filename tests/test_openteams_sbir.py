@@ -2748,7 +2748,7 @@ def test_the_agency_s_answer_is_told_on_the_header_the_strip_and_the_list_once_r
 
 
 def test_where_a_submission_is_is_told_alike_on_the_records_linked_to_it_on_the_board_and_in_the_list(firm, web):
-    """Every place that says where a submission is says it as its header does: the batch's linked submissions, the board's column
+    """Every place that says where a submission is says it alike: its header, the batch's linked submissions, the board's column
     (a card by its status) and the list row."""
     fielded_submission_template(firm)
     proposed(firm, ("DEMO-C01-01", "DEMO-N02-01"), ("ethan", "chloe"))
@@ -2758,7 +2758,8 @@ def test_where_a_submission_is_is_told_alike_on_the_records_linked_to_it_on_the_
     other = to_management(firm, "DEMO-N02-01", who="chloe")
     tok = token(firm, "ethan")
     said = _strip_now(call(web, "GET", f"/records/{ref}", tok)[1])
-    assert said == "Released · With the agency"
+    assert html.unescape(said) == "Agency's answer · With the agency"            # the strip leads with the phase, every other place with its status
+    said = "Released · With the agency"
     rec = read(firm, ref)
     title = html.escape(firm.title(rec))
     page = call(web, "GET", f"/records/{schema.ref_of(rec['batch'])}", tok)[1]

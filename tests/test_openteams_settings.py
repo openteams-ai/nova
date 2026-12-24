@@ -34,7 +34,7 @@ def test_the_openteams_overlay_declares_its_sbir_settings():
     group = next(g for g in pack.settings if g["key"] == "sbir")
     assert {f["name"] for f in group["fields"]} >= {"lead", "space", "topics_folder", "submissions_folder"}
     assert not {"proposals_folder", "proposal_template"} & {f["name"] for f in group["fields"]}   # the proposal step is gone
-    assert pack.organization["requires_core"] == "1.91"
+    assert pack.organization["requires_core"] == "1.93"
 
 
 @pytest.fixture
