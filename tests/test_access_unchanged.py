@@ -15,7 +15,8 @@ BEFORE = Path(__file__).parent / "access_before"
 # kinds of record, and the workflows watching a page adds, that came after the tables were made: not in them, and not a change
 NEWER = ("type:UserGroup:", "type:WatchedPage:", "exit:dms-page-changed/", "exit:dms-page-unreadable/",
          "type:SolicitationPage:", "workflow:dms-check-page-now:",   # #162: a solicitation's page, a kind of watched page, its watchers may check it now
-         "workflow:dms-template-definitions:")   # #78: Refresh the field list, started by hand on a draft template
+         "workflow:dms-template-definitions:",   # #78: Refresh the field list, started by hand on a draft template
+         "workflow:dms-leave-blank:", "workflow:dms-needed-after-all:")   # #476: a document of a package intentionally left blank
 # exits a later, reviewed change lists for everyone where the table had nobody: a trainee's reading (dms-training's read) lists
 # everyone since an exit with no list became the Move list's for a named person too. It is still given to the trainee named
 # alone, and nobody else takes, does or is given it

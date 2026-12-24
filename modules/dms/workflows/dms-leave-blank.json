@@ -1,0 +1,44 @@
+{
+  "remark": [
+    "Started by hand on a draft document of a package that does not apply this time: it marks the document as intentionally left",
+    "blank, with why, in place of deleting it or filling it with nothing (lib/left_blank.py). Its fields are no longer asked for, its file",
+    "stays as it was made, and whoever approves the package sees it with its reason. Its start has an automation and no state to",
+    "enter, so the run ends once it has run. Only a person starts it: an agent marks a document only through the automation of its",
+    "own step, and only one its template says is needed at times and that nobody has written in.",
+    "offer_by_guard: the page offers it only on a document of a package being drafted, to its owner or someone who may write documents"
+  ],
+  "id": "dms-leave-blank",
+  "title": "Leave it blank",
+  "summary": "Mark this document as intentionally left blank, because it is not needed this time: its fields are no longer asked for, and it is not part of what is sent.",
+  "record": "Document",
+  "trigger": {
+    "where": "record.status == 'draft'",
+    "where_says": "Only a draft document is marked as left blank",
+    "offer_by_guard": true,
+    "one_open_per": "record",
+    "start_guard": "dms.leave-blank-start"
+  },
+  "input": [
+    {
+      "name": "reason",
+      "label": "Why it is not needed",
+      "type": "text",
+      "required": true,
+      "max_length": 400,
+      "help": "one or two sentences: whoever approves the package reads them"
+    }
+  ],
+  "start": {
+    "label": "Left blank",
+    "do": [
+      {
+        "id": "mark",
+        "title": "Mark it as intentionally left blank",
+        "action": "dms.leave-blank",
+        "params": {
+          "reason": "{{input.reason}}"
+        }
+      }
+    ]
+  }
+}

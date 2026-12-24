@@ -137,7 +137,7 @@ def _asked(hub, ref: str) -> list[str]:
     """The fields of the submission's own documents still to fill, one row for each: its document, title and what goes in it."""
     fields = next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields
     defs, out = fields.definitions_of(hub, ref), []
-    for _, doc in fields.package_documents(hub, ref):
+    for _, doc in fields.counted_documents(hub, ref):
         got = fields.document_file(hub, doc)
         for f in (fields.file_fields(*got, context=True, guidance=True) if got else None) or []:
             d = fields.definition_of(defs, f["key"]) or {}

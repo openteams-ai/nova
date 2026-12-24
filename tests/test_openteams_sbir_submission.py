@@ -287,7 +287,7 @@ def test_the_analyst_is_shown_the_topic_in_full_the_batch_s_kept_review_and_the_
     assert chunk["found"] and chunk["package"] == firm.key_of(ref) and chunk["tags"] and chunk["left"] >= len(chunk["tags"])
     assert chunk["document"].startswith("Document/") and chunk["form"]
     step_context = firm.workflow(WF)[0].step("fill").context
-    assert set(step_context) == {"provider:dms-next-to-fill", "provider:openteams-sbir-topic", "provider:openteams-sbir-kept-review", "provider:openteams-sbir-facts",
+    assert set(step_context) == {"provider:dms-next-to-fill", "provider:openteams-sbir-topic", "provider:openteams-sbir-asks", "provider:openteams-sbir-kept-review", "provider:openteams-sbir-facts",
                                  "provider:openteams-sbir-dossier", "provider:openteams-sbir-dossier-notes", "unsaved.comment"}
 
 

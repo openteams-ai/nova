@@ -83,6 +83,8 @@ ACTION_PARAMS = {
         {"name": "gaps", "label": "What it could not establish", "type": "text", "help": "what the analyst could not establish, {{<step>.gaps}}; kept as a comment on the submission"},
         {"name": "notes", "label": "Why fields are blank", "type": "json", "help": "one line for each question about a field, TAG | missing, decision or check | the words, {{<step>.notes}}; written into the document as comments at the fields"},
         {"name": "figures", "label": "Figures", "type": "json", "help": "figures the analyst drew, as data, {{<step>.figures}}; checked by document control and ignored when a person did the step"},
+        {"name": "left_blank", "label": "Why the document is left blank", "type": "text", "help": "in place of answers, why the chunk's whole document is not needed, {{<step>.left_blank}}; the document is marked as intentionally left blank, which document control lets an agent do only for one its template says is needed at times and that nobody has written in"},
+        {"name": "by", "label": "Answered by", "type": "member", "help": "who answered, {{<step>.by}}: the document says they marked it as left blank"},
         {"name": "agent", "label": "Written by", "type": "string", "help": "the analyst agent's name, normally {{<step>.by_name}}; said in the note on its draft (\"the analyst agent\" when not given)"},
         {"name": "by_kind", "label": "Written by (kind)", "type": "string", "help": "{{<step>.by_kind}}: \"person\" when a person did the step (no note that nobody has checked it), otherwise an agent"},
         {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the draft when its agent read words from outside (kind web or words)"},
@@ -205,7 +207,7 @@ UNREAD = {"openteams.sbir-write-draft": {
                        "address it had not opened taken out, and keeps the same words on the batch by topic, for the lead to read while assigning "
                        "the topics"},
           "openteams.sbir-fill-document": {
-              "params": ["fields", "notes", "gaps", "figures", "agent", "by_kind", "outside"],
+              "params": ["fields", "notes", "gaps", "figures", "left_blank", "by", "agent", "by_kind", "outside"],
               "words": "writes the fields the analyst agent answered, as it answered them, into the one draft document of the submission "
                        "its chunk is of, while the submission is drafting (each field it left empty marked {REQUIRES INPUT} in red, "
                        "the document's history saying the analyst agent filled them and, beside each field, which of the documents it was shown the "
@@ -215,7 +217,9 @@ UNREAD = {"openteams.sbir-write-draft": {
                        "submission, and, when nothing is left to fill, a count of what is left for a person, for the SME to read, finish "
                        "and send to management; and the figures it "
                        "gave (a source in DOT, a chart spec or SVG for a text field of the chunk), drawn just after that field by document "
-                       "control after its checks, a refused one left for a person and named in the comment"}}
+                       "control after its checks, a refused one left for a person and named in the comment; or, in place of all that, marks that one "
+                       "document as intentionally left blank with the reason it gave (only a document its template says is needed at times and "
+                       "that nobody has written in; a person takes the mark off with one move, and whoever approves the package is shown it)"}}
 
 
 # ------------------------------------------------------------------------------------------------------------ guards

@@ -1,0 +1,28 @@
+{
+  "remark": [
+    "Started by hand on a document marked as intentionally left blank: it takes the mark off, and its fields are to fill again.",
+    "Its start has an automation and no state to enter, so the run ends once it has run. Only a person starts it, and no agent marks",
+    "the document as left blank again after"
+  ],
+  "id": "dms-needed-after-all",
+  "title": "Needed after all",
+  "summary": "Take off the mark that this document is intentionally left blank: its fields are to fill again.",
+  "record": "Document",
+  "trigger": {
+    "where": "record.status == 'draft' and record.left_blank != null and record.left_blank != ''",
+    "where_says": "Only a draft document marked as left blank is said to be needed after all",
+    "offer_by_guard": true,
+    "one_open_per": "record",
+    "start_guard": "dms.needed-after-all-start"
+  },
+  "start": {
+    "label": "Needed after all",
+    "do": [
+      {
+        "id": "unmark",
+        "title": "Take the mark off",
+        "action": "dms.needed-after-all"
+      }
+    ]
+  }
+}

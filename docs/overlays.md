@@ -806,7 +806,10 @@ rely on is this, and no more:
 | `office_flip` | `open_zip`, `xml_text`, `rewrite`, `template_to_document`, `OfficeError` | an Office file's parts, a part rewritten, a template as a document; the refusal, in words |
 | `package_fields` | `document_file`, `file_fields`, `fill_file` | a Document's own file, its fill-in fields, a copy with them filled |
 | | `fill_document`, `fill_package`, `next_to_fill`, `person_left`, `package_documents` | fill a record's documents, what is left, the documents of a package |
+| | `counted_documents` | the documents of a package that are not left blank: those it is judged by |
 | | `definitions_of_document`, `definition_of`, `check_limits`, `section_words` | what a template says of its fields, limits and sections |
+| `left_blank` | `is_blank`, `in_package` | whether a document is marked as intentionally left blank; those of a package |
+| | `mark`, `agent_refusal`, `reason_problem` | mark one for the member who decided it, from a step's automation; why no agent may, and why a reason is none, in words |
 | `field_definitions` | `value_problems` | why a value is not one the field takes |
 | `folders` | `released_revision`, `may_read_record` | the released revision of a document; whether a person may read a record |
 | `facts` | `title_of`, `released` | the organization's facts workbook |

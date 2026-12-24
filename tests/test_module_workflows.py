@@ -689,6 +689,7 @@ def test_an_upgrade_whose_new_types_need_a_changed_type_puts_that_change_in_forc
     for name in ("types/Template.json", "types/DocumentPackage.json", "workflows/dms-package.json",
                  "workflows/dms-template.json", "workflows/dms-template-definitions.json", "workflows/dms-use-template.json",
                  "workflows/dms-folder-to-template.json",
+                 "workflows/dms-leave-blank.json", "workflows/dms-needed-after-all.json",
                  "types/WatchedPage.json", "workflows/dms-check-page-now.json", "workflows/dms-page-changed.json",
                  "workflows/dms-page-unreadable.json"):
         (d / name).unlink()   # the earlier version: no templates, no packages, no watched pages (they point at a template)
