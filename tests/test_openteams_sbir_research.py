@@ -247,7 +247,7 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
                           "key": team.key_of(r) or rid, "seq": seqs[-1], "name": "file", "field": "file", "version": "1", "vid": "openteams-sbir-batches",
                           "aid": "x", "tid": "x", "kinds": "types", "did": rtype, "mod": "dms", "rid": run["id"] if "/runs/" in text else rid}
                 for blob in blobs if "blob" in text else blobs[:1]:
-                    path = fill_route(route[1], {**values, "blob": blob})
+                    path = fill_route(route[1], {**values, "blob": blob, "sha": blob})   # sha: a Frame by its digest, asked for with a file's
                     if path is None:
                         unknown.add(text)
                         continue
