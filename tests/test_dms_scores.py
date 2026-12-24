@@ -174,7 +174,8 @@ def test_a_document_marked_as_left_blank_is_read_as_that_and_not_as_its_template
     docs = dlib(h).package_fields.package_documents(h, pkg)
     monkeypatch.setattr(dlib(h).package_fields, "package_documents", lambda *a: [(r, {**d, "left_blank": "intentionally left blank", "blank_because": "No partner takes part."}) for r, d in docs])
     got = S.read_package(h, pkg)
-    assert got and all(d["fields"] == [] and d["sections"][0]["text"] == "This document is intentionally left blank: No partner takes part." for d in got)
+    assert got and all(d["blank"] and d["fields"] == [] and d["sections"] == [{"heading": "Left blank", "text": "This document is intentionally left blank: No partner takes part."}] for d in got)
+    assert S.place_of(got[0], "left blank") == {"heading": "Left blank", "place": "Left blank"}                # a suggestion that it is needed after all has a place
 
 
 def test_only_what_an_agent_wrote_and_nobody_changed_since_is_for_an_agent(dms, pkg):
@@ -253,6 +254,37 @@ def test_only_the_first_and_the_latest_rounds_stay_on_the_package(dms, pkg):
         save(dms, pkg, 3)
         close(dms, pkg)
     assert [r["n"] for r in held(dms, pkg)["rounds"]] == [1, 5, 6, 7, 8, 9]
+
+
+def test_an_agents_words_are_replaced_only_where_an_agent_wrote_and_nobody_changed_them(dms, pkg):
+    h, S, pf = dms, dlib(dms).scores, dlib(dms).package_fields
+    at = docs_of(h, pkg)["Proposal"][0]
+    pf.fill_document(h, M(h, "sam"), at, read(h, at), {}, by=BOT, notes=[{"keys": ["theme"], "text": "Is it so?"}])
+    new = "Six trains a day carry the whole depot before dawn."
+    was = pf.held_words(file_of(h, at), "docx")["theme"]
+    pf.fill_document(h, M(h, "sam"), at, read(h, at), {"theme": new}, by=BOT, source={"theme": []})
+    assert was and pf.held_words(file_of(h, at), "docx")["theme"] == was != new                                 # a fill never writes over words
+    got = S.change_fields(h, NOVA, at, {"theme": new, "team": "Somebody else led them.", "plan": "A plan."}, by=BOT, source={"theme": ["DOC-901"]})
+    assert got == {"changed": ["theme"], "refused": ["team", "plan"]}
+    held_now = pf.held_words(file_of(h, at), "docx")
+    assert held_now["theme"] == new and held_now["team"] == TEAM and "plan" not in held_now
+    assert pf.still_filled(h, at, read(h, at))["theme"] == {"from": "DOC-901", "by": BOT}                       # the form says who wrote it, and from what
+    assert [c["text"] for c in filecomments.comments_in(file_of(h, at), "docx")] == ["Is it so?"]
+    assert S.change_fields(h, NOVA, at, {"theme": new}, by=BOT) == {"changed": [], "refused": []}
+    by_hand = dlib(h).office_flip.rewrite(file_of(h, at), {"word/document.xml": document_xml(file_of(h, at)).replace("Six trains", "Nine trains").encode()})
+    attach(h, at, by_hand, "Proposal.docx")
+    assert S.change_fields(h, NOVA, at, {"theme": "Mine again."}, by=BOT) == {"changed": [], "refused": ["theme"]}
+    assert pf.held_words(file_of(h, at), "docx")["theme"].startswith("Nine trains")
+
+
+def test_a_workbook_cell_an_agent_wrote_is_written_again_and_one_a_fill_left_alone_is_not(dms, pkg):
+    h, S, pf = dms, dlib(dms).scores, dlib(dms).package_fields
+    at = docs_of(h, pkg)["Costs"][0]
+    pf.fill_document(h, M(h, "sam"), at, read(h, at), {"client": "Port of Nowhere"}, source={"client": []}, by=BOT)
+    pf.fill_document(h, M(h, "sam"), at, read(h, at), {"client": "Port of Elsewhere"}, source={"client": []}, by=BOT)
+    assert pf.held_words(file_of(h, at), "xlsx")["client"] == "Port of Nowhere"                                 # a fill never writes over words
+    assert S.change_fields(h, NOVA, at, {"client": "Port of Elsewhere"}, by=BOT)["changed"] == ["client"]
+    assert pf.held_words(file_of(h, at), "xlsx")["client"] == "Port of Elsewhere"
 
 
 # ------------------------------------------------------------------------------------------------ comments and the page

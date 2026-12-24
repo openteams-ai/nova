@@ -813,7 +813,7 @@ rely on is this, and no more:
 | `scores` | `read_package`, `shown_package`, `LEVELS`, `GAINS` | a package's documents as a reviewer reads them, cut to a room and saying so; what each score and gain means |
 | | `sort_answer`, `score_problem` | a reviewer's passages and suggestions, those that are really in the documents, and what is wrong with the rest |
 | | `start_round`, `next_of`, `open_round`, `save_answer`, `close_round`, `no_score` | a round of scoring kept on the package, one criterion or check at a time; why there is none |
-| | `agent_fields`, `fields_at`, `set_done`, `place_comments` | what an agent may change at a suggestion's place; what was done about it; suggestions as comments in the documents |
+| | `agent_fields`, `fields_at`, `change_fields`, `set_done`, `place_comments` | what an agent may change at a suggestion's place, and new words there and nowhere else; what was done about it; suggestions as comments in the documents |
 | | `assessment_of`, `total`, `went_down`, `summary_lines` | what a package holds, the total by weight, what scored lower than before, and it all in short |
 | `field_definitions` | `value_problems` | why a value is not one the field takes |
 | `folders` | `released_revision`, `may_read_record` | the released revision of a document; whether a person may read a record |

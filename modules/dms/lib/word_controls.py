@@ -435,16 +435,16 @@ def _chosen(mark, tag: str) -> bool:
     return bool(mark)
 
 
-def write_fields(xml: str, values: dict, mark=False) -> tuple[str, list[str], list[str]]:
+def write_fields(xml: str, values: dict, mark=False, over=()) -> tuple[str, list[str], list[str]]:
     """``(xml, filled, marked)``: each field of ``xml`` that is still unfilled (:func:`unfilled`) given a value in ``values``
     (keyed by its tag; a blank value is no value) holds it; with ``mark``, each one still unfilled that was given none holds
     :data:`MARK` in red. ``mark`` is True (every such field) or a set of tags (only those of them). A field that holds words a
-    person or an earlier fill wrote is left as it is. ``filled`` and ``marked`` are the tags, each once, in document order."""
+    person or an earlier fill wrote is left as it is, but for the tags in ``over``: those are written again. ``filled`` and ``marked`` are the tags, each once, in document order."""
     by_tag = {str(k): v for k, v in (values or {}).items()}
     folded = {str(k).casefold(): v for k, v in (values or {}).items()}
     filled, marked = [], []
     for c in sorted(scan(xml), key=lambda c: c.start, reverse=True):   # the last first: what comes before stays where it is
-        if not is_field(c) or not unfilled(c):
+        if not is_field(c) or not (unfilled(c) or c.tag in over):
             continue
         v = by_tag.get(c.tag, folded.get(c.tag.casefold()))
         v = "" if v is None else (v if isinstance(v, str) else str(v)).strip()
@@ -454,7 +454,7 @@ def write_fields(xml: str, values: dict, mark=False) -> tuple[str, list[str], li
                 xml = new
                 filled.append(c.tag)
                 continue
-        if _chosen(mark, c.tag) and state(c) != "marked":
+        if unfilled(c) and _chosen(mark, c.tag) and state(c) != "marked":
             new = set_text(xml, c, MARK, red=True)
             if new is not None:
                 xml = new

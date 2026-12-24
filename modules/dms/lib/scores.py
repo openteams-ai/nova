@@ -41,6 +41,7 @@ ESTIMATE = ("An agent's estimate, not a prediction of how anyone else will judge
 MAX_SUGGESTIONS = 10     # kept when a round is closed
 MAX_ROUNDS = 6           # kept on the package: the first and the latest (the history has them all)
 MAX_ANSWER = 8           # suggestions of one answer
+BLANK = "Left blank"     # the heading a document marked as left blank is read under: a place for a suggestion about it
 MAX_POOL = 200           # suggestions waiting for a round to close
 MAX_PASSAGES = 4         # of one criterion
 MIN_QUOTE = 12           # characters of a quoted passage: a shorter one proves nothing
@@ -63,16 +64,17 @@ def _one(text, most: int) -> str:
 
 def read_package(hub, pkg: str) -> list[dict]:
     """The documents of a package as a reviewer reads them: ``[{"ref", "key", "title", "sections": [{"heading", "text"}], "fields":
-    [{"key", "title", "state"}]}]``. The words before a document's first heading are under the heading ``""``. The comments in a file and
+    [{"key", "title", "state"}]}]``. One marked as intentionally left blank has ``blank`` and, in place of what its file holds, why, under the
+    heading :data:`BLANK`. The words before a document's first heading are under the heading ``""``. The comments in a file and
     what the package itself says are not in it. It does not ask who reads: the caller has already answered that."""
     pf, out = lib.package_fields, []   # noqa: F821
     for ref, doc in pf.package_documents(hub, pkg):
         got = pf.document_file(hub, doc)
         if not got:
             continue
-        if doc.get("left_blank"):   # what its file still shows is the template's, not the package's
-            out.append({"ref": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": [],
-                        "sections": [{"heading": "", "text": f"This document is {doc['left_blank']}: {_one(doc.get('blank_because'), 600) or 'no reason is given'}"}]})
+        if lib.left_blank.is_blank(doc):   # noqa: F821 - what its file still shows is the template's, not the package's
+            out.append({"ref": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": [], "blank": True,
+                        "sections": [{"heading": BLANK, "text": f"This document is {lib.left_blank.WORDS}: {_one(doc.get('blank_because'), 600)}"}]})   # noqa: F821
             continue
         blocks = (filetext.blocks_of(got[0], f"document.{got[1]}") or {"blocks": []})["blocks"]
         sections = [{"heading": "", "text": ""}]
@@ -389,6 +391,22 @@ def set_done(hub, actor: dict, pkg: str, said: dict, run_id=None) -> int:
     if changed:
         _write(hub, actor, pkg, got, f"What was done about {changed} suggestion{'' if changed == 1 else 's'}.", run_id)
     return changed
+
+
+def change_fields(hub, actor: dict, ref: str, values: dict, *, by: str, source: dict | None = None, run_id=None) -> dict:
+    """Write new words into fields of a draft document in place of the ones they hold, for an agent (``by``) that acts on suggestions, and only
+    into fields an agent wrote and no person has changed since (:func:`agent_fields`, worked out here and now): any other tag of ``values`` is
+    left as it is. ``source`` is as :func:`package_fields.fill_document` takes it (``{tag: [key]}``). A comment on the field and a figure under it
+    stay. ``{"changed": [tags], "refused": [tags that are not an agent's to change]}``."""
+    doc = hub.records.read(*ref.split("/", 1))
+    may = agent_fields(hub, ref, doc) if doc else {}
+    mine = {k: v for k, v in values.items() if k in may and _one(v, len(str(v)) + 1) and _plain(v) != _plain(may[k])}
+    pf = lib.package_fields   # noqa: F821
+    if mine:
+        pf.fill_document(hub, actor, ref, doc, mine, run_id=run_id, by=by, source={k: list((source or {}).get(k) or []) for k in mine}, over=set(mine))
+    file = pf.document_file(hub, hub.records.read(*ref.split("/", 1))) if mine else None
+    now = pf.held_words(*file) if file else {}
+    return {"changed": [k for k in mine if _plain(now.get(k)) != _plain(may[k])], "refused": [k for k in values if k not in may]}
 
 
 # ------------------------------------------------------------------------------------------------------------ what is worked out

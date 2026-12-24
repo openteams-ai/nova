@@ -581,7 +581,7 @@ def limits_refusal(hub, pkg: str, problems: list[str]) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------------- filling
-def _sheet_values(data: bytes, values: dict, states: list) -> tuple[dict, list[str]]:
+def _sheet_values(data: bytes, values: dict, states: list, over=()) -> tuple[dict, list[str]]:
     """The values a workbook can take, of those given for its unfilled fields (by the name without ``fill_``, or the full
     name; a value of the wrong kind is left out), and the fields still unfilled after."""
     xf = lib.xlsx_fill   # noqa: F821
@@ -589,7 +589,7 @@ def _sheet_values(data: bytes, values: dict, states: list) -> tuple[dict, list[s
     book = xf.Book(lib.office_flip.template_to_document(data, "xltx")[0])   # noqa: F821
     good, left = {}, []
     for f in states:
-        if f["state"] == "filled":
+        if f["state"] == "filled" and f["key"] not in over:
             continue
         v = folded.get(f["key"].casefold(), folded.get(f"fill_{f['key']}".casefold()))
         if v not in (None, "", []) and v != MARK:
@@ -599,7 +599,8 @@ def _sheet_values(data: bytes, values: dict, states: list) -> tuple[dict, list[s
                 continue
             except ValueError:
                 pass
-        left.append(f["key"])
+        if f["state"] != "filled":
+            left.append(f["key"])
     return good, left
 
 
@@ -628,11 +629,12 @@ def _chosen(mark, key: str) -> bool:
     return bool(mark)
 
 
-def fill_file(data: bytes, ext: str, values: dict, mark=False) -> tuple[bytes, list[str], list[str]]:
+def fill_file(data: bytes, ext: str, values: dict, mark=False, over=()) -> tuple[bytes, list[str], list[str]]:
     """``(file, filled, marked)``: the Word document or workbook with each unfilled field given a value in ``values`` (by tag,
     or by the ``fill_`` name) holding it, and, with ``mark``, each one still unfilled holding :data:`MARK` in red. ``mark``
     is True (every field left unfilled) or a set of tags (only those of them that are left unfilled after the write). What a
-    field already holds is never written over. ``filled`` and ``marked`` are field keys."""
+    field already holds is never written over, but for the keys in ``over`` (dms 85; not in a presentation): a caller that knows whose words they
+    are says so. A figure under such a field stays. ``filled`` and ``marked`` are field keys."""
     flat = lib.office_flip   # noqa: F821
     if ext == "docx":
         wc = lib.word_controls   # noqa: F821
@@ -640,18 +642,18 @@ def fill_file(data: bytes, ext: str, values: dict, mark=False) -> tuple[bytes, l
         replace, filled, marked = {}, [], []
         for part in _word_parts(zf):
             xml = flat.xml_text(zf, part) or ""
-            new, f, m = wc.write_fields(xml, values, mark=mark)
+            new, f, m = wc.write_fields(xml, values, mark=mark, over=over)
             if new != xml:
                 replace[part] = new.encode("utf-8")
             filled += f
             marked += m
         out = flat.rewrite(data, replace) if replace else data
         wf = lib.word_figures   # noqa: F821
-        out = wf.tidy(wf.strip(out, filled)) if replace else out   # a field given words loses its figures; a mark does not
+        out = wf.tidy(wf.strip(out, [k for k in filled if k not in over])) if replace else out   # a field given words loses its figures; a mark does not
         return out, list(dict.fromkeys(filled)), [k for k in dict.fromkeys(marked) if k not in filled]
     if ext == "xlsx":
         states = file_fields(data, "xlsx") or []
-        good, left = _sheet_values(data, values, states)
+        good, left = _sheet_values(data, values, states, over)
         marks = [k for k in left if _chosen(mark, k) and next(f["state"] for f in states if f["key"] == k) != "marked"]
         if not good and not marks:
             return data, [], []
@@ -854,7 +856,7 @@ def _person_note(keys: list[str]) -> dict:
 
 
 def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=False, run_id=None,
-                  said: str = "Filled", source: str | dict = "", by: str = "", notes: list | None = None) -> dict | None:
+                  said: str = "Filled", source: str | dict = "", by: str = "", notes: list | None = None, over=()) -> dict | None:
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
     filled and what is marked, by field title. None when the document
     is not a draft, is marked as intentionally left blank, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`).
@@ -880,7 +882,10 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     ``filecomments.comments_in`` gives it, "keys": [the note's fields that are in the file]}``; empty for a workbook. When
     nothing changes but a note could not be placed, no version is written and the answer still says ``unplaced``; a
     document that is not filled at all (not a draft, no file) answers None, its notes placed nowhere. ``notes=None``
-    writes no comment."""
+    writes no comment.
+
+    ``over`` (dms 85) names fields that may be written again although they hold words: whoever calls has seen to whose words they are
+    (``scores.change_fields``: an agent's, that no person changed)."""
     if doc.get("status") != "draft" or lib.left_blank.is_blank(doc):   # noqa: F821 - its file stays as it was made
         return None
     got = _file(hub, doc)
@@ -896,7 +901,7 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
             left_to = {_folded(k) for k in person}
             values = {k: v for k, v in (values or {}).items() if _folded(k) not in left_to}
             mark = mark if mark is True else set(mark) | person   # marked as an unknown is: the same path
-    made, filled, marked = fill_file(data, ext, values, mark=mark)
+    made, filled, marked = fill_file(data, ext, values, mark=mark, over=over)
     who = _said(by) or _said((actor or {}).get("name") or (actor or {}).get("id")) or "Nova"
     noted, unplaced, note_keys = 0, [], []
     if notes is not None:

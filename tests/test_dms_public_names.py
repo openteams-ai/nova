@@ -43,7 +43,7 @@ SURFACE = {
                "assessment_of": "rec", "open_round": "rec", "next_of": "rec", "agent_fields": "hub ref doc", "fields_at": "document place held",
                "start_round": "hub actor pkg * title criteria checks said by note run_id", "save_answer": "hub actor pkg * score why passages suggestions by cut run_id",
                "close_round": "hub actor pkg * note run_id", "no_score": "hub actor pkg why run_id", "set_done": "hub actor pkg said run_id",
-               "place_comments": "hub actor pkg * by run_id", "total": "one", "went_down": "got", "summary_lines": "got", "LEVELS": None, "GAINS": None},
+               "change_fields": "hub actor ref values * by source run_id", "place_comments": "hub actor pkg * by run_id", "total": "one", "went_down": "got", "summary_lines": "got", "LEVELS": None, "GAINS": None},
     "templates": {"act_fill_document": "engine run step params actor", "sort_figures": "raw takes shown"},
 }
 
