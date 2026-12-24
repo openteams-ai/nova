@@ -147,7 +147,7 @@ def test_a_part_cannot_start_a_section_of_its_own_or_hold_html_in_the_document(f
     assert "<b>" not in words and "a heading that is not Nova's" in words
     batch = read(firm, ref)
     sec = next(x for x in firm._lib.pages.scratch_sections(firm, run_of(firm, ref, WF), batch, firm._lib.source.row_ids(batch["topics"])) if x["topic"] == "DEMO-C01-02")
-    assert sec["parts"]["angle"] == ("DEMO-C01-02: a heading that is not Nova's\n\nTake it this way  and see, or "
+    assert sec["parts"]["angle"] == ("DEMO-C01-02: a heading that is not Nova's\n\nTake it this way  and see (a source could not be confirmed), or "
                                      "[the topic](https://topics.example/demo/doe-2027-01/c01-01).")
 
 

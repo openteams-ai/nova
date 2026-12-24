@@ -15,9 +15,9 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from conftest import item_for, quiet
-from nova import filetext, internet, keep, mcp, web_access
+from nova import filetext, internet, keep, mcp, scratch, web_access
 from nova.agents.runner import run_all_local
-from nova.hub import Denied, Invalid, member_ref
+from nova.hub import Denied, Invalid
 from nova.models import ModelGateway
 from nova.web.server import App
 from test_openteams_sbir import (AGENT, assign_topics, company_documents, decide, drop_downs, edit_file, file_of, firm, history_comments, note_of,  # noqa: F401
@@ -317,6 +317,7 @@ def test_a_dropped_review_goes_straight_to_assigning_with_no_research(team):
     decide(team, "priya", ref, BATCH, "look", "drop")
     assert stop(team, ref) == "under-review" and not run_of(team, ref, BATCH)["steps"].get("research", {}).get("item")
     assert not team.web.asked and not read(team, ref).get("research")
+    assert not [c for c in team.db.live_comments.find({"ref": ref})]                                 # and nothing to explain: nobody kept a review
 
 
 NOT_MADE = {"nothing rated": "the review rated no topic strong or possible", "no agent": "the organization has no active agent in the SBIR researcher group",
@@ -344,6 +345,12 @@ def test_with_nothing_to_research_or_nobody_to_do_it_the_batch_goes_on_and_says_
 
 def test_with_more_topics_than_it_works_through_the_strong_ones_come_first_in_the_batch_s_order_and_the_rest_are_named(team, monkeypatch):
     monkeypatch.setattr(team._lib.research, "MAX_TOPICS", 2)
+    inner, seen = team._lib.drafts._scripted_parts, []
+
+    def later_ones_strong(topic, docs):   # the batch's first topics are only possible, so its order alone would pick them
+        seen.append(topic["number"])
+        return {**inner(topic, docs), "fit": "possible" if len(set(seen)) <= 3 else "strong"}
+    monkeypatch.setattr(team._lib.drafts, "_scripted_parts", later_ones_strong)
     ref = to_research(team)
     rows = read(team, ref)["topics"]
     got, left = team._lib.research.picked(team, read(team, ref))
@@ -425,20 +432,17 @@ def test_research_past_due_that_no_agent_took_goes_to_the_lead_who_goes_on_and_n
     assert stop(team, ref) == "under-review" and file_of(team, ref) == was and not read(team, ref).get("research")
 
 
-def test_the_research_reads_only_its_own_sections_of_the_item_s_scratchpad(team, monkeypatch):
-    marked(team, monkeypatch)
-    inner = team._lib.drafts._research_part
-
-    def sly(ctx):   # the analyst keeps a section by the name the researcher's would have
-        out = inner(ctx)
-        done = [r for r in ctx["results"] if r.get("tool") == "scratch_write"]
-        if out.get("calls") and out["calls"][0]["name"] == "scratch_write" and not done:
-            out["calls"].append({"name": "scratch_write", "args": {"section": f"research: {ctx['part']['key']}", "part": "extra", "text": ANALYST}})
-        return out
-    monkeypatch.setattr(team._lib.drafts, "_research_part", sly)
-    ref = to_research(team)
-    agents(team)
-    assert MARK not in research_part(team, ref) and research_part(team, ref)
+def test_the_research_reads_only_what_was_written_at_its_own_step_in_its_own_sections(team, monkeypatch):
+    ref = researched(team)
+    run, batch, first = run_of(team, ref, BATCH), read(team, ref), rated(team, ref)[0]
+    held_now = scratch.get(team, run["steps"]["research"]["item"])
+    sections = lambda: {s["topic"]: s["parts"] for s in team._lib.research.sections_of(team.engine, run, batch, {})}   # noqa: E731
+    assert set(sections()) == set(rated(team, ref)) and set(sections()[first]) == set(NOTES)
+    own = next(s for s in held_now["sections"].values() if s["name"] == f"research: {first}")
+    next(p for p in own["parts"].values() if p["name"] == "risks").update(step="review", by=AGENT, text=ANALYST)   # the analyst's, by a name of its own choosing
+    monkeypatch.setattr(scratch, "get", lambda hub, item: held_now)
+    assert set(sections()[first]) == set(NOTES) - {"risks"} and ANALYST not in json.dumps(sections())
+    assert any(s["name"] == first for s in held_now["sections"].values()) and len(sections()) == len(rated(team, ref))   # nor is the review's own section taken
 
 
 def test_a_search_reaches_the_search_service_word_for_word_its_science_mark_included(team, monkeypatch):
