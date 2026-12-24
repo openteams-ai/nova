@@ -27,6 +27,7 @@ EXPECTED = {
     "openteams.sbir-read-assignees": ["record", "file", "field", "column", "group", "key", "key_extra", "title", "none", "missing",
                                       "refusal"],
     "openteams.sbir-start-scoring": ["again", "after_changes"], "openteams.sbir-scoring-next": [], "openteams.sbir-leave-suggestions": [],
+    "openteams.sbir-pick-changes": [], "openteams.sbir-save-changes": ["changes", "done", "agent", "by_kind", "outside"],
     "openteams.sbir-save-score": ["score", "why", "passages", "suggestions", "agent", "by_kind", "outside"],
 }
 

@@ -471,8 +471,9 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
                     "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-supersede-profile",
                     "openteams.sbir-write-table", "openteams.sbir-read-assignees", "openteams.sbir-pick-research", "openteams.sbir-write-research",
                     "openteams.sbir-check-dossier", "openteams.sbir-write-dossier", "openteams.sbir-without-dossier",
-                    "openteams.sbir-start-scoring", "openteams.sbir-scoring-next", "openteams.sbir-save-score", "openteams.sbir-leave-suggestions"}
-    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-write-research", "openteams.sbir-write-dossier", "openteams.sbir-save-score"}   # the review, the research, the deep research, the filled chunk and the reviewer's score, written unread into the record's own files
+                    "openteams.sbir-start-scoring", "openteams.sbir-scoring-next", "openteams.sbir-save-score", "openteams.sbir-leave-suggestions",
+                    "openteams.sbir-pick-changes", "openteams.sbir-save-changes"}
+    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-write-research", "openteams.sbir-write-dossier", "openteams.sbir-save-score", "openteams.sbir-save-changes"}   # the review, the research, the deep research, the filled chunk, the reviewer's score and the one round of changes, written unread into the record's own files
     assert {"openteams-sbir-review", "openteams-sbir-fill", "openteams.sbir-start"} <= set(m.guards) and "openteams.sbir-withdraw-start" not in m.guards
     assert {"openteams-sbir-review", "openteams-sbir-fill"} <= set(m.standins)
     assert "openteams.sbir-collect" in m.ticks and m.ticks["openteams.sbir-collect"]["every"] >= 30
@@ -514,7 +515,7 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
     assert agent["profile"]["max_risk"] == "low" and agent["profile"]["thinking"] == "high"
-    assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-dossier", "openteams-sbir-fill", "openteams-sbir-solicitation"]
+    assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-dossier", "openteams-sbir-fill", "openteams-sbir-improve", "openteams-sbir-solicitation"]
     assert "sbir-analyst" in overlay["internet"]["agents"] and overlay["internet"]["only"]["sbir-analyst"] == ["search", "fetch", "mcp:public-data"]
     assert overlay["internet"]["comments"]["agents"] == ["sbir-analyst"]
     assert any("sbir-analyst" in h["agents"] for h in overlay["models"]["hosted"])
@@ -3164,7 +3165,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
     assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"]
     assert pack.internet["agents"] == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"] and [s["id"] for s in pack.internet["mcp"]] == ["public-data"]
     assert pack.internet["search"]["provider"] == "searxng" and "url" not in pack.internet["search"]   # where it answers is the server's to say
-    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-dossier.json", "openteams-sbir-fill.json", "openteams-sbir-research.json", "openteams-sbir-review.json", "openteams-sbir-reviewer.json", "openteams-sbir-solicitation.json", "openteams-sbir-template.json"]
+    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-dossier.json", "openteams-sbir-fill.json", "openteams-sbir-improve.json", "openteams-sbir-research.json", "openteams-sbir-review.json", "openteams-sbir-reviewer.json", "openteams-sbir-solicitation.json", "openteams-sbir-template.json"]
 
 
 def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_links_to_its_agency():

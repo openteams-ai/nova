@@ -48,11 +48,11 @@ def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and
     h = firm
     spec = [{"kind": "type", "type": "Document", "in_use": True}]
     batch, submission = h.workflow("openteams-sbir-batch")[0], h.workflow("openteams-sbir-submission")[0]
-    for wf, ids, who in ((batch, ("review", "redo"), "{{record.keeper}}"), (submission, ("dossier", "fill"), "{{record.sme}}")):
+    for wf, ids, who in ((batch, ("review", "redo"), "{{record.keeper}}"), (submission, ("dossier", "fill", "improve"), "{{record.sme}}")):
         for sid in ids:
             assert wf.step(sid).role == "sbir-analyst" and wf.step(sid).sources == spec and wf.step(sid).sources_for == who
     others = [s for wf in (batch, submission) for s in wf.steps if s.role != "sbir-analyst"]
-    assert others and not any(s.sources for s in others)    # the people's steps name none
+    assert [s.id for s in others if s.sources] == ["verify"] and submission.step("verify").role == "sbir-reviewer"    # the people's steps name none; the reviewer's check does
     assert "dms" in [m.id for m in h.pack.modules]
     # the web too, in those steps and no other of its own (#464; tests/test_openteams_sbir_analyst_web.py): and it does without where the server has none
     analyst = h.member(AGENT)
@@ -65,7 +65,7 @@ def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and
 
 def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_is_for_and_no_step_of_a_person_has_any(firm):
     """The company's own words reach the analyst only through the step's sources, as the person the step is for may read them,
-    and no step names both the sources and an agent other than the analyst: the researcher's step, which searches the web, names none, and
+    and no step names both the sources and an agent other than the analyst, but for the reviewer's check: the researcher's step, which searches the web, names none, and
     the steps people take name neither sources nor web tools (nothing of the documents is offered to anyone who is not the agent)."""
     h = firm
     analyst_profile(h)
@@ -80,8 +80,8 @@ def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_
             by_step[(wid, sid)] = h.workflow(wid)[0].step(sid)
     for wid, wf in (("openteams-sbir-batch", h.workflow("openteams-sbir-batch")[0]), ("openteams-sbir-submission", h.workflow("openteams-sbir-submission")[0])):
         for st in wf.steps:
-            assert bool(st.internet) == (st.role in ("sbir-analyst", "sbir-researcher")), (wid, st.id)
-            assert bool(st.sources) == (st.role == "sbir-analyst"), (wid, st.id)
+            assert bool(st.internet) == (st.role in ("sbir-analyst", "sbir-researcher") and st.id != "improve"), (wid, st.id)
+            assert bool(st.sources) == (st.role == "sbir-analyst" or st.id == "verify"), (wid, st.id)   # the reviewer checks statements against the documents they cite; its scoring has none
     assert all(st.sources == [{"kind": "type", "type": "Document", "in_use": True}] for st in by_step.values())
     # a live item of each kind of drafting step: the submission's fill, and the batch's review (made again by a redraft)
     run = run_of(h, submission_of(h, "ethan"), "openteams-sbir-submission")

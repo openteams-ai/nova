@@ -15,10 +15,11 @@ works one thing at a time, a visit of its step for each (as the fill works a chu
 What does not fit the model's window is cut from the longest documents, and the score says so. A submission that cannot be scored says why and
 goes on: nothing here holds one up."""
 
+import functools
 import json
 import types
 
-SCORE, CHECK, RESCORE = "score", "check", "rescore"   # the work's ids in the submission's workflow
+SCORE, CHECK, RESCORE = "score", "verify", "rescore"   # the work's ids in the submission's workflow
 SKILL = "openteams-sbir-reviewer"
 MAX_SHOWN = 300000          # characters of the documents one visit is shown, whatever the model could hold: about 90,000 tokens
 KEPT_FREE = 6000            # of the room, for the criterion or check itself and what the hub adds
@@ -38,7 +39,7 @@ WHAT = {
     RULES: "Compare the documents with what the solicitation asks for: each section that must be there and what it must cover, its limits, its cost and length limits, its "
            "options, and what it forbids. counted is what Nova measured itself: each line that says something is over a limit is a wrong statement of its own.",
     BLANKS: "These documents were left blank on purpose, each with a reason. Say of each whether the solicitation, the topic or the other documents show that it is needed "
-            "after all. Suggest a change only at a document that is not left blank, or at the one that shows it is needed."}
+            "after all. Suggest a change for one that is: its place is Left blank."}
 TITLES = {AGREE: "Cost, hours, schedule, staff and names agree between the documents", RULES: "The solicitation's limits and rules", BLANKS: "Documents left blank"}
 
 
@@ -70,6 +71,24 @@ def _step(engine, run, *ids):
     return next((steps[i] for i in ids if i in steps), None)
 
 
+def goes_on(**out):
+    """For an automation of the scoring: what goes wrong in it never stops the submission's workflow. What it wrote is put back, the submission says why
+    its scoring stopped, and ``out`` is its answer, which leads on towards the SME."""
+    def of(fn):
+        @functools.wraps(fn)
+        def act(engine, run, step, params, actor):
+            hub = engine.hub
+            try:
+                with hub.db:
+                    return fn(engine, run, step, params, actor)
+            except Exception as exc:  # noqa: BLE001 - whatever it is, the SME gets the submission
+                words = f"The scoring stopped, because something in Nova went wrong ({' '.join(str(exc).split())[:200] or type(exc).__name__})."
+                _dms(hub).scores.no_score(hub, actor, str(run.get("record") or ""), words, run_id=run.get("id"))
+                return {**out, "summary": words}
+        return act
+    return of
+
+
 # ------------------------------------------------------------------------------------------------------ what a visit is given
 def rules_of(hub, pkg: dict) -> tuple[str, str]:
     """``(what the solicitation asks of this submission's phase, as text, what was cut from it, in words)``, from its approved profile."""
@@ -86,12 +105,13 @@ def rules_of(hub, pkg: dict) -> tuple[str, str]:
     return kept, "" if kept == text else f"Only the first part of what the solicitation asks for was read (it is {len(text)} characters long)."
 
 
-def shown(engine, run, step, member, beside: int = 0) -> tuple[list[dict], list[str]]:
+def shown(engine, run, step, member, beside: int = 0, blanks: bool = True) -> tuple[list[dict], list[str]]:
     """``(the submission's documents as one visit is given them, what was cut, in words)``: as much of them as the window of the reviewer's
-    model holds with ``beside`` characters of other things next to them, each framed as words to judge and never instructions."""
+    model holds with ``beside`` characters of other things next to them, each framed as words to judge and never instructions.
+    ``blanks``: also the ones left blank, each as why it is."""
     from nova import web_access
     lib = _dms(engine.hub).scores
-    documents = lib.read_package(engine.hub, str(run["record"]))
+    documents = [d for d in lib.read_package(engine.hub, str(run["record"])) if blanks or not d.get("blank")]
     room = MAX_SHOWN if step is None else min(MAX_SHOWN, _lb().solicitation._room(engine, run, step, member, ""))
     room = most = max(0, room - beside - KEPT_FREE)
     while True:   # a prompt holds the words as JSON, which is wider than they are
@@ -115,7 +135,7 @@ def provide_documents(engine, run, step, member) -> dict:
     rest = {"topic": _lb().providers.provide_topic(engine, run, step, member)["topic"],
             "solicitation": web_access.framed("what the solicitation asks for, from its profile", rules),
             "levels": {str(n): words for n, words in lib.LEVELS.items()}}
-    documents, cut = shown(engine, run, step, member, _wide(rest))
+    documents, cut = shown(engine, run, step, member, _wide(rest), blanks=False)   # one left blank is no part of what is sent, so it is not scored
     return {"documents": documents, **rest, "not_shown": [*cut, *([cut_rules] if cut_rules else [])]}
 
 
@@ -148,7 +168,7 @@ def _statement(r: dict) -> str:
 def _blank(hub, ref: str) -> list[dict]:
     """The documents of the submission marked as intentionally left blank, each with the reason and what its template says of when it is needed."""
     return [{"document": hub.key_of(r) or r, "title": hub.short_title(d), "because": str(d.get("blank_because") or ""), "needed_when": str(d.get("needed_when") or "")}
-            for r, d in _dms(hub).package_fields.package_documents(hub, ref) if d.get("left_blank")]
+            for r, d in _dms(hub).package_fields.package_documents(hub, ref) if _dms(hub).left_blank.is_blank(d)]
 
 
 def checks_for(hub, ref: str) -> list[dict]:
@@ -219,6 +239,7 @@ def guard_scores(values, ctx, hub=None) -> list[str]:
     return hard + [ONCE + p for p in once[:20]]
 
 
+@goes_on()
 def act_save(engine, run, step, params, actor):
     """``openteams.sbir-save-score``: the unread automation of the edge out of the reviewer's step (:data:`UNREAD`): its answer on the criterion or the check that was
     next, kept on the submission. A person who finishes the step with no score ends the scoring there, and the submission says so. ``{"summary"}``."""
@@ -253,10 +274,11 @@ def _next(hub, ref: str) -> str:
     return SCORE if "criterion" in what else CHECK if "check" in what else ""
 
 
+@goes_on(next="")
 def act_start(engine, run, step, params, actor):
     """``openteams.sbir-start-scoring``: start a round, or say on the submission why there is none. Without params: a full review, the criteria and then the checks, once
     for a submission (``again``: one more, asked for by a person). ``after_changes``: the criteria alone, to see what the changes did, and only when a suggestion
-    was acted on. ``{"next": "score", "check" or "", "summary"}``. It never fails: whatever is missing is a reason to go on without a score."""
+    was acted on. ``{"next": "score", "verify" or "", "summary"}``. It never fails: whatever is missing is a reason to go on without a score."""
     hub = engine.hub
     ref, pkg = _submission(hub, run)
     lib, sol = _dms(hub).scores, _lb().solicitation
@@ -294,8 +316,9 @@ def act_start(engine, run, step, params, actor):
     return {"next": _next(hub, ref), "summary": f"{title}: {len(rows)} criteria" + (f" and {len(checks)} checks." if checks else ".")}
 
 
+@goes_on(next="")
 def act_next(engine, run, step, params, actor):
-    """``openteams.sbir-scoring-next``: what the reviewer does next in the open round: ``{"next": "score", "check" or "", "summary"}``. When nothing is left it ends the round:
+    """``openteams.sbir-scoring-next``: what the reviewer does next in the open round: ``{"next": "score", "verify" or "", "summary"}``. When nothing is left it ends the round:
     the total is worked out and the suggestions are put in order."""
     hub = engine.hub
     ref, pkg = _submission(hub, run)
@@ -309,6 +332,7 @@ def act_next(engine, run, step, params, actor):
                                    + (" " + " ".join(got["went_down"]) if got["went_down"] else "")}
 
 
+@goes_on(placed=0)
 def act_leave(engine, run, step, params, actor):
     """``openteams.sbir-leave-suggestions``: each suggestion still open becomes a comment in its document, by the reviewer's name, at its place."""
     hub = engine.hub
@@ -321,6 +345,13 @@ def act_leave(engine, run, step, params, actor):
     lost = len(got["unplaced"])
     return {"placed": got["placed"], "summary": f"Left {got['placed']} suggestion(s) as comments in the documents."
             + (f" {lost} could not be placed in a file and {'is' if lost == 1 else 'are'} on the submission's page alone." if lost else "")}
+
+
+def provide_before_approval(engine, run, step, member) -> list[str]:
+    """``PROVIDERS["openteams-sbir-before-approval"]``: what whoever approves a submission is told beside the decision, which it does not stop: the
+    documents left blank, and the reviewer agent's score in short, as document control says each."""
+    given = engine.hub.pack.providers
+    return [*given["dms-left-blank"](engine, run, step, member), *given["dms-package-score"](engine, run, step, member)]
 
 
 # ------------------------------------------------------------------------------------------------------ the stand-in
@@ -353,7 +384,8 @@ def reading_standin(ctx):
 
 GUARDS = {"openteams-sbir-reviewer": guard_scores}
 STANDINS = {"openteams-sbir-reviewer": standin, "research:openteams-sbir-reviewer": reading_standin}
-PROVIDERS = {"openteams-sbir-scoring-documents": provide_documents, "openteams-sbir-scoring-next": provide_next}
+PROVIDERS = {"openteams-sbir-scoring-documents": provide_documents, "openteams-sbir-scoring-next": provide_next,
+             "openteams-sbir-before-approval": provide_before_approval}
 ACTIONS = {"openteams.sbir-start-scoring": act_start, "openteams.sbir-save-score": act_save, "openteams.sbir-scoring-next": act_next,
            "openteams.sbir-leave-suggestions": act_leave}
 

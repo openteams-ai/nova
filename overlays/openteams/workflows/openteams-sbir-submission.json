@@ -23,14 +23,17 @@
     "A submission is the package of documents made from its released template, for one solicitation topic, from picked to the agency's answer.",
     "The analyst agent first researches this one proposal in depth, on the web and in the company's documents, and Nova saves its notes on the submission,",
     "marked as checked by no person. It then fills the package's fields a chunk of a document at a time, from the topic, that research, the month's kept review and the company's",
-    "released documents; what it cannot establish it leaves, and each is marked {REQUIRES INPUT} in red for a person. When no field is left to",
-    "fill, the SME finishes the documents and sends the package to management (it is refused while any field is empty, still shows",
+    "released documents; what it cannot establish it leaves, and each is marked {REQUIRES INPUT} in red for a person. When no field is left to fill, a reviewer agent",
+    "scores the submission by the criteria of the solicitation's approved profile, from its documents alone, and checks its statements against the company's documents; the analyst agent",
+    "makes, once, the suggested changes that are in fields an agent filled and no person changed, and the criteria are scored again. The scores and what is left to do are on the submission,",
+    "as an agent's estimate: they stop nothing and are never sent to the agency, and with no reviewer agent or no criteria the submission goes on and says so.",
+    "The SME finishes the documents and sends the package to management (it is refused while any field is empty, still shows",
     "guidance, or is marked). A manager approves the submission for the agency (signed) or sends it back with a note; a document controller",
     "who wrote none of it approves the documents for release (signed) or returns them with a note, which releases every document. The",
     "SBIR lead then submits it to the agency, with the portal's confirmation, and records the agency's answer, selected for award or",
     "not selected. It may be withdrawn, with a reason, at any stage: before it is released the package is withdrawn, after, it stays",
-    "released and says it was withdrawn. The agent only fills: its words are text a stranger wrote, so they go only into the package's",
-    "documents, marked, and a person decides before anything else is moved."
+    "released and says it was withdrawn. The agents only fill, score and suggest: their words rest on text a stranger wrote, so they go only into the package's",
+    "documents and onto its page, marked, and a person decides before anything else is moved."
   ],
   "record": "SbirPackage",
   "start": {
@@ -314,7 +317,7 @@
       "id": "next",
       "label": "Checking what is left",
       "tone": "waiting",
-      "help": "Nova looks for the next chunk of the package still to fill: back to the analyst agent when there is one, on to the SME when there is none.",
+      "help": "Nova looks for the next chunk of the package still to fill: back to the analyst agent when there is one, on to the scoring when there is none.",
       "work": [
         {
           "id": "left",
@@ -328,6 +331,301 @@
       ]
     },
     {
+      "id": "to-score",
+      "label": "Checking for a reviewer",
+      "tone": "waiting",
+      "help": "Nova sees whether the filled submission can be scored: it needs an agent in the SBIR reviewer group and a solicitation whose approved profile names its criteria. When something is missing the submission says what, and goes on. A submission that has its score already (one sent back) goes straight on too.",
+      "work": [
+        {
+          "id": "begin",
+          "title": "See whether the submission can be scored, and by what",
+          "kind": "automation",
+          "action": "openteams.sbir-start-scoring",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "scoring",
+      "label": "Being scored",
+      "tone": "active",
+      "help": "The reviewer agent scores the submission by the agency's own criteria, one at a time, from the submission's documents, the topic and what the solicitation asks, and nothing else.",
+      "work": [
+        {
+          "id": "score",
+          "title": "Score the submission by the next criterion",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "openteams-sbir-reviewer",
+          "risk": "low",
+          "remark": "No sources, no internet and no scratchpad, and only these two providers: the score is blind to the research, the fill's notes, the company's documents and any other score. A test holds it to that.",
+          "context": [
+            "provider:openteams-sbir-scoring-documents",
+            "provider:openteams-sbir-scoring-next"
+          ],
+          "due": "2h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "score",
+              "label": "Score",
+              "type": "number",
+              "help": "a whole number from 1 to 5, by the levels shown. A person who goes on in the agent's place leaves it empty: the scoring ends there, and the submission says so"
+            },
+            {
+              "name": "why",
+              "label": "Why",
+              "type": "text",
+              "help": "what keeps the score from the next level, in two to four sentences"
+            },
+            {
+              "name": "passages",
+              "label": "Passages it rests on",
+              "type": "list",
+              "help": "one line each: document | heading | the words, copied exactly from the document"
+            },
+            {
+              "name": "suggestions",
+              "label": "Suggestions",
+              "type": "list",
+              "help": "one line each: document | heading or field | wrong or better | level, some or none | agent or person | what to change, and to what"
+            }
+          ],
+          "instructions": [
+            "Score the submission by the one criterion shown, from 1 to 5, as your skill says: from its documents alone, with the passages the score rests on,",
+            "what keeps it from the next level, and what would raise it. You are called again for the next criterion.",
+            "A person who goes on in the agent's place hands this in empty: the submission goes on without the rest of its score, and says so."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next-criterion",
+      "label": "Checking what is left to score",
+      "tone": "waiting",
+      "help": "Nova looks for the next criterion: back to the reviewer agent when there is one, on to the checks when there is none.",
+      "work": [
+        {
+          "id": "more-criteria",
+          "title": "See what is left to score",
+          "kind": "automation",
+          "action": "openteams.sbir-scoring-next",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "checking",
+      "label": "Being checked",
+      "tone": "active",
+      "help": "The reviewer agent checks the submission's statements against the company documents they cite, the documents against each other, the solicitation's rules, and the documents left blank, one check at a time.",
+      "work": [
+        {
+          "id": "verify",
+          "title": "Make the next check of the submission",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "openteams-sbir-reviewer",
+          "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.sme}}",
+          "context": ["provider:openteams-sbir-scoring-next", "provider:openteams-sbir-dossier"],
+          "due": "2h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "why",
+              "label": "Why",
+              "type": "text",
+              "help": "what was checked and what was found, also when all is well"
+            },
+            {
+              "name": "suggestions",
+              "label": "Suggestions",
+              "type": "list",
+              "help": "one line each: document | heading or field | wrong or better | level, some or none | agent or person | what to change, and to what"
+            }
+          ],
+          "instructions": [
+            "Make the one check shown, as your skill says, and suggest a change for what does not hold. You are called again for the next check.",
+            "A person who goes on in the agent's place hands this in empty: the submission goes on without the rest of its score, and says so."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next-check",
+      "label": "Checking what is left to check",
+      "tone": "waiting",
+      "help": "Nova looks for the next check. When there is none it works out the total and puts the suggestions in order.",
+      "work": [
+        {
+          "id": "more-checks",
+          "title": "See what is left to check",
+          "kind": "automation",
+          "action": "openteams.sbir-scoring-next",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "to-improve",
+      "label": "Checking what to change",
+      "tone": "waiting",
+      "help": "Nova sees whether a suggestion is one the analyst agent may act on: in a field an agent filled and no person has changed. This is done once.",
+      "work": [
+        {
+          "id": "pick-changes",
+          "title": "See what the analyst agent may change",
+          "kind": "automation",
+          "action": "openteams.sbir-pick-changes",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "improving",
+      "label": "Being improved",
+      "tone": "active",
+      "help": "The analyst agent makes the changes the reviewer suggested that an agent may make, once. The others are left for a person.",
+      "work": [
+        {
+          "id": "improve",
+          "title": "Make the suggested changes an agent may make",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "openteams-sbir-improve",
+          "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.sme}}",
+          "context": [
+            "provider:openteams-sbir-changes",
+            "provider:openteams-sbir-topic",
+            "provider:openteams-sbir-facts",
+            "provider:openteams-sbir-dossier"
+          ],
+          "due": "2h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "changes",
+              "label": "Changes",
+              "type": "list",
+              "help": "one line for each field changed: DOCUMENT | TAG | the whole new value of the field"
+            },
+            {
+              "name": "done",
+              "label": "What was done",
+              "type": "list",
+              "help": "one line for each suggestion: its number | done or left | what was changed, or why not. A person who goes on in the agent's place may leave both empty"
+            }
+          ],
+          "instructions": [
+            "Act on the suggestions shown, as your skill says: change the fields given, and only those, and say of each suggestion what was done, or why it was left.",
+            "Nova writes a change only where an agent's words still stand. A person who goes on in the agent's place may hand this in empty: every suggestion is then left open."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-rescore",
+      "label": "Checking for a second score",
+      "tone": "waiting",
+      "help": "When something was changed, the criteria are scored again, to see what the changes did.",
+      "work": [
+        {
+          "id": "begin-again",
+          "title": "See whether to score it again",
+          "kind": "automation",
+          "action": "openteams.sbir-start-scoring",
+          "params": {
+            "after_changes": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "rescoring",
+      "label": "Being scored again",
+      "tone": "active",
+      "help": "The reviewer agent scores each criterion again, as blind as before: it is not shown the first score, or that there was one.",
+      "work": [
+        {
+          "id": "rescore",
+          "title": "Score the submission by the next criterion",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "openteams-sbir-reviewer",
+          "risk": "low",
+          "context": [
+            "provider:openteams-sbir-scoring-documents",
+            "provider:openteams-sbir-scoring-next"
+          ],
+          "due": "2h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "score",
+              "label": "Score",
+              "type": "number",
+              "help": "a whole number from 1 to 5, by the levels shown. A person who goes on in the agent's place leaves it empty: the scoring ends there, and the submission says so"
+            },
+            {
+              "name": "why",
+              "label": "Why",
+              "type": "text",
+              "help": "what keeps the score from the next level, in two to four sentences"
+            },
+            {
+              "name": "passages",
+              "label": "Passages it rests on",
+              "type": "list",
+              "help": "one line each: document | heading | the words, copied exactly from the document"
+            }
+          ],
+          "instructions": [
+            "Score the submission by the one criterion shown, from 1 to 5, as your skill says: from its documents alone, with the passages the score rests on and",
+            "what keeps it from the next level. You are called again for the next criterion.",
+            "A person who goes on in the agent's place hands this in empty: the submission goes on without the rest of its score, and says so."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next-rescore",
+      "label": "Checking what is left to score again",
+      "tone": "waiting",
+      "help": "Nova looks for the next criterion. When there is none it works out the new total and says what went up and what went down.",
+      "work": [
+        {
+          "id": "more-rescore",
+          "title": "See what is left to score again",
+          "kind": "automation",
+          "action": "openteams.sbir-scoring-next",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "leaving",
+      "label": "Leaving the suggestions",
+      "tone": "waiting",
+      "help": "Nova leaves each suggestion that is still open as a comment at its place in the documents, for the SME.",
+      "work": [
+        {
+          "id": "leave",
+          "title": "Leave the open suggestions in the documents",
+          "kind": "automation",
+          "action": "openteams.sbir-leave-suggestions",
+          "params": {}
+        }
+      ]
+    },
+    {
       "id": "drafting",
       "label": "With the SME",
       "tone": "active",
@@ -335,15 +633,15 @@
         {
           "remark": [
             "warn: the checklist of the one task an SME has on a submission: the package's documents and the fields left in them. Each document's fill-in stays on that document's page; the package gives its keeper no task of its own (no_task), so this is the one row.",
-            "context: the analyst's step, so the person it falls to is shown what the agent wrote when its pass failed (a pass that wrote nothing)"
+            "context: the agents' steps, so the person it falls to is shown what an agent wrote when saving it failed (a pass that wrote nothing)"
           ],
           "id": "finish",
           "title": "Finish the submission's documents, then send them to management",
           "kind": "task",
           "persons_only": true,
           "assign_to": "{{record.sme}}",
-          "context": ["fill"],
-          "context_note": "The analyst agent's answers are in the package's documents, marked as filled by it; a field it could not answer is marked {REQUIRES INPUT} in red, and a comment in the document says why. The deep research they were filled with is on the submission's page, under About the deep research: no person has checked it, so check what the documents took from it.",
+          "context": ["fill", "score", "verify", "improve", "rescore"],
+          "context_note": "The analyst agent's answers are in the package's documents, marked as filled by it; a field it could not answer is marked {REQUIRES INPUT} in red, and a comment in the document says why. The deep research they were filled with is on the submission's page, under About the deep research: no person has checked it, so check what the documents took from it. The reviewer agent's score, by the agency's criteria, and what would raise it are on the submission's page too, and each open suggestion is a comment at its place: they are an agent's estimate, for you to use or not.",
           "due": "{{record.close_date}} - 10d",
           "escalate_to": "sbir-manager",
           "warn": "dms-package-left",
@@ -400,7 +698,7 @@
             "withdraw-review": "I withdraw this submission"
           },
           "say_why": ["send-back", "withdraw-review"],
-          "warn": "dms-left-blank"
+          "warn": "openteams-sbir-before-approval"
         }
       ]
     },
@@ -754,8 +1052,198 @@
       "id": "done",
       "label": "Nothing left to fill",
       "from": "next",
-      "to": "drafting",
+      "to": "to-score",
       "remark": "Taken when the edge above, more, does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none. It has no condition so that the strip, which follows only the edges always offered, draws the whole course through here to the end."
+    },
+    {
+      "id": "to-criteria",
+      "label": "Score it",
+      "from": "to-score",
+      "to": "scoring",
+      "when": "begin.next == 'score'",
+      "remark": "the way past the scoring has no condition: the strip draws the course an organization with no reviewer agent takes, and the scoring's own stages once the submission is in them"
+    },
+    {
+      "id": "only-checks",
+      "label": "Nothing to score by",
+      "from": "to-score",
+      "to": "checking",
+      "when": "begin.next == 'verify'"
+    },
+    {
+      "id": "not-scored",
+      "label": "Not scored",
+      "from": "to-score",
+      "to": "drafting"
+    },
+    {
+      "id": "scored",
+      "label": "Scored",
+      "from": "scoring",
+      "to": "next-criterion",
+      "do": [
+        {
+          "id": "save-score",
+          "title": "Save the score on the submission, as the agent's estimate",
+          "action": "openteams.sbir-save-score",
+          "unread": true,
+          "params": {
+            "score": "{{score.score}}",
+            "why": "{{score.why}}",
+            "passages": "{{score.passages}}",
+            "suggestions": "{{score.suggestions}}",
+            "agent": "{{score.by_name}}",
+            "by_kind": "{{score.by_kind}}",
+            "outside": "{{score.outside}}"
+          },
+          "on_fail": "drafting"
+        }
+      ]
+    },
+    {
+      "id": "another-criterion",
+      "label": "Another criterion",
+      "from": "next-criterion",
+      "to": "scoring",
+      "when": "more-criteria.next == 'score'"
+    },
+    {
+      "id": "no-checks",
+      "label": "No check to make",
+      "from": "next-criterion",
+      "to": "to-improve",
+      "when": "more-criteria.next == ''"
+    },
+    {
+      "id": "to-checks",
+      "label": "Every criterion scored",
+      "from": "next-criterion",
+      "to": "checking"
+    },
+    {
+      "id": "verified",
+      "label": "Checked",
+      "from": "checking",
+      "to": "next-check",
+      "do": [
+        {
+          "id": "save-verify",
+          "title": "Save what the check found on the submission, as the agent's estimate",
+          "action": "openteams.sbir-save-score",
+          "unread": true,
+          "params": {
+            "why": "{{verify.why}}",
+            "suggestions": "{{verify.suggestions}}",
+            "agent": "{{verify.by_name}}",
+            "by_kind": "{{verify.by_kind}}",
+            "outside": "{{verify.outside}}"
+          },
+          "on_fail": "drafting"
+        }
+      ]
+    },
+    {
+      "id": "another-check",
+      "label": "Another check",
+      "from": "next-check",
+      "to": "checking",
+      "when": "more-checks.next == 'verify'"
+    },
+    {
+      "id": "all-checked",
+      "label": "Every check made",
+      "from": "next-check",
+      "to": "to-improve"
+    },
+    {
+      "id": "to-change",
+      "label": "Make the changes",
+      "from": "to-improve",
+      "to": "improving",
+      "when": "pick-changes.improve == true"
+    },
+    {
+      "id": "nothing-to-change",
+      "label": "Nothing for the agent to change",
+      "from": "to-improve",
+      "to": "leaving"
+    },
+    {
+      "id": "improved",
+      "label": "Changed",
+      "from": "improving",
+      "to": "to-rescore",
+      "do": [
+        {
+          "id": "save-improve",
+          "title": "Write the changes into the documents, only where an agent's words stand, and keep what was done",
+          "action": "openteams.sbir-save-changes",
+          "unread": true,
+          "params": {
+            "changes": "{{improve.changes}}",
+            "done": "{{improve.done}}",
+            "agent": "{{improve.by_name}}",
+            "by_kind": "{{improve.by_kind}}",
+            "outside": "{{improve.outside}}"
+          },
+          "on_fail": "drafting"
+        }
+      ]
+    },
+    {
+      "id": "to-criteria-again",
+      "label": "Score it again",
+      "from": "to-rescore",
+      "to": "rescoring",
+      "when": "begin-again.next == 'score'"
+    },
+    {
+      "id": "not-again",
+      "label": "Not scored again",
+      "from": "to-rescore",
+      "to": "leaving"
+    },
+    {
+      "id": "rescored",
+      "label": "Scored again",
+      "from": "rescoring",
+      "to": "next-rescore",
+      "do": [
+        {
+          "id": "save-rescore",
+          "title": "Save the second score beside the first",
+          "action": "openteams.sbir-save-score",
+          "unread": true,
+          "params": {
+            "score": "{{rescore.score}}",
+            "why": "{{rescore.why}}",
+            "passages": "{{rescore.passages}}",
+            "agent": "{{rescore.by_name}}",
+            "by_kind": "{{rescore.by_kind}}",
+            "outside": "{{rescore.outside}}"
+          },
+          "on_fail": "drafting"
+        }
+      ]
+    },
+    {
+      "id": "another-again",
+      "label": "Another criterion",
+      "from": "next-rescore",
+      "to": "rescoring",
+      "when": "more-rescore.next == 'score'"
+    },
+    {
+      "id": "all-again",
+      "label": "Every criterion scored again",
+      "from": "next-rescore",
+      "to": "leaving"
+    },
+    {
+      "id": "left-to-sme",
+      "label": "To the SME",
+      "from": "leaving",
+      "to": "drafting"
     },
     {
       "id": "to-management",

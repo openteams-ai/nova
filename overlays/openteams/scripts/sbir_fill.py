@@ -557,11 +557,11 @@ def fill_standin(ctx):
 FILL_STEP = "fill"   # the submission workflow's step the analyst answers; its item holds what the visit read
 
 
-def _seen_names(engine, run, step) -> dict[str, str]:
-    """What the analyst's visit to the fill step was shown, by every name a document may be cited by (``sbir_guards.shown_names``): the
+def _seen_names(engine, run, step, at: str = FILL_STEP) -> dict[str, str]:
+    """What the analyst's visit to a step (``at``; the fill) was shown, by every name a document may be cited by (``sbir_guards.shown_names``): the
     company's documents it was shown a passage of (``engine.sources_shown``: kept by the hub on the step's item, never by the model) and
     the month's kept review."""
-    read = engine.sources_shown(run, FILL_STEP)
+    read = engine.sources_shown(run, at)
     kept = scripts.sbir_providers.provide_kept_review(engine, run, step, None)   # noqa: F821
     return scripts.sbir_guards.shown_names({"sources": {"read": read}, "context": {"provider:openteams-sbir-kept-review": kept}})   # noqa: F821
 
@@ -571,11 +571,11 @@ def _plain(name: str) -> str:
     return " ".join(re.sub(r"[^\w .:/#-]", "", name).split())[:60]
 
 
-def _sources(engine, run, cited: dict[str, list[str]], step=None) -> tuple[dict[str, list[str]], list[str]]:
+def _sources(engine, run, cited: dict[str, list[str]], step=None, at: str = FILL_STEP) -> tuple[dict[str, list[str]], list[str]]:
     """What each field was written from: ``({tag: [the key of each document it cited and the visit was shown]}, [what it cited and was
     not shown])``, the second without a name twice. A field that cited nothing has an empty list; a name that is not one the visit
     was shown is dropped (it is the model's text, never a key to trust)."""
-    names = _seen_names(engine, run, step) if any(cited.values()) else {}
+    names = _seen_names(engine, run, step, at) if any(cited.values()) else {}
     kept: dict[str, list[str]] = {}
     dropped: list[str] = []
     for tag, named in cited.items():
