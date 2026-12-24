@@ -340,6 +340,28 @@ def test_each_element_has_its_own_budgets_of_prompts_scratchpad_calls_and_readin
     assert [e["prompts"] for e in events(h) if e["status"] != "start"] == [2, 2]
 
 
+class Stubborn(Model):
+    """An agent that never says it is done: every reply asks for the same call again."""
+
+    def research(self, ctx):
+        self.convos.append({"part": ctx["part"], "rounds": ctx["rounds"], "tools": ctx["tools"], "system": ctx["system"], "text": ""})
+        assert len(self.convos) < 100, "asked for ever"
+        return {"calls": self.plan(ctx["part"], ctx)}
+
+
+@pytest.mark.parametrize("name", ["scratch_list", "sources_list", "no_such_tool"])
+def test_an_agent_that_keeps_asking_for_a_tool_it_has_not_any_more_is_not_asked_for_ever(desk, name):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    settings(h, item, prompts=2, calls=2)
+    model = Stubborn(lambda part, ctx: [{"name": name, "args": {}}])
+    walk(h, model)
+    spent = {"scratch_list": len(NOTES) + 4, "sources_list": 2, "no_such_tool": 0}[name]
+    assert len(model.convos) == spent + 2 * 2                                              # two replies to nothing end each of the two prompts
+    assert [e["status"] for e in events(h)] == ["start", "not_assessed"] and model.final   # and the step goes on to its answer
+
+
 def test_a_hub_that_says_the_reading_is_spent_stops_only_the_reading_and_the_next_element_starts_afresh(desk, monkeypatch):
     h = desk
     ITEMS[:] = [{"name": "e1", "text": "one"}, {"name": "e2", "text": "two"}]
