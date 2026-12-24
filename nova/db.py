@@ -187,7 +187,7 @@ SHAPES = {
     "items": ("id", "id n run_id step_id kind title role assignee persons_only status claimed_by output note cause "
                     "created_at updated_at due_at escalated priority escalate_next escalates repeats "
                     "step_title history parent_id children wave step_started_at waiting resting internet_seen sources_seen parts_seen "
-                    "asked_again agent_draft hands"),
+                    "asked_again agent_draft hands frames_given"),
     "events": ("seq", "seq at actor actor_kind action subject run_id cause data prev hash signature mac"),
     # an agent's scratchpad for one work item (nova/scratch.py): one document for each item, its sections written so far, each
     # with its parts (name, text, size, at, by, step, n) and counts; ``rev`` is the revision a write is made against, ``writes``

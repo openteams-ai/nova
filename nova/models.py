@@ -86,7 +86,7 @@ import time
 import urllib.error
 import urllib.request
 from types import SimpleNamespace
-from . import decimals, web_access
+from . import decimals, frames, web_access
 from .fields import when_asked
 
 ANTHROPIC_VERSION = "2026-10-21"
@@ -471,7 +471,10 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
     extra = "".join(f"\n- {str(r).strip()}" for r in rules or () if str(r).strip())
     system = SYSTEM.format(name=agent.get("name", agent.get("id", "an agent")), organization=organization,
                            role=step.get("role") or "", sponsor=agent.get("sponsor") or "a person", rules=extra)
-    parts = [f"Workflow run: {ctx['run']['title']} (record {ctx['run'].get('record') or 'none'})",
+    rule, given = frames.before(ctx)   # the organization's context: after Nova's rules, before the skill and the step
+    system += rule
+    parts = [given] if given else []
+    parts += [f"Workflow run: {ctx['run']['title']} (record {ctx['run'].get('record') or 'none'})",
              f"Step: {step['title']} ({step['kind']}, risk {step['risk']})"]
     if skill.get("instructions"):
         parts.append("How to do it:\n" + skill["instructions"])
@@ -526,12 +529,14 @@ def build_prompt(agent: dict, ctx: dict, organization: str = "the organization",
 
 def prompt_sizes(system: str, prompt: str, ctx: dict) -> dict:
     """What a step's prompt is made of, in characters, for the track: the system prompt, the instructions (the skill's and the
-    step's), each entry of the context as it is written into the prompt (the key only, never a word of it), what the agent's
+    step's), the Frames where it is given any (``frames``), each entry of the context as it is written into the prompt (the key only, never a word of it), what the agent's
     searches brought back (``results``), and the whole. A number for each part, so what a window is spent on can be read back."""
     step, skill = ctx.get("step") or {}, ctx.get("skill") or {}
     got = _said_once(ctx.get("context") or {})
     wide = lambda v: len(json.dumps(v, indent=1, default=str))  # noqa: E731 - as the prompt writes it
+    given = len(frames.before(ctx)[1])
     return {"system": len(system), "instructions": len(skill.get("instructions") or "") + len(step.get("instructions") or ""),
+            **({"frames": given} if given else {}),
             "context": {k: wide(v) for k, v in got.items() if k not in AFTER_HELD[:2]},
             "results": sum(wide(got[k]) for k in AFTER_HELD[:2] if k in got), "total": len(system) + len(prompt)}
 
