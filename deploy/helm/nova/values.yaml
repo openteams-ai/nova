@@ -59,6 +59,14 @@ search:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
 
+# The organization's Frames registry (optional): context it keeps for its agents, which a policy owner picks in Nova and a second
+# approves (docs/customizing.md, "Frames"). Off while url is empty.
+frames:
+  url: ""                 # its MCP address, e.g. http://frames.frames.svc:8080/mcp (it may be one inside the cluster)
+  tokenSecret:            # a Secret you make, with the credential of an account that may only read there
+    name: ""
+    key: token            # it is mounted as a file and read at each call, so a renewed Secret needs no restart
+
 mongo:
   enabled: true           # false to use a MongoDB you run (set externalUri); it must be a replica set
   image: mongo:7.0
