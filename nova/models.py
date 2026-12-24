@@ -78,6 +78,7 @@ models off the premises), and ``standin``. Each says whether it takes pictures, 
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import re
@@ -134,6 +135,13 @@ class Looped(ModelError):
     """The model's thinking went round in a loop, and its call was stopped."""
 
 
+class Busy(ModelError):
+    """The model's service could not answer just now: it is overloaded or limits how fast it is asked, it failed, or the
+    connection to it broke. The same request may work in a moment. ``wait``: the seconds the service asked to be left alone."""
+
+    wait = 0.0
+
+
 class OutOfRoom(ModelError):
     """The model stopped because its answer reached the most tokens it may write: what it wrote is cut off, and no answer.
     Asked again, it may answer more briefly (the runner does, once)."""
@@ -188,6 +196,10 @@ class Thinking:
                     self.seen(self)
                 raise Looped("the model's thinking went round in a loop, saying the same thing over and over; "
                              "it was stopped")
+
+    def back_to(self, text: str) -> None:
+        """Forget what came after ``text``: the call that was thinking broke off, and is made again."""
+        self._parts = [text] if text else []
 
     def whole(self, text) -> None:
         """Thinking that came all at once, with the answer (a backend that does not stream it)."""
@@ -714,9 +726,25 @@ def _stream(url: str, body: dict, headers: dict, timeout: float | None):
         raise ModelError(f"cannot reach {url}: {exc}") from None
 
 
+BUSY = {408, 429, 500, 502, 503, 504, 529}  # answers that say "not now", never "not this"
+BUSY_EVENTS = {"overloaded_error", "rate_limit_error", "api_error", "timeout_error"}  # the same, in a stream that had begun
+WAITS = (2, 5, 15, 30, 60, 120, 120, 120, 120)  # seconds before each further try: about ten minutes in all
+LONGEST_WAIT = 300  # the most of what the service asks for (Retry-After) that one wait keeps to
+SILENCE = 600  # seconds with nothing at all on a stream before its connection counts as broken; an answer may take any time
+pause = time.sleep
+
+
+def _asked_wait(headers) -> float:
+    """The seconds a ``Retry-After`` header names, within :data:`LONGEST_WAIT`; 0 without one, or with one that is a date."""
+    try:
+        return min(max(float((headers or {}).get("Retry-After") or 0), 0.0), LONGEST_WAIT)
+    except ValueError:
+        return 0.0
+
+
 def _sse(url: str, body: dict, headers: dict, timeout: float | None):
     """The events of a streamed answer (server-sent events: one JSON ``data:`` line each), as they come. Leaving the
-    loop early closes the connection, and the server stops."""
+    loop early closes the connection, and the server stops. Raises :class:`Busy` for what may work in a moment."""
     req = urllib.request.Request(url, data=json.dumps(body, default=decimals.jsonable).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "Accept": "text/event-stream",
                                           **headers})
@@ -724,12 +752,21 @@ def _sse(url: str, body: dict, headers: dict, timeout: float | None):
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             for line in resp:
                 if line.startswith(b"data:") and line[5:].strip():
-                    yield json.loads(line[5:])
+                    try:
+                        event = json.loads(line[5:])
+                    except ValueError:  # the connection ended in the middle of a line
+                        raise Busy(f"{url}: the answer was cut off") from None
+                    yield event
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace")[:500]
-        raise ModelError(f"{url} answered {exc.code}: {detail}") from None
-    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
-        raise ModelError(f"cannot reach {url}: {exc}") from None
+        said = f"{url} answered {exc.code}: {detail}"
+        if exc.code not in BUSY:
+            raise ModelError(said) from None
+        busy = Busy(said)
+        busy.wait = _asked_wait(exc.headers)
+        raise busy from None
+    except (OSError, http.client.HTTPException) as exc:  # no connection, or one that broke or fell silent
+        raise Busy(f"cannot reach {url}: {exc}") from None
 
 
 _NEAR: set[str] = set()
@@ -1142,11 +1179,25 @@ class Anthropic:
         return {"type": "adaptive", "display": "summarized"} if model.startswith(ANTHROPIC_SUMMARIZED) else None
 
     def _message(self, body: dict, thinking=None) -> dict:
-        """One streamed call to ``/v1/messages``, put back together as the message the API sends whole: its
-        thinking goes to ``thinking`` as it comes, and a loop in it stops the call (:class:`Looped`)."""
+        """One call to ``/v1/messages``, asked again after a wait while the service is busy or cannot be reached
+        (:class:`Busy`, :data:`WAITS`): a moment's trouble is no reason to pass work up to people. What the model had thought in
+        a call that broke off is dropped, since the next one thinks anew. Anything else the API refuses is raised at once."""
         thinking = thinking if thinking is not None else Thinking()
-        msg, blocks = {}, {}
-        events = _sse(self.base + "/v1/messages", {**body, "stream": True}, self._headers(), self.timeout)
+        before = thinking.text
+        for wait in (*WAITS, None):
+            try:
+                return self._streamed(body, thinking)
+            except Busy as exc:
+                if wait is None:
+                    raise ModelError(f"{exc} (asked {len(WAITS) + 1} times)") from None
+                thinking.back_to(before)
+                pause(max(wait, exc.wait))
+
+    def _streamed(self, body: dict, thinking) -> dict:
+        """One streamed call, put back together as the message the API sends whole: its thinking goes to ``thinking`` as
+        it comes, and a loop in it stops the call (:class:`Looped`)."""
+        msg, blocks, ended = {}, {}, False
+        events = _sse(self.base + "/v1/messages", {**body, "stream": True}, self._headers(), self.timeout or SILENCE)
         try:
             for ev in events:
                 kind = ev.get("type")
@@ -1168,12 +1219,15 @@ class Anthropic:
                     msg["usage"] = {**(msg.get("usage") or {}), **(ev.get("usage") or {})}
                 elif kind == "error":
                     err = ev.get("error") or {}
-                    raise ModelError(f"{self.base}/v1/messages: {err.get('type') or 'error'}: "
-                                     f"{err.get('message') or 'no detail'}")
+                    failed = Busy if err.get("type") in BUSY_EVENTS else ModelError
+                    raise failed(f"{self.base}/v1/messages: {err.get('type') or 'error'}: {err.get('message') or 'no detail'}")
                 elif kind == "message_stop":
+                    ended = True
                     break
         finally:
             events.close()  # the connection closes now: the model stops
+        if not ended:
+            raise Busy(f"{self.base}/v1/messages: the answer was cut off")
         for b in blocks.values():
             if "partial" in b:  # a tool's arguments, streamed as pieces of JSON
                 try:
