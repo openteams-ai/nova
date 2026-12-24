@@ -25,7 +25,8 @@ from .db import utcnow
 from .store import DESC
 
 KINDS = {"setting": "setting", "hosted": "model off the premises",
-         "internet": "internet access", "overlay": "overlay change", "access": "access list"}
+         "internet": "internet access", "overlay": "overlay change", "access": "access list",
+         "frames": "Frames every agent is given"}
 CORE_LABELS = {"jurisdiction": "Jurisdiction", "privacy_law": "Privacy law", "data_residency": "Where the data stays"}
 
 
@@ -98,9 +99,10 @@ class PolicyMixin:
         self.require(actor, "policy_owner", "organization:main", what)
         return self._approval_alone(actor, {"author": author}, alone)   # {} or what the owner approving alone carries
 
-    def approve_policy(self, actor: dict, kind: str, key: str, version: int, meaning: str = "", alone: str = "") -> dict:
+    def approve_policy(self, actor: dict, kind: str, key: str, version: int, meaning: str = "", alone: str = "",
+                       frames_read=()) -> dict:
         """A policy owner other than the proposer puts a proposed change in force, signing what it says (the organization's
-        owner alone, with a reason in ``alone``)."""
+        owner alone, with a reason in ``alone``). ``frames_read``: as :meth:`Hub.approve_agent_profile` takes it."""
         from .hub import Invalid
         row = self.db.policy_changes.get(f"{kind}|{key}@{int(version)}")
         if not row or row["status"] != "proposed":
@@ -114,6 +116,8 @@ class PolicyMixin:
         extra = self._second_person(actor, row["author"], alone=alone,
                                     **({"what": "approve a change to " + title.removeprefix("Change ")}
                                        if kind == "access" and title.startswith("Change ") else {}))
+        if kind == "frames":
+            self._frames_were_read(self.frame_changes(row["payload"].get("was") or [], row["payload"]["frames"]), frames_read)
         digest = hashlib.sha256(json.dumps(row["payload"], sort_keys=True).encode()).hexdigest()
         meaning = meaning or f"I approve this change to the {KINDS[kind]}: {words['title']}"
         if extra:
@@ -156,6 +160,8 @@ class PolicyMixin:
         kind, key, p = row["kind"], row["key"], row["payload"]
         if kind == "access":
             return self._access_words(row)
+        if kind == "frames":
+            return self._frames_words(row)
         if kind == "setting":
             now = self.organization.get(key)
             if key in self.declared_groups():
@@ -349,6 +355,8 @@ class PolicyMixin:
         """Where the change is read and approved."""
         if row["kind"] == "access":
             return self.access_href(row["key"])
+        if row["kind"] == "frames":
+            return "/settings/frames"
         return {"setting": self.setting_href(row["key"])}.get(row["kind"], "/settings/data-location")
 
     def setting_href(self, key: str) -> str:

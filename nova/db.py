@@ -103,8 +103,8 @@ SHAPES = {
     "roles": ("id", "id name description module people_only agents_only made_by changed_by pack_text"),
     "data_classes": ("id", "id name description module made_by changed_by pack_text"),
     # a change to the organization's access, settings and outside reach proposed under Settings, one document per version, approved
-    # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted or internet; key says which
-    # (the class or role id, the setting's key, "agent|model", "allow_domains"); payload is what it would put in force
+    # by a policy owner other than whoever proposed it: kind is data_class, role, setting, hosted, internet or frames; key says which
+    # (the class or role id, the setting's key, "agent|model", "allow_domains", "everyone"); payload is what it would put in force
     "policy_changes": ('"kind|key@version"', "kind key version status payload author note created_at approved_by approved_at"),
     "tuples": ('"object#relation@subject"', "object relation subject"),
     "tokens": ("token_hash", "token_hash member label created_at revoked issued_by scope servers client"),

@@ -28,6 +28,7 @@ from . import actions as actionsmod
 from . import blocks as blockmod
 from . import clock
 from . import filetext
+from . import frames
 from . import keylinks
 from . import markup
 from . import definitions, hooks, remarks
@@ -55,6 +56,7 @@ from .journey import JourneyMixin
 from .owners import OwnersMixin, Package
 from .tapas_people import TapasMixin
 from .retype import RetypeMixin
+from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .policy import PolicyMixin
 from .groups import GroupsMixin
 from .access_edit import AccessEditMixin
@@ -308,7 +310,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
-          RetypeMixin, TapasMixin, PolicyMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin):
+          RetypeMixin, TapasMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -4551,6 +4553,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid("an agent's sponsor is an active person")
         profile = dict(m.get("profile", {}) or {})
         if kind == "agent":
+            if profile.get("frames"):
+                raise Invalid(NEVER_FROM_AN_OVERLAY)
             if not str(profile.get("model") or "").strip():  # every agent names the model it answers with
                 profile["model"] = default_model()
             profile.setdefault("max_risk", "low")
@@ -4597,6 +4601,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         held_back = self.held_back_roles(actor, m.get("kind", "person"))
         plain = [r for r in roles if r not in held_back]
         asked = dict(m.get("profile") or {}) if m.get("kind") == "agent" else {}
+        if asked.pop("frames", None):
+            raise Invalid("an agent is given Frames on its own page, once it is added")
         if asked:  # a new agent may do nothing yet: the skills and risk it asks for are proposed, like any change
             asked = self._check_profile({"max_risk": "low", "skills": [], **asked}, m.get("id") or "")
             asked.setdefault("model", default_model())
@@ -5629,7 +5635,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # under the same change control as a definition: proposed, approved by a second person who is a policy owner,
     # then in force. Nothing changes an agent's behaviour at once, and every version is kept.
     PROFILE_KEYS = ("model", "vision_model", "reading_model", "max_risk", "skills", "direct_writes",
-                    "thinking", "settle", "answer_sources")
+                    "thinking", "settle", "answer_sources", "frames")
 
     def hosted_models(self, mid: str) -> dict:
         """``{spec: {provider, region}}``: the models off the premises the organization's pack lets this agent use
@@ -5750,6 +5756,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             out["answer_sources"] = self._check_answer_sources(out["answer_sources"])
             if not out["answer_sources"]:
                 out.pop("answer_sources")
+        # frames: context the organization keeps in its Frames registry, given to this agent beside what every agent is given:
+        # each at one version, with the digest of the text approved (nova/agent_frames.py). It gives it no tool and no write
+        if "frames" in out:
+            own = self._check_frames(out.pop("frames")) if mid is not None else out.pop("frames")   # (None: what is in force)
+            if own:
+                out["frames"] = own
         # vision_model: the model a step carrying a picture is answered by; reading_model: the model a picture is read
         # with first (its words, and the fields its skill's ``[reading]`` names), the step then answered from that
         for k in ("model", "vision_model", "reading_model"):
@@ -5786,6 +5798,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               f"{' or '.join(named)} (an agent on the premises reads the documents, and this one "
                               f"answers from what was read)")
         if mid is not None:
+            if out.get("frames"):
+                self._frames_fit(self.frames_for_all(), out["frames"], (self.db.members.get(mid) or {}).get("name") or mid)
             listed = self.hosted_models(mid)
             spec = out.get("model")
             if spec and spec not in listed and self.off_premises(spec) and not self._hostable(spec):
@@ -5821,7 +5835,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def profile_reduction(self, profile: dict, current: dict) -> bool:
         """Whether a profile only ever lets the agent do less than ``current`` (a lower ``max_risk``, skills taken away,
         direct writes taken away, sources it answers a mention from taken away, ``thinking`` as it is, the models as they are or the answering model moved from one off the
-        premises to one here, which sends less outside): such a change is in force at once."""
+        premises to one here, which sends less outside): such a change is in force at once. A change to its Frames is none:
+        one taken away may have held a limit."""
         return (self._model_not_wider(profile.get("model"), current.get("model"))
                 and profile.get("vision_model") in (None, current.get("vision_model"))
                 and profile.get("reading_model") in (None, current.get("reading_model"))
@@ -5830,7 +5845,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 and (current.get("direct_writes") or not profile.get("direct_writes"))
                 and (current.get("settle") or not profile.get("settle"))
                 and set(profile.get("answer_sources") or ()) <= set(current.get("answer_sources") or ())
-                and profile.get("thinking") == current.get("thinking"))
+                and profile.get("thinking") == current.get("thinking")
+                and (profile.get("frames") or []) == (current.get("frames") or []))
 
     def _model_not_wider(self, new, current) -> bool:
         """The same model, or one on the premises where the agent answered from one off the premises (back to the local
@@ -5887,6 +5903,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if extra:
             raise Invalid(f"an agent's profile holds {', '.join(self.PROFILE_KEYS)}, not {', '.join(extra)}")
         now = {"max_risk": "low", "skills": [], **target["profile"]}
+        if changes.get("frames") is not None:
+            if by_upgrade:
+                raise Invalid(NEVER_FROM_AN_OVERLAY)
+            changes = {**changes, "frames": self._frames_named(changes["frames"], actor, now.get("frames") or [])}
         profile = self._check_profile({**now, **{k: v for k, v in changes.items() if v is not None}}, mid,
                                       frozenset(now["skills"]))
         current = self._check_profile(now, None, frozenset(now["skills"]))
@@ -5913,7 +5933,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                           "after": profile})
             self._tell_approvers(actor, seq, {mid}, f"A change to what {target['name']} may do waits for your approval",
                                  f"{actor.get('name') or actor['id']} proposed version {version} of "
-                                 f"{target['name']}'s profile (its models, highest risk, skills and whether it may change "
+                                 f"{target['name']}'s profile (its models, highest risk, skills, Frames and whether it may change "
                                  f"records directly). A policy owner "
                                  f"other than whoever proposed it approves it on {target['name']}'s page in the "
                                  f"team.", f"/team/{mid}", waits=f"profile:{mid}")
@@ -5945,9 +5965,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                 "reduction": True})
         return {"agent_id": mid, "version": version, "profile": profile, "status": "active"}
 
-    def approve_agent_profile(self, actor: dict, mid: str, version: int, meaning: str = "", alone: str = "") -> dict:
+    def approve_agent_profile(self, actor: dict, mid: str, version: int, meaning: str = "", alone: str = "",
+                              frames_read=()) -> dict:
         """A policy owner who did not propose it puts a proposed profile in force, signing its text. The organization's owner,
-        given a reason in ``alone``, may approve one they proposed themselves."""
+        given a reason in ``alone``, may approve one they proposed themselves. ``frames_read``: the digests of the Frames whose
+        text was in front of them; each one the change brings must be there (:meth:`_frames_were_read`)."""
         row = self.db.agent_profile_versions.find_one({"agent_id": mid, "version": int(version)})
         if not row or row["status"] != "proposed":
             raise Invalid("only a proposed profile can be approved")
@@ -5966,8 +5988,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                           frozenset((base or {}).get("profile", {}).get("skills", [])))
         except Invalid as exc:
             raise Invalid(f"this profile no longer checks: {exc}") from None
+        brought = [c for c in self.frame_changes((target["profile"] or {}).get("frames") or [], profile.get("frames") or [])
+                   if c["new"]]
+        self._frames_were_read(brought, frames_read)
         digest = hashlib.sha256(row["source"].encode()).hexdigest()
-        meaning = meaning or f"I approve version {row['version']} of {target['name']}'s profile"
+        meaning = meaning or f"I approve version {row['version']} of {target['name']}'s profile" + (
+            f", and have read the Frames it brings: {', '.join(frames.ref_words(c['new']) for c in brought)}" if brought else "")
         if extra:
             meaning = self._alone_meaning(meaning)
         with self.db:

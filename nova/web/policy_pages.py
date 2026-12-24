@@ -1,5 +1,5 @@
 """Settings pages for what is decided beyond record types: the law the organization works under, the settings its overlay declares, the models off the premises an agent may use (and read files
-on) and the addresses agents with internet access may read.
+on), the addresses agents with internet access may read, and the Frames every agent is given.
 
 Every change here is a proposal. One policy owner proposes it; another reads what it does, in words, and approves it, signed
 (``nova/policy.py``). Anyone signed in may read the pages; only a policy owner proposes."""
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 
+from .. import frames as framesmod
 from ..hub import Invalid, NotFound
 
 e = html.escape
@@ -23,6 +24,8 @@ class PolicyPages:
         R("POST", r"/settings/data-location/(?P<what>law|models|internet|internet-agent)", self.post_data_location)
         R("GET", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)", self.page_declared)
         R("POST", r"/settings/declared/(?P<key>[a-z][a-z0-9_]*)", self.post_declared)
+        R("GET", r"/settings/frames", self.page_frames)
+        R("POST", r"/settings/frames/(?P<verb>propose|look)", self.post_frames)
         R("POST", r"/settings/policy/(?P<verb>approve|withdraw)", self.post_policy_verb)
 
     # ------------------------------------------------------------------------------------------ shared
@@ -50,10 +53,14 @@ class PolicyPages:
             lines = "".join(f"<li>{e(x)}</li>" for x in words["lines"])
             mine = r["author"] == me["id"]
             refused = "" if mine else hub.approval_refusal(me, r)   # the same check as the approval itself
-            buttons = ""
+            buttons, texts = "", ""
+            if kind == "frames":
+                texts, read = self._frames_to_read(me, hub.frame_changes(r["payload"].get("was") or [], r["payload"]["frames"]))
             if self._owner(me):
                 hidden = (f'<input type="hidden" name="kind" value="{e(r["kind"])}"><input type="hidden" name="key" '
                           f'value="{e(r["key"])}"><input type="hidden" name="version" value="{r["version"]}">')
+                if kind == "frames":
+                    hidden += read
                 if not refused and not mine:
                     buttons += (f'<form method="post" action="/settings/policy/approve" class="inline">{hidden}'
                                 f'<button class="primary">Approve and sign</button></form> ')
@@ -65,7 +72,7 @@ class PolicyPages:
             who = ("You proposed it: another policy owner approves it." if mine else
                    f"{refused[:1].upper()}{refused[1:]}." if refused and self._owner(me) else
                    f"Proposed by {e(self.member_name(r['author']))}.")
-            out.append(f'<div class="card"><h3>{e(words["title"])}</h3><ul>{lines}</ul>{note}'
+            out.append(f'<div class="card"><h3>{e(words["title"])}</h3><ul>{lines}</ul>{note}{texts}'
                        f'<p class="muted">{who} {e(self._at(r["created_at"]))}</p>{buttons}</div>')
         out.append("</section>")
         return "".join(out)
@@ -80,7 +87,7 @@ class PolicyPages:
         back = hub.policy_href({"kind": kind, "key": key})
         row = hub.db.policy_changes.get(f"{kind}|{key}@{version}") or {}
         if verb == "approve":
-            hub.approve_policy(me, kind, key, version, alone=self._alone_reason(req, f))
+            hub.approve_policy(me, kind, key, version, alone=self._alone_reason(req, f), frames_read=f.get("frames_read") or ())
             said = "approved"
         else:
             hub.withdraw_policy(me, kind, key, version, str(f.get("reason", "")))
@@ -320,6 +327,138 @@ class PolicyPages:
         except Invalid as exc:
             self._render(req, self.page_data_location, error=str(exc), kept=kept)
         return self.page_data_location(req, done="Proposed. A second policy owner approves it.")
+
+    # ------------------------------------------------------------------------------------------ Frames
+    FRAMES_ARE = ("A Frame is context the organization writes in its Frames registry: its words, what it holds to, who its people "
+                  "are. It gives an agent no tool, no access and no record, and Nova's own rules and the step an agent works come "
+                  "before it. An agent is given the copy Nova kept when it was approved, whatever becomes of it in the registry.")
+
+    def _frames_to_read(self, me, changes: list[dict]) -> tuple[str, str]:
+        """The words a change to a list of Frames brings, whole, for whoever approves it, and the inputs that say (in the form
+        that approves) which were on the page. What changed is marked where the Frame was given at another version."""
+        if not self.hub.may_read_frames(me):
+            return "", ""
+        out, read = [], ""
+        for c in changes:
+            if not c["new"]:
+                continue
+            if c.get("broken"):
+                out.append(f'<div class="error" role="status">{e(c["broken"])}</div>')
+                continue
+            read += f'<input type="hidden" name="frames_read" value="{e(c["new"]["sha256"])}">'
+            diff = (f'<details open><summary>What changed since version {e(c["old"]["version"])}</summary>'
+                    f'<pre class="diff">{self._diff(c["diff"])}</pre></details>' if c.get("diff") else "")
+            out.append(f'<div class="section"><h3>{e(framesmod.ref_words(c["new"]))}</h3>{self._unseen_words(c)}{diff}'
+                       f'<details open><summary>Its whole text, as an agent is given it</summary>'
+                       f'<pre class="code">{e(c["text"])}</pre></details></div>')
+        return "".join(out), read
+
+    @staticmethod
+    def _unseen_words(c: dict) -> str:
+        n = c.get("unseen") or 0
+        return ("" if not n else f'<p class="error" role="status">Nova took {n:,} character{"" if n == 1 else "s"} out of it that '
+                                 f'nobody reading it would have seen.</p>')
+
+    def _frames_state(self) -> str:
+        """What Nova knows of the registry, in a line: when it looked last, what it found, and whether it answered."""
+        if not framesmod.is_set():
+            return '<p class="muted">This Nova has no Frames registry now. The Frames in force are given as they were approved.</p>'
+        seen = self.hub.frames_seen()
+        if not seen:
+            return '<p class="muted">Nova has not looked at the registry yet.</p>'
+        when = self._at(seen["at"])
+        if seen.get("error"):
+            return (f'<p class="error" role="status">Nova looked at the registry on {when}: {e(seen["error"])}. The Frames in force '
+                    f'are given as they were approved.</p>')
+        n = len(seen.get("frames") or [])
+        return f'<p class="muted">Nova looked at the registry on {when}: it may read {n} Frame{"" if n == 1 else "s"} there.</p>'
+
+    def _frame_picks(self, now: list[dict], kept: list[str] | None = None) -> str:
+        """A list of Frames to choose from, one choice for each Frame: the version given now, the registry's, or none.
+        ``kept``: what was chosen in a form that was refused."""
+        seen = {f["name"]: f for f in self.hub.frames_seen().get("frames") or []} if framesmod.is_set() else {}
+        given = {r["name"]: r["version"] for r in now}
+        chosen = given if kept is None else dict(x.partition("@")[::2] for x in kept)
+        out = []
+        for name in [*given, *(n for n in seen if n not in given)]:
+            there, versions = seen.get(name), []
+            if name in given:
+                versions.append((given[name], "given now"))
+            if there and there["version"] != given.get(name):
+                versions.append((there["version"], "the registry's version now" if name in given else ""))
+            opts = f'<option value=""{"" if chosen.get(name) else " selected"}>Not given</option>' + "".join(
+                f'<option value="{e(name)}@{e(v)}"{" selected" if chosen.get(name) == v else ""}>Version {e(v)}'
+                f'{" (" + words + ")" if words else ""}</option>' for v, words in versions)
+            about = f'<small class="help">{e(there["description"])}</small>' if there and there["description"] else ""
+            out.append(f'<div class="field"><label>{e(name)}<select name="frame">{opts}</select></label>{about}</div>')
+        return "".join(out) or '<p class="muted">The registry lists no Frame Nova may read.</p>'
+
+    def frame_choices(self, f: dict, now: list[dict]) -> list[str]:
+        """The Frames chosen in a form, as ``name@version``: those given now in the order they are given, then the others."""
+        got = f.get("frame") or []
+        got = [x for x in ([got] if isinstance(got, str) else got) if x]
+        order = {r["name"]: i for i, r in enumerate(now)}
+        return sorted(got, key=lambda x: order.get(x.partition("@")[0], len(order)))
+
+    def frames_words(self, refs: list[dict]) -> str:
+        return ", ".join(framesmod.ref_words(r) for r in refs) or "none"
+
+    def _frames_table(self, me, refs: list[dict]) -> str:
+        rows, may = [], self.hub.may_read_frames(me)
+        for r in refs:
+            try:
+                copy = framesmod.kept(self.hub.db, r)
+            except framesmod.Broken as exc:
+                rows.append(f'<tr><th scope="row">{e(r["name"])}</th><td>{e(r["version"])}</td><td colspan="2"><span '
+                            f'class="error">{e(str(exc))}. No agent it is given to is given work until it is approved again or '
+                            f'taken off the list.</span></td></tr>')
+                continue
+            text = (f'<details><summary>Its text</summary><pre class="code">{e(copy["text"])}</pre></details>' if may else "")
+            rows.append(f'<tr><th scope="row">{e(r["name"])}</th><td>{e(r["version"])}</td><td>{copy["chars"]:,}</td>'
+                        f'<td>{e(copy["description"])}{text}</td></tr>')
+        return ('<div class="tablewrap"><table><thead><tr><th scope="col">Frame</th><th scope="col">Version</th>'
+                '<th scope="col">Characters</th><th scope="col">What it is</th></tr></thead><tbody>'
+                + "".join(rows) + '</tbody></table></div>')
+
+    def page_frames(self, req, error: str = "", done: str = "", kept: list | None = None):
+        me, hub = req["me"], self.hub
+        if not hub.frames_offered():
+            raise NotFound("this Nova has no Frames registry")
+        now, owner = hub.frames_for_all(), self._owner(me)
+        look = ('<form method="post" action="/settings/frames/look" class="filters"><button>Look at the registry now</button></form>'
+                if framesmod.is_set() and hub.may_read_frames(me) else "")
+        own = [m for m in hub.members("agent") if (m["profile"] or {}).get("frames")]
+        rows = "".join(f'<tr><th scope="row"><a href="/team/{e(m["id"])}">{e(m["name"])}</a></th>'
+                       f'<td>{e(self.frames_words(m["profile"]["frames"]))}</td></tr>' for m in own)
+        form = (f'<form method="post" action="/settings/frames/propose" class="card settings stack" style="max-width:760px">'
+                f'<h3>Change what every agent is given</h3>{self._frame_picks(now, kept)}{NOTE}'
+                f'<div class="filters"><button class="primary">Propose the change</button></div></form>' if owner else "")
+        body = (f'{self._flash(error, done, req)}<p class="muted">{e(self.FRAMES_ARE)}</p>{self._view_only(me)}'
+                f'{self._frames_state()}{look}{self._waiting(req, "frames")}'
+                f'<section class="admin-group"><h2>Every agent is given</h2>'
+                + (self._frames_table(me, now) if now else '<p>No Frame is given to every agent.</p>')
+                + f'<p class="muted">In all, an agent is given at most {framesmod.MAX_ALL:,} characters of Frames, and one Frame '
+                  f'is at most {framesmod.MAX_FRAME:,}. Taking one away is approved too: it may hold a limit.</p>{form}</section>'
+                f'<section class="admin-group"><h2>And some agents are given more</h2>'
+                + (f'<div class="tablewrap"><table><thead><tr><th scope="col">Agent</th><th scope="col">Its own Frames</th></tr>'
+                   f'</thead><tbody>{rows}</tbody></table></div>' if rows else '<p>No agent has Frames of its own.</p>')
+                + '<p class="muted">An agent\'s own Frames are chosen on its page. A Frame on both lists is given once: where the two '
+                  'name different versions, the agent is given the one on its own list.</p></section>')
+        return self.layout(req, "Frames", body, crumbs=[("/settings", "Settings"), (None, "Frames")])
+
+    def post_frames(self, req, verb: str):
+        f, hub, me = self.form(req), self.hub, req["me"]
+        if not hub.frames_offered():
+            raise NotFound("this Nova has no Frames registry")
+        if verb == "look":
+            hub.look_at_frames(me)
+            return self.page_frames(req)
+        wanted = self.frame_choices(f, hub.frames_for_all())
+        try:
+            hub.propose_frames(me, wanted, str(f.get("note", "")))
+        except Invalid as exc:
+            self._render(req, self.page_frames, error=str(exc), kept=wanted)
+        return self.page_frames(req, done="Proposed. A second policy owner reads the text and approves it.")
 
 
 def re_split(v) -> list[str]:

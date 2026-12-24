@@ -461,6 +461,58 @@ def _alone(hub, args) -> str:
     return reason
 
 
+def _read_first(hub, before, after, args, command: str) -> list[str]:
+    """The text of each Frame a change brings, printed whole for whoever approves it. Approving takes a second run, with
+    ``--frames-read``: what is approved is what was read."""
+    changes = [c for c in hub.frame_changes(before or [], after or []) if c["new"]]
+    if not changes or args.frames_read:
+        return [c["new"]["sha256"] for c in changes]
+    for c in changes:
+        print(hub.frame_change_words(c, "The agent" if args.cmd == "member" else "Every agent"))
+        if c.get("unseen"):
+            print(f"Nova took {c['unseen']:,} characters out of it that nobody reading it would have seen.")
+        print(c.get("broken") or f"\n{c['text']}")
+        if c.get("diff"):
+            print(f"What changed:\n{c['diff']}\n")
+    raise SystemExit(f"Nothing is approved yet. Once you have read the text above: {command} --frames-read")
+
+
+def cmd_frames(args):
+    """The Frames agents are given: what is in force, what the registry has, and changes to what every agent is given."""
+    hub = build_hub(args)
+    actor = hub.member(args.as_member)
+    if args.sub == "list":
+        for r in hub.frames_for_all():
+            print(f"every agent: {r['name']}@{r['version']}")
+        for m in hub.members("agent"):
+            for r in (m["profile"] or {}).get("frames") or []:
+                print(f"{m['id']}: {r['name']}@{r['version']}")
+        for w in hub.policy_waiting("frames"):
+            print(f"waiting, version {w['version']}, proposed by {w['author']}: " + " ".join(hub.policy_words(w)["lines"]))
+    elif args.sub == "look":
+        seen = hub.look_at_frames(actor)
+        if seen["error"]:
+            raise SystemExit(seen["error"])
+        for f in seen["frames"]:
+            print(f"{f['name']}@{f['version']}: {f['description']}")
+    elif args.sub == "propose":
+        row = hub.propose_frames(actor, args.frame, args.note or "")
+        print(f"proposed version {row['version']}: another policy owner approves it with nova frames approve {row['version']} "
+              f"--as <policy owner>")
+    elif args.sub == "approve":
+        row = hub.db.policy_changes.get(f"frames|everyone@{args.version}")
+        if not row:
+            raise SystemExit("there is no such proposal")
+        read = _read_first(hub, row["payload"].get("was"), row["payload"]["frames"], args,
+                           f"nova frames approve {args.version} --as {args.as_member}")
+        hub.approve_policy(actor, "frames", "everyone", args.version, alone=_alone(hub, args), frames_read=read)
+        print("the Frames every agent is given are in force: " + (", ".join(
+            f"{r['name']}@{r['version']}" for r in hub.frames_for_all()) or "none"))
+    elif args.sub == "withdraw":
+        hub.withdraw_policy(actor, "frames", "everyone", args.version, args.reason or "")
+        print("withdrawn")
+
+
 def cmd_member(args):
     """Add members and change groups, sponsors, profiles and credentials, as a member admin would on the Team page."""
     hub = build_hub(args)
@@ -542,6 +594,8 @@ def cmd_member(args):
             changes["direct_writes"] = args.direct_writes == "yes"
         if args.skill is not None:
             changes["skills"] = args.skill
+        if args.frame is not None or args.no_frames:
+            changes["frames"] = args.frame or []
         out = hub.propose_agent_profile(actor, args.id, changes, args.note or "")
         if out["status"] == "active":  # a pure reduction: it only lets the agent do less
             print(f"version {out['version']} of {args.id}'s profile is in force: it only takes away, so it needs no "
@@ -550,7 +604,10 @@ def cmd_member(args):
             print(f"proposed version {out['version']} of {args.id}'s profile; it takes effect when another policy "
                   f"owner approves it: nova member approve-profile {args.id} {out['version']} --as <policy owner>")
     elif args.sub == "approve-profile":
-        out = hub.approve_agent_profile(actor, args.id, args.version, alone=_alone(hub, args))
+        row = next((v for v in hub.agent_profile_versions(args.id) if v["version"] == args.version), {"profile": {}})
+        read = _read_first(hub, hub.member(args.id)["profile"].get("frames"), row["profile"].get("frames"), args,
+                           f"nova member approve-profile {args.id} {args.version} --as {args.as_member}")
+        out = hub.approve_agent_profile(actor, args.id, args.version, alone=_alone(hub, args), frames_read=read)
         print(f"version {args.version} of {out['name']}'s profile is in force")
     elif args.sub == "withdraw-profile":
         hub.withdraw_agent_profile(actor, args.id, args.version, args.reason or "")
@@ -560,6 +617,7 @@ def cmd_member(args):
             pr = v["profile"]
             print(f"v{v['version']:<3} {v['status']:9} {pr.get('model', ''):14} {pr.get('max_risk', 'low'):6} "
                   f"{', '.join(pr.get('skills', []))}  by {v['author']}"
+                  + (f", Frames {', '.join(r['name'] + '@' + r['version'] for r in pr['frames'])}" if pr.get("frames") else "")
                   + (f", approved by {v['approved_by']}" if v["approved_by"] else ""))
     warn = hub.member_admin_warning()
     if warn and args.sub in ("list", "groups", "approve-groups", "disable", "approve-disable"):
@@ -1608,10 +1666,14 @@ def main(argv=None):
     p.add_argument("--skill", action="append", help="every skill or prompt block it takes (repeat)")
     p.add_argument("--direct-writes", choices=["yes", "no"],
                    help="whether it may change records directly, outside the work it is given (no, unless approved)")
+    p.add_argument("--frame", action="append", metavar="NAME@VERSION", help="every Frame of its own, beside those every agent is "
+                                                                            "given (repeat)")
+    p.add_argument("--no-frames", action="store_true", help="no Frame of its own")
     p.add_argument("--note")
     p = mb.add_parser("approve-profile", help="a policy owner other than its author puts a proposed profile in force")
     p.add_argument("id")
     p.add_argument("version", type=int)
+    p.add_argument("--frames-read", action="store_true", help="you have read the text of the Frames it brings (printed without it)")
     p.add_argument("--alone", metavar="REASON", help="as the organization's owner, approve what you asked for yourself, "
                                                       "giving the reason (kept on the track)")
     p = mb.add_parser("withdraw-profile", help="withdraw or decline a proposed profile")
@@ -1627,6 +1689,24 @@ def main(argv=None):
     for p in mb.choices.values():
         p.add_argument("--as", dest="as_member", required=True)
         p.set_defaults(fn=cmd_member)
+    fr = sub.add_parser("frames", help="the Frames agents are given, from the organization's Frames registry").add_subparsers(
+        dest="sub", required=True)
+    fr.add_parser("list", help="the Frames in force, and a change that waits")
+    fr.add_parser("look", help="look at the registry now, and list what Nova may read there")
+    p = fr.add_parser("propose", help="propose the Frames every agent is given (a second policy owner approves)")
+    p.add_argument("frame", nargs="*", metavar="NAME@VERSION", help="every one of them (none: no Frame for every agent)")
+    p.add_argument("--note")
+    p = fr.add_parser("approve", help="a policy owner other than its author puts a proposed list in force")
+    p.add_argument("version", type=int)
+    p.add_argument("--frames-read", action="store_true", help="you have read the text of the Frames it brings (printed without it)")
+    p.add_argument("--alone", metavar="REASON", help="as the organization's owner, approve what you asked for yourself, "
+                                                      "giving the reason (kept on the track)")
+    p = fr.add_parser("withdraw", help="withdraw or decline a proposed list")
+    p.add_argument("version", type=int)
+    p.add_argument("--reason")
+    for p in fr.choices.values():
+        p.add_argument("--as", dest="as_member", required=True, help="the member doing this")
+        p.set_defaults(fn=cmd_frames)
     p = sub.add_parser("export", help="export every record of a type, or the whole organization, to files (a policy owner)")
     p.add_argument("--as", dest="as_member", required=True, help="the policy owner making the export")
     g = p.add_mutually_exclusive_group(required=True)
