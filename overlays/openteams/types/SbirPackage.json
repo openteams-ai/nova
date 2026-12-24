@@ -215,6 +215,24 @@
       "show": false
     },
     {
+      "remark": "a file of the submission's own record, not one of the package's documents: it is never sent, has no page limit and no field to fill, and is not released",
+      "name": "dossier",
+      "label": "Deep research (internal, not checked by a person)",
+      "type": "attachment",
+      "accept": ["docx"],
+      "by": "workflow",
+      "show": "record.dossier != null",
+      "help": "what the analyst agent found on the web and in the company's documents for this proposal, before it filled the documents. It is internal: it is no part of the submission and is never sent to the agency"
+    },
+    {
+      "name": "dossier_note",
+      "label": "About the deep research",
+      "type": "text",
+      "by": "workflow",
+      "show": "record.dossier_note != null and record.dossier_note != ''",
+      "help": "who made the deep research, when, and which areas were finished; or why there is none"
+    },
+    {
       "name": "portal_checklist",
       "label": "Typed into the portal",
       "type": "table",
