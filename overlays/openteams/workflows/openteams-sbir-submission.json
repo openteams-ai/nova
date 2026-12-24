@@ -137,7 +137,18 @@
           "in_parts": {
             "over": "provider:openteams-sbir-research-areas.areas",
             "key": "section",
-            "notes": ["questions", "summary", "findings", "evidence", "fit", "against", "use", "open", "sources", "pages"],
+            "notes": [
+              "questions",
+              "summary",
+              "findings",
+              "evidence",
+              "fit",
+              "against",
+              "use",
+              "open",
+              "sources",
+              "pages"
+            ],
             "calls": 40,
             "prompts": 5,
             "chars": 40000,

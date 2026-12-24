@@ -124,7 +124,20 @@
             "Who would use the result day to day, and what would they have to change?",
             "Which words, goals and measures does the agency itself use for success?"
           ],
-          "words": ["agency", "mission", "program", "office", "customer", "user", "end user", "objective", "problem", "significance", "relevance", "background"]
+          "words": [
+            "agency",
+            "mission",
+            "program",
+            "office",
+            "customer",
+            "user",
+            "end user",
+            "objective",
+            "problem",
+            "significance",
+            "relevance",
+            "background"
+          ]
         },
         {
           "id": "awards",
@@ -134,7 +147,18 @@
             "What came of them: a Phase II, a product, a paper, or nothing?",
             "Is anybody being paid to do this now, and how would this proposal differ from their work?"
           ],
-          "words": ["award", "prior", "previous", "contract", "grant", "phase", "awardee", "related work", "similar", "past"]
+          "words": [
+            "award",
+            "prior",
+            "previous",
+            "contract",
+            "grant",
+            "phase",
+            "awardee",
+            "related work",
+            "similar",
+            "past"
+          ]
         },
         {
           "id": "state-of-art",
@@ -145,7 +169,19 @@
             "Which benchmarks, data sets or test methods does the field accept?",
             "How far is the topic's target from what has been shown?"
           ],
-          "words": ["state of the art", "technical", "research", "performance", "accuracy", "benchmark", "literature", "innovation", "baseline", "technology", "results"]
+          "words": [
+            "state of the art",
+            "technical",
+            "research",
+            "performance",
+            "accuracy",
+            "benchmark",
+            "literature",
+            "innovation",
+            "baseline",
+            "technology",
+            "results"
+          ]
         },
         {
           "id": "approach",
@@ -156,7 +192,23 @@
             "What experiment, prototype or measure in this phase would convince the agency to go on?",
             "What does the approach need that is hard to get: data, equipment, access, skills?"
           ],
-          "words": ["approach", "method", "work plan", "task", "feasibility", "risk", "mitigation", "objective", "milestone", "deliverable", "design", "prototype", "test", "experiment", "architecture"]
+          "words": [
+            "approach",
+            "method",
+            "work plan",
+            "task",
+            "feasibility",
+            "risk",
+            "mitigation",
+            "objective",
+            "milestone",
+            "deliverable",
+            "design",
+            "prototype",
+            "test",
+            "experiment",
+            "architecture"
+          ]
         },
         {
           "id": "compliance",
@@ -167,7 +219,21 @@
             "What rights does the agency take in data and software, and what must be marked or claimed?",
             "Which eligibility and ownership rules does this solicitation add?"
           ],
-          "words": ["standard", "security", "compliance", "data rights", "certification", "regulation", "export control", "intellectual property", "eligibility", "human subjects", "privacy", "foreign", "license"]
+          "words": [
+            "standard",
+            "security",
+            "compliance",
+            "data rights",
+            "certification",
+            "regulation",
+            "export control",
+            "intellectual property",
+            "eligibility",
+            "human subjects",
+            "privacy",
+            "foreign",
+            "license"
+          ]
         },
         {
           "id": "competition",
@@ -178,7 +244,17 @@
             "Who else is likely to propose or to sell to this agency, and what do they have that the company does not?",
             "Would the agency rather buy something that exists?"
           ],
-          "words": ["competitor", "competition", "product", "alternative", "vendor", "price", "advantage", "commercial", "existing"]
+          "words": [
+            "competitor",
+            "competition",
+            "product",
+            "alternative",
+            "vendor",
+            "price",
+            "advantage",
+            "commercial",
+            "existing"
+          ]
         },
         {
           "id": "market",
@@ -189,7 +265,20 @@
             "Which program of record, partner or funding line could carry it past Phase II?",
             "What has made similar awards reach the market, or not?"
           ],
-          "words": ["market", "commercialization", "transition", "customer", "revenue", "sales", "partner", "investment", "phase ii", "phase iii", "business", "dual use"]
+          "words": [
+            "market",
+            "commercialization",
+            "transition",
+            "customer",
+            "revenue",
+            "sales",
+            "partner",
+            "investment",
+            "phase ii",
+            "phase iii",
+            "business",
+            "dual use"
+          ]
         },
         {
           "id": "cost",
@@ -200,7 +289,25 @@
             "Which roles and qualifications does the work need, and which must be with the company itself?",
             "Which share of the work may be subcontracted, and which costs are not allowed?"
           ],
-          "words": ["cost", "budget", "rate", "labor", "hours", "schedule", "staff", "personnel", "key personnel", "principal investigator", "subcontract", "equipment", "travel", "month", "duration", "indirect", "fee"]
+          "words": [
+            "cost",
+            "budget",
+            "rate",
+            "labor",
+            "hours",
+            "schedule",
+            "staff",
+            "personnel",
+            "key personnel",
+            "principal investigator",
+            "subcontract",
+            "equipment",
+            "travel",
+            "month",
+            "duration",
+            "indirect",
+            "fee"
+          ]
         }
       ]
     }
@@ -480,7 +587,12 @@
       "profile": {
         "model": "anthropic/claude-sonnet-5-5",
         "max_risk": "low",
-        "skills": ["openteams-sbir-review", "openteams-sbir-dossier", "openteams-sbir-fill", "openteams-sbir-solicitation"],
+        "skills": [
+          "openteams-sbir-review",
+          "openteams-sbir-dossier",
+          "openteams-sbir-fill",
+          "openteams-sbir-solicitation"
+        ],
         "thinking": "high"
       }
     },

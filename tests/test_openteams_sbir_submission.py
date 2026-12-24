@@ -288,7 +288,7 @@ def test_the_analyst_is_shown_the_topic_in_full_the_batch_s_kept_review_and_the_
     assert chunk["document"].startswith("Document/") and chunk["form"]
     step_context = firm.workflow(WF)[0].step("fill").context
     assert set(step_context) == {"provider:dms-next-to-fill", "provider:openteams-sbir-topic", "provider:openteams-sbir-kept-review", "provider:openteams-sbir-facts",
-                                 "provider:openteams-sbir-dossier", "provider:openteams-sbir-dossier-notes"}
+                                 "provider:openteams-sbir-dossier", "provider:openteams-sbir-dossier-notes", "unsaved.comment"}
 
 
 def own_review(h, markdown, numbers=("DEMO-C01-01",), bare=False):
