@@ -298,7 +298,7 @@ def test_the_researcher_s_group_is_in_no_list_that_reads_and_its_step_is_the_onl
     assert BOT not in team.pack.internet["comments"] and set(team.pack.internet["only"][BOT]) == {"search", "fetch", "mcp:public-data"}
     assert "files" not in next(e for e in team.pack.models["hosted"] if BOT in e["agents"])
     templates = team._lib.pages.space_roles(templates=True)
-    assert BOT not in templates and team._lib.pages.space_roles(templates=False) == [*templates, BOT]
+    assert BOT not in templates and team._lib.pages.space_roles(templates=False) == [*templates, BOT, "sbir-reviewer"]
     assert team.roles_of(BOT) == [BOT] or set(team.roles_of(BOT)) == {BOT}
 
 
