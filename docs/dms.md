@@ -416,9 +416,13 @@ nothing: it is marked **intentionally left blank**, with why.
   on (`dms-package-left`) and whoever approves it (`dms-still-to-fill`). The release signature covers the marks.
 - **The release** releases it with the others, as it is marked, so that the record is whole. It is not part of what is sent,
   has no yearly review, and nobody is asked to read it. Revised later, it is a draft again and the mark comes off there.
+- **A template says when a document is needed**: *Needed only when* (`needed_when`, one line) on a document of the template, empty
+  for one that is always needed. A document made from it keeps it. While nobody has written in such a document, the chunk
+  `dms-next-to-fill` gives of it holds those words (`needed_when`) and a line of the form says it may be left blank instead, so
+  that whoever fills the package decides first whether it applies.
 - **An agent** starts neither workflow. The automation of a workflow's own step may mark a document for the agent that decided it
   (`left_blank.mark(engine, actor, ref, reason, by, run_id)`), and `left_blank.agent_refusal(hub, ref)` says, in words, why it may
-  not: the document is always needed, a person changed it, a field of it was filled by anyone but Nova from a record, or a person
+  not: the document is always needed (its template says nothing of when), a person changed it, a field of it was filled by anyone but Nova from a record, or a person
   took the mark off it before.
 
 ## Write a body into a template's place (version 40)

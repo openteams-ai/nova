@@ -270,6 +270,17 @@
     },
     {
       "remark": [
+        "needed_when: written on a document of a template and carried to each document made from it (dms.use-template), as it was in the",
+        "released revision. Empty, the document is always needed: only a person marks it as left blank (lib/left_blank.py)"
+      ],
+      "name": "needed_when",
+      "label": "Needed only when",
+      "type": "string",
+      "max_length": 300,
+      "help": "for a document of a template that is not always needed: when it is, in one line (a partner outside the company takes part). An agent that fills a package made from the template may then leave the document blank, with a reason. Leave it empty for one that is always needed"
+    },
+    {
+      "remark": [
         "left_blank: the mark that a document of a package is intentionally left blank (lib/left_blank.py): the words its title carries.",
         "by: written by dms-leave-blank and dms-needed-after-all, or by a step's automation for an agent, never typed. It is no note:",
         "the package's release signature covers which of its documents are left blank, and why"

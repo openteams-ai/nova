@@ -478,6 +478,9 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     how many a person answers (they are not in ``form``, and a line under the lines of the form says so). ``found`` is False, and ``form`` says every field is filled, when
     none is left, and False for a record that is not a document package.
 
+    ``needed_when`` is there for a document its template says is needed only at times and that nobody has written in (dms 84): when
+    it is needed, in the template's words, and a line of the form says that it may be left blank instead.
+
     The words in ``form`` and ``digest`` are the organization's own: its template's titles and guidance, and what its documents
     already hold. They are not words from outside.
 
@@ -498,6 +501,9 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
         return {**none, "package": name, "form": f"Every field of {name} is filled: there is nothing left to fill."}
     how = {"empty": "empty", "guidance": "shows the template's guidance"}
     lines = [f"Document {got['key']} {got['title']}".strip() + f": {len(got['fields'])} of its fields to fill."]
+    if got.get("needed_when"):
+        lines.append(f'The template says this document is needed only when: "{got["needed_when"]}". Nobody has written in it, so it may '
+                     f"be left blank instead, with the reason, when it is plain that it is not needed.")
     for f in got["fields"]:
         near = f' \u2014 near: "{f["context"]}"' if f.get("context") else ""
         guide = f' \u2014 guidance: "{f["guidance"]}"' if f.get("guidance") else ""   # last: a reader finds it at the end of the line
@@ -517,7 +523,8 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
             "tags": [f["key"] for f in got["fields"]],
             "digest": lib.package_fields.package_digest(   # noqa: F821
                 hub, ref, cap=lib.package_fields.DIGEST_CHARS, current=got["document"]),   # noqa: F821
-            "left": got["left"], **({"person_left": got["person_left"]} if "person_left" in got else {})}
+            "left": got["left"], **({"needed_when": got["needed_when"]} if got.get("needed_when") else {}),
+            **({"person_left": got["person_left"]} if "person_left" in got else {})}
 
 
 provide_next_to_fill.per_visit = True

@@ -1003,7 +1003,11 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
     ``documents_left``: ``person_left`` counts the fields of the whole package that a person answers and are not filled yet
     (marked ones too), and is in the answer only for a package that has definitions. A package whose template has no workbook
     gives what it always gave. The definitions are read from the template's own file: the caller has checked that the member it
-    works for reaches the package."""
+    works for reaches the package.
+
+    ``needed_when`` (dms 84) is in the answer only for a document its template says is needed only at times, while nobody has
+    written in it: when it is needed, in the template's words. Whoever fills the package decides first whether it is, and
+    :func:`left_blank.mark` marks one that is not."""
     chunk, left, documents, person = None, 0, 0, 0
     defs = definitions_of(hub, pkg)
     for ref, doc in counted_documents(hub, pkg):
@@ -1029,6 +1033,8 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
                                **({"guidance": f["guidance"]} if f.get("guidance") else {}), **({"definition": said} if said else {}),
                                **({"figure": True} if f.get("figure") else {})})
             chunk = {"document": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": fields}
+            if doc.get("needed_when") and not lib.left_blank.agent_refusal(hub, ref, doc):   # noqa: F821
+                chunk["needed_when"] = " ".join(str(doc["needed_when"]).split())
     if chunk is None:
         return None
     return {**chunk, "left": left, "documents_left": documents, **({"person_left": person} if defs else {})}
