@@ -373,6 +373,32 @@ class PolicyPages:
         n = len(seen.get("frames") or [])
         return f'<p class="muted">Nova looked at the registry on {when}: it may read {n} Frame{"" if n == 1 else "s"} there.</p>'
 
+    def _frames_news(self, me, refs: list[dict], form: bool = False) -> str:
+        """Where the registry is ahead of a list, or lists a Frame no more: said, with what changed, and that nothing changes by
+        itself. ``form``: with one button that proposes every such version together, since a proposal takes the place of the one
+        before it (the organization's list, while no change to it waits; an agent's own is chosen in its form)."""
+        out, may, take = [], self.hub.may_read_frames(me), {}
+        for n in self.hub.frames_news(refs):
+            old = framesmod.ref_words(n["old"])
+            if n.get("gone"):
+                out.append(f'<div class="section"><h3>{e(n["name"])}</h3><p>The registry no longer lists it to Nova. Agents are '
+                           f'still given {e(old)}, as it was approved, until it is taken off the list.</p></div>')
+                continue
+            words = f'<p>Agents are given {e(old)}, and still are until another version is proposed and approved.</p>'
+            c = n.get("change") or {}
+            if n.get("error") or c.get("broken"):
+                more = f'<p class="error" role="status">It cannot be proposed: {e(n.get("error") or c["broken"])}.</p>'
+            else:
+                more = (f'{self._unseen_words(c)}<details><summary>What changed since version {e(n["old"]["version"])}</summary>'
+                        f'<pre class="diff">{self._diff(c.get("diff") or "")}</pre></details>' if may else "")
+                take[n["name"]] = n["version"]
+            out.append(f'<div class="section"><h3>The registry has {e(n["name"])} at version {e(n["version"])}</h3>{words}{more}</div>')
+        if form and take and not self.hub.policy_waiting("frames"):
+            picks = "".join(f'<input type="hidden" name="frame" value="{e(r["name"])}@{e(take.get(r["name"], r["version"]))}">' for r in refs)
+            out.append(f'<form method="post" action="/settings/frames/propose" class="filters">{picks}<button>Propose '
+                       f'{"version " + e(*take.values()) if len(take) == 1 else "these versions"}</button></form>')
+        return "".join(out)
+
     def _frame_picks(self, now: list[dict], kept: list[str] | None = None) -> str:
         """A list of Frames to choose from, one choice for each Frame: the version given now, the registry's, or none.
         ``kept``: what was chosen in a form that was refused."""
@@ -428,14 +454,19 @@ class PolicyPages:
         look = ('<form method="post" action="/settings/frames/look" class="filters"><button>Look at the registry now</button></form>'
                 if framesmod.is_set() and hub.may_read_frames(me) else "")
         own = [m for m in hub.members("agent") if (m["profile"] or {}).get("frames")]
+        def behind(m) -> str:
+            said = [f'the registry {"no longer lists " + n["name"] if n.get("gone") else "has " + n["name"] + " at version " + n["version"]}'
+                    for n in hub.frames_news(m["profile"]["frames"])]
+            return f'<div class="muted small">{e("; ".join(said))}: see its page</div>' if said else ""
         rows = "".join(f'<tr><th scope="row"><a href="/team/{e(m["id"])}">{e(m["name"])}</a></th>'
-                       f'<td>{e(self.frames_words(m["profile"]["frames"]))}</td></tr>' for m in own)
+                       f'<td>{e(self.frames_words(m["profile"]["frames"]))}{behind(m)}</td></tr>' for m in own)
         form = (f'<form method="post" action="/settings/frames/propose" class="card settings stack" style="max-width:760px">'
                 f'<h3>Change what every agent is given</h3>{self._frame_picks(now, kept)}{NOTE}'
                 f'<div class="filters"><button class="primary">Propose the change</button></div></form>' if owner else "")
         body = (f'{self._flash(error, done, req)}<p class="muted">{e(self.FRAMES_ARE)}</p>{self._view_only(me)}'
                 f'{self._frames_state()}{look}{self._waiting(req, "frames")}'
                 f'<section class="admin-group"><h2>Every agent is given</h2>'
+                + self._frames_news(me, now, form=owner)
                 + (self._frames_table(me, now) if now else '<p>No Frame is given to every agent.</p>')
                 + f'<p class="muted">In all, an agent is given at most {framesmod.MAX_ALL:,} characters of Frames, and one Frame '
                   f'is at most {framesmod.MAX_FRAME:,}. Taking one away is approved too: it may hold a limit.</p>{form}</section>'

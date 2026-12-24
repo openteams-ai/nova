@@ -7214,6 +7214,7 @@ class Engine:
 
     # ------------------------------------------------------------------ clock work a module brings (TICKS)
     CLOCK_ACTOR = {"id": "clock", "kind": "automation", "name": "Nova", "status": "active"}
+    FRAMES_TICK = "core.frames"
     TICK_FAILS = 3  # failures in a row that raise the escalation role's notice
 
     def _module_ticks(self, now_utc: datetime) -> list[str]:
@@ -7226,6 +7227,8 @@ class Engine:
         A function that raises stops nothing: ``_tick_failed``. Returns the ids that ran."""
         hub = self.hub
         table = dict(getattr(hub.pack, "ticks", None) or {}) if hub.pack else {}
+        if frames.is_set():   # the core's own: whether the registry has a newer version of a Frame agents are given
+            table[self.FRAMES_TICK] = {"every": 3600, "run": lambda hub, now: hub.look_at_frames(self.CLOCK_ACTOR)}
         ran = []
         for tid in sorted(table):
             if hub.module_problems.get(tid.partition(".")[0]):

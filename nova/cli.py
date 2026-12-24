@@ -493,6 +493,9 @@ def cmd_frames(args):
         seen = hub.look_at_frames(actor)
         if seen["error"]:
             raise SystemExit(seen["error"])
+        for name, new in sorted((seen.get("newer") or {}).items()):
+            print(f"agents are given another version of {name} than the registry's {new['version']}"
+                  + (f": {new['error']}" if new.get("error") else "; propose it to change that"))
         for f in seen["frames"]:
             print(f"{f['name']}@{f['version']}: {f['description']}")
     elif args.sub == "propose":

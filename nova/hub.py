@@ -6006,6 +6006,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise Invalid(f"version {row['version']} is no longer proposed")
             self.db.members.set(mid, {"profile": profile})
             self._settle_approval(f"profile:{mid}")
+            self._settle_newer()
             self._list_hosted(actor, mid, profile, row, extra)
             self.track.append(actor, "agent.profile_approved", member_ref(mid),
                               data={"version": row["version"], "source_sha256": digest, "asked_by": row["author"],

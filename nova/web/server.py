@@ -6438,7 +6438,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        f'{" checked" if prof.get("settle") else ""}> It settles its questions before it answers'
                        f'</label><p class="muted">It keeps a list of the questions it has to settle, shown as '
                        f'its progress, and is asked to carry on, a few times at most, while one is open.</p></fieldset>'
-                       f'{source_words.form(hub, me, prof.get("answer_sources"))}{self._own_frames(m, prof)}'
+                       f'{source_words.form(hub, me, prof.get("answer_sources"))}{self._own_frames(me, m, prof)}'
                        f'<label>Why (for the reviewer)<input name="note" placeholder="what the change is for"></label>'
                        f'<button>Propose the change</button></form>')
         versions = hub.agent_profile_versions(mid)
@@ -6463,7 +6463,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                        f'</tbody></table></div></details>')
         return out
 
-    def _own_frames(self, m, prof) -> str:
+    def _own_frames(self, me, m, prof) -> str:
         """The part of an agent's form that chooses the Frames of its own, with what it is given besides. Nothing where this Nova
         has no Frames."""
         hub = self.hub
@@ -6474,7 +6474,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'<p class="muted">{e(self.FRAMES_ARE)} Every agent is given: {e(self.frames_words(everyone))} '
                 f'(<a href="/settings/frames">Frames</a>, under Settings). A Frame on both lists is given once: where the two name '
                 f'different versions, this agent is given the one chosen here.</p>{self._frames_state()}'
-                f'{self._frame_picks(prof.get("frames") or [])}</fieldset>')
+                f'{self._frames_news(me, prof.get("frames") or [])}{self._frame_picks(prof.get("frames") or [])}</fieldset>')
 
     def _member_admin_forms(self, me, m) -> list[str]:
         hub, mid, out = self.hub, m["id"], []

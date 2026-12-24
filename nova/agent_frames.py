@@ -77,8 +77,10 @@ class FramesMixin:
 
     # ------------------------------------------------------------------ what the registry has
     def frames_seen(self) -> dict:
-        """What the last look at the registry found: ``{"at", "error", "frames": [{"name", "version", "description"}]}``, ``{}``
-        before the first. A look that failed keeps the list of the one before it."""
+        """What the last look at the registry found: ``{"at", "error", "frames": [{"name", "version", "description"}], "newer":
+        {name: {"version", "sha256" or "error"}}}``, ``{}`` before the first. A look that failed keeps what the one before it
+        found. ``newer``: a Frame agents are given that the registry has at another version, whose text Nova keeps to show what
+        changed (``error``: why it cannot be given)."""
         return self.db.get_setting(self.FRAMES_SEEN, {}) or {}
 
     def look_at_frames(self, actor: dict) -> dict:
@@ -87,12 +89,89 @@ class FramesMixin:
             from .hub import Denied
             raise Denied("Nova looks at the Frames registry for whoever may propose or approve a Frame")
         seen = {**self.frames_seen(), "at": utcnow(), "error": ""}
+        told = seen.get("newer") or {}
         try:
             seen["frames"] = frames.look()
         except frames.FramesError as exc:
             seen["error"] = str(exc)
-        self.db.set_setting(self.FRAMES_SEEN, seen)
+        else:
+            seen["newer"] = self._newer_frames(seen["frames"], told)
+        with self.db:
+            self.db.set_setting(self.FRAMES_SEEN, seen)
+            for name, new in (seen.get("newer") or {}).items():
+                if (told.get(name) or {}).get("version") != new["version"]:
+                    self._tell_of_newer(actor, name, new)
+            self._settle_newer()
         return seen
+
+    def _given_at(self) -> dict[str, dict[str, list[str]]]:
+        """Every Frame on a list, with the versions it is given at and who has each: "" for the list of every agent, an agent's
+        id for its own."""
+        out: dict[str, dict[str, list[str]]] = {}
+        lists = [("", self.frames_for_all())] + [(m["_id"], (m.get("profile") or {}).get("frames") or [])
+                                                 for m in self.db.members.find({"kind": "agent"}, sort="_id")]
+        for who, refs in lists:
+            for r in refs:
+                out.setdefault(r["name"], {}).setdefault(r["version"], []).append(who)
+        return out
+
+    def _newer_frames(self, listed: list[dict], told: dict) -> dict:
+        """The Frames on a list that the registry has at another version than one of those in force. The text of each is read
+        and kept, once, so what changed can be shown; keeping it gives it to nobody."""
+        there, out = {f["name"]: f["version"] for f in listed}, {}
+        for name, versions in self._given_at().items():
+            version, before = there.get(name), told.get(name) or {}
+            if version is None or set(versions) == {version}:
+                continue
+            if before.get("version") == version and before.get("sha256"):
+                out[name] = before
+                continue
+            try:
+                out[name] = {"version": version, "sha256": frames.keep(self.db, frames.fetch(name, version), "clock")["sha256"]}
+            except frames.FramesError as exc:   # said, and tried again at the next look
+                out[name] = {"version": version, "error": str(exc)}
+        return out
+
+    def _tell_of_newer(self, actor: dict, name: str, new: dict) -> None:
+        """One notice to each policy owner that the registry has another version, once for each version. It changes nothing."""
+        given = self._given_at().get(name) or {}
+        seq = self.track.append(actor, "frames.newer", f"frame:{name}", data={
+            "name": name, "version": new["version"], "given": sorted(given), **({"sha256": new["sha256"]} if new.get("sha256") else {})})
+        self._settle_approval(f"frame:{name}")   # the notice of the version before it
+        self._tell_approvers(self.engine.CLOCK_ACTOR, seq, set(), f"The Frames registry has {name} at version {new['version']}",
+                             f"Agents are given version {', '.join(sorted(given))}, and still are: nothing changes until the new "
+                             f"version is proposed and approved. What changed is on Settings under Frames.",
+                             "/settings/frames", waits=f"frame:{name}")
+
+    def _settle_newer(self) -> None:
+        """The notices of a newer version are answered once no list is behind the registry any more."""
+        newer, given = self.frames_seen().get("newer") or {}, self._given_at()
+        for row in self.db.items.find({"kind": "notice", "status": {"$in": ["open", "claimed"]},
+                                       "output.waits": {"$regex": "^frame:"}}, fields=["output"]):
+            name = row["output"]["waits"].removeprefix("frame:")
+            if name not in newer or not set(given.get(name) or {}) - {newer[name]["version"]}:
+                self._settle_approval(f"frame:{name}")
+
+    def frames_news(self, refs: list[dict]) -> list[dict]:
+        """What the last look says of the Frames on a list: ``{"name", "old", "version"}`` for one the registry has at another
+        version, with ``change`` (as :meth:`frame_changes` gives it) or ``error``, and ``{"name", "old", "gone": True}`` for one
+        it lists no more. Nothing without a registry, or before a look."""
+        seen = self.frames_seen() if frames.is_set() else {}
+        listed = {f["name"] for f in seen.get("frames") or []}
+        newer, out = seen.get("newer") or {}, []
+        for r in refs if "frames" in seen else []:
+            new = newer.get(r["name"])
+            if r["name"] not in listed:
+                if len(listed) < frames.MAX_LISTED:   # a list cut at its most says nothing of what is not on it
+                    out.append({"name": r["name"], "old": r, "gone": True})
+            elif new and new["version"] != r["version"]:
+                n = {"name": r["name"], "old": r, "version": new["version"]}
+                if new.get("sha256"):
+                    n["change"] = self.frame_changes([r], [{"name": r["name"], "version": new["version"], "sha256": new["sha256"]}])[0]
+                else:
+                    n["error"] = new.get("error") or ""
+                out.append(n)
+        return out
 
     # ------------------------------------------------------------------ a list, checked
     def _frames_named(self, raw, actor: dict, now: list[dict]) -> list[dict]:
@@ -175,6 +254,7 @@ class FramesMixin:
         refs = self._check_frames(p["frames"])
         self._frames_fit_everyone(refs)   # an agent's own list may have grown since
         self.db.set_setting(self.AGENT_FRAMES, refs)
+        self._settle_newer()
         self.track.append(actor, "agents.frames_changed", "organization:main",
                           data={"before": now, "after": refs, "asked_by": row["author"]})
 
