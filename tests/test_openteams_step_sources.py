@@ -44,7 +44,7 @@ def listed(h, item):
     return got, [line.split(" | ") for line in got["body"].splitlines() if " | " in line and "Each line:" not in line]
 
 
-def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and_only_the_deep_research_reads_the_web(firm):
+def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and_the_same_steps_alone_the_web(firm):
     h = firm
     spec = [{"kind": "type", "type": "Document", "in_use": True}]
     batch, submission = h.workflow("openteams-sbir-batch")[0], h.workflow("openteams-sbir-submission")[0]
@@ -54,19 +54,19 @@ def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and
     others = [s for wf in (batch, submission) for s in wf.steps if s.role != "sbir-analyst"]
     assert others and not any(s.sources for s in others)    # the people's steps name none
     assert "dms" in [m.id for m in h.pack.modules]
-    # the analyst may search and fetch, and a step gives it only what the step names: the deep research alone does (#464)
+    # the web too, in those steps and no other of its own (#464; tests/test_openteams_sbir_analyst_web.py): and it does without where the server has none
     analyst = h.member(AGENT)
     assert set(web_access.only_of(h.pack, AGENT)) == {"search", "fetch", "mcp:public-data"}
-    for wf in (batch, submission):
-        assert all(web_access.step_tools(h, analyst, s) == [] for s in wf.steps if s.role == "sbir-analyst" and s.id != "dossier")
-    assert {t["kind"] for t in web_access.step_tools(h, analyst, submission.step("dossier"))} == {"fetch"}   # no search is set up here
+    for wf, ids in ((batch, {"review", "redo"}), (submission, {"dossier", "fill"})):
+        assert {s.id for s in wf.steps if s.role == "sbir-analyst" and web_access.step_tools(h, analyst, s)} == ids
+        assert all(s.internet_optional for s in wf.steps if s.id in ids - {"dossier"})   # without the web a submission goes past its deep research
     assert h.may_read(analyst, "Document") and h.may_read(analyst, "SbirBatch")   # documents, as a grant: the batches are company documents too (owner's decision 2026-12-10)
 
 
-def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_is_for_and_only_the_deep_research_reads_the_web(firm):
+def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_is_for_and_no_step_of_a_person_has_any(firm):
     """The company's own words reach the analyst only through the step's sources, as the person the step is for may read them,
-    and never through a web tool: only the deep research of a submission lists internet tools, and the steps people take
-    name no sources (nothing of the documents is offered to anyone who is not the agent)."""
+    and no step names both the sources and an agent other than the analyst: the researcher's step, which searches the web, names none, and
+    the steps people take name neither sources nor web tools (nothing of the documents is offered to anyone who is not the agent)."""
     h = firm
     analyst_profile(h)
     released_submission_template(h)
@@ -80,7 +80,7 @@ def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_
             by_step[(wid, sid)] = h.workflow(wid)[0].step(sid)
     for wid, wf in (("openteams-sbir-batch", h.workflow("openteams-sbir-batch")[0]), ("openteams-sbir-submission", h.workflow("openteams-sbir-submission")[0])):
         for st in wf.steps:
-            assert bool(st.internet) == (st.id in ("dossier", "research")), (wid, st.id)   # the researcher's, which is given no sources, and the deep research
+            assert bool(st.internet) == (st.role in ("sbir-analyst", "sbir-researcher")), (wid, st.id)
             assert bool(st.sources) == (st.role == "sbir-analyst"), (wid, st.id)
     assert all(st.sources == [{"kind": "type", "type": "Document", "in_use": True}] for st in by_step.values())
     # a live item of each kind of drafting step: the submission's fill, and the batch's review (made again by a redraft)
@@ -89,7 +89,7 @@ def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_
     h.engine.claim(analyst, draft)
     view = h.engine.context(analyst, draft)
     assert [t["name"] for t in view["sources"]["tools"]] == ["sources_search", "sources_read", "sources_list"] and view["sources"]["of"] == [DOC]
-    assert "internet" not in view
+    assert [t["name"] for t in view["internet"]["tools"]] == ["web_fetch"]   # this server has no search set up, and the public server lists nothing here (the fixture)
     assert "provider:openteams-sbir-pages" not in view["context"]
     assert {"provider:dms-next-to-fill", "provider:openteams-sbir-kept-review", "provider:openteams-sbir-topic"} <= set(view["context"])
     assert h.engine.sources_person(h.db.runs.get(run["id"]), h.workflow("openteams-sbir-submission")[0].step("fill"))["id"] == "ethan"

@@ -5,6 +5,10 @@
     "at the top of it) or by the folder it sits in: its owner and its parent are one record, as a document's are. A folder",
     "has no review and no signature; whoever may write controlled documents makes one, renames it and moves it, and each move is",
     "on the track as any write is.",
+    "lifecycle: a folder goes through no stages: it is there (active) until it is removed. Only an empty folder of a template or a",
+    "document package that is a draft is removed (code dms.folder-removable). It is put aside, never erased: it leaves the tree, the",
+    "lists, the places offered, and what the next release signature covers and a new package is made from, and its versions stay, so an",
+    "earlier released revision still reads back as it was signed. A folder made before it had a status holds none and is active",
     "owner: not hidden: a folder is listed and searched as any record is",
     "navigator: the column beside a document, a folder or a space lists the document spaces, then the open space's folders and",
     "documents, and no other kind of page"
@@ -53,8 +57,34 @@
       "target": ["DocumentFolder"],
       "by": "workflow",
       "help": "the folder this one was made from, when a template or a folder was used to make it"
+    },
+    {
+      "remark": "show: said by where it is (in the tree, or removed), so it is not on the form or the page",
+      "name": "status",
+      "type": "choice",
+      "choices": ["active", "removed"],
+      "show": false
     }
   ],
+  "lifecycle": {
+    "field": "status",
+    "initial": "active",
+    "gone": ["removed"],
+    "transition": [
+      {
+        "from": ["active"],
+        "to": "removed",
+        "label": "Remove folder",
+        "confirm": "Remove the folder {title}? It leaves the tree and is not in the next release. A revision already released keeps it.",
+        "check": [
+          {
+            "remark": "code: it holds nothing, and it is in a template or a document package that is a draft",
+            "code": "dms.folder-removable"
+          }
+        ]
+      }
+    ]
+  },
   "check": [
     {
       "remark": "code: a folder in a folder is owned by it; a folder at the top of a space is owned by that space",

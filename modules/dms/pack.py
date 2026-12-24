@@ -455,6 +455,10 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     \u2014 choices: "..." \u2014 source: "..."`` (each part only when the definition gives it), ``\u2014 figure: allowed`` for a field
     that can take a figure under it (:func:`word_figures.room`), and last, for a field whose guidance can be
     read, `` \u2014 guidance: "<its guidance words>"`` (always the end of the line);
+    when a field of the chunk can take a figure, ``figure_tags`` lists those that can and ``figure_guide`` says how to draw
+    one (``lib.figures.GUIDE``), once, after the fields; neither is there when none can. The guide is a text of its own, not
+    the end of ``form``: a prompt that has to be cut to its model's window cuts each long text from its end, and lines of
+    the form are read as the template's words;
     ``tags`` are the fields' tags in order; ``digest`` the values filled so far (cut at 12,000 characters): the document being
     filled first, then what the documents say alike, then the others (see :func:`package_digest`);
     ``left`` the fields still to fill in the whole package; for a package whose template defines its fields, ``person_left`` too,
@@ -494,8 +498,10 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     if person:
         lines.append(f"{person} more field{'' if person == 1 else 's'} of {name} {'is' if person == 1 else 'are'} for a person to answer: "
                      f"they are not listed here, and you leave them alone.")
+    takes = [f["key"] for f in got["fields"] if f.get("figure")]
     return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
-            "form": "\n".join(lines), "tags": [f["key"] for f in got["fields"]],
+            "form": "\n".join(lines), **({"figure_tags": takes, "figure_guide": lib.figures.GUIDE} if takes else {}),   # noqa: F821
+            "tags": [f["key"] for f in got["fields"]],
             "digest": lib.package_fields.package_digest(   # noqa: F821
                 hub, ref, cap=lib.package_fields.DIGEST_CHARS, current=got["document"]),   # noqa: F821
             "left": got["left"], **({"person_left": got["person_left"]} if "person_left" in got else {})}
@@ -797,6 +803,9 @@ def check_folder_tree(record: dict, hub, before=None) -> list[str]:
         out.append("A document or folder at the top is kept in a document space: pick the space, or the folder it goes in.")
     if out or not owner or "/" not in owner:
         return out
+    held_by = hub.records.read(*owner.split("/", 1))
+    if held_by is not None and hub.is_gone(held_by):
+        return [f"{hub.title(held_by)} was removed: keep it in another folder."]
     rt = hub.record_type_for_reading(record.get("resourceType") or "")
     if rt is None:
         return out
@@ -813,6 +822,32 @@ def check_folder_tree(record: dict, hub, before=None) -> list[str]:
                 return [f"This folder holds {hub.key_of(r) or r}, so it is not moved into {hub._package_name(inside)}: a "
                         f"package holds documents and folders, never another package."]
     return out
+
+
+def check_folder_removable(record: dict, hub) -> list[str]:
+    """dms.folder-removable, on the move that removes a folder: it is in a template or a document package that is a draft, and
+    it holds nothing. What was put aside in it (a folder removed, a draft discarded) counts as nothing; whatever else it owns,
+    of any kind, is said by how many there are."""
+    pkg = hub.package_of(record, hub.record_type_for_reading(record.get("resourceType") or "DocumentFolder"))
+    if pkg is None:
+        return [schema.Sentence("Only a folder in a template or a document package is removed, and this one is in neither.")]
+    if pkg.hold != "editable":
+        name, state = hub._package_name(pkg), schema.mid_sentence(pkg.rt.state_label(pkg.state))
+        return [schema.Sentence(hub.package_lock_words(pkg) if pkg.hold in ("locked", "frozen") else
+                                f"{name} is {state}: a folder is removed only while what it is in is a draft.")]
+    below = hub.owned_directly(f"{record['resourceType']}/{record['id']}") if record.get("id") else []
+    held: dict[str, int] = {}
+    for rec in (hub.records.read_many(below) if below else {}).values():
+        if not hub.is_gone(rec):
+            held[rec["resourceType"]] = held.get(rec["resourceType"], 0) + 1
+    if not held:
+        return []
+    words = []
+    for t in sorted(held):
+        rt = hub.record_type_for_reading(t)
+        words.append(f"{held[t]} {schema.mid_sentence(rt.label if held[t] == 1 else rt.plural or rt.label) if rt else t}")
+    said = ", ".join(words[:-1]) + (" and " if len(words) > 1 else "") + words[-1]
+    return [schema.Sentence(f"It still holds {said}: move {'it' if sum(held.values()) == 1 else 'them'} out first.")]
 
 
 def check_never_released(record: dict, hub, before=None) -> list[str]:
@@ -840,7 +875,7 @@ def check_template_ready(record: dict, hub, before=None) -> list[str]:
     return []
 
 
-CHECKS = {"dms.folder-tree": check_folder_tree, "dms.template-ready": check_template_ready,
+CHECKS = {"dms.folder-tree": check_folder_tree, "dms.folder-removable": check_folder_removable, "dms.template-ready": check_template_ready,
           "dms.never-released": check_never_released, "dms.page-address": check_page_address,
           "dms.template-file": lib.template_check.check_template_file,   # noqa: F821 - lib/template_check.py: a .dotx, .xltx or .potx upload
           "dms.package-filled": lib.package_fields.check_package_filled}   # noqa: F821 - lib/package_fields.py: every field filled

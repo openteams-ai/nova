@@ -121,6 +121,8 @@ FUNCTIONS = {
                                "(the refs their reach lists), and a place is shown only after that",
     ("nova/web/outline.py", "__init__"): "warms the read memo for the nodes of an outline Hub.outline already built "
                                          "for the member (reach and redact applied); nothing is shown from it",
+    ("nova/web/outline.py", "aside"): "a row of an outline the member already sees: the raw copy is what its moves are "
+                                      "judged on (as _record_moves), and the words are the row's own record's",
     ("nova/web/records_pages.py", "_back_adders"): "reads the record the page was opened on (through read_record) only "
                                                    "to know whether it takes new records; a yes or no, never shown",
     ("nova/web/records_pages.py", "record_link"): "reads the record only after _record_closed has asked may_read and reach "

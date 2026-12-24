@@ -38,6 +38,8 @@ MAX_POINTS = 60             # x labels in a bar or line chart, tasks in a Gantt 
 MAX_SERIES = 6
 PNG_PER_UNIT = 3            # PNG pixels for each unit of the drawing: about 300 to the inch at a page's text width
 MAX_PNG_SIDE = 4000         # pixels of the PNG's longer side
+PAGE_WIDTH_PT = 468.0       # a page's text width, in points: how wide a figure is placed, unless its room is narrower
+PAGE_HEIGHT_PT = 612.0      # and the tallest it can be there (a letter page less its margins and the caption's half inch)
 
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
@@ -57,23 +59,26 @@ GUIDE = """\
 Drawing a figure
 
 Pick the kind by what the figure shows:
-- svg: a flow, an architecture or a concept. You design it yourself.
+- svg: a flow, an architecture or a concept of up to about eight boxes. You design it yourself.
 - chart: numbers (bar, line) and schedules (gantt). Nova draws it from a JSON spec:
   {"type": "bar", "x": ["North", "South"], "y_label": "Hours", "series": [{"name": "Today", "values": [12, 9]}]}
   {"type": "line", ...the same keys...}
   {"type": "gantt", "tasks": [{"name": "Trial", "start": 1, "end": 3, "group": "Phase 1"},
    {"name": "Go live", "at": 4, "milestone": true}]}   (start, end, at: month numbers or ISO dates)
-- dot: only for a graph with too many nodes to place by hand.
+- dot: a graph with more boxes than that; Graphviz places them. Say rankdir=TB when a left-to-right graph
+  would be wide. Boxes, colours and type are set for you: say only what marks one box, such as
+  [style="rounded,filled" fillcolor="#1f5fbf" fontcolor=white] on the main one. No image, file or URL attributes.
 
 Every figure:
 - One idea per figure. Use the words of the text around it, and the same names.
 - No title inside: the caption is under the figure.
 
 An svg figure:
-- 3 to 7 boxes. Canvas: viewBox="0 0 680 H", width="680", height="H"; 680 units is the page's text width.
-  White background; font-family="Helvetica, Arial, sans-serif" on the <svg> element.
-- Colours: ink #17324d, muted text #5b6675, blue #1f5fbf, pale blue fill #eef3fb, teal #2a8c82,
-  amber #e0a030, grey #c9d1da, grid #e3e8ee.
+- 3 to 8 boxes. Canvas: viewBox='0 0 680 H', width='680', height='H'; 680 units is the page's text width.
+  H is at most 880, the page's height; most figures need 150 to 400.
+  White background; font-family='Helvetica, Arial, sans-serif' on the <svg> element.
+- Colours, which must read in black and white too: ink #17324d, muted text #5b6675, blue #1f5fbf,
+  pale blue fill #eef3fb, teal #2a8c82, amber #e0a030, grey #c9d1da, grid #e3e8ee.
 - Text: labels 14 to 16, notes 12.5, never under 12.
 - A label is about 0.56 x font-size wide for each character (bold 0.6). Leave 12 units of padding on each
   side of it inside its box. Too long: widen the box, or write a second <text> line under the first.
@@ -81,19 +86,19 @@ An svg figure:
 - Arrows: muted (#5b6675), small heads, straight or with square turns, never across a box or any text.
   Leave 40 units or more between boxes that an arrow joins.
 - Set sizes and places with attributes: no <style>, no dominant-baseline. To centre a line of text in a box,
-  use text-anchor="middle" with y = the box's middle + 5.
+  use text-anchor='middle' with y = the box's middle + 5.
 - No scripts, links, images or references to anything outside the file.
 
 Example:
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 186" width="680" height="186" font-family="Helvetica, Arial, sans-serif">
-<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b6675"/></marker></defs>
-<rect width="680" height="186" fill="#ffffff"/>
-<g fill="#eef3fb" stroke="#1f5fbf" stroke-width="1.5"><rect x="20" y="24" width="170" height="80" rx="9"/><rect x="490" y="24" width="170" height="80" rx="9"/></g>
-<rect x="255" y="24" width="170" height="80" rx="9" fill="#1f5fbf"/>
-<g text-anchor="middle" font-size="15" font-weight="bold" fill="#17324d"><text x="105" y="59">Request</text><text x="575" y="59">Work plan</text><text x="340" y="59" fill="#ffffff">Triage</text></g>
-<g text-anchor="middle" font-size="12.5" fill="#5b6675"><text x="105" y="83">a form or an email</text><text x="575" y="83">one owner for each job</text><text x="340" y="83" fill="#dce8fa">checked and ranked</text></g>
-<g fill="none" stroke="#5b6675" stroke-width="1.5" marker-end="url(#head)"><path d="M190 64H253"/><path d="M425 64H488"/><path d="M340 104V144H105V106" stroke-dasharray="5 4"/></g>
-<text x="222" y="163" text-anchor="middle" font-size="12.5" fill="#5b6675">asks for missing details</text>
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 680 186' width='680' height='186' font-family='Helvetica, Arial, sans-serif'>
+<defs><marker id='head' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='7' markerHeight='7' orient='auto'><path d='M0 0L10 5L0 10z' fill='#5b6675'/></marker></defs>
+<rect width='680' height='186' fill='#ffffff'/>
+<g fill='#eef3fb' stroke='#1f5fbf' stroke-width='1.5'><rect x='20' y='24' width='170' height='80' rx='9'/><rect x='490' y='24' width='170' height='80' rx='9'/></g>
+<rect x='255' y='24' width='170' height='80' rx='9' fill='#1f5fbf'/>
+<g text-anchor='middle' font-size='15' font-weight='bold' fill='#17324d'><text x='105' y='59'>Request</text><text x='575' y='59'>Work plan</text><text x='340' y='59' fill='#ffffff'>Triage</text></g>
+<g text-anchor='middle' font-size='12.5' fill='#5b6675'><text x='105' y='83'>a form or an email</text><text x='575' y='83'>one owner for each job</text><text x='340' y='83' fill='#dce8fa'>checked and ranked</text></g>
+<g fill='none' stroke='#5b6675' stroke-width='1.5' marker-end='url(#head)'><path d='M190 64H253'/><path d='M425 64H488'/><path d='M340 104V144H105V106' stroke-dasharray='5 4'/></g>
+<text x='222' y='163' text-anchor='middle' font-size='12.5' fill='#5b6675'>asks for missing details</text>
 </svg>
 """
 
@@ -186,6 +191,33 @@ def _check_dot(source: str) -> bytes:
     return data
 
 
+# How a graph looks unless its source says otherwise: GUIDE's boxes, colours and type, given to ``dot`` as defaults. Sizes are
+# points on the page (_page_wide).
+_DOT_LOOK = (
+    "-Gfontname=Helvetica", "-Gfontsize=9.5", "-Gfontcolor=#5b6675", "-Gcolor=#c9d1da", "-Gnodesep=0.32", "-Granksep=0.42",
+    "-Glabeljust=l", "-Gstyle=rounded",
+    "-Nshape=box", "-Nstyle=rounded,filled", "-Nfillcolor=#eef3fb", "-Ncolor=#1f5fbf", "-Npenwidth=1.1", "-Nfontname=Helvetica",
+    "-Nfontsize=10.5", "-Nfontcolor=#17324d", "-Nmargin=0.17,0.1", "-Nheight=0.42", "-Nwidth=0.95",
+    "-Ecolor=#5b6675", "-Epenwidth=1.1", "-Earrowsize=0.7", "-Efontname=Helvetica", "-Efontsize=9", "-Efontcolor=#5b6675")
+
+
+def _page_wide(svg: bytes) -> bytes:
+    """A drawing narrower than a page's text in the middle of a white one as wide: a figure is placed as wide as its room, and
+    three boxes drawn 100 points wide would otherwise fill the page. One as wide, or of no known size, is left as it is."""
+    root = ET.fromstring(svg)
+    box, wide = _view_box(root), _length(root.get("width"))
+    wide = wide * .75 if wide else None      # pixels to points
+    if not box or not wide or wide >= PAGE_WIDTH_PT:
+        return svg
+    w = box[2] * PAGE_WIDTH_PT / wide
+    x = box[0] - (w - box[2]) / 2
+    root.set("viewBox", f"{x:.2f} {box[1]:.2f} {w:.2f} {box[3]:.2f}")
+    root.set("width", f"{PAGE_WIDTH_PT:g}pt")
+    root.insert(0, ET.Element(f"{{{SVG_NS}}}rect", {"x": f"{x:.2f}", "y": f"{box[1]:.2f}", "width": f"{w:.2f}",
+                                                    "height": f"{box[3]:.2f}", "fill": "#ffffff"}))
+    return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
+
+
 def _draw_dot(source: str, timeout: float | None) -> bytes:
     data = _check_dot(source)
     exe = shutil.which("dot")
@@ -193,7 +225,7 @@ def _draw_dot(source: str, timeout: float | None) -> bytes:
         raise _NoGraphviz("Graphviz is not installed on this server (the dot program was not found), so a DOT figure cannot be "
                           "drawn. Give the figure as a chart spec or SVG instead, or ask an administrator to install Graphviz.")
     limit = DOT_TIMEOUT if timeout is None else timeout
-    proc = subprocess.Popen([exe, "-Tsvg"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    proc = subprocess.Popen([exe, "-Tsvg", *_DOT_LOOK], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             env={}, shell=False, start_new_session=True)
     try:
         out, err = proc.communicate(data, timeout=limit)
@@ -549,7 +581,11 @@ def _draw_xy(spec: dict, kind: str) -> bytes:
                 x0 = left + slot * i + (slot - group) / 2 + k * (bar + gap)
                 body.append(f'<path class="bar" d="{_bar_path(x0, bar, base, y(v))}" fill="{_SERIES[k]}"/>')
                 if valued:
-                    notes.append(_txt(x0 + bar / 2, y(v) + (15 if v < 0 else -6), said(v), 12.5, "middle"))
+                    at, wide = y(v) + (15 if v < 0 else -6), _width(said(v), 12.5) + 2
+                    if any(at - 11 < y(t) < at + 2 for t, _ in ticks):      # a grid line would run through the number
+                        notes.append(f'<rect class="clear" x="{x0 + bar / 2 - wide / 2:.1f}" y="{at - 10.5:.1f}" width="{wide:.1f}" '
+                                     f'height="12" fill="#ffffff"/>')
+                    notes.append(_txt(x0 + bar / 2, at, said(v), 12.5, "middle"))
         body.append(_line(left, base, CHART_WIDTH - _MARGIN, base, "#8a95a3"))
         body += notes
     else:
@@ -828,11 +864,29 @@ def _view_box(root) -> tuple[float, float, float, float] | None:
     return tuple(got)
 
 
+_PLAIN_SIZE = re.compile(r"(\d{1,4}\.\d{1,6})(px)?")
+_SIZE_SAID = re.compile(r"((?:^|;)\s{0,9}font-size\s{0,9}:\s{0,9})(\d{1,4}\.\d{1,6})(?=(?:px)?\s{0,9}(?:;|$))", re.I)
+
+
+def _whole_sizes(root) -> None:
+    """Every text size to its nearest whole number. Collabora draws letters at whole sizes only but places them by the size
+    said, so text of 10.5 in the middle of a box would stand right of the middle in the PNG. They are drawn no differently."""
+    def whole(n: str) -> str:
+        return str(max(1, int(float(n) + .5)))
+    for el in root.iter():
+        said = _PLAIN_SIZE.fullmatch((el.get("font-size") or "").strip())
+        if said:
+            el.set("font-size", whole(said[1]))
+        if "font-size" in (el.get("style") or "").lower():
+            el.set("style", _SIZE_SAID.sub(lambda m: m[1] + whole(m[2]), el.get("style")))
+
+
 def _print_copy(svg: bytes) -> bytes:
     """A copy of the cleaned ``svg`` for the converter, sized so that its PNG has :data:`PNG_PER_UNIT` pixels for each unit
     of the drawing (of its viewBox, when it has one), at most :data:`MAX_PNG_SIDE` on a side. ``svg`` itself when its size
-    cannot be known."""
+    cannot be known. Its text has whole sizes (:func:`_whole_sizes`)."""
     root = ET.fromstring(svg)
+    _whole_sizes(root)
     box, w, h = _view_box(root), _length(root.get("width")), _length(root.get("height"))
     if box and w and h:
         k = PNG_PER_UNIT * max(box[2] / w, box[3] / h)
@@ -1119,11 +1173,13 @@ def _judge(root, width_pt: float) -> list[str]:
         label = _quoted(line["label"])
         if canvas:
             x, y, w, h = canvas
-            points = line["size"] * width_pt / w
+            tall = h * width_pt / w > PAGE_HEIGHT_PT       # too tall for the page as wide as this: placed smaller
+            scale = PAGE_HEIGHT_PT / h if tall else width_pt / w
+            points = line["size"] * scale
             if 0 < points < MIN_PRINT_PT:
-                need = math.ceil(8 * w / width_pt / line["unit"] * 2) / 2
+                need = math.ceil(8 / scale / line["unit"] * 2) / 2
                 small.append(f"The text {label} would print at {points:.1f} pt, too small to read: give it a font size of at "
-                             f"least {need:g}, or make the drawing narrower.")
+                             f"least {need:g}, or make the drawing {'shorter' if tall else 'narrower'}.")
         if not line["placed"]:
             continue
         if canvas:
@@ -1198,17 +1254,21 @@ def _drawn(kind: str, source, timeout: float | None) -> bytes:
     if not isinstance(source, str):
         raise FigureError("A figure's source must be text.")
     if kind == "dot":
-        return clean_svg(_draw_dot(source, timeout))
+        return _page_wide(clean_svg(_draw_dot(source, timeout)))
     return clean_svg(_draw_chart(source) if kind == "chart" else source)
 
 
-def check(kind: str, source, width_pt: float = 468) -> list[str]:
+def check(kind: str, source, width_pt: float = 468, *, timeout: float | None = None) -> list[str]:
     """What is wrong with a figure, in words whoever wrote its source can act on, before it goes into anything: why
     :func:`draw` would refuse it, else the :func:`problems` of the drawing placed ``width_pt`` points wide. No PNG is made,
     so nothing is sent to Collabora. A DOT figure on a server with no Graphviz, or one that cannot run it, has no problem
-    here (:func:`draw` says it): that is not the writer's to fix. It raises for nothing."""
+    here (:func:`draw` says it): that is not the writer's to fix. ``timeout``: the seconds ``dot`` may take, when less than
+    :data:`DOT_TIMEOUT`. It raises for nothing."""
     try:
-        return problems(_drawn(kind, source, None), width_pt)
+        found = problems(_drawn(kind, source, timeout), width_pt)
+        if str(kind).strip().lower() == "chart" and any("make the drawing shorter" in p for p in found):
+            return ["The chart is taller than a page, so its text would print too small to read: give it fewer tasks, or shorter names."]
+        return found       # (a chart's writer sets no font size)
     except (_NoGraphviz, OSError):
         return []
     except FigureError as e:

@@ -6,6 +6,7 @@ checked here, never executed.
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date, datetime
 
@@ -20,7 +21,8 @@ FOR_A_PERSON = "for a person: "
 # A step's guard says a problem is to be fixed if it can be, and is not worth refusing the answer a second time for, by
 # starting it with this (a figure drawn badly beside words that are fine): an agent is refused for it once, in the words
 # without the mark, and its next answer on that take of the work is taken with it, for the step's own action to deal
-# with what is still wrong. Nobody else is refused for it (``Engine._to_refuse``).
+# with what is still wrong. Nobody else is refused for it (``Engine._to_refuse``). An answer refused for nothing else says so
+# beside its problems (``Invalid.once``), and Nova's runner does not count it as one of the two it asks for.
 ONCE = "once: "
 REF = re.compile(r"[A-Za-z][A-Za-z0-9_]*/[A-Za-z0-9_.-]+")
 
@@ -226,7 +228,8 @@ def coerce(fields: list[dict], raw: dict, ctx: dict | None = None, *, model: boo
             continue
         try:
             if typ in ("text", "string", "member"):
-                val = str(val).strip()
+                # an answer that should be JSON written as text may come as the object itself: its JSON, not Python's words for it
+                val = json.dumps(val, ensure_ascii=False) if typ == "text" and isinstance(val, dict) else str(val).strip()
                 if typ == "string" and "\n" in val:
                     val = " ".join(val.split())
                 limit = f.get("max_length") or (20000 if typ == "text" else 500)

@@ -444,7 +444,7 @@ def dossier_text(listed: list[dict], overall: dict[str, str]) -> str:
     research = _lb().research
     out = [f"# {SUMMARY_HEADING}"]
     for name, head in OVERALL.items():
-        out += [f"## {head}", research._for_word(overall.get(name) or "The agent did not write this.")]
+        out += [f"## {head}", research.for_word(overall.get(name) or "The agent did not write this.")]
     for a in (a for a in listed if a["parts"]):
         out.append(f"# {research._escaped(a['name'])}")
         n = len(a["gone"]) + len(a["lost"])
@@ -454,7 +454,7 @@ def dossier_text(listed: list[dict], overall: dict[str, str]) -> str:
         for name, head in NOTES.items():
             if name in a["parts"]:
                 words = a["parts"][name]
-                out += [f"## {head}", research._for_word(research._questions(words) if name == "questions" else words)]
+                out += [f"## {head}", research.for_word(research._questions(words) if name == "questions" else words)]
     unfinished = [a for a in listed if a["missing"]]
     if unfinished:
         out += [f"# {UNFINISHED_HEADING}", "\n".join(
@@ -601,13 +601,13 @@ def provide_notes(engine, run, step, member) -> dict:
 provide_notes.per_visit = True
 
 
-def addresses_of(hub, ref: str) -> set[str]:
-    """The addresses the submission's saved research names, in the forms they may be written again: what a note of the fill may give as the
-    page a fact rests on."""
+def addresses_of(hub, ref: str) -> dict[str, str]:
+    """The addresses the submission's saved research names, each by the ways it may be written again (``sbir_research.known``): what a note of
+    the fill may give as the page a fact rests on."""
     from nova import web_access
     pkg = hub.records.read(*ref.split("/", 1)) if hub is not None and ref.startswith("SbirPackage/") else None
     got = read_back(hub, pkg) if pkg else None
-    return web_access.known_addresses(json.dumps(got, ensure_ascii=False).replace("\\n", "\n")) if got else set()
+    return _lb().research.known(web_access.addresses_in(got)) if got else {}
 
 
 # --------------------------------------------------------------------------------------------------------- stand-in

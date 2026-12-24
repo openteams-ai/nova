@@ -286,7 +286,6 @@ MAX_ROW_PART = 8000     # characters of one part kept in a topic's row (a part o
 MARKDOWN_HEAD = re.compile(r"^[ \t]*#+[ \t]*", re.M)
 IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)|!\[")
 HTML = re.compile(r"</?[A-Za-z!?][^>]*>")
-LINK = re.compile(r"\[([^\[\]\n]*)\]\(\s*<?([^)\s>]*)>?[^)\n]*\)")
 
 
 def _item_of(run) -> tuple[str, bool] | None:
@@ -301,29 +300,34 @@ def _item_of(run) -> tuple[str, bool] | None:
     return None
 
 
-def _plain(text, allowed: set) -> str:
-    """The analyst's words for a part as a document holds them: a heading mark at the start of a line is taken off (the headings are
-    Nova's own: a part cannot start a section of its own or look like another topic's), a picture and a raw HTML tag are left out, and a
-    link to an address the solicitations did not give is kept as its words alone (``allowed``: the addresses they gave, as ``guards._norm``
-    reads them). Nothing else changes."""
-    g = _lb().guards
-
-    def link(m):
-        return m.group(0) if m.group(2).startswith("#") or g._norm(m.group(2)) in allowed else m.group(1)
-    return LINK.sub(link, HTML.sub("", IMAGE.sub("", MARKDOWN_HEAD.sub("", str(text or ""))))).strip()
+def _again(run) -> bool:
+    """Whether the draft being written is the redraft."""
+    return bool((_item_of(run) or ("", False))[1])
 
 
-def scratch_sections(hub, run, batch: dict, ids: list[str]) -> list[dict]:
+def _plain(text, allowed: dict) -> tuple[str, list[str]]:
+    """The analyst's words for a part as a document holds them, and the addresses taken out of them: a heading mark at the start of a line
+    is taken off (the headings are Nova's own: a part cannot start a section of its own or look like another topic's), a picture and a raw
+    HTML tag are left out, and an address that is not in ``allowed`` (``sbir_research.known``) is replaced by words that say a source could not be
+    confirmed (``sbir_research.cited``). Nothing else changes."""
+    r = _lb().research
+    return r.cited(HTML.sub("", r.AUTOLINK.sub(r"\1", IMAGE.sub("", MARKDOWN_HEAD.sub("", str(text or ""))))), allowed, bare_names=False)
+
+
+def scratch_sections(hub, run, batch: dict, ids: list[str], at: str = "") -> list[dict]:
     """What the analyst kept for each topic of the batch, from the scratchpad of its work: ``[{"topic": the topic's id, "title",
-    "parts": {note: words}}]`` in the batch's order, for the topics whose section holds every part of :data:`NOTES` (the runner asks for
+    "parts": {note: words}, "gone": [(note, an address taken out)]}]`` in the batch's order. An address stays when the agencies gave it or
+    the analyst opened that page at the step the review is from, and in ``matches``, which is for the company's documents, only when the agencies gave it.
+    ``at``: the step, for an answer that is not done yet. They are given for the topics whose section holds every part of :data:`NOTES` (the runner asks for
     each, and lists a topic that lacks one as not assessed). Empty when the work has no scratchpad (a person wrote the review by hand)."""
     from nova import scratch as pad
-    got = _item_of(run)
-    if not got:
+    got = ((run["steps"].get(at) or {}).get("item"), at == "redo") if at else _item_of(run)
+    if not got or not got[0]:
         return []
     iid, again = got
     rows = batch.get("topics") or []
-    allowed = {_lb().guards._norm(a) for a in _lb().collect.snapshot_links(hub, batch)}
+    given = _lb().research.known(_lb().collect.snapshot_addresses(hub, batch))
+    allowed = {**_opened(hub.engine, run, again), **given}
     held = {}
     for sec in (pad.get(hub, iid).get("sections") or {}).values():
         held[str(sec.get("name") or "").casefold()] = {p["name"]: str(p.get("text") or "") for p in (sec.get("parts") or {}).values()}
@@ -331,8 +335,17 @@ def scratch_sections(hub, run, batch: dict, ids: list[str]) -> list[dict]:
     for ident, row in zip(ids, rows):
         parts = held.get(_lb().providers.section_name(ident, again).casefold())
         if parts and all(parts.get(n, "").strip() for n in NOTES):
-            out.append({"topic": ident, "title": _one(row.get("title")), "parts": {n: _plain(parts[n], allowed) for n in NOTES}})
+            said = {n: _plain(parts[n], given if n == "matches" else allowed) for n in NOTES}
+            out.append({"topic": ident, "title": _one(row.get("title")), "parts": {n: words for n, (words, _) in said.items()},
+                        "gone": [(n, a) for n, (_, gone) in said.items() for a in gone]})
     return out
+
+
+def _opened(engine, run, again: bool) -> dict:
+    """The pages the analyst opened for the review (``again``: for the redraft), by ``sbir_research.known``: as the hub has them while the work
+    is at that step, and after it those the automation that wrote the draft kept in its own answer (``opened``)."""
+    kept = (run.get("ctx") or {}).get("write-draft-again" if again else "write-draft") or {}
+    return {**_lb().research.known(kept.get("opened") or []), **_lb().research.opened_in(engine, run, "redo" if again else "review")}
 
 
 def _first_word(text, choices: tuple[str, ...]) -> str | None:
@@ -355,7 +368,7 @@ def _section_text(sec: dict, level: str = "###") -> str:
     """One topic's section of the review: a heading with its id and title, then each part under its own bold heading, the words as the
     analyst wrote them."""
     head = f"{level} {sec['topic']}" + (f": {sec['title']}" if sec.get("title") else "")
-    return head + "".join(f"\n\n**{NOTES[n]}**\n\n{sec['parts'][n]}" for n in NOTES)
+    return head + "".join(f"\n\n**{NOTES[n]}**\n\n{_lb().research.for_word(sec['parts'][n])}" for n in NOTES)
 
 
 def _review_text(batch: dict, params: dict, notes: list[dict], ids: list[str], heading: bool = True, sections: list[dict] | None = None) -> str:
@@ -425,8 +438,12 @@ def act_write_draft(engine, run, step, params, actor):
     notes = section_notes(sections) if sections else _assessments(params.get("assessments"))
     shape = {"template": _lb().templates.titles(hub)["summary"], "values": _lb().templates.batch_values(hub, batch),
              "places": {"review": _review_text(batch, params, notes, ids, heading=False, sections=sections)}}
-    return _write_draft(engine, run, actor, ref, _review_text(batch, params, notes, ids, sections=sections), _one(batch.get("title"), "SBIR batch"),
-                        params, "the lead", "review", shape)
+    out = _write_draft(engine, run, actor, ref, _review_text(batch, params, notes, ids, sections=sections), _one(batch.get("title"), "SBIR batch"),
+                       params, "the lead", "review", shape)
+    # the pages it opened and its sections cite: the hub knows them only until the work moves on, and the keep reads the sections again
+    cites = "\n".join(w for sec in sections for w in sec["parts"].values())
+    opened = [a for a in dict.fromkeys(_opened(engine, run, _again(run)).values()) if a in cites]
+    return {**out, **({"opened": opened} if opened else {})}
 
 
 def readable(hub, text: str) -> str:

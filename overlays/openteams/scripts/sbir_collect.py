@@ -153,6 +153,12 @@ def snapshot_links(hub, batch: dict) -> set:
     return {x for x in out if x}
 
 
+def snapshot_addresses(hub, batch: dict) -> set:
+    """Every address the agencies gave: those of :func:`snapshot_links` and those in the words of the solicitations and their topics."""
+    from nova import web_access
+    return snapshot_links(hub, batch) | set(web_access.addresses_in(snapshot_of(hub, batch)))
+
+
 # ---------------------------------------------------------------------------------------------------- the clock's work
 def why(exc) -> str:
     """A read's failure in words, with nothing the service wrote repeated beyond a few cleaned words."""

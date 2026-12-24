@@ -27,7 +27,7 @@ from builders import openteams as ob
 from builders.openteams import openteams_org
 from conftest import item_for, make_doc, quiet, snapshot_hub
 from openteams_people import add_people, install_with_people
-from nova import engine as engmod, keep, pack as packmod, remarks, schema, web_access, workflows
+from nova import engine as engmod, keep, mcp_client, pack as packmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
 from nova.web.server import App, make_handler
@@ -67,6 +67,7 @@ def firm(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv(web_access.ENV, "1")
     web_access.forget_tools()
+    monkeypatch.setattr(mcp_client, "list_tools", lambda server, **kw: [])   # the public awards and papers server is not started: a test that wants its tools lists them
 
     def build(h):
         try:
@@ -476,7 +477,7 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert "openteams.sbir-collect" in m.ticks and m.ticks["openteams.sbir-collect"]["every"] >= 30
     assert {"openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review"} <= set(m.outside_read)
     pack = SimpleNamespace(outside_read={k: "x" for k in ("openteams-sbir-batch", "openteams-sbir-topic", "openteams-sbir-kept-review", "openteams-sbir-research-topics")}, outside={}, unread=m.unread,
-                           unread_read=m.unread_read, internet={"agents": ["x"], "mcp": []})
+                           unread_read=m.unread_read, internet=m.internet)
     life = {"openteams-sbir-batch": {"draft", "review", "released", "retiring", "superseded", "discarded"},   # the controlled document's statuses
             "openteams-sbir-submission": {"drafting", "review", "approved", "released", "withdrawn"}}       # the package's
     for wid in ("openteams-sbir-batch", "openteams-sbir-submission"):
@@ -507,13 +508,13 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=81"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=83"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
     assert agent["profile"]["max_risk"] == "low" and agent["profile"]["thinking"] == "high"
     assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-fill", "openteams-sbir-solicitation"]
-    assert "sbir-analyst" in overlay["internet"]["agents"] and overlay["internet"]["only"]["sbir-analyst"] == ["fetch"]
+    assert "sbir-analyst" in overlay["internet"]["agents"] and overlay["internet"]["only"]["sbir-analyst"] == ["search", "fetch", "mcp:public-data"]
     assert overlay["internet"]["comments"]["agents"] == ["sbir-analyst"]
     assert any("sbir-analyst" in h["agents"] for h in overlay["models"]["hosted"])
     for m in members.values():
@@ -1190,7 +1191,8 @@ def test_the_analyst_s_review_is_written_into_the_batch_s_word_document_as_a_dra
     batch is marked as an agent's words written after it read outside ones. The lead then keeps it, asks for another, or drops it."""
     ref = reviewed(firm)
     run = run_of(firm, ref, "openteams-sbir-batch")
-    assert run["ctx"]["review"]["by"] == AGENT and run["ctx"]["review"]["outside"]["kind"] == "words"
+    # "web": the step gives the agent the web (#464); this one's stand-in made no call to it, so the note below names no page
+    assert run["ctx"]["review"]["by"] == AGENT and run["ctx"]["review"]["outside"] == {**run["ctx"]["review"]["outside"], "kind": "web", "web": 0}
     b = read(firm, ref)
     assert b["status"] == "draft" and stop(firm, ref) == "to-keep" and not b.get("body")
     assert b["file"]["name"] == "SBIR topics December 2026.docx" and b["file"]["contentType"] == word(firm).DOCX
@@ -1636,7 +1638,7 @@ def test_an_sme_has_one_row_of_work_for_each_submission_the_package_gives_its_ke
     for number, sme in (("DEMO-C01-01", "ethan"), ("DEMO-N02-01", "chloe")):
         pkg = pref(firm, number)
         assert read(firm, pkg)["no_task"] is True
-        assert {r["workflow_id"] for r in firm.engine.runs(record=pkg, limit=5)} == {WF}   # the submission's own work; the package itself asks no one for anything
+        assert {r["workflow_id"] for r in firm.engine.runs(record=pkg, limit=5)} - {"follow-notice"} == {WF}   # the submission's own work (and the word to who follows it that no deep research was made); the package itself asks no one for anything
         assert not [i for i in rows(sme) if i["step_id"] == "finish"]                       # no task for the SME while the analyst agent fills
         docs = [d for d in firm.records.search("Document", limit=None) if schema.ref_of(d.get("owned_by") or {}) == pkg]
         assert docs, "the package holds the documents made from the template"

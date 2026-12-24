@@ -21,6 +21,8 @@ EXPECTED = {
     "openteams.sbir-write-dossier": ["argument", "risks", "contradictions", "decisions", "agent", "by_kind", "comment", "outside"],
     "openteams.sbir-write-profile": ["profile", "gaps", "agent", "by_kind", "outside"],
     "openteams.sbir-supersede-profile": ["by"],
+    "openteams.sbir-pick-research": [],
+    "openteams.sbir-write-research": ["overview", "gaps", "agent", "by_kind", "outside"],
     "openteams.sbir-write-table": ["record", "file", "field", "columns", "key", "key_extra", "place", "heading", "size", "make"],
     "openteams.sbir-read-assignees": ["record", "file", "field", "column", "group", "key", "key_extra", "title", "none", "missing",
                                       "refusal"],

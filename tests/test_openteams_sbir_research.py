@@ -50,7 +50,7 @@ class Web:
         self.asked.append(("fetch", url))
         if url not in self.pages:
             raise internet.InternetError("no such page")
-        return {"url": url, "title": "A page", "text": self.pages[url]}
+        return {"url": url, "status": 200, "content_type": "text/html", "title": "A page", "text": self.pages[url]}
 
 
 def add_researcher(h):
@@ -227,7 +227,8 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
     def looked(when):
         for r in refs:
             rtype, rid = r.split("/", 1)
-            assert not team.can(bot, "view", r), (when, r)
+            assert team.allowed(team.member("priya"), "view", ("type", rtype)), r
+            assert not [a for a in ("view", "create", "edit", "delete", "move") if team.allowed(bot, a, ("type", rtype))], (when, r)
             with pytest.raises((Denied, Invalid)):
                 team.search_records(bot, rtype, limit=None)
             with pytest.raises((Denied, Invalid)):
@@ -285,14 +286,16 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
     looked("after its words are in the document"), tools("after its words are in the document")
     assert not leaks, "\n".join(" | ".join(x) for x in sorted(leaks))
     # the control: the same marks are there for a person of the SBIR groups
-    assert team.can(team.member("priya"), "view", ref) and ANALYST in words_of(team, ref)
+    key = team.issue_token(team.member("priya"), "priya", "test")
+    _, _, body = app.handle("GET", f"/api/records/{ref}", {"authorization": f"Bearer {key}"}, b"")
+    assert ANALYST in (body.decode() if isinstance(body, bytes) else str(body)) and ANALYST in words_of(team, ref)
 
 
 def test_the_researcher_s_group_is_in_no_list_that_reads_and_its_step_is_the_only_work_it_may_take(team):
     lists = team.pack.access["schemes"]
     assert not [(sid, a) for sid, one in lists.items() for a, groups in one.items() if BOT in groups]
     assert [e for w in team.pack.access["workflows"].values() for e, groups in (w.get("exits") or {}).items() if BOT in groups] == ["researched"]
-    assert BOT not in team.pack.internet["comments"] and set(team.pack.internet["only"][BOT]) == {"search", "fetch"}
+    assert BOT not in team.pack.internet["comments"] and set(team.pack.internet["only"][BOT]) == {"search", "fetch", "mcp:public-data"}
     assert "files" not in next(e for e in team.pack.models["hosted"] if BOT in e["agents"])
     templates = team._lib.pages.space_roles(templates=True)
     assert BOT not in templates and team._lib.pages.space_roles(templates=False) == [*templates, BOT]
@@ -414,7 +417,7 @@ def test_work_the_agent_passes_up_does_not_hold_the_batch_the_lead_goes_on_witho
 def test_research_past_due_that_no_agent_took_goes_to_the_lead_who_goes_on_and_nothing_is_written(team):
     ref = to_research(team)
     was, iid = file_of(team, ref), item_for(team, run_of(team, ref, BATCH), "research")
-    with pytest.raises(Denied):                                                                     # until then it is the agent's
+    with pytest.raises(Denied, match="is for agents only"):                                          # until then it is the agent's
         team.engine.complete(team.member("priya"), iid, {})
     team.engine.tick(team.engine.now() + timedelta(hours=5))
     assert stop(team, ref) == "researching" and team.engine.item(iid)["escalated"]
@@ -493,7 +496,7 @@ def test_no_heading_picture_tag_fence_or_record_link_of_the_agent_s_reaches_the_
 
 
 def test_addresses_are_kept_as_they_were_opened_whatever_marks_they_hold(team):
-    clean, word_of = team._lib.research.clean, team._lib.research._for_word
+    clean, word_of = team._lib.research.clean, team._lib.research.for_word
     opened_pages = {k: u.translate(team._lib.research.MARKS) for u in (PAPER, AWARDS) for k in web_access.known_addresses(u)}
     text, gone = clean(f"A paper ({PAPER}), or [the *paper*]({PAPER}), or HTTP://www.AWARDS.example/sbir/list/ (awards).", opened_pages)
     safe = PAPER.replace("(", "%28").replace(")", "%29")

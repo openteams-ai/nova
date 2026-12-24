@@ -312,9 +312,9 @@ start the server with the key in its environment and the flag set, for example
 model is not one the organization allows and naming `NOVA_ALLOW_EXTERNAL_MODELS=1`; without the key it says its model is not set
 up on this server and names `ANTHROPIC_API_KEY`. Nothing is sent and no other model answers in its place.
 
-**A web agent limited to one tool, as the same overlay has one.** The SBIR analyst fetches a page only at an address it was
-given or has seen, and has no web search (`internet.only`, see "Internet access" below). It writes nothing in Nova: a
-person reads each draft it makes and decides.
+**Which web tools an agent has, as the same overlay says.** `internet.only` names them for each agent (see "Internet access" below). The
+overlay's researcher searches the open web and is given nothing of the organization's. Its analyst reads the organization's documents and may
+search too: only its instructions keep those words out of a search. Both write nothing in Nova: a person reads each draft and decides.
 
 ### Internet access: an agent that reads words from outside the organization
 
@@ -417,8 +417,8 @@ searches without a key a small daily allowance for each network address: past it
 `internet.only` names its tools, `"agent": ["search", "fetch", "mcp:<server id>"]`. It is then given those and no others, in
 a workflow step (a step's own `internet` list is cut down to them), and a call by name for another tool is
 refused and put on the track (`agent.internet`, status `refused`). Use it for an agent that reads one outside source and must
-not carry what it read into a search or an address: the SBIR analyst of `overlays/openteams` has `fetch` alone, so
-what it reads of the company's documents cannot leave in a search query. The agent must be in `internet.agents`, its list is never
+not carry what it read into a search or an address: an agent that reads the organization's documents and has `fetch` alone cannot
+send their words out in a search query. The agent must be in `internet.agents`, its list is never
 empty, and each `mcp:` name must be an approved server that lists it. An agent not named keeps all that the overlay gives it.
 
 **Answering a mention: `internet.comments` (core 1.18).** A web agent is not offered in the `@` list and is not mentioned:

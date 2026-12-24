@@ -44,6 +44,21 @@ agents:
   enabled: false          # every agent works its inbox in Nova's cluster
   interval: 10
 
+# Web search for agents (optional), through SearXNG. Off by default. Set one of the two:
+#   enabled: true   SearXNG runs in Nova's pod, from Nova's own image. Only the pod reaches it, at http://127.0.0.1:8888.
+#   url: http://... a SearXNG you run, with JSON on (search.formats: [html, json] in its settings.yml). Nothing is added to the pod.
+# This alone lets no agent read the web. Two more things are needed, both off by default:
+#   1. the server's key: hub.env: {NOVA_ALLOW_INTERNET: "1"}
+#   2. the organization's own `internet` settings: which agents, and `search` with the address above (docs/customizing.md)
+# This chart's README has the steps, and what a cluster with network policies has to allow.
+search:
+  enabled: false
+  url: ""
+  env: {}                 # of the SearXNG container: a web proxy (HTTPS_PROXY, NO_PROXY), if the cluster has one; never a secret
+  resources:              # of the SearXNG container
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
 mongo:
   enabled: true           # false to use a MongoDB you run (set externalUri); it must be a replica set
   image: mongo:7.0

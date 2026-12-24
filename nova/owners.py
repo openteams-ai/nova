@@ -338,7 +338,7 @@ class OwnersMixin:
         the versions keep them; None for both: ever), in the order they first did. ``since``: the signature to count
         from (``Hub._released_at``): exact, by the version each record had in the manifest it signed (what the signing
         run itself wrote after is its decision, not a writer's), where a time reads only to the second; it also counts
-        whoever moved a record the manifest names out of the package since. The two-person rule over a whole package
+        whoever moved a record the manifest names out of the package since, or put it aside. The two-person rule over a whole package
         reads it (``not_by``: ``record.editors``, since its last release signature)."""
         rtype, rid = ref.split("/", 1)
         at = since_at
@@ -383,6 +383,13 @@ class OwnersMixin:
                                               "seq": {"$gt": since["seq"]}}, sort=[("seq", ASC)]):
                     if (e.get("data") or {}).get("from") in held:
                         add(self.writers_of(e))
+                if rec is not None and self.is_gone(rec):   # put aside below it (a folder removed): what it holds changed
+                    ctype, cid = gone.split("/", 1)
+                    for v in self.db.record_versions.find({"type": ctype, "id": cid, "version": {"$gt": manifest[gone]["version"]}},
+                                                          sort=[("version", ASC)]):
+                        if self.is_gone(v["data"]):
+                            add(self.writers_of(v))
+                            break   # (nothing leaves the state it is put aside in: the first is the one that did it)
         return out
 
     def _owner_workflow_choice(self, rt, rec: dict) -> str | None:

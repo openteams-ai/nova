@@ -1976,7 +1976,7 @@ class RecordPages:
             if timed and not lst.order:
                 recs.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         hub.note_list(me, recs, how="search" if q else "list", what=f"records:{rtype}", text=q or None)
-        lc = rt.lifecycle
+        lc = rt.stages
         if navdata:
             return self._tree_page(req, rt, navdata)
         if outline is not None:
@@ -2761,8 +2761,8 @@ class RecordPages:
     def _state_loz(self, st, rt=None) -> str:
         """A status lozenge, in words (the lifecycle's label for it), in its state's tone. Where a kind's workflow
         names the state in words of its own, the status's own words lead (``In review · Management review``)."""
-        if st is None:
-            return ""
+        if st is None or (isinstance(rt, schema.RecordType) and rt.only_aside and st == rt.lifecycle["initial"]):
+            return ""   # none, or the first state of a record that goes through no stages: nothing to say
         tone = self._state_tone(st, rt)
         words = rt.state_label(st) if rt is not None else schema.state_words(st)
         status = rt.status_label(st) if isinstance(rt, schema.RecordType) else words
@@ -3951,15 +3951,17 @@ class RecordPages:
                                status="")
 
         # the workflow strip, with the moves a person may make on it
-        strip = self.workflow_strip(me, ref, rt, rec, st, url, parts) if lc else ""
+        strip = self.workflow_strip(me, ref, rt, rec, st, url, parts) if rt.stages else ""
         # the header's one action row: one primary move on the page, the strip's if it has one
         edit_btn = self.header_actions(me, rt, ref, rec, url, editable=editable, change_kind=change_kind,
                                        primary=not re.search(r'class="(?:btn )?primary"', strip),
                                        edit_live=lp.get("edit"))
         reasons = "" if strip else self.reasons_html(parts)  # in the strip, where there is one
         loose = ""  # work they may start and cancel, where no strip carries it
-        if not lc and parts["starts"]:
+        if not rt.stages and parts["starts"]:
             loose = f'<div class="rw-starts" role="group" aria-label="Start work on it">{parts["starts"]}</div>'
+        if parts["aside"]:   # the move that puts it aside, for a record that goes through no stages
+            loose += f'<div class="rw-aside" role="group" aria-label="Other moves">{parts["aside"]}</div>'
         withheld = self.withheld_panel(me, rec, ref) if gone else ""
 
         # content: its text and contents, its file, its lead view, then what belongs to it (the comments go below the tabs)
@@ -4195,11 +4197,11 @@ class RecordPages:
         return bool(f and prt is not None and any(prt.is_a(x) for x in f["target"]))
 
     def open_to_add(self, rt, rec: dict, *, lock=_ASK) -> bool:
-        """Whether a record takes new work under it or in it: not a sealed one (final, or closing a period), nor one its
+        """Whether a record takes new work under it or in it: not one put aside (``gone``), nor a sealed one (final, or closing a period), nor one its
         type's ``adds_when`` says is closed, nor one a package locks or freezes (it would refuse the new record). The record page's own buttons and every "+" of a tree ask this.
         ``lock``: what ``Hub.package_lock(rec, rt, itself=True)`` says, for a tree that has asked of the same owner already."""
         lc = rt.lifecycle
-        if schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):
+        if self.hub.is_gone(rec, rt) or schema.sealed(rt, schema.first(rec, lc["path"]) if lc else None):   # put aside, or settled
             return False
         if (self.hub.package_lock(rec, rt, itself=True) if lock is _ASK else lock) is not None:   # a package holding what is below it, or what it holds
             return False
@@ -4295,7 +4297,7 @@ class RecordPages:
         record's type's name last. ``key``: and its key first (a narrow column leaves the key out of the row)."""
         rt = self.hub.record_type(r.get("resourceType") or "")
         title = (key + " " if key else "") + self.hub.title(r)
-        lc = getattr(rt, "lifecycle", None)
+        lc = getattr(rt, "stages", None)
         st = schema.first(r, lc["path"]) if lc else None
         tail = f" ({rt.state_label(st)})" if st else ""
         return f' title="{e(title + tail + (f" · {rt.label}" if kind and rt is not None else ""))}"'
@@ -4381,9 +4383,10 @@ class RecordPages:
         each by name, kind and state, only what the reader may see. The tree beside the page draws the same; this is the
         page's own content, there whether or not a tree is drawn."""
         hub = self.hub
-        held = [r for r in (self._seen(me, x, read) for x in hub.owned_directly(ref)) if r]
+        held = [r for r in (self._seen(me, x, read) for x in hub.owned_directly(ref)) if r and not hub.is_gone(r)]   # what was put aside is not in it
         held.sort(key=lambda r: (not hub.is_a(r["resourceType"], "Folder"), natural_key(hub.title(r)), r.get("id") or ""))
         shown = held[:200]
+        gone = not held and hub.is_gone(hub.records.read(*ref.split("/", 1)))   # put aside itself: nothing is added to it
         stops = self.stop_lozenges(me, shown)
         rows = ""
         for r in shown:
@@ -4397,7 +4400,8 @@ class RecordPages:
                 + (f"<div class='tablewrap'><table><thead><tr><th scope='col'>Name</th><th scope='col'>Type</th>"
                    f"<th scope='col'>Status</th></tr></thead><tbody>{rows}</tbody></table></div>"
                    + (f"<p class='muted'>The first 200 of {len(held)}.</p>" if len(held) > 200 else "")
-                   if held else "<p class='muted'>Nothing in it yet. Add a document or a folder to start it.</p>") + "</section>")
+                   if held else "<p class='muted'>Nothing in it.</p>" if gone
+                   else "<p class='muted'>Nothing in it yet. Add a document or a folder to start it.</p>") + "</section>")
 
     def hand_links_html(self, me, rt, ref: str, url: str, may: bool) -> str:
         """The links a person makes by hand on this record (its type's ``[[link]]``): each, with what it links to
@@ -4817,7 +4821,7 @@ class RecordPages:
             raise Invalid(f"{a_an(schema.mid_sentence(rt.label))} has no lifecycle")
         rec = hub.read_record(me, ref, stored=True)
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
-        st, to = schema.first(rec, rt.lifecycle["path"]), f.get("to", "")
+        st, to = rt.state_of(rec), f.get("to", "")
         t = rt.transition(st, to)
         asked = t["asks"] if t else []
         needed = hub.move_assignments(ref, to, me) if t else []  # who does the work it sets going: chosen on its screen
@@ -4870,6 +4874,9 @@ class RecordPages:
                 raise self.refused_move(req, hub.title(rec), exc, back) from None
             page = self.page_record({**req, "query": {}, "_work": {"error": exc}}, rtype, rid)
             raise Rendered(code, page) from None
+        if rt.only_aside and to in rt.lifecycle["gone"]:   # it is not where it was any more: on to what held it
+            up = hub.direct_owner(rec, rt)
+            back = back or (self.record_href(up) if up else "")
         raise self._redirect(back or f"{self.record_href(ref)}")
 
     def post_place(self, req, rtype, rid):

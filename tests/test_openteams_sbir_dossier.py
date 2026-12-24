@@ -484,7 +484,7 @@ def test_a_note_of_the_fill_may_give_an_address_the_research_names_and_no_other(
     ctx = {"run": {"record": ref}, "by": {"kind": "agent"}, "context": {"provider:dms-next-to-fill": {"tags": ["need"], "form": "- need: Need (empty)"}}}
     ok = {"fields": ["need | The agency loses a week."], "gaps": ""}
     assert guard({**ok, "notes": [f"need | check | The week rests on {PAGE}."]}, ctx, team) == []
-    assert any("no web address" in p for p in guard({**ok, "notes": ["need | check | It rests on https://made.up.example/x."]}, ctx, team))
+    assert any("may name only the address of a page you opened" in p for p in guard({**ok, "notes": ["need | check | It rests on https://made.up.example/x."]}, ctx, team))
     assert any("leave out web addresses" in p for p in guard({**ok, "fields": [f"need | See {PAGE}"], "notes": []}, ctx, team))
 
 

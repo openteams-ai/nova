@@ -66,6 +66,25 @@ What a released or reviewed template holds is **locked**, and its page offers no
 kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
 TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
 
+**Remove folder** (version 83) takes an empty folder out of a template or a document package that is a draft. It is a button on
+the folder's page and on its row in the tree, shown only to someone who may make the move: the Move and Delete lists of the
+`documents` scheme, as for Discard draft. By the API it is the change `{"status": "removed"}` of the `DocumentFolder`, and by the
+tools `move_documentfolder` with `to: "removed"`.
+
+- It is refused, saying why, while the folder holds something (*It still holds 2 document folders: move them out first.*), while
+  the template or the package is not a draft (*Locked: part of the template TPL-1, which is released. Revise TPL-1 to change it.*),
+  and for a folder that is in neither. A folder already removed, or a draft discarded, in it counts as nothing, so folders kept in one another
+  are removed from the inside out.
+- It is put aside, never erased (the lifecycle key `gone`, as for a discarded draft): it leaves the tree, the lists, the search, the
+  places offered and what the next release signs, so a package made from that release does not have it. Its link still opens it, its
+  history says who removed it, and nothing is kept in it or made from it again. There is no way back: make a new folder.
+- A revision released before is not changed: read as it was signed, it has the folder, and until the next release a package is still
+  made with it. What was made from the folder keeps its *made from* link.
+- Whoever removes a folder a released revision holds has changed the template, so they are not the one who releases the next one.
+
+To clear folders a template no longer needs: **Revise** the template, move the documents in them up (drag them, or *Move to…*; a move makes
+no new version of a document), remove the inner folders and then the outer ones, and send the template for review as usual.
+
 ## Its content is an office file
 
 The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word file
@@ -277,8 +296,19 @@ block (it holds paragraphs of its own) or all its paragraph holds, marks of comm
 the page's text width (one column of it, or the field's table cell, read from the cell's width or the table's columns) is at
 least 80% of the page's text width. A field beside other words, in a narrower column, in a cell whose width the file does not
 say or in a row of a fixed height, in a text box, a header or a footer, or in the last paragraph of a section takes none. Any
-such field, or a tag the document does not have, refuses the fill and names the tag. A package's next chunk marks the fields
-that can take one (`figure: allowed`).
+such field, or a tag the document does not have, refuses the fill and names the tag.
+
+A package's next chunk (the provider `dms-next-to-fill`) marks the fields that can take one (`figure: allowed`), lists their
+tags in `figure_tags`, and gives the drawing guide, once, as `figure_guide`. Neither is there when no field of the chunk can
+take a figure. The guide is a text of its own after the form, not part of it: a prompt cut to its model's window cuts each
+long text from its end, and lines of the form are read as the template's words.
+
+A fill refuses all its figures when one is wrong. Whoever would rather keep the good ones sorts them first (version 82):
+`templates.sort_figures(raw, takes, shown)` answers `({tag: figure} that can go in, [(tag, why)])`. It reads `raw` as the fill
+does, and a figure is bad when its tag is not one of `takes`, when it comes after the twelfth, when it is not a figure, or when
+`figures.check` finds something wrong with its source (below). When the text is not JSON as a whole (a double quote not escaped
+in one source), the figures that do read are kept and the one where it breaks is named. It writes nothing, makes no PNG and raises for nothing.
+Graphviz has 15 seconds over all the graphs of one sorting, and each at least one second.
 
 Why after the field and not inside it: a save in the office editor keeps only the first paragraph inside a field (issue
 #368), so a figure inside one would be pushed out. A rich-text field inside a paragraph stays one through such a save and can
@@ -286,7 +316,7 @@ be given a figure again. A field that holds paragraphs becomes a plain-text one,
 
 The picture is as wide as its room. It and its caption are centred, carry no paragraph style (so in a list neither is an item
 of it, and the list's numbering goes on) and stay on one page. The caption is `Figure N.` in bold, N a Word `SEQ Figure`
-field, then its words, one point smaller than the field's text.
+field, then its words, in the font and size of the field's text: a package's smallest type size (`limits`, `format`) counts captions too.
 
 Writing a field's words again takes out the figures drawn for it, wherever they are by then; a field marked `{REQUIRES INPUT}`
 keeps its figure, and so does a field whose blank is filled in an open editor session. A figure is no words: a field with a
@@ -534,12 +564,14 @@ writers are the core's (`nova/filecomments.py`, contract 1.80).
 
 `lib/figures.py` draws a figure from a source (`dot`, a JSON `chart` spec, or `svg`). `GUIDE`, a constant there, is the plain
 text an agent reads before it writes one: which kind for what, the 680-unit canvas (the page's text width), the colours, the
-text sizes, the room a label needs, and one worked example. It says nothing about any one organization. Nothing hands
-it to an agent yet: that comes with the step that lets a figure that fails the check be drawn again.
+text sizes, the room a label needs, and one worked example. It says nothing about any one organization. A package's next
+chunk carries it (above). Its SVG is written with single quotes, so that a source goes into a JSON answer as it is.
 
 Nova's own charts are drawn in that style, always 680 units wide, so their text prints at one size. Bars carry their values
 and lines the value they end at, when there is room for them; the series are named in a row above the plot; long x labels are
-wrapped, and a long run of them thinned. A Gantt chart is coloured by group, its milestones say when they are, and its header
+wrapped, and a long run of them thinned. A `dot` graph is given the same boxes, colours and type as Graphviz's defaults, which its
+source may change, and one narrower than the page's text is centred on a canvas as wide, so its text prints at the size it was
+drawn (10.5 pt in a box) and three boxes do not fill a page. A Gantt chart is coloured by group, its milestones say when they are, and its header
 counts in months, or in days, weeks, months or years as the dates ask. A Gantt chart takes month numbers up to 100,000.
 
 The SVG kept is at the drawing's own size. The PNG beside it is made for print, from a copy sized at 3 pixels for each unit
@@ -547,10 +579,12 @@ of the drawing (about 300 to the inch at the text width), at most 4000 pixels on
 PNG to 2048 on a side, so a very tall figure comes out with fewer.
 
 `problems(svg, width_pt=468)` checks a drawn figure as placed `width_pt` points wide and answers at most six sentences an
-agent can act on, each naming the text: smaller than about 8 pt on the page, outside the picture, wider than the box it sits
+agent can act on, each naming the text: smaller than about 8 pt on the page (a drawing taller than the page is placed smaller, and
+judged so), outside the picture, wider than the box it sits
 in, or on top of another label. It judges only what it can measure surely and lets the rest pass: text that is moved and
 scaled is followed; rotated text, paths, `use`, nested drawings and anything styled by a `<style>` element are not judged.
-Text widths are taken on the narrow side. Nothing calls it yet. Drawing also refuses an SVG that is not UTF-8 or that
+Text widths are taken on the narrow side. `check(kind, source, width_pt=468)` is the same for a source not yet drawn: why it
+cannot be drawn, else what `problems` finds. Sorting figures uses it (above); a fill itself does not. Drawing also refuses an SVG that is not UTF-8 or that
 nests more than 200 elements deep.
 
 ## Version 11 (from 10)

@@ -611,10 +611,11 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
     if every:
         hub.require(member, "policy_owner", "organization:main", f"export every {schema.mid_sentence(rt.label)} record (a bulk export)")
     hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
-    recs = hub.search_records(member, rtype, limit=None if every else limit, text=None if every else (text or None))
+    recs = hub.search_records(member, rtype, limit=None if every else limit, text=None if every else (text or None),
+                              aside=every)   # every record of them: with those put aside
     recs = _framed(hub, member, recs)
     # a bulk export says how many it left out for want of reach (a list's own page says nothing of them)
-    left = (hub.db.records.count({"type": {"$in": hub.family(rtype)}}) - hub.count_records(member, rtype)) if every else 0
+    left = (hub.db.records.count({"type": {"$in": hub.family(rtype)}}) - hub.count_records(member, rtype, aside=True)) if every else 0
     refs = [f"{r.get('resourceType') or rtype}/{r['id']}" for r in recs]
     stamp = utcnow()[:10]
     header, rows = list_table(hub, member, rt, recs)

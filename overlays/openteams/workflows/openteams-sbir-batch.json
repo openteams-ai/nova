@@ -78,6 +78,8 @@
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
           "risk": "low",
+          "internet": ["search", "fetch", "mcp:public-data"],
+          "internet_optional": true,
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.keeper}}",
           "context": ["provider:openteams-sbir-batch"],
@@ -95,9 +97,10 @@
               "recommend",
               "reason"
             ],
-            "calls": 12,
+            "calls": 24,
             "prompts": 3,
             "chars": 40000,
+            "web_chars": 60000,
             "max": 50
           },
           "due": "2h",
@@ -208,6 +211,8 @@
           "assign_to": "{{record.keeper}}",
           "skill": "openteams-sbir-review",
           "risk": "low",
+          "internet": ["search", "fetch", "mcp:public-data"],
+          "internet_optional": true,
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.keeper}}",
           "context": ["provider:openteams-sbir-batch", "look.changes"],
@@ -225,9 +230,10 @@
               "recommend",
               "reason"
             ],
-            "calls": 12,
+            "calls": 24,
             "prompts": 3,
             "chars": 40000,
+            "web_chars": 60000,
             "max": 50
           },
           "due": "2h",
@@ -336,7 +342,16 @@
           "in_parts": {
             "over": "provider:openteams-sbir-research-topics.topics",
             "key": "section",
-            "notes": ["questions", "need", "prior_awards", "state_of_art", "customer", "risks", "open", "sources"],
+            "notes": [
+              "questions",
+              "need",
+              "prior_awards",
+              "state_of_art",
+              "customer",
+              "risks",
+              "open",
+              "sources"
+            ],
             "calls": 40,
             "prompts": 4,
             "chars": 30000,

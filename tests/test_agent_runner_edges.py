@@ -142,3 +142,21 @@ def test_a_use_of_a_model_here_that_cannot_be_written_is_only_logged_and_one_off
     off = _Sent(runner, {"id": "bot"}, "i1")
     off({"spec": "anthropic/x", "provider": "Anthropic"})
     assert off.lost == "the hub is away"                                               # that goes to people
+
+
+def test_a_long_refused_answer_goes_back_whole_when_the_window_has_room_and_says_where_it_was_cut():
+    """Undo: always cut it at 8,000 characters and a model is told to keep drawings it is not shown."""
+    import json
+    import types
+
+    from nova.agents.runner import ANSWER_EXTRA, WAS_CHARS, AgentRunner
+    ans = {"words": "x" * 20_000}
+    text = json.dumps(ans)
+
+    def was(room):
+        gateway = types.SimpleNamespace(prompt_size=lambda me, ctx, org, pictures: (1000, room))
+        return AgentRunner(None, gateway, lambda *a: None)._answer_was({"id": "a"}, {}, ans, [])
+    assert was(1_000_000) == text
+    kept = 1000 + ANSWER_EXTRA + 12_000
+    assert was(kept) == text[:12_000] + f" (cut: the first 12000 of {len(text)} characters)"
+    assert was(0).startswith(text[:WAS_CHARS] + " (cut: the first 8000 of ")
