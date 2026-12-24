@@ -351,9 +351,33 @@ def heading_problems(profile, phase, headings) -> list[str]:
     return problems
 
 
+def provide_asks(engine, run, step, member) -> dict:
+    """``PROVIDERS["openteams-sbir-asks"]``: what the solicitation's approved profile asks of the submission's phase, for whoever decides
+    whether a document that is needed only at times applies: ``{"found", "sections": [words], "portal": [words], "options": [words], "page_limits":
+    [words]}``. Given only at a chunk of such a document (``per_visit``), and when a profile is in force; it says so in ``about`` otherwise."""
+    hub = engine.hub
+    ref = str(run.get("record") or "")
+    pkg = hub.records.read(*ref.split("/", 1)) if "/" in ref and hub.is_a(ref.split("/", 1)[0], "SbirPackage") else None
+    chunk = next(m.module for m in hub.pack.modules if m.id == "dms").lib.package_fields.next_to_fill(hub, ref) if pkg else None
+    if not chunk or not chunk.get("needed_when"):
+        return {"found": False}
+    profile, phase = profile_for(hub, pkg.get("solicitation_number")), pkg.get("phase")
+    if profile is None:
+        return {"found": False, "about": "No profile of this solicitation is in force, so nothing here says what it asks for."}
+    one = lambda *parts: " ".join(" ".join(str(p) for p in parts if p not in (None, "")).split())[:600]   # noqa: E731
+    return {"found": True, "about": "What the solicitation asks for, as its approved profile says. A document it does not name may still be needed.",
+            "sections": [one(f"{r.get('heading')}:", r.get("guidance")) for r in _rows(profile, "sections", phase)],
+            "portal": [one(f"{r.get('name')}:", r.get("what")) for r in _rows(profile, "portal_parts", phase)],
+            "options": [one(r.get("months") and f"{r['months']} months:", r.get("what")) for r in _rows(profile, "options", phase)],
+            "page_limits": [one(f"{r.get('document')}:", f"at most {r.get('max_pages')} pages") for r in _rows(profile, "page_limits", phase)]}
+
+
+provide_asks.per_visit = True
+
+
 GUARDS = {"openteams-sbir-solicitation": guard}
 STANDINS = {"openteams-sbir-solicitation": standin}
-PROVIDERS = {"openteams-sbir-solicitation": provide}
+PROVIDERS = {"openteams-sbir-solicitation": provide, "openteams-sbir-asks": provide_asks}
 ACTIONS = {"openteams.sbir-write-profile": act_write_profile, "openteams.sbir-supersede-profile": act_supersede}
 
 # What each action's params are, as a literal (read with ``ast`` from the bytes that are hashed, never run: nova/overlay_scripts.py

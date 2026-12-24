@@ -936,6 +936,8 @@ def fill_start_guard(values, ctx, hub=None) -> list[str]:
         return []
     ref = str((ctx.get("run") or {}).get("record") or "")
     doc = _document(hub, ref)
+    if lib.left_blank.is_blank(doc):   # noqa: F821
+        return [f"{doc.get('title')} is marked as intentionally left blank, so its fields are not asked for."]
     problems = document_problems(hub, doc)
     if problems:
         return problems

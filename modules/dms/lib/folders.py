@@ -333,6 +333,8 @@ def _make(hub, actor, nodes, versions, source, into, keeper, mode, run_id, resul
                     gaps.append(f"{_title(data)}: its file could not be made a .{FLIPS[ext][0]} ({exc}), so it was made as it is.")
         body = {"title": _title(data), **_in(here), "made_from": _link(ref), "made_from_version": versions.get(ref),
                 "change_summary": f"Made from {made_from_words if mode == 'use' else _title(data)}."}
+        if data.get("needed_when"):   # what the template says of when it is needed goes with it; a mark that it was left blank does not
+            body["needed_when"] = data["needed_when"]
         if att:
             body["file"] = att
         if keeper:

@@ -103,6 +103,12 @@
           "fill": ["document-author"]
         }
       },
+      "dms-leave-blank": {
+        "start": ["document-author"]
+      },
+      "dms-needed-after-all": {
+        "start": ["document-author"]
+      },
       "dms-document": {
         "exits": {
           "send": ["document-author"],

@@ -81,6 +81,8 @@ SELF_TALK = tuple(re.compile(p, re.I) for p in (
     r"\bthe topic (?:states|says|names|asks|cites|requires)\b",
     r"\bthe solicitation (?:states|says)\b",
     r"\bno proprietary information\b"))
+# a field that signs or certifies in somebody's name, by a word of its tag or title: no agent's words are ever written in one
+SIGNS = re.compile(r"(?<![a-z])(?:signatures?|signed[\s_-]+(?:by|on|for)|date[\s_-]+signed|sign[\s_-]+here|certify|certifies|attests?)(?![a-z])", re.I)
 MAX_LEFT_OUT = 12    # documents named, in the chunk's comment, that the visit was not shown (the rest is a count)
 FILLED_BY = "Filled by the analyst agent"
 PROVIDER = "provider:dms-next-to-fill"
@@ -93,6 +95,11 @@ def _lib(hub):
 
 def _templates(hub):
     return next(m.module for m in hub.pack.modules if m.id == "dms").lib.templates
+
+
+def _blanks(hub):
+    """Document control's ``left_blank``: a document of a package that is intentionally left blank."""
+    return next(m.module for m in hub.pack.modules if m.id == "dms").lib.left_blank
 
 
 def field_definitions_of(hub):
@@ -213,6 +220,20 @@ def _copies(value: str, guidance: str) -> bool:
     return bool(words) and value.startswith(words)
 
 
+def signs(tag: str, title: str = "") -> bool:
+    """Whether a field is one that signs or certifies in somebody's name (:data:`SIGNS`): a person's, whoever the template says answers it."""
+    return bool(SIGNS.search(str(tag)) or SIGNS.search(str(title)))
+
+
+def _signing(shown: dict) -> list[str]:
+    """The tags of the chunk's form that sign or certify, by the tag or the title its line gives."""
+    titles = {}
+    for line in str(shown.get("form") or "").splitlines():
+        if (m := re.match(r"- (\S+): (.*?) \((?:empty|shows the template's guidance)\)", line)):
+            titles[m.group(1)] = m.group(2)
+    return [str(t) for t in shown.get("tags") or [] if signs(t, titles.get(str(t), ""))]
+
+
 def _definitions(hub, shown: dict) -> dict:
     """The definitions of the fields of the document the chunk is of (dms 66): ``{}`` for no hub, a document that is gone, or a package
     whose template holds no definitions workbook."""
@@ -239,10 +260,14 @@ def guard_fill(values, ctx, hub=None):
     is allowed with a note: a field left empty that no note covers is refused, unless a person hands the chunk in (``ctx["by"]``).
     Of the notes: a line that does not read, one with no words, one for no field it was shown, one over :data:`MAX_NOTE` characters
     and one holding HTML or an address other than a page it opened or its research brief or the submission's deep research names. A person's decision on the step (``outcome``) has no rule of its own.
-    Of an agent's ``figures``, each thing wrong is marked ``ONCE``: it is told once and then lived with (:func:`_figure_problems`)."""
+    Of an agent's ``figures``, each thing wrong is marked ``ONCE``: it is told once and then lived with (:func:`_figure_problems`).
+    An agent's words for a field that signs or certifies in somebody's name (:func:`signs`) are refused: it is left empty, with a note.
+    ``left_blank`` in place of the answers says that the whole document is not needed, and why (:func:`_blank_problems`)."""
     if "outcome" in (values or {}):
         return []
     shown = _shown(ctx)
+    if _one(values.get("left_blank")):
+        return _blank_problems(values, shown, hub, str(((ctx or {}).get("by") or {}).get("kind") or "") == "person")
     tags = [str(t) for t in shown.get("tags") or []]
     pairs, bad = answers_of(values.get("fields"))
     problems = []
@@ -306,6 +331,9 @@ def guard_fill(values, ctx, hub=None):
         problems.append("leave out HTML (a tag between < and >): write plain words: " + ", ".join(tagged[:10]))
     if long:
         problems.append(f"an answer is at most {limit} characters: shorten " + ", ".join(long[:10]))
+    if str(((ctx or {}).get("by") or {}).get("kind") or "") != "person" and (signed := [t for t in _signing(shown) if seen.get(t)]):
+        problems.append("only a person signs or certifies in somebody's name: leave these fields empty (TAG | and nothing after the bar), "
+                        "with a line of notes that says who has to: " + ", ".join(signed[:10]))
     person = str(((ctx or {}).get("by") or {}).get("kind") or "") == "person"
     problems += _note_problems(values.get("notes"), tags, [t for t in tags if seen.get(t) == ""], person, {} if person else _pages_named(ctx, hub))
     gaps = str(values.get("gaps") or "")
@@ -315,6 +343,24 @@ def guard_fill(values, ctx, hub=None):
         problems.append("gaps holds a web address or HTML: say it in plain words")
     if not person:   # a person's figures are not drawn
         problems += _figure_problems(hub, values.get("figures"), shown)
+    return problems
+
+
+def _blank_problems(values, shown: dict, hub, person: bool) -> list[str]:
+    """Why the chunk's document is not left blank as ``left_blank`` asks, in words: an agent does so only for a document the form says
+    may be (its template says when it is needed, and nobody has written in it), with one or two plain sentences and no answer beside them."""
+    why, problems = _note_words(values.get("left_blank")), []
+    if not shown.get("tags"):
+        return ["there is no document here to leave blank: leave left_blank empty"]
+    if not person and not shown.get("needed_when"):
+        problems.append("this document may not be left blank as a whole: leave left_blank empty, and answer its fields, each with a value or TAG |")
+    if any(value for _, value, _ in answers_of(values.get("fields"))[0]) or notes_of(values.get("notes"))[0] or _one(values.get("figures")):
+        problems.append("a document is either filled or left blank: with left_blank, give no fields, no notes and no figures; or leave left_blank "
+                        "empty and answer the fields")
+    if hub is not None and (bad := _blanks(hub).reason_problem(why)):
+        problems.append(f"left_blank: {bad}")
+    if ADDRESS.search(why) or HTML.search(why):
+        problems.append("left_blank holds a web address or HTML: say it in plain words")
     return problems
 
 
@@ -493,7 +539,7 @@ def fill_standin(ctx):
     """``STANDINS["openteams-sbir-fill"]``: the model-free analyst. It answers every tag it was shown (``provider:dms-next-to-fill``'s
     ``tags``): the topic's own value where the tag names one (its number, title, solicitation, agency, close date, program, phase),
     a number for a rate, price, cap, duration, fringe or G&A, and otherwise a short plain sentence naming the field. It leaves
-    nothing empty, so a walk reaches the SME with every field filled; a test that wants the empty case passes its own stand-in.
+    nothing empty but a field that signs or certifies (:func:`signs`), so a walk reaches the SME with every other field filled; a test that wants the empty case passes its own stand-in.
     ``{"answer": {"fields": [<TAG | value>], "notes": [], "gaps": ""}, "reason": ...}``. When it was shown no field (a template with none, or a
     submission with every field filled), it answers with no lines: the step is done, and the submission goes on to the SME."""
     tags = [str(t) for t in _shown(ctx).get("tags") or []]
@@ -501,7 +547,9 @@ def fill_standin(ctx):
         return {"answer": {"fields": [], "notes": [], "gaps": ""}, "reason": "no fields were shown, so there is nothing to fill"}
     facts = _topic_facts(ctx)
     shown = _shown(ctx)
-    return {"answer": {"fields": [f"{t} | {_defined(shown, t, _answer(t, facts))}" for t in tags], "notes": [], "gaps": ""},
+    signed = _signing(shown)   # a person's, as the guard has it
+    return {"answer": {"fields": [f"{t} |" if t in signed else f"{t} | {_defined(shown, t, _answer(t, facts))}" for t in tags],
+                       "notes": [", ".join(signed) + " | decision | Who signs this, and has that person read it?"] if signed else [], "gaps": ""},
             "reason": "answered from the topic's own words, and with plain sentences where it says nothing"}
 
 
@@ -607,13 +655,17 @@ WHY_LEFT = ((KINDS["missing"] + ":", "question with information missing", "quest
 
 def _closing(hub, ref: str) -> str:
     """The closing comment's words: for each document of the submission, how many fields are left for a person, why, and how many
-    comments ask to check a value; a document with neither is left out. All of it is read from the files themselves: the fields
+    comments ask to check a value; a document with neither is left out, and one left blank is said with its reason. All of it is read from the files themselves: the fields
     left, and of those the ones the template says a person answers, through document control; why, by the lead of each comment
     (a line of one: a workbook keeps two notes on one cell as one). A comment a person has resolved is settled and not counted.
     Empty when the package has no field at all (there was nothing to fill)."""
     lib = _lib(hub)
     lines, fields_in_all = [], 0
     for docref, doc in lib.package_documents(hub, ref):
+        if _blanks(hub).is_blank(doc):
+            fields_in_all += 1   # its fields are there, and not asked for
+            lines.append(f"{hub.key_of(docref) or docref}: intentionally left blank ({_one(doc.get('blank_because')).rstrip('.')}).")
+            continue
         got = lib.document_file(hub, doc)
         if not got:
             continue
@@ -666,6 +718,10 @@ def act_fill_document(engine, run, step, params, actor):
     ``on_fail`` takes the run to the SME and the run never loops. A ``[[DOC-12]]`` in an answer is taken out of the words
     (``answers_of``) and kept as the field's source when the visit was shown that document (``_sources``): the fill-in form and the
     document's history say it beside the field, by the name of whoever answered; one it was not shown is dropped, named in the comment.
+    With ``left_blank`` the chunk's document is not written in: it is marked as intentionally left blank, with that reason, for whoever
+    answered (``by``), by document control's own rule (``left_blank.mark``: of an agent, only a document its template says is needed at
+    times and that nobody has written in, or it raises), and the next chunk is the next document's. A field that signs or certifies
+    (:func:`signs`) is marked for a person whatever an agent answered.
     ``{"written": n, "marked": m, "document": "Document/<id>", "summary"}``."""
     hub = engine.hub
     ref = str(run.get("record") or "")
@@ -691,8 +747,12 @@ def act_fill_document(engine, run, step, params, actor):
     for tag, value, named in pairs:
         if tag in shown and tag not in given:
             given[tag], cited[tag] = value, named
-    values = {t: v for t, v in given.items() if v and not _placeholder(v)}
     by_person = str(params.get("by_kind") or "") == "person"   # a person handed the chunk in: no visit read documents for them
+    if (why := _note_words(params.get("left_blank"))):
+        return _leave_blank(engine, run, actor, ref, chunk, why, params, by_person)
+    values = {t: v for t, v in given.items() if v and not _placeholder(v)}
+    if not by_person:
+        values = {t: v for t, v in values.items() if not signs(t, next(f["title"] for f in chunk["fields"] if str(f["key"]) == t))}
     sources, dropped = ({}, []) if by_person else _sources(engine, run, {t: cited[t] for t in values}, step)
     empty = set(shown)   # every tag of the chunk still unfilled after the write is marked for a person: one it left out or empty, and one whose answer the document refused (a sentence for a date)
     docref = str(chunk["document"])
@@ -740,6 +800,21 @@ def act_fill_document(engine, run, step, params, actor):
             "summary": f"Wrote {written} field(s) of {name} in {key}" + (f", and {drew}" if drew else "")
                        + (f", and marked {unanswered} the analyst could not answer {MARK} in red for a person" if unanswered else "")
                        + (f", and marked {len(person)} the template says a person answers" if person else "") + "." + commented}
+
+
+def _leave_blank(engine, run, actor, ref: str, chunk: dict, why: str, params: dict, by_person: bool) -> dict:
+    """Mark the chunk's document as intentionally left blank for whoever answered (``by``), comment what they said of the chunk as a
+    whole (``gaps``), and close the filling when nothing is left."""
+    hub, docref = engine.hub, str(chunk["document"])
+    with hub.db:   # refused in words: the submission is left as it was, and the run goes on to the SME
+        got = _blanks(hub).mark(engine, actor, docref, why, str(params.get("by") or ""), run.get("id"))
+        _mark_persons(hub, run, actor, ref)
+    gaps, said = str(params.get("gaps") or "").replace("@", "").strip(), ""
+    if gaps:
+        said = _comment(engine, run, ref, f"{chunk.get('key') or docref}: {gaps}"[:MAX_GAPS + 200], by_person=by_person, says=" Its gaps are a comment on the submission.")
+    if _lib(hub).next_to_fill(hub, ref) is None:
+        said += _close(engine, run, ref)
+    return {"written": 0, "marked": 0, "document": docref, "left_blank": True, "summary": got["summary"] + said}
 
 
 def _nameless(words: str) -> str:

@@ -806,7 +806,10 @@ rely on is this, and no more:
 | `office_flip` | `open_zip`, `xml_text`, `rewrite`, `template_to_document`, `OfficeError` | an Office file's parts, a part rewritten, a template as a document; the refusal, in words |
 | `package_fields` | `document_file`, `file_fields`, `fill_file` | a Document's own file, its fill-in fields, a copy with them filled |
 | | `fill_document`, `fill_package`, `next_to_fill`, `person_left`, `package_documents` | fill a record's documents, what is left, the documents of a package |
+| | `counted_documents` | the documents of a package that are not left blank: those it is judged by |
 | | `definitions_of_document`, `definition_of`, `check_limits`, `section_words` | what a template says of its fields, limits and sections |
+| `left_blank` | `is_blank`, `in_package` | whether a document is marked as intentionally left blank; those of a package |
+| | `mark`, `agent_refusal`, `reason_problem` | mark one for the member who decided it, from a step's automation; why no agent may, and why a reason is none, in words |
 | `scores` | `read_package`, `shown_package`, `LEVELS`, `GAINS` | a package's documents as a reviewer reads them, cut to a room and saying so; what each score and gain means |
 | | `sort_answer`, `score_problem` | a reviewer's passages and suggestions, those that are really in the documents, and what is wrong with the rest |
 | | `start_round`, `next_of`, `open_round`, `save_answer`, `close_round`, `no_score` | a round of scoring kept on the package, one criterion or check at a time; why there is none |
