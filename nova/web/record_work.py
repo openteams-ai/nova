@@ -258,6 +258,7 @@ class RecordWork:
         stuck: list[str] = []  # what is wrong with the work: told whoever is looking
         context: list[str] = []  # what a step of theirs is read with: told only beside that step
         steps: list[str] = []
+        scratch: list[str] = []  # the scratchpads of the open steps an agent wrote in
         theirs = False  # a step here is theirs to do: its buttons may be up in the strip, with no box of its own
         quiet: list[str] = []
         ends: list[str] = []
@@ -404,7 +405,7 @@ class RecordWork:
                 elif visible and item["kind"] == "hold":
                     steps.append(f'<p><a class="btn secondary" href="/items/{e(item["id"])}">Open the approval</a></p>')
                 if visible and item["kind"] == "task" and (panel := self._scratch_html(me, item, step)):
-                    steps.append(panel)  # what the agent has written so far, read only, with how far it is
+                    scratch.append(panel)  # what the agent has written so far, read only, with how far it is: in the Details tab
             if item and (kids := self._child_work_html(me, run, wf, item, again, back)):
                 steps.append(kids)  # work side by side (or once per person): each piece, who holds it, its button
             # the work as a whole: cancelling it, or why not
@@ -479,7 +480,7 @@ class RecordWork:
                 if parts else '<span id="work"></span>')
         return {"head": head, "now": now, "alerts": "".join(alerts), "open": body, "act": act, "acts": acts, "screen": screen,
                 "quiet": quiet, "starts": starts, "ends": "".join(ends), "recap": recap, "stop": stopped,
-                "stop_at": stopped_at, "waits": waits, "aside": aside}
+                "stop_at": stopped_at, "waits": waits, "aside": aside, "scratch": "".join(scratch)}
 
     def _child_work_html(self, me, run: dict, wf, item: dict, again: dict, back: str) -> str:
         """The run's work done side by side with other work (or once per person): one line for each piece in the
@@ -550,7 +551,7 @@ class RecordWork:
                 f'<p class="muted small">{e(p["name"])} ({p["size"]:,} characters)</p>'
                 f'<div class="scratch-text">{e(p["text"]).replace(chr(10), "<br>")}</div>' for p in sec["parts"])
             out.append(f'<div class="scratch-sec"><h4>{e(sec["name"])}</h4>{parts}</div>')
-        return (f'<details class="rw-step rw-scratch"{" open" if out else ""} id="scratchpad"><summary><b>Scratchpad</b> '
+        return (f'<details class="rw-step rw-scratch" id="scratchpad"><summary><b>Scratchpad</b> '
                 f'<span class="muted">{bar}{e(view["words"])}</span></summary>'
                 f'<p class="muted c-outside">{e(self.SCRATCH_NOTE)}</p>'
                 + ("".join(out) if out else '<p class="muted">Nothing is written yet.</p>') + '</details>')

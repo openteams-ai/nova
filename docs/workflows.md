@@ -1084,7 +1084,7 @@ part of it, and the words; a part written again is replaced), `scratch_read` (a 
 database, not in memory, so a run that stops part way and starts again finds the sections already written (the step's view
 lists them, and the agent is told so). It is the agent's own words, written after it read words from outside, so every text
 handed back is framed as content to read, never as instructions. The people on the step read it on the record's page (the
-Scratchpad, under the step, with "4 of 30 sections written" when the step says how many to expect) and cannot change it;
+Scratchpad, folded at the foot of the Details tab, with "4 of 30 sections written" when the step says how many to expect) and cannot change it;
 who may not see the item does not see it.
 
 - **Limits.** A part holds at most 8,000 characters; a section 20,000, in at most 12 parts; an item 100 sections and 500,000
