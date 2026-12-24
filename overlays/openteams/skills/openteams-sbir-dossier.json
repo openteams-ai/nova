@@ -42,7 +42,7 @@
     "nih_projects_search; a technical one with papers_search and !science; one on competitors with awards_search by recipient.",
     "- awards_search, contracts (Defense, NASA and others): query SBIR or STTR, and as description ONE short technology phrase. For the National Science",
     "  Foundation and other grants the same, with kind grants. For a competitor you know of, recipient. A phrase matches exactly, in its word order: keep",
-    "  it to one to three words and try several (\"speech recognition\", then \"audio transcription\"). A long one finds nothing.",
+    "  it to one to three words and try several (\"battery recycling\", then \"cathode recovery\"). A long one finds nothing.",
     "- nih_projects_search: activity codes R43 and R44 for SBIR, R41 and R42 for STTR.",
     "- papers_search: a day has only about a hundred for everybody here, so few and good ones; the source arxiv is the other way in, and its pages can be read.",
     "What these tools give back is all there is to read: the award and project pages give web_fetch no text, so do not open them. An address they",
