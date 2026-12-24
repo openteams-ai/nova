@@ -29,6 +29,7 @@ import struct
 import zipfile
 import zlib
 import xml.etree.ElementTree as ET
+from datetime import date, datetime, time, timedelta
 
 MAX_XML = 20 * 1024 * 1024  # bytes of XML inflated from one archive
 MAX_TEXT = 200_000  # characters handed on; the rest is cut, and said to be
@@ -368,9 +369,46 @@ def _shared_strings(zf: zipfile.ZipFile, path: str) -> list[str]:
     return [_rich_text(si) for si in root.iter("{%s}si" % _S)] if root is not None else []
 
 
-def _cell_text(c, shared: list[str]) -> str:
+# the numbers of Excel's own formats that show a date, a time or both; any other format says so in its code
+_DATE_FORMATS = frozenset([*range(14, 18), 22, *range(27, 32), 36, *range(50, 59)])
+_TIME_FORMATS = frozenset([18, 19, 20, 21, 32, 33, 34, 35, 45, 46, 47])
+_NOT_CODE = re.compile(r'"[^"]*"|\\.|_.|\*.|\[(?!h+\]|m+\]|s+\])[^\]]*\]', re.I)
+
+
+def _date_styles(zf: zipfile.ZipFile) -> tuple[frozenset[int], date]:
+    """The cell styles of a workbook that show a number as a date, and the day its numbers count from. A style that shows a
+    time only, or a length of time, is not among them."""
+    S = "{%s}" % _S
+    book, styles = _xml(zf, "xl/workbook.xml"), _xml(zf, "xl/styles.xml")
+    pr = book.find(S + "workbookPr") if book is not None else None
+    start = date(1904, 1, 1) if pr is not None and pr.get("date1904") in ("1", "true") else date(1899, 12, 30)
+    if styles is None:
+        return frozenset(), start
+    codes = {f.get("numFmtId"): _NOT_CODE.sub("", (f.get("formatCode") or "").split(";")[0]) for f in styles.iter(S + "numFmt")}
+    def dated(n: str) -> bool:
+        if n in codes:
+            return bool(re.search("[yd]", codes[n], re.I)) and "general" not in codes[n].lower()
+        return n.isdigit() and int(n) in _DATE_FORMATS
+    xfs = styles.find(S + "cellXfs")
+    return frozenset(i for i, x in enumerate(xfs if xfs is not None else ()) if dated(x.get("numFmtId") or "0")), start
+
+
+def _as_date(value: str, start: date) -> str:
+    """The number of a cell shown as a date, written as a date (``2026-07-08``, with its time when it has one); the number
+    itself when it is no day Excel knows."""
+    try:
+        days = float(value)
+        if not 1 <= days < 2958466:                 # the days Excel shows: to the end of the year 9999
+            return value
+        at = datetime.combine(start, time()) + timedelta(minutes=round(days * 1440))
+    except (ValueError, OverflowError):
+        return value
+    return at.date().isoformat() if at.time() == time() else at.strftime("%Y-%m-%d %H:%M")
+
+
+def _cell_text(c, shared: list[str], dated: frozenset[int] = frozenset(), start: date = date(1899, 12, 30)) -> str:
     """What a cell shows: its string, number or boolean, or the value its formula last had (the formula itself is
-    never read). A date is the number the file keeps."""
+    never read). A number in a style of ``dated`` is written as the date it shows (:func:`_date_styles`)."""
     S = "{%s}" % _S
     kind = c.get("t") or "n"
     if kind == "inlineStr":
@@ -386,6 +424,8 @@ def _cell_text(c, shared: list[str]) -> str:
                 v = ""
         elif kind == "b":
             v = {"1": "TRUE", "0": "FALSE"}.get(v.strip(), v)
+        elif kind == "n" and v and (c.get("s") or "").isdigit() and int(c.get("s")) in dated:
+            v = _as_date(v, start)
     return re.sub(r"\s*[\r\n]+\s*", " ", v).strip()
 
 
@@ -418,6 +458,7 @@ def _xlsx_marks(zf: zipfile.ZipFile) -> _Budget | None:
     rels = _rels(zf, "xl/workbook.xml")
     shared_path = next((p for t, p in rels.values() if t.endswith("/sharedStrings")), "xl/sharedStrings.xml")
     shared = _shared_strings(zf, shared_path)
+    dated, start = _date_styles(zf)
     out = _Budget()
     sheets = [s for s in book.iter(S + "sheet") if (s.get("state") or "visible") == "visible"]
     for n, sheet in enumerate(sheets):
@@ -442,7 +483,7 @@ def _xlsx_marks(zf: zipfile.ZipFile) -> _Budget | None:
                 col = _col(c.get("r") or "")
                 col = col if col >= 0 else nxt
                 nxt = col + 1
-                text = _cell_text(c, shared) if col < MAX_SHEET_COLS else ""
+                text = _cell_text(c, shared, dated, start) if col < MAX_SHEET_COLS else ""
                 if text:
                     cells[col] = text
             if not cells:

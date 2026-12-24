@@ -170,7 +170,7 @@ def test_an_agent_cannot_replace_what_another_kept_and_is_told_neither_what_it_i
     full = pad_call(h, SECOND, item, "scratch_write", section="Hull", part="fit", text="four")
     assert full["refused"] and "no room left" in full["body"] and str(size) not in full["body"]
     monkeypatch.setattr(pad, "MAX_TOTAL", 2 * size + 3)
-    full = pad_call(h, SECOND, item, "scratch_write", section="Mast", text="four")
+    full = pad_call(h, SECOND, item, "scratch_write", section="Mast", part="fit", text="four")
     assert full["refused"] and "holds at most" in full["body"] and SECRET not in full["body"] and "Hull" not in full["body"]
     assert h.db.scratch.get(item)["sections"] == before["sections"]
 

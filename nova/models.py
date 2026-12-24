@@ -879,6 +879,8 @@ class Ollama:
 
     external = False
     takes = PICTURE_TYPES
+    TRIES = 3                                      # how often one reply of a conversation is asked for (``_replied``)
+    BAD_CALL = "invalid arguments in call to tool"   # Ollama's words when it cannot read the arguments of a call
 
     def __init__(self, url: str | None = None, timeout: float | None = None):
         self.url = (url or os.environ.get("OLLAMA_URL") or "http://localhost:11434").rstrip("/")
@@ -930,6 +932,23 @@ class Ollama:
             msg["tool_calls"] = calls
         return {**last, "message": msg}
 
+    def _replied(self, body: dict, thinking) -> dict:
+        """One reply in a conversation. A small model now and then gives none at all, or a tool call whose arguments are not
+        JSON (Ollama then answers with an error): it is asked the same again, ``TRIES`` times in all, so that one slip does
+        not end a long piece of work. What the last try gives stands."""
+        before = thinking.text
+        for left in reversed(range(self.TRIES)):
+            try:
+                resp = self._chat(body, thinking)
+            except ModelError as exc:
+                if not left or self.BAD_CALL not in str(exc):
+                    raise
+            else:
+                msg = resp.get("message") or {}
+                if not left or msg.get("tool_calls") or (msg.get("content") or "").strip() or resp.get("done_reason") == "length":
+                    return resp
+            thinking.back_to(before)
+
     @staticmethod
     def think(level=None) -> bool:
         """Whether the model thinks first: low is off, medium, high and max on; unsaid, as ``OLLAMA_THINK`` says."""
@@ -980,7 +999,7 @@ class Ollama:
                 "think": self.think(level)}
         if tools:
             body["tools"] = _functions(tools)
-        resp = self._chat(body, thinking)
+        resp = self._replied(body, thinking if thinking is not None else Thinking())
         msg = resp.get("message") or {}
         calls = _calls(msg.get("tool_calls"), lambda c: (c.get("function") or {}).get("name"),
                        lambda c: (c.get("function") or {}).get("arguments"), lambda c: c.get("id"))

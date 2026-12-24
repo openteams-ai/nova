@@ -94,6 +94,32 @@ def test_xlsx_cells_sheets_and_cached_values():
     assert filetext.text_of(small_xlsx(), "x.xlsm") == text
 
 
+def dated_xlsx(book: str = "") -> bytes:
+    """One row for each style: the number of a day (or a time) in the style, and what the style is."""
+    own = {164: "[$-409]mmm d, yyyy;@", 165: '"day" 0.00', 166: "[h]:mm", 167: "[Red]0.0", 168: "General", 169: "yyyy\\-mm\\-dd hh:mm"}
+    styles = [0, 14, 164, 165, 166, 167, 168, 169, 22, 20]
+    css = (f'<styleSheet xmlns="{S}"><numFmts>' + "".join(f'<numFmt numFmtId="{k}" formatCode="{v.replace(chr(34), "&quot;")}"/>' for k, v in own.items())
+           + '</numFmts><cellXfs>' + "".join(f'<xf numFmtId="{n}"/>' for n in styles) + "</cellXfs></styleSheet>")
+    rows = "".join(f'<row r="{i + 1}"><c r="A{i + 1}" s="{i}"><v>46211.75</v></c></row>' for i in range(len(styles)))
+    rows += '<row r="11"><c r="A11" s="1"><v>46211</v></c><c r="B11" s="1"><v>-3</v></c><c r="C11" s="1" t="str"><v>soon</v></c></row>'
+    data = workbook([("Dates", "rId1", "")], {"rId1": ("worksheets/sheet1.xml", sheet(rows))}, {"xl/styles.xml": css})
+    if not book:
+        return data
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        files = {n: zf.read(n).decode() for n in zf.namelist()}
+    files["xl/workbook.xml"] = files["xl/workbook.xml"].replace("<sheets>", book + "<sheets>")
+    return zipped(files)
+
+
+def test_xlsx_a_number_shown_as_a_date_is_read_as_that_date():
+    lines = filetext.text_of(dated_xlsx(), "dates.xlsx").splitlines()[2:]
+    day, number = "2026-07-08 18:00", "46211.75"
+    assert [x.split(" | ")[1] for x in lines[:10]] == [number, day, day, number, number, number, number, day, day, number]
+    assert lines[10] == "11 | 2026-07-08 | -3 | soon"      # a whole day has no time; what is no day stays as it is
+    old = filetext.text_of(dated_xlsx('<workbookPr date1904="1"/>'), "dates.xlsx").splitlines()
+    assert old[-1].startswith("11 | 2030-07-09 |")          # a workbook that counts its days from 1904
+
+
 def test_xlsx_blocks_split_on_sheets():
     got = filetext.blocks_of(small_xlsx(), "budget.xlsx")
     assert [(b["level"], b["text"]) for b in got["blocks"] if b["level"]] == [(1, "Budget"), (1, "Notes")]
