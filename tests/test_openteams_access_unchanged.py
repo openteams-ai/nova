@@ -28,6 +28,7 @@ NEWER_HERE = NEWER + (
     "exit:openteams-sbir-submission/not-again:", "exit:openteams-sbir-submission/rescored:",
     "exit:openteams-sbir-submission/another-again:", "exit:openteams-sbir-submission/all-again:",
     "exit:openteams-sbir-submission/left-to-sme:",   # #477: the scoring and its one round of changes, before the SME has it
+    "workflow:openteams-sbir-score-again:", "exit:openteams-sbir-score-again/",   # and Score again, which the SME starts
 )
 # What a member holds now that it did not before, by the owner's decision, matched exactly (no prefix) and only for the member
 # named: the owner decided on #270 (2026-12-18) that the analyst agent views document spaces (View only: no create, edit or

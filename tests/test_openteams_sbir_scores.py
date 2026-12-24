@@ -23,7 +23,7 @@ from test_openteams_sbir_dossier import started, team  # noqa: F401
 from test_openteams_sbir_submission import fill_loop, settle, stage, to_review
 from test_web import call, token
 
-REVIEWER = "sbir-reviewer"
+REVIEWER, AGAIN = "sbir-reviewer", "openteams-sbir-score-again"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 DOCUMENTS, NEXT = "provider:openteams-sbir-scoring-documents", "provider:openteams-sbir-scoring-next"
 CLAIM = "We ran the workflow engine for a client for six years. The rate is $95 an hour, and it starts in March."
@@ -631,6 +631,47 @@ def test_a_volume_of_twenty_pages_and_110_fields_is_given_whole(filled, monkeypa
     run, step = run_of(h, h.ref, WF), h.workflow(WF)[0].step("score")
     got = S(h).provide_documents(h.engine, run, step, h.member(REVIEWER))
     assert len(lib(h).words_of(big)) > 75000 and got["not_shown"] == [] and lib(h).words_of(big) in got["documents"][0]["words"] and "field_109" in got["documents"][0]["fields"]
+
+
+# ------------------------------------------------------------------------------------------------ one more score, when the SME asks
+def test_the_sme_may_have_it_scored_again_while_it_is_with_them_and_nothing_is_changed(filled, monkeypatch, web):  # noqa: F811
+    h = filled
+    seen = watch(h, monkeypatch, only_first(h, better(h), better(h, "Name the lead.", "pi_name")))
+    begin(h)
+    with pytest.raises(Invalid, match="only while it is with its SME"):
+        h.engine.start(h.member("ethan"), AGAIN, record=h.ref)
+    run = walk(h)
+    before = abstract(h)
+    offers = {who: "Score again" in call(web, "GET", f"/records/{h.ref}", token(h, who))[1] for who in ("ethan", "daniel")}
+    assert offers == {"ethan": True, "daniel": False}
+    n = len(seen)
+    h.engine.start(h.member("ethan"), AGAIN, record=h.ref)
+    with pytest.raises(Invalid):
+        h.engine.start(h.member("ethan"), AGAIN, record=h.ref)                                     # one at a time
+    for _ in range(20):
+        more = run_of(h, h.ref, AGAIN)
+        if h.db.items.find_one({"run_id": more["id"], "step_id": "read", "status": {"$in": ["open", "claimed"]}}):
+            break
+        run_all_local(h, log=quiet)
+    assert [r["title"] for r in held(h)["rounds"]] == ["First score", "After the changes", "Score 3"] and held(h)["rounds"][-1]["closed"]
+    assert abstract(h) == before and run_of(h, h.ref, WF)["id"] == run["id"] and stage(h, h.ref) == "drafting"
+    scoring = [p for _, c, p in seen[n:] if DOCUMENTS in c["context"]]
+    assert len(scoring) == 2 and not any(w in p for p in scoring for w in ("Name the lead.", "First score", "After the changes", "Score 3"))
+    assert all(s["commented"] for s in held(h)["suggestions"] if s["state"] == "open")
+    h.engine.complete(h.member("ethan"), item_for(h, more, "read"), {})
+    assert run_of(h, h.ref, AGAIN)["status"] == "completed" and read(h, h.ref)["status"] == "drafting"
+    to_review(h, h.ref)
+    with pytest.raises(Invalid, match="only while it is with its SME"):
+        h.engine.start(h.member("ethan"), AGAIN, record=h.ref)
+
+
+def test_asked_to_score_again_with_no_reviewer_it_says_so(filled):
+    h = filled
+    h.db.members.set(REVIEWER, {"status": "inactive"})
+    begin(h)
+    walk(h, rounds=1)
+    h.engine.start(h.member("ethan"), AGAIN, record=h.ref)
+    assert item_for(h, run_of(h, h.ref, AGAIN), "read") and note(h).startswith("No score was made")
 
 
 # ------------------------------------------------------------------------------------------------ the rules it is under

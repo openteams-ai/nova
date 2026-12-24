@@ -353,6 +353,8 @@ Each score names the passages it rests on, copied from the documents. Nova looks
 
 **What people see.** The submission's page has the scores by criterion, both rounds, and the open suggestions, each with a link to its document and its place in words. Each open suggestion is also a comment at its place, by the reviewer's name. The manager's decision shows the total, what went down and how many suggestions are open.
 
+**Score again.** While the submission is with its SME, the SME may ask for one more score with **Score again** on its page (the workflow `openteams-sbir-score-again`, beside the submission's own). The reviewer agent scores each criterion again, blind, and makes the checks again; the new score stands beside the others, and the SME has a task to read it. Nothing is changed in the documents but their comments, and the submission can be sent on meanwhile.
+
 **It never holds a submission up.** No reviewer agent, no criteria, an analyst agent without its skill, an answer that could not be saved, a document that could not be written, an error in the scoring: each time the submission goes on to its SME, and says what is missing. A late agent's step is the SME's to take over. A submission sent back by management is not scored again by itself.
 
 **Two unread writes** were approved by the owner for this, and no other: saving the reviewer's scores and suggestions (`openteams.sbir-save-score`), and the analyst's one round of changes (`openteams.sbir-save-changes`).
@@ -521,7 +523,7 @@ To bring version 52 into force on an organization that runs 51 (it needs the dms
    `nova member profile sbir-analyst --skill openteams-sbir-review --skill openteams-sbir-dossier --skill openteams-sbir-fill --skill openteams-sbir-improve --skill openteams-sbir-solicitation --as <policy owner>`,
    approved in the same way. Without it every suggestion is left for a person.
 5. Approve what the upgrade proposed, by a policy owner other than the one who upgraded: the type `SbirSolicitation` (a solicitation's profile gains the criteria), then the skill
-   `openteams-sbir-solicitation`, then the workflow `openteams-sbir-submission`.
+   `openteams-sbir-solicitation`, then the workflows `openteams-sbir-submission` and `openteams-sbir-score-again`.
 6. Each solicitation's profile that is in force needs its criteria: have the analyst agent draft it again, or write them in, and have the lead approve it. Until then there is no score, only suggestions.
 
 Without steps 2 and 3 all else works, and each submission says that no score was made. Submissions already under way stay on the version of the workflow they started with, and are not scored.

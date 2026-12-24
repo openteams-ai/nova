@@ -347,6 +347,18 @@ def act_leave(engine, run, step, params, actor):
             + (f" {lost} could not be placed in a file and {'is' if lost == 1 else 'are'} on the submission's page alone." if lost else "")}
 
 
+def guard_again(values, ctx, hub=None) -> list[str]:
+    """``GUARDS["openteams.sbir-score-again"]``: whether one more score may be asked for now: while the submission is with its SME, who works on it, and is not
+    being scored already."""
+    ref = str((ctx.get("run") or {}).get("record") or "") if hub is not None else ""
+    if not ref.startswith("SbirPackage/"):
+        return ["Only a submission is scored"]
+    run = next((r for r in hub.engine.runs(record=ref, status="running") if r["workflow_id"] == "openteams-sbir-submission"), None)
+    if run is None or not hub.db.items.find_one({"run_id": run["id"], "step_id": "finish", "kind": {"$ne": "notice"}, "status": {"$in": ["open", "claimed"]}}):
+        return ["A submission is scored again only while it is with its SME"]
+    return []
+
+
 def provide_before_approval(engine, run, step, member) -> list[str]:
     """``PROVIDERS["openteams-sbir-before-approval"]``: what whoever approves a submission is told beside the decision, which it does not stop: the
     documents left blank, and the reviewer agent's score in short, as document control says each."""
@@ -382,7 +394,7 @@ def reading_standin(ctx):
     return {"text": "I have read what the check needs."}
 
 
-GUARDS = {"openteams-sbir-reviewer": guard_scores}
+GUARDS = {"openteams-sbir-reviewer": guard_scores, "openteams.sbir-score-again": guard_again}
 STANDINS = {"openteams-sbir-reviewer": standin, "research:openteams-sbir-reviewer": reading_standin}
 PROVIDERS = {"openteams-sbir-scoring-documents": provide_documents, "openteams-sbir-scoring-next": provide_next,
              "openteams-sbir-before-approval": provide_before_approval}
