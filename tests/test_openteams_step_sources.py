@@ -48,7 +48,7 @@ def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and
     h = firm
     spec = [{"kind": "type", "type": "Document", "in_use": True}]
     batch, submission = h.workflow("openteams-sbir-batch")[0], h.workflow("openteams-sbir-submission")[0]
-    for wf, ids, who in ((batch, ("review", "redo"), "{{record.keeper}}"), (submission, ("fill",), "{{record.sme}}")):
+    for wf, ids, who in ((batch, ("review", "redo"), "{{record.keeper}}"), (submission, ("dossier", "fill"), "{{record.sme}}")):
         for sid in ids:
             assert wf.step(sid).role == "sbir-analyst" and wf.step(sid).sources == spec and wf.step(sid).sources_for == who
     others = [s for wf in (batch, submission) for s in wf.steps if s.role != "sbir-analyst"]
@@ -57,9 +57,9 @@ def test_the_analyst_s_drafting_steps_name_the_controlled_documents_in_force_and
     # the web too, in those steps and no other of its own (#464; tests/test_openteams_sbir_analyst_web.py): and it does without where the server has none
     analyst = h.member(AGENT)
     assert set(web_access.only_of(h.pack, AGENT)) == {"search", "fetch", "mcp:public-data"}
-    for wf, ids in ((batch, {"review", "redo"}), (submission, {"fill"})):
+    for wf, ids in ((batch, {"review", "redo"}), (submission, {"dossier", "fill"})):
         assert {s.id for s in wf.steps if s.role == "sbir-analyst" and web_access.step_tools(h, analyst, s)} == ids
-        assert all(s.internet_optional for s in wf.steps if s.id in ids)
+        assert all(s.internet_optional for s in wf.steps if s.id in ids - {"dossier"})   # without the web a submission goes past its deep research
     assert h.may_read(analyst, "Document") and h.may_read(analyst, "SbirBatch")   # documents, as a grant: the batches are company documents too (owner's decision 2026-12-10)
 
 

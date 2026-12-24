@@ -75,7 +75,7 @@ def firm(monkeypatch):
         except Invalid as exc:
             raise AssertionError(f"{exc}: {exc.problems}") from None
         h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
-        h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-fill"]}})
+        h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-dossier", "openteams-sbir-fill"]}})
         h.create_record(h.member("priya"), "DocumentSpace", {"name": "SBIR Documents", "private": True, "reach_roles": ["sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"]})   # the private space the SBIR records live in
         home = h.create_record(h.member("priya"), "DocumentSpace", {"name": COMPANY})   # an open space, with the company's own document
         make_doc(h, h.member("priya"), {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
@@ -469,8 +469,9 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert sbir == {"openteams.sbir-open-batch", "openteams.sbir-load-export", "openteams.sbir-stop-collecting", "openteams.sbir-keep-review",
                     "openteams.sbir-accept-batch", "openteams.sbir-use-template", "openteams.sbir-new-template", "openteams.sbir-tell", "openteams.sbir-write-summary", "openteams.sbir-write-draft",
                     "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-supersede-profile",
-                    "openteams.sbir-write-table", "openteams.sbir-read-assignees", "openteams.sbir-pick-research", "openteams.sbir-write-research"}
-    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-write-research"}   # the review, the research and the filled chunk, written unread into the record's own files
+                    "openteams.sbir-write-table", "openteams.sbir-read-assignees", "openteams.sbir-pick-research", "openteams.sbir-write-research",
+                    "openteams.sbir-check-dossier", "openteams.sbir-write-dossier", "openteams.sbir-without-dossier"}
+    assert set(m.unread) == {"openteams.sbir-write-draft", "openteams.sbir-fill-document", "openteams.sbir-write-profile", "openteams.sbir-write-research", "openteams.sbir-write-dossier"}   # the review, the research, the deep research and the filled chunk, written unread into the record's own files
     assert {"openteams-sbir-review", "openteams-sbir-fill", "openteams.sbir-start"} <= set(m.guards) and "openteams.sbir-withdraw-start" not in m.guards
     assert {"openteams-sbir-review", "openteams-sbir-fill"} <= set(m.standins)
     assert "openteams.sbir-collect" in m.ticks and m.ticks["openteams.sbir-collect"]["every"] >= 30
@@ -512,7 +513,7 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
     assert agent["profile"]["max_risk"] == "low" and agent["profile"]["thinking"] == "high"
-    assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-fill", "openteams-sbir-solicitation"]
+    assert agent["profile"]["skills"] == ["openteams-sbir-review", "openteams-sbir-dossier", "openteams-sbir-fill", "openteams-sbir-solicitation"]
     assert "sbir-analyst" in overlay["internet"]["agents"] and overlay["internet"]["only"]["sbir-analyst"] == ["search", "fetch", "mcp:public-data"]
     assert overlay["internet"]["comments"]["agents"] == ["sbir-analyst"]
     assert any("sbir-analyst" in h["agents"] for h in overlay["models"]["hosted"])
@@ -1637,7 +1638,7 @@ def test_an_sme_has_one_row_of_work_for_each_submission_the_package_gives_its_ke
     for number, sme in (("DEMO-C01-01", "ethan"), ("DEMO-N02-01", "chloe")):
         pkg = pref(firm, number)
         assert read(firm, pkg)["no_task"] is True
-        assert {r["workflow_id"] for r in firm.engine.runs(record=pkg, limit=5)} == {WF}   # the submission's own work; the package itself asks no one for anything
+        assert {r["workflow_id"] for r in firm.engine.runs(record=pkg, limit=5)} - {"follow-notice"} == {WF}   # the submission's own work (and the word to who follows it that no deep research was made); the package itself asks no one for anything
         assert not [i for i in rows(sme) if i["step_id"] == "finish"]                       # no task for the SME while the analyst agent fills
         docs = [d for d in firm.records.search("Document", limit=None) if schema.ref_of(d.get("owned_by") or {}) == pkg]
         assert docs, "the package holds the documents made from the template"
@@ -3162,7 +3163,7 @@ def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_
     assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst", "sbir-researcher"]
     assert pack.internet["agents"] == ["sbir-analyst", "sbir-researcher"] and [s["id"] for s in pack.internet["mcp"]] == ["public-data"]
     assert pack.internet["search"]["provider"] == "searxng" and "url" not in pack.internet["search"]   # where it answers is the server's to say
-    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-fill.json", "openteams-sbir-research.json", "openteams-sbir-review.json", "openteams-sbir-solicitation.json", "openteams-sbir-template.json"]
+    assert sorted(f.name for f in (OVERLAY / "skills").iterdir()) == ["openteams-sbir-dossier.json", "openteams-sbir-fill.json", "openteams-sbir-research.json", "openteams-sbir-review.json", "openteams-sbir-solicitation.json", "openteams-sbir-template.json"]
 
 
 def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_links_to_its_agency():

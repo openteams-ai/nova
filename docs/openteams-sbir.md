@@ -47,6 +47,9 @@ The workflow `openteams-sbir-submission` starts when the submission is made, in 
 |---|---|---|---|
 | Finding the template | Draft | automations only | The submission is made with no documents. `openteams.sbir-use-template` looks up the released `SbirTemplate` for its agency and phase (its parent agency's when the agency has none) and makes its documents from it, into the package it already is (document control's `copy_tree`, as the release was signed), sets `made_from` and `made_from_revision`, fills what Nova knows and the submission's own key, and says when the template does not match the solicitation's sections. Found goes to Being filled; none goes to Template missing, with a comment naming the agency and phase. A general template is never used by itself |
 | Template missing | Draft | the submission's lead (a person) | No released template is for its agency and phase. The lead chooses one of four: **Check again** (after a template for them is released; with none it stays here and says why), **Use this template** (a released template of any agency, the general one included; a template not released is refused), **Make a new template** (`openteams.sbir-new-template`: a draft `SbirTemplate` in the SBIR Templates space for the submission's agency and phase, titled "<agency> Phase <X> submission template", kept by the lead, a copy of the released revision of the template named in Start from, else of the general "SBIR submission template", else empty; the template's own workflow takes it to revise, review and release, and a person must approve it before it is used; the submission links it as `new_template` and a comment names it; a second one while a draft is open is refused, naming it), or **Withdraw** the submission with a reason |
+| Checking for the web | Draft | automations only | `openteams.sbir-check-dossier` sees whether this submission can be researched in depth: on to Being researched when an active agent of the analyst group may search the web here, straight on to Being filled when none can. Then the submission says "No deep research was made" and why |
+| Being researched | Draft | the analyst agent (skill `openteams-sbir-dossier`) | Researches this one proposal, one area at a time ("The deep research" below). Its one way out saves the notes on the submission and goes on to the fill. Work the agent gives up is its SME's, and an SME may take over work past its due date (twelve hours): **Go on to the fill** with nothing filled in, which saves what the agent had kept. After the agent gave it up, **Ask the agent again** too: it finishes what is missing, and `again: awards, market` (or `again: all`) in the words to it has finished areas researched again. A small slip in a name is understood; what is no area is said on the submission, with the names there are |
+| Research not saved | Draft | the SME, a task due in a day | Only when the notes could not be saved. **Try again** has the agent finish what is missing (a finished area is not researched again, unless the Note says `again:` and its name) and Nova save it; **Go on without it** goes to the fill, and the submission says it has none |
 | Being filled | Draft | the analyst agent (skill `openteams-sbir-fill`) | Fills one chunk of one document (below), then goes to Checking what is left. A chunk it cannot fill, or hands up, stays here as the SME's task, due in two hours and shown with the agent's draft: **Filled…** hands in the draft (or the SME's own words) and **Ask the agent again…** sends it back to the agent. Why a field is left empty is a comment in the document at the field; what concerns a chunk as a whole is a comment on the submission |
 | Checking what is left | Draft | automations only | Looks for the next chunk (`dms.package-fields`): more to fill goes back to Being filled; none left goes to With the SME, where the SME's task waits |
 | With the SME | Draft | the SME, a task due ten days before the topic closes | The SME writes what is left and reads the rest. **Send to management** is refused, in words, while any field is empty, still shows the template's guidance or is marked `{REQUIRES INPUT}`. The SME may also withdraw it, with a reason |
@@ -99,7 +102,10 @@ controller who holds no SBIR role cannot release the space's packages. The analy
       "templates_space": "SBIR Templates",
       "topics_folder": "Topics",
       "submissions_folder": "Submissions",
-      "summary_template": "SBIR monthly summary template"
+      "summary_template": "SBIR monthly summary template",
+      "research_areas": [
+        {"id": "cost", "name": "Cost, schedule and staffing benchmarks", "questions": ["What have similar awards cost?"], "words": ["budget", "rate"]}
+      ]
     }
   }
 }
@@ -107,6 +113,7 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 
 - `lead` is optional (the overlay sets none): the month's lead is the one active person in the `sbir-lead` group. With several, a policy owner names one in this setting; with none, or with several and none named, the monthly run stops, says why, and tells the owners (the clock does not try again until a person starts the month from the work's page). The first month made on a new organization also makes both SBIR spaces; the agencies are the setting's until there are Agency records.
 - `name` begins each batch's title; `space` is the private document space (name or key) that holds each month's batch and its submissions (SBIR Documents), and `templates_space` the private space the SBIR templates are kept in (SBIR Templates, with the same SBIR groups); each is made when it is not there.
+- `research_areas` is what each submission is researched in before it is filled, at most 12, in order: an `id` of its own, a `name`, the `questions` to start from, and `words` that help Nova match the area to the solicitation's sections and the template's fields. The overlay ships eight. An area taken out is not researched; with none, no submission is. It is set in the overlay's `pack.json`, not in the browser.
 - **In the browser.** The overlay declares these keys' schema (`settings` in its pack.json, core 1.31): under Settings, **SBIR work** shows
   `name`, `lead`, `space`, `templates_space` (Template space), the names of a month's two folders (`topics_folder`, `submissions_folder`; Topics
   and Submissions when left empty) and the title of the monthly Word template (`summary_template`; the default
@@ -141,6 +148,9 @@ done. The stand-in (`stand_in`, temporary) offers only the solicitations of thos
 batch and waited out (5 minutes, then 30); after three in a row, or three days with nothing read, the batch says why and the
 lead attaches the month's export (JSON in the API's shape, or a CSV) and chooses Load the export. Each batch says what it was
 narrowed by and how many topics it left out.
+
+A lead who has the topics already attaches the file to the batch's Export field **before** they are collected: the batch then holds what the file holds, and SBIR.gov is not asked.
+It is the way in for a topic SBIR.gov does not list yet, such as one in pre-release. A file that cannot be read says why on the batch, which then waits for another.
 
 ## The two Word templates
 
@@ -231,12 +241,29 @@ shown the agent's overview there.
 **What a submission gets.** The analyst agent that fills a submission is given its own topic's section, as it stands in the batch's document (so what the
 lead corrected or took out holds), without the agent's questions, at most 12,000 characters, marked as outside evidence that never shows what the company has done.
 
+## The deep research
+
+The month's review gives each promising topic a short brief. Once a submission is made, the analyst agent looks much further for that one proposal, before the first field is filled. It has both the web (search and fetch) and the company's released documents, read as the submission's SME may read them. `scripts/sbir_dossier.py` holds all of it.
+
+**In parts.** The step `dossier` works through the areas of `research_areas` one at a time (`in_parts` over the provider `openteams-sbir-research-areas`). Each area is given the topic, its starting questions, the brief or review of the topic from the month, the sections of the solicitation's approved profile that bear on it, and the fields of this submission's documents that ask about it. Each has its own budget: 40 reading calls, 5 prompts, 150,000 characters of web pages. The agent keeps ten notes for it: `questions`, `summary`, `findings`, `evidence`, `fit`, `against`, `use`, `open`, `sources` and `pages`. `pages` is the list of pages worth opening again: each area reads the one before it had, and may open every page an earlier area opened without a search (Nova takes those addresses from the track, never from the agent's words). It stays in the scratchpad. One last prompt writes the strongest argument, the main risks, where the areas disagree and what a person must decide.
+
+**Few searches.** The step may also use the public award and paper records (`mcp:public-data`), which need no search engine. Search engines refuse a server that asks too often, so the skill aims at six to ten searches an area and spends the other calls on opening pages, following their links and reading the company's documents. A search that failed is not "nothing found": the agent writes it in `open`, and an area in which every search failed is named at the top of the document, on the submission's page and in what the fill is given.
+
+**Saved at once, checked by nobody.** `openteams.sbir-write-dossier` writes the notes, as the agent wrote them, into one Word document in the submission's own field `dossier` (shown on its page as "Deep research (internal, not checked by a person)"), and says who made it, when and which areas were finished in `dossier_note`. The fill uses it with no person's approval in between; the owner approved that on 2026-12-23. People finish, review and sign the documents afterwards, as before. The document is a file of the submission's record and not one of the package's documents, so it is never sent to the agency, has no page limit and no field to fill, and is not released.
+
+**What it may cite.** An address stays only when the agent opened it, or the topic or the brief gave it. A company document stays only when the agent was shown a passage of it. The agent is told once of anything else; what is still wrong is then taken out, and the text says it could not be confirmed. The skill tells the agent to write each search in the topic's public words, never the company's name, people, customers, rates, unpublished results or words from its documents. Nova does not check the words of a search; each one is on the track.
+
+**What the fill is given.** Every chunk gets the overall summary and each area's summary (`openteams-sbir-dossier`, the same at every chunk, so a model's prompt cache keeps it), and in full the one or two areas that best match the chunk's fields (`openteams-sbir-dossier-notes`, new at each chunk), at most 30,000 characters in all, a cut marked. It is framed as words from outside, and is never proof of what the company has done.
+
+**Never a dead end.** An area that could not be finished is listed, and the rest goes on. A server that lets no agent read the web, or has no search, makes no deep research: the submission goes straight to its fill and says why.
+
 ## How the analyst fills a submission
 
 A submission has about 350 fields over its documents, too many for one answer. The analyst agent fills it one chunk of one document at a time: at most 30 fields, or 24,000 characters of form, in a call. A topic takes about 15 to 25 calls. Each call is shown:
 
 - the topic, as outside words (the provider `openteams-sbir-topic`);
 - this topic's section of the kept monthly review, and its section of the web research when it was researched (`openteams-sbir-kept-review`);
+- the deep research made for this submission, when there is one (above);
 - the company's released documents, as sources, read as the submission's SME may read them (the analyst searches them and reads more of one, and cites a document by its key);
 - the chunk's form (the dms provider `dms-next-to-fill`): each field's tag, title and the words around it, and its guidance (the template's own instructions for it, while the field still shows them, on one line and at most 400 characters), from the first draft document that has a field still to fill;
 - a digest of what the package already says, cut at 12,000 characters, so that names and numbers agree from one document to the next.
@@ -255,7 +282,7 @@ Every tag shown must be answered, with a value or left empty. The hard rule `ope
 - gives a placeholder for a value: `{REQUIRES INPUT}`, TBD, TODO, "to be confirmed", `[...]`, a whole line of the form, or a copy of the field's own guidance (all of it, or the start of guidance the form cut short with "…");
 - holds an address (`http`, `www.`), HTML (`<tag>`), or more than 4,000 characters (1,000 for a workbook's `fill_` name);
 - leaves a field empty that no note covers;
-- has a note that does not read, has no words, is for no field it was shown, is over 800 characters, holds HTML, or holds an address other than a page the analyst opened or its research brief names.
+- has a note that does not read, has no words, is for no field it was shown, is over 800 characters, holds HTML, or holds an address other than a page the analyst opened or its research brief or the deep research names.
 
 A person who takes the step and hands the chunk in owes no note; one they write is held to the same rules.
 
@@ -398,7 +425,7 @@ saved organization (README, "Showing Nova").
 
 ### An organization that runs an earlier version
 
-An upgrade adds groups, settings, code and new skills, and proposes changed workflows and types; it adds no agent. To bring versions 47 and 48 into force:
+An upgrade adds groups, settings, code and new skills, and proposes changed workflows and types; it adds no agent. To bring versions 47 to 49 into force:
 
 1. On the server, set `NOVA_SEARCH_URL` to a SearXNG address, and `NOVA_ALLOW_INTERNET` as for the analyst. Without them all else works, and each batch says that no topic was researched.
 2. `nova overlay review --as <policy owner>`, then `nova overlay upgrade --as <another policy owner>`, then restart Nova. This brings the group **SBIR researcher**, the
@@ -408,13 +435,17 @@ An upgrade adds groups, settings, code and new skills, and proposes changed work
    (the id must be `sbir-researcher`: the web and model settings name it). When it asks for a second approval: `nova member approve-groups sbir-researcher --as <another policy owner>`.
 4. Its profile: `nova member profile sbir-researcher --model anthropic/claude-sonnet-5-5 --max-risk low --skill openteams-sbir-research --as <policy owner>`, approved
    with `nova member approve-profile sbir-researcher <version> --as <another policy owner>`. Set its thinking to high on its page.
-5. Approve what the upgrade proposed, in this order: the type `SbirBatch` (it gains the `research` file), then the skills `openteams-sbir-review` and
+5. Give the analyst agent its new skill, for the deep research of a submission. The list replaces the one it has, so name every skill it keeps:
+   `nova member profile sbir-analyst --skill openteams-sbir-review --skill openteams-sbir-dossier --skill openteams-sbir-fill --skill openteams-sbir-solicitation --as <policy owner>`,
+   approved in the same way. Without it every submission says "No deep research was made" and why, and is filled as before.
+6. Approve what the upgrade proposed, in this order: the types `SbirBatch` (it gains the `research` file) and `SbirPackage` (`dossier` and `dossier_note`), then the skills `openteams-sbir-review` and
    `openteams-sbir-fill`, then the workflows `openteams-sbir-batch` and `openteams-sbir-submission`, each by a policy owner other than the one who upgraded.
 
-Batches already under way stay on the version of the workflow they started with, and are not researched.
+Batches and submissions already under way stay on the version of the workflow they started with, and are not researched.
 
 ## Changes
 
+- 2026-12-23 (deep research for each submission, part of #464; overlay `version` 49, needs core 1.91 and the dms module at version 83): "The deep research" above. New states Checking for the web, Being researched and Research not saved, the skill `openteams-sbir-dossier`, the setting `research_areas`, the fields `dossier` and `dossier_note` of a submission, and two providers for the fill. The owner approved on 2026-12-23 that the notes are saved and used with no person's approval in between. Submissions already on their way keep the version they started on.
 - 2026-12-23 (the analyst may use the web, and public award and paper data for both agents, #464; overlay `version` 48, needs core 1.91 and the dms module at version 83): while it reviews topics and fills a submission the analyst may search the web, open pages and ask USAspending, NIH RePORTER, Grants.gov, OpenAlex and arXiv; so may the researcher in its step. Its searches go outside the company and are kept in the history ("The company's own documents", above). An address it gives must be one the agencies gave or a page it opened. With no web access the steps work as before.
 - 2026-12-23 (web research by an agent of its own, #464; overlay `version` 47, needs core 1.91 and the dms module at version 83): after the lead keeps a month's review, the SBIR researcher agent looks up on the web the topics rated strong or possible, given only what the agencies published, and Nova adds what it found to the end of the batch's Word document under a note that no person has checked it ("The web research", above). A submission's fill is given its own topic's section as outside evidence. Nothing is researched when there is no such topic, no agent, no web access or no search, and the batch says so. An organization that upgrades adds the agent by hand ("Starting it").
 - 2026-12-22 (better figures, and a bad one costs no other, #436; overlay `version` 46, needs the dms module at version 82): the analyst is shown a drawing guide with the fields that can take a figure. It is told once what is wrong with a figure and may put it right; what is still wrong is left out and named in a comment at its field in the document, and the other figures and every word go in. The skill asks for two figures in one answer at most: a model has so much room for an answer, and one that runs out of it loses the chunk to a person.

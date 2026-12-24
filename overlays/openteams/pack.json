@@ -1,5 +1,5 @@
 {
-  "version": "48",
+  "version": "50",
   "base": "base",
   "requires": ["dms>=83"],
   "leave_out": {
@@ -46,6 +46,8 @@
     "escalation_role": "director",
     "requires_core": "1.91",
     "changes": [
+      "50: the topics may come from a file from the start (part of #464). When the lead attaches the month's export to a batch before its topics are collected, the batch holds what the file holds and SBIR.gov is not asked: the way in for a topic SBIR.gov does not list yet, such as one in pre-release. A file that cannot be read says why on the batch, and the lead attaches another. The type SbirBatch says so at its Export field. No stored data changes.",
+      "49: each submission is researched in depth before it is filled (part of #464; needs core 1.91 and dms 83). After its template is found, the analyst agent works through the research areas of organization.sbir.research_areas (the agency's need, awards, the state of the art, approaches, compliance, competitors, the market, cost), one at a time, on the web and in the company's documents, and keeps ten notes for each, among them the evidence with its dates and addresses, what speaks against it and what the proposal should say. It searches little and reads much, and an area starts from the pages the earlier ones opened; areas in which no search worked are named at the top. Nova saves them as the agent wrote them in one internal Word document on the submission (its new dossier field), under a note that no person has checked it, and the fill uses it at once: the owner approved on 2026-12-23 that this one write needs no person's approval in between. The document is not one of the package's: it is never sent to the agency, has no page limit or field to fill and is not released. An address the agent did not open and a document it was not shown are taken out, and the text says they could not be confirmed. The fill is given every area's summary at each chunk and in full the areas that match the chunk's fields. With no web search for agents on the server a submission goes straight to its fill and says that no deep research was made, and why; research that cannot be saved goes to the SME, who tries again or goes on without it, and an SME takes over research that is past its due date. Submissions already on their way keep the version they started on. No stored data changes.",
       "48: the analyst agent may use the web, and both agents may ask public award and paper data (part of #464, needs core 1.91 and dms 83). While it reviews a month's topics, reviews them again and fills a submission, the analyst may search the web, read pages and use the four tools of Nova's own read-only outside server (python -m nova.public_data, approved under internet.mcp): awards_search (USAspending), nih_projects_search (NIH RePORTER), grants_search (Grants.gov) and papers_search (OpenAlex and arXiv). The researcher has the same tools for its step. The company's documents stay the only evidence of what the company has done; the web is for the agency's need, related awards, the state of the art and the market. The analyst's searches go to search engines and services outside the company and are kept in the history. Its skills tell it to search in the topic's public words alone, never the company's name, a person, a customer, a price or words of a company document; Nova does not check the words of a search. An address in a review must be one the agencies gave or a page the analyst opened; any other is taken out and the review says a source could not be confirmed. A value in a submission still holds no address; a note may name a page the analyst opened. On a server that lets no agent read the web, all three steps work as before. Writing a solicitation profile does not use the web. No stored data changes.",
       "47: a web researcher agent of its own (#464, needs core 1.91 and dms 83). After the lead keeps a month's review, the new SBIR researcher agent looks up on the web each topic rated strong or possible. It is given only what the agencies published: never the review, its ratings or anything of the company's. Nova adds what it found to the end of the batch's Word document (Research from the web), a section for each topic, under a note that no person has checked it. An address stands there only when the agent opened that page; any other is taken out and the section says a source could not be confirmed. A submission's fill is given its own topic's section as outside evidence, never as evidence of what the company has done. With no such topic, no active researcher, no web access or no search on the server, the batch goes on as before and a comment on it says why; work the agent cannot finish goes to the lead, who goes on without it. New: the group and agent sbir-researcher, the skill openteams-sbir-research, the actions openteams.sbir-pick-research and openteams.sbir-write-research, and the batch's research file. An upgrade adds the group to the SBIR Documents space, but not the agent: docs/openteams-sbir.md says how to add it.",
       "46: the analyst draws better figures and a bad one costs no other (#436, dms 82). The fill skill says to follow the drawing guide shown with the fields (svg up to about eight boxes, dot for more, chart for numbers and schedules; single quotes inside an SVG). The guard tells the analyst once, for each figure, what is wrong with it (not JSON, a field that takes none, a source that cannot be drawn or would read badly once printed) and takes its next answer as it is. openteams.sbir-fill-document draws every good figure in one write and leaves out only the bad ones, each named with why in a comment at its field in the document (on the submission when it is for no field there); the words are written either way. The skill asks for two figures in one answer at most. The fill step's figures answer may be 1,000,000 characters (more than a model writes, so its length never refuses the words), and a comment on a submission that would pass 5,000 is cut rather than lost. Needs dms 82. No stored data changes.",
@@ -110,7 +112,204 @@
       "space": "SBIR Documents",
       "templates_space": "SBIR Templates",
       "topics_folder": "Topics",
-      "submissions_folder": "Submissions"
+      "submissions_folder": "Submissions",
+      "remark": "research_areas: what the analyst agent looks into, one area at a time, before it fills a submission (at most 12). questions are where it starts; words help Nova match an area to the solicitation's sections and the template's fields. An area taken out is not researched.",
+      "research_areas": [
+        {
+          "id": "need",
+          "name": "The agency's need, its program and who would use the result",
+          "questions": [
+            "What problem does the agency have, how does it handle it now, and what does that cost it?",
+            "Which program, office or plan does the topic come from, and what has it said or paid for before?",
+            "Who would use the result day to day, and what would they have to change?",
+            "Which words, goals and measures does the agency itself use for success?"
+          ],
+          "words": [
+            "agency",
+            "mission",
+            "program",
+            "office",
+            "customer",
+            "user",
+            "end user",
+            "objective",
+            "problem",
+            "significance",
+            "relevance",
+            "background"
+          ]
+        },
+        {
+          "id": "awards",
+          "name": "Awards made before and now, and who holds them",
+          "questions": [
+            "Which SBIR, STTR and larger awards were made for related work: to whom, by which agency, for how much, in which year and phase?",
+            "What came of them: a Phase II, a product, a paper, or nothing?",
+            "Is anybody being paid to do this now, and how would this proposal differ from their work?"
+          ],
+          "words": [
+            "award",
+            "prior",
+            "previous",
+            "contract",
+            "grant",
+            "phase",
+            "awardee",
+            "related work",
+            "similar",
+            "past"
+          ]
+        },
+        {
+          "id": "state-of-art",
+          "name": "The technical state of the art, with measured results",
+          "questions": [
+            "What is the best measured result today, on what data or under what conditions, and who reported it?",
+            "Which limits do the leading groups themselves name?",
+            "Which benchmarks, data sets or test methods does the field accept?",
+            "How far is the topic's target from what has been shown?"
+          ],
+          "words": [
+            "state of the art",
+            "technical",
+            "research",
+            "performance",
+            "accuracy",
+            "benchmark",
+            "literature",
+            "innovation",
+            "baseline",
+            "technology",
+            "results"
+          ]
+        },
+        {
+          "id": "approach",
+          "name": "Technical approaches: feasibility, risks and what would prove them in this phase",
+          "questions": [
+            "Which approaches could meet the topic, and what has each been shown to do?",
+            "What is most likely to fail in each, and how would one find out early?",
+            "What experiment, prototype or measure in this phase would convince the agency to go on?",
+            "What does the approach need that is hard to get: data, equipment, access, skills?"
+          ],
+          "words": [
+            "approach",
+            "method",
+            "work plan",
+            "task",
+            "feasibility",
+            "risk",
+            "mitigation",
+            "objective",
+            "milestone",
+            "deliverable",
+            "design",
+            "prototype",
+            "test",
+            "experiment",
+            "architecture"
+          ]
+        },
+        {
+          "id": "compliance",
+          "name": "Standards, security, data rights and compliance the work must meet",
+          "questions": [
+            "Which standards, certifications and rules apply to the product, the data and the work itself?",
+            "Which security, export control or human subjects rules could stop or slow the work?",
+            "What rights does the agency take in data and software, and what must be marked or claimed?",
+            "Which eligibility and ownership rules does this solicitation add?"
+          ],
+          "words": [
+            "standard",
+            "security",
+            "compliance",
+            "data rights",
+            "certification",
+            "regulation",
+            "export control",
+            "intellectual property",
+            "eligibility",
+            "human subjects",
+            "privacy",
+            "foreign",
+            "license"
+          ]
+        },
+        {
+          "id": "competition",
+          "name": "Competitors and existing products",
+          "questions": [
+            "Which products or services do part of this today, at what price, and what do their makers say they do?",
+            "Where do users and reviewers say these fall short?",
+            "Who else is likely to propose or to sell to this agency, and what do they have that the company does not?",
+            "Would the agency rather buy something that exists?"
+          ],
+          "words": [
+            "competitor",
+            "competition",
+            "product",
+            "alternative",
+            "vendor",
+            "price",
+            "advantage",
+            "commercial",
+            "existing"
+          ]
+        },
+        {
+          "id": "market",
+          "name": "Transition, market size and commercialization",
+          "questions": [
+            "Who would pay for the result after this award, inside the agency and outside it, and how do they buy?",
+            "How large is that market, counted from the bottom up, and on what evidence?",
+            "Which program of record, partner or funding line could carry it past Phase II?",
+            "What has made similar awards reach the market, or not?"
+          ],
+          "words": [
+            "market",
+            "commercialization",
+            "transition",
+            "customer",
+            "revenue",
+            "sales",
+            "partner",
+            "investment",
+            "phase ii",
+            "phase iii",
+            "business",
+            "dual use"
+          ]
+        },
+        {
+          "id": "cost",
+          "name": "Cost, schedule and staffing benchmarks",
+          "questions": [
+            "What are the award's limits in money and months, and what have similar awards cost?",
+            "What rates, effort and equipment does work like this usually take?",
+            "Which roles and qualifications does the work need, and which must be with the company itself?",
+            "Which share of the work may be subcontracted, and which costs are not allowed?"
+          ],
+          "words": [
+            "cost",
+            "budget",
+            "rate",
+            "labor",
+            "hours",
+            "schedule",
+            "staff",
+            "personnel",
+            "key personnel",
+            "principal investigator",
+            "subcontract",
+            "equipment",
+            "travel",
+            "month",
+            "duration",
+            "indirect",
+            "fee"
+          ]
+        }
+      ]
     }
   },
   "settings": [
@@ -118,7 +317,7 @@
       "key": "sbir",
       "label": "SBIR work",
       "description": "How the monthly SBIR review is run: who leads it, where its documents are kept, and what each month's folders are called. A change is proposed by one policy owner and approved by another.",
-      "remark": "Only the keys named here are changed in the browser; the rest of [organization.sbir] (the API address, the keywords, the number of topics) stays as this overlay writes it.",
+      "remark": "Only the keys named here are changed in the browser; the rest of [organization.sbir] (the API address, the keywords, the number of topics, the research areas) stays as this overlay writes it.",
       "fields": [
         {
           "name": "name",
@@ -218,7 +417,7 @@
       "id": "sbir-analyst",
       "agents_only": true,
       "name": "SBIR analyst",
-      "description": "For the agent that drafts a month's review and fills a submission's documents, a chunk at a time. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a submission needs, and where they are kept (document spaces and folders, never more than the person its task is for may read), and because SBIR batches and submissions are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing itself: Nova writes the values it gives into the submission's documents, marked as filled by the agent, and a person finishes them. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. It may also search the web and public award and paper data, and read pages, while it reviews and fills. What it searches for goes to services outside the company and stays in the work's history: its skills tell it to search in the topic's public words alone, and nothing but those instructions holds it to that."
+      "description": "For the agent that drafts a month's review and fills a submission's documents, a chunk at a time. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a submission needs, and where they are kept (document spaces and folders, never more than the person its task is for may read), and because SBIR batches and submissions are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing itself: Nova writes the values it gives into the submission's documents, marked as filled by the agent, and a person finishes them. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. It may also search the web and public award and paper data, and read pages, while it reviews, researches a submission and fills it. What it searches for goes to services outside the company and stays in the work's history: its skills tell it to search in the topic's public words alone, and nothing but those instructions holds it to that."
     },
     {
       "id": "sbir-researcher",
@@ -352,6 +551,9 @@
       },
       "openteams-sbir-submission": {
         "exits": {
+          "researched": ["sbir-analyst"],
+          "research-again": ["sbir-sme"],
+          "without-research": ["sbir-sme"],
           "filled": ["sbir-analyst"],
           "to-management": ["sbir-sme"],
           "withdraw": ["sbir-sme"],
@@ -385,7 +587,12 @@
       "profile": {
         "model": "anthropic/claude-sonnet-5-5",
         "max_risk": "low",
-        "skills": ["openteams-sbir-review", "openteams-sbir-fill", "openteams-sbir-solicitation"],
+        "skills": [
+          "openteams-sbir-review",
+          "openteams-sbir-dossier",
+          "openteams-sbir-fill",
+          "openteams-sbir-solicitation"
+        ],
         "thinking": "high"
       }
     },

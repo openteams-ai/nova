@@ -238,7 +238,7 @@ def guard_fill(values, ctx, hub=None):
     a workbook's ``fill_`` name). A line ``TAG |`` with no value is the way to say what it was shown does not give the answer, and
     is allowed with a note: a field left empty that no note covers is refused, unless a person hands the chunk in (``ctx["by"]``).
     Of the notes: a line that does not read, one with no words, one for no field it was shown, one over :data:`MAX_NOTE` characters
-    and one holding HTML or an address other than a page it opened or its research brief names. A person's decision on the step (``outcome``) has no rule of its own.
+    and one holding HTML or an address other than a page it opened or its research brief or the submission's deep research names. A person's decision on the step (``outcome``) has no rule of its own.
     Of an agent's ``figures``, each thing wrong is marked ``ONCE``: it is told once and then lived with (:func:`_figure_problems`)."""
     if "outcome" in (values or {}):
         return []
@@ -319,15 +319,16 @@ def guard_fill(values, ctx, hub=None):
 
 
 def _pages_named(ctx, hub) -> dict:
-    """The addresses a note may name (``sbir_research.known``): the pages this step opened, and those the topic's research brief names (the
-    researcher opened them)."""
+    """The addresses a note may name (``sbir_research.known``): the pages this step opened, and those the topic's research brief and the submission's
+    deep research name (the agents that wrote them opened them)."""
     run = (ctx or {}).get("run") or {}
     brief = (((ctx or {}).get("context") or {}).get("provider:openteams-sbir-kept-review") or {}).get("research")
-    if not brief and not (hub and run.get("id")):
+    deep = scripts.sbir_dossier.addresses_of(hub, str(run.get("record") or "")) if hub and run.get("record") else {}   # noqa: F821
+    if not brief and not deep and not (hub and run.get("id")):
         return {}
     research = scripts.sbir_research   # noqa: F821
     opened = research.opened_in(hub.engine, hub.engine.run(run["id"]), str(((ctx or {}).get("step") or {}).get("id") or "")) if hub and run.get("id") else {}
-    return {**research.known(web_access.addresses(brief)), **opened}
+    return {**deep, **research.known(web_access.addresses(brief)), **opened}
 
 
 def _short(why: str) -> str:
@@ -385,7 +386,7 @@ def _note_problems(raw, tags: list[str], empty: list[str], person: bool, pages: 
     if long:
         problems.append(f"a note is at most {MAX_NOTE} characters: shorten the note for " + "; ".join(long[:10]))
     if addresses:
-        problems.append("a note may name only the address of a page you opened, whole and as you opened it: take any other out, and say where "
+        problems.append("a note may name only the address of a page you opened or the research names, whole and as it stands there: take any other out, and say where "
                         "to look in words: " + "; ".join(addresses[:10]))
     if tagged:
         problems.append("leave HTML (a tag between < and >) out of notes: write plain words: " + "; ".join(tagged[:10]))

@@ -340,6 +340,17 @@ def test_each_element_has_its_own_budgets_of_prompts_scratchpad_calls_and_readin
     assert [e["prompts"] for e in events(h) if e["status"] != "start"] == [2, 2]
 
 
+def test_a_note_written_without_its_name_is_not_kept_and_the_names_are_said(desk):
+    h = desk
+    ITEMS[:] = [{"name": "e1", "text": "one"}]
+    item = started(h)
+    h.engine.claim(h.member(BOT), item)
+    said = h.engine.scratch(h.member(BOT), item, "scratch_write", {"section": "e1", "text": "which note is this?"})
+    assert said["error"] and not said.get("refused") and all(n in said["body"] for n in NOTES)
+    assert not (pad.get(h, item) or {}).get("sections")
+    assert not put(h, item, "e1", "Named.", NOTES[0])["error"]
+
+
 class Stubborn(Model):
     """An agent that never says it is done: every reply asks for the same call again."""
 

@@ -13,7 +13,7 @@ def test_the_sbir_submission_s_strip_goes_through_release_to_the_agency_s_answer
     doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-submission.json").read_text())
     shape = compile_states(doc, [])[1]       # (the remarks the loader takes out first are its only problems)
     course = stage_path(shape, "drafting")
-    assert course == ["finding", "filling", "next", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
+    assert course == ["finding", "to-research", "researching", "next", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
     assert stage_path(shape, "withdrawn")[-1] == "withdrawn" and "review" not in stage_path(shape, "withdrawn")
     assert stage_path(shape, "withdrawn-after")[-3:] == ["approved", "released", "withdrawn-after"]
     assert stage_path(shape, "not-selected")[-3:] == ["released", "with-agency", "not-selected"]
@@ -25,8 +25,10 @@ def test_the_sbir_submission_s_strip_runs_the_whole_course_while_the_package_is_
     strip, which follows only the edges always offered, draws the course from Filling to the agency's answer."""
     doc = json.loads((Path(__file__).parent.parent / "overlays/openteams/workflows/openteams-sbir-submission.json").read_text())
     steps, shape = compile_states(doc, [])
-    course = ["finding", "filling", "next", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
-    assert stage_path(shape, "filling") == course            # a package still being filled shows the whole course
+    course = ["finding", "to-research", "researching", "next", "drafting", "review", "controller", "approved", "released", "with-agency", "selected"]
+    # the deep research goes on to ``next`` (what an agent that read the web wrote is saved unread, so its edge leads to automations
+    # alone), and ``next`` to the fill: a package being filled shows the fill, and the rest of the course
+    assert stage_path(shape, "filling") == ["finding", "to-research", "filling", *course[3:]]
     assert stage_path(shape, "next") == course
     assert stage_path(shape) == course
     edges = {e["id"]: e for e in shape["edges"]}

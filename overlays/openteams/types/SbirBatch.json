@@ -379,7 +379,7 @@
       "label": "The month's export",
       "type": "attachment",
       "accept": ["json", "csv"],
-      "help": "when the API does not answer: the file the Download button on SBIR.gov's topic search (www.sbir.gov/topics) gives (a CSV with a topic on each row; JSON in the API's shape also reads). Attach it, then choose Load the export"
+      "help": "when the API does not answer: the file the Download button on SBIR.gov's topic search (www.sbir.gov/topics) gives (a CSV with a topic on each row; JSON in the API's shape also reads). Attach it, then choose Load the export. Attached before the topics are collected, it is read in place of SBIR.gov: the way in for a topic SBIR.gov does not list yet"
     },
     {
       "remark": "show: the collector's own copy, kept on the record for checking the month later; not a thing a reader needs on the page",

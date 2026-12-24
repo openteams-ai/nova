@@ -11,7 +11,7 @@ from conftest import item_for
 from nova import filecomments, internet, mcp_client, public_data, web_access
 from nova.hub import Denied
 from test_dms_templates import fake  # noqa: F401 - a Collabora that reads and fills
-from test_openteams_sbir import AGENT, OVERLAY, WF, company_documents, decide, firm, opened, package_docs, read, run_of, stop, words_of  # noqa: F401
+from test_openteams_sbir import AGENT, OVERLAY, WF, company_documents, decide, firm, opened, package_docs, read, run_of, settings_with, stop, words_of  # noqa: F401
 from test_openteams_sbir_research import AWARDS, BATCH, PAPER, Web, agents, rated
 from test_openteams_sbir_submission import accepted
 
@@ -68,7 +68,7 @@ def test_the_analyst_has_the_web_in_its_two_reviews_and_its_fill_and_not_in_the_
         assert batch.step(sid).internet_optional and (parts["calls"], parts["web_chars"], parts["prompts"]) == (24, 60000, 3)
     assert sub.step("fill").internet_optional and not batch.step("research").internet_optional
     everyone = [t for wid in team.pack.workflow_sources if wid.startswith("openteams-") for t in team.workflow(wid)[0].steps if t.internet]
-    assert sorted(t.id for t in everyone) == ["fill", "redo", "research", "review"]
+    assert sorted(t.id for t in everyone) == ["dossier", "fill", "redo", "research", "review"]
 
 
 def test_with_the_server_s_web_off_the_analyst_reviews_as_before(team, monkeypatch):
@@ -126,12 +126,18 @@ def test_the_review_s_own_text_is_refused_an_address_it_did_not_open_and_may_nam
 
 
 # ---------------------------------------------------------------------------------------------- a submission's notes
+def straight_to_the_fill(h):
+    """No research areas: a submission made now goes past its deep research (test_openteams_sbir_dossier.py), to the fill."""
+    settings_with(h, research_areas=[])
+
+
 def comments_in(h, doc):
     held = read(h, doc)["file"]
     return filecomments.comments_in(h.db.get_file(held["blob"])[0], held["name"].rsplit(".", 1)[-1].lower())
 
 
 def test_a_note_in_a_submission_may_name_a_page_the_analyst_opened_and_no_other_and_a_value_none(team, fake):   # noqa: F811
+    straight_to_the_fill(team)
     ref = accepted(team, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     agent, iid = team.member(AGENT), item_for(team, run_of(team, ref, WF), "fill")
     team.engine.claim(agent, iid)
@@ -169,6 +175,7 @@ def test_a_note_may_name_a_page_the_topic_s_research_brief_names(team):
 @pytest.mark.parametrize("step", list(STEPS))
 def test_work_of_the_analyst_past_due_is_taken_over_and_finished_by_the_group_it_escalates_to_and_not_before(team, fake, step):   # noqa: F811
     if step == "fill":
+        straight_to_the_fill(team)
         ref, who, stage = accepted(team, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"], "daniel", ()
     else:
         ref, who, stage = reviewed_batch(team) if step == "redo" else opened(team), "priya", ("to-keep", "to-keep-again")

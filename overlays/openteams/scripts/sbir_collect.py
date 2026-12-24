@@ -227,6 +227,20 @@ def _failed(hub, batch: dict, state: dict, exc, now) -> dict:
     return {"batch": ref, "failed": n}
 
 
+def _attached(hub, batch: dict) -> dict:
+    """A batch whose lead attached the topics before they were collected: they are what it holds, and SBIR.gov is not asked. It is the way in for
+    a topic SBIR.gov does not list yet (one in pre-release). A file that cannot be used ends the wait in words, as a read that failed does."""
+    ref = f"SbirBatch/{batch['id']}"
+    try:
+        built = from_export(hub, batch)
+    except ValueError as exc:
+        said = str(exc).rstrip(".")
+        hub.update_record(ACTOR, ref, {**hub.records.read("SbirBatch", batch["id"]),
+                                       "fetch_error": f"The attached export was not read: {said}. SBIR.gov was not asked."})
+        return {"batch": ref, "source": "export", "failed": 1}
+    return {"batch": ref, "source": "export", **write(hub, ACTOR, ref, built)}
+
+
 def _step(hub, cfg: dict, batch: dict, now) -> dict:
     """One page for one batch: asked, narrowed, kept; the batch is written when every agency has been read. Everything that can
     fail on what comes back (a reply of the wrong shape included) is inside the one ``try``, so it is counted as any failed read."""
@@ -293,6 +307,8 @@ def collect(hub, now) -> dict:
         today = hub.engine.now().date()
         built = build(hub, cfg, batch, _lb().standin.solicitations(today), by_agency=True)   # the stand-in honours the agencies chosen
         return {"batch": f"SbirBatch/{batch['id']}", **write(hub, ACTOR, f"SbirBatch/{batch['id']}", built)}
+    if (batch.get("export") or {}).get("blob"):
+        return _attached(hub, batch)
     return _step(hub, cfg, batch, now)
 
 
