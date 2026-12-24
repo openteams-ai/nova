@@ -807,6 +807,11 @@ rely on is this, and no more:
 | `package_fields` | `document_file`, `file_fields`, `fill_file` | a Document's own file, its fill-in fields, a copy with them filled |
 | | `fill_document`, `fill_package`, `next_to_fill`, `person_left`, `package_documents` | fill a record's documents, what is left, the documents of a package |
 | | `definitions_of_document`, `definition_of`, `check_limits`, `section_words` | what a template says of its fields, limits and sections |
+| `scores` | `read_package`, `shown_package`, `LEVELS`, `GAINS` | a package's documents as a reviewer reads them, cut to a room and saying so; what each score and gain means |
+| | `sort_answer`, `score_problem` | a reviewer's passages and suggestions, those that are really in the documents, and what is wrong with the rest |
+| | `start_round`, `next_of`, `open_round`, `save_answer`, `close_round`, `no_score` | a round of scoring kept on the package, one criterion or check at a time; why there is none |
+| | `agent_fields`, `fields_at`, `set_done`, `place_comments` | what an agent may change at a suggestion's place; what was done about it; suggestions as comments in the documents |
+| | `assessment_of`, `total`, `went_down`, `summary_lines` | what a package holds, the total by weight, what scored lower than before, and it all in short |
 | `field_definitions` | `value_problems` | why a value is not one the field takes |
 | `folders` | `released_revision`, `may_read_record` | the released revision of a document; whether a person may read a record |
 | `facts` | `title_of`, `released` | the organization's facts workbook |

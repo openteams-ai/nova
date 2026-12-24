@@ -121,6 +121,20 @@
     },
     {
       "remark": [
+        "by, note: scores and suggestions on its documents, as a workflow's reviewer left them (lib/scores.py says what it holds): no signature covers them,",
+        "they stop no move, and no form or tool edits them",
+        "show: its page shows them on two cards of their own (Score, Suggestions)"
+      ],
+      "name": "assessment",
+      "label": "Score and suggestions",
+      "type": "object",
+      "by": "workflow",
+      "note": true,
+      "show": false,
+      "help": "what a reviewer agent made of its documents: a score for each criterion and what would raise it; an estimate that decides nothing"
+    },
+    {
+      "remark": [
         "by: set when the package is made (dms.make-package, no_task): the record that made it has the work of preparing it (a",
         "proposal's author writes the package as that record's task), so its keeper is given no task of its own, until it is returned to them"
       ],

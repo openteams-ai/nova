@@ -513,6 +513,7 @@ provide_next_to_fill.per_visit = True
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left,
              "dms-next-to-fill": provide_next_to_fill,
              **lib.templates.PROVIDERS,   # noqa: F821
+             **lib.scores.PROVIDERS,   # noqa: F821 - lib/scores.py: a package's score in short, for who approves it
              **lib.field_definitions.PROVIDERS}   # noqa: F821 - lib/field_definitions.py: the field list of a template
 
 
@@ -690,7 +691,8 @@ def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
 
 
 PANELS = {"dms.fields-to-fill": {"of": "Document", "show": panel_fields_to_fill},
-          "dms.page-watch": {"of": "WatchedPage", "show": panel_page_watch}}
+          "dms.page-watch": {"of": "WatchedPage", "show": panel_page_watch},
+          **lib.scores.PANELS}   # noqa: F821 - lib/scores.py: a package's scores and suggestions
 TICKS = {"dms.watch-pages": {"every": 900, "run": tick_watch_pages, "name": "Page watch"}}
 
 

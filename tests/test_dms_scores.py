@@ -1,0 +1,305 @@
+"""Scores and suggestions on a document package (dms 85, ``modules/dms/lib/scores.py``): a passage counts only when the document says it, a
+suggestion only at a place that is there, an agent may act only on what an agent wrote, the total is worked out from the weights, at most
+ten suggestions are kept with the wrong statements first, and the package's page shows it as an estimate. Everything is invented."""
+import re
+
+import pytest
+
+from conftest import M, tree_org
+from dmstree import NOVA, doc, read, ref, release, space, template
+from nova import filecomments
+from test_dms_fill_comments import attach
+from test_dms_required_fields import dlib, docs_of, file_of
+from test_dms_templates import document_xml, dotx, para, sdt
+from test_dms_xlsx_fill import book
+from test_web import call, server, token  # noqa: F401 - server is a fixture
+
+BOT = "Scribe agent"
+THEME = "The depot moves by rail, so no truck enters the harbour before dawn."
+TEAM = "Kim Roy has led nine depot moves since the harbour was rebuilt."
+RAIL = "| The depot moves by rail, so no truck"
+
+
+def heading(words: str) -> str:
+    return f'<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>{words}</w:t></w:r></w:p>'
+
+
+@pytest.fixture
+def dms(hub):
+    tree_org(hub)
+    hub.db.members.insert({"_id": "scribe", "id": "scribe", "kind": "agent", "name": BOT, "status": "active", "sponsor": "rana"})
+    return hub
+
+
+@pytest.fixture
+def pkg(dms):
+    """A package of a Word document with two headings and a workbook: an agent wrote the theme, Sam the team, nobody the plan."""
+    h = dms
+    t = template(h, "sam", "Bid pack", space(h, "Templates"))
+    doc(h, "sam", "Proposal", t, ("Proposal.dotx", dotx(
+        para("For the invented port."), heading("1. The Approach"), para(sdt(1, "theme", "Theme")), para("A fixed line under the approach."),
+        heading("2. The Team"), para(sdt(2, "team", "Team lead")), heading("3. The Plan"), para(sdt(3, "plan", "Plan")))))
+    doc(h, "sam", "Costs", t, ("Costs.xltx", book([("fill_client", "Inputs!$B$2")], template=True)))
+    release(h, ref(t))
+    where, run = ref(space(h, "Work")), {"id": "run-made", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": ref(t), "started_by": "sam"}
+    made = dlib(h).folders.act_use_template(h.engine, run, None, {"template": ref(t), "where": where, "keeper": "sam", "title": "Harbour bid (invented)"},
+                                            h.engine.automation_actor(run))["package"]
+    at = docs_of(h, made)["Proposal"][0]
+    pf = dlib(h).package_fields
+    pf.fill_document(h, M(h, "sam"), at, read(h, at), {"theme": THEME}, source={"theme": ["DOC-900"]}, by=BOT)
+    pf.fill_document(h, M(h, "sam"), at, read(h, at), {"team": TEAM}, said="Filled by Sam")
+    return made
+
+
+def key(h, pkg, title="Proposal"):
+    return h.key_of(docs_of(h, pkg)[title][0])
+
+
+def crit(*rows):
+    return [{"name": n, "asks": f"Is the {n.lower()} good?", "weight": w} for n, w in rows]
+
+
+def start(h, pkg, *rows, checks=(), title="First score", **kw):
+    return dlib(h).scores.start_round(h, NOVA, pkg, title=title, criteria=crit(*rows), checks=[{"id": c.lower(), "title": c} for c in checks], **kw)
+
+
+def save(h, pkg, score=None, **kw):
+    return dlib(h).scores.save_answer(h, NOVA, pkg, score=score, **kw)
+
+
+def close(h, pkg, **kw):
+    return dlib(h).scores.close_round(h, NOVA, pkg, **kw)
+
+
+def held(h, pkg):
+    return dlib(h).scores.assessment_of(read(h, pkg))
+
+
+def panel(h, pkg, name, who="sam"):
+    return h.pack.panels[name]["show"](h, M(h, who), pkg, read(h, pkg))
+
+
+def idea(k, place="The Approach", kind="better", gain="some", who="person", change="Say how many trains a day."):
+    return f"{k} | {place} | {kind} | {gain} | {who} | {change}"
+
+
+# ------------------------------------------------------------------------------------------------ what a reviewer reads
+def test_the_documents_are_read_by_heading_with_their_fields_and_no_comment_in_them(dms, pkg):
+    h, S = dms, dlib(dms).scores
+    at = docs_of(h, pkg)["Proposal"][0]
+    dlib(h).package_fields.fill_document(h, M(h, "sam"), at, read(h, at), {}, by=BOT, notes=[{"keys": ["theme"], "text": "A REMARK of the writer"}])
+    got = {d["title"]: d for d in S.read_package(h, pkg)}
+    one = got["Proposal"]
+    assert [s["heading"] for s in one["sections"]] == ["", "1. The Approach", "2. The Team", "3. The Plan"] and THEME in one["sections"][1]["text"]
+    assert {f["key"]: f["state"] for f in one["fields"]} == {"theme": "filled", "team": "filled", "plan": "guidance"}
+    assert "REMARK" in str(filecomments.comments_in(file_of(h, at), "docx")) and "REMARK" not in str(got)
+
+
+def test_what_does_not_fit_is_cut_from_the_longest_and_said_never_in_silence(dms):
+    S = dlib(dms).scores
+    docs = [{"ref": f"D/{n}", "key": f"DOC-{n}", "title": f"T{n}", "fields": [], "sections": [{"heading": "", "text": "x" * size}]} for n, size in ((1, 50), (2, 900), (3, 400))]
+    whole, cut = S.shown_package(docs, 1350)
+    assert cut == [] and [len(d["words"]) for d in whole] == [50, 900, 400]
+    some, cut = S.shown_package(docs, 1000)
+    assert some[0]["words"] == "x" * 50 and some[2]["words"] == "x" * 400                             # an even share of what is left holds these two
+    assert some[1]["words"] == "x" * 550 + "\n(cut: the first 550 of 900 characters)" and cut == ["Only the first 550 of the 900 characters of DOC-2 (T2) were read."]
+
+
+# ------------------------------------------------------------------------------------------------ quotes and places
+def test_a_passage_counts_only_when_the_document_says_it(dms, pkg):
+    h, S = dms, dlib(dms).scores
+    docs, k = S.read_package(h, pkg), key(h, pkg)
+    good, _, bad = S.sort_answer(docs, [f"{k} | The Approach {RAIL}", f"Proposal | The Plan | “KIM ROY has led   nine depot moves”"], [])
+    assert bad == [] and [(p["heading"], p["quote"]) for p in good] == [("1. The Approach", "The depot moves by rail, so no truck"),
+                                                                          ("2. The Team", "KIM ROY has led nine depot moves")]     # kept under the heading it is really under
+    for line, why in ((f"{k} | The Approach | The depot moves by road, so no truck", "is not in"), (f"DOC-999 | The Approach {RAIL}", "not a document"),
+                      (f"{key(h, pkg, 'Costs')} | Inputs {RAIL}", "is not in"), (f"{k} | The Approach | The depot", "too short"), ("The depot moves by rail", "is a line")):
+        good, _, bad = S.sort_answer(docs, line, [])
+        assert good == [] and len(bad) == 1 and why in bad[0], line
+    assert len(S.sort_answer(docs, [f"{k} | The Approach {RAIL}"] * 6, [])[0]) == 4
+
+
+def test_a_suggestions_place_must_be_a_heading_or_a_field_that_is_there(dms, pkg):
+    h, S = dms, dlib(dms).scores
+    docs, k = S.read_package(h, pkg), key(h, pkg)
+    _, got, bad = S.sort_answer(docs, [], [idea(k, "The approach"), idea(k, "team lead", "WRONG", "Level", "Agent"), idea(k, "plan", change="Say when | and where")])
+    assert bad == [] and [(s.get("heading"), s.get("field"), s["wrong"], s["gain"], s["who"]) for s in got] == [
+        ("1. The Approach", None, False, "some", "person"), (None, "team", True, "level", "agent"), (None, "plan", False, "some", "person")]
+    assert got[2]["change"] == "Say when | and where"
+    for line, why in ((idea(k, "The Budget"), "no heading or field"), (idea("DOC-999"), "not a document"), (idea(k, kind="bad"), "say wrong or better"),
+                      (idea(k, gain="lots"), "say wrong or better"), (idea(k, who="boss"), "say wrong or better"), (f"{k} | The Approach | better", "is a line")):
+        _, got, bad = S.sort_answer(docs, [], line)
+        assert got == [] and len(bad) == 1 and why in bad[0], line
+
+
+@pytest.mark.parametrize("bad", [0, 6, 3.5, True, "4", None])
+def test_a_score_is_a_whole_number_from_one_to_five(dms, bad):
+    S = dlib(dms).scores
+    assert "whole number from 1 to 5" in S.score_problem(bad)
+    assert [S.score_problem(n) for n in (1, 5, 4.0)] == ["", "", ""] and sorted(S.LEVELS) == [1, 2, 3, 4, 5]
+
+
+# ------------------------------------------------------------------------------------------------ a round
+def test_a_round_is_worked_through_one_at_a_time_and_the_total_is_worked_out_from_the_weights(dms, pkg):
+    h, S, k = dms, dlib(dms).scores, key(dms, pkg)
+    start(h, pkg, ("Merit", 3), ("Team", 1), checks=["Limits"], said="The weights are invented.")
+    assert S.next_of(read(h, pkg))["criterion"]["name"] == "Merit"
+    got = save(h, pkg, 4, why="No numbers yet.", passages=[f"{k} | The Approach {RAIL}", f"{k} | The Approach | words it never says"], suggestions=[idea(k)], by=BOT)
+    assert got == {"about": "Merit", "score": 4, "suggestions": 1, "dropped": 1}
+    row = held(h, pkg)["rounds"][0]["criteria"][0]
+    assert (row["score"], row["dropped"], len(row["passages"]), row["why"]) == (4, 1, 1, "No numbers yet.")
+    with pytest.raises(ValueError, match="Team: the score is a whole number"):
+        save(h, pkg, 9)
+    save(h, pkg, 1)
+    assert S.next_of(read(h, pkg))["check"]["title"] == "Limits"
+    save(h, pkg)
+    assert S.next_of(read(h, pkg)) is None
+    with pytest.raises(ValueError, match="nothing left"):
+        save(h, pkg, 3)
+    assert close(h, pkg) == {"total": "3.3", "scored": 2, "of": 2, "suggestions": 1, "went_down": []}        # (3 x 4 + 1 x 1) / 4 = 3.25
+    assert S.open_round(read(h, pkg)) is None and held(h, pkg)["rounds"][0]["note"] == ""
+
+
+def test_what_the_reviewer_was_not_shown_is_said_with_its_score(dms, pkg):
+    h, S, cut = dms, dlib(dms).scores, "Only the first 10 of the 900 characters of DOC-1 (X) were read."
+    start(h, pkg, ("Merit", 1), ("Team", 1))
+    save(h, pkg, 3, cut=[cut])
+    save(h, pkg, 3, cut=[cut])
+    close(h, pkg)
+    assert held(h, pkg)["rounds"][0]["cut"] == [cut] and cut in panel(h, pkg, "dms.score")["note"] and cut in S.summary_lines(held(h, pkg))
+
+
+def test_a_document_marked_as_left_blank_is_read_as_that_and_not_as_its_template(dms, pkg, monkeypatch):
+    h, S = dms, dlib(dms).scores
+    docs = dlib(h).package_fields.package_documents(h, pkg)
+    monkeypatch.setattr(dlib(h).package_fields, "package_documents", lambda *a: [(r, {**d, "left_blank": "intentionally left blank", "blank_because": "No partner takes part."}) for r, d in docs])
+    got = S.read_package(h, pkg)
+    assert got and all(d["fields"] == [] and d["sections"][0]["text"] == "This document is intentionally left blank: No partner takes part." for d in got)
+
+
+def test_only_what_an_agent_wrote_and_nobody_changed_since_is_for_an_agent(dms, pkg):
+    h, k = dms, key(dms, pkg)
+    at = docs_of(h, pkg)["Proposal"][0]
+    start(h, pkg, checks=["Claims"])
+    save(h, pkg, suggestions=[idea(k, p, who="agent", change=f"Change {p}") for p in ("theme", "The Approach", "team", "The Team", "plan", "The Plan")])
+    who = {s["change"]: s["who"] for s in held(h, pkg)["suggestions"]}
+    assert who == {"Change theme": "agent", "Change The Approach": "agent", "Change team": "person", "Change The Team": "person", "Change plan": "person", "Change The Plan": "person"}
+    assert all(s.get("because") for s in held(h, pkg)["suggestions"] if s["who"] == "person")
+    S, pf = dlib(h).scores, dlib(h).package_fields
+    pf.fill_document(h, M(h, "sam"), at, read(h, at), {"plan": "Two trains a day."}, source={"plan": ["DOC-900"]}, by=M(h, "sam")["name"])             # a person who did the agent's step
+    assert "plan" in pf.still_filled(h, at, read(h, at)) and set(S.agent_fields(h, at, read(h, at))) == {"theme"}
+    flat = dlib(h).office_flip
+    by_hand = flat.rewrite(file_of(h, at), {"word/document.xml": document_xml(file_of(h, at)).replace("before dawn", "before noon").encode()})
+    attach(h, at, by_hand, "Proposal.docx")
+    start(h, pkg, checks=["Claims"])
+    save(h, pkg, suggestions=[idea(k, "theme", who="agent")])
+    assert [s["who"] for s in held(h, pkg)["suggestions"]] == ["person"]
+
+
+def test_at_most_ten_are_kept_wrong_ones_first_then_by_what_they_are_worth(dms, pkg):
+    h, k = dms, key(dms, pkg)
+    start(h, pkg, ("Light", 1), ("Heavy", 5), checks=["Claims"])
+    save(h, pkg, 3, suggestions=[idea(k, gain="level", change="light level"), idea(k, gain="none", change="light none")] + [idea(k, change=f"light {n}") for n in range(5)])
+    save(h, pkg, 3, suggestions=[idea(k, gain="level", change="heavy level"), idea(k, change="heavy some"), idea(k, change="light 0")])
+    save(h, pkg, suggestions=[idea(k, kind="wrong", gain="none", change="wrong, small"), idea(k, kind="wrong", gain="level", change="wrong, large")])
+    assert panel(h, pkg, "dms.suggestions") is None                                     # not shown until they are in order
+    close(h, pkg)
+    got = held(h, pkg)
+    assert [s["change"] for s in got["suggestions"]] == ["wrong, large", "wrong, small", "heavy level", "light level", "heavy some", *(f"light {n}" for n in range(5))]
+    assert [s["n"] for s in got["suggestions"]] == list(range(1, 11)) and got["left_out"] == 1
+
+
+def test_a_second_round_keeps_the_first_and_its_suggestions_and_says_what_went_down(dms, pkg):
+    h, S, k = dms, dlib(dms).scores, key(dms, pkg)
+    start(h, pkg, ("Merit", 1), ("Team", 1), checks=["Claims"])
+    save(h, pkg, 3, suggestions=[idea(k, who="agent"), idea(k, change="Name the crane.")])
+    save(h, pkg, 4)
+    save(h, pkg)
+    close(h, pkg)
+    assert S.set_done(h, NOVA, pkg, {1: (True, "Said six trains."), 2: (False, "No crane is named anywhere."), 9: (True, "x")}) == 2
+    start(h, pkg, ("Merit", 1), ("Team", 1), title="After the changes")
+    save(h, pkg, 5, passages=[f"{k} | The Approach {RAIL}"])
+    save(h, pkg, 3)
+    assert close(h, pkg)["went_down"] == ["Team went down, from 4 to 3."]
+    got = held(h, pkg)
+    assert [[c["score"] for c in r["criteria"]] for r in got["rounds"]] == [[3, 4], [5, 3]]
+    assert [(s["n"], s["state"], s["done"]) for s in got["suggestions"]] == [(1, "done", "Said six trains."), (2, "open", "No crane is named anywhere.")]
+    card = panel(h, pkg, "dms.score")
+    assert card["tags"][0]["text"] == "3.5 of 5 → 4.0 of 5" and "Team went down, from 4 to 3." in card["lines"]
+    assert [r["tags"][0] for r in card["rows"]] == [{"text": "3 → 5 of 5", "tone": "done"}, {"text": "4 → 3 of 5", "tone": "attention"}]
+    lines = h.pack.providers["dms-package-score"](h.engine, {"record": pkg}, None, M(h, "sam"))
+    assert lines[0].startswith("Score: 4.0 of 5; before that, 3.5 of 5. An agent's estimate, not a prediction") and lines[1:] == ["Team went down, from 4 to 3.", "1 suggestion open."]
+
+
+def test_a_round_that_was_not_finished_says_so_and_a_package_with_no_score_says_why(dms, pkg):
+    h, S = dms, dlib(dms).scores
+    assert panel(h, pkg, "dms.score") is None and S.summary_lines(held(h, pkg)) == []
+    start(h, pkg, ("Merit", 1), ("Team", 1), checks=["Claims"])
+    assert panel(h, pkg, "dms.score")["lines"] == ["It is being scored."]
+    save(h, pkg, 4)
+    S.no_score(h, NOVA, pkg, "The reviewer agent did not finish.")
+    got = held(h, pkg)
+    assert got["rounds"][0]["closed"] and "Not finished: Team, Claims." in got["rounds"][0]["note"] and got["note"] == "The reviewer agent did not finish."
+    assert any("4.0 of 5 (1 of 2 criteria scored)" in x for x in S.summary_lines(got))
+    with pytest.raises(ValueError, match="No round is open"):
+        close(h, pkg)
+    start(h, pkg, checks=["Claims"], note="No criteria are named, so there is no score.")
+    assert S.next_of(read(h, pkg))["check"] and held(h, pkg)["note"] == "No criteria are named, so there is no score."
+
+
+def test_only_the_first_and_the_latest_rounds_stay_on_the_package(dms, pkg):
+    for n in range(1, 10):
+        start(dms, pkg, ("Merit", 1), title=f"Round {n}")
+        save(dms, pkg, 3)
+        close(dms, pkg)
+    assert [r["n"] for r in held(dms, pkg)["rounds"]] == [1, 5, 6, 7, 8, 9]
+
+
+# ------------------------------------------------------------------------------------------------ comments and the page
+def test_each_open_suggestion_becomes_one_comment_at_its_place_and_only_once(dms, pkg):
+    h, S, k = dms, dlib(dms).scores, key(dms, pkg)
+    at = docs_of(h, pkg)["Proposal"][0]
+    start(h, pkg, checks=["Claims"])
+    save(h, pkg, suggestions=[idea(k, "team", "wrong", change="Name who led them."), idea(k, change="Say how many trains."), idea(k, "The Plan", change="Write a plan.")])
+    close(h, pkg)
+    got = S.place_comments(h, NOVA, pkg, by="Reader agent")
+    assert got["placed"] == 2 and [s["change"] for s in got["unplaced"]] == ["Write a plan."]                 # nothing is written under that heading yet
+    said = [c for c in filecomments.comments_in(file_of(h, at), "docx") if c["author"] == "Reader agent"]
+    assert len(said) == 2 and any("Name who led them. (This may be wrong as it stands." in c["text"] for c in said)
+    assert S.place_comments(h, NOVA, pkg, by="Reader agent")["placed"] == 0
+    assert len([c for c in filecomments.comments_in(file_of(h, at), "docx") if c["author"] == "Reader agent"]) == 2
+    assert dlib(h).package_fields.held_words(file_of(h, at), "docx")["team"] == TEAM                         # no word of the document changed
+
+
+def test_the_packages_page_shows_the_score_as_an_estimate_and_links_each_suggestion_to_its_document(dms, pkg, server):  # noqa: F811
+    h, k = dms, key(dms, pkg)
+    at = docs_of(h, pkg)["Proposal"][0]
+    start(h, pkg, ("Merit", 1), checks=["Claims"])
+    save(h, pkg, 3, why="No <b>numbers</b>.", passages=[f"{k} | The Approach {RAIL}"], suggestions=[idea(k)])
+    save(h, pkg)
+    close(h, pkg)
+    status, html = call(server, "GET", f"/records/{pkg}", token(h, "sam"))[:2]
+    assert status == 200 and "An agent&#x27;s estimate, not a prediction" in html and "3 of 5" in html and "No &lt;b&gt;numbers" in html
+    card = html.split("<h2>Suggestions</h2>", 1)[1].split("</section>", 1)[0]
+    assert re.search(rf'href="[^"]*(?:{re.escape(at)}|{re.escape(k)})', card) and "Say how many trains a day." in card and "For a person" in card
+    form = call(server, "GET", f"/records/{pkg}?edit=1", token(h, "sam"))[1]
+    assert 'name="assessment"' not in form
+
+
+def test_a_suggestion_on_a_document_the_reader_may_not_read_is_only_counted(dms, pkg, monkeypatch):
+    h, k = dms, key(dms, pkg)
+    start(h, pkg, checks=["Claims"])
+    save(h, pkg, suggestions=[idea(k, change="SECRET words")])
+    close(h, pkg)
+    assert "SECRET" in str(panel(h, pkg, "dms.suggestions"))
+    monkeypatch.setattr(dlib(h).folders, "may_read_record", lambda *a: False)
+    got = panel(h, pkg, "dms.suggestions")
+    assert "SECRET" not in str(got) and got["rows"] == [] and any("1 more is on documents you may not read." in n for n in got["note"])
+
+
+def test_no_person_writes_a_score_by_hand_and_no_signature_covers_it(dms, pkg):
+    h = dms
+    from nova.hub import HubError
+    with pytest.raises(HubError):
+        h.update_record(M(h, "sam"), pkg, {"assessment": {"rounds": []}})
+    assert "assessment" in {f["name"] for f in h.record_type("DocumentPackage").fields if f.get("note")}

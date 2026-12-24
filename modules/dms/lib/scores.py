@@ -1,0 +1,543 @@
+"""Scores and suggestions on a document package, as data (dms 85): what a reviewer, normally an agent, makes of its documents.
+
+A package may hold an **assessment** (its field ``assessment``, a workflow's note: no signature covers it and no person edits it)::
+
+    {"rounds": [{"n": 1, "title": words, "by": name, "at": moment, "closed": bool, "said": whose the weights are, "note": what is missing, "cut": [what the reviewer was not shown],
+                 "criteria": [{"name", "asks", "weight", "score": 1 to 5 or null, "why", "passages": [{"document", "heading", "quote"}], "dropped": n}],
+                 "checks": [{"id", "title", "done": bool}]}],
+     "suggestions": [{"n", "round", "document", "place", "heading" or "field", "about", "wrong": bool, "gain", "who", "because", "change",
+                      "state": "open" or "done" or "left", "done": what was done, "commented": bool}],
+     "left_out": n, "note": why there is no score}
+
+What the organization scores by, and who scores, is the caller's (an overlay's workflow): this module knows neither. What it holds to:
+
+* A score is a whole number from 1 to 5, one for each criterion (:data:`LEVELS` says each level in words). The total is worked out
+  here from the weights (:func:`total`), never by who scored.
+* A quoted passage counts only when the named document says it (:func:`sort_answer`). A suggestion's place must exist: a heading or a field of
+  a document of the package. What does not is refused or left out, and counted.
+* A suggestion is for an agent only when an agent wrote what stands at its place and no person has changed it since
+  (:func:`package_fields.still_filled`). That is worked out here, whatever the reviewer said of it.
+* The ones kept are at most :data:`MAX_SUGGESTIONS`, a wrong statement first, then by what each is worth (:func:`close_round`).
+* A criterion that went down is said to have gone down (:func:`went_down`).
+
+Nothing here stops, sends or approves anything: a score is an estimate for people to read."""
+
+import re
+import unicodedata
+from decimal import ROUND_HALF_UP, Decimal
+
+from nova import clock, filetext
+
+FIELD = "assessment"
+LEVELS = {1: "Poor: it does not answer the criterion, or what it says is wrong.",
+          2: "Weak: it answers part of the criterion, with large gaps or claims that nothing in the documents supports.",
+          3: "Fair: it answers the criterion, and a reader would still have real doubts.",
+          4: "Good: it answers the criterion well, with specific support and only small gaps.",
+          5: "Excellent: it answers the criterion fully and specifically, and a doubtful reader would have little to ask."}
+GAINS = {"level": "could raise it by a level", "some": "would help some", "none": "would not change the score"}
+KINDS = ("wrong", "better")
+WHO = ("agent", "person")
+ESTIMATE = ("An agent's estimate, not a prediction of how anyone else will judge it. It stops nothing and approves nothing.")
+MAX_SUGGESTIONS = 10     # kept when a round is closed
+MAX_ROUNDS = 6           # kept on the package: the first and the latest (the history has them all)
+MAX_ANSWER = 8           # suggestions of one answer
+MAX_POOL = 200           # suggestions waiting for a round to close
+MAX_PASSAGES = 4         # of one criterion
+MIN_QUOTE = 12           # characters of a quoted passage: a shorter one proves nothing
+MAX_QUOTE, MAX_WHY, MAX_CHANGE, MAX_PLACE = 400, 1500, 900, 200
+SURE = 20                # characters a field's words need before they show which heading it stands under
+_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u2011": "-", "\u00a0": " "})
+
+
+# ------------------------------------------------------------------------------------------------------------ the documents
+def _plain(text) -> str:
+    """Words as compared: spaces, case, and the shape of quotes and dashes aside."""
+    return " ".join(unicodedata.normalize("NFKC", str(text or "")).translate(_QUOTES).split()).casefold()
+
+
+def _one(text, most: int) -> str:
+    """Somebody's words as one line of at most ``most`` characters that names nobody (no ``@``)."""
+    words = " ".join(str(text or "").replace("@", "").split())
+    return words if len(words) <= most else words[:most - 1].rstrip() + "\u2026"
+
+
+def read_package(hub, pkg: str) -> list[dict]:
+    """The documents of a package as a reviewer reads them: ``[{"ref", "key", "title", "sections": [{"heading", "text"}], "fields":
+    [{"key", "title", "state"}]}]``. The words before a document's first heading are under the heading ``""``. The comments in a file and
+    what the package itself says are not in it. It does not ask who reads: the caller has already answered that."""
+    pf, out = lib.package_fields, []   # noqa: F821
+    for ref, doc in pf.package_documents(hub, pkg):
+        got = pf.document_file(hub, doc)
+        if not got:
+            continue
+        if doc.get("left_blank"):   # what its file still shows is the template's, not the package's
+            out.append({"ref": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": [],
+                        "sections": [{"heading": "", "text": f"This document is {doc['left_blank']}: {_one(doc.get('blank_because'), 600) or 'no reason is given'}"}]})
+            continue
+        blocks = (filetext.blocks_of(got[0], f"document.{got[1]}") or {"blocks": []})["blocks"]
+        sections = [{"heading": "", "text": ""}]
+        for b in blocks:
+            if b["level"]:
+                sections.append({"heading": " ".join(b["text"].split()), "text": ""})
+            else:
+                sections[-1]["text"] += ("\n" if sections[-1]["text"] else "") + b["text"]
+        out.append({"ref": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc),
+                    "sections": [s for s in sections if s["heading"] or s["text"]],
+                    "fields": [{k: f[k] for k in ("key", "title", "state")} for f in pf.file_fields(*got) or []]})
+    return out
+
+
+def words_of(document: dict) -> str:
+    """One document of :func:`read_package` as text: each heading on a line of its own after ``# ``, then its words."""
+    return "\n".join(line for s in document["sections"] for line in (f"# {s['heading']}" if s["heading"] else "", s["text"]) if line)
+
+
+def shown_package(documents: list[dict], room: int) -> tuple[list[dict], list[str]]:
+    """``(the documents as a prompt is given them, what was cut, in words)``, within ``room`` characters of their words. A document
+    shorter than an even share of the room is given whole and leaves the rest of its share to the longer ones; one that is cut
+    ends by saying so. ``[{"document": key, "title", "words", "fields"}]``."""
+    texts = [words_of(d) for d in documents]
+    given, left = [0] * len(texts), max(0, room)
+    for n, i in enumerate(sorted(range(len(texts)), key=lambda i: (len(texts[i]), i))):
+        given[i] = min(len(texts[i]), left // (len(texts) - n))
+        left -= given[i]
+    out, cut = [], []
+    for d, text, most in zip(documents, texts, given):
+        if most < len(text):
+            cut.append(f"Only the first {most} of the {len(text)} characters of {d['key']} ({d['title']}) were read.")
+            text = text[:most] + f"\n(cut: the first {most} of {len(text)} characters)"
+        out.append({"document": d["key"], "title": d["title"], "words": text,
+                    "fields": "; ".join(f["key"] if f["title"] == f["key"] else f"{f['key']} ({f['title']})" for f in d["fields"])})
+    return out, cut
+
+
+def _document(documents: list[dict], named) -> dict | None:
+    want = _plain(named).strip("[] ")
+    return next((d for d in documents if want and want in (_plain(d["key"]), _plain(d["title"]), _plain(d["ref"]))), None)
+
+
+def place_of(document: dict, named) -> dict | None:
+    """The place ``named`` in a document of :func:`read_package`: ``{"field": tag, "place": title}`` for one of its fields (by tag or
+    title), ``{"heading", "place"}`` for one of its headings (a leading number aside); None when it has neither."""
+    key = lib.package_fields._heading_key   # noqa: F821
+    want = _plain(named).strip("[]# ")
+    if not want:
+        return None
+    for f in document["fields"]:
+        if want in (_plain(f["key"]), _plain(f["title"])):
+            return {"field": f["key"], "place": _one(f["title"], MAX_PLACE)}
+    for s in document["sections"]:
+        if s["heading"] and (want == _plain(s["heading"]) or _plain(key(named)) == _plain(key(s["heading"]))):
+            return {"heading": s["heading"], "place": _one(s["heading"], MAX_PLACE)}
+    return None
+
+
+def quoted_under(document: dict, quote) -> str | None:
+    """The heading a document says ``quote`` under (``""`` before its first heading), word for word but for case, spaces and the shape
+    of quotes and dashes; None when it does not say it. A quote that runs from one section into the next is under the first."""
+    want = _plain(quote).strip("\"' ")
+    if len(want) < MIN_QUOTE:
+        return None
+    for s in document["sections"]:
+        if want in _plain(f"{s['heading']} {s['text']}"):
+            return s["heading"]
+    so_far = ""
+    whole = " ".join(_plain(f"{s['heading']} {s['text']}") for s in document["sections"])
+    at = whole.find(want)
+    if at < 0:
+        return None
+    for s in document["sections"]:
+        so_far = (so_far + " " if so_far else "") + _plain(f"{s['heading']} {s['text']}")
+        if at < len(so_far):
+            return s["heading"]
+    return None
+
+
+# ------------------------------------------------------------------------------------------------------------ who can act
+def agent_fields(hub, ref: str, doc: dict) -> dict[str, str]:
+    """The fields of a document an agent wrote and no person has changed since, each with the words it holds: the only ones an agent may
+    be asked to change. A field is an agent's when the write that filled it names an agent of this organization (a person's hand-in and
+    a fact Nova copied do not)."""
+    pf = lib.package_fields   # noqa: F821
+    agents = {pf._said(m.get("name") or m.get("id")) for m in hub.db.members.find({"kind": "agent"})}
+    mine = {k for k, said in pf.still_filled(hub, ref, doc).items() if said["by"] in agents}
+    got = pf.document_file(hub, doc) if mine else None
+    return {k: w for k, w in pf.held_words(*got).items() if k in mine} if got else {}
+
+
+def fields_at(document: dict, place: dict, held: dict[str, str]) -> list[str]:
+    """Of the fields ``held`` (tag: words), those that stand at a place of a document: the field itself, or those whose words are under
+    its heading (a value too short to tell is not counted)."""
+    if place.get("field"):
+        return [place["field"]] if place["field"] in held else []
+    under = " ".join(_plain(s["text"]) for s in document["sections"] if s["heading"] == place.get("heading"))
+    return [k for k, w in held.items() if len(_plain(w)) >= SURE and _plain(w) in under]
+
+
+# ------------------------------------------------------------------------------------------------------------ one answer
+def _lines(raw) -> list[str]:
+    rows = raw if isinstance(raw, (list, tuple)) else str(raw or "").splitlines()
+    return [str(r).strip() for r in rows if str(r).strip()]
+
+
+def score_problem(score) -> str:
+    """Why ``score`` is not a score, in words; ``""`` when it is a whole number from 1 to 5."""
+    if isinstance(score, bool) or not isinstance(score, (int, float, Decimal)) or score != int(score) or not 1 <= score <= 5:
+        return f"the score is a whole number from 1 to 5, not {str(score)[:20]!r}"
+    return ""
+
+
+def sort_answer(documents: list[dict], passages, suggestions) -> tuple[list[dict], list[dict], list[str]]:
+    """``(passages, suggestions, problems)`` of one answer, against the package's documents as they are. A passage is a line
+    ``DOC-12 | heading | the words, quoted exactly``; a suggestion is a line ``DOC-12 | heading or field | wrong or better | level, some or none |
+    agent or person | what to change, and to what``. One that names a document, a passage or a place that is not there is left out and is
+    a problem in words. A passage found under another heading of its document is kept, under that heading."""
+    good, ideas, problems = [], [], []
+    for n, line in enumerate(_lines(passages), 1):
+        doc_, _, rest = line.partition("|")
+        _, _, quote = rest.partition("|")
+        doc = _document(documents, doc_)
+        where = f"passage {n}"
+        if not quote.strip():
+            problems.append(f"{where} is a line: document | heading | the words, quoted exactly")
+        elif doc is None:
+            problems.append(f"{where} names {_one(doc_, 60)}, which is not a document of the package")
+        elif len(_plain(quote).strip("\"' ")) < MIN_QUOTE:
+            problems.append(f"{where} is too short to find: quote at least {MIN_QUOTE} characters")
+        elif (under := quoted_under(doc, quote)) is None:
+            problems.append(f"{where} is not in {doc['key']}: quote its words exactly, with nothing left out or changed")
+        elif len(good) >= MAX_PASSAGES:
+            problems.append(f"{where} is one too many: at most {MAX_PASSAGES}")
+        else:
+            good.append({"document": doc["ref"], "heading": under, "quote": _one(quote.strip().strip("\"\u201c\u201d"), MAX_QUOTE)})
+    for n, line in enumerate(_lines(suggestions), 1):
+        parts = [p.strip() for p in line.split("|", 5)]
+        where = f"suggestion {n}"
+        if len(parts) != 6 or not parts[5]:
+            problems.append(f"{where} is a line: document | heading or field | wrong or better | level, some or none | agent or person | what to change, and to what")
+            continue
+        named, spot, kind, gain, who, change = parts
+        kind, gain, who = kind.casefold(), gain.casefold(), who.casefold()
+        doc = _document(documents, named)
+        place = place_of(doc, spot) if doc else None
+        if doc is None:
+            problems.append(f"{where} names {_one(named, 60)}, which is not a document of the package")
+        elif place is None:
+            problems.append(f"{where}: {doc['key']} has no heading or field named {_one(spot, 60)!r}")
+        elif kind not in KINDS or gain not in GAINS or who not in WHO:
+            problems.append(f"{where}: say wrong or better, then level, some or none, then agent or person")
+        elif len(ideas) >= MAX_ANSWER:
+            problems.append(f"{where} is one too many: at most {MAX_ANSWER}, the most valuable")
+        else:
+            ideas.append({"document": doc["ref"], **place, "wrong": kind == "wrong", "gain": gain, "who": who, "change": _one(change, MAX_CHANGE)})
+    return good, ideas, problems
+
+
+# ------------------------------------------------------------------------------------------------------------ what is kept
+def _package(hub, pkg: str) -> dict:
+    rec = hub.records.read(*pkg.split("/", 1)) if "/" in str(pkg) and hub.is_a(pkg.split("/", 1)[0], "DocumentPackage") else None
+    if rec is None:
+        raise ValueError("Name the document package: DocumentPackage/<id>.")
+    return rec
+
+
+def assessment_of(rec: dict) -> dict:
+    """The assessment a package record holds, as a copy of its own; empty when it has none."""
+    got = rec.get(FIELD) if isinstance(rec.get(FIELD), dict) else {}
+    return {**got, "rounds": [{**r, "criteria": [dict(c) for c in r.get("criteria") or []], "checks": [dict(c) for c in r.get("checks") or []]}
+                              for r in got.get("rounds") or []],
+            "suggestions": [dict(s) for s in got.get("suggestions") or []]}
+
+
+def open_round(rec: dict) -> dict | None:
+    """The round of a package that is being worked on (:func:`assessment_of` of ``rec``), or None."""
+    rounds = assessment_of(rec)["rounds"]
+    return rounds[-1] if rounds and not rounds[-1].get("closed") else None
+
+
+def next_of(rec: dict) -> dict | None:
+    """What is next in the open round: ``{"criterion": {...}, "at": n, "of": n}``, then ``{"check": {...}, "at", "of"}``; None when all is done."""
+    now = open_round(rec) or {}
+    for name, key, waits in (("criterion", "criteria", lambda c: c.get("score") is None),
+                             ("check", "checks", lambda c: not c.get("done"))):
+        rows = now.get(key) or []
+        for n, row in enumerate(rows, 1):
+            if waits(row):
+                return {name: row, "at": n, "of": len(rows)}
+    return None
+
+
+def _write(hub, actor: dict, pkg: str, got: dict, words: str, run_id=None) -> None:
+    hub.update_record(actor, pkg, {FIELD: got}, run_id=run_id, comment=words)
+
+
+def start_round(hub, actor: dict, pkg: str, *, title: str, criteria=(), checks=(), said: str = "", by: str = "", note: str = "",
+                run_id=None) -> dict:
+    """Start a round on a package: ``criteria`` (``{"name", "asks", "weight"}``) and ``checks`` (``{"id", "title"}``) to work through, one
+    at a time (:func:`next_of`). A round left open is closed as it is, and says it was not finished. A round with ``checks`` is a full review, so
+    the suggestions of the one before give way to its own; one without keeps them. ``note`` says why
+    there is no score, when only checks are made. ``{"round": n}``."""
+    got = assessment_of(_package(hub, pkg))
+    rounds = got["rounds"]
+    if rounds and not rounds[-1].get("closed"):
+        rounds[-1].update(closed=True, note=rounds[-1].get("note") or "It was not finished.")
+    n = (rounds[-1]["n"] if rounds else 0) + 1
+    rounds.append({"n": n, "title": _one(title, 100), "by": _one(by, 100), "at": clock.real().isoformat(timespec="seconds"), "closed": False,
+                   "said": _one(said, 300), "note": "",
+                   "criteria": [{"name": _one(c["name"], 200), "asks": str(c.get("asks") or "")[:2000], "weight": int(c.get("weight") or 1), "score": None}
+                                for c in criteria],
+                   "checks": [{"id": str(c["id"]), "title": _one(c["title"], 200), "done": False} for c in checks]})
+    if len(rounds) > MAX_ROUNDS:
+        del rounds[1:len(rounds) - MAX_ROUNDS + 1]
+    if checks:
+        got["suggestions"], got["left_out"] = [], 0
+    got["note"] = _one(note, 600)
+    _write(hub, actor, pkg, got, f"Scoring started: {_one(title, 100)}.", run_id)
+    return {"round": n}
+
+
+def save_answer(hub, actor: dict, pkg: str, *, score=None, why: str = "", passages=(), suggestions=(), by: str = "", cut=(), run_id=None) -> dict:
+    """Keep one answer in the open round of a package: for the criterion or the check that is next (:func:`next_of`). ``passages`` and
+    ``suggestions`` are the lines :func:`sort_answer` takes; what is not in the documents is left out and counted (``dropped``). Each suggestion is
+    said to be for an agent or a person by what stands at its place now. ``cut`` is what the reviewer was not shown (:func:`shown_package`): the
+    round keeps it and its page says it. ``ValueError`` when nothing is next, or a criterion is given no
+    score. ``{"about", "score", "suggestions": n, "dropped": n}``."""
+    rec = _package(hub, pkg)
+    what = next_of(rec)
+    if what is None:
+        raise ValueError("There is nothing left to score or check in this round.")
+    got = assessment_of(rec)
+    now = got["rounds"][-1]
+    documents = read_package(hub, pkg)
+    good, ideas, problems = sort_answer(documents, passages, suggestions)
+    if "criterion" in what:
+        row = now["criteria"][what["at"] - 1]
+        if (problem := score_problem(score)):
+            raise ValueError(f"{row['name']}: {problem}.")
+        row.update(score=int(score), why=_one(why, MAX_WHY), passages=good, dropped=len(problems))
+        about, weight, words = row["name"], row["weight"], f"Scored {row['name']}: {int(score)} of 5."
+    else:
+        row = now["checks"][what["at"] - 1]
+        row.update(done=True, found=len(ideas), said=_one(why, MAX_WHY), dropped=len(problems))
+        about, weight, words = row["title"], 0, f"Checked: {row['title']}."
+    held: dict[str, dict] = {}
+    for idea in ideas:
+        ref = idea["document"]
+        if ref not in held:
+            held[ref] = agent_fields(hub, ref, hub.records.read(*ref.split("/", 1)))
+        document = next(d for d in documents if d["ref"] == ref)
+        if idea["who"] == "agent" and not fields_at(document, idea, held[ref]):
+            idea.update(who="person", because="no agent wrote what stands there now, or a person has changed it since")
+        same = lambda s: (s["document"], s["place"], _plain(s["change"])) == (ref, idea["place"], _plain(idea["change"]))   # noqa: E731,B023
+        if len(got["suggestions"]) < MAX_POOL and not any(same(s) for s in got["suggestions"]):
+            got["suggestions"].append({**idea, "about": about, "weight": weight, "round": now["n"], "state": "open", "n": 0})
+    if by:
+        now["by"] = _one(by, 100)
+    now["cut"] = list(dict.fromkeys([*(now.get("cut") or []), *(_one(c, 300) for c in cut)]))[:20]
+    _write(hub, actor, pkg, got, words, run_id)
+    return {"about": about, "score": row.get("score"), "suggestions": len(ideas), "dropped": len(problems)}
+
+
+def _worth(s: dict) -> tuple:
+    return (not s.get("wrong"), list(GAINS).index(s.get("gain")) if s.get("gain") in GAINS else len(GAINS), -(s.get("weight") or 0))
+
+
+def close_round(hub, actor: dict, pkg: str, *, note: str = "", run_id=None) -> dict:
+    """End the open round of a package. The open suggestions are put in the order of what they are worth (a wrong statement first, then the most
+    gain, then the heaviest criterion), numbered, and at most :data:`MAX_SUGGESTIONS` are kept; ``left_out`` says how many were not. What was not
+    scored or checked is said in the round's ``note``. ``{"total", "scored", "of", "suggestions", "went_down": [...]}``."""
+    got = assessment_of(_package(hub, pkg))
+    now = got["rounds"][-1] if got["rounds"] and not got["rounds"][-1].get("closed") else None
+    if now is None:
+        raise ValueError("No round is open on this package.")
+    missing = [c["name"] for c in now["criteria"] if c.get("score") is None] + [c["title"] for c in now["checks"] if not c.get("done")]
+    words = [w for w in (_one(note, 600), f"Not finished: {', '.join(missing)}." if missing else "") if w]
+    now.update(closed=True, note=" ".join(words))
+    waiting = [s for s in got["suggestions"] if s["state"] == "open"]
+    if any(not s.get("n") for s in waiting):   # a full review: its suggestions are not numbered yet
+        waiting.sort(key=_worth)
+        kept = waiting[:MAX_SUGGESTIONS]
+        got["left_out"] = len(waiting) - len(kept)
+        got["suggestions"] = [s for s in got["suggestions"] if s["state"] != "open"] + kept
+        for n, s in enumerate(got["suggestions"], 1):
+            s["n"] = n
+    value, scored = total(now)
+    _write(hub, actor, pkg, got, f"Scoring finished: {f'{value} of 5' if value else 'no score'}.", run_id)
+    return {"total": value, "scored": scored, "of": len(now["criteria"]), "suggestions": len([s for s in got["suggestions"] if s["state"] == "open"]),
+            "went_down": went_down(got)}
+
+
+def no_score(hub, actor: dict, pkg: str, why: str, run_id=None) -> None:
+    """Say on a package why it has no score, or why the scoring stopped (``why``, in words). A round left open is closed first."""
+    got = assessment_of(_package(hub, pkg))
+    if got["rounds"] and not got["rounds"][-1].get("closed"):
+        close_round(hub, actor, pkg, note=why, run_id=run_id)
+        got = assessment_of(_package(hub, pkg))
+    got["note"] = _one(why, 600)
+    _write(hub, actor, pkg, got, got["note"], run_id)
+
+
+def set_done(hub, actor: dict, pkg: str, said: dict, run_id=None) -> int:
+    """Keep what was done about each suggestion: ``said`` is ``{its number: (done: bool, what was done or why not, in words)}``. Only an
+    open one changes. How many did."""
+    got, changed = assessment_of(_package(hub, pkg)), 0
+    for s in got["suggestions"]:
+        if s["state"] == "open" and s["n"] in said:
+            done, words = said[s["n"]]
+            s.update(state="done" if done else "open", done=_one(words, MAX_CHANGE))
+            changed += 1
+    if changed:
+        _write(hub, actor, pkg, got, f"What was done about {changed} suggestion{'' if changed == 1 else 's'}.", run_id)
+    return changed
+
+
+# ------------------------------------------------------------------------------------------------------------ what is worked out
+def total(one: dict) -> tuple[str, int]:
+    """``(the total of a round, how many criteria are scored)``: the scores weighed by their criteria's weights, out of 5, to one
+    decimal; ``""`` when none is scored. A criterion with no score is left out of it, so say how many there are beside it."""
+    rows = [c for c in one.get("criteria") or [] if c.get("score") is not None]
+    weights = sum(c["weight"] for c in rows)
+    if not weights:
+        return "", 0
+    value = Decimal(sum(c["weight"] * c["score"] for c in rows)) / Decimal(weights)
+    return str(value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)), len(rows)
+
+
+def compared(got: dict) -> tuple[dict | None, dict | None]:
+    """``(the round before, the latest round)`` of an assessment: the last two that are closed and scored something (either may be None)."""
+    rounds = [r for r in got.get("rounds") or [] if r.get("closed") and total(r)[0]]
+    return (rounds[-2] if len(rounds) > 1 else None), (rounds[-1] if rounds else None)
+
+
+def went_down(got: dict) -> list[str]:
+    """A sentence for each criterion that scored lower in the latest round than in the one before it."""
+    before, after = compared(got)
+    then = {c["name"]: c.get("score") for c in (before or {}).get("criteria") or []}
+    return [f"{c['name']} went down, from {then[c['name']]} to {c['score']}." for c in (after or {}).get("criteria") or []
+            if c.get("score") is not None and then.get(c["name"]) is not None and c["score"] < then[c["name"]]]
+
+
+def _total_words(one: dict) -> str:
+    value, scored = total(one)
+    of = len(one.get("criteria") or [])
+    return f"{value} of 5" + (f" ({scored} of {of} criteria scored)" if scored < of else "")
+
+
+def summary_lines(got: dict) -> list[str]:
+    """The assessment in a few lines, for who is about to approve: the total and the one before it, what went down, how many suggestions are open,
+    and that it is an estimate. No word of the reviewer's own is in it. ``[]`` for a package that was never assessed."""
+    before, after = compared(got)
+    if after is None and not got.get("note"):
+        return []
+    out = [f"Score: {_total_words(after)}" + (f"; before that, {_total_words(before)}" if before else "") + f". {ESTIMATE}"] if after else []
+    out += went_down(got)
+    left = [s for s in got.get("suggestions") or [] if s["state"] == "open"]
+    wrong = sum(1 for s in left if s.get("wrong"))
+    if left:
+        out.append(f"{len(left)} suggestion{'' if len(left) == 1 else 's'} open" + (f", {wrong} of them about a statement that may be wrong" if wrong else "") + ".")
+    return out + [w for w in (got.get("note"), (after or {}).get("note"), *((after or {}).get("cut") or [])) if w]
+
+
+# ------------------------------------------------------------------------------------------------------------ comments
+def comment_words(s: dict) -> str:
+    """One suggestion as a comment at its place."""
+    return (f"Suggestion ({s['about']}): {s['change']} "
+            f"({'This may be wrong as it stands. ' if s.get('wrong') else ''}{GAINS[s['gain']][:1].upper()}{GAINS[s['gain']][1:]}.)")
+
+
+def place_comments(hub, actor: dict, pkg: str, *, by: str, run_id=None) -> dict:
+    """Leave each open suggestion as a comment in its document, by the name of who made it (``by``), at its field or at the first field that
+    stands under its heading; each is left once. Only a draft Word document or workbook takes one (:func:`package_fields.fill_document`).
+    ``{"placed": n, "unplaced": [the suggestions no comment could be left for]}``: those are still on the package's page."""
+    pf = lib.package_fields   # noqa: F821
+    got = assessment_of(_package(hub, pkg))
+    waiting = [s for s in got["suggestions"] if s["state"] == "open" and not s.get("commented")]
+    documents = {d["ref"]: d for d in read_package(hub, pkg)} if waiting else {}
+    placed, unplaced = 0, []
+    for ref in dict.fromkeys(s["document"] for s in waiting):
+        mine, doc = [s for s in waiting if s["document"] == ref], hub.records.read(*ref.split("/", 1))
+        file = pf.document_file(hub, doc) if doc and ref in documents else None
+        held = pf.held_words(*file) if file else {}
+        notes = [{"keys": [s["field"]] if s.get("field") else fields_at(documents[ref], s, held), "text": comment_words(s)} for s in mine] if file else []
+        made = pf.fill_document(hub, actor, ref, doc, {}, run_id=run_id, by=by, notes=notes) if any(n["keys"] for n in notes) else None
+        lost = [id(n) for n in (made["unplaced"] if made else notes)]
+        for s, n in zip(mine, notes or [None] * len(mine)):
+            if n is None or id(n) in lost:
+                unplaced.append(s)
+            else:
+                s["commented"] = True
+                placed += 1
+    if placed:
+        _write(hub, actor, pkg, got, f"Left {placed} suggestion{'' if placed == 1 else 's'} as comments in the documents.", run_id)
+    return {"placed": placed, "unplaced": unplaced}
+
+
+# ------------------------------------------------------------------------------------------------------------ the page
+def _short(text, most: int = 220) -> str:
+    return _one(text, most)
+
+
+def panel_scores(hub, member, ref: str, rec: dict) -> dict | None:
+    """The card of a package's page with its scores: the total, then each criterion with the round before beside the latest, why it is not
+    higher and the first passage it rests on. None for a package that was never assessed."""
+    got = assessment_of(rec)
+    before, after = compared(got)
+    if after is None:
+        lines = [w for w in (got.get("note"), "It is being scored." if open_round(rec) else "") if w]
+        return {"title": "Score", "lines": lines} if lines else None
+    then = {c["name"]: c.get("score") for c in (before or {}).get("criteria") or []}
+    rows = []
+    for c in after["criteria"]:
+        now, was = c.get("score"), then.get(c["name"])
+        tag = "not scored" if now is None else f"{was} \u2192 {now} of 5" if was is not None else f"{now} of 5"
+        tone = "attention" if now is not None and was is not None and now < was else "done" if now is not None and was is not None and now > was else ""
+        first = next(iter(c.get("passages") or []), None)
+        rests = "" if first is None else f"Rests on \u201c{_short(first['quote'], 140)}\u201d ({hub.key_of(first['document']) or first['document']}" + (
+            f", {_short(first['heading'], 80)}" if first.get("heading") else "") + ")."
+        if now is not None and first is None:
+            rests = "No passage it quoted was found in the documents."
+        rows.append({"text": f"{c['name']} (weight {c['weight']})", "tags": [{"text": tag, "tone": tone}],
+                     "detail": " ".join(x for x in (_short(c.get("why")), rests) if x)})
+    return {"title": "Score", "tags": [{"text": f"{_total_words(before)} \u2192 {_total_words(after)}" if before else _total_words(after)}],
+            "lines": ["Its latest round is still being worked on."] * bool(open_round(rec)) + went_down(got) + ([got["note"]] if got.get("note") else []), "rows": rows,
+            "note": [w for w in (ESTIMATE, f"{before['title']} \u2192 {after['title']}." if before else f"{after['title']}.", after.get("said"), after.get("note"), *(after.get("cut") or [])) if w]}
+
+
+def panel_suggestions(hub, member, ref: str, rec: dict) -> dict | None:
+    """The card of a package's page with its suggestions: the open ones first, in order, each with a link to its document, its place there, what
+    to change and who can; then those that were acted on, with what was done. One on a document the reader may not read is only counted."""
+    got = assessment_of(rec)
+    if any(not s.get("n") for s in got["suggestions"]):   # a review under way: not yet put in order or cut to the ones kept
+        got["suggestions"] = [s for s in got["suggestions"] if s.get("n")]
+    rows, hidden, may = [], 0, {}
+    for s in sorted(got["suggestions"], key=lambda s: (s["state"] != "open", s["n"])):
+        at = s["document"]
+        if at not in may:
+            doc = hub.records.read(*at.split("/", 1))
+            may[at] = doc is not None and lib.folders.may_read_record(hub, member, at, doc)   # noqa: F821
+        if not may[at]:
+            hidden += 1
+            continue
+        tags = [{"text": "Done", "tone": "done"}] if s["state"] == "done" else (
+            [{"text": "May be wrong", "tone": "attention"}] if s.get("wrong") else []) + [{"text": GAINS[s["gain"]][:1].upper() + GAINS[s["gain"]][1:]}]
+        who = "" if s["state"] == "done" else " An agent can change it." if s["who"] == "agent" else " For a person" + (f": {s['because']}." if s.get("because") else ".")
+        rows.append({"ref": at, "text": f"{s['n']}. {hub.key_of(at) or at}, {s['place']}", "tags": tags,
+                     "detail": f"{s['about']}: {s['change']}{who}" + (f" What was done: {s['done']}" if s.get("done") else "")})
+    if not rows and not hidden:
+        return None
+    notes = [f"{got['left_out']} more of less worth were left out." if got.get("left_out") else "",
+             f"{hidden} more {'is' if hidden == 1 else 'are'} on documents you may not read." if hidden else "",
+             "An agent's suggestions, for people to weigh. Each open one is also a comment in its document, where one could be left."]
+    return {"title": "Suggestions", "rows": rows, "note": [n for n in notes if n]}
+
+
+def provide_summary(engine, run, step, member) -> list[str]:
+    """``dms-package-score``: the ``warn`` of a decision on a package: :func:`summary_lines` of the run's record. [] when it has no assessment."""
+    ref = str(run.get("record") or "")
+    rec = engine.hub.records.read(*ref.split("/", 1)) if "/" in ref and engine.hub.is_a(ref.split("/", 1)[0], "DocumentPackage") else None
+    return summary_lines(assessment_of(rec)) if rec else []
+
+
+PROVIDERS = {"dms-package-score": provide_summary}
+PANELS = {"dms.score": {"of": "DocumentPackage", "show": panel_scores},
+          "dms.suggestions": {"of": "DocumentPackage", "show": panel_suggestions}}
