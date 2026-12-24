@@ -17,7 +17,7 @@ import pytest
 from conftest import item_for, quiet
 from nova import filetext, internet, keep, mcp, scratch, web_access
 from nova.agents.runner import run_all_local
-from nova.hub import Denied, Invalid, member_ref
+from nova.hub import Denied, Invalid
 from nova.models import ModelGateway
 from nova.web.server import App
 from test_openteams_sbir import (AGENT, assign_topics, company_documents, decide, drop_downs, edit_file, file_of, firm, history_comments, note_of,  # noqa: F401
