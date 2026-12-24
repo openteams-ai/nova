@@ -77,7 +77,7 @@ class TypePreview:
                 "it names no workflow." if not rt.workflow else "its workflow is not in force." if wf is None else
                 "its workflow is not written as states.")
         statuses = rt.states()
-        shown = {x["id"] for x in stages}
+        shown = {s for x in stages for s in x["states"]}
         if drawn:   # a stop only the workflow keeps is inside a status: that status is shown
             first = rt.lifecycle.get("initial")
             shown |= {statesmod.status_inside(wf.shape, s, statuses, first) for s in shown if s not in statuses}

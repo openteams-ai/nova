@@ -43,6 +43,7 @@
   "state": [
     {
       "id": "finding",
+      "phase": "Template",
       "label": "Finding the template",
       "tone": "waiting",
       "help": "Nova looks for the released template of the submission's agency and phase (its parent agency's when the agency has none) and makes the submission's documents from it. A template that names no agency and phase is never used by itself.",
@@ -58,6 +59,7 @@
     },
     {
       "id": "template-missing",
+      "phase": "Template",
       "label": "Template missing",
       "tone": "attention",
       "help": "No released SBIR template is for this submission's agency and phase.",
@@ -107,6 +109,7 @@
     },
     {
       "id": "to-research",
+      "phase": "Research",
       "label": "Checking for the web",
       "tone": "waiting",
       "help": "Nova sees whether this submission can be researched in depth: it needs an agent that may search the web. When it cannot, the submission says so and why, and the analyst agent starts to fill it.",
@@ -122,6 +125,7 @@
     },
     {
       "id": "researching",
+      "phase": "Research",
       "label": "Being researched",
       "tone": "active",
       "help": "The analyst agent researches this one proposal in depth, an area at a time, on the web and in the company's documents. Nova saves what it wrote on the submission, for the fill, under a note that no person has checked it.",
@@ -208,6 +212,7 @@
     },
     {
       "id": "dossier-failed",
+      "phase": "Research",
       "label": "Research not saved",
       "tone": "attention",
       "help": "The deep research could not be saved on the submission. Its SME has it tried again, or goes on to the fill without it.",
@@ -240,6 +245,7 @@
     },
     {
       "id": "filling",
+      "phase": "Writing",
       "label": "Being filled",
       "tone": "active",
       "work": [
@@ -315,6 +321,7 @@
     },
     {
       "id": "next",
+      "phase": "Writing",
       "label": "Checking what is left",
       "tone": "waiting",
       "help": "Nova looks for the next chunk of the package still to fill: back to the analyst agent when there is one, on to the scoring when there is none.",
@@ -332,6 +339,7 @@
     },
     {
       "id": "to-score",
+      "phase": "Agent review",
       "label": "Checking for a reviewer",
       "tone": "waiting",
       "help": "Nova sees whether the filled submission can be scored: it needs an agent in the SBIR reviewer group and a solicitation whose approved profile names its criteria. When something is missing the submission says what, and goes on. A submission that has its score already (one sent back) goes straight on too.",
@@ -347,6 +355,7 @@
     },
     {
       "id": "scoring",
+      "phase": "Agent review",
       "label": "Being scored",
       "tone": "active",
       "help": "The reviewer agent scores the submission by the agency's own criteria, one at a time, from the submission's documents, the topic and what the solicitation asks, and nothing else.",
@@ -402,6 +411,7 @@
     },
     {
       "id": "next-criterion",
+      "phase": "Agent review",
       "label": "Checking what is left to score",
       "tone": "waiting",
       "help": "Nova looks for the next criterion: back to the reviewer agent when there is one, on to the checks when there is none.",
@@ -417,6 +427,7 @@
     },
     {
       "id": "checking",
+      "phase": "Agent review",
       "label": "Being checked",
       "tone": "active",
       "help": "The reviewer agent checks the submission's statements against the company documents they cite, the documents against each other, the solicitation's rules, and the documents left blank, one check at a time.",
@@ -457,6 +468,7 @@
     },
     {
       "id": "next-check",
+      "phase": "Agent review",
       "label": "Checking what is left to check",
       "tone": "waiting",
       "help": "Nova looks for the next check. When there is none it works out the total and puts the suggestions in order.",
@@ -472,6 +484,7 @@
     },
     {
       "id": "to-improve",
+      "phase": "Agent review",
       "label": "Checking what to change",
       "tone": "waiting",
       "help": "Nova sees whether a suggestion is one the analyst agent may act on: in a field an agent filled and no person has changed. This is done once.",
@@ -487,6 +500,7 @@
     },
     {
       "id": "improving",
+      "phase": "Agent review",
       "label": "Being improved",
       "tone": "active",
       "help": "The analyst agent makes the changes the reviewer suggested that an agent may make, once. The others are left for a person.",
@@ -532,6 +546,7 @@
     },
     {
       "id": "to-rescore",
+      "phase": "Agent review",
       "label": "Checking for a second score",
       "tone": "waiting",
       "help": "When something was changed, the criteria are scored again, to see what the changes did.",
@@ -549,6 +564,7 @@
     },
     {
       "id": "rescoring",
+      "phase": "Agent review",
       "label": "Being scored again",
       "tone": "active",
       "help": "The reviewer agent scores each criterion again, as blind as before: it is not shown the first score, or that there was one.",
@@ -597,6 +613,7 @@
     },
     {
       "id": "next-rescore",
+      "phase": "Agent review",
       "label": "Checking what is left to score again",
       "tone": "waiting",
       "help": "Nova looks for the next criterion. When there is none it works out the new total and says what went up and what went down.",
@@ -612,6 +629,7 @@
     },
     {
       "id": "leaving",
+      "phase": "Agent review",
       "label": "Leaving the suggestions",
       "tone": "waiting",
       "help": "Nova leaves each suggestion that is still open as a comment at its place in the documents, for the SME.",
@@ -704,6 +722,7 @@
     },
     {
       "id": "controller",
+      "phase": "Document control",
       "label": "With document control",
       "tone": "attention",
       "help": "Management approved it for the agency: a document controller who wrote none of it approves its documents for release. Inside the submission's review status.",
@@ -739,6 +758,7 @@
     },
     {
       "id": "approved",
+      "phase": "Document control",
       "label": "Approved",
       "tone": "active",
       "work": [
@@ -793,6 +813,7 @@
     },
     {
       "id": "with-agency",
+      "phase": "Agency's answer",
       "label": "With the agency",
       "tone": "waiting",
       "work": [
@@ -834,11 +855,13 @@
     },
     {
       "id": "selected",
+      "phase": "Agency's answer",
       "label": "Selected for award",
       "tone": "done"
     },
     {
       "id": "not-selected",
+      "phase": "Agency's answer",
       "label": "Not selected",
       "tone": "done"
     },

@@ -199,8 +199,10 @@ Whoever started a run, or a policy owner, may cancel it. Two settings change wha
   `reference` of what it made, as Use this template's): the person who started the workflow from its
   form lands on that record's page, once it is made and when they may read it, instead of back where they were.
 - **A state** (an item of `state`) is where the record waits. It takes `id`, `label`, `tone` (`active`, `attention`,
-  `done`...), `help` and `work`. Its id is a value of the record type's state field; its label and tone are what the
-  record page shows.
+  `done`...), `phase`, `help` and `work`. Its id is a value of the record type's state field; its label and tone are what the
+  record page shows. `phase` is optional: a few words for the stage of the workflow the state belongs to, the same words
+  on each state of it. The record's page then draws the phases in place of the states, so a workflow with many small
+  steps reads as a few stages. A phase made only of Nova's own automations is not drawn.
 - **Its work** (the `work` list of a state) is what is done while the record is there. It is either **a person's** (`task` or
   `gate`: an agent may do a task; a decision is signed, so it is offered to people only, never to an agent, whatever its `signer` or `agent_criteria`) or **automated** (`automation` or `wait`), never both on one state. Several pieces
   of work may each have their own `when`: the ones that hold are done (a critical result's review is urgent, any
@@ -813,17 +815,27 @@ to the people who can read the project.)
 
 The workflow strip at the top of a record's page draws the workflow's own stages in order, not only the record's
 status (`workflow_stages`, `RecordWork.workflow_strip` in `nova/web/record_work.py`; `stage_path` in `nova/states.py`).
-The stage the record is at is ringed with a slow pulse (still under `prefers-reduced-motion`), stages it has passed are
+Every stage is in sight: a long strip goes on over rows. The stage the record is at is ringed with a slow pulse (still under `prefers-reduced-motion`), stages it has passed are
 plain and stages ahead are greyed in quiet colours, never faded; each says so in words for a screen reader. The moves a
 person may make sit on the stage they lead to; a move that leads to no stage drawn goes under "Other moves". One sentence
 under the strip says what the record waits for, who holds it and when it is due. A stage that is a status of the record
 reads "Status · Stage" where the record is at it ("Draft · Deciding on the draft").
 
-Which stages and in what order is the workflow's **main course**: from the start state, each state's first listed edge
+**Behind the record** are the stages it really was in, from its own history (`Hub.states_been`, `way_taken` in
+`nova/states.py`), up to when it first came to the one it is at: a record sent back has what follows ahead of it again.
+Where its history does not say, or the reader may not know which way it went, the main course is drawn in its place.
+
+**Phases.** A workflow of many small steps names a `phase` on its states, the same words on each state of one phase. The
+strip then draws each phase once, in place of its states, and the one the record is in with the state's own words after it
+("Agent review · Being checked"). A state with no phase stands by itself. A phase in which only Nova's own automations ran
+is not drawn as passed. View workflow has a table under the strip: each stage, when the record came to it and what it went
+through there.
+
+Ahead of the record is the workflow's **main course**: from the start state, each state's first listed edge
 that has no `when`, does not go back round a loop and does not lead only to a side end (a state with the tone `ended`:
 Discarded). Where every such edge leads only to side ends, the first edge with a `when` that leads on to a proper end is
 taken (a package sorted into Submitted). Write the edge a record normally takes first. A record at a stop off
-that course is drawn on its shortest path from the start and then continued by the same rule. View workflow draws the same
+that course goes on from it by the same rule. View workflow draws the same
 stages (with the same names) above its map. A move is offered only where it can happen: a lifecycle move may carry a
 `check` with `must` and `message`, and a move it fails is not a button but is listed, with the reason, under "What you may
 not do here" (a document never released has no "Propose superseding it"; it is discarded instead).

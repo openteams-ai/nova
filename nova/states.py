@@ -328,6 +328,57 @@ def stage_path(shape: dict, current: str | None = None) -> list[str]:
     return out
 
 
+def way_taken(shape: dict, current: str, been: list[str] | None) -> list[str]:
+    """The states a record's page draws, in order: those it was in before the one it is at now (``been``: every state it
+    came to, oldest first, each time it did), that one, and the main course on from it (``stage_path``). Behind it is what
+    it came through before it first came here, so a record sent back shows what is ahead of it again. What is ahead is not
+    also behind. ``been`` None, or without ``current`` (its history does not say, or may not be told): the main course."""
+    course = stage_path(shape, current)
+    if not been or current not in been or current not in course:
+        return course
+    ahead = course[course.index(current) + 1:]
+    known = {s["id"] for s in shape.get("states") or [] if s.get("id")}
+    first = list(dict.fromkeys(x for x in been if x in known))
+    return [*[x for x in first[:first.index(current)] if x not in ahead], current, *ahead]
+
+
+def runs_itself(shape: dict, sid: str) -> bool:
+    """Whether a state is only on the way: Nova's own automations are its work, and it is neither where a record starts nor
+    where one ends. A phase is shown for the other states in it (``in_phases``)."""
+    state = next((x for x in shape.get("states") or [] if x.get("id") == sid), None) or {}
+    return bool(state.get("automated")) and sid != (shape.get("start") or {}).get("to") and bool(state.get("out"))
+
+
+def in_phases(shape: dict, way: list[str], current: str | None) -> list[dict]:
+    """The stages of a workflow whose states name a ``phase``: ``[{"phase", "states", "when"}]`` for the states ``way``
+    (``way_taken``), each phase once, in the order the record comes to it. A state with no phase is a stage by itself
+    (``phase`` None). ``when``: past, now or future (past and future with no ``current``: future). A phase behind the
+    record is shown when it was in a state of it that is more than on the way (``runs_itself``): a check that found
+    nothing to do is not a stage it went through. One ahead is shown when it has such a state at all."""
+    of = {s["id"]: s.get("phase") for s in shape.get("states") or [] if s.get("id")}
+    at = way.index(current) if current in way else -1
+    here = of.get(current) if at >= 0 else None
+    groups: dict = {}
+    for n, sid in enumerate(way):
+        when = "now" if n == at or (here and of.get(sid) == here) else "past" if n < at else "future"
+        key = of.get(sid) or ("", sid)
+        g = groups.setdefault(key, {"phase": of.get(sid), "states": [], "when": when})
+        g["states"].append(sid)
+        if when == "future" and g["when"] == "past":  # more of it is still to come
+            g["when"] = when
+    real = {p for s, p in of.items() if p and not runs_itself(shape, s)}
+
+    def shown(g: dict) -> bool:
+        if g["when"] == "now":
+            return True
+        if g["when"] == "future" and g["phase"]:
+            return g["phase"] in real
+        return any(not runs_itself(shape, s) for s in g["states"])
+    out = [g for g in groups.values() if shown(g)]
+    order = {"past": 0, "now": 1, "future": 2}
+    return sorted(out, key=lambda g: order[g["when"]])
+
+
 def _loops(edges: list[dict], order: list[str], first=None) -> set:
     """The (edge, state) moves that go back round a loop: a move into a state the walk is still inside of. The walk
     goes depth first from the initial state(s) ``first`` (a state, or a list of them), along the edges as listed and
@@ -566,8 +617,10 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
     for si, s in enumerate(raw_states):
         since = len(problems)
         sid = str(s.get("id", ""))
-        if set(s) - {"id", "label", "tone", "work", "help"}:
-            problems.append(f"{state_said(sid)}: a state takes id, label, tone, help and work (what is done there)")
+        if set(s) - {"id", "label", "tone", "phase", "work", "help"}:
+            problems.append(f"{state_said(sid)}: a state takes id, label, tone, phase, help and work (what is done there)")
+        if s.get("phase") is not None and (not isinstance(s["phase"], str) or not s["phase"].strip()):
+            problems.append(f"{state_said(sid)}: phase is a few words, the stage of the workflow its record's page shows it in")
         ws = s.get("work") or []
         ws = [ws] if isinstance(ws, dict) else ws
         if not isinstance(ws, list) or not all(isinstance(w, dict) for w in ws):
@@ -634,6 +687,7 @@ def compile_states(doc: dict, problems: list[str]) -> tuple[list[dict], dict]:
         placed(problems, since, "state", state_at[si])
         works[sid] = compiled
         shape_states.append({"id": sid, "label": s.get("label"), "tone": s.get("tone"), "help": str(s.get("help") or ""),
+                             **({"phase": s["phase"].strip()} if isinstance(s.get("phase"), str) and s["phase"].strip() else {}),
                              "work": [w.get("id") for w in compiled], "out": [e["id"] for e in outs],
                              "automated": automated})
         if automated and any(e["when"] for e in outs):

@@ -73,6 +73,8 @@ class FlowDetails:
         wf = ctx.wf
         works = [wf.step(w) for w in st["work"]]
         chips = [ctx.tone_words(st.get("tone"))] if st.get("tone") else []
+        if st.get("phase"):
+            chips.append(f"in {st['phase']}")
         if st.get("automated"):
             chips.append("automated")
         elif not st["out"]:

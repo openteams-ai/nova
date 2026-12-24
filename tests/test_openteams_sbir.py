@@ -2551,15 +2551,15 @@ def test_the_status_follows_the_submission_through_the_moves_the_workflow_makes_
     accept(firm, ref)
     sref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{sref}", token(firm, who))[1]
-    assert _strip_now(page("ethan")) == "Drafting · Being filled" and read(firm, sref)["status"] == "drafting"       # the analyst agent's turn
+    assert _strip_now(page("ethan")) == "Writing · Being filled" and read(firm, sref)["status"] == "drafting"       # the analyst agent's turn
     filled(firm, sref)
-    assert _strip_now(page("ethan")) == "Drafting · With the SME"                                                   # not the stop the run left
+    assert _strip_now(page("ethan")) == "With the SME"                                                   # not the stop the run left
     assert status_of_work(web, firm, "ethan", sref) == ["Drafting · With the SME"]                                  # told in Your work as on the page
     decide(firm, "ethan", sref, WF, "finish", "to-management", assign={f"{WF}/manage": "daniel"})
-    assert _strip_now(page("daniel")) == "In review · Management review" and read(firm, sref)["status"] == "review"
+    assert _strip_now(page("daniel")) == "Management review" and read(firm, sref)["status"] == "review"
     assert status_of_work(web, firm, "daniel", sref) == ["In review · Management review"]
     decide(firm, "daniel", sref, WF, "manage", "approve", assign={f"{WF}/control": "priya"}, comment="Fine for the agency.")
-    assert _strip_now(page("priya")) == "In review · With document control"
+    assert _strip_now(page("priya")) == "With document control"
     decide(firm, "priya", sref, WF, "control", "approve-release", comment="Released.")
     run_all_local(firm, log=quiet)                                                                                  # the release is an automation's instant
     assert _strip_now(page("priya")) == "Released, to submit" and read(firm, sref)["status"] == "released"
@@ -2582,9 +2582,9 @@ def test_the_strip_rings_the_state_the_badge_names_while_the_analyst_agent_fills
     sref = pref(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{sref}", token(firm, who))[1]
     got = page("ethan")
-    assert read(firm, sref)["status"] == "drafting" and _strip_now(got) == "Drafting · Being filled"
+    assert read(firm, sref)["status"] == "drafting" and _strip_now(got) == "Writing · Being filled"
     filled(firm, sref)                                                                            # the record stays drafting; the run moves on
-    assert read(firm, sref)["status"] == "drafting" and _strip_now(page("ethan")) == "Drafting · With the SME"
+    assert read(firm, sref)["status"] == "drafting" and _strip_now(page("ethan")) == "With the SME"
 
 
 def test_the_tree_row_of_a_batch_says_the_stop_its_page_does_while_the_lead_keeps_or_drops_the_review(firm, web):
@@ -2715,7 +2715,7 @@ def test_the_header_says_the_status_with_the_state_and_the_locked_line_says_the_
     ref = to_management(firm, "DEMO-C01-01")
     page = lambda who: call(web, "GET", f"/records/{ref}", token(firm, who))[1]                # noqa: E731
     got = page("daniel")
-    assert _strip_now(got) == "In review · Management review"
+    assert _strip_now(got) == "Management review"
     assert "that is <b>in review</b> is not edited." in got and "Management review</b>" not in got
     # what reopens it is the workflow's own move, which no one is offered here: the line does not name it
     assert "is not edited. It is edited again only if the work on it sends it back" in got
@@ -2726,9 +2726,9 @@ def test_the_header_says_the_status_with_the_state_and_the_locked_line_says_the_
     released_for_the_agency(firm, ref)
     assert _strip_now(page("ethan")) == "Released, to submit"
     submitted_to_the_agency(firm, ref)
-    assert _strip_now(page("ethan")) == "Released · With the agency"
+    assert html.unescape(_strip_now(page("ethan"))) == "Agency's answer · With the agency"
     other = pref(firm, "DEMO-N02-01")                                              # still with its SME
-    assert _strip_now(call(web, "GET", f"/records/{other}", token(firm, "chloe"))[1]) == "Drafting · With the SME"
+    assert _strip_now(call(web, "GET", f"/records/{other}", token(firm, "chloe"))[1]) == "With the SME"
 
 
 def test_the_agency_s_answer_is_told_on_the_header_the_strip_and_the_list_once_recorded(firm, web):
@@ -2740,7 +2740,7 @@ def test_the_agency_s_answer_is_told_on_the_header_the_strip_and_the_list_once_r
     decide(firm, "priya", ref, WF, "answer", "accept", result_on="2027-02-01")
     assert read(firm, ref)["status"] == "released" and read(firm, ref)["result"] == "selected"
     got = call(web, "GET", f"/records/{ref}", token(firm, "ethan"))[1]
-    assert _strip_now(got) == "Released · Selected for award"
+    assert html.unescape(_strip_now(got)) == "Agency's answer · Selected for award"
     listed = call(web, "GET", "/records/SbirPackage?as=list", token(firm, "ethan"))[1]
     title = html.escape(firm.title(read(firm, ref)))
     row = next(r.split("</tr>", 1)[0] for r in listed.split("<tr")[1:] if f">{title}</a>" in r)
@@ -3519,7 +3519,8 @@ def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_wai
     assert said.startswith("Waiting for") and "Priya Singh" in said and "Read the review" in said and "due " in said   # who, what, when
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
     got = page()
-    assert [k for k, _ in _stages(got)] == ["past"] * 5 + ["now", "future"] and _stages(got)[5][1] == "Draft · Assigning topics"   # no researcher here: straight on
+    assert [k for k, _ in _stages(got)] == ["past"] * 4 + ["now", "future"] and _stages(got)[4][1] == "Draft · Assigning topics"
+    assert "Being researched" not in [w for _, w in _stages(got)]                     # no researcher here: a stage it never was in is not drawn
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
     got = page()

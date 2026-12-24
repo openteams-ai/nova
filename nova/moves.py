@@ -602,6 +602,41 @@ class MovesMixin:
                 return before if before and before != now else None
         return None
 
+    def states_been(self, viewer: dict, rt, ref: str) -> list[dict] | None:
+        """Every state the record came to, oldest first, each time it did: ``[{"state", "at"}]``. Its status from its own
+        moves, and the stops only its own workflow keeps from the arrivals of that workflow's runs. The short reading
+        of ``record_journey``, for what every page of a record draws. None where the way is not the viewer's to know (they
+        may not read all its workflow reads, or have no part in the draft it is) or its history does not say."""
+        from .visibility import Viewer
+        if not rt.lifecycle or self._told_through(viewer, ref):
+            return None
+        view, own, found = Viewer(self, viewer), self.own_workflows(rt), []
+        for ev in self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": "record.transitioned"},
+                                      sort=[("seq", ASC)], fields=["seq", "at", "data.from", "data.to"]):
+            data = ev.get("data") or {}
+            if not found and data.get("from"):
+                found.append((-1, data["from"], None))
+            found.append((ev["seq"], data.get("to"), ev.get("at")))
+        lands: dict = {}  # (run, step) -> the state that step takes the record to
+        for run in self.db.runs.find({"record": ref, "workflow_id": {"$in": sorted(own)}}, fields=["id", "workflow_id", "version"]):
+            wf = view.workflow_of_run(run["id"])
+            if wf is None or not view.full(wf):
+                return None
+            lands.update({(run["id"], s.id): s.state for s in wf.steps if s.state and s.on_edge})
+        if lands:
+            for ev in self.db.events.find({"run_id": {"$in": sorted({r for r, _ in lands})},
+                                           "action": {"$in": ["action.ran", "item.completed", "gate.decided"]}},
+                                          sort=[("seq", ASC)], fields=["seq", "at", "run_id", "data.step"]):
+                to = lands.get((ev.get("run_id"), (ev.get("data") or {}).get("step")))
+                if to:
+                    found.append((ev["seq"], to, ev.get("at")))
+        found.sort(key=lambda x: x[0])
+        out: list[dict] = []
+        for _, state, at in found:
+            if state and (not out or out[-1]["state"] != state):  # a move the workflow made is told by both
+                out.append({"state": state, "at": at})
+        return out or None
+
     # ------------------------------------------------------------------ the record's history in words
     def _who(self, names: dict, mid) -> str:
         if mid not in names:

@@ -3122,6 +3122,7 @@ function editor(root, boot) {
       text("Id", s, "id", { onchange: (v) => renameState(s, v), help: "the value its record's state field takes: lower-case letters, digits and dashes" }),
       select("Tone", s, "tone", [["waiting", "waiting"], ["active", "being worked"], ["attention", "needs attention"], ["done", "done"], ["ended", "ended"]],
         { blank: "plain", help: "how the state reads at a glance" }),
+      text("Phase", s, "phase", { help: "the stage the record page shows it in, the same words on each state of it; empty: the state is a stage by itself" }),
       text("Help", s, "help", { area: true, rows: 2, help: "shown on the record page" }),
       el("p", { class: "muted" }, automated(s) ? "Its work is automated, so the record leaves by the first way out whose condition holds."
         : "Its work is a person's (an agent may do a task). A state is worked by people or automated, never both."),
@@ -7186,33 +7187,13 @@ RECPAGE_CSS = r"""
 ol.wfs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 32px;flex:1 1 auto;min-width:0}
 .wfs>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;min-width:0}
 .wfs-k{font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle)}
-@media (min-width:641px){.wfs>li+li::before{content:"\203A";content:"\203A" / "";position:absolute;left:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}}
-/* a long strip (nine stages) is one row that scrolls sideways inside its own box, never rows of wrapped stages with a chevron
-   at a row's start and moves under the wrong stage: each stage keeps its moves in its own column, and the page script brings the
-   current stage into view. The padding keeps the current stage's pulse from being clipped by the box. From 641 px (the breakpoint
-   at 640: a media width between two breakpoints is snapped up to the next one, so 700 would have meant 901). A shade at the edge
-   that has more behind it says that it scrolls (the shades are the box's own background: the one at an end goes when that end is
-   reached), and a stage stops at the box's start when it is scrolled to. A stage is never wider than the box (100cqw, the box's own
-   width), and the words of a move wrap inside its button, so the moves of a stage always fit whole in the box; the page script scrolls
-   so that the current stage and the next stage that carries moves are both whole when they fit together, and the moves alone when not. */
-@media (min-width:641px){
-  .wf-strip>ol.wfs{flex:1 1 0;flex-wrap:nowrap;overflow-x:auto;padding:8px 8px 8px 0;margin:-8px 0;scrollbar-width:thin;
-    scroll-snap-type:x proximity;container-type:inline-size;
-    background:linear-gradient(to right,var(--sunken) 30%,rgba(0,0,0,0)) left center/28px 100% no-repeat local,
-      linear-gradient(to left,var(--sunken) 30%,rgba(0,0,0,0)) right center/28px 100% no-repeat local,
-      linear-gradient(to right,rgba(0,0,0,.22),rgba(0,0,0,0)) left center/10px 100% no-repeat scroll,
-      linear-gradient(to left,rgba(0,0,0,.22),rgba(0,0,0,0)) right center/10px 100% no-repeat scroll}
-  .wf-strip>ol.wfs>li{flex:none;max-width:min(260px,100cqw);scroll-snap-align:start}
-  .wfs>li>.wfs-do .btn{max-width:100%;white-space:normal;text-align:left;height:auto;min-height:32px;overflow-wrap:anywhere}
-  /* where the stages with moves do not fit side by side, the strip wraps to rows and the plain stages are marks (see the page script) */
-  .wf-strip>ol.wfs.wfs-wrap{flex-wrap:wrap;overflow:visible;background:none;scroll-snap-type:none;padding:8px 0;gap:8px 32px}
-  .wf-strip>ol.wfs.wfs-wrap>li::before{display:none}
-  .wf-strip>ol.wfs.wfs-full{flex-basis:100%}
-}
-/* a stage shrunk to a mark (the strip's page script): the plain ones between the stages that carry moves, or cut at the box's start */
-.wfs>li.wfs-skip{min-width:0}.wfs>li.wfs-skip>*{display:none}
-.wfs>li.wfs-skip::after{content:"\2026";content:"\2026" / "";color:var(--subtle);font-size:20px;line-height:20px}
-.wfs>li.wfs-skip+li.wfs-skip,.wfs>li.wfs-hide{display:none}
+/* every stage is always in sight: a long strip goes on over rows, never out of sight behind a scroll (#91). The chevron belongs to the
+   stage it leads on from, so no row starts with one, and each stage keeps its moves in its own column, never wider than the strip. */
+.wfs>li{max-width:min(260px,100%)}
+@media (min-width:641px){.wfs>li:not(:last-child)::after{content:"\203A";content:"\203A" / "";position:absolute;right:-20px;top:0;font-size:20px;line-height:20px;color:var(--subtle)}}
+.wfs>li>.wfs-do .btn{max-width:100%;white-space:normal;text-align:left;height:auto;min-height:32px;overflow-wrap:anywhere}
+.wfs-open{position:absolute;left:0;right:0;top:0;height:24px;border-radius:var(--radius-sm)}.wfs-open:hover{box-shadow:0 0 0 1px var(--border)}
+table.wfs-table td{vertical-align:top}table.wfs-table tr.here td{font-weight:600}
 .wfs-ring{display:inline-flex;padding:2px;border:2px solid var(--link);border-radius:var(--radius-sm);animation:wfs-pulse 3s ease-in-out infinite}
 @keyframes wfs-pulse{0%,100%{box-shadow:0 0 0 0 var(--link)}50%{box-shadow:0 0 0 5px transparent}}
 @media (prefers-reduced-motion:reduce){.wfs-ring{animation:none}}
@@ -7878,70 +7859,6 @@ WORK_JS = """
 })();
 """
 JS = JS + WORK_JS
-
-WFS_JS = """
-(function () {
-  // The strip's box (ol.wfs) scrolls sideways when its stages do not fit. What a person must see without scrolling is every stage that
-  // carries a move they may make (the buttons beside the stage each leads to: ahead of the current one, or behind it, a way back) and
-  // the current stage itself. fit() lays the box out so that they all are, in this order of preference: (1) the box scrolled to start
-  // at the first stage that still leaves all of them whole, never at a stage's middle; (2) where they do not fit together, the box
-  // given the strip's whole row (the "View workflow" link goes under it); (3) the plain stages between them shrunk to a mark (an
-  // ellipsis); (4) where they still do not fit, the box wraps to rows (the marks standing for the plain stages) so that none is out
-  // of reach. A stage the scroll leaves cut at the box's start is shrunk to a mark too, so the first stage shown is never a stage's tail.
-  function fit(ol) {
-    var kids = [].slice.call(ol.children);
-    kids.forEach(function (k) { k.classList.remove("wfs-skip"); k.classList.remove("wfs-hide"); });
-    ol.classList.remove("wfs-wrap"); ol.classList.remove("wfs-full");
-    ol.scrollLeft = 0;
-    if (ol.scrollWidth <= ol.clientWidth) return;  // everything fits: it stays put, the first stage at the start
-    var must = [];
-    kids.forEach(function (k, i) { if (k.classList.contains("wfs-now") || k.querySelector(".wfs-do")) must.push(i); });
-    if (!must.length) return;
-    var f = must[0], l = must[must.length - 1];
-    var room = function () { return ol.clientWidth - 16; };
-    var box = function () { return ol.getBoundingClientRect().left; };
-    var left = function (i) { return kids[i].getBoundingClientRect().left - box() + ol.scrollLeft; };
-    var right = function (i) { return kids[i].getBoundingClientRect().right - box() + ol.scrollLeft; };
-    var shown = function (i) { return kids[i].offsetWidth > 0; };
-    var span = function () { return right(l) - left(f); };
-    if (span() > room()) ol.classList.add("wfs-full");
-    if (span() > room()) kids.forEach(function (k, i) { if (i > f && i < l && must.indexOf(i) < 0) k.classList.add("wfs-skip"); });
-    if (span() > room()) {  // still not: rows, with the plain stages as marks
-      ol.classList.add("wfs-wrap");
-      kids.forEach(function (k, i) { if (must.indexOf(i) < 0) k.classList.add("wfs-skip"); });
-      return;
-    }
-    for (var tries = 0; tries <= 2 * kids.length; tries++) {  // each pass marks one more stage: it ends
-      if (ol.scrollWidth <= ol.clientWidth) { ol.scrollLeft = 0; return; }
-      var start = f;
-      for (var i = 0; i <= f; i++) if (shown(i) && right(l) - left(i) <= room()) { start = i; break; }
-      ol.scrollLeft = left(start);
-      var cut = -1, at = box();
-      for (var j = 0; j < kids.length; j++) {
-        var q = kids[j].getBoundingClientRect();
-        if (shown(j) && must.indexOf(j) < 0 && q.left < at - 1 && q.right > at + 1) { cut = j; break; }
-      }
-      if (cut < 0) return;
-      // the end of the strip stopped the scroll short of a whole stage: that stage is a mark, and a mark cut so is dropped
-      kids[cut].classList.add(kids[cut].classList.contains("wfs-skip") ? "wfs-hide" : "wfs-skip");
-    }
-  }
-  var wide = new WeakMap();
-  function bring(again) {
-    document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) {
-      if (again === true && wide.get(ol) === ol.clientWidth) return;  // only its width matters (its height changes with the rows)
-      fit(ol);
-      wide.set(ol, ol.clientWidth);
-    });
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { bring(); }); else bring();
-  window.addEventListener("load", function () { bring(); });
-  // the box changes width without the window doing so (the navigator opened or folded, the window resized): fitted again
-  var later, ro = window.ResizeObserver && new ResizeObserver(function () { clearTimeout(later); later = setTimeout(function () { bring(true); }, 100); });
-  if (ro) document.querySelectorAll(".wf-strip>ol.wfs").forEach(function (ol) { ro.observe(ol); });
-})();
-"""
-JS = JS + WFS_JS
 
 WORK_CSS = """
 .work-rows{display:flex;flex-direction:column;gap:8px}

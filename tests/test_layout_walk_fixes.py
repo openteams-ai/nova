@@ -22,11 +22,15 @@ def test_a_value_in_the_details_table_wraps_wherever_it_is_long_so_a_record_page
     assert "overflow-wrap:anywhere" in rule and "min-width:0" in rule
 
 
-def test_a_long_workflow_strip_scrolls_inside_its_own_box_and_the_script_brings_the_current_stage_into_view():
-    wide = re.search(r"@media \(min-width:\d+px\)\{\s*\.wf-strip>ol\.wfs\{([^}]*)\}", CSS).group(1)   # at whatever width it starts
-    assert "flex-wrap:nowrap" in wide and "overflow-x:auto" in wide          # one row: no wrapped rows, no lone chevron
-    assert "flex:none" in CSS.split(".wf-strip>ol.wfs>li{", 1)[1].split("}", 1)[0]   # a stage keeps its moves in its own column
-    assert "wfs-now" in JS and ".wf-strip>ol.wfs" in JS and "scrollLeft" in JS.split("function fit(ol)", 1)[1]
+def test_every_stage_of_a_long_workflow_strip_is_in_sight_over_rows_and_none_is_hidden_behind_a_scroll():
+    """#91: a strip of one scrolling line opened at the current stage, so the first ones were out of sight. It goes on over rows, and
+    the chevron belongs to the stage it leads on from: no row starts with one."""
+    assert "flex-wrap:wrap" in CSS.split("ol.wfs{", 1)[1].split("}", 1)[0]
+    assert not re.search(r"ol\.wfs[^{]*\{[^}]*(overflow|nowrap)", CSS) and ".wf-strip>ol.wfs" not in JS
+    assert ".wfs>li:not(:last-child)::after{" in CSS and ".wfs>li+li::before" not in CSS
+    assert ".wfs>li{max-width:min(260px,100%)}" in CSS
+    moves = re.search(r"\.wfs>li>\.wfs-do \.btn\{([^}]*)\}", CSS).group(1)
+    assert "white-space:normal" in moves and "max-width:100%" in moves            # a long label wraps inside its button
 
 
 def test_the_navigator_button_row_of_a_narrow_page_is_not_stretched_into_a_blank_gap():
@@ -110,40 +114,7 @@ def test_on_a_narrow_screen_a_details_label_is_a_line_over_its_value_and_a_value
     assert re.search(r"table\.kv th\{[^}]*white-space:nowrap", CSS)                         # wide screens keep the label on one line
 
 
-def test_the_workflow_strip_scrolls_from_641_px_not_901_a_media_width_between_breakpoints_is_snapped_up():
-    """F5: ``min-width:700px`` was served as 901px (on_tokens snaps a min-width up to the next breakpoint), so from 700 to 900 px the strip
-    wrapped onto rows. The rule is written on the breakpoint (640 + 1), and nothing in the served CSS still says 700."""
-    assert "min-width:700px" not in CSS and "min-width:901px){.wfs" not in CSS
-    strip = _media(CSS, "min-width:641px", ".wf-strip>ol.wfs{")
-    assert re.search(r"\.wf-strip>ol\.wfs\{[^}]*flex-wrap:nowrap[^}]*overflow-x:auto", strip)
-    assert re.search(r"@media \(min-width:641px\)\{\.wfs>li\+li::before", CSS)           # the chevron between stages starts there too
 
-
-def test_a_workflow_strip_that_scrolls_shows_it_and_is_scrolled_to_a_whole_stage():
-    """F5: a shade at each edge that has more behind it (the box's own background, local and scroll), a thin scrollbar and stages that stop
-    at the start of a stage; the script puts the box at a stage's start (no lone chevron), and does not move it when everything fits."""
-    strip = _media(CSS, "min-width:641px", ".wf-strip>ol.wfs{")
-    rule = re.search(r"\.wf-strip>ol\.wfs\{([^}]*)\}", strip).group(1).replace(" ", "").replace("\n", "")
-    assert "no-repeatlocal" in rule and "no-repeatscroll" in rule and "scrollbar-width:thin" in rule
-    assert re.search(r"\.wf-strip>ol\.wfs>li\{[^}]*scroll-snap-align:start", strip)
-    bring = JS.split("function fit(ol)", 1)[1].split("var wide = new WeakMap()", 1)[0]
-    assert re.search(r"scrollWidth\s*<=\s*ol\.clientWidth\)\s*return", bring)               # it fits: left alone, the first stage shows
-    assert "ol.scrollLeft = left(start)" in bring and "kids[i]" in bring and "now.getBoundingClientRect().left" not in bring   # to a stage's start, not 24 px before the current
-
-
-def test_the_moves_of_a_stage_in_a_scrolling_strip_are_never_wider_than_the_box_and_the_script_brings_them_whole_into_view():
-    """Re-walk 3: at 1440 px with the navigator open the box is about 500 px wide, and the buttons of the stage after the current one
-    ("Accept the b...", "Dr") were cut off at its edge. A stage is now at most the box's own width (a container query unit), the words of a
-    move wrap inside its button, and the script scrolls so that the current stage and the next stage with moves are whole together or, where
-    they do not fit together, the moves alone; it does it again when the box changes width (the navigator opened or folded)."""
-    strip = _media(CSS, "min-width:641px", ".wf-strip>ol.wfs{")
-    assert "container-type:inline-size" in re.search(r"\.wf-strip>ol\.wfs\{([^}]*)\}", strip).group(1)   # the box is what 100cqw measures
-    assert "max-width:min(260px,100cqw)" in re.search(r"\.wf-strip>ol\.wfs>li\{([^}]*)\}", strip).group(1)   # not 260 px whatever the box
-    moves = re.search(r"\.wfs>li>\.wfs-do \.btn\{([^}]*)\}", strip).group(1)
-    assert "white-space:normal" in moves and "max-width:100%" in moves            # a long label wraps inside its button
-    bring = JS.split("function fit(ol)", 1)[1].split("var wide = new WeakMap()", 1)[0]
-    assert 'querySelector(".wfs-do")' in bring                                     # it looks for the stages that carry moves
-    assert "ResizeObserver" in JS.split("function fit(ol)", 1)[1]                   # and does it again when the box changes width
 
 
 def test_the_open_step_s_title_is_said_once_in_the_strip(hub, server):
@@ -197,34 +168,7 @@ def test_a_form_in_parts_puts_next_on_the_row_of_its_other_buttons():
     assert re.search(r"\.filters \.tab-next\{margin-top:0\}", CSS)
 
 
-def _fit() -> str:
-    """The strip script's layout function (it runs for each strip box)."""
-    return JS.split("function fit(ol)", 1)[1].split("var wide = new WeakMap()", 1)[0]
 
-
-def test_the_strip_script_keeps_every_stage_with_a_move_in_view_the_ones_behind_the_current_stage_too():
-    """Re-walk 4: a back move ("Send back to the SME…" under an earlier stage) was scrolled out of the strip, because the script only looked
-    at the stages after the current one (``j = n + 1``). It now keeps the current stage and every stage that carries moves in view, and where
-    they do not fit side by side it gives the box the row, shrinks the plain stages between them to a mark, and last wraps the box to rows."""
-    fit = _fit()
-    assert "j = n + 1" not in fit and "n + 1" not in fit                       # no longer only the stages after the current one
-    assert re.search(r'classList\.contains\("wfs-now"\)\s*\|\|\s*k\.querySelector\("\.wfs-do"\)', fit)   # the current stage and each that carries moves
-    for step in ("wfs-full", "wfs-skip", "wfs-wrap"):
-        assert step in fit                                                     # the ways to make them fit, in this order
-    assert fit.index('add("wfs-full")') < fit.index('add("wfs-skip")') < fit.index('add("wfs-wrap")')
-    wide = _media(CSS, "min-width:641px", ".wf-strip>ol.wfs{")
-    assert re.search(r"\.wf-strip>ol\.wfs\.wfs-wrap\{[^}]*flex-wrap:wrap[^}]*overflow:visible", wide)   # rows: nothing to scroll to
-    assert re.search(r"\.wf-strip>ol\.wfs\.wfs-full\{[^}]*flex-basis:100%", wide)                       # the whole row: the link goes under
-    assert re.search(r"\.wfs>li\.wfs-skip>\*\{display:none\}", CSS) and "wfs-skip::after{content:" in CSS   # a mark: an ellipsis, in a stage's place
-
-
-def test_the_strip_script_never_leaves_a_stage_cut_at_the_start_of_its_box():
-    """Re-walk 4: a released batch's strip began with the tail of a stage ("CS", the end of its label) when the end of the strip stopped the
-    scroll short of the next stage's start. A stage cut at the box's start is now a mark (and a mark cut so is dropped)."""
-    fit = _fit()
-    assert "q.left < at - 1 && q.right > at + 1" in fit                        # it looks for a stage cut at the start
-    assert 'classList.contains("wfs-skip") ? "wfs-hide" : "wfs-skip"' in fit  # and makes it a mark, or drops the mark
-    assert re.search(r"\.wfs>li\.wfs-skip\+li\.wfs-skip,\.wfs>li\.wfs-hide\{display:none\}", CSS)
 
 
 def test_the_due_date_in_the_strip_s_sentence_is_never_broken_across_lines(hub):

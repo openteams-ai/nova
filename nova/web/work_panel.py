@@ -532,12 +532,13 @@ class WorkPanel:
         if own:
             life = f'<details class="lc-moves"><summary>Its status, as a document</summary>{life}</details>'
         stop = hub.stops_of(me, [rec]).get(ref)
-        stages, here = self.workflow_stages(rt, st, stop["at"] if stop else None)
+        been = hub.states_been(me, rt, ref) or []
+        stages, here = self.workflow_stages(rt, st, stop["at"] if stop else None, [x["state"] for x in been])
         at = [x["id"] for x in stages].index(here) if here in [x["id"] for x in stages] else None
         now_word = next((x["label"] for x in stages if x["id"] == here), rt.state_label(st))  # the stage, as the strip says it
         stage_list = ('<ol class="wfs wfs-stages" aria-label="Its stages">' + "".join(
             self.stage_html(x, "now" if n == at else "past" if at is not None and n < at else "future") + "</li>"
-            for n, x in enumerate(stages)) + "</ol>") if stages else ""
+            for n, x in enumerate(stages)) + "</ol>" + self._stages_table(stages, at, been, wf, rt)) if stages else ""
         body = (f'<div data-modal-body class="lc-modal"><h2>How {e(self._lower(rt.plural))} move</h2>'
                 f'<p class="muted">{e(hub.title(rec))} is <b>{e(now_word)}</b>.{e(came)}</p>'
                 f'{stage_list}{outline + life if own else life + outline}'
@@ -545,6 +546,30 @@ class WorkPanel:
         return self.layout(req, f"Workflow: {hub.title(rec)}", body,
                            crumbs=[("/records", "Records"), (f"/records/{rtype}", rt.plural), (url, hub.title(rec)),
                                    (None, "Workflow")])
+
+    def _stages_table(self, stages: list[dict], at: int | None, been: list[dict], wf, rt) -> str:
+        """What happened in each stage, one row each: when the record came to it, and what it went through there (each
+        state that is more than on the way, with how many times when more than once). Nothing where its history is not told."""
+        from .. import states as statesmod
+        if at is None or not been:
+            return ""
+        shape = (getattr(wf, "shape", None) or {})
+        own = {x["id"]: x.get("label") for x in shape.get("states") or []}
+        rows = []
+        for n, x in enumerate(stages):
+            went = [b for b in been if b["state"] in x["states"]]
+            count: dict = {}
+            for b in went if n <= at else []:
+                if own and statesmod.runs_itself(shape, b["state"]) and b["state"] != x["id"]:
+                    continue
+                count[b["state"]] = count.get(b["state"], 0) + 1
+            did = ", ".join(e(own.get(s) or rt.state_label(s)) + (f" ({k} times)" if k > 1 else "") for s, k in count.items())
+            first = next((b["at"] for b in went if b["at"]), None) if n <= at else None
+            rows.append(f'<tr{" class=here" if n == at else ""}><td>{e(x["label"])}</td>'
+                        f'<td>{"Done" if n < at else "Now" if n == at else "Not yet"}</td>'
+                        f'<td>{self._at(first) if first else ""}</td><td>{did}</td></tr>')
+        return ('<div class="tablewrap"><table class="wfs-table"><tr><th>Stage</th><th>Where it is</th><th>Came to it</th>'
+                '<th>What it went through</th></tr>' + "".join(rows) + "</table></div>")
 
     @staticmethod
     def _moves_of(stage: dict) -> list[dict]:
