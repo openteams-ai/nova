@@ -1143,7 +1143,7 @@ class AgentRunner:
         missing, left, prompts = [x for x in notes if x not in held], [], 0
         while prompts < cfg["prompts"] and allowed():   # a prompt with no tool left to use asks for nothing
             prompts += 1
-            refused = 0
+            refused = idle = 0
             while True:
                 offered = allowed()
                 if not offered:
@@ -1164,7 +1164,7 @@ class AgentRunner:
                     if out.get("text"):
                         messages.append({"role": "agent", "body": out["text"]})
                     break
-                stop = False
+                stop, made = False, used["reading"] + used["scratch"]
                 at = len(messages)   # the calls of one reply stay together (``models.rounds``)
                 for call in calls:
                     name, args = str(call.get("name") or ""), call.get("args") if isinstance(call.get("args"), dict) else {}
@@ -1189,7 +1189,9 @@ class AgentRunner:
                     if refused >= 2:       # what is asked is refused again and again: the prompt ends
                         stop = True
                         break
-                if stop:
+                # no call of the reply could be made: such a call spends no budget, so a model that keeps asking would never be stopped by one
+                idle = idle + 1 if used["reading"] + used["scratch"] == made else 0
+                if stop or idle >= 2:
                     break
             sections = {str(r["name"]): {p["name"] for p in r["parts"]}
                         for r in (self.client.context(iid).get("scratch") or {}).get("sections") or []}

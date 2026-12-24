@@ -89,6 +89,46 @@ def test_an_empty_answer_says_the_model_gave_none(monkeypatch):
         models.Ollama(url="http://ollama.invalid")("gemma", "sys", "prompt", {}, {})
 
 
+TOOL_SLIP = {"error": 'invalid arguments in call to tool "keep": invalid character \'t\' after object key:value pair'}
+EMPTY = {"message": {"content": "", "thinking": "hmm"}, "done_reason": "stop"}
+SAID = {"message": {"content": "Done.", "thinking": "right"}, "done_reason": "stop"}
+
+
+def replies(monkeypatch, *given):
+    """Ollama giving each of ``given`` in turn; the list of what it was asked."""
+    left, asked = list(given), []
+
+    def post(url, body, headers, timeout):
+        asked.append(json.loads(json.dumps(body)))
+        return left.pop(0)
+    monkeypatch.setattr(models, "_stream", streamed(post))
+    return asked
+
+
+@pytest.mark.parametrize("slip", [EMPTY, TOOL_SLIP])
+def test_one_empty_or_unreadable_reply_in_a_conversation_is_asked_for_again(monkeypatch, slip):
+    asked, thought = replies(monkeypatch, slip, SAID), models.Thinking()
+    out = models.Ollama(url="http://ollama.invalid").chat("gemma", "sys", [{"role": "user", "text": "hi"}], [], {}, thinking=thought)
+    assert out["text"] == "Done." and len(asked) == 2 and asked[0] == asked[1]
+    assert thought.text == "right"                                   # what the lost reply thought is not kept with the next
+
+
+@pytest.mark.parametrize("slip, says", [(EMPTY, "gave no answer"), (TOOL_SLIP, "invalid arguments")])
+def test_a_model_that_never_replies_is_asked_three_times_and_then_said_to_have_failed(monkeypatch, slip, says):
+    asked = replies(monkeypatch, *[slip] * 4)
+    with pytest.raises(models.ModelError, match=says):
+        models.Ollama(url="http://ollama.invalid").chat("gemma", "sys", [{"role": "user", "text": "hi"}], [], {})
+    assert len(asked) == 3
+
+
+@pytest.mark.parametrize("given", [{"error": "model not found"}, {"message": {"content": ""}, "done_reason": "length"}])
+def test_any_other_failure_is_not_asked_again(monkeypatch, given):
+    asked = replies(monkeypatch, given, SAID)
+    with pytest.raises(models.ModelError):
+        models.Ollama(url="http://ollama.invalid").chat("gemma", "sys", [{"role": "user", "text": "hi"}], [], {})
+    assert len(asked) == 1
+
+
 def test_a_picture_goes_only_to_a_model_that_says_it_can_see(monkeypatch):
     import base64
     sent = []

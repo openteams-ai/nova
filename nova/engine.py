@@ -6227,6 +6227,10 @@ class Engine:
         problems = mcp.check_args(tool["schema"], args)
         if problems:
             return {"body": "the arguments have problems: " + "; ".join(problems), "error": True}
+        wanted = (step.in_parts or {}).get("notes") or []
+        if name == "scratch_write" and wanted and not args.get("part") and pad.DEFAULT_PART not in wanted:
+            # each note has a name: one written without is no note, and each such write would replace the one before
+            return {"body": f"not kept: say which part this is, one of {', '.join(wanted)}", "error": True}
         try:
             if name == "scratch_write":
                 with hub.db:  # the words and their entry on the track are kept together or not at all
