@@ -4038,7 +4038,7 @@ class RecordPages:
             f'<a href="?tab={e(t)}#tabs"{" aria-current=page" if t == tab else ""}>{e(lbl)}</a>' for t, lbl in tabs)
             + "</nav>")
         if tab == "details":
-            panel = details + read_only + attach
+            panel = details + read_only + attach + parts["scratch"]  # an agent's scratchpad last: long, and folded
         elif tab == "revisions":
             panel = self._revisions_table(rt, ref, html.unescape(url), revs)
         elif tab in of_views:  # a view's tab is the view

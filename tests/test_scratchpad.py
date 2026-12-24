@@ -492,6 +492,9 @@ def test_the_record_page_shows_how_far_the_scratchpad_is_and_its_words_framed_an
     html = page(h, "lena", ref)
     assert "1 of 3 sections written" not in html and "2 of 3 sections written" in html
     assert '<progress max="3" value="2">' in html
+    tab = html.split('id="tab-details"', 1)[1]
+    assert html.count('id="scratchpad"') == 1 and '<details class="rw-step rw-scratch" id="scratchpad">' in tab    # in the Details tab, folded
+    assert 'id="scratchpad"' not in page(h, "lena", ref + "?tab=history")                                          # not above every other tab
     assert "Topic 1" in html and f"summary ({len('Open <b>and</b> shut.\nSecond line.')} characters)" in html
     assert "Open &lt;b&gt;and&lt;/b&gt; shut.<br>Second line." in html and "<b>and</b>" not in html   # words, never markup
     assert "after reading words written outside the organization" in html and "no person has" in html
