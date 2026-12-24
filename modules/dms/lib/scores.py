@@ -120,7 +120,8 @@ def _document(documents: list[dict], named) -> dict | None:
 
 def place_of(document: dict, named) -> dict | None:
     """The place ``named`` in a document of :func:`read_package`: ``{"field": tag, "place": title}`` for one of its fields (by tag or
-    title), ``{"heading", "place"}`` for one of its headings (a leading number aside); None when it has neither."""
+    title), ``{"heading", "place"}`` for one of its headings (a leading number aside); None when it has neither. "field" or "heading" before the
+    name, as in "field team", is no part of it, unless the document has a place of that whole name."""
     key = lib.package_fields._heading_key   # noqa: F821
     want = _plain(named).strip("[]# ")
     if not want:
@@ -131,7 +132,8 @@ def place_of(document: dict, named) -> dict | None:
     for s in document["sections"]:
         if s["heading"] and (want == _plain(s["heading"]) or _plain(key(named)) == _plain(key(s["heading"]))):
             return {"heading": s["heading"], "place": _one(s["heading"], MAX_PLACE)}
-    return None
+    kind, _, name = want.partition(" ")
+    return place_of(document, name) if kind in ("field", "heading") and name else None
 
 
 def quoted_under(document: dict, quote) -> str | None:

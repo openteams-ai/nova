@@ -287,6 +287,17 @@ def test_a_workbook_cell_an_agent_wrote_is_written_again_and_one_a_fill_left_alo
     assert pf.held_words(file_of(h, at), "xlsx")["client"] == "Port of Elsewhere"
 
 
+def test_a_place_may_be_named_with_the_word_field_or_heading_before_it_and_a_whole_name_wins(dms):
+    S = dlib(dms).scores
+    doc = {"fields": [{"key": "team", "title": "The team"}, {"key": "work", "title": "Work"}],
+           "sections": [{"heading": "", "text": ""}, {"heading": "2. Field work", "text": ""}, {"heading": "3. Budget", "text": ""}]}
+    team = {"field": "team", "place": "The team"}
+    assert [S.place_of(doc, n) for n in ("team", "field team", "Field The team", "[field team]")] == [team] * 4
+    assert S.place_of(doc, "heading Budget") == S.place_of(doc, "Heading 3. Budget") == {"heading": "3. Budget", "place": "3. Budget"}
+    assert S.place_of(doc, "field work") == {"heading": "2. Field work", "place": "2. Field work"}              # not the field "work"
+    assert [S.place_of(doc, n) for n in ("field", "field nowhere", "heading", "the field team", "fieldteam")] == [None] * 5
+
+
 # ------------------------------------------------------------------------------------------------ comments and the page
 def test_each_open_suggestion_becomes_one_comment_at_its_place_and_only_once(dms, pkg):
     h, S, k = dms, dlib(dms).scores, key(dms, pkg)
