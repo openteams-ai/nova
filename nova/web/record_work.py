@@ -919,7 +919,7 @@ class RecordWork:
         phased = self._phased(rt, shape) if wf is not None else None
         shape = phased or shape
         by_id = {x["id"]: x for x in shape["states"]}
-        through = lambda s: wf is not None and not phased and statesmod.passes_through(wf, s)  # noqa: E731
+        through = lambda s: wf is not None and not by_id[s].get("phase") and statesmod.passes_through(wf, s)  # noqa: E731
 
         def stage_of(sid: str) -> tuple[int, dict]:
             known = next((n for n, x in enumerate(stages) if sid in x["states"]), None)

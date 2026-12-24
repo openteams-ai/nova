@@ -351,7 +351,7 @@ def runs_itself(shape: dict, sid: str) -> bool:
 
 def next_states(shape: dict, current: str, through=lambda sid: False) -> list[str]:
     """The states a record at ``current`` can come to next, as its workflow lists the ways out, each once: past the states
-    that are only on the way (``runs_itself``, or ``through``). Not one of the phase it is in, but what follows that one:
+    that are only on the way (``through``, or in a phase and ``runs_itself``: the phase says it). Not one of the phase it is in, but what follows that one:
     a phase is where the record is, as its page draws it. Empty at an end."""
     states = {s["id"]: s for s in shape.get("states") or [] if s.get("id")}
     phase = lambda sid: states[sid].get("phase")  # noqa: E731
@@ -362,7 +362,7 @@ def next_states(shape: dict, current: str, through=lambda sid: False) -> list[st
             if to not in states or to in seen:
                 continue
             seen.add(to)
-            if runs_itself(shape, to) or through(to) or (phase(to) and phase(to) == phase(current)):
+            if through(to) or (phase(to) and (phase(to) == phase(current) or runs_itself(shape, to))):
                 todo.append(to)
             else:
                 out.append(to)

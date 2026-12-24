@@ -2695,9 +2695,10 @@ def test_a_batch_names_next_only_the_state_its_work_reaches_and_its_board_has_no
     ref = reviewed(firm)
     page = call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]
     assert read(firm, ref)["status"] == "draft"
-    assert _stages(page) == [("past", "Collecting topics"), ("past", "Being reviewed"), ("now", "Draft · Deciding on the draft"),
-                             ("future", "Picking what to research"), ("future", "Being researched"),   # #464: the web research, before the assigning
-                             ("future", "Assigning topics"), ("future", "Released")]
+    assert _stages(page) == [("past", "Being reviewed"), ("now", "Draft · Deciding on the draft"),
+                             ("future", "Picking what to research"), ("future", "Assigning topics"), ("future", "Being redrafted")]   # kept, dropped, or another draft
+    strip = page.split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    assert strip.count('class="wfs-do"') == 3 and 'class="wfs-act"' not in strip    # each answer on the stage it leads to
     assert "by its workflow" not in page and 'class="wfs-next"' not in page
     rt = firm.record_type("SbirBatch")
     assert viewmod.card_states(firm, rt, []) == ["draft", "released"]
@@ -3504,34 +3505,33 @@ def test_the_batch_s_strip_shows_its_stages_in_each_of_them_and_says_what_it_wai
     ref = ref_of("SbirBatch", b)
     page = lambda: call(web, "GET", f"/records/{ref}", token(firm, "priya"))[1]      # noqa: E731
     got = page()
-    assert _stages(got) == [("now", "Draft · Collecting topics"), ("future", "Being reviewed"), ("future", "Deciding on the draft"),
-                            ("future", "Picking what to research"), ("future", "Being researched"),
-                            ("future", "Assigning topics"), ("future", "Released")]   # the workflow's stages, not draft and released
+    assert _stages(got) == [("now", "Draft · Collecting topics"), ("future", "Being reviewed"), ("future", "Released"),
+                            ("future", "Waiting for the export")]                    # the workflow's stages, and only the ones it can go to next
     assert "Waiting" in _waits(got) and "month's topics" in _waits(got)
     firm._lib.collect.collect(firm, NOON)
     got = page()
-    assert _stages(got)[:3] == [("past", "Collecting topics"), ("now", "Draft · Being reviewed"), ("future", "Deciding on the draft")]
+    assert _stages(got) == [("past", "Collecting topics"), ("now", "Draft · Being reviewed"), ("future", "Deciding on the draft")]
     assert "Waiting for" in _waits(got) and "analyst" in _waits(got).lower()
     company_documents(firm)
     run_all_local(firm, log=quiet)
     got = page()
-    assert [k for k, _ in _stages(got)] == ["past", "past", "now", "future", "future", "future", "future"]
+    assert [k for k, _ in _stages(got)] == ["past", "now", "future", "future", "future"]
     said = _waits(got)
     assert said.startswith("Waiting for") and "Priya Singh" in said and "Read the review" in said and "due " in said   # who, what, when
     decide(firm, "priya", ref, "openteams-sbir-batch", "look", "keep")
     got = page()
-    assert [k for k, _ in _stages(got)] == ["past"] * 4 + ["now", "future"] and _stages(got)[4][1] == "Draft · Assigning topics"
-    assert "Being researched" not in [w for _, w in _stages(got)]                     # no researcher here: a stage it never was in is not drawn
+    assert _stages(got) == [("past", "Deciding on the draft"), ("now", "Draft · Assigning topics"), ("future", "Released")]   # no researcher here: the last stage it waited in
     assign_topics(firm, ref, {"DEMO-C01-01": "ethan"})
     accept(firm, ref)
     got = page()
-    assert _stages(got)[-1] == ("now", "Released") and {k for k, _ in _stages(got)[:-1]} == {"past"}
+    assert _stages(got) == [("past", "Assigning topics"), ("now", "Released")]
     assert "wfs-waits" not in got                                                     # nothing is waited for any more
-    # View workflow draws the same stages with the same names
+    # View workflow draws all the stages it went through, with the same names
     shown = call(web, "GET", f"/records/{ref}/workflow", token(firm, "priya"))[1]
     dialog = re.findall(r'<li class="wfs-(past|now|future)"[^>]*>(?:<span class="visually-hidden">Now: </span>)?'
                         r'(?:<span class="wfs-ring">)?<span class="loz[^"]*">([^<]*)</span>', shown.split('wfs-stages', 1)[1])
-    assert dialog == _stages(got)
+    assert dialog == [("past", w) for w in ("Collecting topics", "Being reviewed", "Deciding on the draft", "Picking what to research",
+                                            "Assigning topics")] + [("now", "Released")]
 
 
 def test_a_batch_off_the_main_course_shows_the_stage_it_is_at_in_its_place(firm, monkeypatch):
@@ -3547,8 +3547,7 @@ def test_a_batch_off_the_main_course_shows_the_stage_it_is_at_in_its_place(firm,
         httpd.shutdown()
         httpd.server_close()
     assert _stages(got) == [("past", "Collecting topics"), ("now", "Draft · Waiting for the export"), ("future", "Being reviewed"),
-                            ("future", "Deciding on the draft"), ("future", "Picking what to research"), ("future", "Being researched"),
-                            ("future", "Assigning topics"), ("future", "Released")]
+                            ("future", "Released")]
     assert "attach" in _waits(got).lower() or "Attach" in _waits(got)
 
 
