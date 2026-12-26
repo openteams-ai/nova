@@ -1,5 +1,8 @@
 # Plan: what a move set going (automation activity on the record page)
 
+> Nova has no demo now (#83): what this plan says of `--demo`, a demo's people or its data is how it was then. An organization
+> starts empty, and Nova is shown from a saved one (README, "Showing Nova").
+
 Status: planned 2026-11-23, not started. Written for whoever implements it; read `AGENTS.md` first.
 
 Line numbers below are from the working tree on 2026-11-23, which had the states-and-edges work uncommitted
