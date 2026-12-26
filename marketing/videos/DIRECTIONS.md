@@ -36,6 +36,7 @@ track_name = "Complaint"         # optional: the strip's name, at its left
 lower_at = "top"                 # optional: where lower thirds go ("bottom", the default; "top"; or px up: see lower)
 pace = 1.5                       # optional: the video's pace (1.5 by default; see "Timing"); --pace overrides it
 final_org = {sbir = {stand_in = false}}   # optional: organization settings for a final build only (merged over the overlay's own)
+rehearsal_org = {sbir = {stand_in = false, api = "https://sbir.invalid"}}   # optional: the same for a rehearsal only (here: the feed is not reachable, so the walk asks for the export, as a final take does)
 theme = "light"                  # optional: the video's look, "dark" (the series', the default) or "light"; see "Themes"
 
 [scene.4]
@@ -325,6 +326,7 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
   `prep = [{clock = true}, {retry = true}, {clock = true}, {retry = true}, {clock = true}]`
 - `export`: the lead's export (a file in the files folder: the CSV SBIR.gov's topic search downloads) put on the batch's
   Export field, off camera (the record page has no box for that field). `{export = {batch = "SBIRB-1", file = "sbir-export.csv"}}`
+  (a rehearsal also finds the file in `fixtures/`, where the invented one is)
 - `only`: on any step, `only = "final"` plays it in a final build alone and `only = "rehearsal"` in a rehearsal alone.
 - `assign`: the lead's pick in the Assignee drop-downs of a batch's Word file, as the office editor saves it (a pick inside
   Collabora has no page element to click). `{assign = {batch = "SBIRB-1", topics = {"1" = "ethan"}}}`; a topic is its

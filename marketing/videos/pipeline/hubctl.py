@@ -120,10 +120,20 @@ def acknowledge(h, member: dict, item_id: str) -> None:
     h.db.atomic(lambda: h.engine.acknowledge(member, item_id))
 
 
+def _due_soon(h, run) -> int:
+    """Open work in ``run`` due before 14 days from now is due then: a recording made after the solicitation's close
+    would show it overdue in red."""
+    soon = (datetime.now(timezone.utc) + timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    q = {"run_id": run["id"], "status": {"$in": ["open", "claimed"]}, "due_at": {"$ne": None, "$lt": soon}}
+    n = h.db.items.count(q) if hasattr(h.db.items, "count") else len(list(h.db.items.find(q)))
+    h.db.atomic(lambda: h.db.items.update(q, {"$set": {"due_at": soon}}, many=True))
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
-    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "standin", "assign", "finish", "propose", "people", "passphrases", "settings", "retry", "export", "clock", "load", "drop"])
+    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "standin", "assign", "finish", "take", "propose", "people", "passphrases", "settings", "retry", "export", "clock", "load", "drop"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
     name = os.environ.get("NOVA_DATABASE_NAME", "")
@@ -264,11 +274,34 @@ def main():
                                     "status": {"$in": ["open", "claimed"]}}, sort="n")
         if item:
             h.engine.complete(who, item["id"], {"outcome": "to-management"}, assign={f"{wf}/manage": manager})
-        # due some days from now: a recording made after the solicitation's close would show the next task overdue in red
-        soon = (datetime.now(timezone.utc) + timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        h.db.atomic(lambda: h.db.items.update({"run_id": run["id"], "status": {"$in": ["open", "claimed"]},
-                                               "due_at": {"$ne": None, "$lt": soon}}, {"$set": {"due_at": soon}}, many=True))
+        _due_soon(h, run)
         print(json.dumps({"filled": len(values), "sent": bool(item)}))
+    elif a.cmd == "take":
+        # args: the submission's key, its SME. When the analyst agent hands its fill to people (it found the documents
+        # contradicting each other), the fill task waits with the SME. The SME takes it over: the chunk it was on is
+        # answered "cannot say" (every tag, value empty), as the fill form takes it, and every other field still to fill
+        # is marked {REQUIRES INPUT} for a person, by the SME, in the submission's run. The run's next fill finds nothing
+        # left, so one pass of the agents (the directions' next step) takes the submission on to "With the SME".
+        # Nothing is done when no fill waits with the SME.
+        key, sme = a.args
+        ref = h.find_key(None, key)["ref"]
+        lib = next(m for m in h.pack.modules if m.id == "dms").module.lib.package_fields
+        who = h.member(sme)
+        wf = "openteams-sbir-submission"
+        run = next(r for r in h.engine.runs(record=ref, limit=50) if r["workflow_id"] == wf and r["status"] == "running")
+        item = h.db.items.find_one({"run_id": run["id"], "step_id": "fill", "kind": "task", "assignee": sme,
+                                    "status": {"$in": ["open", "claimed"]}})
+        chunk = item and lib.next_to_fill(h, ref)
+        marked = 0
+        if chunk:
+            answer = {"fields": [f"{f['key']} |" for f in chunk["fields"]],
+                      "gaps": "Taken over by the SME: the documents disagree, so these are left for a person."}
+            h.db.atomic(lambda: h.engine.complete(who, item["id"], answer))
+            rest = {f["key"] for d in lib.unfilled_fields(h, ref) for f in d["fields"]}
+            if rest:
+                marked = lib.fill_package(h, who, ref, {}, mark=rest, said="Marked for a person by the SME",
+                                          run_id=run["id"])["marked"]
+        print(json.dumps({"taken": bool(chunk), "marked": marked}))
     elif a.cmd == "propose":
         # args: the member, then a JSON object {kind, id, ops, note}: the chat's propose_change on the setup server
         from nova import mcp_setup
