@@ -35,7 +35,7 @@ track = ["Received", "Triage", "Reportability", "Investigation", "Reporting", "C
 track_name = "Complaint"         # optional: the strip's name, at its left
 lower_at = "top"                 # optional: where lower thirds go ("bottom", the default; "top"; or px up: see lower)
 pace = 1.5                       # optional: the video's pace (1.5 by default; see "Timing"); --pace overrides it
-final_org = {sbir = {stand_in = false}}   # optional: organization settings for a final build only (merged over the overlay's own)
+final_org = {sbir = {agencies = ["DOD"]}}   # optional: organization settings for a final build only (merged over the overlay's own)
 theme = "light"                  # optional: the video's look, "dark" (the series', the default) or "light"; see "Themes"
 
 [scene.4]

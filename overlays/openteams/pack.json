@@ -105,7 +105,6 @@
     "shortcuts": ["Agency"],
     "sbir": {
       "name": "SBIR",
-      "stand_in": true,
       "api": "https://api.www.sbir.gov/public/api",
       "agencies": ["DOE", "NSF", "NASA"],
       "programs": ["SBIR", "STTR"],

@@ -1,4 +1,4 @@
-"""SBIR opportunities: a monthly batch of new SBIR and STTR topics (collected by the clock from SBIR.gov's public API, or read
+"""SBIR opportunities: a monthly batch of new SBIR and STTR topics (collected by the clock from SBIR.gov, its website first and then its public API, or read
 from an export a person attaches), an analyst agent's review of them against the company's own controlled documents (read through the step's sources), and the submissions the lead
 picks from it: each accepted topic becomes an SBIR submission, a package of the submission template's documents that the analyst agent
 fills field by field before the SME finishes it, a manager signs it off, document control releases it and the lead submits it to the agency. Which agencies,
@@ -10,7 +10,7 @@ submission's documents with the analyst's answers, write the closed batch's summ
 or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a submission's kept review; what the researcher is shown: the topics alone), ``GUARDS`` (the hard
 rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
-``TICKS`` (the collection, every 60 seconds, one page at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
+``TICKS`` (the collection, every 60 seconds, one ask at a time), ``OUTSIDE`` and ``UNREAD``. The other ``sbir_*.py`` scripts
 hold what these call.
 
 The agent only drafts. What it reads of a stranger's words reaches it through ``OUTSIDE`` (below), so the core checks that every
