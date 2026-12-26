@@ -24,7 +24,7 @@ import re
 
 from . import acting, hooks, schema, visibility
 from .db import utcnow
-from .store import DESC
+from .store import ASC, DESC
 
 
 class DeletionMixin:
@@ -364,7 +364,10 @@ class DeletionMixin:
                 hidden = True
                 continue
             rows.append({"ref": ref, "rec": self.redact(member, row["data"]), "rt": rt, **self.deleted_said(row["data"], rt)})
-        rows.sort(key=lambda r: str(r["at"] or ""), reverse=True)
+        last = {e["subject"]: e["seq"] for e in self.db.events.find(   # (nothing of a record moves after it is deleted)
+            {"subject": {"$in": [r["ref"] for r in rows]}, "action": {"$in": ["record.deleted", "record.transitioned"]}},
+            sort=[("seq", ASC)], fields=["subject", "seq"])}
+        rows.sort(key=lambda r: (str(r["at"] or ""), last.get(r["ref"], 0)), reverse=True)   # two in one second: as the track has them
         n, rows = len(rows), rows[:self.DELETED_SHOWN]
         for r in rows:
             r["refusal"] = self.restore_refusal(member, r["ref"])

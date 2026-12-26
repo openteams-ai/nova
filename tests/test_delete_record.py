@@ -515,6 +515,14 @@ def test_a_policy_owner_restores_it_where_it_was_and_the_track_says_so(h):
         h.restore_record(M(h, "amara"), r)
 
 
+def test_records_deleted_in_the_same_second_are_listed_the_last_deleted_first(h, monkeypatch):
+    a, b, c = (crate(h, name) for name in ("One", "Two", "Three"))
+    monkeypatch.setattr("nova.deletion.utcnow", lambda: "2026-12-08T14:00:00Z")
+    for r in (b, a, c):
+        delete(h, r)
+    assert [row["ref"] for row in h.deleted_records(M(h, "amara"))["rows"]] == [c, a, b]
+
+
 def test_an_owner_who_may_not_read_a_record_is_told_some_are_kept_from_them_and_cannot_restore_it(h):
     r = crate(h, "Blue crate")
     delete(h, r)
