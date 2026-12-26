@@ -11,6 +11,10 @@
         {
           "label": "Open topics and submissions by closing date",
           "href": "/pages/sbir/month"
+        },
+        {
+          "label": "What is still open in each submission",
+          "href": "/pages/sbir/still-open"
         }
       ],
       "grid": {
