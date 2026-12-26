@@ -37,7 +37,7 @@ SURFACE = {
                    "agent_refusal": "hub ref", "reason_problem": "reason"},
     "field_definitions": {"value_problems": "definition words"},
     "folders": {"released_revision": "hub actor ref", "may_read_record": "hub actor ref rec"},
-    "facts": {"title_of": "hub", "released": "hub title"},
+    "facts": {"title_of": "hub", "released": "hub title", "fill_package": "hub actor package reader run_id"},
     "xlsx_write": {"read_tables": "data"},
     "scores": {"read_package": "hub pkg", "shown_package": "documents room", "sort_answer": "documents passages suggestions", "score_problem": "score",
                "assessment_of": "rec", "open_round": "rec", "next_of": "rec", "agent_fields": "hub ref doc", "fields_at": "document place held",
