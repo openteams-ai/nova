@@ -36,12 +36,12 @@ NEWER_HERE = NEWER + (
 # decided on #126 and #231 (2026-12-25) that a director deletes any record of the three schemes, and views what the SBIR scheme
 # holds to do so: the Delete lists and that View, never Move. DIRECTOR_GIVEN is every type of them.
 DIRECTOR_GIVEN = tuple(f"type:{t}:delete" for t in (
-    "Document", "DocumentFolder", "DocumentPackage", "Template", "TrainingRecord", "WatchedPage", "SbirBatch", "SbirPackage", "SbirTemplate",
+    "Document", "DocumentFolder", "DocumentPackage", "Template", "WatchedPage", "SbirBatch", "SbirPackage", "SbirTemplate",
     "DocumentSpace", "Agency", "SbirSolicitation", "SolicitationPage")) + tuple(
     f"type:{t}:view" for t in ("Agency", "SbirSolicitation", "SolicitationPage"))
+MANAGER_TOO = tuple(a for a in DIRECTOR_GIVEN if not a.startswith("type:Agency:"))   # an SBIR manager viewed and deleted the agencies before
 GIVEN_LATER = {"sbir-analyst": ("type:DocumentSpace:view",), "probe:director": DIRECTOR_GIVEN,
-               # sophie is an SBIR manager besides, who viewed and deleted the agencies before
-               "sophie": tuple(a for a in DIRECTOR_GIVEN if not a.startswith("type:Agency:"))}
+               "sophie": MANAGER_TOO, "daniel": MANAGER_TOO}   # the two directors, both SBIR managers besides
 
 
 def test_what_each_member_may_do_is_what_it_was(tmp_path, monkeypatch):

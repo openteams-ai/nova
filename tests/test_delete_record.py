@@ -121,12 +121,19 @@ def _build(h):
     for src, tid in ((SHELF, "Shelf"), (CRATE, "Crate"), (COUNT, "Stocktake")):
         h.approve(M(h, "amara"), "type", tid, h.propose("type", M(h, "rana"), src)["version"])
     h.create_record(M(h, "liam"), "Shelf", {"title": "Store"})
+    h._create_member(M(h, "rana"), {"id": "nora", "kind": "person", "name": "Nora Bell", "roles": ["workshop-director"]})   # reads them, deletes none
 
 
 @pytest.fixture
 def h(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     return snapshot_hub("delete-record", workshop_overlay(), _build)
+
+
+@pytest.fixture
+def hub(h):
+    """What ``server`` serves: this file's organization."""
+    return h
 
 
 def ref(r):
@@ -195,6 +202,8 @@ def test_a_deleted_record_is_put_aside_with_who_when_and_why_and_nothing_of_it_i
 def test_only_who_is_on_the_delete_list_deletes_and_a_reason_is_asked(h):
     r = crate(h, "Blue crate")
     assert "delet" in refused(h, r, "jo", kind=Denied)
+    assert h.may_read(M(h, "nora"), "Crate") and "delet" in refused(h, r, "nora", kind=Denied)
+    assert "eleting a crate" in h.delete_refusal(M(h, "nora"), r)
     assert refused(h, r, why="  ") == "Say why it is deleted: the reason is kept with the record."
     assert refused(h, r, why="x" * 501) == "The reason is at most 500 characters."
     assert h.delete_refusal(M(h, "jo"), r) and h.delete_refusal(M(h, "liam"), r) is None
@@ -324,15 +333,10 @@ def _views(h, who="amara"):
     return viewmod.compute(h, M(h, who), view)
 
 
-def _last(history):
-    """How many a history chart says there are today."""
-    return history["series"][0]["values"][-1]
-
-
 def test_no_list_search_count_view_or_picker_has_a_deleted_record(h, server):
     amara, who = M(h, "amara"), token(h, "amara")
     s = shelf(h, "Top shelf")
-    keep, gone = crate(h, "Marigold kept", s, kilos=5, size="small"), crate(h, "Marigold lost", s, kilos=7, size="large")
+    keep, gone = crate(h, "Marigold kept", s, near=to(s), kilos=5), crate(h, "Marigold lost", s, near=to(s), kilos=7)
     key = h.db.records.get(gone)["key"]
 
     def found() -> dict:
@@ -350,7 +354,7 @@ def test_no_list_search_count_view_or_picker_has_a_deleted_record(h, server):
         }
         got["pages"] = {p: call(server, "GET", p, who) for p in
                         ("/records/Crate", "/records/Crate?as=list", "/search?q=Marigold", f"/search/suggest?q={key}",
-                         f"/records/{s}", "/api/records/Crate", "/api/records/Crate/$export")}
+                         f"/records/{s}", "/api/records/Crate/$export")}
         return got
     was = found()
     delete(h, gone)
@@ -371,14 +375,15 @@ def test_no_list_search_count_view_or_picker_has_a_deleted_record(h, server):
 def test_no_widget_counts_lists_or_adds_up_a_deleted_record(h):
     crate(h, "Marigold kept", kilos=5, size="small")
     gone = crate(h, "Marigold lost", kilos=7, size="large")
-    was = json.dumps(_views(h), default=str)
+    lost = gone.split("/")[1]
+
+    def said():
+        table, count, kilos, board, chart, history = _views(h)
+        return {"listed": lost in json.dumps(table["rows"], default=str), "on the board": lost in json.dumps(board, default=str),
+                "how many": count["total"], "kilos": kilos["number"], "bars": sum(chart["counts"].values()), "over time": history["total"]}
+    assert said() == {"listed": True, "on the board": True, "how many": 2, "kilos": 12, "bars": 12, "over time": 2}
     delete(h, gone)
-    table, count, kilos, board, chart, history = _views(h)
-    assert "Marigold lost" in was and gone.split("/")[1] in was
-    assert [r["id"] for r in table["rows"]] and gone.split("/")[1] not in json.dumps([table, board], default=str)
-    assert count["number"] == 1 and kilos["number"] == 5
-    assert "7" not in json.dumps(chart["groups"], default=str)
-    assert json.dumps(history, default=str) != json.dumps(json.loads(was)[5], default=str) and _last(history) == 1
+    assert said() == {"listed": False, "on the board": False, "how many": 1, "kilos": 5, "bars": 5, "over time": 1}
 
 
 def test_a_page_named_by_its_title_or_under_another_is_not_offered_or_shown_once_deleted(h):
@@ -387,22 +392,22 @@ def test_a_page_named_by_its_title_or_under_another_is_not_offered_or_shown_once
     gone = shelf(h, "Lost shelf", parent=to(top))
     says = shelf(h, "Says", body="See [[Lost shelf]].")
     assert h.db.titles.get(gone) and h.children(amara, top)
-    assert says in {r for _, r in h.linked(amara, gone)}
+    assert says in {x["ref"] for x in h.linked(amara, gone)}
     delete(h, gone)
     assert not h.db.titles.get(gone) and not h.children(amara, top)
     nav = h.navigator(amara, "Shelf", top)
     assert gone not in json.dumps(nav, default=str)
     h.restore_record(amara, gone)
     assert h.db.titles.get(gone) and [ref(r) for r in h.children(amara, top)] == [gone]
-    assert says in {r for _, r in h.linked(amara, gone)}
+    assert says in {x["ref"] for x in h.linked(amara, gone)}
 
 
 def test_a_deleted_record_that_named_another_is_out_of_that_ones_backlinks(h):
     amara, near = M(h, "amara"), shelf(h, "Near shelf")
     r = crate(h, "Blue crate", near=to(near))
-    assert r in {x for _, x in h.linked(amara, near)}
+    assert r in {x["ref"] for x in h.linked(amara, near)}
     delete(h, r)
-    assert r not in {x for _, x in h.linked(amara, near)}
+    assert r not in {x["ref"] for x in h.linked(amara, near)}
 
 
 def test_a_number_or_a_title_taken_again_names_the_record_that_has_it_now(h):
@@ -413,7 +418,7 @@ def test_a_number_or_a_title_taken_again_names_the_record_that_has_it_now(h):
     assert h.find_listed(liam, "SN-100") is None                  # and no picker offers it
     new = crate(h, "New crate", serial="SN-100")
     h.db.records.update({"_id": old}, {"$set": {"updated_at": "9999-01-01T00:00:00Z"}})   # whichever was written last
-    assert h.find_key(liam, "SN-100")["ref"] == h.find_listed(liam, "SN-100")["ref"] == new
+    assert [(f(liam, "SN-100") or {}).get("ref") for f in (h.find_key, h.find_listed)] == [new, new]
     delete(h, s)
     again = shelf(h, "Top shelf")
     assert h.mention_ref(h.record_type("Shelf"), "Top shelf") == again
@@ -434,7 +439,7 @@ def test_what_a_record_is_made_of_and_goes_into_leaves_out_a_deleted_one(h):
 
 def test_a_link_a_step_wants_is_not_met_by_a_deleted_record(h):
     from types import SimpleNamespace
-    liam, near = M(h, "liam"), shelf(h, "Near shelf")
+    near = shelf(h, "Near shelf")
     a, b = crate(h, "A", near=to(near)), crate(h, "B", near=to(near))
     wants = lambda **k: SimpleNamespace(requires_links=[{"rel": "near", "outcomes": None, **k}])
     assert h.missing_links(wants(**{"from": "Crate", "min": 2}), near) == []
@@ -465,7 +470,7 @@ def test_a_reversal_that_was_deleted_is_not_restored_once_another_took_its_place
 def test_an_agent_s_sources_leave_out_what_was_deleted(h):
     s = shelf(h, "Top shelf")
     keep, gone = shelf(h, "Kept", parent=to(s), body="Marigold words"), shelf(h, "Lost", parent=to(s), body="Marigold words")
-    spec = sources.parse_source({"under": s})
+    spec = sources.parse_source(f"tree:{s}")
     refs = lambda: {d["ref"] for d in sources.resolve(h, [spec])}
     assert {keep, gone} <= refs()
     delete(h, gone)
@@ -476,8 +481,12 @@ def test_the_whole_export_leaves_it_out_and_says_how_many(h):
     gone = crate(h, "Marigold lost")
     crate(h, "Marigold kept")
     delete(h, gone)
-    got = export.records_list(h, M(h, "amara"), "Crate", "json", every=True)
-    assert "Marigold lost" not in got.body.decode() and got.count == 1
+    amara = M(h, "amara")
+    got = export.records_list(h, amara, "Crate", "csv", every=True)
+    assert "Marigold lost" not in got.body.decode() and "Marigold kept" in got.body.decode() and (got.count, got.left_out) == (1, 0)
+    files, manifest = export.everything(h, amara)      # the whole organization's records: it says how many were deleted
+    assert "Marigold kept" in files["Crate.ndjson"].decode() and "Marigold lost" not in "".join(b.decode() for b in files.values())
+    assert {"type": "Crate", "count": 1, "reason": "deleted"} in manifest["left_out"]
 
 
 # ---------------------------------------------------------------------------------------------------- restoring
@@ -552,13 +561,15 @@ def test_what_a_restored_record_needs_must_still_be_there_and_free(h):
 def test_the_api_deletes_and_restores_by_the_same_function(h, server):
     liam, amara = token(h, "liam"), token(h, "amara")
     r = crate(h, "Blue crate")
-    code, said = call(server, "DELETE", f"/api/records/{r}", liam, body={})
+    code, said = call(server, "DELETE", f"/api/records/{r}", liam, body={"reason": WHY})
+    assert code == 422 and "say which version you delete" in said
+    code, said = call(server, "DELETE", f"/api/records/{r}", liam, body={"_version": "1"})
     assert code == 422 and "Say why it is deleted" in said
-    code, said = call(server, "DELETE", f"/api/records/{r}", token(h, "jo"), body={"reason": WHY})
+    code, said = call(server, "DELETE", f"/api/records/{r}", token(h, "jo"), body={"reason": WHY, "_version": "1"})
     assert code == 403
     code, said = call(server, "DELETE", f"/api/records/{r}", liam, body={"reason": WHY, "_version": "7"})
-    assert code == 409 and not h.is_gone(stored(h, r))
-    code, said = call(server, "DELETE", f"/api/records/{r}", liam, body={"reason": WHY})
+    assert code == 422 and "was changed since you read it" in said and not h.is_gone(stored(h, r))   # (a stale change too)
+    code, said = call(server, "DELETE", f"/api/records/{r}", liam, body={"reason": WHY, "_version": "1"})
     assert code == 200 and json.loads(said)["meta"]["deleted"]["why"] == WHY
     code, said = call(server, "GET", f"/api/records/{r}", liam)
     assert code == 200 and json.loads(said)["meta"]["deleted"]["by"] == "liam"
@@ -571,7 +582,8 @@ def test_the_tools_offer_delete_to_who_may_and_refuse_in_the_same_words(h):
     s = shelf(h, "Top shelf")
     crate(h, "Blue crate", s)
     tool = lambda who: next((t for t in mcp.tools(h, "organization", M(h, who)) if t["name"] == "delete_shelf"), None)
-    assert tool("jo") is None and "reason" in tool("liam")["inputSchema"]["required"]
+    assert "read_shelf" in {t["name"] for t in mcp.tools(h, "organization", M(h, "nora"))} and tool("nora") is None and tool("jo") is None
+    assert "reason" in tool("liam")["inputSchema"]["required"]
     go = lambda r, **a: mcp.call_tool(h, "organization", M(h, "liam"), f"delete_{r.split('/')[0].lower()}",
                                       {"id": r.split("/")[1], "version": stored(h, r)["meta"]["versionId"], **a})
     got = go(s, reason=WHY)

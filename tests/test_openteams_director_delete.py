@@ -142,11 +142,16 @@ def test_a_director_deletes_nothing_in_a_private_space_that_does_not_list_them(f
 
 
 def test_a_member_without_the_delete_list_is_refused_and_sees_no_delete(firm):
-    jacob, doc = firm.member("jacob"), draft(firm)
-    assert firm.delete_refusal(jacob, doc)
-    with pytest.raises(Denied):
-        firm.delete_record(jacob, doc, "Not used")
-    assert status(firm, doc) == "draft" and not firm.may_restore(jacob)
+    jacob, writer, doc = firm.member("jacob"), firm.member("priya"), draft(firm)
+    here = {"reference": firm.direct_owner(firm.records.read(*doc.split("/", 1)))}
+    folder = firm.create_record(writer, "DocumentFolder", {"title": "Old plans (invented)", "owned_by": here})
+    page = firm.create_record(writer, "WatchedPage", {"title": "A notice (invented)", "address": "https://example.org/notice", "watcher": "priya"})
+    for ref in (doc, f"DocumentFolder/{folder['id']}", f"WatchedPage/{page['id']}"):
+        assert firm.may_read(jacob, ref.split("/")[0]) and "is for the" in firm.delete_refusal(jacob, ref), ref
+        with pytest.raises(Denied):
+            firm.delete_record(jacob, ref, "Not used")
+        assert not firm.is_gone(firm.records.read(*ref.split("/", 1))), ref
+    assert not firm.may_restore(jacob)
 
 
 def test_a_move_only_by_names_the_escalation_group_only_when_it_says_so():
