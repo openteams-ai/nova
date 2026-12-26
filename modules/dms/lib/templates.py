@@ -415,7 +415,7 @@ def read_slide_fields(data: bytes, current: bool = False, sources: dict | None =
             said.append(_filled_by(pre["from"], pre["by"]))
         elif s.state == "marked":
             said.append(f"Marked {lib.package_fields.MARK}: it needs your input.")   # noqa: F821
-        if (shown := definition_help(defined)):
+        if (shown := definition_help(defined, held.get(tag, ""))):
             said.append(shown)
         elif s.guidance:
             said.append(f"The template shows: {s.guidance.rstrip('.')}.")

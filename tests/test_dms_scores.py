@@ -287,6 +287,20 @@ def test_a_workbook_cell_an_agent_wrote_is_written_again_and_one_a_fill_left_alo
     assert pf.held_words(file_of(h, at), "xlsx")["client"] == "Port of Elsewhere"
 
 
+def test_a_shape_on_a_slide_an_agent_wrote_is_written_again_and_one_a_person_wrote_is_not(dms):
+    from test_dms_pptx_fill import good, words
+    h, S, pf = dms, dlib(dms).scores, dlib(dms).package_fields
+    at = ref(doc(h, "sam", "Deck", space(h, "Work"), ("Deck.pptx", good())))
+    pf.fill_document(h, M(h, "sam"), at, read(h, at), {"title": "Depot move", "owner": "Kim"}, source={"title": [], "owner": []}, by=BOT)
+    pf.fill_document(h, M(h, "sam"), at, read(h, at), {"title": "Depot move by rail"}, source={"title": []}, by=BOT)
+    assert pf.held_words(file_of(h, at), "pptx")["title"] == "Depot move"                                        # a fill never writes over words
+    got = S.change_fields(h, NOVA, at, {"title": "Depot move by rail", "summary": "Mine now.", "Budget": "Mine."}, by=BOT)
+    assert got == {"changed": ["title"], "refused": ["summary", "Budget"]}
+    assert pf.held_words(file_of(h, at), "pptx") == {"title": "Depot move by rail", "owner": "Kim", "summary": "Already written"}
+    assert "Invented footer" in words(file_of(h, at))
+    assert pf.fill_file(file_of(h, at), "pptx", {"title": ""}, over={"title"}, mark=True)[2] == ["Budget"]        # filled and given nothing: it stays, unmarked
+
+
 def test_a_place_may_be_named_with_the_word_field_or_heading_before_it_and_a_whole_name_wins(dms):
     S = dlib(dms).scores
     doc = {"fields": [{"key": "team", "title": "The team"}, {"key": "work", "title": "Work"}],

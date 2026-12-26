@@ -6,7 +6,7 @@ so a field used in several of the template's documents is defined once. The head
 column the sheet has not is left blank; one it has that is not listed is ignored):
 
 ========================  =====================================================================================================
-Tag                       the field's tag in the Word documents, or its ``fill_`` name in a workbook without ``fill_``
+Tag                       the field's tag in the Word documents, or its ``fill_`` name in a workbook or presentation without ``fill_``
 Title                     what the field is called to a person
 What goes in it           what a good answer contains
 Example                   an answer to learn from
@@ -298,6 +298,7 @@ CONTROLS = {
     "number cell": ("a number cell", "number", {"number"}),
     "date cell": ("a date cell", "date", {"date"}),
     "cell range": ("a table of cells", "narrative", {"text", "narrative"}),
+    "text shape": ("a text shape on a slide", "text", {"text", "narrative", "number", "date", "choice"}),
 }
 SHOWN_KINDS = {"text": "short text", "narrative": "narrative", "number": "number", "date": "date", "choice": "choice"}
 UNUSED = "Unused: no document of the template holds this field."
@@ -324,6 +325,10 @@ def _scan(data: bytes, ext: str) -> list[dict]:
                                 "guidance": lib.package_fields.trimmed(unescape(c.shown)) if wc.state(c) == "guidance" else "",   # noqa: F821
                                 "choices": [unescape(i).strip() for i in _ITEM.findall(c.props)
                                             if i.strip() and i != "Choose an item."]})
+    elif ext in ("pptx", "potx"):
+        for fd, _ in lib.pptx_fill.field_states(data):   # noqa: F821
+            out.append({"tag": fd["key"], "title": lib.templates.field_title(fd["key"]), "kind": "text shape",   # noqa: F821
+                        "guidance": lib.package_fields.trimmed(fd["guidance"]), "choices": []})   # noqa: F821
     else:
         for fd, _ in lib.xlsx_fill.field_states(data):   # noqa: F821
             out.append({"tag": fd.alias, "title": fd.title, "kind": "cell range" if fd.is_range else f"{fd.kind} cell",
@@ -334,13 +339,13 @@ def _scan(data: bytes, ext: str) -> list[dict]:
 def template_fields(hub, tpl: str) -> tuple[dict[str, dict], list[str]]:
     """The fill-in fields of every document of the template ``tpl`` as it stands now, by tag, in the order the documents hold them:
     ``{tag: {title, guidance, choices, docs: [name], keys: [key], seen: [(control, name)]}}``, and the notes for a file that
-    could not be read. A Word field is a content control with a tag, a workbook's a ``fill_`` name; a tag that is in several
-    documents is one field."""
+    could not be read. A Word field is a content control with a tag, a workbook's a ``fill_`` name, a presentation's a text shape
+    named ``fill_``; a tag that is in several documents is one field."""
     out, notes = {}, []
     for ref, doc in lib.package_fields.package_documents(hub, tpl):   # noqa: F821
         att = doc.get("file") if isinstance(doc.get("file"), dict) else None
         ext = lib.templates._ext(att) if att else ""   # noqa: F821
-        if ext not in ("docx", "dotx", "xlsx", "xltx") or not att.get("blob"):
+        if ext not in ("docx", "dotx", "xlsx", "xltx", "pptx", "potx") or not att.get("blob"):
             continue
         name, key = lib.package_fields._named(hub, ref, doc), hub.key_of(ref) or ref   # noqa: F821
         got = hub.db.get_file(att["blob"])

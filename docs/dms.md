@@ -259,7 +259,7 @@ or anyone who may write documents, starts **Fill in its fields** (`dms-document-
 while the document is a draft whose own Word file has a field still to fill, read from the file whatever way it came (made
 from a template, attached later, saved in the office editor), by the workflow's `offer_by_guard`: the page offers the start
 only where its start guard would let this person start it. A card on the page, **Fields still to fill**, names each field
-and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx` or `.xlsx` file, has no field
+and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx`, `.xlsx` or `.pptx` file, has no field
 left to fill, or (for a Word file) Collabora is not set up: the start is refused in a sentence.
 
 1. **Its fields are read** from the file each time the form is shown (the provider `dms-document-fields`): the same tag, name, kind, count and surrounding words as for a template,
@@ -374,7 +374,7 @@ A document package may say that every field of its documents is required (`every
 `dms.make-package` or `dms.use-template` with `"every_field_required": true`). Such a package is not sent for review, approved or
 released while any document in it has a field that is empty, still shows the template's guidance, or holds `{REQUIRES INPUT}`
 (the check `dms.package-filled`, on the moves **Send for review**, **Approve** and **Release**). A field is a Word content control
-with a tag (of a kind whose words are written) or a workbook's `fill_` name. The refusal is one sentence naming each document
+with a tag (of a kind whose words are written), a workbook's `fill_` name or a presentation's `fill_` shape. The refusal is one sentence naming each document
 by its key and title and each field by its title and how it is unfilled ("DOC-12 Cover sheet: Principal investigator (marked
 {REQUIRES INPUT})"), and says to write them in the office editor (**Edit**) or with **Fill in its fields**. The approval is
 checked as sending it is, before anyone signs: its dialog says first that approving it is refused, with the same words (in place
@@ -460,7 +460,7 @@ A workflow that has an agent fill a big package, such as one of 350 fields, hand
   document and cut at `cap`, so that what is written next agrees with what is written already.
 - **The context provider `dms-next-to-fill`**, for a run whose record is a document package or a kind of one, shows that chunk to a
   step: whether one was found, the package and document, the form as words, the tags, the digest and the number of fields left.
-- **`mark` is a set of tags** as well as a yes or no, in `fill_file` and `fill_document` (Word and Excel). With a set, only the fields it
+- **`mark` is a set of tags** as well as a yes or no, in `fill_file` and `fill_document`. With a set, only the fields it
   names are marked `{REQUIRES INPUT}` in red; with yes, every field still unfilled is, as before. A step that answers some of a chunk's
   fields can then mark just the ones it left empty.
 - **`dms.package-fields`** says `next`, true while a chunk is left to fill, so a workflow can go round again until it is not.
@@ -514,9 +514,10 @@ Tag, Title, What goes in it, Example, Kind (short text, narrative, number, date 
 ### Refresh and check (version 65)
 
 - **Refresh the field list** (`dms-template-definitions`, the action `dms.template-definitions`) is offered on a draft template. It
-  reads every document's fill-in fields (Word content controls with a tag, workbook `fill_` names) and writes the workbook as a new
+  reads every document's fill-in fields (Word content controls with a tag, workbook `fill_` names, a presentation's `fill_`
+  shapes) and writes the workbook as a new
   version, or makes it when the template has none. A tag with no row gets one: its title, a Kind guessed from its control (a plain text
-  field is short text, a rich text field a narrative, a date field a date, a drop-down a choice, a cell by its number format), the
+  field is short text, a rich text field a narrative, a date field a date, a drop-down a choice, a cell by its number format, a shape on a slide short text), the
   guidance it shows as What goes in it, Required yes, Answered by agent. **Used in** is written from the documents (their keys). A row
   whose tag no document holds has its **Used in** emptied and "Unused: ..." put at the start of its **Remark** (taken off when the tag
   comes back). Every other cell of an existing row, and every other part of the file, is kept as it is. Nothing is written when
@@ -559,6 +560,9 @@ else in the file changes; a blank value leaves the shape. Tables, charts and pic
 - **Use this template** makes a `.pptx` draft from a `.potx`, marked to fill. **Fill a document template**, **Fill in its
   fields** (`dms.fill-document`) and the agent's package fill (`package_fields`) fill it as they do a Word file; the agent's
   `{REQUIRES INPUT}` marks, in red, a shape it cannot fill.
+- **The field list.** Refresh the field list has a row for each `fill_` shape of the template's presentations, and what the
+  list says of a field (what goes in it, its limit) is beside it in the form and given to the agent, as for a Word field. An
+  agent's words in a shape can be written again by an agent (`scores.change_fields`); a person's cannot.
 - The templates' text says "Word, Excel or PowerPoint template" where it names the kinds.
 
 ## Comments left by a fill (version 74)

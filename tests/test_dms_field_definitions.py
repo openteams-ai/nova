@@ -375,6 +375,37 @@ def test_a_tag_that_is_two_kinds_of_field_or_defined_as_a_kind_its_field_cannot_
         r"intro__name is defined as choice, which a plain text field in DOC-\d+ Annex cannot take", out["summary"])
 
 
+def test_a_presentations_fill_shapes_are_in_the_field_list_and_what_it_says_reaches_the_form_and_the_agent(dms):
+    from test_dms_pptx_fill import deck, good, para as line, shape
+    h, pf = dms, mod(dms).package_fields
+    tref, docs = template_of(h, Cover=[goal()])
+    docs["Deck"] = ref(doc(h, "sam", "Deck", tref, ("Deck.potx", good(template=True))))
+    out, rows = refresh(h, tref)                     # a slide's shapes are fields as a Word document's are
+    assert list(rows) == ["intro__goal", "title", "owner", "summary", "Budget"] and out["added"] == 5 and out["unused"] == 0
+    assert (rows["title"]["Title"], rows["title"]["Kind"], rows["title"]["What goes in it"], rows["title"]["Used in"]) == (
+        "Title", "short text", "The name of the project", h.key_of(docs["Deck"]))
+    edit_list(h, tref, {(3, "Limit"): "40 characters", (4, "Kind"): "narrative", (5, "What goes in it"): "Two sentences.", (6, "What goes in it"): "Dollars."})
+    assert refresh(h, tref)[0]["conflicts"] == 0     # a text shape takes a narrative too
+    release(h, tref)
+    _, got = use(h, tref, "Move the workshop", where=space(h, "Work"), keeper="sam", who="sam")
+    made = next(r for r in got["to_fill"] if read(h, r)["title"] == "Deck")
+    pkg = h.package_of(read(h, made)).ref
+    cover = next(r for r in got["to_fill"] if r != made)
+    pf.fill_document(h, M(h, "sam"), cover, read(h, cover), {"intro__goal": "To move it"})
+    chunk = pf.next_to_fill(h, pkg)                  # the agent is told what the list says of a shape
+    assert chunk["document"] == made and chunk["fields"][0]["key"] == "title" and chunk["fields"][0]["definition"]["limit"] == "40 characters"
+    pf.fill_document(h, M(h, "sam"), made, read(h, made), {"title": "Moving the workshop"})
+    form = mod(h).templates.act_document_fields(h.engine, {"record": made}, None, {}, None)["form"]
+    title = next(f for f in form if f["label"].startswith("Title"))
+    assert "The name of the project" in title["help"] and "Now 19 of 40 characters." in title["help"]   # its count, as a Word field says it
+    new = h.add_file(M(h, "sam"), "Document", deck([shape("fill_title", line("[Project title]"))], template=True), "Deck.potx",
+                     "application/vnd.openxmlformats-officedocument.presentationml.template")
+    revise(h, tref)
+    h.update_record(M(h, "sam"), docs["Deck"], {"file": new})
+    out, rows = refresh(h, tref)                     # the shapes are gone from the deck: their rows are marked unused
+    assert out["unused"] == 3 and rows["title"]["Remark"] == "" and rows["Budget"]["Remark"] == mod(h).field_definitions.UNUSED
+
+
 def test_only_a_draft_templates_field_list_is_refreshed_and_a_row_with_nothing_in_it_lacks_a_definition(dms):
     h = dms
     tref, docs = template_of(h, Cover=[goal(), name()])
