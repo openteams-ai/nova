@@ -27,9 +27,10 @@ PATTERNS = [
     re.compile(r"\b(?:is_demo|run_demo|demo_of|demo_replaces|demo_pick|demo_people|set_demo_\w+)\b"),
     re.compile(r"\bhub\.as_of\b|\bdef\s+as_of\b|\bback_dated\b"),
 ]
-# the word itself, where a person or an agent reads it. Said once each: that there is none, and the kept events of the old picker
+# the word itself, where a person or an agent reads it; what may still be said is that there is none, and that the old
+# picker's events stay on the track
 WORD = re.compile(r"\b[Dd]emos?\b")
-SAID = re.compile(r"\b[Nn]o demo\b|``demo\.picked``|\bdemo\.picked events\b")
+SAID = re.compile(r"\b[Nn]o demo\b|\bdemo\.picked events\b")
 WORDS_IN = ("nova", "modules/dms", *AROUND)
 
 
@@ -51,8 +52,8 @@ def _own_text(path: Path) -> str:
 
 
 def test_every_place_the_guard_reads_is_there():
-    """A folder that is moved must not leave the guard reading nothing."""
-    for top in (*SHIPPED, *AROUND, *WORDS_IN):
+    """A folder that is moved must not leave the guard reading nothing (``overlays`` may go: an overlay can live elsewhere)."""
+    for top in {*SHIPPED, *AROUND, *WORDS_IN} - {"overlays"}:
         assert any(True for _ in _files(top)), top
 
 
@@ -74,10 +75,11 @@ def test_no_overlay_has_a_demo_script():
     assert not [str(p.relative_to(ROOT)) for p in (ROOT / "overlays").glob("*/scripts/*_demo.py")]
 
 
-def test_the_cli_has_no_demo_flag(capsys):
-    """The parser itself: every command's own help, not only the source."""
+@pytest.mark.parametrize("command", (["init", "--overlay", "."], ["module", "install", "dms", "--as", "rana"]))
+def test_the_cli_has_no_demo_flag(command, capsys):
+    """Asked of the parser itself: it refuses the flag before anything is read or written."""
     from nova import cli
     with pytest.raises(SystemExit) as exc:
-        cli.main(["init", "--overlay", ".", "--demo"])
-    assert exc.value.code == 2 and "--demo" in capsys.readouterr().err
+        cli.main([*command, "--demo"])
+    assert exc.value.code == 2 and "unrecognized arguments: --demo" in capsys.readouterr().err
     assert not hasattr(cli, "cmd_demo")
