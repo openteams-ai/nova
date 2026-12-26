@@ -64,7 +64,7 @@ def test_a_workflow_another_workflow_starts_is_not_one_nobody_may_start_and_a_ha
 # ------------------------------------------------------------------------------------------ F2: an exit with no list of its own
 def test_an_exit_with_no_list_names_its_types_move_list_on_its_tab_and_in_both_views(firm):  # noqa: F811
     _no_own_list(firm, "dms-document", "approve")
-    assert firm.move_groups("Document") == ["document-controller", "document-author", "director"]
+    assert firm.move_groups("Document") == ["document-controller", "document-author"]
     page = _text(_get(firm, "sophie", "/workflows/dms-document/access")[1])
     block = page[page.index("Exit from In review: Approve"):page.index("Exit from In review: Return to the author")]
     assert "Document controller" in block and "Document author" in block and "the type's Move list" in block
@@ -75,7 +75,7 @@ def test_an_exit_with_no_list_names_its_types_move_list_on_its_tab_and_in_both_v
     # a policy owner's form has the groups in its hint and nothing ticked
     form = _get(firm, "sophie", "/workflows/dms-document/access")[1]
     hint = re.search(r"Exit from In review: Approve.*?</fieldset>", form, re.S).group(0)
-    assert "Document controller, Document author, Director." in _text(hint) and "checked" not in hint
+    assert "Document controller, Document author." in _text(hint) and "checked" not in hint
     # one who manages members and owns no policy reads it, with no form: the groups are said by name
     firm.authz.write([("organization:main", "member_admin", "group:station-member#member")])
     assert firm.can(M(firm, "chloe"), "member_admin", "organization:main") and not firm.is_policy_owner(M(firm, "chloe"))

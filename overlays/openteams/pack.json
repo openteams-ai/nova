@@ -479,7 +479,7 @@
         "create": ["document-controller", "document-author"],
         "edit": ["document-controller", "document-author"],
         "delete": ["document-controller", "document-author", "director"],
-        "move": ["document-controller", "document-author", "director"]
+        "move": ["document-controller", "document-author"]
       },
       "sbir": {
         "view": ["sbir-lead", "sbir-manager", "sbir-sme", "director"],
