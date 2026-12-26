@@ -450,16 +450,16 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         self._reach_checks(member, ref)
         rec = self.hub.read_record(member, ref)  # asks again: a grant taken away since is respected (and redacted)
         thread = self.thread(ref, row["anchor"], member)
-        if member.get("kind") == "agent" and thread and not row.get("answered"):
-            # what the thread held when the agent was given it: a person's reply after this is not what it answered
-            reps = thread["replies"] or []
-            self.db.mentions.set(mid, {"seen": reps[-1]["id"] if reps else ""})
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
         mention["file"] = row.get("file") or ""
         if row.get("follow_up"):  # a person's reply in a thread it is in, not a question that names it
             mention["follow_up"] = True
         if row.get("passage"):
             mention["passage"] = row["passage"]
+        if member.get("kind") == "agent" and thread and not row.get("answered"):
+            # what the thread held when the agent was given it: a person's reply after this is not what it answered
+            reps = thread["replies"] or []
+            self.db.mentions.set(mid, {"seen": reps[-1]["id"] if reps else ""})
         mention["edit"] = self.may_edit_for(member, row)
         if row.get("step"):  # given by a workflow step: what it asks is its instructions, and why not is said, not guessed
             mention["step"] = True
