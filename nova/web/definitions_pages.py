@@ -405,7 +405,8 @@ class DefinitionPages:
         for w in hub.workflows():
             wf = w["workflow"]
             try:
-                runs_on = did in hub.engine.start_on(wf) or bool(wf.record and rt is not None and rt.is_a(wf.record))
+                runs_on = (did in hub.engine.start_on(wf) or bool(wf.record and rt is not None and rt.is_a(wf.record))) \
+                    and not hub.runs_instead(rt, wf.id)
             except Exception:  # noqa: BLE001 - a workflow about something since removed: it holds nothing here
                 continue
             if not runs_on:
@@ -430,6 +431,11 @@ class DefinitionPages:
         if rt.extends:
             base = self.hub.record_types().get(rt.extends)
             out.append(f'<p class="muted">It builds on <b>{e(base.label if base else rt.extends)}</b> and has all of its fields.</p>')
+        for old, new in rt.instead_of.items():
+            title = lambda wid: getattr(self.hub._active_workflow(wid), "title", None) or wid
+            if self.hub.runs_instead(rt, old):
+                out.append(f'<p class="muted">\u201c{e(title(new))}\u201d runs for its records in place of '
+                           f'\u201c{e(title(old))}\u201d.</p>')
         out.append(self.type_preview(rt))
         rows = "".join(
             f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
