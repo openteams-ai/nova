@@ -293,7 +293,7 @@ class RecordWork:
                     continue  # failed with the record sent on without it (on_fail): not stuck, and not retried
                 shown = viewer.step_state(wf, run, sid) is not None
                 title = wf.step(sid).title if shown else ""
-                said = (viewer.run_withheld(run) or str(sst.get("error") or "")) if shown else ""
+                said = (viewer.run_withheld(run) or str(viewer.step_error(wf, run, sid) or "")) if shown else ""
                 retry = ""
                 if shown and hub.is_policy_owner(me):
                     lacks = eng.missing_for_move(run, sid)  # the move was stopped for want of a value: ask for it here

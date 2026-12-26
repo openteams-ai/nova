@@ -3,6 +3,7 @@ someone who may not read a value it was given (#151). On a visit: the visit is i
 one, which the front desk (jo) and the workshop manager (rana, a policy owner) do not read and the technician (amara, one
 too) does. The sandbox here is the real one."""
 import json
+import urllib.parse
 
 import pytest
 from conftest import M, set_access
@@ -10,6 +11,7 @@ from test_own_actions import approved, in_force
 from test_web import token
 
 from nova import engine as engmod
+from nova import mcp
 from nova.visibility import Viewer
 from nova.web.server import App
 
@@ -41,11 +43,11 @@ def flow(params=None, action="own.weigh"):
             {"id": "weigh", "title": "Weigh", "action": action, "params": params or {}}]}]})
 
 
-def a_visit(hub):
-    """A finished visit (its own workflow does not walk it) with a reason only a service reader sees."""
+def a_visit(hub, status="finished"):
+    """A visit that its own workflow does not walk (it is put in as it is), with a reason only a service reader sees."""
     customer = hub.records.search("Customer")[0]
     v = hub.records.create("Visit", {
-        "status": "finished", "class": {"code": "AMB"}, "subject": {"reference": f"Customer/{customer['id']}"},
+        "status": status, "class": {"code": "AMB"}, "subject": {"reference": f"Customer/{customer['id']}"},
         "plannedStartDate": "2026-03-03T09:00", "participant": [{"individual": {"reference": "Practitioner/amara"}}],
         "reasonCode": [{"text": f"{SECRET} cough"}]})
     return f"Visit/{v['id']}"
@@ -56,11 +58,17 @@ def put_in_force(hub, source):
     set_access(hub, "own-weigh", start=["workshop-front-desk"], exits={"ok": ["workshop-front-desk"]})
 
 
+def begun(hub, status="finished"):
+    """jo starts the work on a visit: the run, and its open item."""
+    run = hub.engine.start(M(hub, "jo"), "own-weigh", record=a_visit(hub, status))
+    item = hub.db.items.find_one({"run_id": run["id"], "status": {"$in": ["open", "claimed"]}})
+    return run, item and item["id"]
+
+
 def go(hub):
     """jo starts the work on a visit and does its step; the action runs on the way out. Returns the run."""
-    run = hub.engine.start(M(hub, "jo"), "own-weigh", record=a_visit(hub))
-    item = hub.db.items.find_one({"run_id": run["id"], "step_id": "look", "status": {"$in": ["open", "claimed"]}})
-    hub.engine.complete(M(hub, "jo"), item["id"], {"found": "nothing"})
+    run, item = begun(hub)
+    hub.engine.complete(M(hub, "jo"), item, {"found": "nothing"})
     return hub.engine.run(run["id"])
 
 
@@ -330,11 +338,107 @@ def test_the_notice_of_a_core_actions_failure_says_why(hub, monkeypatch):
 def test_the_notice_of_an_action_whose_version_cannot_be_read_does_not_quote_it(hub):
     approved(hub, look_action())
     put_in_force(hub, flow())
-    run = hub.engine.start(M(hub, "jo"), "own-weigh", record=a_visit(hub))
+    run, item = begun(hub)
     row = hub.db.action_versions.get("weigh@1")
     hub.db.action_versions.set("weigh@1", {"source": row["source"].replace("saw", "read")})   # changed outside change control
     hub._sealed_ok.clear()
-    item = hub.db.items.find_one({"run_id": run["id"], "step_id": "look", "status": {"$in": ["open", "claimed"]}})
-    hub.engine.complete(M(hub, "jo"), item["id"], {"found": "nothing"})
+    hub.engine.complete(M(hub, "jo"), item, {"found": "nothing"})
     assert "not as it was approved" in hub.engine.run(run["id"])["steps"]["weigh"]["error"]
     assert all("the reason is on the record's page" in t for t in notices(hub, run).values())
+
+
+# ------------------------------------------------------------------------------------------------- the record's page
+def page_of(hub, who, path):
+    """The page at ``path``, as ``who`` is shown it: a record's address sends them on to its key's."""
+    code, hdr, body = App(hub, dev=False).respond("GET", path, {"authorization": f"Bearer {token(hub, who)}"}, b"")
+    if code == 303:
+        to = dict(hdr)["Location"].split("#")[0]
+        return get(hub, who, to if "?" in to or "?" not in path else f"{to}?{path.split('?')[1]}")
+    return body.decode()
+
+
+@pytest.mark.parametrize("path", ["/records/{ref}", "/records/{ref}?tab=history"])
+def test_the_records_page_shows_the_value_only_to_who_may_read_the_field(hub, path):
+    path = path.format(ref=failed(hub)["record"])
+    for who in ("jo", "rana"):
+        page = page_of(hub, who, path)
+        assert "Stuck: “Weigh” did not go through" in page and f"why {ASKS}" in page and SECRET not in page, who
+    assert f"cannot take {SECRET} cough" in page_of(hub, "amara", path)
+
+
+def test_a_card_of_open_work_shows_the_value_only_to_who_may_read_the_field(hub):
+    """A visit's work is listed on its customer's page too, as a card that says where it stands."""
+    ref = failed(hub)["record"]
+    customer = hub.records.read(*ref.split("/"))["subject"]["reference"]
+    for path in (f"/customers/{customer.split('/')[1]}", f"/records/{customer}"):
+        page = page_of(hub, "jo", path)
+        assert "Stopped" in page and f"why {ASKS}" in page and SECRET not in page, path
+        assert f"cannot take {SECRET} cough" in page_of(hub, "amara", path), path
+
+
+def unreadable_workflow(hub):
+    hub.db.workflow_versions.update({"workflow_id": "own-weigh"}, {"$set": {"source": "{}"}})
+    hub._sealed_ok.clear()
+
+
+def test_a_run_whose_workflow_cannot_be_read_says_nothing_of_the_value_to_anyone(hub):
+    run = failed(hub)
+    unreadable_workflow(hub)
+    for who in ("jo", "amara"):
+        got = json.loads(get(hub, who, f"/api/runs/{run['id']}"))
+        st = got["steps"]["weigh"]
+        assert st["state"] == "failed" and st["error"].startswith("it did not go through; why isn't shown"), who
+        assert "log" not in st and "traceback" not in st and st["action_version"] == 1 and SECRET not in json.dumps(got), who
+
+
+def test_a_run_with_no_own_action_whose_workflow_cannot_be_read_is_shown_as_it_was(hub, monkeypatch):
+    def down(*_a, **_k):
+        raise ValueError("the pager is down")
+    monkeypatch.setitem(engmod.CORE_ACTIONS, "record.comment", down)
+    put_in_force(hub, flow({"by": "jo", "body": "hello"}, action="record.comment"))
+    run = go(hub)
+    unreadable_workflow(hub)
+    assert json.loads(get(hub, "jo", f"/api/runs/{run['id']}"))["steps"]["weigh"]["error"] == "the pager is down"
+
+
+# --------------------------------------------------------------------------------- what the person who sets it going is told
+def post(hub, who, path, data, kind="application/x-www-form-urlencoded"):
+    body = json.dumps(data) if kind == "application/json" else urllib.parse.urlencode(data)
+    code, hdr, out = App(hub, dev=False).respond(
+        "POST", path, {"authorization": f"Bearer {token(hub, who)}", "content-type": kind}, body.encode())
+    return code, dict(hdr).get("Location"), out.decode()
+
+
+@pytest.mark.parametrize("how", ["api", "form", "mcp"])
+def test_who_does_the_step_is_told_nothing_of_the_value_when_the_action_after_it_fails(hub, how):
+    approved(hub, look_action())
+    put_in_force(hub, flow())
+    run, item = begun(hub)
+    if how == "api":
+        code, _, said = post(hub, "jo", f"/api/items/{item}/complete", {"output": {"found": "nothing"}}, "application/json")
+        assert code == 200, said[:300]
+    elif how == "form":
+        code, to, said = post(hub, "jo", f"/items/{item}/complete", {"found": "nothing"})
+        assert code == 303, said[:300]
+        page = page_of(hub, "jo", to.split("#")[0])
+        assert "Stuck: “Weigh” did not go through" in page
+        said += page
+    else:
+        said = json.dumps(mcp.call_tool(hub, "core", M(hub, "jo"), "complete_item", {"item": item, "output": {"found": "nothing"}}),
+                          default=str)
+    assert SECRET in hub.engine.run(run["id"])["steps"]["weigh"]["error"] and SECRET not in said
+
+
+def test_who_moves_the_record_is_told_nothing_of_the_value_when_the_action_after_it_fails(hub):
+    """The work waits for the visit to be triaged; jo's move of the visit ends the wait, and the action runs."""
+    approved(hub, look_action())
+    doc = json.loads(flow())
+    doc["state"][0]["work"] = [{"id": "look", "title": "Wait for triage", "kind": "wait", "until": "record.status == 'triaged'"}]
+    in_force(hub, json.dumps(doc))
+    set_access(hub, "own-weigh", start=["workshop-front-desk"])
+    run, _ = begun(hub, "arrived")
+    code, to, said = post(hub, "jo", f"/records/{run['record']}/move", {"to": "triaged"})
+    assert code == 303, said[:300]
+    page = page_of(hub, "jo", to.split("#")[0])
+    assert SECRET in hub.engine.run(run["id"])["steps"]["weigh"]["error"]
+    assert "Stuck: “Weigh” did not go through" in page and SECRET not in said + page

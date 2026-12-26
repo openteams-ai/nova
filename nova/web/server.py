@@ -804,7 +804,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         """A run as the member may see it: step outputs only for steps whose data the member may read."""
         viewer = Viewer(self.hub, me)
         wf = viewer.workflow_of_run(run["id"])
-        steps = viewer.run_steps(wf, run) if wf else run["steps"]  # a step they may not see: not even which ran
+        steps = viewer.run_steps(wf, run)  # a step they may not see: not even which ran
         return {**{k: run[k] for k in ("id", "workflow_id", "version", "record", "status", "started_by",
                                        "created_at", "updated_at")}, "steps": steps, "title": self.hub.run_title(me, run),
                 "href": self.run_href(run)}  # where it is worked on: its record's page, else its own

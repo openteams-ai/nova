@@ -670,11 +670,13 @@ class Viewer:
             return "if-needed"
         return state
 
-    def run_steps(self, wf: Workflow, run: dict) -> dict:
-        """The run's steps as the member may know them: hidden steps left out, conditional ones masked."""
+    def run_steps(self, wf: Workflow | None, run: dict) -> dict:
+        """The run's steps as the member may know them: hidden steps left out, conditional ones masked. ``wf`` is None when
+        the version of the workflow can't be read: which steps are an own action's isn't known then, so what a step of a run
+        with one says (``OWN_SAID``) is withheld from everyone."""
         out = {}
         for sid, st in (run.get("steps") or {}).items():
-            shown = self.step_state(wf, run, sid)
+            shown = self.step_state(wf, run, sid) if wf else st.get("state")
             if shown is None:
                 continue
             # which worker has a job, and the token it answers with, are the hub's own
