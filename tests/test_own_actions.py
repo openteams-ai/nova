@@ -7,7 +7,7 @@ import pytest
 from conftest import M
 
 from nova import actions, schema
-from nova.hub import Denied, Invalid
+from nova.hub import Denied, Invalid, NotFound
 from nova.workflows import DefinitionError
 
 CODE = "def run(input):\n    return {'set': {}, 'comment': None}\n"
@@ -434,7 +434,7 @@ def test_what_is_signed_is_composed_by_nova_with_the_listed_flows_and_recorded_o
     ev = [e for e in hub.track.list(limit=5000) if e["action"] == "action.approved"][0]
     meaning = (ev.get("signed") or ev["data"].get("signed") or {}).get("meaning", "")
     assert meaning.startswith(f"I approve version {v} of the Tidy a follow-up's note action") and "sha256" in meaning
-    assert "sets urgency_reason" in meaning and "flows between access schemes" in meaning and meaning.endswith("My note: ok")
+    assert "sets urgency_reason" in meaning and "flows to other readers" in meaning and meaning.endswith("My note: ok")
     assert len(ev["data"]["flows"]) == 1 and "reads priority" in ev["data"]["flows"][0]
     assert ev["data"]["flows"][0] in meaning
 
@@ -517,7 +517,8 @@ def test_a_class_built_with_type_cannot_name_a_private_attribute_for_a_pattern()
     found = sandbox.check_code(MATCH_ARGS_PROBE, "action")
     a_problem(found, "the text '__match_args__' is not allowed")
     a_problem(found, "`type()` with three arguments builds a class")
-    assert sandbox.check_code("def run(input):\n    return {'t': isinstance(1, type)}\n", "action") == []
+    a_problem(sandbox.check_code("def run(input):\n    return {'t': isinstance(1, type)}\n", "action"),
+              "`type` may only be called, with one value")
 
 
 def test_created_data_may_not_set_the_lifecycle_or_what_only_nova_writes(hub):
@@ -730,6 +731,14 @@ def test_what_everyone_who_sees_the_run_reads_is_passed_freely(hub):
     assert flow_problems(hub, visit_flow("{{look.found}}", context=())) == []
 
 
+def test_what_comes_from_a_step_that_names_no_scheme_is_the_records_own(hub):
+    approved(hub, visit_action({"create": ["Customer"]}))           # a customer is kept in another scheme than the visit
+    for given in ("{{look.found}}", "{{input.asked}}"):
+        assert flow_problems(hub, visit_flow(given, context=())) == [
+            f"step tidy: own.tidy: it is given note from {given} (scheme workshop-visits) and would create Customer (scheme "
+            f"workshop-demographics): a value kept in scheme workshop-visits goes only to workshop-visits"], given
+
+
 def test_an_actions_own_output_named_by_is_not_who_did_the_step(hub):
     """An automation's answer is all its own: a value it calls ``by`` is not the engine's."""
     from nova import visibility, workflows
@@ -791,3 +800,134 @@ def test_what_was_already_wrong_with_a_workflow_is_not_held_against_a_new_versio
         m.setattr(actions, "param_flows", lambda *a: [])
         in_force(hub, visit_flow("{{record.reason_text}}"))
     assert approved(hub, visit_action({"comment": True}, summary="In other words")) == 2
+
+
+# ------------------------------------------------------------------------------------------------ retiring and going back
+def two_versions(hub):
+    """Version 1 replaced by version 2, both approved by rana; returns the two texts as stored."""
+    approved(hub, action())
+    approved(hub, action(title="Tidy it another way", code="def run(input):\n    return {'comment': 'two'}\n"))
+    return [hub.db.action_versions.get(f"tidy-note@{v}")["source"] for v in (1, 2)]
+
+
+def test_going_back_proposes_the_earlier_text_as_a_new_version_another_policy_owner_approves(hub):
+    first, second = two_versions(hub)
+    amara, rana = M(hub, "amara"), M(hub, "rana")
+    assert hub.roll_back(amara, "action", "tidy-note", 1) == {"action_id": "tidy-note", "version": 3}
+    row = hub.db.action_versions.get("tidy-note@3")
+    assert (row["status"], row["author"], row["note"], row["source"]) == ("proposed", "amara", "Back to version 1", first)
+    assert hub.action("tidy-note")[1]["version"] == 2                       # nothing changes until it is approved
+    with pytest.raises(Denied, match="proposed a change"):
+        hub.approve_action(amara, "tidy-note", 3)                           # who proposed it
+    with pytest.raises(Denied, match="only the organization's owner"):
+        hub.approve_action(amara, "tidy-note", 3, alone="nobody else is here")
+    hub.approve_action(rana, "tidy-note", 3)
+    a, row = hub.action("tidy-note")
+    assert (row["version"], row["approved_by"], a.code) == (3, "rana", CODE)
+    assert hub.db.action_versions.get("tidy-note@2")["status"] == "retired" and second != first
+
+
+def test_the_organizations_owner_alone_approves_going_back_they_proposed_with_a_reason(hub):
+    two_versions(hub)
+    rana = M(hub, "rana")
+    v = hub.roll_back(rana, "action", "tidy-note", 1)["version"]
+    with pytest.raises(Denied, match="proposed a change"):
+        hub.approve_action(rana, "tidy-note", v)
+    hub.approve_action(rana, "tidy-note", v, alone="the only one here")
+    assert hub.action("tidy-note")[1]["version"] == v
+    ev = [e for e in hub.track.list(limit=5000) if e["action"] == "action.approved"][0]
+    assert ev["data"]["alone"] == "owner" and ev["data"]["alone_reason"] == "the only one here"
+
+
+def test_an_agent_does_not_go_back_to_an_earlier_version(hub):
+    two_versions(hub)
+    with pytest.raises(Denied, match="written by a person"):
+        hub.roll_back(M(hub, "service-admin-agent"), "action", "tidy-note", 1)
+    assert [v["version"] for v in hub.action_versions("tidy-note")] == [2, 1]
+
+
+def without_priority(hub, monkeypatch):
+    """The Task type as if its field ``priority``, which the action sets, had been taken out since."""
+    real, was = hub.record_type("Task"), hub.record_type
+
+    class Changed:
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        def field(self, name):
+            return None if name == "priority" else real.field(name)
+    monkeypatch.setattr(hub, "record_type", lambda n, *a: Changed() if n == "Task" else was(n, *a))
+
+
+def test_going_back_to_a_version_that_no_longer_passes_is_refused_with_its_problems(hub, monkeypatch):
+    two_versions(hub)
+    without_priority(hub, monkeypatch)
+    with pytest.raises(Invalid) as refused:
+        hub.roll_back(M(hub, "amara"), "action", "tidy-note", 1)
+    assert refused.value.problems == ["writes.set: Follow-up has no field 'priority'"]
+    assert [v["version"] for v in hub.action_versions("tidy-note")] == [2, 1]
+
+
+def test_an_action_is_retired_by_two_people_stays_listed_as_no_longer_used_and_can_come_back(hub):
+    first, _ = two_versions(hub)
+    hub.withdraw_action(M(hub, "jo"), "never-used", hub.propose_action(M(hub, "jo"), action(id="never-used"))["version"])
+    amara, rana = M(hub, "amara"), M(hub, "rana")
+    hub.retire(amara, "action", "tidy-note", "not wanted")
+    with pytest.raises(Denied, match="other than the one who proposed"):
+        hub.approve_retirement(amara, "action", "tidy-note")
+    assert hub.action("tidy-note")[1]["version"] == 2 and hub.actions(retired=True) == []   # in force until then
+    hub.approve_retirement(rana, "action", "tidy-note")
+    with pytest.raises(NotFound):
+        hub.action("tidy-note")
+    assert hub.actions() == [] and hub.own_action_keys() == set()           # offered to no workflow
+    gone = hub.actions(retired=True)                                        # and one never approved is not among them
+    assert [(a["action"].title, a["row"]["version"], a["proposed"]) for a in gone] == [("Tidy it another way", 2, 0)]
+    v = hub.roll_back(amara, "action", "tidy-note", 1)["version"]
+    assert hub.actions(retired=True) == [] and [a["proposed"] for a in hub.actions()] == [1]   # listed once, not twice
+    hub.approve_action(rana, "tidy-note", v)
+    assert hub.action("tidy-note")[1]["source"] == first and hub.own_action_keys() == {"own.tidy-note"}
+    assert hub.verify()["ok"]
+
+
+def test_a_retired_action_whose_text_can_no_longer_be_read_is_still_listed(hub, monkeypatch):
+    two_versions(hub)
+    hub.retire(M(hub, "amara"), "action", "tidy-note", "not wanted")
+    hub.approve_retirement(M(hub, "rana"), "action", "tidy-note")
+    monkeypatch.setattr(actions, "check_code", lambda code, what: ["code: line 1: not allowed any more"])   # a later Nova
+    assert [(a["action"], a["row"]["action_id"], a["row"]["version"]) for a in hub.actions(retired=True)] == \
+        [(None, "tidy-note", 2)]
+
+
+def test_a_run_started_before_the_action_was_retired_finishes_with_it(hub):
+    from conftest import set_access
+    approved(hub, customer_action())
+    hub.jobs_async = True                            # as under nova serve: the step is queued, not run in the request
+    amara, rana = M(hub, "amara"), M(hub, "rana")
+    hub.approve_workflow(rana, "own-run", hub.propose_workflow(M(hub, "jo"), workflow(), "own")["version"])
+    set_access(hub, "own-run", start=["workshop-front-desk"])
+    ref = a_customer(hub)
+    run = hub.engine.run(hub.engine.start(M(hub, "jo"), "own-run", record=ref)["id"])
+    assert run["steps"]["tidy"]["state"] == "queued"
+    with pytest.raises(Invalid, match="active workflows still use it: Run an own action"):
+        hub.retire(amara, "action", "tidy", "not wanted")
+    bare = hub.propose_workflow(M(hub, "jo"), workflow(start={"to": "done"}), "without the action")
+    hub.approve_workflow(rana, "own-run", bare["version"])                  # it is taken out of its workflow first
+    hub.retire(amara, "action", "tidy", "not wanted")
+    hub.approve_retirement(rana, "action", "tidy")
+    assert hub.engine.run_jobs() == 1
+    run = hub.engine.run(run["id"])
+    assert run["status"] == "completed" and run["steps"]["tidy"]["state"] == "done", run["steps"]
+    assert hub.records.read(*ref.split("/", 1))["active"] is False
+    ran = [e for e in hub.track.list(limit=5000) if e["action"] == "action.ran" and e["subject"] == "step:tidy"][0]
+    assert ran["data"]["action_version"] == 1
+
+
+def test_a_proposal_to_retire_an_action_waits_in_the_other_policy_owners_list(hub):
+    two_versions(hub)
+    amara, rana = M(hub, "amara"), M(hub, "rana")
+    hub.retire(amara, "action", "tidy-note", "not wanted")
+    waiting = [w for w in hub.waiting_approvals(rana) if w["href"] == "/actions/tidy-note"]
+    assert [w["what"] for w in waiting] == ["Retiring the Tidy it another way action: not wanted"]
+    assert "/actions/tidy-note" not in {w["href"] for w in hub.waiting_approvals(amara)}    # they do not approve their own
+    hub.approve_retirement(rana, "action", "tidy-note")
+    assert "/actions/tidy-note" not in {w["href"] for w in hub.waiting_approvals(rana)}
