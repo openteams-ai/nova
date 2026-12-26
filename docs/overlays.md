@@ -52,7 +52,8 @@ as it starts.
 
 ```sh
 nova overlay review [<folder or name>] --as rana   # sign that you reviewed these files; they are kept, waiting
-nova overlay upgrade --as dr-amara                  # another policy owner puts exactly those into force
+nova overlay upgrade --as dr-amara                  # another policy owner puts exactly those into force (the organization's
+                                                    # owner may on their own review, with --alone "<reason>")
 nova overlay export /somewhere/<folder name>        # the copy in force, written out; `nova init --overlay` installs it
 ```
 
@@ -155,7 +156,8 @@ additions with two `#` lines in the stored text; definitions stored before still
 before a second policy owner installs or upgrades) is taken over what the definitions say (the parsed data without
 remarks, in canonical JSON, so a `types/Note.toml` and a `types/Note.json` are the same) and over the bytes of any other
 file (code, scripts). A change of remarks, layout or format alone needs no new review, and a real change still needs a
-review by another policy owner. Sign-offs and installs recorded before, under a hash of all file bytes, are still
+review by another policy owner (the organization's owner may put into force what they reviewed themselves, alone, with a
+reason). Sign-offs and installs recorded before, under a hash of all file bytes, are still
 honoured: for files unchanged since, and for files converted with the same meaning (the hub notes the older digest and
 what it covered, as `module.meaning_noted` and the like; Nova ships those for its own modules).
 
@@ -439,7 +441,7 @@ its work and actions have stopped. Nova says so where people look: the home page
 review and upgrade it there, or restart Nova after fixing the files), the list of modules ("installed, not running"), and
 the record pages of that module's kinds, with a link to put it right for a policy owner.
 
-**Removing a module** takes two policy owners, as every retirement does: one asks (`nova module remove`, or "Ask to remove
+**Removing a module** takes two policy owners (or the organization's owner alone, with a reason), as every retirement does: one asks (`nova module remove`, or "Ask to remove
 the module" on its page, with a reason), another approves it. It is refused while another module or the organization
 requires it, or work of its is under way (the refusal names the work). Removing it retires its workflows, views and
 types, takes out what it added to other definitions and takes back the access its schemes gave; its records stay readable, with
@@ -606,8 +608,8 @@ left out again.
 
 The list is not only the overlay's file. On the page of a module's workflow, record type or view, a policy owner proposes
 **Not used here**, with a reason (and, in *Together with*, the ids of others the same change is about: a type and the workflow
-it is walked by go together, as they do in the file); a second policy owner approves it, signing it. It is refused, in words,
-while anything in force names it (the same checks the file is held to, and those of retiring). On approval the active versions
+it is walked by go together, as they do in the file); a second policy owner approves it, signing it (or the organization's
+owner alone, with a reason). It is refused, in words, while anything in force names it (the same checks the file is held to, and those of retiring). On approval the active versions
 are retired as the upgrade above retires them (work under way finishes, records and history stay) and the ids join the
 organization's list. **Use it here again** is the same proposal reversed: the module's text comes back in force as a new
 version, with what other modules add to it.
@@ -623,7 +625,8 @@ said here shows as *set here*. A module upgrade does not propose what is not use
 
 `leave_out` is for what a module or connector brings; it refuses an id the overlay defines itself. A workflow of the module is
 never retired in the browser either: its page offers **Not used here** (above) in place of Retire, and `retire` refuses it. A workflow in
-the overlay's own `workflows/` folder is the organization's own, so it is retired like any other definition, by two people:
+the overlay's own `workflows/` folder is the organization's own, so it is retired like any other definition, by two people (or
+the organization's owner alone, with a reason):
 **Workflows → (the workflow) → Retire** (a policy owner proposes it, another approves it; the approver finds it in Your work
 and on the workflow's page). It is refused while it is in use, in words with a link to what to change first: a record type
 that names it (change the type to name another workflow or none), records that follow it, and runs open on it (let them
@@ -739,7 +742,8 @@ vision or reading model: an overlay that does either does not load.
 
 **Who can change the list.** The overlay's list is where the organization starts. Under Settings, Where data goes, a
 policy owner proposes to stop using a model the overlay lists, to replace it with another, or to list one for Claude, and a
-second policy owner approves it; the organization's version then stands over the overlay's. An agent whose profile still names
+second policy owner approves it (or the organization's owner alone, with a reason); the organization's version then stands
+over the overlay's. An agent whose profile still names
 a model that was stopped is told so on its profile and on that page: what it asks of the model is refused until it is moved to
 another model or the model is listed again. A later overlay upgrade that changes the very model the organization changed is
 not applied over it: it arrives as a proposal with the difference, and a second policy owner decides.
