@@ -197,13 +197,17 @@ class HistoryPages:
         runs = row_diff(r)
         if not runs:
             return ""
-        body = "".join(f"<del>{e(t)}</del>" if k == "del" else f"<ins>{e(t)}</ins>" if k == "ins" else e(t) for k, t in runs) \
-            if not r.get("by_line") else "".join(
-                f'<div class="diff-line">{"<del>" if k == "del" else "<ins>" if k == "ins" else ""}{e(t) or "&nbsp;"}'
-                f'{"</del>" if k == "del" else "</ins>" if k == "ins" else ""}</div>' for k, t in runs)
         return (f'<details class="diff hist-diff"><summary>Show the difference</summary>'
                 f'<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>'
-                f'<div class="diff-text">{body}</div></details>')
+                f'<div class="diff-text">{self._diff_html(runs, r.get("by_line"))}</div></details>')
+
+    @staticmethod
+    def _diff_html(runs: list[tuple[str, str]], by_line) -> str:
+        """A difference (``history.row_diff``) as HTML: in the text, or (``by_line``) each line on its own."""
+        if not by_line:
+            return "".join(f"<del>{e(t)}</del>" if k == "del" else f"<ins>{e(t)}</ins>" if k == "ins" else e(t) for k, t in runs)
+        return "".join(f'<div class="diff-line">{"<del>" if k == "del" else "<ins>" if k == "ins" else ""}{e(t) or "&nbsp;"}'
+                       f'{"</del>" if k == "del" else "</ins>" if k == "ins" else ""}</div>' for k, t in runs)
 
     def _history_files(self, files: list[dict]) -> str:
         """The files of one side of a file row: each by name and size, a link to open it where the viewer may (none where they

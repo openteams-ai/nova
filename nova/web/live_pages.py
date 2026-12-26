@@ -15,9 +15,9 @@ import html
 import json
 import urllib.parse
 
-from .. import keep, schema
+from .. import history, keep, schema
 from ..hub import Denied, Invalid, NotFound
-from ..live import live_fields, live_of, names, word_diff
+from ..live import live_fields, live_of, names
 from .. import markup
 from .. import decimals
 
@@ -254,15 +254,16 @@ class LivePages:
             return str(mid)
 
     def _actor_name(self, aid) -> str:
-        """A member's name; a workflow's actor id (``workflow:<id>@v<n>``) as the workflow's title, else the id."""
+        """Who saved a version, in the History tab's words: a member by name, a workflow (``workflow:<id>@v<n>``) by its title (its
+        id when it is gone), the clock's work and Nova's own by theirs."""
         aid = str(aid)
         if aid.startswith("workflow:"):
             wid, _, ver = aid[len("workflow:"):].partition("@v")
             try:
-                return self.hub.workflow(wid, int(ver) if ver.isdigit() else None)[0].title or aid
+                return f"the {self.hub.workflow(wid, int(ver) if ver.isdigit() else None)[0].title or wid} workflow"
             except Exception:  # noqa: BLE001 - a workflow since removed
-                return aid
-        return self._member_name(aid)
+                return f"the {wid} workflow"
+        return self.hub.actor_words(aid) or self._member_name(aid)
 
     # ------------------------------------------------------------------ comments
     def _comments_panel(self, me, rt, rec, ref) -> str:
@@ -603,7 +604,8 @@ class LivePages:
 
     # ------------------------------------------------------------------ versions
     def page_compare(self, req, rtype, rid):
-        """Two versions of a record side by side, as one text: what was taken out, and what was put in."""
+        """Two versions of a record side by side, as one text: what was taken out, and what was put in, each value in the words the
+        History tab says it in (a name, a title, a label, a file by its name), a record the viewer may not read never by its ref."""
         me, hub = req["me"], self.hub
         ref = f"{rtype}/{rid}"
         rt = hub.record_type(rtype)
@@ -630,9 +632,16 @@ class LivePages:
                 f'{self._at(v["at"])} · {e(self._actor_name(v["actor"]) if v["actor"] else "")}'
                 f'{(" · " + e(v["comment"])) if v.get("comment") else ""}</option>' for v in versions)
                 + "</select></label>")
-        out = [f'<form method="get" class="filters" action="{url}/compare">{pick("a", a)}{pick("b", b)}'
+        out = [f'<form method="get" class="filters compare-picks" action="{url}/compare">{pick("a", a)}{pick("b", b)}'
                f'<button>Compare</button></form>']
         any_change = False
+        reads, state = history._Reads(hub, me), (rt.lifecycle or {}).get("path")
+
+        def lines(rec, f) -> list[str]:
+            if f["path"] == state:
+                return [rt.state_label(v) for v in schema.get(rec, state) if v not in (None, "")]
+            return history.value_lines(hub, me, rec, {**f, "path": schema.locate(rec, f["path"], f.get("with"))}, rt, strict=True,
+                                       reads=reads)
         for f in rt.fields:
             if f.get("show", True) is False:
                 continue
@@ -641,11 +650,16 @@ class LivePages:
             if x == y:
                 continue
             any_change = True
-            sx = "\n".join(str(v) if not isinstance(v, (dict, list)) else json.dumps(v, default=decimals.jsonable) for v in x)
-            sy = "\n".join(str(v) if not isinstance(v, (dict, list)) else json.dumps(v, default=decimals.jsonable) for v in y)
-            runs = "".join(f"<del>{e(t)}</del>" if k == "del" else f"<ins>{e(t)}</ins>" if k == "ins" else e(t)
-                           for k, t in word_diff(sx, sy))
-            out.append(f'<section class="diff"><h2>{e(f["label"])}</h2><div class="diff-text">{runs}</div></section>')
+            old, new = lines(va["data"], f), lines(vb["data"], f)
+            # word by word in what a person writes; any other value (a name, a choice, a date, a row of a table) is taken out and put in whole
+            by_line = (f.get("type") or "string") not in ("string", "text", "markdown") or len(old) > 1 or len(new) > 1
+            runs = history.row_diff({"long": True, "by_line": by_line, "full_before": "\n".join(old), "full_after": "\n".join(new)})
+            same = ""
+            if old == new:   # it reads the same: a file saved again under its name, say
+                same = ('<p class="muted small">Another file of the same name.</p>' if f.get("type") == "attachment"
+                        else '<p class="muted small">It is kept differently, and reads the same.</p>')
+            out.append(f'<section class="diff"><h2>{e(f["label"])}</h2>'
+                       f'<div class="diff-text">{self._diff_html(runs, by_line)}</div>{same}</section>')
         if not any_change:
             out.append("<p class='muted'>These two versions say the same.</p>")
         out.insert(0, '<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>')

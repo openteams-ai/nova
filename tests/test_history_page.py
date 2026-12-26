@@ -402,8 +402,10 @@ def test_the_compare_page_names_a_workflows_version_by_its_title_and_falls_back_
     hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"actor": f"workflow:{wid}@v0"}})
     hub.db.record_versions.update({"_id": f"{ref}@1"}, {"$set": {"actor": "workflow:gone-away@v3"}})
     body = call(web, "GET", f"/records/{ref}/compare?a=1&b=2", token(hub, "ann"))[1]
-    assert f"· {html.escape(title)}</option>" in body and f"workflow:{wid}@v0" not in body
-    assert "workflow:gone-away@v3" in body   # (a workflow since removed: its id)
+    assert f"· the {html.escape(title)} workflow</option>" in body and f"workflow:{wid}@v0" not in body   # as the History tab says it
+    assert "· the gone-away workflow · " in body or "· the gone-away workflow</option>" in body   # (a workflow since removed: its id)
+    hub.db.record_versions.update({"_id": f"{ref}@1"}, {"$set": {"actor": "tick:yard.tides"}})
+    assert "· Scheduled work (yard)</option>" in call(web, "GET", f"/records/{ref}/compare?a=1&b=2", token(hub, "ann"))[1]
 
 
 def test_a_created_row_of_a_type_with_no_lifecycle_has_no_stage_in_either_cell(yard, web):
@@ -428,3 +430,37 @@ def test_the_who_filter_offers_everyone_a_row_names_and_finds_what_their_move_se
     assert {"ann", "eli", "max"} <= set(re.findall(r'<option value="([^"]*)"', who)) and "workflow:" not in who
     assert [c[2].split()[2] for c in cells(history(web, hub, "ann", ref, "&actor=max"))] == ["Note"]
     assert [c[2].split()[2] for c in cells(history(web, hub, "ann", ref, "&actor=eli"))] == ["Weather"]
+
+
+# ------------------------------------------------------------------------------------------------ comparing two versions
+def _sections(body: str) -> dict:
+    """What the compare page says of each field: ``{label: the difference's HTML}``."""
+    return {html.unescape(h): inner for h, inner in re.findall(r'<section class="diff"><h2>(.*?)</h2>(.*?)</section>', body, re.S)}
+
+
+def test_the_compare_page_says_values_in_words_a_name_a_label_a_state_and_a_file_by_its_name(yard, web):
+    hub = yard
+    one = hub.add_file(ann(hub), "Entry", b"first photo", "dock.jpg", "image/jpeg")
+    two = hub.add_file(ann(hub), "Entry", b"second photo", "dock.jpg", "image/jpeg")
+    wren = f"Vessel/{hub.create_record(M(hub, 'una'), 'Vessel', {'name': 'Wren', 'hull': 'H-7'})['id']}"
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair", "mate": "member:bo", "photo": one, "log": "The gate sticks",
+                                      "checks": [{"item": "Gate", "result": "Shut"}]})
+    hub.update_record(ann(hub), ref, {"weather": "gale-warning", "mate": "member:mel", "photo": two, "boat": wren, "log": "The gate shuts",
+                                      "checks": [{"item": "Gate", "result": "Shut"}, {"item": "Lamp", "result": "Out"}]})
+    hub.move_record(ann(hub), ref, "review", comment="Over to you")
+
+    def said(who, a, b):
+        return _sections(call(web, "GET", f"/records/{ref}/compare?a={a}&b={b}", token(hub, who))[1])
+    got = said("ann", 2, 3)
+    assert "<del>Bo Zwicker</del>" in got["First mate"] and "<ins>Mel Tanner</ins>" in got["First mate"]   # whole, not word by word
+    assert "<del>Fair skies</del>" in got["Weather"] and "<ins>Gale warning</ins>" in got["Weather"]
+    assert "The gate <del>sticks</del><ins>shuts</ins>" in got["Log"]                                       # what a person writes: word by word
+    assert re.findall(r'<div class="diff-line">(.*?)</div>', got["Checks"]) == ["Item Gate · Result Shut", "<ins>Item Lamp · Result Out</ins>"]
+    assert "dock.jpg" in got["Photo"] and "Another file of the same name." in got["Photo"] and "<ins>" not in got["Photo"]
+    assert "VES-1 Wren" in got["Boat"]
+    everything = " ".join(got.values())
+    assert not [x for x in ("member:", "gale-warning", "blob", one["blob"], two["blob"], "{") if x in everything]
+    assert "<del>Open</del>" in said("ann", 3, 4)["State"] and "<ins>In review</ins>" in said("ann", 3, 4)["State"]
+    blind = said("vic", 2, 3)["Boat"]   # vic may not read vessels
+    assert "a record you may not read" in blind and "Vessel" not in blind and "Wren" not in blind
