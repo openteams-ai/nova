@@ -512,20 +512,29 @@ Tag, Title, What goes in it, Example, Kind (short text, narrative, number, date 
 ### Refresh and check (version 65)
 
 - **Refresh the field list** (`dms-template-definitions`, the action `dms.template-definitions`) is offered on a draft template. It
-  reads every document's fill-in fields (Word content controls with a tag, workbook `fill_` names) and writes the workbook as a new
-  version, or makes it when the template has none. A tag with no row gets one: its title, a Kind guessed from its control (a plain text
-  field is short text, a rich text field a narrative, a date field a date, a drop-down a choice, a cell by its number format), the
-  guidance it shows as What goes in it, Required yes, Answered by agent. **Used in** is written from the documents (their keys). A row
-  whose tag no document holds has its **Used in** emptied and "Unused: ..." put at the start of its **Remark** (taken off when the tag
-  comes back). Every other cell of an existing row, and every other part of the file, is kept as it is. Nothing is written when
-  nothing changes.
+  reads every document's fill-in fields (Word content controls with a tag, the `fill_` names of a workbook and the `fill_` text
+  shapes of a presentation) and writes the workbook as a new version, or makes it when the template has none. A tag with no row gets
+  one: its title, a Kind guessed from its control (a plain text field is short text, a rich text field or a text shape a narrative,
+  a date field a date, a drop-down a choice, a cell by its number format; a field in several files gets a kind all of them take),
+  the guidance it shows as What goes in it (left empty when all it shows is Word's own "Click or tap here to enter text."), Required
+  yes, Answered by agent. New rows go below everything a person wrote. **Used in** is written from the documents (their keys). A row
+  whose tag no document holds has its **Used in** emptied and "Unused: ..." put at the start of its **Remark** (taken off when the
+  tag comes back). Every other cell of an existing row, and every other part of the file, is kept as it is. Nothing is written when
+  nothing changes. Tags are matched as filling matches them: capitals, and a `fill_` in front, make no difference.
 - It comments on the template how many fields there are, how many lack a definition (no row, or a row that says nothing of what goes
-  in it), are unused or conflict. A **conflict** is a tag that is a different kind of field in different documents, or one defined
-  as a Kind its field cannot take (a choice in a plain text field, a number in a date field).
-- **`dms-template-undefined`** gives the same problems as lines. The step that sends a template for review (`revise`) warns with it in
-  its dialog; it warns and never refuses, so a template can be reviewed while its definitions are still being written.
+  in it), are unused or conflict. A **conflict** is a tag that is two kinds of field in files of one sort (a text field in one Word
+  document and a date field in another), one no Kind fits everywhere it is (a date field and a number cell), or one defined as a
+  Kind its field cannot take (a choice in a plain text field, a number in a date field). A fact a Word document, a workbook and a
+  presentation share under one tag is no conflict.
+- **`dms-template-undefined`** gives the same problems as lines. The step that sends a template for review (`revise`) warns with it
+  in its dialog, and so does Send for review on the template's own page; it warns and never refuses, so a template can be reviewed
+  while its definitions are still being written.
 
-Nothing in filling reads the definitions yet: their use in filling follows.
+**Filling uses them** (version 66), as they were at the revision the package was made from. An agent is given each field's
+definition with the fields it is to answer, and is not given the ones a person answers: those are marked `{REQUIRES INPUT}` for a
+person. The fill-in form shows the definition under each field. The checks of the answers (`dms-template-values`,
+`dms-document-values`) refuse one that does not fit its kind, limit or choices, in words that name the tag. A field the template
+says is not required does not keep a package from going on.
 
 ## Facts a package is filled from (version 67)
 
