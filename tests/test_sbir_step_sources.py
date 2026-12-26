@@ -12,7 +12,7 @@ from test_step_sources import DOC, keys, library, places
 
 
 def analyst_profile(h):
-    """The analyst agent with the skills the overlay gives it (the review and the fill)."""
+    """The analyst agent with the skills the organization gives it (the review and the fill)."""
     h.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-fill"]}})
 
 
@@ -93,7 +93,7 @@ def test_every_analyst_drafting_step_is_given_the_three_tools_for_the_person_it_
     assert "provider:sbir-pages" not in view["context"]
     assert {"provider:dms-next-to-fill", "provider:sbir-kept-review", "provider:sbir-topic"} <= set(view["context"])
     assert h.engine.sources_person(h.db.runs.get(run["id"]), h.workflow("sbir-submission")[0].step("fill"))["id"] == "ethan"
-    # the overlay's setting no longer names pages, and the company's words are no provider's: a provider gives topics or the kept review
+    # the organization's setting no longer names pages, and the company's words are no provider's: a provider gives topics or the kept review
     assert "company_pages" not in h._lib.config.settings(h) and set(h.pack.providers) >= {"sbir-batch", "sbir-topic", "sbir-kept-review"}
     assert "sbir-pages" not in h.pack.providers
 

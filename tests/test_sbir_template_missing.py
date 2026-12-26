@@ -1,6 +1,6 @@
 """A submission is made with no documents and finds the released template of its agency and phase (state Finding the template); with none
 it waits in Template missing for its lead, who makes a new template, checks again, or chooses a released one. No general template is used
-by itself. The overlay is the one ``test_sbir`` builds; nothing here calls a model."""
+by itself. The organization is the one ``test_sbir`` builds; nothing here calls a model."""
 import pytest
 
 from nova import schema

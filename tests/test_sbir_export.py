@@ -9,7 +9,7 @@ import json
 import pytest
 
 from test_sbir import (NOON, attach, batches, decide, firm, item_for, read, ref_of, refused, run_of, sbir_gov, settings_with,  # noqa: F401
-                                  to_load)  # noqa: F401  (firm: the overlay's hub)
+                                  to_load)  # noqa: F401  (firm: the test organization's hub)
 
 HEADER = ('"Topic Title","Topic Description","Topic Number",Phase,Program,Agency,Branch,"Close Date","Release Date","Open Date",'
           '"Solicitation Agency URL","Solicitation Status","Solicitation Year",SBIRTopicLink')

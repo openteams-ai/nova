@@ -690,7 +690,7 @@ def test_its_words_reach_the_submission_only_by_the_one_unread_write(filled):
     assert REVIEWER in h.pack.internet["agents"] and REVIEWER not in h.pack.internet["comments"] and REVIEWER not in h.pack.internet["only"]
 
 
-def test_a_hub_that_had_its_space_before_gets_the_reviewers_reach_by_the_overlays_upgrade(filled):
+def test_a_hub_that_had_its_space_before_gets_the_reviewers_reach_by_the_modules_upgrade(filled):
     h = filled
     space = next(s for s in h.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents")
     h.records.update("DocumentSpace", space["id"], {**space, "reach_roles": [r for r in space["reach_roles"] if r != REVIEWER]})

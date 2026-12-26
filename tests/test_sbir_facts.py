@@ -1,6 +1,6 @@
 """The company's bid workbook in an SBIR submission (#269): the fields whose definitions name one of its facts are filled when the
 submission's documents are made, from the revision in force then, and what the analyst is given of the workbook names the facts it holds
-and the rows left out for room. The overlay is the one ``test_sbir`` builds and the workbook the invented one of
+and the rows left out for room. The organization is the one ``test_sbir`` builds and the workbook the invented one of
 ``test_sbir_rw_fill``: every value is made up and nothing here calls a model."""
 import json
 

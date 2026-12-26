@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 _spec = importlib.util.spec_from_file_location("sbir_tables_under_test", ROOT / "modules" / "sbir" / "lib" / "tables.py")
-T = importlib.util.module_from_spec(_spec)   # the script as the overlay runs it, apart from its sibling scripts (it uses none)
+T = importlib.util.module_from_spec(_spec)   # the file as the module runs it, apart from its other files (it uses none)
 _spec.loader.exec_module(T)
 ACTIONS = {"sbir.write-table": T.act_write_table, "sbir.read-assignees": T.act_read_table_choices}
 DMS = {}   # the dms module's lib, set by the ``lib`` fixture: what the stand-in hub's ``pack`` hands the script
@@ -323,15 +323,15 @@ def test_a_file_with_no_drop_downs_or_a_drop_down_of_no_row_is_refused_in_the_wo
 
 
 # ------------------------------------------------------------------------------------------- where the actions are
-def test_the_table_actions_are_the_overlay_s_and_document_control_has_none(lib):
-    """dms gives neither action nor parameters; the overlay registers both and declares their parameters (a table field and, to read,
+def test_the_table_actions_are_the_module_s_and_document_control_has_none(lib):
+    """dms gives neither action nor parameters; the sbir module registers both and declares their parameters (a table field and, to read,
     the row field of the drop-downs, are required)."""
-    from nova import overlay_scripts
+    from nova import web_access
     mod = packmod._load_module(ROOT / "modules" / "dms", "dms")
     assert not [a for a in [*mod.ACTIONS, *mod.ACTION_PARAMS] if "table" in a]
-    scripts_dir = ROOT / "modules" / "sbir" / "scripts"
-    hooks = (scripts_dir / "sbir_hooks.py").read_bytes()
-    declared = overlay_scripts.declared_params({"scripts/sbir_hooks.py": hooks}, "test")
+    hooks = (ROOT / "modules" / "sbir" / "pack.py").read_bytes()
+    declared, built = web_access.read_action_params({"pack.py": hooks})
+    assert not built
     need = lambda action: {p["name"] for p in declared[action] if p.get("required")}   # noqa: E731
     assert need("sbir.write-table") == {"field", "columns"}
     assert need("sbir.read-assignees") == {"field", "column", "key"}

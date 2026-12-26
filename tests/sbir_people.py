@@ -1,8 +1,10 @@
-"""The seven people and the analyst agent the SBIR module once named in its pack.json, for tests that need an
-organization with people in it. The overlay names none now (people come from Tapas, or ``nova init --owner``): a test that
-wants these builds them on the installed overlay with ``add_people(hub)``. Invented data, never the overlay's."""
+"""Seven people and an analyst agent, for tests that need an organization doing SBIR work with people in it. An overlay names no
+person (people come from Tapas, or ``nova init --owner``): a test that wants these builds them on the installed organization
+with ``add_people(hub)``. Invented data, never an overlay's."""
 
 import json
+
+from builders.sbir import ORG
 
 PEOPLE = json.loads(r'''[
  {
@@ -29,7 +31,7 @@ PEOPLE = json.loads(r'''[
   "id": "chloe",
   "name": "Chloe Campbell",
   "title": "Engineer",
-  "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
+  "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role).",
   "groups": [
    "sbir-sme",
    "document-author"
@@ -39,7 +41,7 @@ PEOPLE = json.loads(r'''[
   "id": "noah",
   "name": "Noah Wilson",
   "title": "Engineer",
-  "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
+  "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role).",
   "groups": [
    "sbir-sme",
    "document-author"
@@ -49,7 +51,7 @@ PEOPLE = json.loads(r'''[
   "id": "hannah",
   "name": "Hannah Roy",
   "title": "Engineer",
-  "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role). Owner decision 2026-12-10.",
+  "remark": "Holds document-author as well: the SME keeps the submission made for their topic and prepares and edits its documents (the package workflow gives its first task to its keeper only when the keeper holds the role).",
   "groups": [
    "sbir-sme",
    "document-author"
@@ -109,7 +111,7 @@ def add_people(hub, *, only=None):
             hub.authz.write([("organization:main", "owner", member_ref(m["id"]))])
 
 
-def install_with_people(hub, name="openteams"):
-    """``hub.install`` of the overlay, then its old people, in the order the install once did them."""
-    hub.install(name)
+def install_with_people(hub, name=ORG):
+    """``hub.install`` of an organization (the test one, unless another is named), then the people, in the order an install once did them."""
+    hub.install(str(name))
     add_people(hub)

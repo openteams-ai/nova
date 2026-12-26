@@ -197,5 +197,5 @@ def test_the_skill_asks_for_a_row_for_each_item_and_no_padding_and_the_write_s_w
     for say in ("has one row for each item the sources support, however many rows the template drew", "Never put a list in one cell. Never pad:"):
         assert say in text
     assert [o["name"] for o in skill["output"]] == ["fields", "rows", "notes", "gaps", "figures", "left_blank"]
-    unread = firm.pack.guards["sbir-fill"].__globals__["scripts"].sbir_hooks.UNREAD["sbir.fill-document"]
+    unread = firm.pack.unread["sbir.fill-document"]
     assert "rows" in unread["params"] and "plain rows, not tracked changes" in unread["words"]

@@ -1,4 +1,4 @@
-"""A submission's documents that are needed only at times (overlay 51, on document control's ``left_blank``): the analyst agent decides
+"""A submission's documents that are needed only at times (on document control's ``left_blank``): the analyst agent decides
 whether such a document applies before it fills it, and leaves it blank with a reason or fills it as any other; whoever decides on
 the submission sees which are left blank; and no agent's words are ever written in a field that signs or certifies in somebody's
 name. The template, the topics and the company are invented; the model is the stand-in."""

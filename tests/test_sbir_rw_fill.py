@@ -8,7 +8,6 @@ import re
 import types
 from datetime import datetime
 
-from builders.sbir import ORG
 from test_dms_templates import document_xml, fake  # noqa: F401 - fake: a Collabora that reads and fills
 from test_sbir import NOON, MODULE, batches, firm, history_comments  # noqa: F401  (the fixture and helpers shared with the batch tests)
 from test_sbir_submission import (  # noqa: F401
@@ -284,7 +283,7 @@ def test_answers_of_lifts_the_citations_out_of_each_value_and_keeps_what_they_na
     gmod = importlib.util.module_from_spec(guards)
     guards.loader.exec_module(gmod)
     import types
-    mod.scripts = types.SimpleNamespace(sbir_guards=gmod)
+    mod.lib = types.SimpleNamespace(guards=gmod)
     spec.loader.exec_module(mod)
     got, bad = mod.answers_of(["- a | Moves the depot [[DOC-12]], and later [[DOC-31]] [[DOC-12]].", "b |", "c | plain words", "no bar"])
     assert got == [("a", "Moves the depot, and later.", ["DOC-12", "DOC-31"]), ("b", "", []), ("c", "plain words", [])] and bad == ["no bar"]
@@ -411,25 +410,16 @@ def test_the_fill_skill_points_the_analyst_to_each_field_s_definition_and_keeps_
     assert "When no definition is shown, no kind of field is kept for a person" in text
 
 
-def test_the_overlay_names_the_group_that_starts_refreshing_a_template_s_field_list(firm):
-    """The overlay's access settings give the Start of ``dms-template-definitions`` to document-author (who sends a template for review), so
-    a person of that group can start it. Undo: take the Start list out of ``pack.json`` and this fails."""
-    pack = json.loads((ORG / "pack.json").read_text())
-    assert pack["access"]["workflows"]["dms-template-definitions"] == {"start": ["document-author"]}
-    assert pack["access"]["workflows"]["dms-template"]["exits"]["send"] == ["document-author"]
-    assert firm.workflow("dms-template-definitions")[0].id == "dms-template-definitions"
-
-
 # ------------------------------------------------------------------------------------- why a field is left, in the document (#360)
 def _module():
-    """``sbir_fill`` on its own, for what it does with text and a form alone."""
+    """``lib/fill.py`` on its own, for what it does with text and a form alone."""
     def load(name, as_name):
-        spec = importlib.util.spec_from_file_location(as_name, MODULE / "scripts" / f"{name}.py")
+        spec = importlib.util.spec_from_file_location(as_name, MODULE / "lib" / f"{name}.py")
         return spec, importlib.util.module_from_spec(spec)
-    guards_spec, guards = load("sbir_guards", "sbir_guards_alone")
+    guards_spec, guards = load("guards", "sbir_guards_alone")
     guards_spec.loader.exec_module(guards)
-    spec, mod = load("sbir_fill", "sbir_fill_alone")
-    mod.scripts = types.SimpleNamespace(sbir_guards=guards)
+    spec, mod = load("fill", "sbir_fill_alone")
+    mod.lib = types.SimpleNamespace(guards=guards)
     spec.loader.exec_module(mod)
     return mod
 

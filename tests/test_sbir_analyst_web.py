@@ -67,7 +67,7 @@ def test_the_analyst_has_the_web_in_its_two_reviews_and_its_fill_and_not_in_the_
         parts = batch.step(sid).in_parts
         assert batch.step(sid).internet_optional and (parts["calls"], parts["web_chars"], parts["prompts"]) == (24, 60000, 3)
     assert sub.step("fill").internet_optional and not batch.step("research").internet_optional
-    everyone = [t for wid in team.pack.workflow_sources if wid.startswith("sbir-") for t in team.workflow(wid)[0].steps if t.internet]
+    everyone = [t for m in team.pack.modules for wid in m.workflow_sources if wid.startswith("sbir-") for t in team.workflow(wid)[0].steps if t.internet]
     assert sorted(t.id for t in everyone) == ["dossier", "fill", "redo", "research", "review"]
 
 

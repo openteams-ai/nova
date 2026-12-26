@@ -6,7 +6,7 @@ the SME finishes the documents and sends them to management, a manager approves 
 controller approves the documents for release (signed; the release follows), and the lead submits it to the agency and records the
 agency's answer. A send-back or a return is an unsigned comment; a withdrawal asks why, at every stage.
 
-The overlay is the one ``test_sbir`` builds. The model is the stand-in (``STANDINS["sbir-fill"]``): nothing leaves
+The organization is the one ``test_sbir`` builds. The model is the stand-in (``STANDINS["sbir-fill"]``): nothing leaves
 this machine. The helpers here make a submission and walk it: ``made`` (the batch accepted and the analyst's fill loop run to the SME),
 ``to_review``, ``approve``, ``release``, ``submitted``, ``stage`` and ``comments_on``."""
 import io
