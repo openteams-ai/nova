@@ -9701,12 +9701,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _members_removed(self, member: dict, rt: schema.RecordType, before: dict, after: dict) -> list[str]:
         """The ids a write takes off a scope record's member list. A scope that is limited keeps one member at least,
-        unless the writer holds an override role of its type: it would be seen by no one else."""
+        unless it lists a group or the writer holds an override role of its type: it would be seen by no one else."""
         m = reachmod.plan_of(self).scopes.get(rt.id)
         if m is None:
             return []
         was, now = reachmod._ids(before, m.path), reachmod._ids(after, m.path)
-        if was and not now and reachmod.columns(self, {"resourceType": rt.id, **after}).get("scope_closed") \
+        if was and not now and not (m.roles_path and reachmod._words(after, m.roles_path)) \
+                and reachmod.columns(self, {"resourceType": rt.id, **after}).get("scope_closed") \
                 and not self.reach(member).overrides(reachmod.plan_of(self).roots[rt.id]) \
                 and member.get("kind") != "automation":
             raise Invalid(f"{schema.a_an(self._scope_label(rt.id))} needs at least one member: "

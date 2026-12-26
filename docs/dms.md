@@ -85,6 +85,27 @@ tools `move_documentfolder` with `to: "removed"`.
 To clear folders a template no longer needs: **Revise** the template, move the documents in them up (drag them, or *Move to…*; a move makes
 no new version of a document), remove the inner folders and then the outer ones, and send the template for review as usual.
 
+### Private spaces (version 88)
+
+A document space is open to whoever may read document spaces and documents, unless it is marked **Private**. A private space, and
+every folder, document, template and package kept in it at any depth, is seen only by the people it lists (**Also open to**) and
+by who holds a group it lists (**Groups that may see it**). For everyone else it is not there: not in the tree, a list, a search, a
+count, a link's name, an answer over MCP or what an agent is shown. (A document number held there is still taken: the refusal says
+that and nothing more.) This is the core's scoped access (`members` on the type, `nova/reach.py`), so it is asked in one place for all
+of them.
+
+- **It only narrows.** Someone it lists still needs the right to read documents (the View lists of `document-spaces` and `documents`), and
+  to write, move or approve there, the lists that say so. An agent gets in by its group, never by name.
+- **Who marks a space private and changes its lists** is who may edit a space (the Edit list of `document-spaces`, in most
+  organizations the document controllers) and sees it: a controller a private space does not list cannot open it or add themselves.
+  No group reaches every private space. So a private space that lists nobody is refused, in words, since no one could open it again.
+- **At once, both ways.** Someone added sees everything in the space on their next request. Someone taken off, or whose group is
+  taken off, sees nothing of it, and the open work they had there goes back to be given to someone else. A record moved into the space
+  takes what it holds with it.
+- **On upgrade nothing changes.** The type's new version waits for a policy owner's approval as any changed definition does. A
+  space made before says nothing about being private, so it is open, and every member sees what they saw. An organization that has
+  replaced `DocumentSpace` keeps its own text (`nova overlay status` says a newer one is there).
+
 ## Its content is an office file
 
 The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word file
