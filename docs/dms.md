@@ -87,8 +87,8 @@ no new version of a document), remove the inner folders and then the outer ones,
 
 ## Its content is an office file
 
-The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word file
-(`.docx`) or an OpenDocument file (`.odt`, `.ods`, `.odp`) is edited together in Collabora Online while the document is a draft, and each save is a
+The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word, Excel or
+PowerPoint file, or an OpenDocument one (`.odt`, `.ods`, `.odp`), is edited together in Collabora Online while the document is a draft, and each save is a
 new version of the document. **New document** on a page makes a blank Word document, Excel workbook or presentation to
 write in (OpenDocument text and spreadsheet when the organization chose them, below). Once it is sent for review the file opens
 read-only. A PDF is kept as it was filed.

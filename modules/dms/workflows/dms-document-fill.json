@@ -17,7 +17,7 @@
   "record": "Document",
   "trigger": {
     "remark": [
-      "Started by hand from a draft's page, and refused in words when it is not one, its file is not a Word document or a workbook, it has no",
+      "Started by hand from a draft's page, and refused in words when it is not one, its file is not a Word document, a workbook or a presentation, it has no",
       "field left to fill, it is a template, the person starting it is not its keeper and may not write documents, or (a Word file)",
       "Collabora is not set up (the start guard: no run is made).",
       "where: only a draft. Which draft has fields still to fill is read from its file, however the file came (made from a template,",

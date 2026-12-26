@@ -212,7 +212,7 @@
       "kept by whoever started it, and goes through the usual review and release. It needs Collabora (NOVA_COLLABORA_URL or",
       "NOVA_COLLABORA_CONVERT_URL); without it the start is refused in words. New code (lib/templates.py) runs once reviewed."
     ],
-    "summary": "Controlled documents (policies, SOPs, forms) written as Word or OpenDocument files, approved, reviewed yearly, read and signed by those who must; a released Word template is filled into a new draft.",
+    "summary": "Controlled documents (policies, SOPs, forms) written as Word, Excel, PowerPoint or OpenDocument files, approved, reviewed yearly, read and signed by those who must; a released Word, Excel or PowerPoint template is filled into a new draft.",
     "shortcuts": ["DocumentSpace"]
   },
   "settings": [

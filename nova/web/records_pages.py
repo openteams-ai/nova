@@ -257,7 +257,7 @@ class RecordPages:
         rec = hub.read_record(me, ref)  # refused when out of their reach, as opening it is
         base = f"/records/{rtype}/{urllib.parse.quote(rid)}/export?format="
         hints = {"json": "Its fields as JSON, for another system",
-                 "file": "The file it holds, as it is kept: Word, Excel or a PDF, to open in its own program"}
+                 "file": "The file it holds, as it is kept: Word, Excel, PowerPoint or a PDF, to open in its own program"}
         picks = self._export_pick([(base + f, f, hints.get(f, "")) for f in exportmod.offered(hub, rtype, "record", rec)])
         return self._export_page(req, "Export", f"Export <b>{e(hub.short_title(rec))}</b> ({e(self._lower(rt.label))}):",
                                  picks, [("/records", "Records"), (f"/records/{rtype}", rt.plural),

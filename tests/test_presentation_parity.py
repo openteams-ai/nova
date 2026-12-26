@@ -12,6 +12,7 @@ from test_filetext_office import PPTX_TYPE, deck, slide
 from test_hosted_files import step
 from test_step_sources import desk  # noqa: F401 - the fixture
 
+
 @pytest.fixture
 def dms(hub):
     tree_org(hub)
@@ -79,7 +80,7 @@ def test_a_presentation_of_a_document_out_of_use_is_named_obsolete(dms):
 
 
 def test_slide_text_and_notes_text_are_found_through_the_sources_index(desk):
-    from test_openteams_sbir import release
+    from station import release
     h = desk
     lena = h.member("lena")
     att = h.add_file(lena, "Document", small_deck(), NAME, PPTX_TYPE)
@@ -104,3 +105,10 @@ def test_a_text_field_from_a_file_reads_a_presentation(hub):
     r = hub.create_record(jo, "Letter", {"subject": "Deck", "file": att})
     words = hub.records.read("Letter", r["id"])["words"]
     assert words == filetext.text_of(small_deck(), NAME)[:40] and words.startswith("Slide 1: Harbour dredging")
+
+
+def test_the_export_page_names_powerpoint_among_the_files_a_document_holds(dms):
+    h = dms
+    d = pptx_doc(h)
+    code, _, page = App(h, dev=True).handle("GET", f"/records/{d}/export", {"cookie": "nova_as=sam", "host": "127.0.0.1:8204"}, b"")
+    assert code == 200 and "Word, Excel, PowerPoint or a PDF" in page.decode()

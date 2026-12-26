@@ -128,9 +128,9 @@
         "jpeg"
       ],
       "help": [
-        "the document itself: a Word file (.docx) or an OpenDocument file (.odt, .ods, .odp) is edited together in the",
-        "browser while it is a draft; a PDF is kept as filed. It takes Word, Excel, PowerPoint, OpenDocument, PDF, text and",
-        "picture files; another kind of file is refused. A document cannot be sent for review without it"
+        "the document itself: a Word, Excel, PowerPoint or OpenDocument file is edited together in the browser while it is",
+        "a draft; a PDF is kept as filed. It takes text and picture files too; another kind of file is refused. A document",
+        "cannot be sent for review without it"
       ]
     },
     {
