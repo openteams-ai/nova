@@ -706,7 +706,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         self._keep_read(mid, sorted({h["doc"] for h in got["hits"]}))
         # what the search looked in and found, for the agent to say if it cannot answer (counts only, never a passage)
         return {"body": got["body"], "error": False, "searched": got["documents"], "found": len(got["hits"]),
-                "withheld": got.get("files_withheld") or 0}
+                "withheld": got.get("files_withheld") or 0, **({"late": got["late"]} if got.get("late") else {})}
 
     def _answer_sources(self, member: dict) -> list[dict]:
         """What the agent's profile in force lets it read beyond the record it was asked on (``answer_sources``), as sources.

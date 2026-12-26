@@ -9,7 +9,7 @@ import pytest
 
 from conftest import M, quiet
 from nova import sources, web_access
-from nova.agents.runner import AgentRunner, HttpClient, LocalClient, fit_reads
+from nova.agents.runner import AgentRunner, HttpClient, LocalClient, Reads, fit_reads, given_to_answer
 from nova.models import ModelError, ModelGateway
 from nova.hub import Denied, Invalid
 from nova.mentions import mentions_of
@@ -760,7 +760,7 @@ def test_an_unanswerable_question_says_when_files_were_withheld_from_its_model(a
 
 
 def test_looked_words_say_what_was_looked_in_and_why_it_stopped():
-    from nova.agents.runner import Reads, looked_words
+    from nova.agents.runner import looked_words
     one = {"tool": "mention_search", "args": {}, "text": "", "error": False, "searched": 3, "found": 0, "withheld": 0}
     assert looked_words(Reads([one])) == "I searched 3 documents, and nothing matched"
     assert looked_words(Reads([{**one, "searched": 1}])) == "I searched 1 document, and nothing matched"
@@ -910,6 +910,66 @@ def test_an_agent_mentioned_in_a_comment_inside_the_file_saved_through_wopi_read
     # the agent holds a read grant only, so its answer cannot be written into the file: it stands on the record, saying so
     [said] = [c["body"] for c in hub.db.live_comments.find({"ref": ref}) if c["by"] == AGENT]
     assert said.startswith("It is kept in the red binder.") and "could not be written into the file" in said
+
+
+def _asked_in_a_long_file(wopi_docs, words):
+    hub, ref, blob, w = wopi_docs
+    _kept(w, hub, ref, blob, "rana", _long_odt_with_comment(AGENT, words))
+    [row] = _notices(hub, AGENT)
+    return hub, row
+
+
+def test_a_model_that_asks_for_no_search_has_one_made_when_the_file_is_longer_than_the_part_it_is_given(wopi_docs):
+    """A small model often answers from what the notice carries. The search is in the words of the comment, without the
+    agent's name; the passage it finds is given beside the first part of the file, which no model chose to leave."""
+    hub, row = _asked_in_a_long_file(wopi_docs, "where is the gate code kept?")
+    given = []
+    run(hub, lambda ctx: {"text": "nothing to look up"}, lambda c: given.append(c) or {"body": "ok"})
+    [r] = given[0]["read"]
+    assert r["tool"] == "mention_search" and r["args"] == {"query": "where is the gate code kept?"} and "red binder" in r["text"]
+    assert given[0]["document"]["text"] and "note" not in given[0]["document"]
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == 1 and [e["data"]["found"] for e in tool_events(hub)] == [1]
+
+
+def test_a_file_given_whole_is_not_searched_for_a_model_that_asks_for_nothing(ask):
+    hub, ref, row = ask
+    hub.db.mentions.set(row["id"], {"file": "Visitors.odt", "field": "file"})
+    given = []
+    run(hub, lambda ctx: {"text": "nothing to look up"}, lambda c: given.append(c) or {"body": "ok"})
+    assert LATE in given[0]["document"]["text"] and "read" not in given[0] and not list(tool_events(hub))
+
+
+def test_after_a_search_that_matches_nothing_the_agent_still_has_the_files_text_and_is_not_told_to_leave_it(ask):
+    """An empty search says that the documents do not cover the question and to answer from nothing else. The question's
+    words need not be the file's ("pumps", "pump"): the agent answers from the text, which may well hold it."""
+    hub, ref, row = ask
+    hub.db.mentions.set(row["id"], {"file": "Visitors.odt", "field": "file"})
+    given = []
+    run(hub, reader(["launch keys"], []), lambda c: given.append(c) or {"body": "ok"})
+    assert LATE in given[0]["document"]["text"] and "note" not in given[0]["document"] and "read" not in given[0]
+
+
+def test_when_a_search_of_a_long_file_matches_nothing_the_agent_is_told_so_beside_its_first_part(wopi_docs):
+    hub, row = _asked_in_a_long_file(wopi_docs, "launch keys?")
+    given = []
+    run(hub, reader(["launch keys"], []), lambda c: given.append(c) or {"body": "ok"})
+    doc = given[0]["document"]
+    assert doc["text"] and doc["more"] is True and "a search of the file matched nothing" in doc["note"] and "read" not in given[0]
+
+
+def test_what_a_search_kept_back_or_could_not_yet_read_is_said_beside_the_files_text():
+    ctx = {"mention": {}, "document": {"name": "a.odt", "text": "Words.", "more": True}}
+    none = {"tool": "mention_search", "args": {}, "text": "nothing", "found": 0}
+    for more in ({"withheld": 1}, {"late": 2}, {"error": True}):
+        out, read = given_to_answer(ctx, Reads([{**none, **more}]))
+        assert [r["text"] for r in read] == ["nothing"] and out["document"]["text"] == "Words." and "note" not in out["document"]
+
+
+def test_a_search_made_while_documents_are_still_being_read_says_how_many_late_from_the_hub(ask, monkeypatch):
+    hub, ref, row = ask
+    real = sources.step_search
+    monkeypatch.setattr(sources, "step_search", lambda *a, **k: {**real(*a, **k), "late": 2})
+    assert call(hub, row, "mention_search", {"query": "launch keys"})["late"] == 2
 
 
 def test_the_prompt_says_where_in_the_file_the_comment_is():

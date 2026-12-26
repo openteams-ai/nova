@@ -162,8 +162,31 @@ def trimmed_text(ctx: dict, room: int = READ_CHARS) -> dict:
 
 class Reads(list):
     """What a mentioned agent read, in order (:meth:`AgentRunner._read_for_mention`), and in ``stopped`` why it stopped
-    early: ``"spent"`` (all its calls were made) or ``"refused"`` (the hub would not give it a read)."""
+    early: ``"spent"`` (all its calls were made) or ``"refused"`` (the hub would not give it a read). ``unasked``: its model
+    asked for no read, and the one search in it was made for it (:meth:`AgentRunner._search_unasked`)."""
     stopped = ""
+    unasked = False
+
+
+def given_to_answer(ctx: dict, got: Reads) -> tuple[dict, list[dict]]:
+    """What a mentioned agent answers from: ``ctx`` with the mention's file text or without it, and what it read, cut to
+    fit. The text is left out only when the agent found something itself (it has its reads). A search that matched nothing
+    tells it that the documents do not cover the question, which is not said beside the file's own text: the text is given
+    instead, and when it is only the first part, that the search of the file matched nothing."""
+    found = any(not r.get("error") and r.get("found", 1) for r in got)
+    if found and not got.unasked:
+        return without_text(ctx), fit_reads(got)
+    ctx = trimmed_text(ctx, READ_CHARS // 2 if found else READ_CHARS)
+    doc = ctx.get("document")
+    text = str(doc.get("text") or "") if isinstance(doc, dict) else ""
+    if found:
+        return ctx, fit_reads(got, READ_CHARS - len(text))
+    if text:
+        empty = [r for r in got if not (r.get("error") or r.get("withheld") or r.get("late"))]
+        if empty and doc.get("more"):
+            ctx = {**ctx, "document": {**doc, "note": "this is the first part of the file, and a search of the file matched nothing"}}
+        got = [r for r in got if r not in empty]
+    return ctx, fit_reads(got)
 
 
 def _count(n: int, what: str) -> str:
@@ -708,12 +731,12 @@ class AgentRunner:
                 self.client.reply_mention(mid, edit["report"])
                 self.log(f"[{me['id']}] answered mention {mid} with an edit: {'saved' if edit['done'] else 'not made'}")
                 return "answered"
-            read = fit_reads(got)
+            if not got and not got.stopped and (ctx.get("document") or {}).get("more"):
+                got = self._search_unasked(me, mid, ctx)
+            ctx, read = given_to_answer(ctx, got)
         except ModelError as exc:
             self.log(f"[{me['id']}] model failed while reading for mention {mid}: {exc}")
             why = "my model did not answer"
-        # the file's text is left out only when the agent read something (it has its reads); else it keeps it, cut to fit
-        ctx = without_text(ctx) if any(not r.get("error") for r in read) else trimmed_text(ctx)
         for attempt in (1, 2) if why == "I am not sure" else ():
             try:
                 out = self.gateway.reply(me, {**ctx, **({"read": read} if read else {})},
@@ -825,7 +848,7 @@ class AgentRunner:
                     return results
                 text, bad = str(got.get("body") or ""), bool(got.get("error"))
                 results.append({"tool": name, "args": args, "text": text, "error": bad,
-                                **{k: got[k] for k in ("searched", "found", "withheld") if k in got}})
+                                **{k: got[k] for k in ("searched", "found", "withheld", "late") if k in got}})
                 messages.append({"role": "tool", "id": call.get("id") or f"call-{len(results)}", "tool": name,
                                  "args": args, "body": text, "error": bad, "round": at})
                 if got.get("edit"):
@@ -843,6 +866,26 @@ class AgentRunner:
                     return results
         results.stopped = "spent" if len(results) >= srcs.MENTION_CALLS else ""
         return results
+
+    def _search_unasked(self, me: dict, mid: str, ctx: dict) -> Reads:
+        """One search in the words the agent was asked, for a model that asked for none (a small one often does not) though
+        the file is longer than the part it is given: else it says the file does not hold what stands further down."""
+        words = str(ctx["mention"].get("around") or "")
+        for name in (me.get("name"), me["id"]):
+            words = words.replace(f"@{name}", " ") if name else words
+        out, args = Reads(), {"query": " ".join(words.split())[:300]}
+        out.unasked = True
+        if not args["query"]:
+            return out
+        try:
+            got = self.client.mention_sources(mid, "mention_search", args)
+        except (Refused, Rejected) as exc:
+            self.log(f"[{me['id']}] the hub refused a read for mention {mid}: {exc}")
+            out.stopped = "refused"
+            return out
+        out.append({"tool": "mention_search", "args": args, "text": str(got.get("body") or ""), "error": bool(got.get("error")),
+                    **{k: got[k] for k in ("searched", "found", "withheld", "late") if k in got}})
+        return out
 
     def _pictures(self, me: dict, ctx: dict) -> list[dict]:
         """The pictures the step's context names (``file:<field>`` entries that are pictures, or scans whose pages
