@@ -163,6 +163,8 @@ class Pack:
     type_numbers: dict = field(default_factory=dict)   # the overlay's [types.<TypeId>] number: the pattern of the type's number series, by type id
     access: dict = field(default_factory=dict)         # the overlay's ``access``: lists of groups for schemes, workflows (start, exits) and the organization (``check_access``)
     replaces_types: dict = field(default_factory=dict)  # a module's or connector's [module] replaces_types: new type id -> the id it had
+    hand_over: list = field(default_factory=list)      # the overlay's ``hand_over``: definitions it had that a module it requires has now (``_hand_over``)
+    needs_groups: list = field(default_factory=list)   # a module's [module] needs_groups: the groups its definitions and code name, which the organization defines (``_needs_groups``)
     left_out: dict = field(default_factory=dict)       # the overlay's ``leave_out``: "workflows" / "types" / "views" -> the ids of its modules' it never installs
     settings: list = field(default_factory=list)       # the overlay's ``settings``: the groups of its own organization settings, each with a schema (``settings_schema``)
     folder_name: str = ""            # set by the hub on the copy it unpacked from its database: the overlay's folder name
@@ -1263,6 +1265,7 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     if kind in ("module", "connector"):
         pack.replaces_types = _replaces_types(doc["organization"].get("replaces_types"), kind, pack_dir.name,
                                               pack.type_sources)
+        pack.needs_groups = _needs_groups(doc["organization"].get("needs_groups"), f"the {kind} {pack_dir.name}")
     if kind == "connector":
         from .connectors import check_ids
         check_ids(pack, pack_dir, workflows, blocks)
@@ -1349,6 +1352,11 @@ def _load(pack_dir: Path, kind: str, expect_sha256: str | None, run_code: bool,
     if kind == "organization":  # what the overlay attaches from outside: checked against the modules it required
         from .connectors import attach
         attach(pack, doc.get("connectors"), run_code=run_code if run_modules is None else run_modules and run_code)
+        if not in_force:   # (a hub that has it open may hold a group made under Settings, which no file names)
+            missing = groups_missing(pack, {r["id"]: r for part in pack.all_parts() for r in part.roles})
+            if missing:
+                raise ValueError(f"the organization {pack_dir.name}: " + "; ".join(missing))
+        pack.hand_over = _hand_over(doc.get("hand_over"), f"the organization {pack_dir.name}", pack)
         _apply_leave_out(pack, doc.get("leave_out"), f"the organization {pack_dir.name}", leave_out_change)
     if kind == "organization" and pack.subjects:  # [[subjects]] (one or none) name types: each is defined by the organization or a module it requires or names
         defined = {t for part in pack.all_parts() for t in part.type_sources}
@@ -1423,6 +1431,107 @@ def _replaces_types(table, kind: str, name: str, types: dict) -> dict:
             raise ValueError(f"{at}: {new} = {old!r}: the old id is a type id the {kind} no longer ships, and only one "
                              f"type takes it")
     return dict(table)
+
+
+def _needs_groups(table, where: str) -> list[dict]:
+    """``"needs_groups": [{"id", "name", "description", "people_only" | "agents_only"}]`` of a module's ``[module]``: the groups
+    its definitions and its code name. A module defines no group: the organization does, under these ids, with names and
+    lists of its own (``groups_missing`` says which are not there)."""
+    if table is None:
+        return []
+    out, seen = [], set()
+    if not isinstance(table, list):
+        raise ValueError(f"{where}: needs_groups is a list of the groups it names, each with an id, a name and a description")
+    for g in table:
+        extra = set(g) - {"id", "name", "description", "people_only", "agents_only", "remark"} if isinstance(g, dict) else {"?"}
+        if extra or not all(isinstance(g.get(k), str) and g[k].strip() for k in ("id", "name", "description")):
+            raise ValueError(f"{where}: needs_groups: each group has an id, a name and a description, and may say people_only "
+                             f"or agents_only, nothing else")
+        if g["id"] in seen:
+            raise ValueError(f"{where}: needs_groups: {g['id']} is listed twice")
+        if any(k in g and g[k] is not True for k in ("people_only", "agents_only")) or (g.get("people_only") and g.get("agents_only")):
+            raise ValueError(f"{where}: needs_groups: {g['id']}: people_only or agents_only is true, or left out; never both")
+        seen.add(g["id"])
+        out.append({k: v for k, v in g.items() if k != "remark"})
+    return out
+
+
+def groups_missing(pack: Pack, have: dict[str, dict], modules: list | None = None) -> list[str]:
+    """What the modules' ``needs_groups`` ask for that ``have`` (group id -> its row) does not hold, in words: a group nobody
+    defines, or one that lets in who the module says it must not."""
+    out = []
+    for m in pack.modules if modules is None else modules:
+        for g in m.needs_groups:
+            row = have.get(g["id"])
+            if row is None:
+                out.append(f"the {m.id} module needs a group {g['id']} ({g['name']}: {g['description'].rstrip('.')}): define it in "
+                           f"the overlay's groups")
+                continue
+            for key, who in (("people_only", "people"), ("agents_only", "agents")):
+                if g.get(key) and not row.get(key):
+                    out.append(f"the {m.id} module needs the group {g['id']} to be for {who} only (\"{key}\": true)")
+    return out
+
+
+HAND_OVER = {"types": ("type", "type_sources"), "workflows": ("workflow", "workflow_sources"), "skills": ("skill", "skills"),
+             "blocks": ("block", "block_sources"), "views": ("view", "view_sources")}   # what an overlay may hand over by id
+HAND_OVER_KEYS = {"to", "schemes", "names", "remark", *HAND_OVER}
+_NAME_START = re.compile(r"[a-z][a-z0-9]*[.-][a-z0-9.-]*")
+
+
+def _hand_over(table, where: str, pack: Pack) -> list[dict]:
+    """``hand_over`` of an overlay's pack.json: definitions this organization had of its own that a module it requires brings
+    now. A list, one table for each module::
+
+        "hand_over": [{"to": "matters", "types": ["Matter"], "schemes": ["matters"], "names": {"acme-matter-": "matters-"}}]
+
+    ``types``, ``workflows``, ``skills``, ``blocks``, ``views`` and ``schemes`` list what keeps its id. ``names`` says how the ids of the
+    rest begin now, by how they began: ``acme-matter-close`` is ``matters-close`` (a workflow, a skill, a view, a block, or an
+    id of the code: an action, a provider, a guard, an upgrade). Only an id the module has under its new name is renamed.
+    The overlay says it, never the module: a module takes nothing it was not given, and holds no name of the
+    organizations that used to have its definitions. What an upgrade does with it: ``nova/handover.py``."""
+    if table is None:
+        return []
+    if not isinstance(table, list) or not all(isinstance(x, dict) for x in table):
+        raise ValueError(f"{where}: hand_over is a list of tables, one for each module it hands definitions to")
+    modules, out, starts = {m.id: m for m in pack.modules}, [], {}
+    others = [p.id for p in pack.all_parts() if p is not pack]
+    for x in table:
+        to = x.get("to")
+        if to not in modules:
+            raise ValueError(f"{where}: hand_over: to = {to!r} is not a module the overlay requires")
+        at, m = f"{where}: hand_over to {to}", modules[to]
+        extra = sorted(set(x) - HAND_OVER_KEYS)
+        if extra or to in [o["to"] for o in out]:
+            raise ValueError(f"{at}: " + (f"it may say {', '.join(sorted(HAND_OVER_KEYS))}, not {', '.join(extra)}" if extra
+                                          else "said twice: one table for each module"))
+        row = {"to": to, "names": {}}
+        for key in (*HAND_OVER, "schemes"):
+            ids = x.get(key) or []
+            if not isinstance(ids, list) or not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
+                raise ValueError(f"{at}: {key} is a list of ids, each said once")
+            brings = {d["id"] for d in m.data_classes} if key == "schemes" else set(getattr(m, HAND_OVER[key][1]))
+            own = {d["id"] for d in pack.data_classes} if key == "schemes" else set(getattr(pack, HAND_OVER[key][1]))
+            for i in ids:
+                if i not in brings:
+                    raise ValueError(f"{at}: {key}: the module has no {i}")
+                if i in own:
+                    raise ValueError(f"{at}: {key}: the organization still defines {i} itself: take it out of the overlay's files")
+            row[key] = list(ids)
+        names = x.get("names") or {}
+        if not isinstance(names, dict):
+            raise ValueError(f"{at}: names is a table: how an id began, and how it begins now")
+        for old, new in names.items():
+            if not _NAME_START.fullmatch(old) or not isinstance(new, str) or not new.startswith((to + "-", to + ".")):
+                raise ValueError(f"{at}: names: {old!r} = {new!r}: how an id began (lower-case letters and digits, with a dash or a "
+                                 f"dot), and how it begins now, which is under {to}")
+            taken = next((o for o in others if old.startswith((o + "-", o + "."))), None)
+            if taken or new in starts.values() or old in starts:
+                raise ValueError(f"{at}: names: {old!r}: " + (f"ids that begin so are {taken}'s" if taken else
+                                                               "an id is renamed one way, and two ids never become one"))
+            starts[old] = row["names"][old] = new
+        out.append(row)
+    return out
 
 
 LEAVE_OUT = {"workflows": ("workflow", "workflow_sources"), "types": ("type", "type_sources"),
@@ -1764,7 +1873,7 @@ SETTING_FIELD_KEYS = {"name", "label", "kind", "help", "choices", "min", "max", 
 SETTING_GROUP_KEYS = {"key", "label", "description", "fields", "remark"}
 CORE_ORGANIZATION_KEYS = {"id", "name", "code", "kind", "timezone", "phone", "email", "address", "website", "escalation_role",
                           "shortcuts", "office_format", "blank_kinds", "jurisdiction", "privacy_law", "data_residency", "logo", "requires_core", "requires",
-                          "version", "replaces", "replaces_types", "needs"}
+                          "version", "replaces", "replaces_types", "needs", "needs_groups"}
 
 
 def settings_schema(doc, where: str) -> list[dict]:
