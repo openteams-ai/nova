@@ -2074,12 +2074,21 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             done = hub.approved_alone()
             if done:
                 rows_ = "".join(f'<tr><td><a href="/track/{d["seq"]}">{e(self._action_name(d["action"]))}</a></td>'
-                                f'<td>{e(d["subject"])}</td><td>{e(d["reason"])}</td>'
+                                f'<td>{e(self._subject_words(d["subject"]))}</td><td>{e(d["reason"])}</td>'
                                 f'<td class="muted" style="white-space:nowrap">{self._at(d["at"])}</td></tr>' for d in done)
                 parts.append(f'<section class="approved-alone"><h2>Approved alone by the owner</h2>'
                              f'<table class="list"><tr><th>Approval</th><th>What</th><th>Reason</th><th>When</th></tr>{rows_}'
                              f'</table></section>')
         return "".join(parts)
+
+    def _subject_words(self, subject: str) -> str:
+        """A track subject in words: a member's name for ``member:<id>`` (the id where there is no such member)."""
+        if str(subject).startswith("member:"):
+            try:
+                return self.hub.member(subject[7:])["name"]
+            except NotFound:
+                pass
+        return subject
 
     # ------------------------------------------------------------------------------------------ urgent work
     def _overdue(self, it) -> bool:
@@ -5881,10 +5890,15 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def _role_reasons(self, me: dict | None, kind: str = "person", sponsor: dict | None = None) -> dict[str, str]:
         """Why each group the viewer may not give at once waits for a second policy owner (``Hub.role_wait_reasons``)."""
-        return self.hub.role_wait_reasons(me, kind, sponsor)
+        out = self.hub.role_wait_reasons(me, kind, sponsor)
+        if me is not None and self.hub.is_organization_owner(me):  # the owner may approve alone, with a reason (S9)
+            out = {r: (w + ", or you, as the organization's owner, may approve alone"
+                       if w.startswith("a second policy owner approves") else w) for r, w in out.items()}
+        return out
 
     def _role_boxes(self, have=(), pending=(), held: set[str] | None = None,
-                    reasons: dict[str, str] | None = None, kind: str | None = None) -> str:
+                    reasons: dict[str, str] | None = None, kind: str | None = None,
+                    me: dict | None = None) -> str:
         """The role checkboxes: the roles the viewer gives at once first, then those that wait, each saying why. A group
         for agents only is not offered to a person (``kind`` "person"), nor one for people only to an agent or a service;
         where the kind is not known yet (the form that adds a member) each is marked, and the page's script hides it while
@@ -5900,7 +5914,9 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         out = []
         for i, r in enumerate(roles):
             if waiting and r["id"] in reasons and (i == 0 or roles[i - 1]["id"] not in reasons):
-                out.append('<p class="muted role-wait-head">These wait for a second policy owner:</p>')
+                out.append('<p class="muted role-wait-head">These wait for a second policy owner'
+                           + (" (or you, as the organization's owner, may approve alone)" if me and self.hub.is_organization_owner(me) else "")
+                           + ':</p>')
             why = reasons.get(r["id"])
             out.append(
                 f'<label class="radio multi"{" data-agents-only" if r.get("agents_only") else ""}'
@@ -5941,7 +5957,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 f'services)</span><span class="req" aria-hidden="true" hidden> *</span><select name="sponsor"{sids}>'
                 f'<option value=""></option>{self._person_options(kept.get("sponsor"))}</select></label>'
                 f'<small id="{sid}-help" class="help">The person accountable for it.</small></div>'
-                f'<fieldset class="choices options"><legend>Groups</legend>{self._role_boxes(roles, reasons=self._role_reasons(me))}</fieldset>'
+                f'<fieldset class="choices options"><legend>Groups</legend>{self._role_boxes(roles, reasons=self._role_reasons(me), me=me)}</fieldset>'
                 '<div class="filters"><button class="primary">Add</button>'
                 '<a class="btn secondary" href="/team" data-modal-close>Cancel</a></div></form>')
 
@@ -6039,10 +6055,13 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         # what a member did lists only for them and for those who administer members or policy
         may_see_actions = mid == me["id"] or can_admin or hub.is_policy_owner(me)
         events = hub.track.list(actor=mid, limit=50) if may_see_actions else []
+        about = Viewer(hub, me).events(hub.track.list(subject=member_ref(mid), limit=50))  # what was done to them: groups, admits, approvals
         own = ""
         if mid == me["id"] and m["kind"] == "person" and not self.tapas:  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
         body = (self._values(info) + self._member_groups(m) + own + token + "".join(actions) + off_form + sp
+                + (f'<section class="member-history"><h2>History</h2>{self._events(about, me, raw=False)}</section>'
+                   if about else "")
                 + ("<h2>Recent actions</h2>" + self._events(events, me, raw=False) if may_see_actions else ""))
         return self.layout(req, m["name"], body, crumbs=[("/team", "Team"), (None, m["name"])], actions=(f'<a class="btn" href="/me/settings">Your settings</a>'
                                                           if mid == me["id"] else ""))
@@ -6502,7 +6521,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     if owner_path else "")
             out.append(f'<h2>Change groups</h2><form method="post" action="/team/{e(mid)}/roles" class="card">{note}'
                        f'<fieldset class="choices options"><legend>Groups {e(m["name"])} is in</legend>'
-                       f'{self._role_boxes(m["roles"], pending["roles"] if pending else (), reasons=self._role_reasons(me, m["kind"], hub.db.members.get(m["sponsor"] or "") if m["kind"] != "person" else None), kind=m["kind"])}</fieldset>'
+                       f'{self._role_boxes(m["roles"], pending["roles"] if pending else (), reasons=self._role_reasons(me, m["kind"], hub.db.members.get(m["sponsor"] or "") if m["kind"] != "person" else None), kind=m["kind"], me=me)}</fieldset>'
                        f'<button>{"Ask for these groups" if owner_path else "Save groups"}</button></form>')
         owner = me.get("kind") == "person" and hub.is_policy_owner(me)
         if ((admin or owner) and m["kind"] == "person" and mid != me["id"] and m["status"] == "active"
