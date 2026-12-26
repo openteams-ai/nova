@@ -26,7 +26,8 @@ findings are posted on the issue.
 - Phase 6: the editor-bar line ("@ in this file's comments tells no one. To tell someone, mention them in the comments on this
   record.") was planned for every kind whose comments `filecomments` cannot read. Since #184 (#75 P2b) `filecomments` reads
   plain `@Name` text in .pptx, .odp, .xlsx and .ods comments (`PLAIN_KINDS`) and notifies the person named, so those kinds need no
-  such line. It stays only for kinds Nova cannot read (.ppt); whether to add it is the owner's decision.
+  such line. The owner decided on 2026-12-25 to say it for the kinds Nova does not read (.ppt, .doc, .xls and the rest):
+  `UNREAD_HINT` in `nova/web/office_pages.py`, shown where `filecomments.reads` says no, never from a second list.
 
 ## Fixture
 

@@ -151,10 +151,12 @@ keeping it, a decline of the proposal, is not signed).
   itself, and a reader sees them; Collabora's CODE build has no comment-only mode, so a reader comments on the record
   (the editor page says so), whose own Comments section is unchanged. An `@` in a Collabora comment lists the record's
   members who may read it, and a name picked is a link to that member's page in Nova. A member is told only when Nova keeps a
-  save (a version of the document): each member the saved `.docx` or `.odt`'s comments newly link to is mentioned, by the
+  save (a version of the document): each member the saved `.docx` or `.odt`'s comments newly link to, or a `.pptx`, `.xlsx`,
+  `.odp` or `.ods` comment newly names in words (`@Rana Haddad`: Collabora keeps no link in one), is mentioned, by the
   person who saved, with that comment as the quote, as in a comment on the record (someone who may not read the document is
-  not mentioned, and the same mention is not sent again on the next save). A comment written and left, or a spreadsheet's or
-  presentation's (which hold no link), sends no notice. The file is untrusted: what is read from it is limited as a file's
+  not mentioned, and the same mention is not sent again on the next save). A comment written and left sends no notice, and
+  neither does one in a file of any other kind (`.doc`, `.xls`, `.ppt`, `.rtf`, a template): Nova does not read its comments
+  (`filecomments.READ_KINDS`), and the editor page says so to whoever may comment in it. The file is untrusted: what is read from it is limited as a file's
   words are (`nova/filecomments.py`). A fill may also leave comments at a draft's fields (see **Comments left by a fill**).
   In review the document is locked, but whoever the approval is given to (or took) opens a Word, Excel, PowerPoint or
   OpenDocument file with editing so that they can comment in it (`comment_by`, core 1.43; the page says "In review: your
