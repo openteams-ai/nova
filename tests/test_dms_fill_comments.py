@@ -224,7 +224,7 @@ def test_writing_a_field_keeps_the_comment_at_it(dms):
     after = file_of(h, ref_)
     parts_parse(after)
     assert [(c["text"], c["passage"]) for c in comments(after)] == [
-        ("About client.", "Acme (invented)"), ("About theme.", "Moving the depot"), ("About approach.", "First.Then.")]
+        ("About client.", "Acme (invented)"), ("About theme.", "Moving the depot"), ("About approach.", "First.\nThen.")]
     xml = document_xml(after)
     assert xml.count("<w:commentRangeStart") == xml.count("<w:commentRangeEnd") == xml.count("<w:commentReference") == 3
 
@@ -280,7 +280,7 @@ def test_the_fill_in_form_writes_a_commented_field_itself_and_leaves_the_rest_to
     controls = [{"index": 0, "tag": "approach", "type": "plain-text"}, {"index": 1, "tag": "client", "type": "plain-text"}]
     out = lib.templates._fill_controls(data, controls, {"approach": "First.\nThen.", "client": "Acme (invented)"})
     assert asked == [{1: "Acme (invented)"}]
-    assert [(c["text"], c["passage"]) for c in comments(out)] == [("Say how.", "First.Then.")]
+    assert [(c["text"], c["passage"]) for c in comments(out)] == [("Say how.", "First.\nThen.")]
     assert [wc.held_text(document_xml(out), c) for c in wc.scan(document_xml(out))][0] == "First.\nThen."
     asked.clear()
     lib.templates._fill_controls(data, controls, {"approach": "Only this."})
@@ -326,7 +326,7 @@ def test_a_commented_field_of_several_paragraphs_keeps_them_and_its_comment_thro
     after = file_of(h, d)
     parts_parse(after)
     assert paragraphs_of(after)[:3] == ["First part.", "Middle part.", "Third part."]
-    assert [c["key"] for c in comments(after)] == [mine["key"]] and comments(after)[0]["passage"] == "First part.Middle part.Third part."
+    assert [c["key"] for c in comments(after)] == [mine["key"]] and comments(after)[0]["passage"] == "First part.\nMiddle part.\nThird part."
     assert not [c for c in office.calls if c["path"].endswith("/transform-document-structure")]
 
 
