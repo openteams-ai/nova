@@ -490,8 +490,9 @@ def test_a_reader_given_only_the_files_in_force_is_linked_to_no_file_of_a_draft(
             h.read_file(liam, d, f["blob"])               # and the one left out would be refused
 
 
-def test_a_file_saved_again_under_its_name_is_a_row_of_its_own_saying_who_saved_it_and_which_version(yard, monkeypatch):
-    """What a save in Collabora does: the attachment names a new blob and keeps its name (issue #193)."""
+def test_a_file_saved_again_under_its_name_is_a_row_of_its_own_saying_which_version_and_by_whom(yard, monkeypatch):
+    """What a save in Collabora does: the attachment names a new blob and keeps its name (issue #193). (A real save of comments
+    only, by an agent's seat: tests/test_coedit_authors.py.)"""
     from nova.integrations.wopi import COMMENTED_BY, EDITED_BY
     hub = yard
     hub.authz.write([("group:can-all", "member", "member:yard-agent")])
@@ -505,13 +506,13 @@ def test_a_file_saved_again_under_its_name_is_a_row_of_its_own_saying_who_saved_
     hub.update_record(ann(hub), ref, {"photo": two}, comment=EDITED_BY + "Ann Lowe")
     hub.update_record(M(hub, "yard-agent"), ref, {"photo": three}, comment=EDITED_BY + "Estimating agent", _files=(three["blob"],))
     hub.update_record(ann(hub), ref, {"photo": four}, comment=COMMENTED_BY + "Ann Lowe")
+    hub.db.record_versions.update({"_id": f"{ref}@5"}, {"$set": {"commented": True}})   # (as ``_commented`` marks it, in review)
     got = rows(hub, "ann", ref, kind="file")
     assert [r["version"] for r in got] == [2, 3, 4, 5]
-    assert [r["after"] for r in got[1:]] == [
-        "dock.jpg: new version, version 3, saved by Ann Lowe",
-        "dock.jpg: new version, version 4, saved by the agent Estimating agent while editing the open file",
-        "dock.jpg: comments changed, version 5, saved by Ann Lowe"]
-    assert [r["actor"]["kind"] for r in got[1:]] == ["person", "agent", "person"]
+    assert got[0]["after"] == "dock.jpg" and "saved" not in got[0]      # its first file: nothing to tell apart
+    assert [r["after"] for r in got[1:]] == ["dock.jpg (version 3)", "dock.jpg (version 4)", "dock.jpg (version 5, comments only)"]
+    assert [r["before"] for r in got[1:]] == ["dock.jpg"] * 3 and [r["full_after"] for r in got] == [r["after"] for r in got]
+    assert [(r["actor"]["kind"], r["actor"]["name"]) for r in got[1:]] == [("person", "Ann Lowe"), ("agent", "Estimating agent"), ("person", "Ann Lowe")]
     assert [f["blob"] for f in got[2]["before_files"]] == [two["blob"]] and [f["blob"] for f in got[2]["after_files"]] == [three["blob"]]
     again = rows(hub, "ann", ref, kind="file")      # saved with the very same file: nothing changed, no row
     hub.update_record(ann(hub), ref, {"photo": four, "note": "Rounds, again"})

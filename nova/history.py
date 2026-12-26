@@ -16,8 +16,9 @@ signature given on its own, is a group alone; a version seeded with no event is 
 (``short_form``; the row is then ``long``, and ``row_diff`` tells its difference: by word, or by line when ``by_line``: a table or
 a field of several values); ``full_before`` and ``full_after`` are the whole text ("" when there is nothing). A file row has
 ``before_files`` and ``after_files`` (``blob``, ``name``, ``size`` and ``href``, None where ``Hub.read_file`` would refuse the
-viewer); a field or file row has ``compare``, the page that sets its version beside the one before it, or None. A field the viewer may not read is one row, ``hidden``, naming no field and no
-value. The writes are told by ``MovesMixin._record_changes`` (never read twice here); what a viewer may read is decided
+viewer), and ``saved`` when a file was saved again under its name: which version it is, and whether only comments changed
+(the end value says it after the name); a field or file row has ``compare``, the page that sets its version beside the one
+before it, or None. A field the viewer may not read is one row, ``hidden``, naming no field and no value. The writes are told by ``MovesMixin._record_changes`` (never read twice here); what a viewer may read is decided
 there and by ``Hub.record_history`` (redaction, reach, a subject's directive), so no value is told that they may not read.
 
 A viewer who is an agent is given the versions framed (``keep.framed_history``); a version's note, a signature's comment and a
@@ -223,15 +224,10 @@ def _refs_in_value(reads: _Reads, rec, f) -> list[str]:
     return out
 
 
-def _saved_words(c: dict, v: dict, actor: dict, name: str) -> str:
-    """What a row says of a file saved again under the same name: whose version it is (a person's or an agent's, and for an
-    agent, that it came of the editing of the open file), and that a save of comments only changed no words."""
-    from .integrations.wopi import COMMENTED_BY, REPLIED_BY
-    note = str(c.get("comment") or "")
-    what = ("comments changed" if note.startswith((COMMENTED_BY, REPLIED_BY)) else "new version")
-    by = f"{'the agent ' if actor['kind'] == 'agent' else ''}{actor['name']}"
-    how = " while editing the open file" if actor["kind"] == "agent" and note.startswith("Edited in Collabora") else ""
-    return f"{name}: {what}, version {v['version']}, saved by {by}{how}"
+def _saved_words(v: dict) -> str:
+    """What tells two files of one name apart, for a file saved again under its name (a save in Collabora): the version of the
+    record it is, and that a save of comments only changed no words. Who saved it is the row's actor."""
+    return f"version {v['version']}" + (", comments only" if v.get("commented") else "")
 
 
 def _files_of(b, rec, f) -> list[dict]:
@@ -338,8 +334,10 @@ class HistoryMixin:
                     if files:   # both versions' files, each linked where the viewer may open it
                         extra = {"before_files": _files_of(b, prev["data"] if prev else None, f), "after_files": _files_of(b, v["data"], f)}
                         shown = (was, now)
-                        if old == new:   # the same name, a new file: the row says whose version it is
-                            shown = (was, _saved_words(c, v, actor, now))
+                        if old == new:   # the same name, a new file: the row says which version it is
+                            extra["saved"] = _saved_words(v)
+                            now = f"{now} ({extra['saved']})"
+                            shown = (was, now)
                     else:       # a long value is shown short, and its difference opens under it
                         # (an agent is given the whole of it: a frame its words may carry runs longer than the cut, and it reads no cell)
                         shown = (was, now) if viewer.get("kind") == "agent" else (short_form(was), short_form(now))
