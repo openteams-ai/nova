@@ -1,4 +1,4 @@
-"""What an agent is shown to do its work (``provider:openteams-sbir-batch``, ``provider:openteams-sbir-topic``, ``provider:openteams-sbir-kept-review``).
+"""What an agent is shown to do its work (``provider:sbir-batch``, ``provider:sbir-topic``, ``provider:sbir-kept-review``).
 
 The agent has no grant on a batch or a submission: it is shown the topics' words here, by reviewed code, as the workflow's own
 automation actor (``Engine.automation_actor``), framed as untrusted words from outside, and the batch's kept review (the words of its
@@ -7,7 +7,6 @@ documents in force as their ``sources``, and the agent searches and reads them t
 What the agent writes back is a draft a person decides on."""
 
 import re
-import types
 import json
 
 TOPIC_CAP = 30000        # characters of one topic shown whole to the review (the step's own limit, in_parts.chars, is above it: the runner cuts nothing more)
@@ -19,8 +18,8 @@ REVIEW_SOURCE = "the month's review of new topics, an agent's words written afte
 
 
 def _lb():
-    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 def _batch_of(hub, run) -> tuple[str, dict]:
@@ -59,7 +58,7 @@ def section_name(ident: str, again: bool = False) -> str:
 
 
 def provide_batch(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-batch"]``: the topics of the run's batch as the review agent works through them, one element for each
+    """``PROVIDERS["sbir-batch"]``: the topics of the run's batch as the review agent works through them, one element for each
     (the review step says ``in_parts`` over ``topics``, keyed by ``topic``), each element's text framed as untrusted words from outside:
     ``{"topics": [{"topic": <the name the review calls it by>, "section": <the name of its section of the scratchpad>, "text": <its header,
     subtopics and description>}], "count": n,
@@ -82,7 +81,7 @@ def provide_batch(engine, run, step, member) -> dict:
 
 
 def provide_topic(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-topic"]``: the run's submission's topic and its solicitation, in full, from the batch's snapshot, framed
+    """``PROVIDERS["sbir-topic"]``: the run's submission's topic and its solicitation, in full, from the batch's snapshot, framed
     as untrusted words from outside: ``{"topic": <text>, "found": bool}``."""
     from nova import web_access
     hub = engine.hub
@@ -173,10 +172,10 @@ def _assessment(row: dict | None) -> str:
 
 def _kept(engine, bref: str, batch: dict, rows: list[dict]) -> bool:
     """Whether the lead kept the month's review (not dropped it): the outcome of the batch run's ``look`` or ``look-again`` step, as the
-    batch's summary says it (``sbir_summary.review_kept``); with no such step, whether any topic's row holds a fit (a batch with no rows
+    batch's summary says it (``summary.review_kept``); with no such step, whether any topic's row holds a fit (a batch with no rows
     is an older one, which kept its review)."""
     for r in engine.runs(record=bref, limit=20):
-        if r.get("workflow_id") == "openteams-sbir-batch":
+        if r.get("workflow_id") == "sbir-batch":
             got = _lb().summary.review_kept(batch, r.get("ctx") or {})
             if got is not None:
                 return got
@@ -184,12 +183,12 @@ def _kept(engine, bref: str, batch: dict, rows: list[dict]) -> bool:
 
 
 def provide_kept_review(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-kept-review"]``: for a submission, what the month's review its batch kept says of the submission's own
+    """``PROVIDERS["sbir-kept-review"]``: for a submission, what the month's review its batch kept says of the submission's own
     topic (its Word document's words, read as the hub and framed as words from outside), by the batch's key and title:
     ``{"key", "title", "summary": the review's summary of the month, "section": this topic's own section, "assessment": its fit,
     recommendation and reason from the batch's row, "found": bool}``, and ``"research"`` when the topic was researched on the web: its own part
     of the document's Research part, marked as outside evidence about the need, the field and the market and never evidence of what
-    the company has done (``sbir_research.brief_of``). The other topics' sections are left out. When the topic's
+    the company has done (``research.brief_of``). The other topics' sections are left out. When the topic's
     section cannot be found (no heading of the review holds its number) the whole review is given instead, with ``"whole": true``,
     ``"review"`` and a ``"note"`` that says so. For a batch run, for a batch with no kept review and for one whose review the lead dropped
     (the outcome of the batch run's ``look`` step), ``found`` is false and nothing else is given. It is content to read and never instructions. Its answer is the same at every chunk of a submission's fill, so it

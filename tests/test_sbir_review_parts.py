@@ -1,18 +1,18 @@
-"""The OpenTeams overlay's monthly review works through the month's topics one at a time (``in_parts``, core 1.71): each topic is given
+"""The SBIR module's monthly review works through the month's topics one at a time (``in_parts``, core 1.71): each topic is given
 whole with its own searches and prompts, the analyst keeps the nine parts of its assessment in its scratchpad, Nova writes each topic's
 section into the batch's Word document and fills the topic's row from them, and the analyst writes only the headline, the summary and
-the ranking. The firm, the people and the stand-in model are those of ``test_openteams_sbir``; nothing leaves this machine."""
+the ranking. The firm, the people and the stand-in model are those of ``test_sbir``; nothing leaves this machine."""
 
 import json
 import re
 
 import pytest
 
-from test_openteams_sbir import (AGENT, NOON, company_documents, decide, export_of, firm, item_for, loaded, opened, quiet, read, ref_of,  # noqa: F401
+from test_sbir import (AGENT, NOON, company_documents, decide, export_of, firm, item_for, loaded, opened, quiet, read, ref_of,  # noqa: F401
                                  run_all_local, run_of, words_of)
 
 NOTES = ["asks", "matches", "angle", "missing", "rules_out", "award", "fit", "recommend", "reason"]
-WF = "openteams-sbir-batch"
+WF = "sbir-batch"
 
 
 def sections_of(h, item_id):
@@ -39,7 +39,7 @@ class Watch:
             if part:
                 self.seen.setdefault(part["key"], []).append(ctx["context"]["element"]["text"])
             return inner(ctx)
-        monkeypatch.setitem(h.pack.standins, "research:openteams-sbir-review", watch)
+        monkeypatch.setitem(h.pack.standins, "research:sbir-review", watch)
 
 
 def test_each_topic_of_a_long_month_is_assessed_from_its_whole_text_and_no_other_topic_s(firm, monkeypatch):
@@ -154,8 +154,8 @@ def test_a_part_cannot_start_a_section_of_its_own_or_hold_html_in_the_document(f
 def test_the_guard_asks_an_agent_that_worked_in_parts_for_no_lines_and_a_person_for_all_of_them(firm):
     ref = opened(firm)
     guard = firm._lib.guards.review_draft
-    ctx = {"run": {"record": ref}, "step": {"id": "review", "in_parts": {"over": "provider:openteams-sbir-batch.topics"}},
-           "context": {"provider:openteams-sbir-kept-review": {"found": False}}, "sources": {"read": []}}
+    ctx = {"run": {"record": ref}, "step": {"id": "review", "in_parts": {"over": "provider:sbir-batch.topics"}},
+           "context": {"provider:sbir-kept-review": {"found": False}}, "sources": {"read": []}}
     answer = {"title": "A month", "body": "Summary and ranking.", "gaps": ""}
     assert guard(answer, {**ctx, "by": {"id": AGENT, "kind": "agent"}}, firm) == []
     asked = guard(answer, {**ctx, "by": {"id": "priya", "kind": "person"}}, firm)
@@ -175,7 +175,7 @@ def test_a_redraft_works_every_topic_again_in_sections_of_its_own_and_that_is_wh
     def marked(topic, docs):
         parts = scripted(topic, docs)
         return {**parts, "asks": parts["asks"] + (" REDRAFT" if redo["now"] else "")}
-    monkeypatch.setitem(firm.pack.standins, "research:openteams-sbir-review", research)
+    monkeypatch.setitem(firm.pack.standins, "research:sbir-review", research)
     monkeypatch.setattr(firm._lib.drafts, "_scripted_parts", marked)
     ref = opened(firm)
     run_all_local(firm, log=quiet)

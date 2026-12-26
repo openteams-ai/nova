@@ -1,5 +1,5 @@
 {
-  "id": "openteams-sbir-score-again",
+  "id": "sbir-score-again",
   "title": "Score again",
   "summary": [
     "The SME of a submission asks for one more score of it, while it is with them: the reviewer agent scores each criterion again, as blind as the first time, and makes the checks again.",
@@ -11,7 +11,7 @@
   ],
   "record": "SbirPackage",
   "trigger": {
-    "start_guard": "openteams.sbir-score-again",
+    "start_guard": "sbir.score-again",
     "offer_by_guard": true,
     "one_open_per": "record"
   },
@@ -30,7 +30,7 @@
           "id": "begin",
           "title": "See whether the submission can be scored, and by what",
           "kind": "automation",
-          "action": "openteams.sbir-start-scoring",
+          "action": "sbir.start-scoring",
           "params": {
             "again": true
           }
@@ -48,13 +48,10 @@
           "title": "Score the submission by the next criterion",
           "kind": "task",
           "assign_to": "{{record.sme}}",
-          "skill": "openteams-sbir-reviewer",
+          "skill": "sbir-reviewer",
           "risk": "low",
           "remark": "No sources, no internet and no scratchpad, and only these two providers: the score is blind to the research, the fill's notes, the company's documents and any other score. A test holds it to that.",
-          "context": [
-            "provider:openteams-sbir-scoring-documents",
-            "provider:openteams-sbir-scoring-next"
-          ],
+          "context": ["provider:sbir-scoring-documents", "provider:sbir-scoring-next"],
           "due": "2h",
           "escalate_to": "sbir-sme",
           "people_role": "sbir-sme",
@@ -102,7 +99,7 @@
           "id": "more-criteria",
           "title": "See what is left to score",
           "kind": "automation",
-          "action": "openteams.sbir-scoring-next",
+          "action": "sbir.scoring-next",
           "params": {}
         }
       ]
@@ -118,11 +115,11 @@
           "title": "Make the next check of the submission",
           "kind": "task",
           "assign_to": "{{record.sme}}",
-          "skill": "openteams-sbir-reviewer",
+          "skill": "sbir-reviewer",
           "risk": "low",
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
-          "context": ["provider:openteams-sbir-scoring-next", "provider:openteams-sbir-dossier"],
+          "context": ["provider:sbir-scoring-next", "provider:sbir-dossier"],
           "due": "2h",
           "escalate_to": "sbir-sme",
           "people_role": "sbir-sme",
@@ -157,7 +154,7 @@
           "id": "more-checks",
           "title": "See what is left to check",
           "kind": "automation",
-          "action": "openteams.sbir-scoring-next",
+          "action": "sbir.scoring-next",
           "params": {}
         }
       ]
@@ -172,7 +169,7 @@
           "id": "leave",
           "title": "Leave the open suggestions in the documents",
           "kind": "automation",
-          "action": "openteams.sbir-leave-suggestions",
+          "action": "sbir.leave-suggestions",
           "params": {}
         }
       ]
@@ -240,7 +237,7 @@
         {
           "id": "save-score",
           "title": "Save the score on the submission, as the agent's estimate",
-          "action": "openteams.sbir-save-score",
+          "action": "sbir.save-score",
           "unread": true,
           "params": {
             "score": "{{score.score}}",
@@ -284,7 +281,7 @@
         {
           "id": "save-verify",
           "title": "Save what the check found on the submission, as the agent's estimate",
-          "action": "openteams.sbir-save-score",
+          "action": "sbir.save-score",
           "unread": true,
           "params": {
             "why": "{{verify.why}}",

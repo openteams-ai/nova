@@ -15,7 +15,7 @@ The organization's table, as an overlay sets it::
     templates_space = "SBIR Templates"                # the private document space (name or key) the SBIR templates are kept in (the monthly summary template below, and the submission template, the package each submission is made from); made when not there
     topics_folder = "Topics"                          # the names of a month's two folders (Topics and Submissions when none is set)
     submissions_folder = "Submissions"
-    summary_template = "SBIR monthly summary template"      # the title of the Word template (a controlled document marked as a template, kept directly in the templates space) a batch's own Word file is made from: its latest released revision, found by title wherever it is kept (see sbir_templates.py)
+    summary_template = "SBIR monthly summary template"      # the title of the Word template (a controlled document marked as a template, kept directly in the templates space) a batch's own Word file is made from: its latest released revision, found by title wherever it is kept (see lib/templates.py)
 
 Nothing here reads the network. The agencies followed are the organization's Agency records that are not retired (each by its code, else its
 name), once it has any; the setting lists them only until then (a person makes a record for each)."""

@@ -1,6 +1,6 @@
 """Fix of the re-walk of the SBIR submission, lane "echo": the analyst agent's answer to a field may not just copy that field's own
 guidance, now that the form shows each field's guidance at the end of its line (dms 54)."""
-from test_openteams_sbir import firm  # noqa: F401  (the fixture shared with the batch tests)
+from test_sbir import firm  # noqa: F401  (the fixture shared with the batch tests)
 
 LONG = ("Describe the technical problem the company will work on and why it is hard, in two or three paragraphs written for a reviewer "
         "who knows the field. Say what is new about the approach, what the company will build and test in the first phase, and how the "

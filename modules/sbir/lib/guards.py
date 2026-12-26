@@ -1,9 +1,8 @@
 """The hard rules on what an agent hands in (the monthly review) and on a person's decision on the batch, and the start's
-own words. A guard reads and never writes. The review skill's guard (``GUARDS["openteams-sbir-review"]``) is given every answer of
-every step that names the skill, so it tells the steps apart by the step's id. The fill skill's guard (``GUARDS["openteams-sbir-fill"]``)
-is ``sbir_fill.guard_fill``."""
+own words. A guard reads and never writes. The review skill's guard (``GUARDS["sbir-review"]``) is given every answer of
+every step that names the skill, so it tells the steps apart by the step's id. The fill skill's guard (``GUARDS["sbir-fill"]``)
+is ``fill.guard_fill``."""
 
-import types
 import re
 
 MAX_BODY = 30000         # characters of a draft
@@ -22,8 +21,8 @@ DECISIONS = {"load": "loaded", "assign": "accept"}
 
 
 def _lb():
-    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 def _trim(address: str) -> str:
@@ -87,7 +86,7 @@ def _pages(ctx) -> list[dict]:
     """What a draft may cite as ``[[...]]``: the controlled documents it was shown a passage of in this step
     (``ctx["sources"]["read"]``, kept by the hub, never by the model), each by its key or its number, and the month's kept review a
     submission's step was given (by its batch's key and title)."""
-    got = ((ctx or {}).get("context") or {}).get("provider:openteams-sbir-kept-review") or {}
+    got = ((ctx or {}).get("context") or {}).get("provider:sbir-kept-review") or {}
     read = [d for d in (((ctx or {}).get("sources") or {}).get("read") or []) if isinstance(d, dict)]
     own = [d.get("key") or d.get("number") or "" for d in read]   # "as": how the document itself is named, whichever name cited it
     docs = [{"key": own[i], "title": d.get("title") or "", "as": own[i]} for i, d in enumerate(read)]
@@ -137,14 +136,14 @@ def review_draft(values, ctx, hub) -> list[str]:
     problems += _text_problems(title, allowed, _pages(ctx), MAX_BODY, "the headline")
     rows = batch.get("topics") or []
     ids = _lb().source.row_ids(rows)   # a topic's number, or SOLICITATION/TOPIC where two rows share a number
-    shown = (((ctx.get("context") or {}).get("provider:openteams-sbir-batch") or {}).get("shown"))
+    shown = (((ctx.get("context") or {}).get("provider:sbir-batch") or {}).get("shown"))
     wanted = [i for i in ids if shown is None or i in shown]   # what the agent was shown: it assesses these, and no others
     seen: dict = {}
     # an agent that worked through the topics in parts kept each topic's assessment in its scratchpad (the runner asked for every part
     # of it, and Nova writes the sections and fills the rows from them): its answer is the headline, the summary and the ranking alone; a
     # person who does the step writes the lines
     in_parts = bool((ctx.get("step") or {}).get("in_parts")) and agent
-    if in_parts and run:   # said once: whatever is still wrong then is taken out when Nova writes the document (sbir_pages.scratch_sections)
+    if in_parts and run:   # said once: whatever is still wrong then is taken out when Nova writes the document (pages.scratch_sections)
         from nova.fields import ONCE
         gone = [(sec["topic"], n, a) for sec in _lb().pages.scratch_sections(hub, run, batch, ids, at=_step(ctx)) for n, a in sec["gone"]]
         problems += [ONCE + (f"your notes on {topic} (matches) name {a}: matches is for the company's documents alone, so Nova takes the address out"
@@ -189,7 +188,7 @@ def review_draft(values, ctx, hub) -> list[str]:
 def decision(values, ctx, hub) -> list[str]:
     """The person's answer on a batch: what must hold before it is taken, in words (the edge they chose is ``outcome``): the export
     is readable and holds new topics (``loaded``), and accepting the batch has the topics assigned in the Assignee drop-downs of its Word
-    document: the very rules the accept edge's ``openteams.sbir-read-assignees`` applies (its params, in the workflow), said before the
+    document: the very rules the accept edge's ``sbir.read-assignees`` applies (its params, in the workflow), said before the
     lead's decision is taken. So are two released templates for one agency and phase, in words and with nothing decided. A topic with no
     template is not refused: its submission waits in Template missing."""
     step, outcome = _step(ctx), str(values.get("outcome") or "")
@@ -204,8 +203,8 @@ def decision(values, ctx, hub) -> list[str]:
         except ValueError as exc:
             return [str(exc)]
         return []
-    wf, _ = hub.workflow("openteams-sbir-batch")
-    read = next((s for s in wf.steps if s.action == "openteams.sbir-read-assignees"), None)
+    wf, _ = hub.workflow("sbir-batch")
+    read = next((s for s in wf.steps if s.action == "sbir.read-assignees"), None)
     if read is None:
         return []
     wt = _lb().tables
@@ -222,7 +221,7 @@ def decision(values, ctx, hub) -> list[str]:
 
 
 def guard_review(values, ctx, hub=None):
-    """``GUARDS["openteams-sbir-review"]``: the agent's review (steps ``review`` and ``redo``), or the person's decisions on the batch."""
+    """``GUARDS["sbir-review"]``: the agent's review (steps ``review`` and ``redo``), or the person's decisions on the batch."""
     if _step(ctx) in AGENT_REVIEW and "outcome" not in values and hub is not None:
         return review_draft(values, ctx, hub)
     return decision(values, ctx, hub)

@@ -1,4 +1,4 @@
-"""The seven people and the analyst agent the OpenTeams overlay once named in its pack.json, for tests that need an
+"""The seven people and the analyst agent the SBIR module once named in its pack.json, for tests that need an
 organization with people in it. The overlay names none now (people come from Tapas, or ``nova init --owner``): a test that
 wants these builds them on the installed overlay with ``add_people(hub)``. Invented data, never the overlay's."""
 
@@ -87,8 +87,8 @@ PEOPLE = json.loads(r'''[
    "model": "anthropic/claude-sonnet-5-5",
    "max_risk": "low",
    "skills": [
-    "openteams-sbir-review",
-    "openteams-sbir-fill"
+    "sbir-review",
+    "sbir-fill"
    ],
    "thinking": "high"
   }

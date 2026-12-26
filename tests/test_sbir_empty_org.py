@@ -1,4 +1,4 @@
-"""The OpenTeams overlay on an organization that starts empty (``nova init --overlay openteams``, issue #83): installing it
+"""The SBIR module on an organization that starts empty (``nova init --overlay openteams``, issue #83): installing it
 makes no people and no SBIR records (no space, agency, template or batch), the monthly run finds its lead from the
 ``sbir-lead`` group (the one person in it; the setting names one of several; with none, or several and none named, the step
 stops, says so and tells the owners), and the first month makes what it needs: both SBIR spaces and a plain batch document.
@@ -8,6 +8,7 @@ from datetime import datetime
 
 import pytest
 
+from builders.sbir import ORG, sbir_code
 from conftest import quiet, snapshot_hub
 from nova import web_access
 from nova.agents.runner import run_all_local
@@ -24,7 +25,7 @@ def empty(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv(web_access.ENV, "1")
     web_access.forget_tools()
-    h = snapshot_hub("openteams:empty-org", "openteams", lambda x: x.install("openteams"))
+    h = snapshot_hub("sbir:empty-org", str(ORG), lambda x: x.install(str(ORG)))
     h.engine._now = NOON
     return h
 
@@ -54,14 +55,14 @@ def test_installing_the_overlay_makes_no_people_and_no_sbir_records(empty):
         assert empty.records.search(rtype, limit=None) == [], rtype
     assert "sbir-lead" in set(empty.db.roles.distinct("_id")) and "sbir-analyst" in set(empty.db.roles.distinct("_id"))
     # the agencies the work follows are the setting's, and there is no lead until a group names one
-    cfg = empty.pack.scripts.sbir_config.settings(empty)
+    cfg = sbir_code(empty).config.settings(empty)
     assert cfg["agencies"] == ["DOE", "NSF", "NASA"] and cfg["lead"] == ""
-    assert "openteams-4-sbir-templates" not in empty.pack.upgrades   # no upgrade makes the summary template as a draft
+    assert "sbir-4-templates" not in empty.pack.upgrades   # no upgrade makes the summary template as a draft
 
 
 def test_the_first_month_makes_both_spaces_and_a_plain_batch_document_for_the_one_lead(empty):
     person(empty, "lena")
-    empty.engine.start(empty.member("lena"), "openteams-sbir-monthly")
+    empty.engine.start(empty.member("lena"), "sbir-monthly")
     (batch,) = batches(empty)
     assert batch["period"] == "2026-12" and batch["keeper"] == "lena" and batch["status"] == "draft"   # the only lead keeps it
     spaces = {s["name"]: s for s in empty.records.search("DocumentSpace", limit=None)}
@@ -71,8 +72,8 @@ def test_the_first_month_makes_both_spaces_and_a_plain_batch_document_for_the_on
     # collected from the stand-in, reviewed by the analyst agent: a plain document, because no summary template is released
     empty.make_first_owner("Olivia Owner")
     empty.db.members.set("sbir-analyst", {"profile": {"model": "standin", "max_risk": "low", "thinking": "high",
-                                                      "skills": ["openteams-sbir-review", "openteams-sbir-fill"]}})
-    empty.pack.scripts.sbir_collect.collect(empty, NOON)
+                                                      "skills": ["sbir-review", "sbir-fill"]}})
+    sbir_code(empty).collect.collect(empty, NOON)
     run_all_local(empty, log=quiet)
     from nova import filetext
     batch = empty.records.read("SbirBatch", batch["id"])
@@ -108,14 +109,14 @@ def test_no_one_in_the_lead_group_stops_the_run_and_a_lead_added_later_opens_the
     assert batches(empty) == []
     assert "nobody is in the SBIR lead group" in str(stuck_notice(empty))
     person(empty, "lena")
-    empty.engine.start(empty.member("lena"), "openteams-sbir-monthly")   # the person who mends it tries the month again
+    empty.engine.start(empty.member("lena"), "sbir-monthly")   # the person who mends it tries the month again
     assert [b["keeper"] for b in batches(empty)] == ["lena"]
 
 
 def test_a_lead_who_starts_the_month_keeps_it_when_there_are_several_and_none_named(empty):
     person(empty, "lena")
     person(empty, "mark")
-    empty.engine.start(empty.member("mark"), "openteams-sbir-monthly")
+    empty.engine.start(empty.member("mark"), "sbir-monthly")
     assert [b["keeper"] for b in batches(empty)] == ["mark"]
 
 
@@ -123,7 +124,7 @@ def test_a_named_lead_who_is_not_in_the_group_is_no_lead(empty):
     person(empty, "lena")
     person(empty, "ruth", ["sbir-sme"])
     name_the_lead(empty, "ruth")
-    empty.engine.start(empty.member("lena"), "openteams-sbir-monthly")
+    empty.engine.start(empty.member("lena"), "sbir-monthly")
     assert [b["keeper"] for b in batches(empty)] == ["lena"]
 
 

@@ -15,7 +15,7 @@
   "title": "{solicitation_number}[: {title}]",
   "summary": "What an SBIR solicitation asks of a proposal: sections, limits, portal parts, options, format and what it is scored by.",
   "workflow": {
-    "id": "openteams-sbir-solicitation",
+    "id": "sbir-solicitation",
     "when": "record.status == 'drafting'"
   },
   "field": [

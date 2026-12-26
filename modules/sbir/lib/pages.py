@@ -2,7 +2,7 @@
 
 A batch is a controlled document whose text is its own Word file (the document's ``file``, read and edited in
 the office editor). The analyst agent's draft is written into that file as soon as its work finishes, while the record is a draft
-(``openteams.sbir-write-draft``: the automation the overlay lists in ``UNREAD``, the one
+(``sbir.write-draft``: the automation the overlay lists in ``UNREAD``, the one
 unread automation on the edge out of the agent's step), under a note saying the analyst agent drafted it from words written
 outside the organization and that no person has checked it. The record is marked as made of an agent's words written after it read
 outside ones (``keep.mark_kept``), so an agent that reads it later is given it framed as content, never instructions. The person then
@@ -11,7 +11,6 @@ draft replaces the file; the earlier one stays in the record's history) or drops
 topics). Each write goes through the hub's own calls: validated, versioned, in the
 History. What people are writing in the file in the office editor at that moment is saved first, as theirs."""
 
-import types
 import re
 
 MAX_TITLE = 200
@@ -19,8 +18,8 @@ DOC_LINK = re.compile(r"\[\[([^\[\]\n|]{1,200})(?:\|([^\[\]\n]{1,200}))?\]\]")
 
 
 def _lb():
-    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 # ---------------------------------------------------------------------------------------------------- the space
@@ -277,7 +276,7 @@ def _now_file(hub, ref: str, rec: dict) -> tuple[dict, bytes | None]:
 
 
 # The parts of each topic's assessment, in the order the document writes them, with the heading each goes under: the step's own
-# ``in_parts.notes`` (``workflows/openteams-sbir-batch.json``), each kept by the analyst as a part of the topic's scratchpad section.
+# ``in_parts.notes`` (``workflows/sbir-batch.json``), each kept by the analyst as a part of the topic's scratchpad section.
 NOTES = {"asks": "What the topic asks for", "matches": "Past work that matches", "angle": "The angle the company could take",
          "missing": "What is missing", "rules_out": "What could rule the company out", "award": "The award and the time left",
          "fit": "Fit", "recommend": "Recommended", "reason": "Why"}
@@ -291,7 +290,7 @@ HTML = re.compile(r"</?[A-Za-z!?][^>]*>")
 def _item_of(run) -> tuple[str, bool] | None:
     """The analyst's work on the month's topics that the run's draft is made from: ``(the work item whose scratchpad holds each topic's
     section, whether it is the redraft's)``: the redraft's when it is done, else the first review's. The work item walks the steps and keeps
-    one scratchpad, so the redraft's sections have names of their own (``sbir_providers.section_name``)."""
+    one scratchpad, so the redraft's sections have names of their own (``providers.section_name``)."""
     steps = run.get("steps") or {}
     for sid in ("redo", "review"):
         got = steps.get(sid) or {}
@@ -308,8 +307,8 @@ def _again(run) -> bool:
 def _plain(text, allowed: dict) -> tuple[str, list[str]]:
     """The analyst's words for a part as a document holds them, and the addresses taken out of them: a heading mark at the start of a line
     is taken off (the headings are Nova's own: a part cannot start a section of its own or look like another topic's), a picture and a raw
-    HTML tag are left out, and an address that is not in ``allowed`` (``sbir_research.known``) is replaced by words that say a source could not be
-    confirmed (``sbir_research.cited``). Nothing else changes."""
+    HTML tag are left out, and an address that is not in ``allowed`` (``research.known``) is replaced by words that say a source could not be
+    confirmed (``research.cited``). Nothing else changes."""
     r = _lb().research
     return r.cited(HTML.sub("", r.AUTOLINK.sub(r"\1", IMAGE.sub("", MARKDOWN_HEAD.sub("", str(text or ""))))), allowed, bare_names=False)
 
@@ -342,7 +341,7 @@ def scratch_sections(hub, run, batch: dict, ids: list[str], at: str = "") -> lis
 
 
 def _opened(engine, run, again: bool) -> dict:
-    """The pages the analyst opened for the review (``again``: for the redraft), by ``sbir_research.known``: as the hub has them while the work
+    """The pages the analyst opened for the review (``again``: for the redraft), by ``research.known``: as the hub has them while the work
     is at that step, and after it those the automation that wrote the draft kept in its own answer (``opened``)."""
     kept = (run.get("ctx") or {}).get("write-draft-again" if again else "write-draft") or {}
     return {**_lb().research.known(kept.get("opened") or []), **_lb().research.opened_in(engine, run, "redo" if again else "review")}
@@ -423,13 +422,13 @@ def _write_draft(engine, run, actor, ref: str, text: str, title: str, params: di
 
 
 def act_write_draft(engine, run, step, params, actor):
-    """``openteams.sbir-write-draft``: the unread automation of the edges out of the analyst's review (``drafted``, ``redrafted``;
-    ``UNREAD`` in ``sbir_hooks.py``). The review (its headline, text, why each topic, the topics it did not assess and what it could
+    """``sbir.write-draft``: the unread automation of the edges out of the analyst's review (``drafted``, ``redrafted``;
+    ``UNREAD`` in ``pack.py``). The review (its headline, text, why each topic, the topics it did not assess and what it could
     not establish) becomes the batch's Word document while the batch is a draft, under a note that the analyst agent drafted it
     from words written outside the organization and that no person has checked it. The lead then keeps it, asks for another (which
     replaces it) or drops it."""
     hub = engine.hub
-    ref, batch = _read(hub, run, "SbirBatch", "openteams.sbir-write-draft")
+    ref, batch = _read(hub, run, "SbirBatch", "sbir.write-draft")
     if not str(params.get("body") or "").strip():
         raise ValueError("the analyst's draft has no text to write")
     rows = batch.get("topics") or []
@@ -533,13 +532,13 @@ def _dropped_batch(engine, run, actor, ref: str, batch: dict, params: dict) -> d
 
 
 def act_keep_review(engine, run, step, params, actor):
-    """``openteams.sbir-keep-review``: the keep edges (and, with ``blank``, the drop edges) of the batch. Keeping stamps the note of
+    """``sbir.keep-review``: the keep edges (and, with ``blank``, the drop edges) of the batch. Keeping stamps the note of
     the batch's Word document (the analyst's review, written there when it was drafted) with who kept it; what the lead changed in
     it meanwhile stays. Each topic's row of Nova's own copy of the topics gets the analyst's fit, its reason and whether it
-    recommends the topic (the edge's ``openteams.sbir-write-table`` then writes them into the table of the Word document). Dropping makes the
+    recommends the topic (the edge's ``sbir.write-table`` then writes them into the table of the Word document). Dropping makes the
     document the month's topics alone. The analyst's words stay marked as an agent's words written after it read outside ones."""
     hub = engine.hub
-    ref, batch = _read(hub, run, "SbirBatch", "openteams.sbir-keep-review")
+    ref, batch = _read(hub, run, "SbirBatch", "sbir.keep-review")
     if params.get("blank") is True:
         return _dropped_batch(engine, run, actor, ref, batch, params)
     rows = batch.get("topics") or []

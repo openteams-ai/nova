@@ -3,10 +3,10 @@
 A template is a controlled document (document control's ``Document``, marked as a template, kept directly in the SBIR templates space,
 the private space ``templates_space`` names) whose file is a Word file with fill-in fields (content controls), reviewed and released like any other, so
 what the organization's documents look like is owned by document control and not by this code. Its title is the setting
-``summary_template`` of ``[organization.sbir]`` (``sbir_config``):
+``summary_template`` of ``[organization.sbir]`` (``config``):
 
 * the monthly summary template: a title, the fields ``month``, ``topic_count``, ``programs``, ``lead`` and ``date``, a place
-  ``topics`` for the table of the month's topics (``openteams.sbir-write-table``, called by the batch's workflow), a place
+  ``topics`` for the table of the month's topics (``sbir.write-table``, called by the batch's workflow), a place
   ``summary`` for the sentences about what people decided, and a place ``review`` for the analyst's review once kept.
 
 The submission template (the package of documents each accepted topic becomes) is not made here: a person loads it into the templates space, and the
@@ -75,8 +75,8 @@ _RUN = re.compile(r'<w:r>(<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t(?: xml:space="
 
 
 def _lb():
-    import types
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 def _lib(hub):

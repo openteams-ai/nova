@@ -1,9 +1,9 @@
-"""The SBIR solicitation profile: what one solicitation asks of a proposal (``SbirSolicitation``, workflow ``openteams-sbir-solicitation``).
+"""The SBIR solicitation profile: what one solicitation asks of a proposal (``SbirSolicitation``, workflow ``sbir-solicitation``).
 
-The analyst agent drafts the profile from the solicitation's file (``provider:openteams-sbir-solicitation``) as one JSON object; its
-guard (``GUARDS["openteams-sbir-solicitation"]``) checks it hard, an unread automation (``openteams.sbir-write-profile``) writes it
+The analyst agent drafts the profile from the solicitation's file (``provider:sbir-solicitation``) as one JSON object; its
+guard (``GUARDS["sbir-solicitation"]``) checks it hard, an unread automation (``sbir.write-profile``) writes it
 into the record's fields and tables, the SBIR lead approves it (signed) or sends it back, and approving it supersedes an older profile
-in force with the same solicitation number (``openteams.sbir-supersede-profile``).
+in force with the same solicitation number (``sbir.supersede-profile``).
 
 For the rest of the overlay: ``profile_for(hub, number)`` (the profile in force), ``limits_for``, ``portal_for``, ``criteria_for`` and
 ``heading_problems`` (the profile's sections of a phase against the headings of a released template)."""
@@ -149,7 +149,7 @@ def parse(raw) -> tuple[dict, list[str]]:
 
 
 def guard(values, ctx, hub=None):
-    """``GUARDS["openteams-sbir-solicitation"]``: what the analyst (or the lead, in its place) hands in. A decision (``outcome``) has no rule here."""
+    """``GUARDS["sbir-solicitation"]``: what the analyst (or the lead, in its place) hands in. A decision (``outcome``) has no rule here."""
     if "outcome" in (values or {}):
         return []
     problems = parse((values or {}).get("profile"))[1]
@@ -159,7 +159,7 @@ def guard(values, ctx, hub=None):
 
 
 def standin(ctx):
-    """``STANDINS["openteams-sbir-solicitation"]``: the model-free analyst, a small fixed profile."""
+    """``STANDINS["sbir-solicitation"]``: the model-free analyst, a small fixed profile."""
     prof = {"agency": "Example Agency (invented)", "max_proposals": 2, "font": "Times New Roman", "font_size": 11, "margins_in": 1,
             "header": "Company name and solicitation number on every page",
             "sections": [{"phase": "I", "order": 1, "heading": "Identification and Significance", "guidance": "State the problem and why it matters.", "max_words": 800},
@@ -210,7 +210,7 @@ def _cut(text, room) -> tuple[str, str]:
 
 
 def provide(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-solicitation"]``: the words of the run's solicitation file, framed as words from outside, as
+    """``PROVIDERS["sbir-solicitation"]``: the words of the run's solicitation file, framed as words from outside, as
     many as the reading model's window holds; ``left_out`` names what did not fit (its first page may be read in part)."""
     from nova import filetext, web_access
     hub = engine.hub
@@ -231,12 +231,12 @@ def provide(engine, run, step, member) -> dict:
 
 
 def act_write_profile(engine, run, step, params, actor):
-    """``openteams.sbir-write-profile``: the unread automation of the edge out of the draft: the guarded profile into the record's fields and tables."""
+    """``sbir.write-profile``: the unread automation of the edge out of the draft: the guarded profile into the record's fields and tables."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     rec = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirSolicitation/") else None
     if rec is None:
-        raise ValueError("openteams.sbir-write-profile: the run is about a solicitation profile")
+        raise ValueError("sbir.write-profile: the run is about a solicitation profile")
     data, problems = parse(params.get("profile"))
     if problems:
         raise ValueError("The profile cannot be written: " + "; ".join(problems[:5]))
@@ -255,7 +255,7 @@ def act_write_profile(engine, run, step, params, actor):
 
 
 def act_supersede(engine, run, step, params, actor):
-    """``openteams.sbir-supersede-profile``: the profiles in force with the same solicitation number become superseded, each told in a comment written by the lead who approved the new one (``by``: a workflow's own actor may not comment on another record)."""
+    """``sbir.supersede-profile``: the profiles in force with the same solicitation number become superseded, each told in a comment written by the lead who approved the new one (``by``: a workflow's own actor may not comment on another record)."""
     from nova.live import live_of
     hub = engine.hub
     ref = str(run.get("record") or "")
@@ -352,7 +352,7 @@ def heading_problems(profile, phase, headings) -> list[str]:
 
 
 def provide_asks(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-asks"]``: what the solicitation's approved profile asks of the submission's phase, for whoever decides
+    """``PROVIDERS["sbir-asks"]``: what the solicitation's approved profile asks of the submission's phase, for whoever decides
     whether a document that is needed only at times applies: ``{"found", "sections": [words], "portal": [words], "options": [words], "page_limits":
     [words]}``. Given only at a chunk of such a document (``per_visit``), and when a profile is in force; it says so in ``about`` otherwise."""
     hub = engine.hub
@@ -373,29 +373,3 @@ def provide_asks(engine, run, step, member) -> dict:
 
 
 provide_asks.per_visit = True
-
-
-GUARDS = {"openteams-sbir-solicitation": guard}
-STANDINS = {"openteams-sbir-solicitation": standin}
-PROVIDERS = {"openteams-sbir-solicitation": provide, "openteams-sbir-asks": provide_asks}
-ACTIONS = {"openteams.sbir-write-profile": act_write_profile, "openteams.sbir-supersede-profile": act_supersede}
-
-# What each action's params are, as a literal (read with ``ast`` from the bytes that are hashed, never run: nova/overlay_scripts.py
-# ``declared_params``): the field specs of nova/fields.py that the workflow editor draws a typed form from and that a workflow's step is
-# checked against. Read from what the action reads of its params. An action that takes none is ``[]``, so a step may not give it any.
-ACTION_PARAMS = {
-    "openteams.sbir-write-profile": [
-        {"name": "profile", "label": "Profile", "type": "json", "required": True, "help": "the analyst's guarded profile of the solicitation, {{<step>.profile}}; written into the record's fields and tables"},
-        {"name": "gaps", "label": "What it could not establish", "type": "text", "help": "what the analyst could not establish, {{<step>.gaps}}; kept as a comment on the record"},
-        {"name": "agent", "label": "Written by", "type": "string", "help": "the analyst agent's name, normally {{<step>.by_name}}; said in the note on its draft (\"the analyst agent\" when not given)"},
-        {"name": "by_kind", "label": "Written by (kind)", "type": "string", "help": "{{<step>.by_kind}}: \"person\" when a person did the step (no note that nobody has checked it), otherwise an agent"},
-        {"name": "outside", "label": "Read outside words", "type": "json", "help": "{{<step>.outside}}: the mark the hub put on the draft when its agent read words from outside (kind web or words)"},
-    ],
-    "openteams.sbir-supersede-profile": [
-        {"name": "by", "label": "Checked by", "type": "member", "help": "the member who checked the new profile, normally {{<step>.by}}; the note on the older profiles is written as them"},
-    ],
-}
-OUTSIDE = {"openteams-sbir-solicitation": "the text of one solicitation, written by the agency"}
-UNREAD = {"openteams.sbir-write-profile": {
-    "params": ["profile", "gaps", "agent", "by_kind", "outside"],
-    "words": "writes the fields and tables of the analyst agent's profile of a solicitation, as it wrote them, into the draft profile, for the SBIR lead to check, edit and approve or send back"}}

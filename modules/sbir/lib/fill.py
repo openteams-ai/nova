@@ -8,9 +8,9 @@ review and a digest of what the package already says, and answers each field it 
 (``TAG, TAG | missing, decision or check | the words``, read by ``notes_of``), say why a field is empty, what a person has to
 decide and what to check; they become comments in the document, at the fields.
 
-What it holds: ``guard_fill`` (``GUARDS["openteams-sbir-fill"]``: the hard rules on what the analyst hands in), ``fill_standin``
-(``STANDINS["openteams-sbir-fill"]``: the model-free analyst, so the tests run with no model) and ``act_fill_document``
-(``openteams.sbir-fill-document``: the unread automation of the edge out of the analyst's step, ``UNREAD`` in ``sbir_hooks.py``).
+What it holds: ``guard_fill`` (``GUARDS["sbir-fill"]``: the hard rules on what the analyst hands in), ``fill_standin``
+(``STANDINS["sbir-fill"]``: the model-free analyst, so the tests run with no model) and ``act_fill_document``
+(``sbir.fill-document``: the unread automation of the edge out of the analyst's step, ``UNREAD`` in ``pack.py``).
 
 A value may cite the documents it was written from in double brackets, as ``[[DOC-12]]``: ``answers_of`` takes the citations out of the
 words (no ``[[`` ever reaches a Word file) and ``act_fill_document`` keeps, for each field, those the visit was shown (what the step read
@@ -115,8 +115,8 @@ def lift(value) -> tuple[str, list[str]]:
     with no ``[[`` or ``]]`` left (a stray one is dropped too) and no space left before the punctuation a citation followed.
     What a citation names is the model's text, data to check against what was shown, never a key to trust."""
     text = str(value or "")
-    named = list(dict.fromkeys(m.strip() for m in scripts.sbir_guards.DOC_LINK.findall(text) if m.strip()))   # noqa: F821
-    words = scripts.sbir_guards.DOC_LINK.sub(" ", text).replace("[[", " ").replace("]]", " ")   # noqa: F821
+    named = list(dict.fromkeys(m.strip() for m in lib.guards.DOC_LINK.findall(text) if m.strip()))   # noqa: F821
+    words = lib.guards.DOC_LINK.sub(" ", text).replace("[[", " ").replace("]]", " ")   # noqa: F821
     return re.sub(r"\s+([.,;:!?])", r"\1", _one(words)), named
 
 
@@ -141,7 +141,7 @@ def answers_of(raw) -> tuple[list[tuple[str, str, list[str]]], list[str]]:
 def _note_words(text) -> str:
     """A note's words as they are written in a document: on one line, a ``[[DOC-12]]`` kept as its key (no ``[[`` ever reaches a
     file) and no ``@``, so a note mentions nobody."""
-    words = scripts.sbir_guards.DOC_LINK.sub(lambda m: f" {m.group(1)} ", str(text or ""))   # noqa: F821
+    words = lib.guards.DOC_LINK.sub(lambda m: f" {m.group(1)} ", str(text or ""))   # noqa: F821
     words = words.replace("[[", " ").replace("]]", " ").replace("@", "")
     return re.sub(r"\s+([.,;:!?])", r"\1", _one(words))
 
@@ -252,7 +252,7 @@ def _is_sheet(hub, shown: dict) -> bool:
 
 # ------------------------------------------------------------------------------------------------------------ guard
 def guard_fill(values, ctx, hub=None):
-    """``GUARDS["openteams-sbir-fill"]``: what the analyst hands in for one chunk (``fields``: one ``TAG | value`` line for each tag
+    """``GUARDS["sbir-fill"]``: what the analyst hands in for one chunk (``fields``: one ``TAG | value`` line for each tag
     it was shown, ``provider:dms-next-to-fill``'s ``tags`` in ``ctx["context"]``; ``notes``; ``gaps``). Refused, in words naming the tags: a
     line that does not read, a tag missing, a tag it was not shown, a tag given twice, a placeholder ({REQUIRES INPUT}, TBD, TODO,
     "to be confirmed", [...], or the form's own guidance words: an answer that is a field's guidance, or begins with the words of one that was cut short), an address or HTML, an answer too long (4,000 characters, 1,000 for
@@ -365,14 +365,14 @@ def _blank_problems(values, shown: dict, hub, person: bool) -> list[str]:
 
 
 def _pages_named(ctx, hub) -> dict:
-    """The addresses a note may name (``sbir_research.known``): the pages this step opened, and those the topic's research brief and the submission's
+    """The addresses a note may name (``research.known``): the pages this step opened, and those the topic's research brief and the submission's
     deep research name (the agents that wrote them opened them)."""
     run = (ctx or {}).get("run") or {}
-    brief = (((ctx or {}).get("context") or {}).get("provider:openteams-sbir-kept-review") or {}).get("research")
-    deep = scripts.sbir_dossier.addresses_of(hub, str(run.get("record") or "")) if hub and run.get("record") else {}   # noqa: F821
+    brief = (((ctx or {}).get("context") or {}).get("provider:sbir-kept-review") or {}).get("research")
+    deep = lib.dossier.addresses_of(hub, str(run.get("record") or "")) if hub and run.get("record") else {}   # noqa: F821
     if not brief and not deep and not (hub and run.get("id")):
         return {}
-    research = scripts.sbir_research   # noqa: F821
+    research = lib.research   # noqa: F821
     opened = research.opened_in(hub.engine, hub.engine.run(run["id"]), str(((ctx or {}).get("step") or {}).get("id") or "")) if hub and run.get("id") else {}
     return {**deep, **research.known(web_access.addresses(brief)), **opened}
 
@@ -421,7 +421,7 @@ def _note_problems(raw, tags: list[str], empty: list[str], person: bool, pages: 
             covered.update(mine)
         if len(n["words"]) > MAX_NOTE:
             long.append(named)
-        if ADDRESS.search(scripts.sbir_research.without_addresses(n["words"], pages) if pages else n["words"]):   # noqa: F821
+        if ADDRESS.search(lib.research.without_addresses(n["words"], pages) if pages else n["words"]):   # noqa: F821
             addresses.append(named)
         if HTML.search(n["words"]):
             tagged.append(named)
@@ -452,9 +452,9 @@ CLOSES = re.compile(r"^Closes: (.+)$", re.M)
 
 
 def _topic_facts(ctx) -> dict:
-    """What the step was shown of the topic (``provider:openteams-sbir-topic``): its number, title, solicitation, program, phase,
+    """What the step was shown of the topic (``provider:sbir-topic``): its number, title, solicitation, program, phase,
     agency and the date it closes, as far as its words say."""
-    text = str((((ctx or {}).get("context") or {}).get("provider:openteams-sbir-topic") or {}).get("topic") or "")
+    text = str((((ctx or {}).get("context") or {}).get("provider:sbir-topic") or {}).get("topic") or "")
     out = {}
     if (m := HEAD.search(text)):
         out["number"], out["title"] = m.group(1).strip(), m.group(2).strip()
@@ -536,7 +536,7 @@ def _defined(shown: dict, tag: str, answer: str) -> str:
 
 
 def fill_standin(ctx):
-    """``STANDINS["openteams-sbir-fill"]``: the model-free analyst. It answers every tag it was shown (``provider:dms-next-to-fill``'s
+    """``STANDINS["sbir-fill"]``: the model-free analyst. It answers every tag it was shown (``provider:dms-next-to-fill``'s
     ``tags``): the topic's own value where the tag names one (its number, title, solicitation, agency, close date, program, phase),
     a number for a rate, price, cap, duration, fringe or G&A, and otherwise a short plain sentence naming the field. It leaves
     nothing empty but a field that signs or certifies (:func:`signs`), so a walk reaches the SME with every other field filled; a test that wants the empty case passes its own stand-in.
@@ -558,12 +558,12 @@ FILL_STEP = "fill"   # the submission workflow's step the analyst answers; its i
 
 
 def _seen_names(engine, run, step, at: str = FILL_STEP) -> dict[str, str]:
-    """What the analyst's visit to a step (``at``; the fill) was shown, by every name a document may be cited by (``sbir_guards.shown_names``): the
+    """What the analyst's visit to a step (``at``; the fill) was shown, by every name a document may be cited by (``guards.shown_names``): the
     company's documents it was shown a passage of (``engine.sources_shown``: kept by the hub on the step's item, never by the model) and
     the month's kept review."""
     read = engine.sources_shown(run, at)
-    kept = scripts.sbir_providers.provide_kept_review(engine, run, step, None)   # noqa: F821
-    return scripts.sbir_guards.shown_names({"sources": {"read": read}, "context": {"provider:openteams-sbir-kept-review": kept}})   # noqa: F821
+    kept = lib.providers.provide_kept_review(engine, run, step, None)   # noqa: F821
+    return lib.guards.shown_names({"sources": {"read": read}, "context": {"provider:sbir-kept-review": kept}})   # noqa: F821
 
 
 def _plain(name: str) -> str:
@@ -703,8 +703,8 @@ def _close(engine, run, ref: str, once: bool = False) -> str:
 
 # ------------------------------------------------------------------------------------------------------------ action
 def act_fill_document(engine, run, step, params, actor):
-    """``openteams.sbir-fill-document``: the unread automation of the edge out of the analyst's step (``filled``; ``UNREAD`` in
-    ``sbir_hooks.py``). It works out the chunk the analyst was shown again (document control's ``package_fields.next_to_fill``), and
+    """``sbir.fill-document``: the unread automation of the edge out of the analyst's step (``filled``; ``UNREAD`` in
+    ``pack.py``). It works out the chunk the analyst was shown again (document control's ``package_fields.next_to_fill``), and
     writes each answered field of it, and only those, into that one draft document (``fill_document``), each field the analyst
     left empty marked ``{REQUIRES INPUT}`` in red, the document's history saying the analyst agent filled them. What a field
     already holds is never written over. The notes (:func:`_notes`) are written into the document by the same call, each a comment
@@ -728,7 +728,7 @@ def act_fill_document(engine, run, step, params, actor):
     rtype = ref.split("/", 1)[0]
     pkg = hub.records.read(*ref.split("/", 1)) if "/" in ref and hub.is_a(rtype, "SbirPackage") else None
     if pkg is None:
-        raise ValueError("openteams.sbir-fill-document: the run is about an SBIR submission")
+        raise ValueError("sbir.fill-document: the run is about an SBIR submission")
     key = hub.key_of(ref) or ref
     if pkg.get("status") != "drafting":
         raise ValueError(f"{key} is {pkg.get('status')}, not drafting: its fields are left as they are")

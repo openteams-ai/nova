@@ -1,7 +1,33 @@
 {
-  "version": "53",
+  "version": "54",
   "base": "base",
-  "requires": ["dms>=85"],
+  "requires": ["dms>=88", "sbir>=1"],
+  "hand_over": [
+    {
+      "to": "dms",
+      "types": ["DocumentSpace"],
+      "workflows": ["dms-page-changed"]
+    },
+    {
+      "to": "sbir",
+      "types": [
+        "Agency",
+        "SbirBatch",
+        "SbirPackage",
+        "SbirSolicitation",
+        "SbirTemplate",
+        "SolicitationPage"
+      ],
+      "schemes": ["sbir"],
+      "names": {
+        "openteams.sbir-": "sbir.",
+        "openteams-sbir-": "sbir-",
+        "openteams-1-sbir-": "sbir-1-",
+        "openteams-2-sbir-": "sbir-2-",
+        "openteams-3-sbir-": "sbir-3-"
+      }
+    }
+  ],
   "leave_out": {
     "remark": [
       "What this organization does not run of the modules it uses: never installed (not active, not offered, started by nothing),",
@@ -52,8 +78,9 @@
     "id": "openteams",
     "name": "OpenTeams",
     "escalation_role": "director",
-    "requires_core": "1.93",
+    "requires_core": "1.94",
     "changes": [
+      "54: the SBIR work is a module of its own now, sbir, which this overlay requires (#489; needs core 1.94, dms 88 and sbir 1). Its record types, workflows, skills, views and code go to the module as they are, under ids that begin with sbir (openteams-sbir-batch is sbir-batch, openteams.sbir-tell is sbir.tell). The records, their keys, their history and their signatures stay as they are, and so do the groups and what each may do. Submissions under way go on at the step and the version of the workflow they are at. Private document spaces are document control's now, and the task for a solicitation's page that changed is a workflow of the module's own; a watched page of any other kind gets document control's. A private space says who may see it: one that would list nobody is refused. This overlay keeps its groups, its access lists, its agents and their models, the internet access and what the SBIR work looks for. The upgrade installs the module and says the new names in the work under way, the access lists, the agents' skills and the settings: stop Nova before it and start it again after (docs/overlays.md, Handing definitions over to a module).",
       "53: the strip on a submission's page shows a few stages in place of its workflow's 28 states (#91, needs core 1.93). The workflow's states name their phase: Template, Research, Writing, Agent review, Document control and Agency's answer; With the SME, Management review and Released, to submit stand by themselves. The way a submission takes, its work and its groups are as they were, and a submission under way shows the stages too. No stored data changes.",
       "52: a reviewer agent that scores a filled submission and says how to raise the score (#477, needs dms 85). A solicitation's profile has a table of the criteria the agency scores by, drafted by the analyst and checked by the lead with the rest; a solicitation that gives only an order is weighed by organization.sbir.criteria_weights, and the score says that the weights are the organization's own. The new SBIR reviewer agent (its own group, model and skill; no web tool) scores one criterion at a time from 1 to 5, given only the submission's documents, the topic, what the solicitation asks and that criterion: never the research, the fill's notes, the company's documents or another score. In a step of its own it then checks the statements that cite a company document against that document, the figures and names between the documents, the solicitation's limits and rules, and the documents left blank. A quoted passage that is not in its document and a suggestion whose place is not there are refused once and then left out, and counted. The total is worked out by code. The owner approved on 2026-12-23 that the scores and suggestions are saved with no person's approval in between; they are an agent's estimate, stop nothing and are never sent to the agency. In the submission's workflow this comes between the fill and the SME. After the first score the analyst agent makes, once, the suggested changes that are for an agent: the new action openteams.sbir-save-changes writes only in fields an agent filled that no person has changed since, whatever the agent answers, and keeps what was done about each suggestion. When something was changed the criteria are scored again, as blind as before; both scores are shown side by side, and one that went down is said to have. What is still open is left as comments in the documents, and the manager's approval shows the score in short. With no reviewer agent, no approved criteria or an error in the scoring, the submission goes to its SME and says what is missing; a late agent's step is the SME's to take over. A document marked as left blank is not scored, and a check judges whether its reason holds. The SME may ask for one more score while the submission is with them (Score again on its page, a new workflow openteams-sbir-score-again), which changes nothing in the documents but their comments. The analyst agent needs the new skill openteams-sbir-improve for the changes; without it every suggestion is left for a person. Submissions under way keep the workflow they started with. At the restart the reviewer's group is added to the SBIR Documents space. No other stored data changes.",
       "51: a document of a submission that does not apply is left blank, not filled or deleted (#476). The submission template holds every document an agency may take; one that is not always needed says when it is, at its field Needed only when. When the analyst agent comes to such a document and nobody has written in it, it decides first whether it applies, from the topic, what the solicitation's approved profile asks for (the new provider openteams-sbir-asks), the deep research and the company's documents. When it is plain that it does not, the agent says why in the new answer left_blank, and the same automation that writes its answers marks the document as intentionally left blank, with that reason; when it is not sure, it fills what it can and leaves the question to the subject-matter expert. It never leaves blank a document that is always needed, one a person changed or one with a field filled in. The fields of a marked document are not asked for, no page limit is held against it, and the deep research does not look for them. The subject-matter expert, the manager, the document controller and the lead who submits are shown which documents are left blank and why. A document author marks one, or takes a mark off, on its page (Leave it blank, Needed after all). No agent's words are written in a field that signs or certifies in somebody's name (a tag or title with signature, signed by, date signed, certify or attest): it is marked for a person, whatever the template says of who answers it. A template that says of no document when it is needed is filled as before. Submissions under way keep the version of the workflow they started with. Needs dms 84. No stored data changes.",
@@ -102,7 +129,6 @@
     "timezone": "America/Toronto",
     "jurisdiction": "",
     "data_residency": "",
-    "shortcuts": ["Agency"],
     "sbir": {
       "name": "SBIR",
       "stand_in": true,
@@ -323,58 +349,6 @@
       ]
     }
   },
-  "settings": [
-    {
-      "key": "sbir",
-      "label": "SBIR work",
-      "description": "How the monthly SBIR review is run: who leads it, where its documents are kept, and what each month's folders are called. A change is proposed by one policy owner and approved by another.",
-      "remark": "Only the keys named here are changed in the browser; the rest of [organization.sbir] (the API address, the keywords, the number of topics, the research areas) stays as this overlay writes it.",
-      "fields": [
-        {
-          "name": "name",
-          "label": "What the organization calls this work",
-          "kind": "text",
-          "help": "It begins each batch's title, as in SBIR topics: December 2026."
-        },
-        {
-          "name": "lead",
-          "label": "Default owner",
-          "kind": "person",
-          "help": "Owns each month's batch and leads its review. They are in the SBIR lead group."
-        },
-        {
-          "name": "space",
-          "label": "Document space",
-          "kind": "text",
-          "help": "The private space that holds each month's batch and its submissions. It is made when it is not there."
-        },
-        {
-          "name": "templates_space",
-          "label": "Template space",
-          "kind": "text",
-          "help": "The private space the SBIR templates are kept in. It is made when it is not there."
-        },
-        {
-          "name": "topics_folder",
-          "label": "Name of the Topics folder",
-          "kind": "text",
-          "help": "Holds the month's batch. Topics when left empty."
-        },
-        {
-          "name": "submissions_folder",
-          "label": "Name of the Submissions folder",
-          "kind": "text",
-          "help": "Holds each submission, the package of documents the analyst agent fills for a topic. Submissions when left empty."
-        },
-        {
-          "name": "summary_template",
-          "label": "Title of the monthly summary template",
-          "kind": "text",
-          "help": "The controlled Word template a batch's Word document is made from: its latest released revision. SBIR monthly summary template when left empty."
-        }
-      ]
-    }
-  ],
   "internet": {
     "agents": ["sbir-analyst", "sbir-researcher", "sbir-reviewer"],
     "allow_domains": [],
@@ -517,6 +491,12 @@
       "dms-page-changed": {
         "exits": {
           "updated": ["sbir-lead", "sbir-manager"],
+          "no-change": ["sbir-lead", "sbir-manager"]
+        }
+      },
+      "sbir-page-changed": {
+        "exits": {
+          "updated": ["sbir-lead", "sbir-manager"],
           "stage-draft-rfp": ["sbir-lead", "sbir-manager"],
           "stage-final-rfp": ["sbir-lead", "sbir-manager"],
           "no-change": ["sbir-lead", "sbir-manager"]
@@ -553,7 +533,7 @@
       "dms-use-template": {
         "start": ["document-author"]
       },
-      "openteams-sbir-batch": {
+      "sbir-batch": {
         "exits": {
           "loaded": ["sbir-lead"],
           "close": ["sbir-lead"],
@@ -569,17 +549,17 @@
           "reject-all": ["sbir-lead"]
         }
       },
-      "openteams-sbir-monthly": {
+      "sbir-monthly": {
         "start": ["sbir-lead"]
       },
-      "openteams-sbir-solicitation": {
+      "sbir-solicitation": {
         "exits": {
           "drafted": ["sbir-analyst"],
           "approve": ["sbir-lead"],
           "send-back": ["sbir-lead"]
         }
       },
-      "openteams-sbir-score-again": {
+      "sbir-score-again": {
         "start": ["sbir-sme"],
         "exits": {
           "scored": ["sbir-reviewer"],
@@ -587,7 +567,7 @@
           "read-it": ["sbir-sme"]
         }
       },
-      "openteams-sbir-submission": {
+      "sbir-submission": {
         "exits": {
           "researched": ["sbir-analyst"],
           "research-again": ["sbir-sme"],
@@ -629,13 +609,7 @@
       "profile": {
         "model": "anthropic/claude-sonnet-5-5",
         "max_risk": "low",
-        "skills": [
-          "openteams-sbir-review",
-          "openteams-sbir-dossier",
-          "openteams-sbir-fill",
-          "openteams-sbir-improve",
-          "openteams-sbir-solicitation"
-        ],
+        "skills": ["sbir-review", "sbir-dossier", "sbir-fill", "sbir-improve", "sbir-solicitation"],
         "thinking": "high"
       }
     },
@@ -649,7 +623,7 @@
       "profile": {
         "model": "anthropic/claude-sonnet-5-5",
         "max_risk": "low",
-        "skills": ["openteams-sbir-research"],
+        "skills": ["sbir-research"],
         "thinking": "high"
       }
     },
@@ -663,16 +637,9 @@
       "profile": {
         "model": "anthropic/claude-opus-5-5",
         "max_risk": "low",
-        "skills": ["openteams-sbir-reviewer"],
+        "skills": ["sbir-reviewer"],
         "thinking": "high"
       }
-    }
-  ],
-  "schemes": [
-    {
-      "id": "sbir",
-      "name": "SBIR agencies",
-      "description": "The agencies the SBIR solicitations come from (name and code): public facts, nothing about the people the organization serves. The batches and submissions are controlled documents, in the private SBIR document space."
     }
   ]
 }

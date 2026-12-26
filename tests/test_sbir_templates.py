@@ -9,13 +9,13 @@ import zipfile
 import pytest
 
 from nova import filetext
-from builders import openteams as ob
-from builders.openteams import openteams_org
+from builders import sbir as ob
+from builders.sbir import sbir_code, sbir_org
 from test_dms_templates import fake  # noqa: F401  (a fake Collabora: dms's own check of a template reads its fields through it)
-from test_openteams_sbir import (AGENT, FakeSbir, NOON, accept, assign_topics, batches, company_documents, decide, file_of, history_comments,
+from test_sbir import (AGENT, FakeSbir, NOON, accept, assign_topics, batches, company_documents, decide, file_of, history_comments,
                                  kept, note_of, opened, read, ref_of, release, released_submission_template, reviewed, run_of, said_by,
                                  sbir_gov, signed_meanings, words_of, word)  # noqa: F401  (firm: the overlay on its own)
-from test_openteams_sbir import firm  # noqa: F401
+from test_sbir import firm  # noqa: F401
 
 SUMMARY = "SBIR monthly summary template"
 NO_SUMMARY = f"No released {SUMMARY}, so the review was written as a plain document."
@@ -27,7 +27,7 @@ def dms(h):
 
 
 def tpl(h):
-    return h.pack.scripts.sbir_templates
+    return sbir_code(h).templates
 
 
 def held(h, ref):
@@ -50,7 +50,7 @@ def bytes_of(h, rec):
 @pytest.fixture
 def org(monkeypatch, fake):
     fake()
-    return openteams_org(monkeypatch)
+    return sbir_org(monkeypatch)
 
 
 @pytest.fixture
@@ -68,7 +68,7 @@ def templated(firm):
 def draft_review(h, ref, body="The month in short.\n\n## Fit\n\n| Topic | Recommended |\n|---|---|\n| DEMO-C01-01 | yes |\n\nLast words.", **more):
     """The analyst's review written into the batch's Word file again (a redraft), as the workflow's own action does."""
     params = {"body": body, "assessments": [], "agent": "SBIR analyst agent", **more}
-    return h.pack.actions["openteams.sbir-write-draft"](h.engine, run_of(h, ref, "openteams-sbir-batch"), None, params, h.member("priya"))
+    return h.pack.actions["sbir.write-draft"](h.engine, run_of(h, ref, "sbir-batch"), None, params, h.member("priya"))
 
 
 # ------------------------------------------------------------------------------------------------------- the two templates
@@ -139,11 +139,11 @@ def test_a_batch_s_review_draft_is_made_from_the_monthly_template_with_its_field
 
 
 def test_keeping_the_review_writes_the_topics_table_in_the_templates_topics_place_between_the_fields_and_the_summary(templated):
-    """The monthly summary template's ``topics`` place takes the table (openteams.sbir-write-table): it reads after the date,
+    """The monthly summary template's ``topics`` place takes the table (sbir.write-table): it reads after the date,
     before the summary and the review; its place stays, found by its tag, now holding words."""
     ref = reviewed(templated)
     assert states(templated, ref)["topics"] == "guidance"                           # a draft: the place still shows its guidance
-    decide(templated, "priya", ref, "openteams-sbir-batch", "look", "keep")
+    decide(templated, "priya", ref, "sbir-batch", "look", "keep")
     assert "topics" not in states(templated, ref) and "with a drop-down to choose" not in words_of(templated, ref)   # holds the table (so it is no field to fill)
     xml = zipfile.ZipFile(io.BytesIO(file_of(templated, ref))).read("word/document.xml").decode()
     at = lambda tag: xml.index(f'w:val="{tag}"')   # noqa: E731
@@ -154,7 +154,7 @@ def test_keeping_the_review_writes_the_topics_table_in_the_templates_topics_plac
 
 def test_a_second_run_in_the_month_has_its_label_in_its_word_file_in_the_review_draft_and_at_the_close(templated):
     first = reviewed(templated)
-    templated.engine.start(templated.member("priya"), "openteams-sbir-monthly")          # by hand: the month's second run
+    templated.engine.start(templated.member("priya"), "sbir-monthly")          # by hand: the month's second run
     second = ref_of("SbirBatch", next(b for b in batches(templated) if b["run"] == 1))
     assert held(templated, first)["month"] == "December 2026"
     draft_review(templated, second)
@@ -167,7 +167,7 @@ def test_a_second_run_in_the_month_has_its_label_in_its_word_file_in_the_review_
 
 def test_the_close_fills_the_summary_fields_and_the_counts_come_right(templated):
     ref = reviewed(templated)
-    decide(templated, "priya", ref, "openteams-sbir-batch", "look", "keep", comment="Start with the DOE topics")
+    decide(templated, "priya", ref, "sbir-batch", "look", "keep", comment="Start with the DOE topics")
     assign_topics(templated, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     accept(templated, ref)
     b = read(templated, ref)
@@ -190,8 +190,8 @@ def test_the_close_fills_the_summary_fields_and_the_counts_come_right(templated)
     assert note_of(templated, ref).startswith("Drafted by SBIR analyst agent") and "kept by Priya Singh" in note_of(templated, ref)
     assert "The month's summary, written when the batch closed." in history_comments(templated, ref)
     blob = read(templated, ref)["file"]["blob"]
-    write = templated.pack.actions["openteams.sbir-write-summary"]
-    again = write(templated.engine, run_of(templated, ref, "openteams-sbir-batch"), None, {"how": "accepted"}, templated.member("priya"))
+    write = templated.pack.actions["sbir.write-summary"]
+    again = write(templated.engine, run_of(templated, ref, "sbir-batch"), None, {"how": "accepted"}, templated.member("priya"))
     assert again["written"] is False and read(templated, ref)["file"]["blob"] == blob   # written once
 
 
@@ -209,7 +209,7 @@ def test_a_person_s_words_in_a_summary_field_stay_when_the_batch_closes(template
 def test_a_batch_with_no_topics_gets_the_template_with_its_summary_fields_filled(templated, monkeypatch):
     sbir_gov(templated, monkeypatch, FakeSbir({}), agencies=["DOE"])
     templated.engine._now = NOON
-    templated.engine.start(templated.member("priya"), "openteams-sbir-monthly")
+    templated.engine.start(templated.member("priya"), "sbir-monthly")
     for _ in range(2):
         templated._lib.collect.collect(templated, NOON)
     (b,) = batches(templated)
@@ -272,7 +272,7 @@ def test_closing_a_plain_batch_still_puts_the_summary_section_after_its_note_and
     assert words.count("Monthly summary") == 1 and "Month: December 2026" in words and not held(firm, ref)
     sbir_gov(firm, monkeypatch, FakeSbir({}), agencies=["DOE"])
     firm.engine._now = NOON.replace(month=2)
-    firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
+    firm.engine.start(firm.member("priya"), "sbir-monthly")
     for _ in range(8):          # the stand-in's three Agency records are asked one after the other
         firm._lib.collect.collect(firm, NOON.replace(month=2))
     (b,) = [x for x in batches(firm) if x["period"] == "2027-01" or x["topic_count"] == 0]
@@ -285,7 +285,7 @@ def test_closing_a_plain_batch_still_puts_the_summary_section_after_its_note_and
 def test_no_upgrade_makes_a_template_and_a_draft_is_no_template_yet(firm):
     """The upgrade that once made the summary template as a draft is gone: an install and an upgrade add no records, and a person
     loads the organization's own Word file."""
-    uid = "openteams-4-sbir-templates"
+    uid = "sbir-4-templates"
     assert uid not in firm.pack.upgrades and not templates_of(firm)
     assert firm.run_pack_upgrades() == [] and not templates_of(firm)
     # a draft (made by hand) is no template yet: the review is written plain, saying so, until a person has it released
@@ -300,13 +300,13 @@ def sbir_space(h, name):
 
 
 def test_the_test_organization_keeps_the_templates_in_their_own_private_space_and_each_month_s_batch_in_the_documents_space(org):
-    roles = sorted(org.pack.scripts.sbir_config.SBIR_ROLES)
+    roles = sorted(sbir_code(org).config.SBIR_ROLES)
     templates, documents = sbir_space(org, "SBIR Templates"), sbir_space(org, "SBIR Documents")
     assert templates and documents and templates["id"] != documents["id"]
     for space, more in ((templates, []), (documents, ["sbir-researcher", "sbir-reviewer"])):   # the work's space is reached by the researcher and the reviewer agents too
         assert space["private"] is True and sorted(space["reach_roles"]) == sorted([*roles, *more])   # the templates are read by no more people than the work
     assert [d["owned_by"]["reference"] for d in templates_of(org)] == [f"DocumentSpace/{templates['id']}"]
-    org.engine.start(org.member("priya"), "openteams-sbir-monthly")
+    org.engine.start(org.member("priya"), "sbir-monthly")
     (batch,) = [b for b in org.records.search("SbirBatch", limit=None)]
     assert org.owner_chain(batch)[-1] == f"DocumentSpace/{documents['id']}"      # the month's batch is filed in SBIR Documents
     assert not [d for d in org.records.search("Document", limit=None) if d["id"] == batch["id"] and d.get("template")]
@@ -320,7 +320,7 @@ def test_making_the_templates_makes_the_private_templates_space_when_it_is_not_t
     made = tpl(firm).make_drafts(firm, firm.member("priya"), cfg)
     assert [m["kind"] for m in made] == ["summary"]
     space = sbir_space(firm, "SBIR Templates")
-    assert space["private"] is True and sorted(space["reach_roles"]) == sorted(firm.pack.scripts.sbir_config.SBIR_ROLES)
+    assert space["private"] is True and sorted(space["reach_roles"]) == sorted(sbir_code(firm).config.SBIR_ROLES)
     assert all(d["owned_by"]["reference"] == f"DocumentSpace/{space['id']}" and not d.get("parent") for d in templates_of(firm))
     assert not firm.records.search("DocumentFolder", limit=None)                   # no Templates folder
     assert [s["name"] for s in firm.records.search("DocumentSpace", limit=None)].count("SBIR Templates") == 1
@@ -361,7 +361,7 @@ def test_the_analyst_s_step_context_lists_neither_the_summary_template_nor_the_s
     assert set(found) == {SUMMARY}
     forms = {d["title"]: f"Document/{d['id']}" for d in h.records.search("Document", limit=None) if d["title"] == "Technical volume"}
     assert forms                                                                  # the submission template's document is there to be left out
-    for wid, step in (("openteams-sbir-batch", "review"), ("openteams-sbir-submission", "fill")):
+    for wid, step in (("sbir-batch", "review"), ("sbir-submission", "fill")):
         specs = h.workflow(wid)[0].step(step).sources
         docs = sources.resolve(h, specs)
         assert docs and not {d["ref"] for d in docs} & {*found.values(), *forms.values()}   # the company's documents are read, the forms are not
@@ -385,14 +385,14 @@ def test_a_submission_of_a_batch_made_from_the_summary_template_is_given_the_rev
     draft_review(h, ref, title="Lanterns and kettles", body=(
         "A quiet month: lanterns, kettles and one barge.\n\n### DEMO-C01-01: Lantern tools\n\nThe lantern section says heron.\n\n"
         "### DEMO-C01-02: Kettle sensors\n\nThe kettle section says walrus.\n\n### DEMO-N02-01: Barge pipelines\n\nThe barge section says pelican."))
-    decide(h, "priya", ref, "openteams-sbir-batch", "look", "keep")
+    decide(h, "priya", ref, "sbir-batch", "look", "keep")
     assign_topics(h, ref, {"DEMO-C01-01": "ethan", "DEMO-N02-01": "chloe"})
     accept(h, ref)
     words = words_of(h, ref)
     assert "SBIR monthly summary" in words and "Machine learning for noisy sensor data in energy systems" in words    # made from the template: the table of every topic is in it
     assert "assigned 2 topics" in words                                                                           # and the accept note names the topics assigned
     sub = next(p for p in h.records.search("SbirPackage", limit=None) if p["topic_number"] == "DEMO-C01-01")
-    got = h.pack.providers["openteams-sbir-kept-review"](h.engine, run_of(h, f"SbirPackage/{sub['id']}", "openteams-sbir-submission", status="running"),
+    got = h.pack.providers["sbir-kept-review"](h.engine, run_of(h, f"SbirPackage/{sub['id']}", "sbir-submission", status="running"),
                                                          None, h.member(AGENT))
     assert got["found"] and "whole" not in got and "heron" in got["section"] and "walrus" not in got["section"] and "pelican" not in got["section"]
     assert "A quiet month: lanterns, kettles and one barge." in got["summary"] and "Lanterns and kettles" in got["summary"]   # the review's own words of the month

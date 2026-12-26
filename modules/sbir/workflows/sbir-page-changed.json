@@ -6,12 +6,12 @@
     "Updated; or To draft RFP / To final RFP, which also set the page's stage; or No change needed, with a comment.",
     "Written as states and edges (nova/states.py). The exits that mean the template follows the page are signed; No change needed is not (declining is unsigned)."
   ],
-  "id": "dms-page-changed",
+  "id": "sbir-page-changed",
   "title": "The solicitation's page changed: update the template",
   "summary": "A solicitation's page changed: its SBIR lead sees what changed and either updates the SBIR submission template (then Updated, or To draft RFP / To final RFP when the page went to a new stage) or says that nothing needs to change.",
-  "record": "WatchedPage",
+  "record": "SolicitationPage",
   "trigger": {
-    "event": "record.updated:WatchedPage",
+    "event": "record.updated:SolicitationPage",
     "when": "record.changes != null and record.changes > 0 and record.changes != before.changes",
     "where": "record.awaiting != true"
   },

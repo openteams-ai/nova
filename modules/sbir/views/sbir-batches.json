@@ -1,5 +1,5 @@
 {
-  "id": "openteams-sbir-batches",
+  "id": "sbir-batches",
   "title": "SBIR batches",
   "summary": "The month's batches of new SBIR topics: where each is (a draft while the analyst and the lead work, released and signed by the lead once closed), how many topics it found, and the document in the SBIR space where its topics, summary and review (its Word document) are.",
   "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
@@ -21,7 +21,7 @@
       "kind": "table",
       "title": "Batch work open",
       "source": "items",
-      "workflow": "openteams-sbir-batch",
+      "workflow": "sbir-batch",
       "status": ["open", "claimed", "waiting"],
       "grid": {
         "x": 0,

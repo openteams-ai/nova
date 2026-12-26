@@ -5,7 +5,7 @@ submission is given its own topic's part as outside evidence.
 The researcher reads the open web, so the rule tested first is that nothing of the company's or the analyst's reaches it, by any way
 it has of reading Nova. Marked words are planted in the company's documents, the analyst's notes, the review and the lead's own words,
 and everything the researcher is given is searched for them. The firm, the people and the stand-in models are those of
-``test_openteams_sbir``; the web is a table of invented pages, and nothing leaves this machine."""
+``test_sbir``; the web is a table of invented pages, and nothing leaves this machine."""
 
 import json
 import re
@@ -20,10 +20,10 @@ from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid
 from nova.models import ModelGateway
 from nova.web.server import App
-from test_openteams_sbir import (AGENT, assign_topics, company_documents, decide, drop_downs, edit_file, file_of, firm, history_comments, note_of,  # noqa: F401
+from test_sbir import (AGENT, assign_topics, company_documents, decide, drop_downs, edit_file, file_of, firm, history_comments, note_of,  # noqa: F401
                                  opened, read, release, run_of, settings_with, space_page, stop, submission, table_rows, word, words_of, write_doc)
 
-BATCH = "openteams-sbir-batch"
+BATCH = "sbir-batch"
 BOT = "sbir-researcher"
 NOTES = ["questions", "need", "prior_awards", "state_of_art", "customer", "risks", "open", "sources"]
 # words that must never reach the researcher, each planted in a place of its own
@@ -57,7 +57,7 @@ def add_researcher(h):
     """The overlay's own researcher, as the first owner's install makes it, on the stand-in model."""
     m = next(m for m in h.pack.members if m["id"] == BOT)
     h._create_member({"id": f"pack:{h.pack.id}", "kind": "installer"}, {**m, "sponsor": "sophie"})
-    h.db.members.set(BOT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-research"]}})
+    h.db.members.set(BOT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-research"]}})
     return h.member(BOT)
 
 
@@ -154,7 +154,7 @@ def brief(h, number):
     """What a submission's fill is given of the month's review."""
     sub = submission(h, number)
     run = run_of(h, f"SbirPackage/{sub['id']}")
-    return h.pack.providers["openteams-sbir-kept-review"](h.engine, run, None, h.member(AGENT))
+    return h.pack.providers["sbir-kept-review"](h.engine, run, None, h.member(AGENT))
 
 
 # ================================================================================ nothing of the company's reaches the researcher
@@ -176,8 +176,8 @@ def test_the_researcher_is_given_the_agencies_words_and_nothing_of_the_company_s
     iid = item_for(team, run_of(team, ref, BATCH), "research")
     team.engine.claim(bot, iid)
     view = team.engine.context(bot, iid)
-    assert list(view["context"]) == ["provider:openteams-sbir-research-topics"]
-    given = view["context"]["provider:openteams-sbir-research-topics"]
+    assert list(view["context"]) == ["provider:sbir-research-topics"]
+    given = view["context"]["provider:sbir-research-topics"]
     assert set(given) == {"topics", "count", "shown", "truncated"} and given["count"] == len(given["topics"]) == len(rated(team, ref)) > 1
     for e in given["topics"]:
         assert set(e) == {"topic", "section", "text"} and e["section"] == f"research: {e['topic']}"
@@ -244,7 +244,7 @@ def test_no_way_of_reading_nova_gives_the_researcher_the_company_s_or_the_analys
             for r in refs:
                 rtype, rid = r.split("/", 1)
                 values = {"rtype": rtype, "iid": iid, "wid": BATCH, "ver": "1", "mid": AGENT, "oid": "1", "pid": rid, "bid": "x", "sid": "organization",
-                          "key": team.key_of(r) or rid, "seq": seqs[-1], "name": "file", "field": "file", "version": "1", "vid": "openteams-sbir-batches",
+                          "key": team.key_of(r) or rid, "seq": seqs[-1], "name": "file", "field": "file", "version": "1", "vid": "sbir-batches",
                           "aid": "x", "tid": "x", "kinds": "types", "did": rtype, "mod": "dms", "rid": run["id"] if "/runs/" in text else rid}
                 for blob in blobs if "blob" in text else blobs[:1]:
                     path = fill_route(route[1], {**values, "blob": blob, "sha": blob})   # sha: a Frame by its digest, asked for with a file's
@@ -410,7 +410,7 @@ def test_a_write_that_fails_leaves_the_batch_with_the_lead_who_is_shown_what_the
 
 
 def test_work_the_agent_passes_up_does_not_hold_the_batch_the_lead_goes_on_without_it(team, monkeypatch):
-    monkeypatch.setitem(team.pack.standins, "openteams-sbir-research", lambda ctx: {"answer": {}, "escalate": True, "reason": "too little was found"})
+    monkeypatch.setitem(team.pack.standins, "sbir-research", lambda ctx: {"answer": {}, "escalate": True, "reason": "too little was found"})
     ref = to_research(team)
     agents(team)
     assert stop(team, ref) == "researching"
@@ -566,7 +566,7 @@ def test_the_whole_review_given_when_a_topic_s_section_is_missing_never_holds_th
 # ================================================================================ an organization that upgrades
 def test_an_upgrade_lists_the_researcher_s_group_on_the_work_space_only_and_leaves_a_changed_list_alone(firm):   # noqa: F811
     ref = f"DocumentSpace/{space_page(firm)['id']}"
-    up = "openteams-2-sbir-researcher-reach"
+    up = "sbir-2-researcher-reach"
 
     def again():
         firm.db.set_setting("pack_upgrades_done", [u for u in firm.db.get_setting("pack_upgrades_done") or [] if u != up])

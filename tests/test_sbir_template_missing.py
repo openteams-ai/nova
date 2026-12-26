@@ -1,15 +1,15 @@
 """A submission is made with no documents and finds the released template of its agency and phase (state Finding the template); with none
 it waits in Template missing for its lead, who makes a new template, checks again, or chooses a released one. No general template is used
-by itself. The overlay is the one ``test_openteams_sbir`` builds; nothing here calls a model."""
+by itself. The overlay is the one ``test_sbir`` builds; nothing here calls a model."""
 import pytest
 
 from nova import schema
 from nova.hub import Invalid
-from test_openteams_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
+from test_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
     decide, firm, read, refused, released_submission_template, run_of, submissions,
 )
-from test_openteams_sbir_agency_templates import A, B, agency, agency_template, batch_of, navy  # noqa: F401
-from test_openteams_sbir_submission import WF, comments_on, package_docs, stage
+from test_sbir_agency_templates import A, B, agency, agency_template, batch_of, navy  # noqa: F401
+from test_sbir_submission import WF, comments_on, package_docs, stage
 
 NAVY = {"agency": "Department of Defense", "branch": "Navy", "phase": "Phase I"}
 NASA = {"agency": "National Aeronautics and Space Administration", "branch": "", "phase": "Phase I"}
@@ -17,7 +17,7 @@ NASA = {"agency": "National Aeronautics and Space Administration", "branch": "",
 
 def accept_only(h, ref):
     """The lead accepts the batch with no template made first (the shared ``accept`` makes the stand-in agencies' templates)."""
-    decide(h, "priya", ref, "openteams-sbir-batch", "assign", "accept")
+    decide(h, "priya", ref, "sbir-batch", "assign", "accept")
 
 
 def mine(h, number):
@@ -104,7 +104,7 @@ def test_two_released_templates_for_one_agency_and_phase_still_refuse_the_accept
     agency_template(h, nav, "I", "Navy one")
     agency_template(h, nav, "I", "Navy two")
     ref = batch_of(h, {A: NAVY})
-    said = " ".join(refused(lambda: decide(h, "priya", ref, "openteams-sbir-batch", "assign", "accept")))
+    said = " ".join(refused(lambda: decide(h, "priya", ref, "sbir-batch", "assign", "accept")))
     assert "Navy one" in said and "Navy two" in said and not submissions(h)
 
 

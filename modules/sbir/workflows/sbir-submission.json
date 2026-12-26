@@ -1,10 +1,10 @@
 {
   "remark": [
-    "finding: a submission is made with no documents. Its first state looks up the released SbirTemplate for its agency and phase (its parent agency's when the agency has none) and makes its documents from it (openteams.sbir-use-template); no general template is used by itself.",
+    "finding: a submission is made with no documents. Its first state looks up the released SbirTemplate for its agency and phase (its parent agency's when the agency has none) and makes its documents from it (sbir.use-template); no general template is used by itself.",
     "template-missing: with none released, the submission waits for its lead, who makes a new template (a draft the dms-template workflow takes to review and release), chooses Check again once one is released, chooses a released template to use, or withdraws it.",
     "to-research, researching, dossier-failed: before the first field is filled, the analyst agent researches this one proposal in depth on the web and in the",
     "company's documents (dossier, in parts over the organization's research areas), and its one edge saves the notes as an internal Word document in the",
-    "submission's own dossier field, never one of the package's documents (openteams.sbir-write-dossier, unread: the owner approved on 2026-12-23 that the fill uses it",
+    "submission's own dossier field, never one of the package's documents (sbir.write-dossier, unread: the owner approved on 2026-12-23 that the fill uses it",
     "with no person's approval in between). With no web for agents on the server the state to-research goes straight to the fill and the submission says so.",
     "The stops (finding, template-missing, to-research, researching, dossier-failed, filling, next, controller, with-agency, selected, not-selected, withdrawn-after) are not values of a package's status:",
     "a submission is drafting through filling, next and drafting, in review through review and controller, and released from its release to",
@@ -12,11 +12,11 @@
     "released it is the package's own withdrawal (dms.withdraw-package on the edge, before the move: it writes the reason and closes the work open on the package's documents); withdrawn once released, it stays",
     "released and says so in its result.",
     "fill: the analyst agent's step is a task given to the SME as a person (people_role), taken by the agent when it can; its one edge writes what it",
-    "filled and marks what it could not (openteams.sbir-fill-document, unread: nothing else reads the agent's words but the work that decides on them,",
+    "filled and marks what it could not (sbir.fill-document, unread: nothing else reads the agent's words but the work that decides on them,",
     "the SME's). A pass that writes and marks nothing fails to drafting, so the run never loops. next: Nova works out whether a chunk is left",
     "(dms.package-fields) and goes back to fill, or on to the SME."
   ],
-  "id": "openteams-sbir-submission",
+  "id": "sbir-submission",
   "title": "Take an SBIR submission to the agency's answer",
   "summary": [
     "A submission is made with no documents: it looks up the released SBIR template of its agency and phase, and waits in Template missing, with its lead, when there is none.",
@@ -52,7 +52,7 @@
           "id": "find",
           "title": "Make the documents from the released template of its agency and phase",
           "kind": "automation",
-          "action": "openteams.sbir-use-template",
+          "action": "sbir.use-template",
           "params": {}
         }
       ]
@@ -70,7 +70,7 @@
           "kind": "task",
           "persons_only": true,
           "assign_to": "{{record.lead}}",
-          "skill": "openteams-sbir-template",
+          "skill": "sbir-template",
           "due": "3d",
           "escalate_to": "sbir-manager",
           "instructions": [
@@ -118,7 +118,7 @@
           "id": "check",
           "title": "See whether the submission can be researched in depth",
           "kind": "automation",
-          "action": "openteams.sbir-check-dossier",
+          "action": "sbir.check-dossier",
           "params": {}
         }
       ]
@@ -135,14 +135,14 @@
           "title": "Research this submission in depth",
           "kind": "task",
           "assign_to": "{{record.sme}}",
-          "skill": "openteams-sbir-dossier",
+          "skill": "sbir-dossier",
           "risk": "low",
           "internet": ["search", "fetch", "mcp:public-data"],
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
-          "context": ["provider:openteams-sbir-research-areas", "unsaved.comment"],
+          "context": ["provider:sbir-research-areas", "unsaved.comment"],
           "in_parts": {
-            "over": "provider:openteams-sbir-research-areas.areas",
+            "over": "provider:sbir-research-areas.areas",
             "key": "section",
             "notes": [
               "questions",
@@ -254,7 +254,7 @@
           "title": "Fill the next chunk of the submission's documents",
           "kind": "task",
           "assign_to": "{{record.sme}}",
-          "skill": "openteams-sbir-fill",
+          "skill": "sbir-fill",
           "risk": "low",
           "internet": ["search", "fetch", "mcp:public-data"],
           "internet_optional": true,
@@ -262,12 +262,12 @@
           "sources_for": "{{record.sme}}",
           "context": [
             "provider:dms-next-to-fill",
-            "provider:openteams-sbir-topic",
-            "provider:openteams-sbir-asks",
-            "provider:openteams-sbir-kept-review",
-            "provider:openteams-sbir-facts",
-            "provider:openteams-sbir-dossier",
-            "provider:openteams-sbir-dossier-notes",
+            "provider:sbir-topic",
+            "provider:sbir-asks",
+            "provider:sbir-kept-review",
+            "provider:sbir-facts",
+            "provider:sbir-dossier",
+            "provider:sbir-dossier-notes",
             "unsaved.comment"
           ],
           "due": "2h",
@@ -348,7 +348,7 @@
           "id": "begin",
           "title": "See whether the submission can be scored, and by what",
           "kind": "automation",
-          "action": "openteams.sbir-start-scoring",
+          "action": "sbir.start-scoring",
           "params": {}
         }
       ]
@@ -365,13 +365,10 @@
           "title": "Score the submission by the next criterion",
           "kind": "task",
           "assign_to": "{{record.sme}}",
-          "skill": "openteams-sbir-reviewer",
+          "skill": "sbir-reviewer",
           "risk": "low",
           "remark": "No sources, no internet and no scratchpad, and only these two providers: the score is blind to the research, the fill's notes, the company's documents and any other score. A test holds it to that.",
-          "context": [
-            "provider:openteams-sbir-scoring-documents",
-            "provider:openteams-sbir-scoring-next"
-          ],
+          "context": ["provider:sbir-scoring-documents", "provider:sbir-scoring-next"],
           "due": "2h",
           "escalate_to": "sbir-sme",
           "people_role": "sbir-sme",
@@ -420,7 +417,7 @@
           "id": "more-criteria",
           "title": "See what is left to score",
           "kind": "automation",
-          "action": "openteams.sbir-scoring-next",
+          "action": "sbir.scoring-next",
           "params": {}
         }
       ]
@@ -437,11 +434,11 @@
           "title": "Make the next check of the submission",
           "kind": "task",
           "assign_to": "{{record.sme}}",
-          "skill": "openteams-sbir-reviewer",
+          "skill": "sbir-reviewer",
           "risk": "low",
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
-          "context": ["provider:openteams-sbir-scoring-next", "provider:openteams-sbir-dossier"],
+          "context": ["provider:sbir-scoring-next", "provider:sbir-dossier"],
           "due": "2h",
           "escalate_to": "sbir-sme",
           "people_role": "sbir-sme",
@@ -477,7 +474,7 @@
           "id": "more-checks",
           "title": "See what is left to check",
           "kind": "automation",
-          "action": "openteams.sbir-scoring-next",
+          "action": "sbir.scoring-next",
           "params": {}
         }
       ]
@@ -493,7 +490,7 @@
           "id": "pick-changes",
           "title": "See what the analyst agent may change",
           "kind": "automation",
-          "action": "openteams.sbir-pick-changes",
+          "action": "sbir.pick-changes",
           "params": {}
         }
       ]
@@ -510,15 +507,15 @@
           "title": "Make the suggested changes an agent may make",
           "kind": "task",
           "assign_to": "{{record.sme}}",
-          "skill": "openteams-sbir-improve",
+          "skill": "sbir-improve",
           "risk": "low",
           "sources": ["type:Document@in_use"],
           "sources_for": "{{record.sme}}",
           "context": [
-            "provider:openteams-sbir-changes",
-            "provider:openteams-sbir-topic",
-            "provider:openteams-sbir-facts",
-            "provider:openteams-sbir-dossier"
+            "provider:sbir-changes",
+            "provider:sbir-topic",
+            "provider:sbir-facts",
+            "provider:sbir-dossier"
           ],
           "due": "2h",
           "escalate_to": "sbir-sme",
@@ -555,7 +552,7 @@
           "id": "begin-again",
           "title": "See whether to score it again",
           "kind": "automation",
-          "action": "openteams.sbir-start-scoring",
+          "action": "sbir.start-scoring",
           "params": {
             "after_changes": true
           }
@@ -574,12 +571,9 @@
           "title": "Score the submission by the next criterion",
           "kind": "task",
           "assign_to": "{{record.sme}}",
-          "skill": "openteams-sbir-reviewer",
+          "skill": "sbir-reviewer",
           "risk": "low",
-          "context": [
-            "provider:openteams-sbir-scoring-documents",
-            "provider:openteams-sbir-scoring-next"
-          ],
+          "context": ["provider:sbir-scoring-documents", "provider:sbir-scoring-next"],
           "due": "2h",
           "escalate_to": "sbir-sme",
           "people_role": "sbir-sme",
@@ -622,7 +616,7 @@
           "id": "more-rescore",
           "title": "See what is left to score again",
           "kind": "automation",
-          "action": "openteams.sbir-scoring-next",
+          "action": "sbir.scoring-next",
           "params": {}
         }
       ]
@@ -638,7 +632,7 @@
           "id": "leave",
           "title": "Leave the open suggestions in the documents",
           "kind": "automation",
-          "action": "openteams.sbir-leave-suggestions",
+          "action": "sbir.leave-suggestions",
           "params": {}
         }
       ]
@@ -716,7 +710,7 @@
             "withdraw-review": "I withdraw this submission"
           },
           "say_why": ["send-back", "withdraw-review"],
-          "warn": "openteams-sbir-before-approval"
+          "warn": "sbir-before-approval"
         }
       ]
     },
@@ -900,7 +894,7 @@
         {
           "id": "recheck",
           "title": "Look for the released template of its agency and phase again, and make the documents from it",
-          "action": "openteams.sbir-use-template",
+          "action": "sbir.use-template",
           "params": {
             "strict": true
           },
@@ -917,7 +911,7 @@
         {
           "id": "use-chosen",
           "title": "Make the documents from the template the lead chose",
-          "action": "openteams.sbir-use-template",
+          "action": "sbir.use-template",
           "params": {
             "template": "{{pick.template}}"
           },
@@ -934,7 +928,7 @@
         {
           "id": "make-template",
           "title": "Make a draft SBIR template for its agency and phase, kept by the lead, to revise, review and release",
-          "action": "openteams.sbir-new-template",
+          "action": "sbir.new-template",
           "params": {
             "start_from": "{{pick.start_from}}"
           },
@@ -971,7 +965,7 @@
         {
           "id": "withdraw-missing-told",
           "title": "Tell the lead and managers it was withdrawn",
-          "action": "openteams.sbir-tell",
+          "action": "sbir.tell",
           "params": {
             "ref": "{{run.record}}",
             "managers": true,
@@ -1003,7 +997,7 @@
         {
           "id": "write-dossier",
           "title": "Save the deep research on the submission, as the agent wrote it",
-          "action": "openteams.sbir-write-dossier",
+          "action": "sbir.write-dossier",
           "unread": true,
           "params": {
             "argument": "{{dossier.argument}}",
@@ -1034,7 +1028,7 @@
         {
           "id": "say-without",
           "title": "Say on the submission that it has no deep research",
-          "action": "openteams.sbir-without-dossier"
+          "action": "sbir.without-dossier"
         }
       ]
     },
@@ -1047,7 +1041,7 @@
         {
           "id": "write-fill",
           "title": "Write the answers into the package's document, marking each field it could not answer",
-          "action": "openteams.sbir-fill-document",
+          "action": "sbir.fill-document",
           "unread": true,
           "params": {
             "fields": "{{fill.fields}}",
@@ -1108,7 +1102,7 @@
         {
           "id": "save-score",
           "title": "Save the score on the submission, as the agent's estimate",
-          "action": "openteams.sbir-save-score",
+          "action": "sbir.save-score",
           "unread": true,
           "params": {
             "score": "{{score.score}}",
@@ -1152,7 +1146,7 @@
         {
           "id": "save-verify",
           "title": "Save what the check found on the submission, as the agent's estimate",
-          "action": "openteams.sbir-save-score",
+          "action": "sbir.save-score",
           "unread": true,
           "params": {
             "why": "{{verify.why}}",
@@ -1200,7 +1194,7 @@
         {
           "id": "save-improve",
           "title": "Write the changes into the documents, only where an agent's words stand, and keep what was done",
-          "action": "openteams.sbir-save-changes",
+          "action": "sbir.save-changes",
           "unread": true,
           "params": {
             "changes": "{{improve.changes}}",
@@ -1235,7 +1229,7 @@
         {
           "id": "save-rescore",
           "title": "Save the second score beside the first",
-          "action": "openteams.sbir-save-score",
+          "action": "sbir.save-score",
           "unread": true,
           "params": {
             "score": "{{rescore.score}}",
@@ -1303,7 +1297,7 @@
         {
           "id": "withdraw-told",
           "title": "Tell the lead and managers it was withdrawn",
-          "action": "openteams.sbir-tell",
+          "action": "sbir.tell",
           "params": {
             "ref": "{{run.record}}",
             "managers": true,
@@ -1389,7 +1383,7 @@
         {
           "id": "withdraw-review-told",
           "title": "Tell the lead and managers it was withdrawn",
-          "action": "openteams.sbir-tell",
+          "action": "sbir.tell",
           "params": {
             "ref": "{{run.record}}",
             "managers": true,
@@ -1461,7 +1455,7 @@
         {
           "id": "withdraw-control-told",
           "title": "Tell the lead and managers it was withdrawn",
-          "action": "openteams.sbir-tell",
+          "action": "sbir.tell",
           "params": {
             "ref": "{{run.record}}",
             "managers": true,
@@ -1530,7 +1524,7 @@
         {
           "id": "withdrawn-submitted-told",
           "title": "Tell the lead and managers it was withdrawn",
-          "action": "openteams.sbir-tell",
+          "action": "sbir.tell",
           "params": {
             "ref": "{{run.record}}",
             "managers": true,
@@ -1561,7 +1555,7 @@
         {
           "id": "accepted-told",
           "title": "Tell the lead and managers the answer",
-          "action": "openteams.sbir-tell",
+          "action": "sbir.tell",
           "params": {
             "ref": "{{run.record}}",
             "managers": true,
@@ -1592,7 +1586,7 @@
         {
           "id": "rejected-told",
           "title": "Tell the lead and managers the answer",
-          "action": "openteams.sbir-tell",
+          "action": "sbir.tell",
           "params": {
             "ref": "{{run.record}}",
             "managers": true,
@@ -1622,7 +1616,7 @@
         {
           "id": "withdrawn-agency-told",
           "title": "Tell the lead and managers it was withdrawn",
-          "action": "openteams.sbir-tell",
+          "action": "sbir.tell",
           "params": {
             "ref": "{{run.record}}",
             "managers": true,

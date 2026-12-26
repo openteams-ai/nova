@@ -1,0 +1,115 @@
+{
+  "remark": ["SBIR proposals."],
+  "module": {
+    "requires_core": "1.94",
+    "id": "sbir",
+    "name": "SBIR proposals",
+    "version": "1",
+    "changes": "1: the first version.",
+    "summary": "",
+    "requires": ["dms>=88"],
+    "shortcuts": ["Agency"],
+    "needs_groups": [
+      {
+        "id": "sbir-lead",
+        "name": "SBIR lead",
+        "people_only": true,
+        "description": "Runs the monthly SBIR review: attaches an export when the API does not answer, keeps the analyst's review, assigns the topics to pursue (who answers for each, in the table of the batch's Word document), and releases the batch (accepts it, or rejects it). Also submits each released submission to the agency and records the agency's answer. Reaches the private SBIR document space and everything in it. Give it to people only: it reads what strangers wrote; and give it document-author as well, which is what lets a person edit the batch's Word document, its topics table included."
+      },
+      {
+        "id": "sbir-manager",
+        "name": "SBIR manager",
+        "people_only": true,
+        "description": "Reviews a submission after its SME and approves it for the agency (signed), or sends it back with a note. Reaches the private SBIR document space and everything in it. Give it to people only."
+      },
+      {
+        "id": "sbir-sme",
+        "name": "SBIR subject-matter expert",
+        "people_only": true,
+        "description": "Finishes the submission the analyst agent filled (checks and completes the documents in it) and sends it to management. Reaches the private SBIR document space and everything in it. Give it to people only, with document-author as well (which is what lets a person edit the submission's documents)."
+      },
+      {
+        "id": "sbir-analyst",
+        "name": "SBIR analyst",
+        "agents_only": true,
+        "description": "For the agent that drafts a month's review and fills a submission's documents, a chunk at a time. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a submission needs, and where they are kept (document spaces and folders, never more than the person its task is for may read), and because SBIR batches and submissions are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing itself: Nova writes the values it gives into the submission's documents, marked as filled by the agent, and a person finishes them. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. It may also search the web and public award and paper data, and read pages, while it reviews, researches a submission and fills it. What it searches for goes to services outside the company and stays in the work's history: its skills tell it to search in the topic's public words alone, and nothing but those instructions holds it to that."
+      },
+      {
+        "id": "sbir-researcher",
+        "name": "SBIR researcher",
+        "agents_only": true,
+        "description": "For the agent that looks up on the web the topics a kept review rated strong or possible. It reads the open web, so it is given nothing of the company's: it may view no document, no space and no record, and its work shows it only what the agencies published about the topics, never how they were rated or why. It reaches the private SBIR document space only because an agent may not take a step about a record its groups do not reach; it can open nothing there. It writes nothing itself: Nova adds its notes to the batch's Word document, marked as checked by no person. Give it only to an agent that has internet access, give that agent no other group, and never give it to a person's account."
+      },
+      {
+        "id": "sbir-reviewer",
+        "name": "SBIR reviewer",
+        "agents_only": true,
+        "description": "For the agent that scores a filled submission by the agency's criteria and says how to raise the score, before a person reads it. It is not the analyst that filled the documents: give it to another agent. While it scores it is shown only the submission's documents, the topic, what the solicitation asks and one criterion; while it checks the submission's statements it may also read the company's released controlled documents, as the person the task is for may read them. It has no web tool. It reaches the private SBIR document space, as its work on a submission needs. It writes nothing itself: Nova saves its scores and suggestions on the submission, as an agent's estimate. Give it only to an agent listed under internet, never to a person's account."
+      },
+      {
+        "id": "document-controller",
+        "name": "Document controller",
+        "description": "Reviews and approves controlled documents for use."
+      }
+    ]
+  },
+  "settings": [
+    {
+      "key": "sbir",
+      "label": "SBIR work",
+      "description": "How the monthly SBIR review is run: who leads it, where its documents are kept, and what each month's folders are called. A change is proposed by one policy owner and approved by another.",
+      "remark": "Only the keys named here are changed in the browser; the rest of [organization.sbir] (the API address, the keywords, the number of topics, the research areas) stays as this overlay writes it.",
+      "fields": [
+        {
+          "name": "name",
+          "label": "What the organization calls this work",
+          "kind": "text",
+          "help": "It begins each batch's title, as in SBIR topics: December 2026."
+        },
+        {
+          "name": "lead",
+          "label": "Default owner",
+          "kind": "person",
+          "help": "Owns each month's batch and leads its review. They are in the SBIR lead group."
+        },
+        {
+          "name": "space",
+          "label": "Document space",
+          "kind": "text",
+          "help": "The private space that holds each month's batch and its submissions. It is made when it is not there."
+        },
+        {
+          "name": "templates_space",
+          "label": "Template space",
+          "kind": "text",
+          "help": "The private space the SBIR templates are kept in. It is made when it is not there."
+        },
+        {
+          "name": "topics_folder",
+          "label": "Name of the Topics folder",
+          "kind": "text",
+          "help": "Holds the month's batch. Topics when left empty."
+        },
+        {
+          "name": "submissions_folder",
+          "label": "Name of the Submissions folder",
+          "kind": "text",
+          "help": "Holds each submission, the package of documents the analyst agent fills for a topic. Submissions when left empty."
+        },
+        {
+          "name": "summary_template",
+          "label": "Title of the monthly summary template",
+          "kind": "text",
+          "help": "The controlled Word template a batch's Word document is made from: its latest released revision. SBIR monthly summary template when left empty."
+        }
+      ]
+    }
+  ],
+  "schemes": [
+    {
+      "id": "sbir",
+      "name": "SBIR agencies",
+      "description": "The agencies the SBIR solicitations come from (name and code): public facts, nothing about the people the organization serves. The batches and submissions are controlled documents, in the private SBIR document space."
+    }
+  ]
+}

@@ -225,7 +225,7 @@ All lanes are Sonnet, run in parallel, and each opens one PR into `sbir-submissi
 | L2 | types, views, pack.json; workflows and the fill skill | `overlays/openteams/{types,views,workflows,skills}/**`, `overlays/openteams/pack.json` |
 | L4 | fill scripts and hooks | `overlays/openteams/scripts/{sbir_fill,sbir_hooks,sbir_providers,sbir_guards,sbir_drafts,sbir_tell}.py` |
 | L5 | accept and clean-up | `overlays/openteams/scripts/{sbir_assign,sbir_release,sbir_pages,sbir_templates,sbir_config,sbir_summary,sbir_demo,demo,upgrades}.py` |
-| L6 | docs | `docs/openteams-sbir.md`, `AGENTS.md`, `docs/overlays.md`, `.claude/skills/add-overlay/**`, other docs naming proposals |
+| L6 | docs | `docs/sbir.md`, `AGENTS.md`, `docs/overlays.md`, `.claude/skills/add-overlay/**`, other docs naming proposals |
 
 After the integration:
 - L7a and L7b split `tests/test_openteams_sbir.py` between them;

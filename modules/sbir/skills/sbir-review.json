@@ -1,6 +1,6 @@
 {
   "remark": "organization_rules: a grant review is in no trade's words: the organization's own rules for its agents are about its trade",
-  "id": "openteams-sbir-review",
+  "id": "sbir-review",
   "title": "Review a month's new topics against what the company has done",
   "organization_rules": false,
   "instructions": [

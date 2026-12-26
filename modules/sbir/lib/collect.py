@@ -5,19 +5,18 @@ The tick is the only place that reaches SBIR.gov, and it runs outside any databa
 a workflow's actions run inside one, so none of them calls out. An outside error never raises out of it: a failed read is
 counted on the batch and tried again at the next tick, and after three in a row the batch says so in words
 (``fetch_error``), which ends its wait and asks the lead for the month's export. What is read so far is kept between ticks
-(the ``sbir_collect`` setting), a page at a time."""
+(the ``collect`` setting), a page at a time."""
 
-import types
 import json
 
-ACTOR = {"id": "tick:openteams.sbir-collect", "kind": "automation", "name": "SBIR.gov", "status": "active"}
+ACTOR = {"id": "tick:sbir.collect", "kind": "automation", "name": "SBIR.gov", "status": "active"}
 STATE = "sbir_collect"
 MAX_FOUND = 400          # topics held between ticks: more than any batch keeps (the table's own limit is 200)
 
 
 def _lb():
-    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 def _load(hub) -> dict:
@@ -116,12 +115,12 @@ def from_export(hub, batch: dict) -> dict:
 
 
 def act_load_export(engine, run, step, params, actor):
-    """``openteams.sbir-load-export``: the batch's ``loaded`` edge. Reads the attached export from the file store (a local read, so it
+    """``sbir.load-export``: the batch's ``loaded`` edge. Reads the attached export from the file store (a local read, so it
     is safe inside the transaction) and writes the same rows, counts and snapshot the clock's collection writes."""
     hub, ref = engine.hub, str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if not batch:
-        raise ValueError("openteams.sbir-load-export: the run is about a batch")
+        raise ValueError("sbir.load-export: the run is about a batch")
     out = write(hub, actor, ref, from_export(hub, batch))
     return {**out, "reference": ref, "summary": f"Read the export: {out['topics']} new topic(s)"
                                                 f"{', ' + str(out['left_out']) + ' left out' if out['left_out'] else ''}."}
@@ -288,7 +287,7 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
 
 
 def collect(hub, now) -> dict:
-    """``TICKS["openteams.sbir-collect"]``: for the oldest batch that is waiting (a draft, nothing read, no error), the next page from
+    """``TICKS["sbir.collect"]``: for the oldest batch that is waiting (a draft, nothing read, no error), the next page from
     SBIR.gov, or (``stand_in``) the invented topics at once."""
     waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None)
                       if b.get("status") == "draft" and not b.get("snapshot") and not b.get("fetch_error")),
@@ -314,7 +313,7 @@ def collect(hub, now) -> dict:
 
 # ------------------------------------------------------------------------------------------------ opening the month
 def act_open_batch(engine, run, step, params, actor):
-    """``openteams.sbir-open-batch``: the monthly workflow's one automation. Makes this month's batch ("SBIR topics: December 2026", the organization's ``name`` first, keeper:
+    """``sbir.open-batch``: the monthly workflow's one automation. Makes this month's batch ("SBIR topics: December 2026", the organization's ``name`` first, keeper:
     the lead the organization's settings name, when they hold the lead role; else the one person who holds it; else whoever started the run, when that is a lead; else the run stops and says so) in the Topics folder of the month's folder ("December 2026") of the organization's SBIR space (a document space found by its
     name or key, or made when it is not there; the month's folders, Topics, Proposals and Submissions, made with it), and does
     nothing when the clock starts it and the month already has one (a person's start always opens the month's next run, labelled -1, -2). The batch's own workflow starts with it, and the clock's collection fills it."""
@@ -347,14 +346,14 @@ def act_open_batch(engine, run, step, params, actor):
 
 
 def act_stop_collecting(engine, run, step, params, actor):
-    """``openteams.sbir-stop-collecting``: the batch's ``unread`` edge (the wait ended with nothing read, or with an error). The clock's
+    """``sbir.stop-collecting``: the batch's ``unread`` edge (the wait ended with nothing read, or with an error). The clock's
     collection works on a draft batch with no snapshot and no error, so a batch with none of those is given a true one: it
     stops asking, and a page that comes in late can no longer write topics on a batch the lead is about to load or close."""
     hub, cf = engine.hub, _lb().config
     ref = str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if not batch:
-        raise ValueError("openteams.sbir-stop-collecting: the run is about a batch")
+        raise ValueError("sbir.stop-collecting: the run is about a batch")
     _save(hub, {k: v for k, v in _load(hub).items() if k != batch["id"]})
     if batch.get("fetch_error") or batch.get("snapshot"):
         return {"summary": "Nothing more is asked of SBIR.gov for this batch."}

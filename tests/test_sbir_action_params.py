@@ -1,4 +1,4 @@
-"""Every action the OpenTeams overlay's scripts give declares its parameters (issue #28), so the workflow editor draws a
+"""Every action the SBIR module's code give declares its parameters (issue #28), so the workflow editor draws a
 typed form for it and a step is checked against it, and the overlay's own workflows pass that check."""
 
 import json
@@ -7,34 +7,34 @@ from types import SimpleNamespace
 
 from nova import pack as packmod
 
-OVERLAY = str(Path(__file__).resolve().parents[1] / "overlays" / "openteams")
+MODULE = Path(__file__).resolve().parents[1] / "modules" / "sbir"
 EXPECTED = {
-    "openteams.sbir-open-batch": [], "openteams.sbir-load-export": [], "openteams.sbir-stop-collecting": [],
-    "openteams.sbir-write-draft": ["title", "body", "assessments", "gaps", "agent", "by_kind", "outside"],
-    "openteams.sbir-keep-review": ["title", "body", "assessments", "gaps", "agent", "person", "outside", "blank"],
-    "openteams.sbir-fill-document": ["fields", "gaps", "notes", "figures", "left_blank", "by", "agent", "by_kind", "outside"],
-    "openteams.sbir-accept-batch": ["by"], "openteams.sbir-use-template": ["template", "strict"],
-    "openteams.sbir-new-template": ["start_from"], "openteams.sbir-tell": ["ref", "managers", "reason", "answer"],
-    "openteams.sbir-write-summary": ["how", "by", "reason"],
-    "openteams.sbir-pick-research": [], "openteams.sbir-write-research": ["overview", "gaps", "agent", "by_kind", "outside"],
-    "openteams.sbir-check-dossier": [], "openteams.sbir-without-dossier": [],
-    "openteams.sbir-write-dossier": ["argument", "risks", "contradictions", "decisions", "agent", "by_kind", "comment", "outside"],
-    "openteams.sbir-write-profile": ["profile", "gaps", "agent", "by_kind", "outside"],
-    "openteams.sbir-supersede-profile": ["by"],
-    "openteams.sbir-pick-research": [],
-    "openteams.sbir-write-research": ["overview", "gaps", "agent", "by_kind", "outside"],
-    "openteams.sbir-write-table": ["record", "file", "field", "columns", "key", "key_extra", "place", "heading", "size", "make"],
-    "openteams.sbir-read-assignees": ["record", "file", "field", "column", "group", "key", "key_extra", "title", "none", "missing",
+    "sbir.open-batch": [], "sbir.load-export": [], "sbir.stop-collecting": [],
+    "sbir.write-draft": ["title", "body", "assessments", "gaps", "agent", "by_kind", "outside"],
+    "sbir.keep-review": ["title", "body", "assessments", "gaps", "agent", "person", "outside", "blank"],
+    "sbir.fill-document": ["fields", "gaps", "notes", "figures", "left_blank", "by", "agent", "by_kind", "outside"],
+    "sbir.accept-batch": ["by"], "sbir.use-template": ["template", "strict"],
+    "sbir.new-template": ["start_from"], "sbir.tell": ["ref", "managers", "reason", "answer"],
+    "sbir.write-summary": ["how", "by", "reason"],
+    "sbir.pick-research": [], "sbir.write-research": ["overview", "gaps", "agent", "by_kind", "outside"],
+    "sbir.check-dossier": [], "sbir.without-dossier": [],
+    "sbir.write-dossier": ["argument", "risks", "contradictions", "decisions", "agent", "by_kind", "comment", "outside"],
+    "sbir.write-profile": ["profile", "gaps", "agent", "by_kind", "outside"],
+    "sbir.supersede-profile": ["by"],
+    "sbir.pick-research": [],
+    "sbir.write-research": ["overview", "gaps", "agent", "by_kind", "outside"],
+    "sbir.write-table": ["record", "file", "field", "columns", "key", "key_extra", "place", "heading", "size", "make"],
+    "sbir.read-assignees": ["record", "file", "field", "column", "group", "key", "key_extra", "title", "none", "missing",
                                       "refusal"],
-    "openteams.sbir-start-scoring": ["again", "after_changes"], "openteams.sbir-scoring-next": [], "openteams.sbir-leave-suggestions": [],
-    "openteams.sbir-pick-changes": [], "openteams.sbir-save-changes": ["changes", "done", "agent", "by_kind", "outside"],
-    "openteams.sbir-save-score": ["score", "why", "passages", "suggestions", "agent", "by_kind", "outside"],
+    "sbir.start-scoring": ["again", "after_changes"], "sbir.scoring-next": [], "sbir.leave-suggestions": [],
+    "sbir.pick-changes": [], "sbir.save-changes": ["changes", "done", "agent", "by_kind", "outside"],
+    "sbir.save-score": ["score", "why", "passages", "suggestions", "agent", "by_kind", "outside"],
 }
 
 
 def test_every_action_of_the_overlay_declares_its_parameters():
-    pack = packmod.load(OVERLAY)
-    own = {a for a in pack.actions if a.startswith("openteams.")}
+    pack = packmod.load(MODULE)
+    own = {a for a in pack.actions if a.startswith("sbir.")}
     assert own == set(EXPECTED)
     for action in sorted(own):
         specs, _ = pack.action_param_specs(action)
@@ -55,13 +55,13 @@ def _steps(node):
 
 
 def test_the_overlay_s_own_workflows_give_only_the_parameters_declared():
-    """Each openteams.sbir-* automation of the overlay's workflows: a name the action does not have, one it needs and is
+    """Each sbir.* automation of the overlay's workflows: a name the action does not have, one it needs and is
     not given, or a literal of the wrong type, is a problem named by its step."""
-    pack = packmod.load(OVERLAY)
+    pack = packmod.load(MODULE)
     seen, problems = 0, []
-    for path in sorted(Path(OVERLAY, "workflows").glob("*.json")):
+    for path in sorted(Path(MODULE, "workflows").glob("*.json")):
         for node in _steps(json.loads(path.read_text())):
-            if node["action"].startswith("openteams."):
+            if node["action"].startswith("sbir."):
                 seen += 1
                 step = SimpleNamespace(action=node["action"], params=node.get("params") or {})
                 problems += pack._param_problems(step, path.name)

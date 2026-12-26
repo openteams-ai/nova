@@ -4,8 +4,8 @@ A list field typed into a form was cut at every comma as well as every line, so 
 the hand-in was refused with a 422. Now each line is one answer, whole."""
 import re
 
-from test_openteams_sbir import AGENT, firm, read, web  # noqa: F401  (the fixtures and helpers shared with the batch tests)
-from test_openteams_sbir_submission import accepted, fill_loop, left_of, open_item, pf, running, word_field
+from test_sbir import AGENT, firm, read, web  # noqa: F401  (the fixtures and helpers shared with the batch tests)
+from test_sbir_submission import accepted, fill_loop, left_of, open_item, pf, running, word_field
 from test_web import browser, passphrase
 
 COMMAS = "{} (kept whole, with commas, and a second clause)."
@@ -29,7 +29,7 @@ def _to_the_cover_sheet(firm):
     (the cover sheet, with prose) goes up to people too. (the submission's ref, the open item of that chunk)."""
     ref, iid = _given_up(firm)
     shown = _shown(firm, ref)
-    answers = firm.pack.standins["openteams-sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
+    answers = firm.pack.standins["sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
     firm.engine.complete(firm.member("chloe"), iid, {"fields": answers, "gaps": ""})
     nxt = open_item(firm, running(firm, ref), "fill")
     assert nxt, "the next chunk's fill step is not open"

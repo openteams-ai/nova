@@ -14,7 +14,6 @@ section says a source could not be confirmed. The agent is told of them once fir
 import hashlib
 import json
 import re
-import types
 
 STEP = "research"                  # the work item's step in the batch's workflow
 GROUP = "sbir-researcher"
@@ -48,8 +47,8 @@ PRIVATE = re.compile("[\ue000-\uf8ff]")   # characters nobody writes: they are u
 
 
 def _lb():
-    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 # ---------------------------------------------------------------------------------------------------- which topics
@@ -95,12 +94,12 @@ def why_not(hub, batch: dict) -> str:
 
 
 def act_pick_research(engine, run, step, params, actor):
-    """``openteams.sbir-pick-research``: after the lead kept the review, how many topics are to be researched on the web: ``{"topics": n}``. With
+    """``sbir.pick-research``: after the lead kept the review, how many topics are to be researched on the web: ``{"topics": n}``. With
     none (:func:`why_not`) the batch goes straight on to its assigning, and a comment on it says that no research was made, and why."""
     hub, ref = engine.hub, str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if batch is None:
-        raise ValueError("openteams.sbir-pick-research: the run is about a batch")
+        raise ValueError("sbir.pick-research: the run is about a batch")
     why = why_not(hub, batch)
     if why:
         said = f"No topic was researched on the web: {why}."
@@ -116,7 +115,7 @@ def act_pick_research(engine, run, step, params, actor):
 
 
 def provide_topics(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-research-topics"]``: the topics to research, one element for each (the step says ``in_parts`` over
+    """``PROVIDERS["sbir-research-topics"]``: the topics to research, one element for each (the step says ``in_parts`` over
     ``topics``, keyed by ``section``): ``{"topics": [{"topic", "section", "text"}], "count": n, "shown": [names], "truncated": False}``.
 
     The text is only what the agency published, from the batch's own copy of it: the topic, its solicitation, agency, dates and
@@ -260,7 +259,7 @@ def _one(text) -> str:
 
 
 def guard_research(values, ctx, hub=None) -> list[str]:
-    """``GUARDS["openteams-sbir-research"]``: the researcher's answer. Each problem is said once (``fields.ONCE``), so the agent corrects
+    """``GUARDS["sbir-research"]``: the researcher's answer. Each problem is said once (``fields.ONCE``), so the agent corrects
     what it can and is not kept from finishing: whatever is still wrong then is taken out when Nova writes the document. A person who
     finishes the step in its place is refused nothing."""
     from nova.fields import ONCE
@@ -355,7 +354,7 @@ def appended(word, data: bytes, markdown: str, link=None) -> bytes:
 
 
 def act_write_research(engine, run, step, params, actor):
-    """``openteams.sbir-write-research``: the unread automation of the edge out of the research (``UNREAD`` in ``sbir_hooks.py``). What the
+    """``sbir.write-research``: the unread automation of the edge out of the research (``UNREAD`` in ``pack.py``). What the
     researcher kept for each topic goes to the end of the batch's Word document as a part of its own (:data:`HEADING`) while the
     batch is a draft, under a note that an agent which reads the web wrote it and that no person has checked it; the review and the
     topics table with its Assignee drop-downs are not touched, and what people have open in the office editor is saved first. The same
@@ -366,7 +365,7 @@ def act_write_research(engine, run, step, params, actor):
     ref = str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if batch is None:
-        raise ValueError("openteams.sbir-write-research: the run is about a batch")
+        raise ValueError("sbir.write-research: the run is about a batch")
     opened = opened_in(engine, run)
     sections = sections_of(engine, run, batch, opened)
     by_person = str(params.get("by_kind") or "") == "person"

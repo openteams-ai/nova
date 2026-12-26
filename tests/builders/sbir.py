@@ -4,7 +4,7 @@ Word template, released by two different people. It makes no batch: the lead sta
 for tests only; the SBIR stand-in (``tests/builders/sbir_standin.py``) is the topic feed the tests collect from, put in place
 by ``stand_in`` (``use_standin``).
 
-Call ``build`` through ``snapshot_hub`` (``openteams_org``)."""
+Call ``build`` through ``snapshot_hub`` (``sbir_org``)."""
 
 import re
 import types
@@ -254,11 +254,11 @@ def build(hub) -> None:
     global scripts
     from nova.hub import Invalid
     try:
-        hub.install("openteams")
+        hub.install(str(ORG))
     except Invalid as exc:
         raise AssertionError(f"{exc}: {exc.problems}") from None
     scripts = hub.pack.scripts
-    from openteams_people import add_people   # the overlay names no person: the test organization's are invented here
+    from sbir_people import add_people   # the overlay names no person: the test organization's are invented here
     add_people(hub)
     make(hub)
     use_standin(hub)
@@ -286,7 +286,7 @@ def make(hub) -> None:
     for role in ("sbir-lead", "sbir-manager", "sbir-sme", "document-controller"):
         _grant(hub, role, owners if role != "sbir-sme" else people)
     lead = next((m for m in _holders(hub, "sbir-lead") if m["id"] == cfg["lead"]), None) or _holders(hub, "sbir-lead")[0]
-    me = {"id": "pack:openteams-sbir", "kind": "automation", "name": "Test set-up", "status": "active"}
+    me = {"id": "pack:sbir-tests", "kind": "automation", "name": "Test set-up", "status": "active"}
     _agencies(hub, me, cfg, lead)
     maker = next(iter(_holders(hub, "document-controller")), None)
     if maker is not None:   # the document space each batch and its submissions are kept in (a document controller makes a space)
@@ -297,7 +297,7 @@ def make(hub) -> None:
     make_released(hub, cfg)   # the Word template a batch's file is made from, released by two people
 
 
-def openteams_org(monkeypatch):
+def sbir_org(monkeypatch):
     """The shipped OpenTeams overlay (SBIR on dms) with the test organization's invented SBIR set-up (``build``: the
     agencies, the two SBIR spaces, the released summary template) and the test topic feed, under the one snapshot key
     ``openteams:org``: every file that wants it calls this, so whichever runs first on a worker builds the same hub (no
@@ -307,6 +307,6 @@ def openteams_org(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    h = snapshot_hub("openteams:org", "openteams", build)
+    h = snapshot_hub("sbir:org", str(ORG), build)
     use_standin(h)
     return h

@@ -1,7 +1,7 @@
 {
   "remark": [
     "An SBIR template: a kind of document control's Template that says which agency and phase it is for. It is drafted, reviewed, released, revised and filled in as any template is;",
-    "the two things it adds are its agency and its phase. A submission (openteams-sbir-submission, state Finding the template) is made from the released one for the topic's agency and phase, else the one for the agency",
+    "the two things it adds are its agency and its phase. A submission (sbir-submission, state Finding the template) is made from the released one for the topic's agency and phase, else the one for the agency",
     "that agency is part of (same phase). There is no general fallback: a template that names no agency and phase is never used by itself, and a submission with none waits in Template missing, where its lead makes a new one (a draft copy, to revise, review and release) or chooses a released template. A topic whose row names no phase is a Phase I one.",
     "extends: a kind of Template: its states, locks, release signature and access are the template's; its workflow is dms-template",
     "agency, phase: both required, so no SBIR template is for no one; two released templates for one agency and phase are refused when a batch is accepted (a topic must have one answer), so revise the one in use instead of releasing a second; one for each phase of the same agency is fine",

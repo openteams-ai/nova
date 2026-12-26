@@ -1,6 +1,6 @@
 {
   "remark": "organization_rules: a grant submission is in no trade's words: the organization's own rules for its agents are about its trade",
-  "id": "openteams-sbir-improve",
+  "id": "sbir-improve",
   "title": "Make the changes a review of the submission left for the agent",
   "organization_rules": false,
   "instructions": [

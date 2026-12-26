@@ -4,15 +4,16 @@ at send for review), the portal parts become the submission's checklist (the tab
 lacks or has out of order are said in a comment. With no profile in force the submission is made as before, with a comment saying so."""
 import pytest
 
+from builders.sbir import sbir_code
 from conftest import quiet
 from nova.agents.runner import run_all_local
 
 from nova import office_write
-from test_openteams_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
+from test_sbir import (  # noqa: F401  (the fixtures and helpers shared with the batch tests)
     accept, agency_templates, assign_topics, decide, firm, kept, read, refused, run_of, released_submission_template, space_page, stop, submissions,
 )
-from test_openteams_sbir_submission import SMES, comments_on
-from test_openteams_sbir_agency_templates import A, B, topics
+from test_sbir_submission import SMES, comments_on
+from test_sbir_agency_templates import A, B, topics
 
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}   # a test made profile is in force at once, as a seed is
 NO_PROFILE = "No solicitation record was in force"
@@ -57,9 +58,9 @@ def batch(h, numbers=(A, B)):
 
 
 def decide_accept(h, ref):
-    got = decide(h, "priya", ref, "openteams-sbir-batch", "assign", "accept")
+    got = decide(h, "priya", ref, "sbir-batch", "assign", "accept")
     run_all_local(h, log=quiet)
-    r = run_of(h, ref, "openteams-sbir-batch")
+    r = run_of(h, ref, "sbir-batch")
     print("RUN", stop(h, ref), r["status"], {k: str(v)[:400] for k, v in r["steps"].items() if k in ("assign", "find", "make", "choices")})
     # the accept's steps (find, make) run as the workflow's own
     return got
@@ -74,7 +75,7 @@ def ref_of(p):
 
 
 def test_the_smallest_and_largest_font_size_go_to_the_limits_and_a_largest_below_the_smallest_is_said(firm):
-    sol = firm.pack.scripts.sbir_solicitation
+    sol = sbir_code(firm).solicitation
     assert sol.limits_for({"font_size": 11, "font_size_max": 12}, "I")["format"] == {"font": None, "size": 11, "size_max": 12, "margins_in": None}
     assert sol.limits_for({"font_size": 11}, "I")["format"]["size_max"] is None
     got, problems = sol.parse({"font_size": 11, "font_size_max": 12})
@@ -103,7 +104,7 @@ def test_withdrawn_submissions_do_not_count_toward_the_cap_and_live_ones_do(firm
     ref = batch(h, (A,))
     number = number_of(h, ref, A)
     profile(h, number, max_proposals=1)
-    cap = h.pack.scripts.sbir_assign.cap_problems
+    cap = sbir_code(h).assign.cap_problems
     row = [r for r in read(h, ref)["topics"] if r["topic_number"] == A][0]
     assert cap(h, [row]) == []
     made = h.records.create("SbirPackage", {"resourceType": "SbirPackage", "title": "x", "topic_number": "X-1", "solicitation_number": number, "status": "drafting"})

@@ -116,7 +116,7 @@ def rules(tables) -> str:
 
 
 def provide(engine, run, step, member) -> dict:
-    """``PROVIDERS["openteams-sbir-facts"]``: the workbook's tabs as the fill is given them (see the top of this file):
+    """``PROVIDERS["sbir-facts"]``: the workbook's tabs as the fill is given them (see the top of this file):
     ``{"found": bool, "key", "revision", "profile", "compliance", "past_performance", "capability_statements", "rules", "note",
     "problem"}``. The same at every chunk of a submission's fill, so it is not ``per_visit``. Read for the submission's SME."""
     hub = engine.hub
@@ -139,6 +139,3 @@ def provide(engine, run, step, member) -> dict:
     return {"found": True, "key": found["key"], "revision": found.get("revision"),
             "profile": whole(tables, PROFILE, CAPS[PROFILE]), "compliance": whole(tables, COMPLIANCE, CAPS[COMPLIANCE], unknown=True),
             "past_performance": past, "capability_statements": capability(tables, ids, marked), "rules": rules(tables), "note": NOTE}
-
-
-PROVIDERS = {"openteams-sbir-facts": provide}

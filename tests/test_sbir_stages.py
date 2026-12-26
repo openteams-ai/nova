@@ -6,7 +6,7 @@ import html
 import re
 
 from conftest import M
-from test_openteams_sbir import WF, accept, assign_topics, decide, firm, fielded_submission_template, filled, kept, pref, web  # noqa: F401 - firm and web are fixtures
+from test_sbir import WF, accept, assign_topics, decide, firm, fielded_submission_template, filled, kept, pref, web  # noqa: F401 - firm and web are fixtures
 from test_web import call, token
 
 

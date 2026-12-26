@@ -1,6 +1,6 @@
 {
   "remark": "organization_rules: a researcher that must know nothing of the company is given none of its rules either",
-  "id": "openteams-sbir-research",
+  "id": "sbir-research",
   "title": "Research solicitation topics on the web",
   "organization_rules": false,
   "instructions": [

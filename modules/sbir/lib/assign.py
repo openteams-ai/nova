@@ -2,16 +2,15 @@
 
 Each topic of the batch is a row of the table in its Word document, with the analyst's fit, whether it recommends the topic and why,
 once the lead kept its review. The lead picks a person in the Assignee drop-down of each topic to pursue (the people who hold
-``sbir-sme``: the list offers no one else). Accepting the batch (``openteams.sbir-accept-batch``) comes after the edge's
-``openteams.sbir-read-assignees``, which read those choices into the ``assignee`` of each row of the batch's ``topics`` and refused, in words
+``sbir-sme``: the list offers no one else). Accepting the batch (``sbir.accept-batch``) comes after the edge's
+``sbir.read-assignees``, which read those choices into the ``assignee`` of each row of the batch's ``topics`` and refused, in words
 naming the topic, a choice that is wrong (the edge's params say which; ``guards.decision`` says it before the lead's decision is
 taken): each topic with an assignee becomes one SBIR submission (an ``SbirPackage``, that person its SME), made with no documents, the
-submission is written into its row, and the edge's ``openteams.sbir-write-table`` then writes each submission's key into the table's Submission
-column. The submission's own workflow starts at once, at its "Finding the template" state: ``openteams.sbir-use-template`` makes its documents
+submission is written into its row, and the edge's ``sbir.write-table`` then writes each submission's key into the table's Submission
+column. The submission's own workflow starts at once, at its "Finding the template" state: ``sbir.use-template`` makes its documents
 from the released template of its agency and phase, or the submission waits in "Template missing" for a person (``act_use_template``)."""
 
 import re
-import types
 
 from nova import schema
 
@@ -20,8 +19,8 @@ NOT_ACCEPTED = "Not accepted, the batch is still open."
 
 
 def _lb():
-    """The overlay's SBIR scripts by their short names (``config``, ``source``...)."""
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})   # noqa: F821
+    """The module\'s own code by name (``config``, ``source``...)."""
+    return lib   # noqa: F821
 
 
 # ----------------------------------------------------------------------------------------------------- accepting
@@ -197,7 +196,7 @@ def _place(container: str) -> dict:
 
 
 def act_accept_batch(engine, run, step, params, actor):
-    """``openteams.sbir-accept-batch``: the accept edge of the batch. Refuses in words what the rules above refuse (the proposal cap of a
+    """``sbir.accept-batch``: the accept edge of the batch. Refuses in words what the rules above refuse (the proposal cap of a
     solicitation, two released templates for one agency and phase), and makes one SBIR submission for each assigned topic: an ``SbirPackage``
     kept in the Submissions folder of the batch's month, whose own fields come from the batch's row (its topic, fit and reason; ``sme`` the
     assignee, who also keeps it; ``lead`` the person who made the accept move (the batch's keeper when no person did), who submits it;
@@ -211,7 +210,7 @@ def act_accept_batch(engine, run, step, params, actor):
     ref = str(run.get("record") or "")
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if not batch:
-        raise ValueError("openteams.sbir-accept-batch: the run is about a batch")
+        raise ValueError("sbir.accept-batch: the run is about a batch")
     lb = _lb()
     ids = lb.source.row_ids(batch.get("topics") or [])
     picks = [(k, str(r["assignee"]), ids[k]) for k, r in enumerate(batch.get("topics") or []) if r.get("assignee")]
@@ -272,7 +271,7 @@ def row_of(pkg: dict) -> dict:
 
 
 def guard_pick(values, ctx, hub=None):
-    """``GUARDS["openteams-sbir-template"]``: the lead's answer in Template missing. "Use this template" must name a template with a released
+    """``GUARDS["sbir-template"]``: the lead's answer in Template missing. "Use this template" must name a template with a released
     revision (a draft, a withdrawn one or one never released is refused, in words); the other moves have no rule of their own."""
     if hub is None or str((values or {}).get("outcome") or "") != "use-this":
         return []
@@ -287,7 +286,7 @@ def guard_pick(values, ctx, hub=None):
 
 
 def act_use_template(engine, run, step, params, actor):
-    """``openteams.sbir-use-template``: makes a submission's documents, into the package it already is, from a released template. The template
+    """``sbir.use-template``: makes a submission's documents, into the package it already is, from a released template. The template
     is the param ``template`` (a lead's choice: any released Template), else the rule's (``template_for``: the SbirTemplate for the
     submission's agency and phase, else its parent agency's). With none found it writes a comment on the submission saying which
     agency and phase have no released template, makes nothing and answers ``found`` false (``strict`` raises instead, so the edge's
@@ -299,7 +298,7 @@ def act_use_template(engine, run, step, params, actor):
     ref = str(run.get("record") or "")
     pkg = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirPackage/") else None
     if pkg is None:
-        raise ValueError("openteams.sbir-use-template: the run is about an SBIR submission")
+        raise ValueError("sbir.use-template: the run is about an SBIR submission")
     key = hub.key_of(ref) or ref
     if pkg.get("made_from"):
         return {"found": True, "package": ref, "template": schema.ref_of(pkg["made_from"]), "summary": f"{key} already has its documents."}
@@ -349,7 +348,7 @@ TEMPLATE = "SBIR submission template"   # the general template a new one starts 
 
 
 def act_new_template(engine, run, step, params, actor):
-    """``openteams.sbir-new-template``: the lead's "Make a new template" in Template missing. Makes a draft ``SbirTemplate`` in the SBIR
+    """``sbir.new-template``: the lead's "Make a new template" in Template missing. Makes a draft ``SbirTemplate`` in the SBIR
     Templates space, for the submission's agency and phase, titled "<agency> Phase <X> submission template" and kept by the lead: a copy
     of the released revision of ``start_from`` (any released template), else of the released general "SBIR submission template", else
     empty (document control's ``copy_tree``, ``use`` mode). The template's own workflow (dms-template) then gives the lead the draft to
@@ -361,7 +360,7 @@ def act_new_template(engine, run, step, params, actor):
     ref = str(run.get("record") or "")
     pkg = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirPackage/") else None
     if pkg is None:
-        raise ValueError("openteams.sbir-new-template: the run is about an SBIR submission")
+        raise ValueError("sbir.new-template: the run is about an SBIR submission")
     dms = next(m.module for m in hub.pack.modules if m.id == "dms").lib
     row = row_of(pkg)
     phase = phase_of(row.get("phase"))

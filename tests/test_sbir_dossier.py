@@ -2,7 +2,7 @@
 web and in the company's documents, Nova saves its notes on the submission as one internal Word document that no person has checked, and
 each chunk of the fill is given what bears on it.
 
-The firm, its people and the stand-in models are those of ``test_openteams_sbir``; the web is a table of invented pages, and nothing leaves
+The firm, its people and the stand-in models are those of ``test_sbir``; the web is a table of invented pages, and nothing leaves
 this machine."""
 import json
 import re
@@ -16,8 +16,8 @@ from nova.agents.runner import run_all_local
 from nova.fields import ONCE
 from nova.hub import Denied
 from nova.models import build_prompt
-from test_openteams_sbir import AGENT, NOON, WF, accept, assign_topics, company_documents, decide, firm, kept, read, run_of, settings_with, web, word_lib  # noqa: F401
-from test_openteams_sbir_submission import SMES, accepted, approve, fill_loop, open_item, release, running, stage, to_review
+from test_sbir import AGENT, NOON, WF, accept, assign_topics, company_documents, decide, firm, kept, read, run_of, settings_with, web, word_lib  # noqa: F401
+from test_sbir_submission import SMES, accepted, approve, fill_loop, open_item, release, running, stage, to_review
 from test_web import call, token
 
 TOPIC = "DEMO-C01-01"
@@ -91,7 +91,7 @@ def answers(h, monkeypatch, notes=None, answer=None):
         monkeypatch.setattr(d, "_standin_notes", lambda el, *a: notes(el["area"], inner(el, *a)))
     if answer:
         said = d.answer_standin
-        monkeypatch.setitem(h.pack.standins, "openteams-sbir-dossier", lambda ctx: {**said(ctx), "answer": answer(ctx, said(ctx)["answer"])})
+        monkeypatch.setitem(h.pack.standins, "sbir-dossier", lambda ctx: {**said(ctx), "answer": answer(ctx, said(ctx)["answer"])})
 
 
 def by_hand(h, ref, by="ethan", **out):
@@ -101,8 +101,8 @@ def by_hand(h, ref, by="ethan", **out):
 
 def given_to_the_fill(h, monkeypatch):
     """What each chunk of the fill is given, in order, as the model is shown it."""
-    seen, fill = [], h.pack.standins["openteams-sbir-fill"]
-    monkeypatch.setitem(h.pack.standins, "openteams-sbir-fill", lambda ctx: (seen.append(ctx["context"]), fill(ctx))[1])
+    seen, fill = [], h.pack.standins["sbir-fill"]
+    monkeypatch.setitem(h.pack.standins, "sbir-fill", lambda ctx: (seen.append(ctx["context"]), fill(ctx))[1])
     return seen
 
 
@@ -123,19 +123,19 @@ def test_a_submission_is_researched_area_by_area_and_the_notes_are_saved_on_it_b
     assert [text.index(f"\n{n}\n") for n in names] == sorted(text.index(f"\n{n}\n") for n in names)
     assert "The strongest argument" in text and "8 area(s) were looked at" in text and PAGE in text and re.search(r"document [A-Z]+-\d", text)
     assert UNREAD_NOTE in text and "never sent to the agency" in text and UNREAD_NOTE in pkg["dossier_note"] and "8 of 8 areas were finished" in pkg["dossier_note"]
-    assert len(seen) > 1 and all(c["provider:openteams-sbir-dossier"]["found"] for c in seen)            # every chunk of the fill is given it
+    assert len(seen) > 1 and all(c["provider:sbir-dossier"]["found"] for c in seen)            # every chunk of the fill is given it
     searches = [q for kind, q in team.net.asked if kind == "search"]
     assert len(searches) == 1 and searches[0] in team._lib.providers.provide_topic(team.engine, run, None, None)["topic"]   # the topic's public words
 
 
 def test_each_area_is_given_the_topic_what_is_asked_of_it_and_both_the_web_and_the_company_s_documents(team, monkeypatch):
     seen = {}
-    inner = team.pack.standins["research:openteams-sbir-dossier"]
+    inner = team.pack.standins["research:sbir-dossier"]
 
     def watch(ctx):
         seen.setdefault(ctx["part"]["key"], (ctx["context"]["element"], set(ctx["tools"])))
         return inner(ctx)
-    monkeypatch.setitem(team.pack.standins, "research:openteams-sbir-dossier", watch)
+    monkeypatch.setitem(team.pack.standins, "research:sbir-dossier", watch)
     researched(team, fielded=True)
     assert list(seen) == [f"dossier: {a}" for a in AREAS]
     for el, tools in seen.values():
@@ -179,7 +179,7 @@ def test_areas_with_no_working_search_are_named_at_the_top_of_the_document_and_a
         assert "No web search worked" not in read(team, ref)["dossier_note"] + words_of(team, ref)
         return
     assert said in read(team, ref)["dossier_note"] and said in words_of(team, ref).split("The research in short")[0]
-    assert said in provided(team, ref, "openteams-sbir-dossier")["about"] and len(tries) == 3
+    assert said in provided(team, ref, "sbir-dossier")["about"] and len(tries) == 3
 
 
 def test_an_element_never_passes_the_step_s_own_limit_and_the_topic_gives_way_with_a_mark(team, monkeypatch):
@@ -227,11 +227,11 @@ def test_with_no_web_or_nobody_to_do_it_the_submission_goes_straight_to_its_fill
     elif case == "search":
         monkeypatch.delenv("NOVA_SEARCH_URL")
     web_access.forget_tools()
-    from test_openteams_sbir import released_submission_template
-    from test_openteams_sbir_submission import standin_analyst
+    from test_sbir import released_submission_template
+    from test_sbir_submission import standin_analyst
     standin_analyst(team)
     if case == "agent":
-        team.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["openteams-sbir-review", "openteams-sbir-fill"]}})
+        team.db.members.set(AGENT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-review", "sbir-fill"]}})
     if case == "areas":
         settings_with(team, research_areas=[])
     released_submission_template(team)
@@ -241,8 +241,8 @@ def test_with_no_web_or_nobody_to_do_it_the_submission_goes_straight_to_its_fill
     assert stage(team, ref) == "filling" and run_of(team, ref, WF)["steps"].get("dossier", {}).get("state") in (None, "pending", "skipped")
     pkg = read(team, ref)
     assert pkg["dossier_note"].startswith("No deep research was made: ") and why in pkg["dossier_note"] and not pkg.get("dossier")
-    assert provided(team, ref, "openteams-sbir-dossier") == {"found": False, "about": pkg["dossier_note"]}
-    assert provided(team, ref, "openteams-sbir-dossier-notes") == {"found": False}
+    assert provided(team, ref, "sbir-dossier") == {"found": False, "about": pkg["dossier_note"]}
+    assert provided(team, ref, "sbir-dossier-notes") == {"found": False}
     assert not team.net.asked
 
 
@@ -253,11 +253,11 @@ def test_an_area_the_agent_could_not_finish_is_listed_and_the_others_go_on(team,
     text, pkg = words_of(team, ref), read(team, ref)
     assert "7 of 8 areas were finished; not finished: Competitors and existing products." in pkg["dossier_note"]
     assert "Competitors and existing products: without what speaks against it, what the proposal should say, and where" in text.split("Areas not finished")[1]
-    assert stage(team, ref) == "drafting" and "without" in provided(team, ref, "openteams-sbir-dossier")["unfinished"]
+    assert stage(team, ref) == "drafting" and "without" in provided(team, ref, "sbir-dossier")["unfinished"]
 
 
 def test_research_the_agent_passed_up_goes_to_the_sme_who_goes_on_and_what_it_had_kept_is_saved(team, monkeypatch):
-    monkeypatch.setitem(team.pack.standins, "openteams-sbir-dossier", lambda ctx: {"answer": {}, "escalate": True, "reason": "It cannot weigh this."})
+    monkeypatch.setitem(team.pack.standins, "sbir-dossier", lambda ctx: {"answer": {}, "escalate": True, "reason": "It cannot weigh this."})
     ref = started(team, fielded=True)
     run_all_local(team, log=quiet)
     item = open_item(team, running(team, ref), "dossier")
@@ -268,13 +268,13 @@ def test_research_the_agent_passed_up_goes_to_the_sme_who_goes_on_and_what_it_ha
     assert stage(team, ref) == "filling" and "8 of 8 areas" in read(team, ref)["dossier_note"] and PAGE in words_of(team, ref)
     assert "The agent did not write this." in words_of(team, ref)
     fill_loop(team, ref)
-    assert given and all("Lead with the open licence." in c["provider:openteams-sbir-dossier"]["about"] for c in given)   # the SME's words reach the fill
+    assert given and all("Lead with the open licence." in c["provider:sbir-dossier"]["about"] for c in given)   # the SME's words reach the fill
 
 
 def test_the_sme_can_ask_the_agent_again(team, monkeypatch):
     say = {"up": True}
-    inner = team.pack.standins["openteams-sbir-dossier"]
-    monkeypatch.setitem(team.pack.standins, "openteams-sbir-dossier", lambda ctx: {"answer": {}, "escalate": True, "reason": "No."} if say["up"] else inner(ctx))
+    inner = team.pack.standins["sbir-dossier"]
+    monkeypatch.setitem(team.pack.standins, "sbir-dossier", lambda ctx: {"answer": {}, "escalate": True, "reason": "No."} if say["up"] else inner(ctx))
     ref = started(team)
     run_all_local(team, log=quiet)
     say["up"] = False
@@ -286,7 +286,7 @@ def test_the_sme_can_ask_the_agent_again(team, monkeypatch):
 def test_research_stopped_in_the_middle_of_an_area_goes_on_there_and_finished_areas_cost_nothing_again(team, monkeypatch):
     class Stopped(BaseException):
         """The runner's process ends: nothing after it runs."""
-    asked, inner = [], team.pack.standins["research:openteams-sbir-dossier"]
+    asked, inner = [], team.pack.standins["research:sbir-dossier"]
 
     def area(ctx):
         n = ctx["part"]["index"]
@@ -294,7 +294,7 @@ def test_research_stopped_in_the_middle_of_an_area_goes_on_there_and_finished_ar
         if asked.count(n) == 2 and n == 4 and len(set(asked)) == 4:
             raise Stopped
         return inner(ctx)
-    monkeypatch.setitem(team.pack.standins, "research:openteams-sbir-dossier", area)
+    monkeypatch.setitem(team.pack.standins, "research:sbir-dossier", area)
     ref = started(team)
     with pytest.raises(Stopped):
         run_all_local(team, log=quiet)
@@ -308,9 +308,9 @@ def test_research_stopped_in_the_middle_of_an_area_goes_on_there_and_finished_ar
 @pytest.mark.parametrize("whole", [True, False])
 def test_an_area_the_sme_names_is_researched_again_and_the_others_are_not(team, monkeypatch, whole):
     say, worked = {"up": True, "round": 1}, []
-    inner, area = team.pack.standins["openteams-sbir-dossier"], team.pack.standins["research:openteams-sbir-dossier"]
-    monkeypatch.setitem(team.pack.standins, "openteams-sbir-dossier", lambda ctx: {"answer": {}, "escalate": True, "reason": "No."} if say["up"] else inner(ctx))
-    monkeypatch.setitem(team.pack.standins, "research:openteams-sbir-dossier", lambda ctx: (worked.append((ctx["part"]["key"], ctx["context"]["element"].get("again"))), area(ctx))[1])
+    inner, area = team.pack.standins["sbir-dossier"], team.pack.standins["research:sbir-dossier"]
+    monkeypatch.setitem(team.pack.standins, "sbir-dossier", lambda ctx: {"answer": {}, "escalate": True, "reason": "No."} if say["up"] else inner(ctx))
+    monkeypatch.setitem(team.pack.standins, "research:sbir-dossier", lambda ctx: (worked.append((ctx["part"]["key"], ctx["context"]["element"].get("again"))), area(ctx))[1])
     answers(team, monkeypatch, notes=lambda name, n: {k: f"{v} ROUND-{say['round']}" for k, v in n.items() if whole or say["round"] == 1 or k != "use"})
     ref = started(team)
     run_all_local(team, log=quiet)
@@ -364,8 +364,8 @@ def test_research_that_cannot_be_saved_goes_to_the_sme_who_tries_again_or_goes_o
     assert stage(team, ref) == "dossier-failed" and open_item(team, run, "unsaved")["assignee"] == "ethan" and not read(team, ref).get("dossier")
     monkeypatch.setattr(word, "document", made)
     asked, given, again = len(team.net.asked), given_to_the_fill(team, monkeypatch), []
-    inner = team.pack.standins["openteams-sbir-dossier"]
-    monkeypatch.setitem(team.pack.standins, "openteams-sbir-dossier", lambda ctx: (again.append(ctx["context"]), inner(ctx))[1])
+    inner = team.pack.standins["sbir-dossier"]
+    monkeypatch.setitem(team.pack.standins, "sbir-dossier", lambda ctx: (again.append(ctx["context"]), inner(ctx))[1])
     decide(team, "ethan", ref, WF, "unsaved", way, comment="Mind the licence question.")
     fill_loop(team, ref)
     pkg = read(team, ref)
@@ -379,7 +379,7 @@ def test_research_that_cannot_be_saved_goes_to_the_sme_who_tries_again_or_goes_o
 
 
 def test_an_agent_that_kept_nothing_at_all_is_not_taken_for_research(team, monkeypatch):
-    monkeypatch.setitem(team.pack.standins, "research:openteams-sbir-dossier", lambda ctx: {"text": "Nothing."})
+    monkeypatch.setitem(team.pack.standins, "research:sbir-dossier", lambda ctx: {"text": "Nothing."})
     ref = started(team)
     run_all_local(team, log=quiet)
     assert stage(team, ref) == "dossier-failed" and not read(team, ref).get("dossier_note")
@@ -388,7 +388,7 @@ def test_an_agent_that_kept_nothing_at_all_is_not_taken_for_research(team, monke
 # ------------------------------------------------------------------------------------------------------ what may be cited
 def asks_awards(h, monkeypatch):
     """The area on awards asks the public award records too, and cites the address they gave."""
-    inner = h.pack.standins["research:openteams-sbir-dossier"]
+    inner = h.pack.standins["research:sbir-dossier"]
 
     def ask(ctx):
         if ctx["part"]["key"] != "dossier: awards":
@@ -400,7 +400,7 @@ def asks_awards(h, monkeypatch):
             if c["args"].get("part") == "findings":
                 c["args"]["text"] += f" An award of $150,000 ({AWARD})."
         return out
-    monkeypatch.setitem(h.pack.standins, "research:openteams-sbir-dossier", ask)
+    monkeypatch.setitem(h.pack.standins, "research:sbir-dossier", ask)
 
 
 def test_an_address_the_public_award_records_gave_may_be_cited(team, monkeypatch):
@@ -433,7 +433,7 @@ def test_an_address_not_opened_and_a_document_not_shown_are_said_once_then_taken
 
 def test_a_person_s_answer_is_refused_nothing_and_an_agent_s_problems_are_all_said_only_once(team):
     ref = started(team)
-    guard, run = team.pack.guards["openteams-sbir-dossier"], run_of(team, ref, WF)
+    guard, run = team.pack.guards["sbir-dossier"], run_of(team, ref, WF)
     ctx = {"run": {"id": run["id"], "record": ref}, "step": {"id": "dossier"}}
     assert guard({}, {**ctx, "by": {"id": "ethan", "kind": "person"}}, team) == []
     got = guard({"argument": "x" * 4000}, {**ctx, "by": {"id": AGENT, "kind": "agent"}}, team)
@@ -450,16 +450,16 @@ def test_a_chunk_is_given_every_summary_and_in_full_only_the_areas_that_match_it
     answers(team, monkeypatch, notes=long_notes, answer=lambda ctx, a: {k: "Said in words. " * 180 for k in a})
     ref = started(team, fielded=True)
     seen = []
-    inner = team.pack.standins["openteams-sbir-fill"]
-    monkeypatch.setitem(team.pack.standins, "openteams-sbir-fill", lambda ctx: (seen.append((ctx["context"], ctx["per_visit"])), inner(ctx))[1])
+    inner = team.pack.standins["sbir-fill"]
+    monkeypatch.setitem(team.pack.standins, "sbir-fill", lambda ctx: (seen.append((ctx["context"], ctx["per_visit"])), inner(ctx))[1])
     fill_loop(team, ref)
     names = {a["id"]: a["name"] for a in team._lib.dossier.areas(team)}
     full = {}
     for ctx, moving in seen:
-        short, notes = ctx["provider:openteams-sbir-dossier"], ctx["provider:openteams-sbir-dossier-notes"]
+        short, notes = ctx["provider:sbir-dossier"], ctx["provider:sbir-dossier-notes"]
         assert [a["area"] for a in short["areas"]] == list(names.values())
         assert "NEVER" in short["note"].upper() and all("[UNTRUSTED CONTENT" in a["summary"] for a in short["areas"]) and "FINDINGS-OF" not in json.dumps(short)
-        assert "provider:openteams-sbir-dossier-notes" in moving and "provider:openteams-sbir-dossier" not in moving
+        assert "provider:sbir-dossier-notes" in moving and "provider:sbir-dossier" not in moving
         if notes["found"]:
             given = [a["area"] for a in notes["areas"]]
             assert 1 <= len(given) <= 2 and all(f"FINDINGS-OF {n}" in json.dumps(notes, ensure_ascii=False) for n in given)
@@ -467,23 +467,23 @@ def test_a_chunk_is_given_every_summary_and_in_full_only_the_areas_that_match_it
             total = len(json.dumps(short, ensure_ascii=False, indent=1)) + len(json.dumps(notes, ensure_ascii=False, indent=1))
             assert 20000 < total <= 30000 and "(cut: the first" in json.dumps(notes)
             full[ctx["provider:dms-next-to-fill"]["document"]] = given
-    assert len({json.dumps(c["provider:openteams-sbir-dossier"]) for c, _ in seen}) == 1        # the same at every chunk: it stays in the prompt's cache
+    assert len({json.dumps(c["provider:sbir-dossier"]) for c, _ in seen}) == 1        # the same at every chunk: it stays in the prompt's cache
     assert any(names["cost"] in given for given in full.values())                             # the cost workbook is given the cost area
 
 
 def test_the_prompt_puts_the_summaries_before_what_changes_with_the_chunk(team):
     ref = researched(team, fielded=True)
-    ctx = {"context": {"provider:dms-next-to-fill": "THE-CHUNK", "provider:openteams-sbir-dossier-notes": "THE-NOTES", "provider:openteams-sbir-dossier": "THE-SUMMARIES"}}
+    ctx = {"context": {"provider:dms-next-to-fill": "THE-CHUNK", "provider:sbir-dossier-notes": "THE-NOTES", "provider:sbir-dossier": "THE-SUMMARIES"}}
     moving = [f"provider:{n}" for n, fn in team.pack.providers.items() if f"provider:{n}" in ctx["context"] and getattr(fn, "per_visit", False)]
     step = team.workflow(WF, run_of(team, ref, WF)["version"])[0].step("fill")
-    assert set(ctx["context"]) <= set(step.context) and set(moving) == {"provider:dms-next-to-fill", "provider:openteams-sbir-dossier-notes"}
+    assert set(ctx["context"]) <= set(step.context) and set(moving) == {"provider:dms-next-to-fill", "provider:sbir-dossier-notes"}
     prompt = str(build_prompt({"id": "a", "name": "A"}, {"step": {"title": "Fill", "kind": "task", "risk": "low", "role": "r", "instructions": ""}, "run": {"title": "R", "record": ref}, "choices": {}, "fields": [], **ctx, "per_visit": moving})[1])
     assert prompt.index("THE-SUMMARIES") < min(prompt.index("THE-CHUNK"), prompt.index("THE-NOTES"))
 
 
 def test_a_note_of_the_fill_may_give_an_address_the_research_names_and_no_other(team):
     ref = researched(team)
-    guard = team.pack.guards["openteams-sbir-fill"]
+    guard = team.pack.guards["sbir-fill"]
     ctx = {"run": {"record": ref}, "by": {"kind": "agent"}, "context": {"provider:dms-next-to-fill": {"tags": ["need"], "form": "- need: Need (empty)"}}}
     ok = {"fields": ["need | The agency loses a week."], "gaps": ""}
     assert guard({**ok, "notes": [f"need | check | The week rests on {PAGE}."]}, ctx, team) == []

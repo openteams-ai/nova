@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Make the skeletons of the supporting documents an SBIR submission may need, as Word files for a submission template.
 
-    scripts/openteams-supporting-skeletons.py OUT        write the Word files and "Field definitions.xlsx" into the folder OUT
-    scripts/openteams-supporting-skeletons.py --list     print each document's title, file and "Needed only when" line, as JSON
+    scripts/sbir-supporting-skeletons.py OUT        write the Word files and "Field definitions.xlsx" into the folder OUT
+    scripts/sbir-supporting-skeletons.py --list     print each document's title, file and "Needed only when" line, as JSON
 
 A submission template is an organization's own data and is not in this repository. These files hold no organization's text: neutral
 headings, and fill-in fields (content controls) that show what goes in each. The wording is a start, for a person who knows the

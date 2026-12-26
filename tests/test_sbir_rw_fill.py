@@ -8,9 +8,10 @@ import re
 import types
 from datetime import datetime
 
+from builders.sbir import ORG
 from test_dms_templates import document_xml, fake  # noqa: F401 - fake: a Collabora that reads and fills
-from test_openteams_sbir import NOON, OVERLAY, batches, firm, history_comments  # noqa: F401  (the fixture and helpers shared with the batch tests)
-from test_openteams_sbir_submission import (  # noqa: F401
+from test_sbir import NOON, MODULE, batches, firm, history_comments  # noqa: F401  (the fixture and helpers shared with the batch tests)
+from test_sbir_submission import (  # noqa: F401
     AGENT, PERSONS, _given_up, accepted, accepted_defined, analyst_leaving, chunks_of, comments_on, documents_of, fill_loop, left_of,
     package_docs, pf, read, running, states_of, word_field,
 )
@@ -20,7 +21,7 @@ from nova.fields import ONCE
 
 # ----------------------------------------------------------------------------------------------------------- the skill
 def _instructions() -> str:
-    skill = json.loads((OVERLAY / "skills" / "openteams-sbir-fill.json").read_text())
+    skill = json.loads((MODULE / "skills" / "sbir-fill.json").read_text())
     return " ".join(skill["instructions"])
 
 
@@ -59,7 +60,7 @@ def test_the_fill_skill_keeps_no_kind_of_field_from_an_answer_the_documents_give
     assert "gaps is only for what concerns the chunk as a whole" in text
     assert not [p for p in ("name it in gaps", "name the missing fact in gaps", "facts listed in gaps", "In gaps, say what you could not")
                 if p in text]
-    out = {o["name"]: o for o in json.loads((OVERLAY / "skills" / "openteams-sbir-fill.json").read_text())["output"]}
+    out = {o["name"]: o for o in json.loads((MODULE / "skills" / "sbir-fill.json").read_text())["output"]}
     assert out["notes"]["type"] == "list" and not out["notes"].get("required")
 
 
@@ -94,7 +95,7 @@ def test_a_hand_in_s_gaps_comment_does_not_name_the_agent(firm):
     ref, iid = _given_up(firm)
     run = running(firm, ref)
     shown = firm.pack.providers["dms-next-to-fill"](firm.engine, run, None, firm.member("chloe"))
-    answers = firm.pack.standins["openteams-sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
+    answers = firm.pack.standins["sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
     firm.engine.complete(firm.member("chloe"), iid, {"fields": answers, "gaps": "The second past project was not described."})
     handed = [n for n in comments_on(firm, ref) if "second past project" in n["body"]]
     assert len(handed) == 1 and "what is still not known" in handed[0]["body"]
@@ -155,7 +156,7 @@ def citing(firm, monkeypatch, cites: dict[int, str]) -> dict:
     """The stand-in analyst, except that it was shown two of the company's documents (DOC-12 and DOC-31, kept on its item as the hub
     does when a tool returns a passage) and that the tag at each position of ``cites`` ends its answer with that text. Returns what
     it saw of the first chunk of a Word document: ``{"tags": [...in the chunk's order], "document": ref}``."""
-    real = firm.pack.standins["openteams-sbir-fill"]
+    real = firm.pack.standins["sbir-fill"]
     first: dict = {}
 
     def standin(ctx):
@@ -170,7 +171,7 @@ def citing(firm, monkeypatch, cites: dict[int, str]) -> dict:
         mine = bool(first) and shown["document"] == first["document"]
         lines = [f"{line} {cites[n]}" if mine and n in cites else line for n, line in enumerate(out["answer"]["fields"])]
         return {**out, "answer": {**out["answer"], "fields": lines}}
-    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", standin)
+    monkeypatch.setitem(firm.pack.standins, "sbir-fill", standin)
     return first
 
 
@@ -246,7 +247,7 @@ def test_a_person_s_hand_in_keeps_its_old_words_in_the_history_and_never_says_no
     visit read none). Undo: pass the sources and the name for a person too and this fails."""
     ref, iid = _given_up(firm)
     shown = firm.pack.providers["dms-next-to-fill"](firm.engine, running(firm, ref), None, firm.member("chloe"))
-    answers = firm.pack.standins["openteams-sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
+    answers = firm.pack.standins["sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
     firm.engine.complete(firm.member("chloe"), iid, {"fields": [f"{a} [[DOC-12]]" for a in answers], "gaps": ""})
     doc, name = shown["document"], firm.member("chloe")["name"]
     said = history_comments(firm, doc, "priya")
@@ -277,9 +278,9 @@ def test_answers_of_lifts_the_citations_out_of_each_value_and_keeps_what_they_na
     """``answers_of`` is pure text: the words come back on one line with no brackets and no space before the punctuation a citation
     followed; what was cited comes with it, once each. Undo: stop lifting and the brackets stay in the words."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("sbir_fill_for_test", OVERLAY / "scripts" / "sbir_fill.py")
+    spec = importlib.util.spec_from_file_location("sbir_fill_for_test", MODULE / "lib" / "fill.py")
     mod = importlib.util.module_from_spec(spec)
-    guards = importlib.util.spec_from_file_location("sbir_guards_for_test", OVERLAY / "scripts" / "sbir_guards.py")
+    guards = importlib.util.spec_from_file_location("sbir_guards_for_test", MODULE / "lib" / "guards.py")
     gmod = importlib.util.module_from_spec(guards)
     guards.loader.exec_module(gmod)
     import types
@@ -290,7 +291,7 @@ def test_answers_of_lifts_the_citations_out_of_each_value_and_keeps_what_they_na
 
 
 # ------------------------------------------------------------------------------------- a template that defines its fields (dms 66)
-GUARD = "openteams-sbir-fill"
+GUARD = "sbir-fill"
 
 
 def test_the_analyst_s_chunk_has_each_field_s_definition_and_leaves_out_the_fields_a_person_answers(firm):
@@ -324,7 +325,7 @@ def test_an_answer_to_a_field_a_person_answers_is_refused_by_the_guard_and_never
         said = " ".join(guard(asked, ctx, firm))
         assert "the template says a person answers these fields" in said and "pi_name" in said and "were not shown" not in said
         run = running(firm, ref)
-        firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": asked["fields"], "gaps": ""},
+        firm.pack.actions["sbir.fill-document"](firm.engine, run, None, {"fields": asked["fields"], "gaps": ""},
                                                           firm.engine.automation_actor(run))
         assert states_of(firm, ref)[("Cover sheet", "pi_name")] == "marked"
         shown_in_red = word_field(firm, package_docs(firm, ref)["Cover sheet"], "pi_name")
@@ -371,8 +372,8 @@ def test_a_person_s_fields_are_marked_with_a_comment_in_the_document_and_not_lis
     shown = firm.pack.providers["dms-next-to-fill"](firm.engine, run, None, firm.member(AGENT))
     assert shown["document_key"] and shown["tags"] == ["budget_note"]                  # the budget note first: it has a person's field and more chunks follow
     ctx = {"context": {"provider:dms-next-to-fill": shown}}
-    out = firm.pack.standins["openteams-sbir-fill"](ctx)["answer"]
-    firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": out["fields"], "notes": [],
+    out = firm.pack.standins["sbir-fill"](ctx)["answer"]
+    firm.pack.actions["sbir.fill-document"](firm.engine, run, None, {"fields": out["fields"], "notes": [],
                                                       "gaps": "Nothing was shown of the note."}, firm.engine.automation_actor(run))
     said = [c["body"] for c in comments_on(firm, ref) if "Nothing was shown of the note." in c["body"]]
     assert len(said) == 1 and said[0].endswith("Nothing was shown of the note.")
@@ -413,7 +414,7 @@ def test_the_fill_skill_points_the_analyst_to_each_field_s_definition_and_keeps_
 def test_the_overlay_names_the_group_that_starts_refreshing_a_template_s_field_list(firm):
     """The overlay's access settings give the Start of ``dms-template-definitions`` to document-author (who sends a template for review), so
     a person of that group can start it. Undo: take the Start list out of ``pack.json`` and this fails."""
-    pack = json.loads((OVERLAY / "pack.json").read_text())
+    pack = json.loads((ORG / "pack.json").read_text())
     assert pack["access"]["workflows"]["dms-template-definitions"] == {"start": ["document-author"]}
     assert pack["access"]["workflows"]["dms-template"]["exits"]["send"] == ["document-author"]
     assert firm.workflow("dms-template-definitions")[0].id == "dms-template-definitions"
@@ -423,7 +424,7 @@ def test_the_overlay_names_the_group_that_starts_refreshing_a_template_s_field_l
 def _module():
     """``sbir_fill`` on its own, for what it does with text and a form alone."""
     def load(name, as_name):
-        spec = importlib.util.spec_from_file_location(as_name, OVERLAY / "scripts" / f"{name}.py")
+        spec = importlib.util.spec_from_file_location(as_name, MODULE / "scripts" / f"{name}.py")
         return spec, importlib.util.module_from_spec(spec)
     guards_spec, guards = load("sbir_guards", "sbir_guards_alone")
     guards_spec.loader.exec_module(guards)
@@ -526,7 +527,7 @@ def closing_of(firm, ref) -> list[dict]:
 def answering(firm, monkeypatch, values: dict, notes: list, gaps: str = ""):
     """The stand-in analyst, except that each tag of ``values`` is answered with its words (``""``: left empty) and each chunk hands in
     the lines of ``notes`` whose first tag it was shown."""
-    real = firm.pack.standins["openteams-sbir-fill"]
+    real = firm.pack.standins["sbir-fill"]
 
     def standin(ctx):
         out = real(ctx)
@@ -534,7 +535,7 @@ def answering(firm, monkeypatch, values: dict, notes: list, gaps: str = ""):
         lines = [f"{t} | {values[t]}" if t in values else line for t, line in zip(shown, out["answer"]["fields"])]
         mine = [n for n in notes if re.split(r"[,|]", n)[0].strip() in shown]
         return {**out, "answer": {"fields": lines, "notes": mine, "gaps": gaps}}
-    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", standin)
+    monkeypatch.setitem(firm.pack.standins, "sbir-fill", standin)
 
 
 NOTES = ["abstract | check | The claim of a first is not in any document: verify it.",
@@ -581,8 +582,8 @@ def test_one_closing_comment_counts_by_document_what_is_left_for_a_person_and_is
     assert f"{cover}: 1 field left for a person (1 decision needed), 1 to check." in body
     assert f"{cost}: 2 fields left for a person (1 question with information missing)." in body
     assert not closing[0].get("outside") and "@" not in body and closing[0]["by"].startswith("workflow:")
-    run = {"id": "run-late", "workflow_id": "openteams-sbir-submission", "record": ref, "started_by": "priya"}
-    firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": [], "gaps": ""}, firm.member(AGENT))
+    run = {"id": "run-late", "workflow_id": "sbir-submission", "record": ref, "started_by": "priya"}
+    firm.pack.actions["sbir.fill-document"](firm.engine, run, None, {"fields": [], "gaps": ""}, firm.member(AGENT))
     assert len(closing_of(firm, ref)) == 1
 
 
@@ -646,7 +647,7 @@ def chunk_answers(firm, ref, rounds=10):
         shown = firm.pack.providers["dms-next-to-fill"](firm.engine, running(firm, ref), None, firm.member(AGENT))
         if not shown["found"]:
             return
-        yield firm.pack.standins["openteams-sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]
+        yield firm.pack.standins["sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]
 
 
 def test_a_refused_answer_and_a_blank_nobody_explained_get_nova_s_own_words_in_the_file(firm):
@@ -658,7 +659,7 @@ def test_a_refused_answer_and_a_blank_nobody_explained_get_nova_s_own_words_in_t
     for out in chunk_answers(firm, ref):
         lines = [f"{t} | {given.get(t, v)}" for t, v in (line.split(" | ", 1) for line in out["fields"])]
         run = running(firm, ref)
-        firm.pack.actions["openteams.sbir-fill-document"](firm.engine, run, None, {"fields": lines, "notes": [], "gaps": ""},
+        firm.pack.actions["sbir.fill-document"](firm.engine, run, None, {"fields": lines, "notes": [], "gaps": ""},
                                                           firm.engine.automation_actor(run))
     docs = package_docs(firm, ref)
     said = sorted(c["text"] for c in file_comments(firm, docs["Cost workbook"]))
@@ -704,7 +705,7 @@ def test_a_person_s_hand_in_needs_no_note_and_nova_puts_none_in_their_name(firm)
     "no reason was given" under their name. Undo: ask a person for notes, or add the unexplained note for one."""
     ref, iid = _given_up(firm)
     shown = firm.pack.providers["dms-next-to-fill"](firm.engine, running(firm, ref), None, firm.member("chloe"))
-    answers = firm.pack.standins["openteams-sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
+    answers = firm.pack.standins["sbir-fill"]({"context": {"provider:dms-next-to-fill": shown}})["answer"]["fields"]
     first = shown["tags"][0]
     firm.engine.complete(firm.member("chloe"), iid, {"fields": [f"{first} |", *answers[1:]], "gaps": ""})
     doc = shown["document"]
@@ -718,14 +719,14 @@ PLAN = {"kind": "chart", "source": {"type": "gantt", "title": "Work plan (invent
 
 def drawing(firm, monkeypatch, figures: dict, docref: str):
     """The stand-in analyst that also hands in ``figures`` when the chunk is of the document ``docref``."""
-    real = firm.pack.standins["openteams-sbir-fill"]
+    real = firm.pack.standins["sbir-fill"]
 
     def standin(ctx):
         out = real(ctx)
         if ctx["context"]["provider:dms-next-to-fill"].get("document") == docref:
             out = {**out, "answer": {**out["answer"], "figures": json.dumps(figures)}}
         return out
-    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", standin)
+    monkeypatch.setitem(firm.pack.standins, "sbir-fill", standin)
 
 
 def figure_template(firm, ref):
@@ -905,7 +906,7 @@ def test_the_guard_tells_an_agent_once_what_is_wrong_with_each_figure_and_a_pers
         got = pf(firm).next_to_fill(firm, ref, limit=1000, max_chars=10**7)
     shown = firm.pack.providers["dms-next-to-fill"](firm.engine, running(firm, ref), None, firm.member(AGENT))
     assert shown["figure_tags"] == ["abstract", "work_plan"] and shown["figure_guide"].startswith("Drawing a figure")
-    guard = firm.pack.guards["openteams-sbir-fill"]
+    guard = firm.pack.guards["sbir-fill"]
     ctx = {"context": {"provider:dms-next-to-fill": shown}, "by": {"id": AGENT, "kind": "agent"}}
     answer = {"fields": [f"{t} | A plain answer for {t}." for t in shown["tags"]], "gaps": ""}
     found = lambda figures, **more: guard({**answer, "figures": figures, **more}, ctx, firm)   # noqa: E731
@@ -933,7 +934,7 @@ def test_an_agent_told_what_is_wrong_with_a_figure_may_put_it_right(firm, monkey
     fake()
     ref = accepted(firm, ("DEMO-C01-01",), fielded=True)["DEMO-C01-01"]
     docref = figure_template(firm, ref)
-    real, told = firm.pack.standins["openteams-sbir-fill"], []
+    real, told = firm.pack.standins["sbir-fill"], []
 
     def standin(ctx):
         out = real(ctx)
@@ -942,7 +943,7 @@ def test_an_agent_told_what_is_wrong_with_a_figure_may_put_it_right(firm, monkey
         told.append(ctx["step"].get("instructions") or "")
         figure = GOOD_SVG if "figure work_plan:" in told[-1] else BAD_SVG
         return {**out, "answer": {**out["answer"], "figures": json.dumps({"work_plan": figure})}}
-    monkeypatch.setitem(firm.pack.standins, "openteams-sbir-fill", standin)
+    monkeypatch.setitem(firm.pack.standins, "sbir-fill", standin)
     fill_loop(firm, ref)
     assert len(told) == 2 and "too small to read" in told[1] and ONCE not in told[1]
     assert len(refusals(firm)) == 1 and [e["caption"] for e in kept_sources(firm, docref)] == ["The intake"]
@@ -1029,7 +1030,7 @@ def facts_workbook(h, past=PAST_ROWS, past_head=PAST_HEAD, title=FACTS_TITLE, na
     """The invented bid workbook as a released Document of the firm, named by the setting unless ``name_it`` is False."""
     from conftest import make_doc
     from test_dms_facts import tabs_book
-    from test_openteams_sbir import release
+    from test_sbir import release
     lib = next(m.module for m in h.pack.modules if m.id == "dms").lib
     data = tabs_book(lib, [("Company Profile", ["Field", "Value", "Last verified", "Notes"], PROFILE_ROWS),
                            ("Compliance", ["Item", "Status", "Detail"], COMPLIANCE_ROWS), ("Past Performance", past_head, past),
@@ -1049,7 +1050,7 @@ def facts_workbook(h, past=PAST_ROWS, past_head=PAST_HEAD, title=FACTS_TITLE, na
 
 
 def given(h, ref):
-    return h.pack.providers["openteams-sbir-facts"](h.engine, running(h, ref), None, h.member(AGENT))
+    return h.pack.providers["sbir-facts"](h.engine, running(h, ref), None, h.member(AGENT))
 
 
 def everything(got: dict) -> str:
@@ -1125,10 +1126,10 @@ def test_every_fill_chunk_s_context_holds_the_workbook_s_facts_and_the_skill_say
     facts_workbook(firm)
     run = running(firm, ref)
     analyst = firm.member(AGENT)
-    from test_openteams_sbir import item_for
+    from test_sbir import item_for
     item = item_for(firm, run, "fill")
     firm.engine.claim(analyst, item)
-    seen = firm.engine.context(analyst, item)["context"]["provider:openteams-sbir-facts"]
+    seen = firm.engine.context(analyst, item)["context"]["provider:sbir-facts"]
     assert seen["found"] and "REG-0042 (invented)" in seen["profile"] and "PP-4" in seen["past_performance"] and "PP-2" not in everything(seen)
     text = _instructions()
     assert "your context also holds its facts, the same at every chunk, so do not search for them again" in text.replace("  ", " ")
