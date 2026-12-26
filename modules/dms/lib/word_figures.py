@@ -246,6 +246,27 @@ def sources(data: bytes) -> list[dict]:
     return _source_part(_parts(data))[1]
 
 
+def drawn(data: bytes) -> list[dict]:
+    """The figures Nova drew that the document shows, in its order: ``[{name, tag, kind, title, caption}]``: ``title`` that of
+    the field it was drawn for, ``caption`` the words under the picture now, its number first (``""`` when it has none)."""
+    parts = _parts(data)
+    xml, wc = _text(parts, _DOC), lib.word_controls   # noqa: F821
+    kept = {e["name"]: e for e in _source_part(parts)[1]}
+    titles = {c.tag: (c.alias or c.tag).strip() for c in reversed(wc.scan(xml)) if c.tag}
+    out, after = [], -1
+    for m in _PARAGRAPH.finditer(xml):
+        para = m.group(0)
+        found = re.findall(rf'<wp:docPr\b[^>]*\bname="({NAME}[^"]*)"', para)
+        if not found and after >= 0 and _SEQ.search(para) and not _MARKS.sub("", xml[after:m.start()]).strip():
+            out[-1]["caption"] = wc._plain(para)
+        for name in found:
+            e = kept.get(name, {})
+            out.append({"name": name, "tag": e.get("tag", ""), "kind": e.get("kind", ""),
+                        "title": titles.get(e.get("tag"), ""), "caption": ""})
+        after = m.end() if found else -1
+    return out
+
+
 def tidy(data: bytes) -> bytes:
     """``data`` without the sources and picture files of figures no longer in the document; ``data`` itself when there is
     nothing to drop (or the file keeps no figure of Nova's)."""
