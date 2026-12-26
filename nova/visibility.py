@@ -29,7 +29,7 @@ import re
 
 from . import acting
 from . import schema
-from .workflows import Step, Workflow
+from .workflows import TEMPLATE, Step, Workflow
 
 
 # ------------------------------------------------------------------------------------------------ fields
@@ -364,6 +364,48 @@ def step_classes_own(step: Step) -> set[str]:
 
 def workflow_classes(wf: Workflow) -> set[str]:
     return {c[7:] for s in wf.steps for c in s.context if c.startswith("record:")}
+
+
+# what the engine itself writes beside a person's answer, over anything the form gave: who did the step and when, never what
+# they read
+ANSWERED = frozenset({"by", "by_kind", "by_name", "approved_by", "event"})
+
+
+def fields_at(rt, path: str) -> list[dict]:
+    """The fields of a record type that ``record.<path>`` reads: the one of that name, and each whose place in the record is
+    at, under or over ``path`` (``priority`` holds the text kept at ``priority.text``)."""
+    want = path.split(".")
+    return [f for f in rt.fields if f["name"] == path
+            or all(a == b or "*" in (a, b) for a, b in zip(f["path"].split("."), want))]
+
+
+def param_reads(wf: Workflow, step: Step, rt) -> tuple[list[tuple[str, str, set[str]]], list[str]]:
+    """What a step's parameters read from the run, as ``(parameter, the path in its {{...}}, the schemes that guard it)``, and
+    the paths that name nothing of ``rt``, the type of the workflow's record. A field of the record is guarded by its own
+    scheme; what an earlier step gave, by what that step reads; the run's input, by what the workflow reads (where they name
+    none, by the record's). Who started the run, its record and its dates are read by whoever sees the run."""
+    ids, out, unknown = {s.id: s for s in wf.steps}, [], []
+    for name, value in (step.params or {}).items():
+        for path in dict.fromkeys(m.group(1) for m in TEMPLATE.finditer(str(value))):
+            head, _, rest = path.partition(".")
+            if head == "run" and rest.partition(".")[0] == "before":  # the fields a change altered, as they were
+                head, rest = "record", rest.partition(".")[2]
+            if head == "run" or (head == "record" and rest in ("id", "resourceType")):
+                continue
+            if head == "record":
+                found = fields_at(rt, rest) if rest else []
+                if not found:
+                    unknown.append(path)
+                    continue
+                classes = {rt.field_class(f) for f in found}
+            elif (s := ids.get(head)) is not None:
+                if s.kind in ("task", "gate") and rest in ANSWERED:
+                    continue
+                classes = step_classes(wf, s)
+            else:
+                classes = workflow_classes(wf)
+            out.append((name, path, classes or {rt.scheme}))
+    return out, unknown
 
 
 def may_see_item(hub, me: dict, item: dict, run: dict, reach=None) -> bool:
