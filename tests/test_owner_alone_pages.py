@@ -136,3 +136,35 @@ def test_the_team_page_and_the_members_page_say_who_the_owner_is(hub, server):
     assert team.count("organization owner") == 1 and team.index("organization owner") > team.index("Rana Haddad")
     assert "may approve governance changes alone" in owner("GET", "/team/rana")[1]
     assert "may approve governance changes alone" not in owner("GET", "/team/amara")[1]
+
+
+# ------------------------------------------------------------------------------- walk fixes: history, names, wording
+def test_the_member_page_has_a_history_of_what_was_done_to_them_with_the_alone_badge_and_reason(hub, server):
+    ask_director(hub, "rana")
+    hub.approve_roles(M(hub, "rana"), "liam", "no other director")
+    owner, _ = sign_in(hub, server, "rana")
+    page = owner("GET", "/team/liam")[1]
+    history = page.split('class="member-history"', 1)[1].split("</section>", 1)[0]
+    assert "approved alone by the owner" in history and "no other director" in history
+    other, _ = sign_in(hub, server, "amara")
+    assert "approved alone by the owner" in other("GET", "/team/liam")[1].split('class="member-history"', 1)[1]
+
+
+def test_the_approved_alone_list_says_the_members_name_not_their_id(hub, server):
+    ask_director(hub, "rana")
+    hub.approve_roles(M(hub, "rana"), "liam", "no other director")
+    owner, _ = sign_in(hub, server, "rana")
+    page = owner("GET", "/")[1]
+    section = page.split('class="approved-alone"', 1)[1]
+    assert "<td>Liam" in section and "member:liam" not in section
+
+
+def test_the_owners_group_pickers_say_they_may_approve_alone_and_others_keep_the_wording(hub, server):
+    owner, _ = sign_in(hub, server, "rana")
+    clause = "may approve alone"
+    for path in ("/team/new", "/team/liam"):
+        assert clause in owner("GET", path)[1]
+    other, _ = sign_in(hub, server, "amara")
+    for path in ("/team/liam",):
+        page = other("GET", path)[1]
+        assert "These wait for a second policy owner:" in page and "may approve alone" not in page
