@@ -289,8 +289,9 @@ def test_a_kind_with_a_workflow_of_its_own_for_a_changed_page_gives_its_watcher_
     baseline(dms, notice)
     site.stage = "Draft RFP"
     tick(dms, T0 + timedelta(days=1))
-    assert [r["workflow_id"] for r in dms.db.runs.find({"record": notice})] == ["notice-page-changed"] and read(dms, notice)["awaiting"] is True
-    assert [r["workflow_id"] for r in dms.db.runs.find({"record": plain})] == ["dms-page-changed"]
+    both = ("dms-page-changed", "notice-page-changed")
+    assert [len(runs(dms, wid, notice)) for wid in both] == [0, 1] and read(dms, notice)["awaiting"] is True
+    assert [len(runs(dms, wid, plain)) for wid in both] == [1, 0]
 
 
 def test_the_address_check_refuses_http_and_what_is_not_a_web_address(dms, site):
