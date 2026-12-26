@@ -1507,12 +1507,15 @@ class CatalogMixin:
         return new if new and self._active_workflow(new) is not None else None
 
     def _workflow_at_hand(self, wid: str):
-        """The workflow ``wid`` in force, or, when it is not, as a module being installed or upgraded brings it (its types are
-        checked before its workflows are in); None when there is neither, or it cannot be read."""
+        """The workflow ``wid`` in force, or, when it is not, as a module being installed or upgraded, or an overlay being
+        upgraded (``_coming``), brings it (its types are checked before its workflows are in); None when there is neither, or
+        it cannot be read."""
         got = self._active_workflow(wid)
         if got is None and self.pack and not self.db.workflow_versions.exists({"workflow_id": wid}):
             from . import workflows as wfmod
-            src = next((p.workflow_sources[wid] for p in self.pack.all_parts() if wid in p.workflow_sources), None)
+            coming = getattr(self, "_coming", None)
+            src = next((p.workflow_sources[wid] for p in [*([coming] if coming else []), *self.pack.all_parts()]
+                        if wid in p.workflow_sources), None)
             try:
                 got = wfmod.parse(src) if src else None
             except DefinitionError:

@@ -351,6 +351,48 @@ def test_an_upgrade_brings_a_kind_and_its_workflow_together(town):
     assert started(town, ref) == ["bylaw-changed"]
 
 
+def hall(tmp_path, version, types=(), flows=()) -> str:
+    """The files of an invented town hall that uses ``notice``: its overlay, in this version."""
+    d = tmp_path / "hall"
+    for sub, docs in (("types", types), ("workflows", flows)):
+        (d / sub).mkdir(parents=True, exist_ok=True)
+        for doc in docs:
+            (d / sub / f"{doc['id']}.json").write_text(json.dumps(doc))
+    everyone = {a: ["everyone"] for a in ("view", "create", "edit", "delete", "move")}
+    (d / "pack.json").write_text(json.dumps({
+        "base": "base", "version": version, "requires": ["notice"],
+        "organization": {"requires_core": "1.94", "id": "hall", "kind": "office", "name": "Town Hall", "timezone": "America/Halifax"},
+        "groups": [{"id": "clerks", "name": "Clerks", "description": "Post the town's notices."}],
+        "members": [{"id": i, "name": n, "groups": ["clerks"], "owner": True} for i, n in (("sam", "Sam Fraser"), ("kai", "Kai Murray"))],
+        "access": {"organization": {"policy_owner": ["clerks"], "member_admin": ["clerks"]}, "schemes": {"notices": everyone}}}))
+    return str(d)
+
+
+@pytest.mark.parametrize("flow_of_it, refused", [
+    (BYLAW_CHANGED, None),
+    ({**BYLAW_CHANGED, "record": "Notice"}, "bylaw-changed is about Notice, not Bylaw"),
+    (None, "no workflow 'bylaw-changed' is in force")])
+def test_an_overlay_s_upgrade_brings_a_kind_and_its_workflow_together(tmp_path, monkeypatch, flow_of_it, refused):
+    """An overlay's new type is checked before its new workflow is in, as a module's is: with the workflow the overlay brings."""
+    monkeypatch.setenv("NOVA_SECRET", "test-secret")
+    monkeypatch.setattr(packmod, "MODULES_DIR", tmp_path / "modules")
+    write(tmp_path / "modules", "notice", [NOTICE], [NOTICE_CHANGED, POSTED])
+    d, state = hall(tmp_path, "1"), tmp_path / "state"
+    Hub(state, pack=d).install(d)
+    hall(tmp_path, "2", [BYLAW], [flow_of_it] if flow_of_it else [])
+    hub = Hub(state)
+    hub.review_pack(M(hub, "sam"))
+    if refused:
+        assert refused in problems_of(lambda: hub.upgrade_pack(M(hub, "kai")))
+        assert Hub(state).record_type("Bylaw") is None
+        return
+    hub.upgrade_pack(M(hub, "kai"))
+    hub = Hub(state)
+    ref = make(hub, "Bylaw")
+    change(hub, ref)
+    assert started(hub, ref) == ["bylaw-changed"]
+
+
 def test_an_upgrade_whose_workflow_does_not_fit_is_refused(town):
     write(town.root, "bylaw", [], [], requires=["notice"])
     install(town, "bylaw")

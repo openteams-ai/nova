@@ -999,6 +999,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         tables = {k: dict(getattr(self.pack, k)) for k in (*packmod.CODE_TABLES, *packmod.READ_TABLES)} if handed else {}
         code = self._reviewed_code_tables(p)
         done = False
+        self._coming = p   # its types are checked before its workflows are in (``_workflow_at_hand``)
         try:
             out = self._upgrade_pack_in(actor, target, cfg, before, new_grants, old_grants, new_roles, new_classes, held,
                                         extra, handed)
@@ -1016,6 +1017,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self._defs_reset()
             raise
         finally:
+            self._coming = None
             if code is not None:  # this process goes on with the code it was started with: the new runs after a restart
                 for k, v in code.items():
                     setattr(self.pack, k, v)
