@@ -210,7 +210,7 @@ class ActivityMixin:
                     title = wf.step(sid).title or sid
                 except KeyError:
                     title = sid
-                error = (steps.get(sid) or {}).get("error") if state == "failed" else None
+                error = view.step_error(wf, run, sid) if state == "failed" else None
                 ran.append({"step": sid, "title": title if ok else "", "state": state,
                             "since": (steps.get(sid) or {}).get("started_at") if ok else None,
                             "ms": (steps.get(sid) or {}).get("ms") if ok else None,

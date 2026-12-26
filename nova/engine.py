@@ -2493,18 +2493,29 @@ class Engine:
         self._settling.setdefault(mine[0], []).append(later)
         return True
 
-    def _why_failed(self, run: dict, exc: Exception) -> str:
+    def _why_failed(self, run: dict, exc: Exception, wf=None, step=None) -> str:
         """``": <what went wrong>"`` for a notice of a failed step, or "" when the run names a record that falls under
         a limited scope other than its own record's (its input or what its steps made): the notice goes to whoever is on
         duty, who may be out of that scope's reach, and an error quotes what it was working on. The run's page says
-        it to who may read it."""
+        it to who may read it. The error of an own action (``step`` of ``wf``) that was given a value kept in a scheme other
+        than the record's may quote that value, so the notice says where the reason is instead."""
         db = self.hub.db.records
         own = (db.get(run["record"]) or {}).get("scope") if "/" in str(run.get("record") or "") else None
         for ref in visibility.refs_named(self.hub, [run.get("ctx"), run.get("input")]):
             scope = (db.get(ref) or {}).get("scope")
             if scope and scope != own and (db.get(scope) or {}).get("scope_closed"):  # a limited scope: not for all
                 return ""
+        if step is not None and self._is_own(step):
+            version = ((run.get("steps") or {}).get(step.id) or {}).get("action_version")
+            given = visibility.own_action_classes(self.hub, run, wf, step, version)
+            if given is None or len(given) > 1:  # the record's own scheme is always one of them
+                return f": the reason is on {self._shown_on(run)}"
         return f": {exc}"
+
+    @staticmethod
+    def _shown_on(run: dict) -> str:
+        """The page a run's failed step is shown on, in words."""
+        return "the record's page" if "/" in str(run.get("record") or "") else "the work's page"
 
     def _failed(self, run: dict, step, exc: Exception, seq: int) -> None:
         """Tell the organization's escalation role that a step failed, and each person who decided something in this
@@ -2513,7 +2524,7 @@ class Engine:
         hub = self.hub
         wf, _ = hub.workflow(run["workflow_id"], run["version"])
         fb = next((s for s in wf.steps if s.id == FAILED.format(step=step.id) and s.on_edge), None)
-        text = f"{step.title} failed{self._why_failed(run, exc)}".rstrip(". ")
+        text = f"{step.title} failed{self._why_failed(run, exc, wf, step)}".rstrip(". ")
         if fb is not None:  # on_fail: the record goes on without it, so it is not waited on and not retried
             where = next((x.get("label") for x in (wf.shape or {}).get("states", []) if x.get("id") == fb.state),
                          None) or fb.state
@@ -2526,8 +2537,7 @@ class Engine:
         moves = bool(step.on_edge and fb is None)
         if moves:  # an edge's automation: the record did not take the move
             text += " The record did not move."
-        where = "the record's page" if "/" in str(run.get("record") or "") else "the work's page"
-        fix = "" if fb is not None else f" Fix the cause, then try it again from {where}, where it shows as Stuck."
+        fix = "" if fb is not None else f" Fix the cause, then try it again from {self._shown_on(run)}, where it shows as Stuck."
         self.alert(run, step, text + fix, role=hub.organization.get("escalation_role"), cause=seq, priority="urgent")
         told = set()
         for sid, out in reversed(list((run.get("ctx") or {}).items())):  # the latest of theirs: what they decided last
