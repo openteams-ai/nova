@@ -487,7 +487,9 @@ picked), and `paused`. It is a record of its own, so a released document stays l
   with a comment). A read that works clears the count.
 - **Check now** (`dms-check-page-now`) asks for the page to be read at the clock's next pass.
 - **Who may use it.** The record is in the `documents` scheme. The organization says who starts Check now and who takes each exit.
-  An organization may replace a workflow by its id to word the task its own way, and may extend `WatchedPage` for its own kinds.
+  An organization may replace a workflow by its id to word the task its own way, and may extend `WatchedPage` for its own kinds. A
+  module that adds a kind with a workflow of its own for a changed page says which one it takes the place of
+  (`"instead_of": {"dms-page-changed": "<its own>"}`, core 1.94, [overlays.md](overlays.md)), or the watcher gets both tasks.
 
 ## Field definitions (version 64)
 
