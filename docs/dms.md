@@ -109,8 +109,8 @@ owner changes it, tracked). A file already made stays as it is, and both kinds a
 `?format=docx` both answer).
 
 **Blank files.** Which blank files a person may start a document from (New document) is the organization's `blank_kinds` setting:
-a checkbox for each kind Nova makes (Word, Excel, text, spreadsheet, presentation), under "Blank files offered". Until it is
-saved, it follows `office_format` (Word, Excel and a presentation, or the three OpenDocument kinds). A field offers only the
+a checkbox for each kind Nova makes (Word, Excel, PowerPoint, and OpenDocument text, spreadsheet and presentation), under "Blank
+files offered". Until it is saved, it follows `office_format` (Word, Excel and PowerPoint, or the three OpenDocument kinds). A field offers only the
 ticked kinds its `accept` lists and Collabora can edit; a kind not offered is refused. A file is never limited by this setting:
 anything a field accepts can still be attached.
 

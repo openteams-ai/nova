@@ -21,6 +21,7 @@ from ..natural import natural_key
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
+from ..integrations.collabora import blank_words
 from ..records import fold
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
@@ -1600,8 +1601,8 @@ class RecordPages:
                 continue
             cid, ids = self._control_id(name, True)
             chosen = ((kept or {}).get("_blank") or {}).get(name, blanks[0][0])
-            opts = "".join(f'<option value="{e(k)}"{" selected" if k == chosen else ""}>Blank {e(lbl.lower())} (.{e(k)})</option>'
-                           for k, lbl in blanks)
+            opts = "".join(f'<option value="{e(k)}"{" selected" if k == chosen else ""}>Blank {e(blank_words(k))} (.{e(k)})</option>'
+                           for k, _ in blanks)
             opts += f'<option value="{ATTACH}"{" selected" if chosen == ATTACH else ""}>Attach a completed file</option>'
             out.append(
                 f'<div class="field" data-attach><label>{self._label_words(f)}<select name="_blank_{e(name)}" data-attach-choice>'

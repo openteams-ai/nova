@@ -1064,6 +1064,20 @@ def test_the_create_form_offers_one_drop_down_of_blank_kinds_then_attach_a_compl
     assert "data-attach" not in page and 'type="file" name="file"' in page
 
 
+def test_a_blank_word_or_powerpoint_file_keeps_the_capitals_of_its_name_in_a_sentence(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    hub.set_organization(M(hub, "rana"), {"blank_kinds": ["docx", "pptx", "odt", "odp"]})
+    app = App(hub, dev=True)
+    box = _page(app, "/records/Document/new")[2].decode().split("data-attach>", 1)[1].split("</select>", 1)[0]
+    assert re.findall(r">(Blank [^<]+)<", box) == ["Blank Word document (.docx)", "Blank PowerPoint presentation (.pptx)",
+                                                   "Blank text document (.odt)", "Blank presentation (OpenDocument) (.odp)"]
+    rec = make_doc(hub, M(hub, "rana"), {"title": "Rota", "status": "draft"})
+    assert _page(app, f"/records/Document/{rec['id']}/office/file/new", method="POST", body=b"kind=pptx&name=Rota")[0] == 303
+    said = [ev["data"].get("comment") for ev in hub.db.events.find({"action": "record.updated", "subject": f"Document/{rec['id']}"})]
+    assert "New PowerPoint presentation: Rota.pptx" in said
+
+
 def test_creating_a_document_from_a_blank_names_it_after_the_title_and_opens_the_editor(docs, mock_cool, monkeypatch):
     hub, _, _ = docs
     monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)

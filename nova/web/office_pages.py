@@ -360,7 +360,7 @@ class OfficePages:
         name = att["name"]
         now = rec.get(path)
         value = [*now, att] if isinstance(now, list) else [att] if f["path"].endswith(".*") else att
-        hub.update_record(me, ref, {path: value}, comment=f"New {cool.BLANK_KINDS[kind].lower()}: {name}")
+        hub.update_record(me, ref, {path: value}, comment=f"New {cool.blank_words(kind)}: {name}")
         raise self._redirect(f"/records/{rtype}/{rid}/office/{field}/{att['blob']}")
 
     # ------------------------------------------------------------------------------------------ the editor page
