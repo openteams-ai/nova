@@ -30,13 +30,19 @@ def _save(hub, state: dict) -> None:
 
 # ------------------------------------------------------------------------------------------------------- what is new
 def held_keys(hub, batch_id: str) -> set:
-    """The topics earlier batches already hold (a solicitation's number and the topic's), so a month never reviews one twice."""
+    """What names each topic the other batches hold, so none is ever reviewed twice: ``(its solicitation's number, its own)`` and, for
+    one with an address, ``(that address, its own number)``. The website's file gives no solicitation's number, so Nova makes one of the
+    agency, the program and the close date (``sbir_source._made_number``): a topic whose close date the agency moves, or that comes once
+    from the file and once from the API, is known again by its page."""
     out = set()
     for b in hub.records.search("SbirBatch", limit=None):
         if b["id"] == batch_id:
             continue
         for r in b.get("topics") or []:
-            out.add((str(r.get("solicitation_number") or ""), str(r.get("topic_number") or "")))
+            number = str(r.get("topic_number") or "")
+            out.add((str(r.get("solicitation_number") or ""), number))
+            if r.get("link"):
+                out.add((str(r["link"]), number))
     return out
 
 
@@ -52,15 +58,15 @@ def narrowed_words(cfg: dict) -> str:
     return " · ".join(parts)[:400]
 
 
-def build(hub, cfg: dict, batch: dict, solicitations: list[dict], *, by_agency: bool) -> dict:
-    """The rows, the snapshot and the counts a batch is written with, from solicitations as they were read: filtered by the
-    organization's programs (and, for an export, its agencies) and keywords, without what an earlier batch holds, at most
-    ``max_topics``. ``left_out`` counts the topics that matched and were not kept (held already, or past the most)."""
+def build(hub, cfg: dict, batch: dict, narrowed: list[dict]) -> dict:
+    """The rows, the snapshot and the counts a batch is written with, from solicitations already filtered by what the organization
+    follows (``sbir_source.narrow``): without what another batch holds, at most ``max_topics``. ``left_out`` counts the topics that
+    matched and were not kept (held already, or past the most)."""
     src = _lb().source
-    narrowed = src.narrow(cfg, solicitations, by_agency=by_agency)
     rows = src.rows_of(narrowed)
-    held = held_keys(hub, batch["id"])
-    fresh = [r for r in rows if (r.get("solicitation_number", ""), r["topic_number"]) not in held]
+    held, pages = held_keys(hub, batch["id"]), src.own_pages(narrowed)
+    keys = [(r.get("solicitation_number", ""), r["topic_number"]) for r in rows]
+    fresh = [r for r, key in zip(rows, keys) if key not in held and (pages.get(key), key[1]) not in held]
     left_out = len(rows) - len(fresh)
     if len(fresh) > cfg["max_topics"]:
         left_out += len(fresh) - cfg["max_topics"]
@@ -103,7 +109,7 @@ def from_export(hub, batch: dict) -> dict:
     cfg = _lb().config.settings(hub)
     try:
         sols = _lb().source.parse_export(got[0], att.get("name") or "")
-        built = build(hub, cfg, batch, sols, by_agency=True)
+        built = build(hub, cfg, batch, _lb().source.narrow(cfg, sols, by_agency=True))
     except ValueError:
         raise
     except Exception:  # noqa: BLE001 - a file a stranger made can be any shape: it is refused in words, never a server error
@@ -232,25 +238,61 @@ def _failed(hub, batch: dict, state: dict, exc, now) -> dict:
     if n >= cf.FAILURES:
         said = [w for w in (state.get("csv_failed"), why(exc, API)) if w]
         change["fetch_error"] = f"{'. '.join(said)}. Nova tried {n} times and has stopped asking. {GET_THE_EXPORT}"
-        _save(hub, {k: v for k, v in _load(hub).items() if k != batch["id"]})
+        _forget(hub, batch)
     else:
         keep({**state, "until": (instant + timedelta(seconds=BACKOFF[min(n, len(BACKOFF)) - 1])).isoformat(), "csv_asked": False})
     hub.update_record(ACTOR, ref, {**rec, **change})
     return {"batch": ref, "failed": n}
 
 
+def _waits(batch: dict) -> bool:
+    """Whether the batch still waits for its topics: a draft with nothing read and no error said."""
+    return batch.get("status") == "draft" and not batch.get("snapshot") and not batch.get("fetch_error")
+
+
+def _worked(hub, batch: dict) -> bool:
+    """Whether the batch's own work is going on. One whose work was cancelled stays a draft: topics written on it would be reviewed
+    by nobody and kept from every later batch."""
+    return any(r["workflow_id"] == "openteams-sbir-batch" for r in hub.engine.runs(record=f"SbirBatch/{batch['id']}", status="running"))
+
+
+def _forget(hub, batch: dict) -> None:
+    """The batch's cursor, gone: nothing more is asked for it."""
+    _save(hub, {k: v for k, v in _load(hub).items() if k != batch["id"]})
+
+
+def _kept(hub, cfg: dict, batch: dict, narrowed: list[dict]) -> dict:
+    """What SBIR.gov gave, written on the batch. It is compared with the other batches and written in one transaction, so a topic that two
+    batches are given at the same moment (one by the clock, one by a lead who loads an export) is kept by one of them. The read took a
+    while, so the batch is looked at again first: one a file was attached to meanwhile holds what the file holds, and one whose
+    wait ended meanwhile is left as it is."""
+    ref = f"SbirBatch/{batch['id']}"
+
+    def act():
+        rec = hub.records.read("SbirBatch", batch["id"]) or {}
+        if not _waits(rec):
+            return {"late": True}
+        return None if (rec.get("export") or {}).get("blob") else write(hub, ACTOR, ref, build(hub, cfg, rec, narrowed))
+    out = hub.db.atomic(act)
+    _forget(hub, batch)
+    return _attached(hub, batch) if out is None else {"batch": ref, **out}
+
+
 def _attached(hub, batch: dict) -> dict:
     """A batch whose lead attached the topics before they were collected: they are what it holds, and SBIR.gov is not asked. It is the way in for
     a topic SBIR.gov does not list yet (one in pre-release). A file that cannot be used ends the wait in words, as a read that failed does."""
     ref = f"SbirBatch/{batch['id']}"
-    try:
-        built = from_export(hub, batch)
-    except ValueError as exc:
-        said = str(exc).rstrip(".")
-        hub.update_record(ACTOR, ref, {**hub.records.read("SbirBatch", batch["id"]),
-                                       "fetch_error": f"The attached export was not read: {said}. SBIR.gov was not asked."})
-        return {"batch": ref, "source": "export", "failed": 1}
-    return {"batch": ref, "source": "export", **write(hub, ACTOR, ref, built)}
+
+    def act():
+        rec = hub.records.read("SbirBatch", batch["id"])
+        try:
+            built = from_export(hub, rec)
+        except ValueError as exc:
+            said = str(exc).rstrip(".")
+            hub.update_record(ACTOR, ref, {**rec, "fetch_error": f"The attached export was not read: {said}. SBIR.gov was not asked."})
+            return {"failed": 1}
+        return write(hub, ACTOR, ref, built)
+    return {"batch": ref, "source": "export", **hub.db.atomic(act)}
 
 
 def _step(hub, cfg: dict, batch: dict, now) -> dict:
@@ -270,14 +312,12 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
     state.pop("until", None)
     if not state.get("csv_asked") and _over(state.get("csv_until"), instant):   # never before the time the website itself gave
         try:
-            built = build(hub, cfg, batch, src.fetch_export(src.connect_site(hub, cfg, ACTOR), cfg), by_agency=True)
+            found = src.narrow(cfg, src.fetch_export(src.connect_site(hub, cfg, ACTOR), cfg), by_agency=True)
         except Exception as exc:  # noqa: BLE001 - any failure of this route (outside or a file of an odd shape) sends the batch to the API
             until = _until_of(exc)
             state.update(csv_asked=True, csv_failed=why(exc, WEBSITE), csv_until=until.isoformat() if until else None)
         else:
-            out = write(hub, ACTOR, ref, built)
-            _save(hub, {k: v for k, v in _load(hub).items() if k != batch["id"]})
-            return {"batch": ref, "source": "csv", **out}
+            return {"source": "csv", **_kept(hub, cfg, batch, found)}
     try:
         page = src.fetch_page(src.connect(hub, cfg, ACTOR), agencies[state["agency"]], state["start"], state["rows"])
         state["found"] = [*state["found"], *src.narrow(cfg, page, by_agency=False)]
@@ -288,13 +328,10 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
         else:
             state.update(agency=state["agency"] + 1, start=0, pages=0)
         done = state["agency"] >= len(agencies) or topics >= MAX_FOUND
-        built = build(hub, cfg, batch, state["found"], by_agency=False) if done else None
     except Exception as exc:  # noqa: BLE001 - an outside error, or a reply of a shape nobody expected: counted, tried again, never raised
         return _failed(hub, batch, state, exc, now)
-    if built is not None:
-        out = write(hub, ACTOR, ref, built)
-        _save(hub, {k: v for k, v in _load(hub).items() if k != batch["id"]})
-        return {"batch": ref, **out}
+    if done:
+        return _kept(hub, cfg, batch, state["found"])
     _save(hub, {**_load(hub), batch["id"]: state})
     if int(batch.get("fetch_failures") or 0):   # a read that works ends a run of failures
         hub.update_record(ACTOR, ref, {**hub.records.read("SbirBatch", batch["id"]), "fetch_failures": 0})
@@ -302,10 +339,10 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
 
 
 def collect(hub, now) -> dict:
-    """``TICKS["openteams.sbir-collect"]``: for the oldest batch that is waiting (a draft, nothing read, no error), the next page from
-    SBIR.gov, or (``stand_in``) the invented topics at once."""
-    waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None)
-                      if b.get("status") == "draft" and not b.get("snapshot") and not b.get("fetch_error")),
+    """``TICKS["openteams.sbir-collect"]``: for the oldest batch that waits for its topics and is worked on, the next ask of SBIR.gov, or
+    (``stand_in``) the invented topics at once. One batch at a time, in the order they were opened (their ids sort so): the second of
+    two started together is given only what the first one does not hold."""
+    waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None) if _waits(b) and _worked(hub, b)),
                      key=lambda b: (str(b.get("period") or ""), b["id"]))
     if not waiting:
         return {}   # nothing to collect: the settings are not read, so a tick with nothing to do stays quiet
@@ -319,8 +356,7 @@ def collect(hub, now) -> dict:
     batch = waiting[0]
     if cfg["stand_in"]:
         today = hub.engine.now().date()
-        built = build(hub, cfg, batch, _lb().standin.solicitations(today), by_agency=True)   # the stand-in honours the agencies chosen
-        return {"batch": f"SbirBatch/{batch['id']}", **write(hub, ACTOR, f"SbirBatch/{batch['id']}", built)}
+        return _kept(hub, cfg, batch, _lb().source.narrow(cfg, _lb().standin.solicitations(today), by_agency=True))   # the agencies chosen
     if (batch.get("export") or {}).get("blob"):
         return _attached(hub, batch)
     return _step(hub, cfg, batch, now)
@@ -369,7 +405,7 @@ def act_stop_collecting(engine, run, step, params, actor):
     batch = hub.records.read(*ref.split("/", 1)) if ref.startswith("SbirBatch/") else None
     if not batch:
         raise ValueError("openteams.sbir-stop-collecting: the run is about a batch")
-    _save(hub, {k: v for k, v in _load(hub).items() if k != batch["id"]})
+    _forget(hub, batch)
     if batch.get("fetch_error") or batch.get("snapshot"):
         return {"summary": "Nothing more is asked of SBIR.gov for this batch."}
     hub.update_record(actor, ref, {**batch, "fetch_error": (

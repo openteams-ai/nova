@@ -287,6 +287,17 @@ def topic_key(solicitation: dict, topic: dict) -> tuple[str, str]:
     return cf.plain(solicitation.get("solicitation_number"), 80), cf.plain(topic.get("topic_number"), 60)
 
 
+def own_pages(solicitations: list[dict]) -> dict:
+    """The address of each topic's own page, by :func:`topic_key`: the one it gives when no other topic gives the same (an address
+    that several topics share is a list of them, and names none)."""
+    given: dict = {}
+    for s in solicitations:
+        for t in s.get("solicitation_topics") or []:
+            if t.get("sbir_topic_link"):
+                given.setdefault(t["sbir_topic_link"], set()).add(topic_key(s, t))
+    return {next(iter(keys)): link for link, keys in given.items() if len(keys) == 1}
+
+
 def row_ids(rows: list[dict]) -> list[str]:
     """What names each row of a batch in a review, parallel to ``rows``: its topic number, or SOLICITATION/TOPIC when another row
     of the batch has the same number (two solicitations may reuse a code), so no assessment is ever copied onto two rows."""

@@ -959,6 +959,164 @@ def test_a_second_month_leaves_out_what_an_earlier_batch_held_and_an_empty_month
     assert run_of(firm, ref_of("SbirBatch", third), "openteams-sbir-batch")["status"] == "completed"
 
 
+# ------------------------------------------------------------------------------------- several runs, and what is new in each
+def topics_csv(*topics, close="July 7, 2027", link="https://www.sbir.gov/topics/{}") -> bytes:
+    """The website's file with ``topics`` (numbers), each on a page of its own unless ``link`` names one page for all."""
+    head = RECORDED_CSV.split(b"\n", 1)[0].decode()
+    return "\n".join([head, *(f'"Python tool {t}","Open-source python.",{t},BOTH,BOTH,DOE,,"{close}","May 22, 2026","May 22, 2026",'
+                              f'https://example.gov/doe,Open,2026,{link.format(t)}' for t in topics)]).encode() + b"\n"
+
+
+def numbers(h, ref) -> list[str]:
+    return [r["topic_number"] for r in read(h, ref).get("topics") or []]
+
+
+def runs_of_the_month(h, how_many) -> list[str]:
+    """That many runs of December, started one right after the other before the clock has collected any, in the order they were opened."""
+    h.engine._now = NOON
+    for _ in range(how_many):
+        h.engine.start(h.member("priya"), "openteams-sbir-monthly")
+    return [ref_of("SbirBatch", b) for b in sorted(batches(h), key=lambda b: b["run"])]
+
+
+def neither_answers(h, monkeypatch, **settings):
+    """The firm with SBIR.gov's website and its API both down."""
+    from nova import outside
+    fake = sbir_gov(h, monkeypatch, **settings)
+    fake.fail = outside.Failed("down")
+    return fake
+
+
+def test_two_runs_started_together_are_collected_in_order_and_the_second_holds_only_what_is_new_since(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2")), agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, first) == ["X1", "X2"] and not read(firm, second).get("snapshot")     # one batch a tick, the first opened first
+    fake.site.csv = topics_csv("X1", "X2", "X3")                                                # the agency adds one before the next tick
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, second) == ["X3"] and read(firm, second)["left_out"] == 2
+    assert [read(firm, r)["title"] for r in (first, second)] == ["SBIR topics: December 2026", "SBIR topics: December 2026-1"]
+
+
+def test_a_second_run_with_nothing_new_closes_by_itself_and_says_so(firm, monkeypatch):
+    sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2")), agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    for _ in range(2):
+        firm._lib.collect.collect(firm, NOON)
+    got = read(firm, second)
+    assert got["status"] == "released" and got["outcome"] == "No new topics" and (got["topic_count"], got["left_out"]) == (0, 2)
+    assert read(firm, first)["status"] == "draft"                                               # the first goes on to its review
+
+
+def test_two_leads_who_start_a_run_at_the_same_moment_open_two_runs_with_a_number_each(firm):
+    firm.engine._now = NOON
+    firm.set_roles(firm.member("daniel"), "sophie", ["sbir-lead"])
+    at_once, failed = threading.Barrier(2), []
+
+    def start(who):
+        try:
+            at_once.wait(30)
+            firm.engine.start(firm.member(who), "openteams-sbir-monthly")
+        except Exception as exc:  # noqa: BLE001 - shown by the assert below
+            failed.append(exc)
+    threads = [threading.Thread(target=start, args=(who,)) for who in ("priya", "sophie")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(120)
+    assert not failed and sorted(b["title"] for b in batches(firm)) == ["SBIR topics: December 2026", "SBIR topics: December 2026-1"]
+    assert len({b["parent"]["reference"] for b in batches(firm)}) == 1                          # and one set of the month's folders
+
+
+def test_a_topic_whose_closing_date_moved_or_that_comes_another_way_is_not_new_again(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2")), agencies=["DOE"])
+    first, second, third = runs_of_the_month(firm, 3)
+    firm._lib.collect.collect(firm, NOON)
+    fake.site.csv = topics_csv("X1", "X2", "X3", close="August 7, 2027")      # Nova makes the solicitation's number of the closing date
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, second) == ["X3"]
+    fake.site.csv = None                                                       # the third run is read from the API, which gives the agency's own number
+    fake.by_agency = {"DOE": [{"solicitation_number": "DE-1", "program": "SBIR", "agency": "DOE", "close_date": "2027-08-07", "solicitation_topics": [
+        {"topic_number": t, "topic_title": f"Python tool {t}", "topic_description": "", "sbir_topic_link": f"https://www.sbir.gov/topics/{t}"} for t in ("X1", "X3", "X4")]}]}
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, third) == ["X4"] and read(firm, third)["left_out"] == 2
+
+
+def test_an_address_several_topics_share_hides_no_new_topic_with_a_number_used_before(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2", link="https://example.gov/all")), agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    firm._lib.collect.collect(firm, NOON)
+    fake.site.csv = topics_csv("X1", "X2", close="July 7, 2028", link="https://example.gov/all")      # the next year's solicitation uses the numbers again
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, first) == numbers(firm, second) == ["X1", "X2"] and read(firm, second)["left_out"] == 0
+
+
+def test_an_export_loaded_into_the_first_run_leaves_out_what_the_second_was_given_meanwhile(firm, monkeypatch):
+    fake = neither_answers(firm, monkeypatch, agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    for n in range(3):
+        firm._lib.collect.collect(firm, NOON + timedelta(hours=n))                              # nothing answers: the first run waits for a file
+    assert read(firm, first)["fetch_error"] and not read(firm, second).get("fetch_failures")
+    fake.site.csv = topics_csv("X1", "X2")
+    firm._lib.collect.collect(firm, NOON + timedelta(hours=4))
+    assert numbers(firm, second) == ["X1", "X2"]
+    attach(firm, first, topics_csv("X1", "X2"), name="topics.csv")
+    why = refused(lambda: decide(firm, "priya", first, "openteams-sbir-batch", "load", "loaded"))[0]
+    assert "2 matched, and another batch has them already" in why
+    attach(firm, first, topics_csv("X1", "X2", "X3"), name="topics.csv")
+    decide(firm, "priya", first, "openteams-sbir-batch", "load", "loaded")
+    assert numbers(firm, first) == ["X3"]
+
+
+def test_a_topic_two_batches_are_given_at_the_same_moment_is_kept_by_one(firm, monkeypatch):
+    """A lead loads the export into one run while the clock is writing the same topics on the next: the clock compares and writes in one
+    transaction, so the lead's load waits for it, and then finds nothing new. Undo: take the transaction off and both keep them."""
+    fake = neither_answers(firm, monkeypatch, agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    for n in range(3):
+        firm._lib.collect.collect(firm, NOON + timedelta(hours=n))
+    attach(firm, first, topics_csv("X1", "X2"), name="topics.csv")
+    fake.site.csv = topics_csv("X1", "X2")
+    real, said, loads = firm._lib.source.own_pages, [], []
+
+    def load():
+        try:
+            decide(firm, "priya", first, "openteams-sbir-batch", "load", "loaded")
+        except Invalid as exc:
+            said.extend(exc.problems)
+
+    def while_comparing(narrowed):                      # what the other batches hold has just been read
+        if not loads:
+            loads.append(threading.Thread(target=load))
+            loads[0].start()
+            loads[0].join(1)                            # it cannot end before the clock's write does: this only gives it the time to
+        return real(narrowed)
+    monkeypatch.setattr(firm._lib.source, "own_pages", while_comparing)
+    firm._lib.collect.collect(firm, NOON + timedelta(hours=4))
+    loads[0].join(120)
+    assert numbers(firm, second) == ["X1", "X2"] and numbers(firm, first) == [] and "another batch has them already" in said[0]
+
+
+def test_a_file_the_lead_attaches_while_the_website_is_being_read_is_what_the_batch_holds(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2")), agencies=["DOE"])
+    ref, answer = started(firm), fake.site.submit_form
+
+    def slow(page, **kw):
+        attach(firm, ref, topics_csv("P9"), name="topics.csv")
+        return answer(page, **kw)
+    monkeypatch.setattr(fake.site, "submit_form", slow)
+    assert firm._lib.collect.collect(firm, NOON)["source"] == "export" and numbers(firm, ref) == ["P9"]
+
+
+def test_a_batch_whose_work_was_cancelled_is_not_collected_and_keeps_no_topic_from_the_next(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2")), agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    owner = next(m for m in firm.members("person") if firm.is_policy_owner(m))
+    firm.engine.cancel(owner, run_of(firm, first, "openteams-sbir-batch")["id"], "Started by mistake.")
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, second) == ["X1", "X2"] and not read(firm, first).get("snapshot") and len(fake.site.calls) == 1
+
+
 def test_three_failed_reads_in_a_row_say_so_on_the_batch_and_ask_the_lead_for_the_export(firm, monkeypatch):
     from nova import outside
     fake = sbir_gov(firm, monkeypatch)
