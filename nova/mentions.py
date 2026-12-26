@@ -379,6 +379,55 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             out["body"], out["deleted"] = _live().DELETED_WORDS + ".", True
         return out
 
+    def file_thread(self, member: dict, ref: str, row: dict, rec: dict) -> dict | None:
+        """The thread a mention made in a comment inside an office file belongs to, from the comments of the file as the
+        record holds it now (``filecomments.threads``), in the shape :meth:`thread` gives for a record comment: the first
+        comment (``id`` its key, ``quote`` the passage it is on, ``body``, ``by``, ``at``, ``resolved``, ``field``,
+        ``file``) and its ``replies`` in the file's order, what ``member`` wrote marked ``yours`` and the replies cut as
+        :meth:`thread` cuts them (``left_out``). A comment's author is the member whose display name it carries when one
+        member has it, else the name as the file has it. The words are the file's: framed as the passage is, and none
+        when the file's words stay on the premises (:meth:`file_text`) or the file no longer holds the thread."""
+        from . import filecomments
+        from .integrations import collabora as cool
+        key = (row.get("thread") or row["anchor"].rsplit(":", 1)[-1]) if row.get("file") else ""
+        if not key or self.hub.kept_from_files(member):
+            return None
+        rt = self.hub.record_type_for_reading(ref.split("/", 1)[0])
+        f = rt.field(row["field"]) if rt and row.get("field") else None
+        a = self.attachment_named(rec, f["path"], row["file"]) if f and f["type"] == "attachment" else None
+        got = self.hub.db.get_file(a["blob"]) if a else None
+        ext = cool.extension(row["file"], a.get("contentType") or "") if a else ""
+        if not got or not filecomments.reads(ext):
+            return None
+        try:
+            found = next((t for t in filecomments.threads(filecomments.comments_in(got[0], ext)) if t["key"] == key), None)
+        except Exception:  # noqa: BLE001 - a file that cannot be read gives no thread, never fails the answer
+            return None
+        if not found:
+            return None
+        names: dict[str, list[str]] = {}
+        for m in self.hub.members():
+            names.setdefault(m["name"], []).append(m["id"])
+
+        def by(c: dict) -> str:
+            who = names.get(c["author"]) or []
+            return who[0] if len(who) == 1 else c["author"]
+
+        from . import keep
+        words = lambda c: keep.framed_words(member, rec, c["text"])  # noqa: E731 - the file's words: content, framed as the passage is
+        first, *rest = found["comments"]
+        out = {"id": found["key"], "quote": first.get("passage") or "", "body": words(first), "by": by(first),
+               "at": first["date"], "resolved": found["resolved"], "field": row["field"], "file": row["file"]}
+        if out["by"] == member["id"]:
+            out["yours"] = True
+        replies = [{"id": c["key"], "by": by(c), "body": c["text"], "at": c["date"],
+                    **({"yours": True} if by(c) == member["id"] else {})} for c in rest]
+        replies, out["left_out"] = _cut_replies(replies)
+        if not out["left_out"]:
+            del out["left_out"]
+        out["replies"] = [{**r, "body": keep.framed_words(member, rec, r["body"])} for r in replies]
+        return out
+
     def deleted(self, ref: str, anchor: str, source: str, by: str) -> None:
         """The comment (or reply) ``source`` in the thread ``anchor`` was deleted: each mention made in it forgets the words
         around it, so whoever is given it later is told it was deleted. The notice already sent stays (deleting does not
@@ -446,7 +495,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         ref = row["ref"]
         self._reach_checks(member, ref)
         rec = self.hub.read_record(member, ref)  # asks again: a grant taken away since is respected (and redacted)
-        thread = self.thread(ref, row["anchor"], member)
+        thread = (self.file_thread(member, ref, row, rec) if (row["anchor"] or "").startswith("file:")
+                  else self.thread(ref, row["anchor"], member))
         mention = {k: row[k] for k in ("id", "ref", "by", "anchor", "field", "quote", "around", "at")}
         mention["file"] = row.get("file") or ""
         if row.get("follow_up"):  # a person's reply in a thread it is in, not a question that names it
