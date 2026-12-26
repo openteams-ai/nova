@@ -101,6 +101,7 @@ EDITED_BY = "Edited in Collabora Online while open to edit by "
 COMMENTED_BY = "Comments added in Collabora Online by "
 REPLIED_BY = "Replied in a comment in the file, in Collabora Online, by "
 REPLIES = "office_replies"
+NO_THREADS = "replies are written into Word and text documents only"  # (Collabora writes no reply in a sheet or a slide)
 OUTSIDE_NOTE = "(Written by an agent that reads the web: check it before you rely on it.)"
 COMMENTS_ONLY = ("In review, only comments are kept. Undo the change to the text, or return the document to its author "
                  "to change it.")
@@ -728,6 +729,9 @@ class Wopi:
             a = self._named(rec, field, name)
             if not a or not parent:
                 return {"where": "record", "why": "the record does not hold that file now"}
+            why = self._never_replies(agent, ref.split("/", 1)[0], a)
+            if why:  # not now, and not when the file is closed: said on the record at once, never held
+                return {"where": "record", "why": why}
             sess = self.db.find_one({"ref": ref, "field": field, "base": a["blob"], "in_force": {"$ne": True}})
             if self._open_now(sess):
                 seat = self._reply_live(reply)
@@ -741,6 +745,16 @@ class Wopi:
         except HubError as exc:
             why = str(exc)
         return {"where": "record", "why": why} if why else {"where": "file", "id": reply["_id"]}
+
+    def _never_replies(self, agent: dict, rtype: str, a: dict) -> str:
+        """Why ``agent``'s answer goes into this file neither while it is open nor when it is closed ('' when it may): a file
+        whose comments hold no reply, or an agent that may not change records of this type (a web agent the pack lets comment
+        holds no write: its reply is let through on its own, ``_replying``)."""
+        if cool.extension(a.get("name") or "", a.get("contentType") or "") not in filecomments.LINK_KINDS:
+            return NO_THREADS
+        if not (self.hub.is_web_agent(agent) or self.hub.allowed(agent, "edit", ("type", rtype))):
+            return f"{agent['name']} may read the document but not change it"
+        return ""
 
     reply_seconds = 60.0   # a live reply, from the first join to the leave
     reply_transport = None   # a stand-in for Collabora's socket (tests); None is the real one
@@ -775,12 +789,13 @@ class Wopi:
             a = self._named(rec, field, reply["name"])
             if not a:
                 return "the record does not hold that file now"
+            why = self._never_replies(agent, rtype, a)
+            if why:
+                return why
             ext = cool.extension(a.get("name") or reply["name"], a.get("contentType") or "")
-            if ext not in filecomments.LINK_KINDS:
-                return "replies are written into Word and text documents only"
             web = hub.is_web_agent(agent)  # it holds no write: it may reply only as ``_replying`` lets it
-            if self.locked(rec) or not f.get("office") or not (web or hub.allowed(agent, "edit", ("type", rtype))):
-                return "the document is locked, or the agent may not change it"
+            if self.locked(rec) or not f.get("office"):
+                return "the document is locked"
             data, meta = hub.read_file(agent, ref, a["blob"])
             ctype = a.get("contentType") or meta.get("contentType") or cool.mime_of(ext)
             when = _now().strftime("%Y-%m-%dT%H:%M:%S")
