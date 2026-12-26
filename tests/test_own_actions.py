@@ -367,6 +367,7 @@ def test_a_failed_step_keeps_the_traceback_and_the_log(hub):
     ref, run = live(hub)
     st = run["steps"]["tidy"]
     assert st["state"] == "failed" and "nothing" in st["error"]
+    assert st["error"].startswith("the action stopped: ")   # not "the block", what the sandbox calls what it runs
     assert "line 3, in run" in st["traceback"] and "line 6, in helper" in st["traceback"] and "KeyError" in st["traceback"]
     assert "step one" in st["log"]
     failed = [e for e in hub.track.list(limit=5000) if e["action"] == "step.failed" and e["subject"] == "step:tidy"][0]
