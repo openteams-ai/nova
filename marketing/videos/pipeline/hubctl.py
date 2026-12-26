@@ -130,6 +130,30 @@ def _due_soon(h, run) -> int:
     return n
 
 
+def assign_topics(h, key: str, picks: list[str]) -> None:
+    """The lead's pick in each topic's Assignee drop-down of the batch's Word file, saved as the office editor saves it (the
+    file's bytes change; nothing else). ``picks``: ``topic=member``, the topic by its number or its place in the table (1 is the first)."""
+    found = h.find_key(None, key)
+    rtype, rid = found["ref"].split("/", 1)
+    att = h.records.read(rtype, rid)["file"]
+    lib = next(m.module for m in h.pack.modules if m.id == "dms").lib
+    tables = h.pack.scripts.sbir_tables  # the overlay's own: it writes the table and reads the picks back
+    data = h.db.get_file(att["blob"])[0]
+    ids = [f["tag"].split(":", 1)[1] for f in tables.fields(lib, data) if f["tag"].startswith("assignee:")]
+    if not ids:
+        raise SystemExit(f"{key}'s document has no Assignee drop-down yet: the topics are not there to assign (is the review kept?)")
+    lead = h.member(next(m["id"] for m in h.members("person") if "sbir-lead" in (m.get("roles") or [])))
+    for who in picks:
+        topic, _, member = who.partition("=")
+        tag = next((x for x in ids if x == topic or x.endswith("/" + topic)),
+                   ids[int(topic) - 1] if topic.isdigit() and 0 < int(topic) <= len(ids) else None)
+        if tag is None:
+            raise SystemExit(f"{key} has no topic {topic!r}")
+        data = tables.choose(lib, data, "assignee:" + tag, member)
+    new = h.add_file(lead, rtype, data, att["name"], lib.word_write.DOCX)
+    h.db.atomic(h.update_record, lead, found["ref"], {"file": new})
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
@@ -237,22 +261,8 @@ def main():
     elif a.cmd == "assign":
         # args: batch key, then topic=member pairs. The lead's pick in each topic's Assignee drop-down of the batch's Word
         # file, saved as the office editor saves it (the file's bytes change; nothing else).
-        key, picks = a.args[0], a.args[1:]
-        found = h.find_key(None, key)
-        rtype, rid = found["ref"].split("/", 1)
-        rec = h.records.read(rtype, rid)
-        word = next(m.module for m in h.pack.modules if m.id == "dms").lib.word_write
-        att = rec["file"]
-        data = h.db.get_file(att["blob"])[0]
-        ids = [f["tag"].split(":", 1)[1] for f in word.fields(data) if f["tag"].startswith("assignee:")]
-        lead = h.member(next(m["id"] for m in h.members("person") if "sbir-lead" in (m.get("roles") or [])))
-        for i, who in enumerate(picks):
-            topic, _, member = who.partition("=")
-            tag = next((x for x in ids if x == topic or x.endswith("/" + topic)), ids[int(topic) - 1] if topic.isdigit() else None)
-            data = word.choose(data, "assignee:" + tag, member)
-        new = h.add_file(lead, "SbirBatch", data, att["name"], word.DOCX)
-        h.db.atomic(h.update_record, lead, found["ref"], {"file": new})
-        print(json.dumps({"assigned": picks}))
+        assign_topics(h, a.args[0], a.args[1:])
+        print(json.dumps({"assigned": a.args[1:]}))
     elif a.cmd == "finish":
         # args: the submission's key, its SME, the manager. What a person does when the analyst agent left gaps: every field
         # still to fill is written (in the package's documents, as the fill dialog's action does), and, if the submission is
