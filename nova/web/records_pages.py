@@ -782,7 +782,7 @@ class RecordPages:
                 if self._ADDRESS.fullmatch(vals[0].strip()):
                     names.append("url")
                 elif c["type"] not in self._SHORT_COLUMNS and markup.cell_class(vals[0]) == "tok":
-                    names.append("tok")                   # a key, an id or a date in a string: one line, never ``DEMO-`` over ``C01-01``
+                    names.append("tok")                   # a key, an id or a date in a string: one line, never ``CALL-`` over ``C01-01``
             return f' class="{" ".join(names)}"'
         head = "".join(f"<th{cls(c)} scope='col'>{e(c['label'])}"
                        + (f" <span class='unit'>({e(c['unit'])})</span>" if c.get("unit") else "") + "</th>"

@@ -37,13 +37,3 @@ def test_a_frozen_clock_stands_at_mid_day_whatever_the_clock_it_replaces_was_doi
     assert first.hour == 13 and first.date() == frozen_clock.astimezone(HALIFAX).date()
     assert hub.engine.instant() == frozen_clock and clock.instant() == frozen_clock
     assert hub.engine.utc(hub.engine.now())[:10] == frozen_clock.date().isoformat()
-
-
-def test_back_dating_counts_from_the_test_clock(hub, frozen_clock):
-    """``clock.back_dated`` (what a setup dates its history with) counts back from the test clock, not from the day the
-    suite runs, so data built on any day has the same dates."""
-    then = frozen_clock - timedelta(days=3, hours=4)
-    day = then.astimezone(HALIFAX)
-    with clock.back_dated(then):
-        assert clock.instant() == then
-        assert clock.instant().astimezone(HALIFAX).strftime("%Y-%m-%d %H:%M") == day.strftime("%Y-%m-%d %H:%M")

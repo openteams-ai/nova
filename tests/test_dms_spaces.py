@@ -8,7 +8,7 @@ import pytest
 
 from conftest import M, make_doc
 from nova.hub import Denied, Invalid, member_ref
-from notes import notes  # noqa: F401 - a fixture: dms and its demo, with a few notes (another kind of page)
+from notes import notes  # noqa: F401 - a fixture: dms and its test data, with a few notes (another kind of page)
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 

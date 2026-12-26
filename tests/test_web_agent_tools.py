@@ -10,7 +10,7 @@ import pytest
 
 from conftest import M
 from nova import web_access
-# the fakes and the helpers of the isolation tests (fixtures: the demo, the fake clients, the server's key on)
+# the fakes and the helpers of the isolation tests (fixtures: the organization, the fake clients, the server's key on)
 from test_internet_isolation import (PAGE, WEB, call_tool, fakes, internet_on, own_events, team,  # noqa: F401
                                      tool_names)
 

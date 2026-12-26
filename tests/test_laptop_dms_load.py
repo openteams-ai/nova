@@ -1,5 +1,5 @@
 """``scripts/laptop-dms-load.py`` loads a folder of files as approved, in-force controlled documents into any organization:
-it holds no data and no longer asks that the organization was set up as a demo. It needs two different people who may
+it holds no data. It needs two different people who may
 write (a keeper in the document-author group, an approver in the document-controller group)."""
 
 import importlib.util
@@ -44,7 +44,7 @@ def folder_of_files(tmp_path, hub):
     return tmp_path / "files"
 
 
-def test_the_loader_files_and_approves_documents_in_an_organization_that_is_not_a_demo(loader, organization, tmp_path, capsys):
+def test_the_loader_files_and_approves_documents_in_an_organization_set_up_empty(loader, organization, tmp_path, capsys):
     state, hub = organization
     folder = folder_of_files(tmp_path, hub)
     code = loader.main([str(folder), "--keeper", "kay", "--approver", "ced", "--state", str(state), "--no-warm"])
@@ -54,7 +54,6 @@ def test_the_loader_files_and_approves_documents_in_an_organization_that_is_not_
     assert doc["title"] == "Handbook" and doc["status"] == "released" and doc["keeper"] == "kay"
     assert {s["name"] for s in hub.records.search("DocumentSpace", limit=None)} == {"Loaded documents"}
     assert "from the folder" in doc["change_summary"].lower()
-    assert "demo" not in doc["change_summary"].lower()
     code = loader.main([str(folder), "--keeper", "kay", "--approver", "ced", "--state", str(state), "--no-warm"])   # idempotent
     assert code == 0 and len(Hub(state).records.search("Document", limit=None)) == 1
 

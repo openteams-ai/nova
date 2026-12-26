@@ -25,7 +25,7 @@ def test_a_reorder_request_is_a_proposal_that_becomes_the_order_it_renews(hub, w
     status saying where it is: reordered, the same record is the active order, and the order it replaces is completed.
     One run, one item."""
     pat = _pat(hub)
-    run = run_of(hub, "workshop-parts-reorder")  # the demo's: the supplier asked through the portal
+    run = run_of(hub, "workshop-parts-reorder")  # the test data's: the supplier asked through the portal
     ref = run["record"]
     assert ref.startswith("PartsOrder/") and run["subject"] == pat and run["ctx"]["run"]["subject"] == pat
     req = _read(hub, ref)

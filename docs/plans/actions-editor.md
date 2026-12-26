@@ -1,5 +1,8 @@
 # Plan: drafting actions in an editor in Nova, and over MCP from Tapas
 
+> Nova has no demo now (#83), and the `harbourview` example overlay is gone: what this plan says of either is how it was then. An
+> organization starts empty, and Nova is shown from a saved one (README, "Showing Nova").
+
 Status: **built 2026-12-14 to 2026-12-18 as issue #28's amended plan, which supersedes this document where they differ.** Read "What was built" first; the sections after it are the original plan of 2026-12-09, kept for the reasons behind the design. Written for whoever implements it; read `AGENTS.md` first.
 
 ## What was built

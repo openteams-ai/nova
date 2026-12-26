@@ -2,7 +2,7 @@
 who a view is written down for, what a table's member column may name, what an unfilled pin leaves alone, what a
 signature says it covered when the signing run went on to write, what a link a gate needs is, how titles are found,
 how a keyed type reads a record with no owner, who is told of a change that waits for a second policy owner, and which
-upgrade needs a review. The demo organization (a workshop) is the fixture; a module is dms."""
+upgrade needs a review. The workshop organization is the fixture; a module is dms."""
 
 from builders import dms as dms_data
 from types import SimpleNamespace

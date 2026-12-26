@@ -44,7 +44,7 @@ def test_a_decision_over_the_api_signs_what_the_context_showed(hub):
     assert code == 200
     assert hub.engine.run(run["id"])["steps"]["prepare"]["state"] == "done"
     # outside dev mode a cookie is not a credential: it is sent without the signer meaning to
-    amara_m = M(hub, "amara")  # the demo's active orders are all asked for by now: write one more, on a customer she may reach
+    amara_m = M(hub, "amara")  # the workshop's active orders are all asked for by now: write one more, on a customer she may reach
     agent = M(hub, "service-admin-agent")
     ellen = next(r for r in hub.records.search("PartsOrder", limit=None) if r["status"] == "active"
                  and not hub.restrictions.withholds_from(agent, r["subject"]["reference"], reaching=True))["subject"]

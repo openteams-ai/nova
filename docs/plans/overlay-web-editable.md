@@ -1,5 +1,8 @@
 # Plan: the openteams overlay editable in the web UI, the demo as data, and a real SBIR run
 
+> Nova has no demo now (#83): what this plan says of `--demo`, a demo's people or its data is how it was then. An organization
+> starts empty, and Nova is shown from a saved one (README, "Showing Nova").
+
 Read from main 6cad9547 on 2026-12-11. Assumes the topics workbook is gone (the topics table is in the batch's Word document).
 
 **Approved by the owner on 2026-12-11** ("Make all the needed changes"):

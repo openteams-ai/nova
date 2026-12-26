@@ -1,6 +1,6 @@
 """A view's timeline: bars from one date field to another, in bands, with a line for today
 (``nova/web/timeline.py`` draws it; ``views.timeline_of`` reads the records; ``catalog.check_view`` refuses what it
-cannot draw). Its geometry needs no hub; the rest uses the demo hub and its types."""
+cannot draw). Its geometry needs no hub; the rest uses the workshop and its types."""
 
 import re
 import urllib.parse

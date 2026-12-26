@@ -67,7 +67,7 @@ def test_kill_switch_stops_an_agent(worked):
 
 
 def _a_third_policy_owner(hub):
-    """The demo organization has two policy owners and must keep two: a third lets a test switch one off."""
+    """The workshop organization has two policy owners and must keep two: a third lets a test switch one off."""
     hub.add_member(M(hub, "rana"), {"id": "deputy", "name": "Dr. Deputy", "roles": ["workshop-director"]})
     hub.approve_roles(M(hub, "amara"), "deputy")
 
@@ -543,7 +543,7 @@ def test_an_agent_names_its_model_and_one_added_without_is_given_the_hubs_defaul
         hub, monkeypatch):
     """The model an agent answers with is in its reviewed profile, always. One added without a model is given the
     hub's default (NOVA_DEFAULT_MODEL, else a local Ollama model) when it is added; changing the default later
-    moves no agent. A demo's past is answered by stand-ins whatever the agents name."""
+    moves no agent. A scripted gateway answers by stand-ins whatever the agents name."""
     rana = M(hub, "rana")
     monkeypatch.delenv("NOVA_DEFAULT_MODEL")
     assert default_model() == "ollama/qwen3.5:4b"
@@ -580,7 +580,7 @@ def test_an_agent_names_its_model_and_one_added_without_is_given_the_hubs_defaul
     assert len(ollama) == 1
     assert gw.answer({"id": "new", "profile": {"model": local}}, ctx)["model"] == local
     assert len(ollama) == 2
-    # a scripted gateway (a demo's past) answers by stand-in whatever the agent names
+    # a scripted gateway (what builds the test data) answers by stand-in whatever the agent names
     scripted = ModelGateway(hub, scripted=True)
     scripted.backends["ollama"] = gw.backends["ollama"]
     assert scripted.answer({"id": "new", "profile": {"model": "ollama/qwen3.5:4b"}}, ctx)["model"] == "standin"
@@ -728,8 +728,8 @@ def _high_risk_reorder(hub, decide_not_by: bool = False):
     hub.approve_workflow(M(hub, "rana"), "workshop-parts-reorder", out["version"])
     agent = M(hub, "service-admin-agent")
     hub.db.members.set(agent["id"], {"profile": {**agent["profile"], "max_risk": "high"}})
-    # an active order nobody has asked to reorder yet (the demo's own request is for Gasket kit), on its own customer, on a
-    # file the agent may work on: the demo's Nadia keeps her service care from agents (a consent directive), and
+    # an active order nobody has asked to reorder yet (the workshop's own request is for Gasket kit), on its own customer, on a
+    # file the agent may work on: the workshop's Nadia keeps her service care from agents (a consent directive), and
     # records written in the same second come back in no set order, so the first active order may be hers
     asked = {(r.get("subject"), (r.get("ctx") or {}).get("input", {}).get("part"))
              for r in hub.db.runs.find({"workflow_id": "workshop-parts-reorder", "status": "running"})}
@@ -1121,7 +1121,7 @@ def make_doc(hub, actor, data):
 
 @pytest.fixture
 def docs(hub):
-    """The demo organization with document control installed, and its demo data."""
+    """The workshop organization with document control installed, and its test data."""
     def build(hub):
         install(hub, "dms")
         dms_data.build(hub)
@@ -2114,7 +2114,7 @@ def test_a_step_setting_cannot_hide_among_its_parameters(hub):
 
 def test_a_version_in_force_that_a_newer_rule_refuses_stops_only_its_own_work(hub):
     """Every version of a workflow is read by today's rules, whenever it was approved: there is no second reading
-    for a text kept from before. One in force that a newer rule refuses (the demo hub once held one with ``when``
+    for a text kept from before. One in force that a newer rule refuses (a hub once held one with ``when``
     under its params) is not read: it is left out of the workflows, so nothing starts it, and asking for it says
     why. The hub still opens every other page and its clock goes on for everyone else's work; the way back is a
     version that passes, and the refused text proposed again is refused like any other."""
@@ -2255,7 +2255,7 @@ def test_work_handed_back_never_waits_on_a_role_no_person_holds(worked):
     sort = hub.db.items.find_one({"run_id": {"$in": runs}, "step_id": "sort"}, sort="n")
     if not sort:
         run = hub.db.runs.find_one({"workflow_id": "workshop-reading-review"})
-        pytest.skip(f"no sort item in the demo ({run})")
+        pytest.skip(f"no sort item in the workshop ({run})")
     item = hub.engine.item(sort["id"])
     role, who = hub.engine._to_people(item)
     holders = [hub.member(x) for x in hub.engine._holders(role)]
@@ -2395,7 +2395,7 @@ def _building_on(tmp_path, monkeypatch, requires: str, code: str = ""):
     defs.edit(copy / "pack", lambda d: d["organization"].update(requires=json.loads(requires)))
     defs.edit(copy / "pack", _give_dms_lists)
     if code:
-        (copy / "scripts" / "demo.py").write_text(code + "\n")
+        (copy / "scripts" / "checks.py").write_text(code + "\n")
     return copy
 
 
@@ -4231,7 +4231,7 @@ def test_each_channels_deadline_and_hand_delivery_are_the_organizations_settings
 
 # ------------------------------------------------------------------------------------------- pages that link each other
 def _procedures(hub):
-    """The reference of the demo's folder of procedures."""
+    """The reference of the test data's folder of procedures."""
     folder = next(f for f in hub.records.search("DocumentFolder", limit=None) if f["title"] == "Procedures")
     return f"DocumentFolder/{folder['id']}"
 
@@ -5826,7 +5826,7 @@ def test_the_visit_a_note_is_for_is_one_of_this_customers_active_visits(hub):
     now = hub.engine.now().replace(second=0, microsecond=0)
     at = lambda m: (now + __import__("datetime").timedelta(minutes=m)).isoformat(timespec="minutes")
     here = hub.create_record(amara, "Visit", _visit(pat, "amara", at(-600)))
-    # the visits ahead are booked past the demo calendar (its next three working days), so no time of day clashes
+    # the visits ahead are booked past the workshop's calendar (its next three working days), so no time of day clashes
     later = hub.create_record(amara, "Visit", _visit(pat, "liam", at(1440 * 20)))
     for st in ("arrived", "in-progress"):
         hub.update_record(amara, f"Visit/{here['id']}", {"status": st})
@@ -5882,7 +5882,7 @@ def test_a_suggestion_on_a_file_is_never_applied_by_the_hub(docs):
 
 # ------------------------------------------------------------------------------------------- exports
 def _file_of_ellen(hub):
-    """A subject with a full file in the demo: hazards, problems, parts orders, results, a visit."""
+    """A subject with a full file in the workshop: hazards, problems, parts orders, results, a visit."""
     return max((f"{s}/{p['id']}" for s in hub.subject_types() for p in hub.records.search(s)),
                key=lambda ref: len(hub.records.search(subject=ref, limit=None)))
 
@@ -7254,7 +7254,7 @@ def test_the_setup_code_refusal_names_who_may_issue_it_or_the_holders_command(hu
 
 def test_no_one_sets_another_persons_passphrase_from_the_command_line(hub, monkeypatch, capsys):
     """A passphrase is set by its person (a setup code for the first): there is no command, call or page that sets
-    other people's, as the demo's ``member set-passphrase`` did."""
+    other people's (``member set-passphrase`` once did)."""
     from nova import cli
     assert not hasattr(hub, "set_demo_passphrases") and not hasattr(cli, "_passphrase_given")
     monkeypatch.setattr(cli, "build_hub", lambda args, pack=None: hub)  # so a refusal is the parser's, not "no such member"
@@ -9090,7 +9090,7 @@ class _Thinker:
 
 
 def _meter_sorted_by(hub, answers):
-    """The demo's reading sorted by the service admin agent, thinking, with ``answers`` one attempt each."""
+    """The workshop's reading sorted by the service admin agent, thinking, with ``answers`` one attempt each."""
     agent, rana, amara = "service-admin-agent", M(hub, "rana"), M(hub, "amara")
     hub.approve_agent_profile(amara, agent, hub.propose_agent_profile(rana, agent, {"model": "ollama/thinker"})["version"])
     gw = ModelGateway(hub)

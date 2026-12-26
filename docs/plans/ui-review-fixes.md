@@ -1,5 +1,8 @@
 # Plan: fixes from the UI review panel
 
+> Nova has no demo now (#83): what this plan says of `--demo`, a demo's people or its data is how it was then. An organization
+> starts empty, and Nova is shown from a saved one (README, "Showing Nova").
+
 Status: implemented on branch `plans-int` on 2026-12-11; the end walk is pending. Written for an agent to carry out: start with "How to run it", then read
 `AGENTS.md`. Progress is kept in the table at the end.
 

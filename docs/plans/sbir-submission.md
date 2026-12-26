@@ -1,5 +1,8 @@
 # From the monthly review straight to a complete SBIR submission
 
+> Nova has no demo now (#83): what this plan says of `--demo`, a demo's people or its data is how it was then. An organization
+> starts empty, and Nova is shown from a saved one (README, "Showing Nova").
+
 Approved by the owner on 2026-12-12: "Yes once accepted build a full submission package."
 
 The SBIR proposal step is skipped. When the lead accepts a month's batch, each assigned topic becomes an **SBIR submission**: a

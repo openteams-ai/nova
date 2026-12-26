@@ -70,7 +70,7 @@ OWNED = {"Hazard": "Customer", "Consent": "Customer", "Fault": "Customer", "Cali
 
 @pytest.fixture
 def workshop(monkeypatch):
-    """The workshop organization with its team and no demo data: one customer, and a server."""
+    """The workshop organization with its team and no records but one customer, and a server."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv("NOVA_ALLOW_EXTERNAL_MODELS", raising=False)
     def build(hub):

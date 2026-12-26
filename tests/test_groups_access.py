@@ -535,7 +535,7 @@ SNAPSHOT = Path(__file__).with_name("snapshots") / "workshop_access_before_group
 
 def test_every_members_access_on_the_workshop_is_what_it_was_before_groups(hub):
     """``snapshots/workshop_access_before_groups.json`` is ``table(hub)`` as the code of main before the groups change
-    (f949b18d) answered it, for this same test organization: the workshop installed with its demo. It was made by running
+    (f949b18d) answered it, for this same test organization: the workshop installed with its test data. It was made by running
     ``table`` (this file's own) under that code, in a checkout of it, writing the JSON; nothing in the file was edited. The tuples
     behind the answers are named otherwise now (``group:`` and ``scheme:``), the answers must not be."""
     want = json.loads(SNAPSHOT.read_text())

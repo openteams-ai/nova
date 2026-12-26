@@ -99,7 +99,7 @@ def _reader(hub):
     for m in hub.members("person"):
         if hub.may_read(m, "Parcel") and not hub.may_write(m, "Parcel"):
             return m
-    pytest.fail("the demo has no one who reads visits records and may not write them")
+    pytest.fail("the workshop has no one who reads visits records and may not write them")
 
 
 def _widget(**kw):
