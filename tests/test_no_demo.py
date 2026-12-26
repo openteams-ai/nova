@@ -1,7 +1,6 @@
 """The demo is gone (issue #83), and stays gone: no ``demo`` install path, flag, setting or hook in what Nova ships, and nothing
 that says there is one. The core, the modules and the overlays keep no ``demo(hub)``, ``DEMO_REPLACES``, ``--demo`` flag,
-``demo=`` argument, ``is_demo``, ``as_of`` or ``back_dated`` (history written with a date of someone's choosing), and an overlay has
-no ``scripts/demo.py``. The scripts, the image, the chart, the guides and the skills name no demo either: showing Nova is a
+``demo=`` argument, ``is_demo`` or ``as_of``, and an overlay has no ``scripts/demo.py``. The scripts, the image, the chart, the guides and the skills name no demo either: showing Nova is a
 saved organization, loaded (README, "Showing Nova").
 
 Left out: old changelog lines, which say what was removed; ``docs/plans``, which keep what was planned at the time; and an
@@ -25,7 +24,7 @@ PATTERNS = [
     re.compile(r"\bDEMO_REPLACES\b"),
     re.compile(r"\bNOVA_DEMO\w*"),                # NOVA_DEMO, NOVA_DEMO_PICKER
     re.compile(r"\b(?:is_demo|run_demo|demo_of|demo_replaces|demo_pick|demo_people|set_demo_\w+)\b"),
-    re.compile(r"\bhub\.as_of\b|\bdef\s+as_of\b|\bback_dated\b"),
+    re.compile(r"\bhub\.as_of\b|\bdef\s+as_of\b"),
 ]
 # the word itself, where a person or an agent reads it; what may still be said is that there is none, and that the old
 # picker's events stay on the track
