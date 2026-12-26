@@ -165,6 +165,10 @@ def test_a_comment_a_reply_and_a_deleted_comment_are_rows_of_their_own(yard):
         ("Comment added", "—", "This comment was deleted", "ann"), ("Comment deleted", "—", "—", "ann")]
     assert all(r["group"] == r["seq"] for r in got) and len({r["group"] for r in got}) == 4
     assert got[0]["links"] == [{"anchor": cm["id"]}] and "Never mind" not in str(got)   # what was deleted is not told
+    assert got[1]["links"] == [{"anchor": cm["id"]}] and got[2]["links"] == got[3]["links"] == []   # a thread that is gone is nowhere to open
+    live_of(hub).delete(ann(hub), ref, cm["id"])   # the first words go, the reply stays: the thread is still on the page
+    assert all(r["links"] == [{"anchor": cm["id"]}] for r in rows(hub, "vic", ref, kind="comment") if r["links"]) and \
+        [bool(r["links"]) for r in rows(hub, "vic", ref, kind="comment")] == [True, True, False, False, True]
 
 
 def test_a_field_with_its_own_scheme_is_hidden_from_a_reader_who_may_not_read_it_and_shown_to_one_who_may(yard):

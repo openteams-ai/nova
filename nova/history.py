@@ -395,6 +395,7 @@ class HistoryMixin:
 
     # ------------------------------------------------------------------------------------------ the comments
     def _history_comments(self, b) -> list[dict]:
+        from .live import Live
         refs = self.refs_of(b.ref)
         events = self.db.events.find({"subject": {"$in": refs},
                                       "action": {"$in": ["comment.added", "comment.replied", "comment.deleted"]}},
@@ -415,7 +416,7 @@ class HistoryMixin:
             kind = "Reply" if rid else "Comment"
             who = b.actor(e["actor"])
             base = dict(seq=e["seq"], group=e["seq"], at=e["at"], actor=who, version=None, sub=0, kind="comment",
-                        links=[{"anchor": t["id"]}])
+                        links=[{"anchor": t["id"]}] if Live.shown(t) else [])   # (a thread with nothing left to read is not on the page)
             if e["action"] == "comment.deleted":
                 out.append(b.row(**base, change=f"{kind} deleted"))
             else:
