@@ -96,3 +96,26 @@ def test_org_checks_a_theme_with_the_shared_list_in_a_venv_without_nova():
     p = subprocess.run([sys.executable, "-I", "-c", code, str(VIDEOS)], text=True, stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE)
     assert p.returncode == 0 and "light" in p.stdout, p.stderr[-1500:]
+
+
+def test_an_agents_step_goes_on_until_the_agents_have_nothing_left():
+    left, asked = [23], []
+
+    class Fake:
+        log = staticmethod(lambda *_: None)
+
+        def _cli(self, *args, timeout):
+            asked.append(args)
+            done = min(H.ROUNDS, left[0])
+            left[0] -= done
+            return f"agents handled {done} item(s); what is left is for people"
+    assert H.ScratchHub.agents(Fake()).count("agents handled") == 3 and left == [0] and len(asked) == 3   # 10, 10, then the 3 that end it
+    left[0] = 4
+    H.ScratchHub.agents(Fake())
+    assert len(asked) == 4   # one that ended by itself is not run again
+    left[0] = H.ROUNDS * (H.PASSES + 1)
+    with pytest.raises(SystemExit, match="still had work"):
+        H.ScratchHub.agents(Fake())
+    left[0], before = 40, len(asked)
+    H.ScratchHub.agents(Fake(), "an-agent")   # one agent alone: one visit, whatever is left
+    assert asked[before:] == [("agents", "run", "--once", "--agent", "an-agent")]

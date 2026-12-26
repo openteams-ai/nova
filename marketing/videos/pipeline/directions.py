@@ -44,7 +44,7 @@ target, or pixels), top, box (a callout's number; on), unbox (a number or "all")
 recording, at the video's pace: a slow stretch the conform may speed up; never a silence), hold (seconds of silence
 after its sentence, or at "end": the timeline waits, and the screen with it; divided by the video's pace, as every
 silence that is not the voice's own is), reload,
-agents (true or an agent's id: one pass of the real agents; prep only), expect ({key, field, value}: the hub must
+agents (true: the agents work until nothing is left for them; an agent's id: one visit of that one; prep only), expect ({key, field, value}: the hub must
 hold it, or the build stops), ack (members), card (true: the scene's title card, as its "Title card" shot words it, or
 [title, line, ...]; laid over the page, which shows when it goes), uncard (the card fades, 0.6 s), lower (a lower third's words, up
 across pages until lower = "" takes it down; lower_at: where, from this step on in the scene), inset (a PDF's page or

@@ -77,6 +77,9 @@ def free_port(taken: set[int] = frozenset()) -> int:
     raise RuntimeError(f"no free port from {PORTS.start} to {PORTS.stop - 1}")
 
 
+ROUNDS, PASSES = 10, 30   # the rounds `nova agents run --once` stops after, and the most times a step runs it
+
+
 class ScratchHub:
     def __init__(self, slug: str, overlay: str, out: Path, log=print, port: int | None = None,
                  install: str | None = None, db: str | None = None, state: Path | None = None,
@@ -277,9 +280,19 @@ class ScratchHub:
         self.log(f"[hub] the portal on {self.portal_base}, using the hub at {self.base}")
 
     def agents(self, agent: str | None = None, timeout: float = 1800) -> str:
-        """One pass of the agents, in-process, with the models their profiles name (real local models)."""
-        t = time.time()
-        out = self._cli("agents", "run", "--once", *(["--agent", agent] if agent else []), timeout=timeout)
+        """The agents work, in-process, with the models their profiles name (real local models), until they have nothing left. One
+        `nova agents run --once` stops after ROUNDS rounds of at least one item each, whether or not work is left: one that handled as
+        many as that is run again (at most PASSES times). One agent alone is one visit."""
+        t, out = time.time(), ""
+        for _ in range(1 if agent else PASSES):
+            said = self._cli("agents", "run", "--once", *(["--agent", agent] if agent else []), timeout=timeout)
+            out += said if said.endswith("\n") else said + "\n"
+            n = re.findall(r"agents handled (\d+) item", said)
+            if not n or int(n[-1]) < ROUNDS:
+                break
+        else:
+            if not agent:
+                raise SystemExit(f"the agents still had work after {PASSES} passes of `nova agents run --once`")
         self.log(f"[hub] agents ran in {time.time() - t:.0f}s: " + " | ".join(out.strip().splitlines()[-4:]))
         return out
 

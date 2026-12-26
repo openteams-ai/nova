@@ -301,7 +301,7 @@ page with the strip up, `tools/page_shot.py ... --track "Received,Triage,Closed"
 
 **The hub itself (prep, or inside a cut)**
 
-- `agents`: one pass of the agents (`true`, or one agent's id). With the real model this takes minutes, so it goes
+- `agents`: the agents work until nothing is left for them (`true`), or one agent makes one visit (its id). With the real model this takes minutes, so it goes
   in prep or a cut, never as a bare step. `prep = [{agents = true}]`, or `{at = 2, cut = [{agents = true}, {reload = true}]}`
 - `expect`: the hub must hold this, or the take fails at once. Put one after every agent pass, so a model's other
   answer stops the build instead of being filmed. A list is any of its values.
