@@ -1830,6 +1830,7 @@ A `block` that is a python or engine block is an automation. A prompt block is a
   each line that uses something else, and the code is checked again each time it is loaded and run.
   - Imports only from the list the editor shows, and a module only as `module.name`.
   - No attribute that starts with an underscore, and no `open`, `eval`, `exec`, `getattr`, `globals` or the like.
+    `functools.wraps` is one of these: it copies any attribute by its name. Write the decorator without it.
   - `type` only to ask the class of one value: `type(x)`, `type(x) is int`. It is not given another name, passed on
     (`map(type, rows)`), used as a base class or tested for with `isinstance`, it does not answer for a class, and a
     variable of your own needs another name, such as `kind`. `isinstance(x, dict)` is as always.

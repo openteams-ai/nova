@@ -190,6 +190,58 @@ def test_no_allowed_module_gives_out_a_metaclass_by_a_name_code_may_use():
     assert given == []
 
 
+# Ways to be handed Python's own ``type``, or any private attribute, by something that looks it up for the code.
+HANDED = {
+    "wraps": "import functools\ndef run(input):\n    return {'x': functools.wraps(int, assigned=['a'])}\n",
+    "update_wrapper": "from functools import update_wrapper as u\ndef run(input):\n    return {'x': u(input, int)}\n",
+}
+CHECKED = """import collections
+got = []
+class Any:
+    def __subclasscheck__(self, asked):
+        got.append(asked)
+        return False
+class A(collections.UserDict):
+%s
+def run(input):
+    isinstance(int, A)
+    return {'got': str(got)}
+"""
+HOOKS = {
+    "a method": "    @classmethod\n    def __subclasshook__(cls, asked):\n        got.append(asked)\n        return False",
+    "a class": "    class __subclasshook__:\n        def __init__(self, asked):\n            got.append(asked)",
+    "its subclasses": "    @classmethod\n    def __subclasses__(cls):\n        return [Any()]",
+}
+
+
+@pytest.mark.parametrize("name", sorted(HANDED))
+def test_what_copies_an_attribute_by_its_name_is_refused(name):
+    found = sandbox.check_code(HANDED[name])
+    assert len(found) == 1 and "is not allowed" in found[0] and name in found[0], found
+
+
+@pytest.mark.parametrize("name", ["__subclasshook__", "__subclasscheck__", "__instancecheck__", "__subclasses__"])
+def test_each_method_that_answers_isinstance_is_refused_by_name(name):
+    code = f"class A:\n    def {name}(self, asked):\n        return True\ndef run(input):\n    return {{}}\n"
+    assert sandbox.check_code(code, "action") == [f"code: line 2: `{name}` is not allowed in an action: a class may not "
+                                                  f"answer `isinstance` or `issubclass` for itself"]
+
+
+@pytest.mark.parametrize("name", sorted(HOOKS))
+def test_a_class_does_not_answer_isinstance_for_itself(name, monkeypatch):
+    code = CHECKED % HOOKS[name]
+    said = "is not allowed in a block: a class may not answer `isinstance` or `issubclass` for itself"
+    found = sandbox.check_code(code)
+    assert f"code: line 4: `__subclasscheck__` {said}" in found
+    assert name == "its subclasses" or [f for f in found if "`__subclasshook__`" in f], found
+    monkeypatch.setattr(sandbox, "check_code", lambda code: [])
+    try:   # why: with nothing checked, Python hands the code its own ``type``
+        handed = sandbox.run_code(code, {})["output"]["got"]
+    except sandbox.SandboxError as exc:
+        handed = str(exc)
+    assert "<class 'type'>" in handed or name == "a class", handed
+
+
 def test_type_of_one_value_and_the_built_in_kinds_in_a_pattern_still_work():
     code = """
 import decimal

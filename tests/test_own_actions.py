@@ -516,7 +516,8 @@ def test_a_class_built_with_type_cannot_name_a_private_attribute_for_a_pattern()
     found = sandbox.check_code(MATCH_ARGS_PROBE, "action")
     a_problem(found, "the text '__match_args__' is not allowed")
     a_problem(found, "`type()` with three arguments builds a class")
-    assert sandbox.check_code("def run(input):\n    return {'t': isinstance(1, type)}\n", "action") == []
+    a_problem(sandbox.check_code("def run(input):\n    return {'t': isinstance(1, type)}\n", "action"),
+              "`type` may only be called, with one value")
 
 
 def test_created_data_may_not_set_the_lifecycle_or_what_only_nova_writes(hub):

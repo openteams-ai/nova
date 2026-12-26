@@ -10,8 +10,8 @@ and only the last one is a security boundary in the strict sense:
 
 * a static check when the code is proposed (``check_code``): it must define ``run``, may import only
   ALLOWED_IMPORTS, may not touch private or dunder attributes, reach modules through other modules, or name builtins
-  like ``open``, ``eval`` or ``getattr``; ``type`` is only for asking the class of one value, and a class pattern
-  takes a value by its place only from a built-in kind (``case int(n)``). This is a lint that catches mistakes and
+  like ``open``, ``eval`` or ``getattr``; ``type`` is only for asking the class of one value, a class pattern takes a
+  value by its place only from a built-in kind (``case int(n)``), and a class does not answer ``isinstance`` itself. This is a lint that catches mistakes and
   the obvious; Python is too dynamic for a static check to be a wall.
 * a Python-level guard in the child: the code's builtins hold a ``type`` of one argument, which answers the class of a
   value and refuses a class, so it never gives out Python's own ``type`` or another metaclass (which build classes,
@@ -56,8 +56,13 @@ ALLOWED_IMPORTS = ("math", "statistics", "datetime", "decimal", "fractions", "re
                    "collections", "string", "textwrap", "zoneinfo")
 FORBIDDEN_NAMES = {"open", "eval", "exec", "compile", "__import__", "globals", "locals", "vars", "getattr", "setattr",
                    "delattr", "breakpoint", "memoryview", "help", "exit", "quit", "__builtins__"}
-# Attribute or imported names that look things up by string (string.Formatter().get_field("0.sys", ...)).
-FORBIDDEN_ATTRS = {"Formatter", "get_field", "get_value", "vformat", "format_field", "convert_field"}
+# Attribute or imported names that look things up by string (string.Formatter().get_field("0.sys", ...), and
+# functools.wraps(f, assigned=[...]), which copies any attribute it is told the name of).
+FORBIDDEN_ATTRS = {"Formatter", "get_field", "get_value", "vformat", "format_field", "convert_field",
+                   "wraps", "update_wrapper"}
+# What ``isinstance`` and ``issubclass`` ask of a class that answers for itself. It is given the class of what is
+# tested: for a class, Python's own ``type``.
+CLASS_CHECKS = ("__subclasshook__", "__subclasscheck__", "__instancecheck__", "__subclasses__")
 # The built-in kinds a class pattern may take a value from by its place (``case int(n)``): each gives the value itself.
 # Any other class says itself which attributes the places read (``__match_args__``), private ones included.
 VALUE_KINDS = ("int", "str", "float", "bool", "bytes", "bytearray", "list", "tuple", "dict", "set", "frozenset")
@@ -86,10 +91,10 @@ def _module(name: str):
         return None
 
 
-def _own_names(tree: ast.AST) -> set[str]:
-    """Every name the code gives a meaning of its own, however it does: assigned, defined, a parameter, imported, caught
-    or taken by a pattern."""
-    own = set()
+def _own_names(tree: ast.AST) -> dict[str, int]:
+    """Every name the code gives a meaning of its own, with the first line that does, however it does: assigned, defined,
+    a parameter, imported, caught or taken by a pattern."""
+    own: dict[str, int] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Name):
             found = None if isinstance(node.ctx, ast.Load) else node.id
@@ -100,7 +105,7 @@ def _own_names(tree: ast.AST) -> set[str]:
         else:  # a function, a class, a type parameter, ``except ... as``, ``case ... as`` and ``case {**rest}``
             found = getattr(node, "name", None) or getattr(node, "rest", None)
         if isinstance(found, str):
-            own.add(found)
+            own[found] = min(node.lineno, own.get(found, node.lineno))
     return own
 
 
@@ -129,6 +134,8 @@ def check_code(code: str, what: str = "block") -> list[str]:
                 else:
                     modules[a.asname or a.name] = mod
     own = _own_names(tree)
+    problems += [f"code: line {own[n]}: `{n}` is not allowed in {a_what}: a class may not answer `isinstance` or "
+                 f"`issubclass` for itself" for n in CLASS_CHECKS if n in own]
     classes = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
     classes |= {n for n in vars(builtins) if n not in own and isinstance(getattr(builtins, n), type)}
     asked = set()   # each ``type`` that is called as it may be, or already has a problem of its own
@@ -162,6 +169,7 @@ def check_code(code: str, what: str = "block") -> list[str]:
             if node.attr.startswith("_"):
                 problems.append(f"code: line {line}: `.{node.attr}`: private and dunder attributes are not allowed")
             elif node.attr in FORBIDDEN_ATTRS:
+                attr_values.add(id(node.value))   # said once: the module before it is not a problem of its own
                 problems.append(f"code: line {line}: `.{node.attr}` is not allowed in {a_what}")
             elif isinstance(node.value, ast.Name) and node.value.id in modules:
                 attr_values.add(id(node.value))
