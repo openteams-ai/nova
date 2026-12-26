@@ -146,6 +146,8 @@ def test_the_member_page_has_a_history_of_what_was_done_to_them_with_the_alone_b
     page = owner("GET", "/team/liam")[1]
     history = page.split('class="member-history"', 1)[1].split("</section>", 1)[0]
     assert "approved alone by the owner" in history and "no other director" in history
+    joined = history.split("Member added", 1)[1]                               # and the groups it began with, by name
+    assert "Technician" in joined and "workshop-technician" not in joined
     other, _ = sign_in(hub, server, "amara")
     assert "approved alone by the owner" in other("GET", "/team/liam")[1].split('class="member-history"', 1)[1]
 
@@ -160,6 +162,8 @@ def test_the_approved_alone_list_says_the_members_name_not_their_id(hub, server)
 
 
 def test_the_owners_group_pickers_say_they_may_approve_alone_and_others_keep_the_wording(hub, server):
+    from nova.web.assets import CSS
+    assert "fieldset.options .role-wait-head{flex:0 0 100%" in CSS   # above the groups it is about, not beside others
     owner, _ = sign_in(hub, server, "rana")
     clause = "may approve alone"
     for path in ("/team/new", "/team/liam"):
@@ -168,3 +172,16 @@ def test_the_owners_group_pickers_say_they_may_approve_alone_and_others_keep_the
     for path in ("/team/liam",):
         page = other("GET", path)[1]
         assert "These wait for a second policy owner:" in page and "may approve alone" not in page
+
+
+def test_an_ordinary_member_does_not_read_what_was_done_to_somebody_else(hub, server):
+    """The history tells why a person was to be switched off and what was asked for them: it is read by the member themselves,
+    member admins and policy owners, as "Recent actions" is."""
+    hub.request_switch_off(M(hub, "amara"), "liam", "a matter between the directors")
+    hub.withdraw_switch_off(M(hub, "amara"), "liam")
+    jo, _ = sign_in(hub, server, "jo")
+    page = jo("GET", "/team/liam")[1]
+    assert "Liam" in page and 'class="member-history"' not in page and "a matter between" not in page
+    for who in ("liam", "amara"):
+        reads, _ = sign_in(hub, server, who)
+        assert "a matter between the directors" in reads("GET", "/team/liam")[1].split('class="member-history"', 1)[1], who

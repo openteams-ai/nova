@@ -3658,6 +3658,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         def say(k, v, depth=0) -> str:
             if v is None or v == "" or v == [] or v == {}:
                 return ""
+            if k == "answer_sources" and isinstance(v, list):  # what an agent may read to answer a mention, as its page says it
+                return e(source_words.list_words(self.hub, me, v))
             if k == "passages" and isinstance(v, list):  # the documents an agent searched: each by its record's title
                 return ", ".join(x for x in (self._passage_words(me, d) for d in v[:6] if isinstance(d, str)) if x)
             if isinstance(v, bool):
@@ -3699,7 +3701,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     if f is not None:
                         return e(f["label"])
                 if (k in ("role", "escalate_to", "to_role") or k in self.GROUP_KEYS
-                        and str(ev.get("action") or "").startswith("member.roles_")) and self.hub._role_known(v):
+                        and str(ev.get("action") or "").startswith(("member.roles_", "member.added", "access."))) and self.hub._role_known(v):
                     return e(self.hub.role(v)["name"])
                 if k in ("step", "step_id") and wf is not None:
                     try:
@@ -5567,7 +5569,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     # events whose stored name keeps an older word (history is never rewritten): said with the word on screen today
     ACTION_WORDS = {"member.roles_changed": "Member groups changed", "member.roles_requested": "Member groups requested",
                     "member.roles_withdrawn": "Member groups withdrawn"}
-    GROUP_KEYS = frozenset({"added", "removed", "roles", "needs_approval"})   # what such an event lists: groups by id
+    # what an event about a member's groups lists (asked for, given, added or admitted with): groups by id
+    GROUP_KEYS = frozenset({"added", "removed", "roles", "needs_approval"})
 
     def _events(self, events, me, raw: bool = True) -> str:
         """The track as a table; ``raw`` (policy owners reading the whole track) adds each event's data as written,
@@ -5890,11 +5893,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def _role_reasons(self, me: dict | None, kind: str = "person", sponsor: dict | None = None) -> dict[str, str]:
         """Why each group the viewer may not give at once waits for a second policy owner (``Hub.role_wait_reasons``)."""
-        out = self.hub.role_wait_reasons(me, kind, sponsor)
-        if me is not None and self.hub.is_organization_owner(me):  # the owner may approve alone, with a reason (S9)
-            out = {r: (w + ", or you, as the organization's owner, may approve alone"
-                       if w.startswith("a second policy owner approves") else w) for r, w in out.items()}
-        return out
+        return self.hub.role_wait_reasons(me, kind, sponsor)
 
     def _role_boxes(self, have=(), pending=(), held: set[str] | None = None,
                     reasons: dict[str, str] | None = None, kind: str | None = None,
@@ -5915,8 +5914,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         for i, r in enumerate(roles):
             if waiting and r["id"] in reasons and (i == 0 or roles[i - 1]["id"] not in reasons):
                 out.append('<p class="muted role-wait-head">These wait for a second policy owner'
-                           + (" (or you, as the organization's owner, may approve alone)" if me and self.hub.is_organization_owner(me) else "")
-                           + ':</p>')
+                           + (" (or you, as the organization's owner, may approve alone)"
+                              if me and self.hub.may_approve_alone(me, "you asked for it") else "") + ':</p>')
             why = reasons.get(r["id"])
             out.append(
                 f'<label class="radio multi"{" data-agents-only" if r.get("agents_only") else ""}'
@@ -6052,10 +6051,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         sponsored = [x for x in hub.members() if x["sponsor"] == mid]
         sp = ("<h2>Agents and services it owns</h2><ul class='plain'>" + "".join(f"<li>{self.who(x['id'])} · {e(x['status'])}</li>"
                                                               for x in sponsored) + "</ul>") if sponsored else ""
-        # what a member did lists only for them and for those who administer members or policy
+        # what a member did, and what was done to them (groups, credentials, a switch-off and why), lists only for them and
+        # for those who administer members or policy
         may_see_actions = mid == me["id"] or can_admin or hub.is_policy_owner(me)
         events = hub.track.list(actor=mid, limit=50) if may_see_actions else []
-        about = Viewer(hub, me).events(hub.track.list(subject=member_ref(mid), limit=50))  # what was done to them: groups, admits, approvals
+        about = Viewer(hub, me).events(hub.track.list(subject=member_ref(mid), limit=50)) if may_see_actions else []
         own = ""
         if mid == me["id"] and m["kind"] == "person" and not self.tapas:  # your own profile holds it
             own = self._own_passphrase(me, *passphrase)
