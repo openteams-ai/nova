@@ -42,11 +42,42 @@ def load_commands(plan: dict) -> list[tuple[str, list[str]]]:
     if t := plan.get("template"):
         out.append(("template", ["scripts/dms-template-load.py", t["path"], "--starter", t["starter"], "--release-by",
                                  t["release_by"], *(["--space", t["space"]] if t.get("space") else []),
-                                 *(["--title", t["title"]] if t.get("title") else [])]))
+                                 *(["--title", t["title"]] if t.get("title") else []),
+                                 *(["--type", t["type"]] if t.get("type") else []),
+                                 *[x for k, v in (t.get("values") or {}).items() for x in ("--value", f"{k}={v}")]]))
     return out
 
 
 SAFE = re.compile(r"^(stopped: .*|\d+ file\(s\) in the folder: [^:]*)$")  # a loader's words that name no file
+
+
+def make_records(h, rows: list[dict]) -> int:
+    """The plan's plain records, each made by its member unless a record of its type already has every given value (so a second
+    load changes nothing). ``Type:field=X`` values name the one record of that type (the template loader's own rule). Returns how
+    many were made; a value that names none or several stops it, in words."""
+    import importlib.util
+    from nova import schema
+    spec = importlib.util.spec_from_file_location("dms_template_load", ROOT / "scripts" / "dms-template-load.py")
+    loader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loader)
+    made = 0
+    for row in rows:
+        if h.record_type(row["type"]) is None:
+            raise SystemExit(f"loading the records failed: there is no record type {row['type']}")
+        try:
+            values = loader.values_of(h, [f"{k}={v}" for k, v in row["values"].items()])
+        except loader.Stop as e:
+            raise SystemExit(f"loading the records failed: {e}") from None
+        def same(rec, k, v):
+            have = rec.get(k)
+            if isinstance(v, dict):
+                return bool(have) and schema.ref_of(have) == v["reference"]
+            return loader._norm(have) == loader._norm(v)
+        if any(all(same(r, k, v) for k, v in values.items()) for r in h.records.search(row["type"], limit=None)):
+            continue
+        h.create_record(h.member(row["by"]), row["type"], values)
+        made += 1
+    return made
 
 
 def run_loader(kind: str, argv: list[str], env: dict) -> tuple[bool, str]:
@@ -89,10 +120,44 @@ def acknowledge(h, member: dict, item_id: str) -> None:
     h.db.atomic(lambda: h.engine.acknowledge(member, item_id))
 
 
+def _due_soon(h, run) -> int:
+    """Open work in ``run`` due before 14 days from now is due then: a recording made after the solicitation's close
+    would show it overdue in red."""
+    soon = (datetime.now(timezone.utc) + timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    q = {"run_id": run["id"], "status": {"$in": ["open", "claimed"]}, "due_at": {"$ne": None, "$lt": soon}}
+    n = h.db.items.count(q) if hasattr(h.db.items, "count") else len(list(h.db.items.find(q)))
+    h.db.atomic(lambda: h.db.items.update(q, {"$set": {"due_at": soon}}, many=True))
+    return n
+
+
+def assign_topics(h, key: str, picks: list[str]) -> None:
+    """The lead's pick in each topic's Assignee drop-down of the batch's Word file, saved as the office editor saves it (the
+    file's bytes change; nothing else). ``picks``: ``topic=member``, the topic by its number or its place in the table (1 is the first)."""
+    found = h.find_key(None, key)
+    rtype, rid = found["ref"].split("/", 1)
+    att = h.records.read(rtype, rid)["file"]
+    lib = next(m.module for m in h.pack.modules if m.id == "dms").lib
+    tables = h.pack.scripts.sbir_tables  # the overlay's own: it writes the table and reads the picks back
+    data = h.db.get_file(att["blob"])[0]
+    ids = [f["tag"].split(":", 1)[1] for f in tables.fields(lib, data) if f["tag"].startswith("assignee:")]
+    if not ids:
+        raise SystemExit(f"{key}'s document has no Assignee drop-down yet: the topics are not there to assign (is the review kept?)")
+    lead = h.member(next(m["id"] for m in h.members("person") if "sbir-lead" in (m.get("roles") or [])))
+    for who in picks:
+        topic, _, member = who.partition("=")
+        tag = next((x for x in ids if x == topic or x.endswith("/" + topic)),
+                   ids[int(topic) - 1] if topic.isdigit() and 0 < int(topic) <= len(ids) else None)
+        if tag is None:
+            raise SystemExit(f"{key} has no topic {topic!r}")
+        data = tables.choose(lib, data, "assignee:" + tag, member)
+    new = h.add_file(lead, rtype, data, att["name"], lib.word_write.DOCX)
+    h.db.atomic(h.update_record, lead, found["ref"], {"file": new})
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--state", required=True)
-    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "standin", "assign", "finish", "propose", "people", "passphrases", "settings", "retry", "export", "clock", "load", "drop"])
+    ap.add_argument("cmd", choices=["owner", "ack", "record", "models", "standin", "assign", "finish", "take", "propose", "people", "passphrases", "settings", "retry", "export", "clock", "load", "drop"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
     name = os.environ.get("NOVA_DATABASE_NAME", "")
@@ -133,6 +198,9 @@ def main():
         plan = json.loads(a.args[0]) if a.args else {}
         env = {**os.environ, "NOVA_STATE": a.state}
         ran = []
+        if plan.get("records"):
+            make_records(h, plan["records"])
+            ran.append("records")
         for kind, argv in load_commands(plan):
             ok, said = run_loader(kind, argv, env)
             if not ok:
@@ -193,22 +261,8 @@ def main():
     elif a.cmd == "assign":
         # args: batch key, then topic=member pairs. The lead's pick in each topic's Assignee drop-down of the batch's Word
         # file, saved as the office editor saves it (the file's bytes change; nothing else).
-        key, picks = a.args[0], a.args[1:]
-        found = h.find_key(None, key)
-        rtype, rid = found["ref"].split("/", 1)
-        rec = h.records.read(rtype, rid)
-        word = next(m.module for m in h.pack.modules if m.id == "dms").lib.word_write
-        att = rec["file"]
-        data = h.db.get_file(att["blob"])[0]
-        ids = [f["tag"].split(":", 1)[1] for f in word.fields(data) if f["tag"].startswith("assignee:")]
-        lead = h.member(next(m["id"] for m in h.members("person") if "sbir-lead" in (m.get("roles") or [])))
-        for i, who in enumerate(picks):
-            topic, _, member = who.partition("=")
-            tag = next((x for x in ids if x == topic or x.endswith("/" + topic)), ids[int(topic) - 1] if topic.isdigit() else None)
-            data = word.choose(data, "assignee:" + tag, member)
-        new = h.add_file(lead, "SbirBatch", data, att["name"], word.DOCX)
-        h.db.atomic(h.update_record, lead, found["ref"], {"file": new})
-        print(json.dumps({"assigned": picks}))
+        assign_topics(h, a.args[0], a.args[1:])
+        print(json.dumps({"assigned": a.args[1:]}))
     elif a.cmd == "finish":
         # args: the submission's key, its SME, the manager. What a person does when the analyst agent left gaps: every field
         # still to fill is written (in the package's documents, as the fill dialog's action does), and, if the submission is
@@ -218,23 +272,46 @@ def main():
         ref = found["ref"]
         lib = next(m for m in h.pack.modules if m.id == "dms").module.lib.package_fields
         who = h.member(sme)
-        values = {f["key"]: "Stated in the company's released documents (invented)." for d in lib.unfilled_fields(h, ref) for f in d["fields"]}
         wf = "openteams-sbir-submission"
         run = next(r for r in h.engine.runs(record=ref, limit=50) if r["workflow_id"] == wf and r["status"] == "running")
-        if values:   # as the fill dialog's action writes them: in the submission's run (a document's "fields still to fill" is the workflow's to change)
-            lib.fill_package(h, who, ref, values, mark=False, said="Filled by the SME", run_id=run["id"])
-            left = {f["key"]: "1" for d in lib.unfilled_fields(h, ref) for f in d["fields"]}   # a workbook's number cells take no words
-            if left:
+        filled = 0
+        for words in ("Stated in the company's released documents (invented).", "1", h.engine.now().date().isoformat()):   # a workbook's cell may take only a number, or a day
+            left = {f["key"]: words for d in lib.unfilled_fields(h, ref) for f in d["fields"]}
+            if left:   # as the fill dialog's action writes them: in the submission's run (a document's "fields still to fill" is the workflow's to change)
                 lib.fill_package(h, who, ref, left, mark=False, said="Filled by the SME", run_id=run["id"])
+            filled = filled or len(left)
         item = h.db.items.find_one({"run_id": run["id"], "step_id": "finish", "kind": {"$ne": "notice"},
                                     "status": {"$in": ["open", "claimed"]}}, sort="n")
         if item:
             h.engine.complete(who, item["id"], {"outcome": "to-management"}, assign={f"{wf}/manage": manager})
-        # due some days from now: a recording made after the solicitation's close would show the next task overdue in red
-        soon = (datetime.now(timezone.utc) + timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        h.db.atomic(lambda: h.db.items.update({"run_id": run["id"], "status": {"$in": ["open", "claimed"]},
-                                               "due_at": {"$ne": None, "$lt": soon}}, {"$set": {"due_at": soon}}, many=True))
-        print(json.dumps({"filled": len(values), "sent": bool(item)}))
+        _due_soon(h, run)
+        print(json.dumps({"filled": filled, "sent": bool(item)}))
+    elif a.cmd == "take":
+        # args: the submission's key, its SME. When the analyst agent hands its fill to people (it found the documents
+        # contradicting each other), the fill task waits with the SME. The SME takes it over: the chunk it was on is
+        # answered "cannot say" (every tag, value empty), as the fill form takes it, and every other field still to fill
+        # is marked {REQUIRES INPUT} for a person, by the SME, in the submission's run. The run's next fill finds nothing
+        # left, so one pass of the agents (the directions' next step) takes the submission on to "With the SME".
+        # Nothing is done when no fill waits with the SME.
+        key, sme = a.args
+        ref = h.find_key(None, key)["ref"]
+        lib = next(m for m in h.pack.modules if m.id == "dms").module.lib.package_fields
+        who = h.member(sme)
+        wf = "openteams-sbir-submission"
+        run = next(r for r in h.engine.runs(record=ref, limit=50) if r["workflow_id"] == wf and r["status"] == "running")
+        item = h.db.items.find_one({"run_id": run["id"], "step_id": "fill", "kind": "task", "assignee": sme,
+                                    "status": {"$in": ["open", "claimed"]}})
+        chunk = item and lib.next_to_fill(h, ref)
+        marked = 0
+        if chunk:
+            answer = {"fields": [f"{f['key']} |" for f in chunk["fields"]],
+                      "gaps": "Taken over by the SME: the documents disagree, so these are left for a person."}
+            h.db.atomic(lambda: h.engine.complete(who, item["id"], answer))
+            rest = {f["key"] for d in lib.unfilled_fields(h, ref) for f in d["fields"]}
+            if rest:
+                marked = lib.fill_package(h, who, ref, {}, mark=rest, said="Marked for a person by the SME",
+                                          run_id=run["id"])["marked"]
+        print(json.dumps({"taken": bool(chunk), "marked": marked}))
     elif a.cmd == "propose":
         # args: the member, then a JSON object {kind, id, ops, note}: the chat's propose_change on the setup server
         from nova import mcp_setup

@@ -77,6 +77,9 @@ def free_port(taken: set[int] = frozenset()) -> int:
     raise RuntimeError(f"no free port from {PORTS.start} to {PORTS.stop - 1}")
 
 
+ROUNDS, PASSES = 10, 30   # the rounds `nova agents run --once` stops after, and the most times a step runs it
+
+
 class ScratchHub:
     def __init__(self, slug: str, overlay: str, out: Path, log=print, port: int | None = None,
                  install: str | None = None, db: str | None = None, state: Path | None = None,
@@ -147,9 +150,10 @@ class ScratchHub:
     def marker(self) -> Path:
         return self.state.parent / "installed"
 
-    def init(self, fresh: bool = False) -> bool:
+    def init(self, fresh: bool = False, seed: tuple[Path, str] | None = None) -> bool:
         """A fresh organization from the overlay, its first owner named (True); a shared install that stands (its
-        marker, for this overlay) is used as it is (False)."""
+        marker, for this overlay) is used as it is (False). ``seed``: a kept setup and its sha256 (seedcache.Cache.found),
+        which the organization is made from instead."""
         if self.shared and not fresh and self.marker.exists() and self.marker.read_text().strip() == self.overlay:
             self.log(f"[hub] the shared {self.overlay} organization in {self.db_name}, as the earlier recordings left it")
             return False
@@ -162,7 +166,9 @@ class ScratchHub:
         for f in self.state.iterdir():
             if f.is_file():
                 f.unlink()
-        for line in self._cli("init", "--force", "--overlay", self.overlay, "--owner", self.owner).strip().splitlines():
+        # a seed carries its overlay and its people, the first owner among them
+        made_from = ("--seed", str(seed[0]), "--sha256", seed[1]) if seed else ("--overlay", self.overlay, "--owner", self.owner)
+        for line in self._cli("init", "--force", *made_from).strip().splitlines():
             self.log("[hub] " + line)
         got = self.ctl("owner")
         if self.owner_id and got != self.owner_id:
@@ -192,6 +198,12 @@ class ScratchHub:
         got = self.ctl("load", json.dumps(plan))
         self.log(f"[hub] loaded local data: {', '.join(got['loaded'])}")
         return got
+
+    def save_seed(self, dest: Path) -> str:
+        """The organization as it is now, saved as a seed in the folder ``dest`` (`nova seed save`): the sha256 to pin it with."""
+        out = self._cli("seed", "save", str(dest))
+        self.log(f"[hub] the setup kept as a seed: {dest.parent}")
+        return re.search(r"--sha256 ([0-9a-f]{64})", out)[1]
 
     def _start(self, args: list[str], ready_line: str, what: str, port_of) -> subprocess.Popen:
         for attempt in range(5):
@@ -277,9 +289,19 @@ class ScratchHub:
         self.log(f"[hub] the portal on {self.portal_base}, using the hub at {self.base}")
 
     def agents(self, agent: str | None = None, timeout: float = 1800) -> str:
-        """One pass of the agents, in-process, with the models their profiles name (real local models)."""
-        t = time.time()
-        out = self._cli("agents", "run", "--once", *(["--agent", agent] if agent else []), timeout=timeout)
+        """The agents work, in-process, with the models their profiles name (real local models), until they have nothing left. One
+        `nova agents run --once` stops after ROUNDS rounds of at least one item each, whether or not work is left: one that handled as
+        many as that is run again (at most PASSES times). One agent alone is one visit."""
+        t, out = time.time(), ""
+        for _ in range(1 if agent else PASSES):
+            said = self._cli("agents", "run", "--once", *(["--agent", agent] if agent else []), timeout=timeout)
+            out += said if said.endswith("\n") else said + "\n"
+            n = re.findall(r"agents handled (\d+) item", said)
+            if not n or int(n[-1]) < ROUNDS:
+                break
+        else:
+            if not agent:
+                raise SystemExit(f"the agents still had work after {PASSES} passes of `nova agents run --once`")
         self.log(f"[hub] agents ran in {time.time() - t:.0f}s: " + " | ".join(out.strip().splitlines()[-4:]))
         return out
 
