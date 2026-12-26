@@ -223,6 +223,17 @@ def _refs_in_value(reads: _Reads, rec, f) -> list[str]:
     return out
 
 
+def _saved_words(c: dict, v: dict, actor: dict, name: str) -> str:
+    """What a row says of a file saved again under the same name: whose version it is (a person's or an agent's, and for an
+    agent, that it came of the editing of the open file), and that a save of comments only changed no words."""
+    from .integrations.wopi import COMMENTED_BY, REPLIED_BY
+    note = str(c.get("comment") or "")
+    what = ("comments changed" if note.startswith((COMMENTED_BY, REPLIED_BY)) else "new version")
+    by = f"{'the agent ' if actor['kind'] == 'agent' else ''}{actor['name']}"
+    how = " while editing the open file" if actor["kind"] == "agent" and note.startswith("Edited in Collabora") else ""
+    return f"{name}: {what}, version {v['version']}, saved by {by}{how}"
+
+
 def _files_of(b, rec, f) -> list[dict]:
     """The files a field holds, each with where the viewer may open it (``href``) or None when ``read_file`` would refuse it."""
     return [{"blob": x["blob"], "name": str(x.get("name") or x["blob"][:12]), "size": x.get("size"),
@@ -327,6 +338,8 @@ class HistoryMixin:
                     if files:   # both versions' files, each linked where the viewer may open it
                         extra = {"before_files": _files_of(b, prev["data"] if prev else None, f), "after_files": _files_of(b, v["data"], f)}
                         shown = (was, now)
+                        if old == new:   # the same name, a new file: the row says whose version it is
+                            shown = (was, _saved_words(c, v, actor, now))
                     else:       # a long value is shown short, and its difference opens under it
                         # (an agent is given the whole of it: a frame its words may carry runs longer than the cut, and it reads no cell)
                         shown = (was, now) if viewer.get("kind") == "agent" else (short_form(was), short_form(now))
