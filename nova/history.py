@@ -283,6 +283,11 @@ class HistoryMixin:
                 out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0,
                                  kind="field", change="Moved", before=c["from_label"], after=c["to_label"]))
                 continue
+            if c["kind"] in ("deleted", "restored"):   # put aside, and put back: no version of its own either
+                out.append(b.row(seq=c["seq"], group=c["seq"], at=c["at"], actor=b.actor(c["actor"]), version=None, sub=0, kind="field",
+                                 change=c["kind"].capitalize(), before="", after="",
+                                 note="" if kept and kept.get("whole") else c.get("comment") or ""))
+                continue
             v = b.versions.get(c.get("version"))
             if v is None:
                 continue

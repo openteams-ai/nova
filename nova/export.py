@@ -611,11 +611,12 @@ def records_list(hub, member, rtype: str, fmt: str, *, text: str | None = None, 
     if every:
         hub.require(member, "policy_owner", "organization:main", f"export every {schema.mid_sentence(rt.label)} record (a bulk export)")
     hub.require_allowed(member, "view", ("scheme", rt.data_class), f"read {hub.records_words(rtype)}")
-    recs = hub.search_records(member, rtype, limit=None if every else limit, text=None if every else (text or None),
-                              aside=every)   # every record of them: with those put aside
+    recs = hub.search_records(member, rtype, limit=None if every else limit, text=None if every else (text or None))
+    # (not one put aside: what was deleted is in no list, so in no file of one)
     recs = _framed(hub, member, recs)
     # a bulk export says how many it left out for want of reach (a list's own page says nothing of them)
-    left = (hub.db.records.count({"type": {"$in": hub.family(rtype)}}) - hub.count_records(member, rtype, aside=True)) if every else 0
+    left = (hub.db.records.count({"$and": [{"type": {"$in": hub.family(rtype)}}, hub.there_filter(None, hub.family(rtype))]})
+            - hub.count_records(member, rtype)) if every else 0
     refs = [f"{r.get('resourceType') or rtype}/{r['id']}" for r in recs]
     stamp = utcnow()[:10]
     header, rows = list_table(hub, member, rt, recs)
@@ -663,7 +664,7 @@ def gather(hub, member, ref: str) -> tuple[list[dict], int]:
             hidden.add(r)
             return False
         rec = rec or hub.records.read(*r.split("/", 1))
-        if rec:
+        if rec and not hub.is_gone(rec):   # one put aside is not in the file
             shown = hub.redact(member, rec)
             if not hub.reachable([shown]):  # out of their reach under scopes: left out, and counted with the rest
                 hidden.add(r)
@@ -741,9 +742,12 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
     for t, rt in hub.record_types().items():
         if t in hub.member_types():
             continue
-        n = hub.db.records.count({"type": t})  # each type's own records (an abstract type's, kept from before)
-        if rt.abstract and not n:
+        held = hub.db.records.count({"type": t})  # each type's own records (an abstract type's, kept from before)
+        n = hub.db.records.count({"$and": [{"type": t}, hub.there_filter(None, [t])]})
+        if rt.abstract and not held:
             continue
+        if held > n:   # what was put aside is in no export of the records, and that is said: a backup or a seed has everything
+            left_out.append({"type": t, "count": held - n, "reason": "deleted"})
         if not hub.may_read(member, t):
             if n:
                 left_out.append({"type": t, "count": n})

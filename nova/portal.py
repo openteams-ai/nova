@@ -1391,7 +1391,7 @@ class Portal:
             return None
         rtype, rid = row["record"].split("/", 1)
         rec = self.hub.records.read(rtype, rid)
-        if not rec or not schema.is_active(self._rt(), rec):
+        if not rec or not schema.is_active(self._rt(), rec) or self.hub.is_gone(rec):
             return None
         return row
 
@@ -1712,7 +1712,7 @@ class Portal:
             return []
         today = self.hub.engine.now().date().isoformat()
         out = []
-        for rec in self.hub.records.search(self.hub.family(rt.id), subject=person, limit=ABOUT_LIMIT):
+        for rec in self.hub.without_gone(self.hub.records.search(self.hub.family(rt.id), subject=person, limit=ABOUT_LIMIT)):
             own = self.hub.record_type(rec.get("resourceType") or rt.id) or rt  # its when reads its own fields
             if ab.get("when") and not expr.holds(ab["when"], schema.check_context(own, rec, today)):
                 continue
@@ -1728,7 +1728,7 @@ class Portal:
             rt = self.hub.record_type(c.get("type") or "")
             if rt is None:
                 continue
-            for rec in self.hub.records.search(self.hub.family(rt.id), subject=person, limit=ABOUT_LIMIT):
+            for rec in self.hub.without_gone(self.hub.records.search(self.hub.family(rt.id), subject=person, limit=ABOUT_LIMIT)):
                 own = self.hub.record_type(rec.get("resourceType") or rt.id) or rt
                 if c.get("when") and not expr.holds(c["when"], schema.check_context(own, rec, today)):
                     continue
