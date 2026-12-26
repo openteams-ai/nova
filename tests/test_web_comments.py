@@ -572,7 +572,7 @@ class Models:
         self.asked += 1
         return {"body": self.body}
 
-    def reply_system(self, agent, ctx, organization="", feedback=()):
+    def reply_system(self, agent, ctx, organization="", feedback=(), system=""):
         return "", ""
 
     def chat(self, *a, **k):
