@@ -2,7 +2,6 @@
 seen only by the people and the groups it lists. A space that says nothing is open to whoever reads documents, and an
 organization that upgrades sees exactly what it saw before."""
 import json
-import re
 import shutil
 
 import dms_groups
@@ -22,10 +21,10 @@ NOBODY = "a private space says who may see it: list people or groups, or nobody 
 
 @pytest.fixture
 def org(hub):
-    """The test organization with document control: Rana and Amara are document controllers, Sam a document author, Liam and
-    Noor only read documents (as everyone does)."""
+    """The test organization with document control: Rana and Amara are document controllers, Sam a document author who does the
+    billing, Liam and Noor only read documents (as everyone does)."""
     dms_org(hub)
-    hub.set_roles(M(hub, "rana"), "sam", ["document-author"])
+    hub.set_roles(M(hub, "rana"), "sam", ["document-author", "workshop-billing"])
     return hub
 
 
@@ -226,13 +225,14 @@ def test_an_organization_that_had_private_spaces_of_its_own_keeps_them_private_w
 # ----------------------------------------------------------------------------------------------- who sees a private space
 def test_a_private_space_and_all_it_holds_is_seen_by_the_people_and_groups_it_lists_alone(org):
     said_nothing = fill(org, make_space(org))
-    mine = fill(org, make_space(org, "Board papers", private=True, people=["rana", "liam"], reach_roles=["document-author"]))
+    mine = fill(org, make_space(org, "Board papers", private=True, people=["rana", "liam"], reach_roles=["workshop-billing"]))
     assert sees(org, "liam", mine.values()) and sees(org, "rana", mine.values())   # the people it lists
     assert sees(org, "sam", mine.values())                                         # who holds a group it lists
     for who in ("noor", "amara"):   # who reads documents, and a document controller: neither is listed
         assert not sees(org, who, mine.values()), who
         assert sees(org, who, said_nothing.values()), who                          # a space that says nothing is open
-    org.set_roles(M(org, "rana"), "noor", ["document-author"])                     # given the group: at once
+    org.set_roles(M(org, "rana"), "noor", ["workshop-billing"])   # it reaches further than Rana does: a second owner approves
+    org.approve_roles(M(org, "amara"), "noor")                                     # given the group: at once
     assert sees(org, "noor", mine.values())
     org.update_record(M(org, "rana"), mine["space"], {"private": False})           # opened again
     assert sees(org, "amara", mine.values()) and org.scope_problems() == []
@@ -293,9 +293,6 @@ def test_a_private_space_that_lists_nobody_is_refused_in_words(org):
     with pytest.raises(Invalid) as no:
         org.update_record(rana, space, {"reach_roles": ["document-wizard"]})
     assert any("there is no group 'document-wizard'" in p for p in no.value.problems)
-    agent = next(m["id"] for m in org.members() if m["kind"] == "agent")
-    with pytest.raises(Invalid):   # an agent is let in by its group, never by name
-        org.update_record(rana, space, {"people": ["rana", agent]})
 
 
 def test_taking_someone_off_a_private_space_releases_their_open_work_there(org):
@@ -318,10 +315,12 @@ def test_the_form_and_the_page_of_a_space_show_who_may_see_it(org, server):  # n
     at = [html.index(f">{label}") for label in ("Name", "What it is for", "Private", "Also open to", "Groups that may see it")]
     assert at == sorted(at)                                       # Private, then who
     assert "is seen only by the people and groups listed below" in html
-    assert re.search(r'type="checkbox"[^>]*name="private"|name="private"[^>]*type="checkbox"', html)
-    assert "Document controller" in html and "Liam" in html       # groups and people by name
-    agent = next(m["name"] for m in org.members() if m["kind"] == "agent")
-    assert agent not in html
+    control = {name: html.split(f'name="{name}"', 1)[1] for name in ("private", "people", "reach_roles")}
+    assert ">Yes</option>" in control["private"].split("</select>", 1)[0]
+    offered = control["people"].split('name="reach_roles"', 1)[0]
+    assert "Liam Fraser" in offered                               # people by name, and no agent: one is let in by its group
+    assert not [m["name"] for m in org.members() if m["kind"] == "agent" and m["name"] in offered]
+    assert "Document controller" in control["reach_roles"]        # groups by name, never by id alone
     space = make_space(org, private=True, people=["rana", "liam"], reach_roles=["document-author"])
     code, html = call(server, "GET", f"/{ref(space).replace('DocumentSpace', 'records/DocumentSpace')}", token(org, "liam"))
     assert code == 200 and "Also open to" in html and "Groups that may see it" in html and "Document author" in html

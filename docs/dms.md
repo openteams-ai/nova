@@ -95,7 +95,7 @@ that and nothing more.) This is the core's scoped access (`members` on the type,
 of them.
 
 - **It only narrows.** Someone it lists still needs the right to read documents (the View lists of `document-spaces` and `documents`), and
-  to write, move or approve there, the lists that say so. An agent gets in by its group, never by name.
+  to write, move or approve there, the lists that say so. The form offers people only: an agent is let in by its group.
 - **Who marks a space private and changes its lists** is who may edit a space (the Edit list of `document-spaces`, in most
   organizations the document controllers) and sees it: a controller a private space does not list cannot open it or add themselves.
   No group reaches every private space. So a private space that lists nobody is refused, in words, since no one could open it again.
