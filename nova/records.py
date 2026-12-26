@@ -216,6 +216,13 @@ class LocalRecordStore:
         (``update``). No new version: the record's words are the same."""
         return bool(self.db.records.update({"_id": f"{rtype}/{rid}"}, {"$set": {"data.meta.kept": dict(mark)}}))
 
+    def set_deleted(self, rtype: str, rid: str, mark: dict | None) -> bool:
+        """Mark a record as deleted (``meta.deleted``: ``{at, by, why}``), or take the mark off (None: restored). Only the core
+        calls this (``Hub.delete_record``, ``Hub.restore_record``). No new version: nothing the record says changes, and
+        nothing is erased."""
+        ops = {"$set": {"data.meta.deleted": dict(mark)}} if mark else {"$unset": {"data.meta.deleted": ""}}
+        return bool(self.db.records.update({"_id": f"{rtype}/{rid}"}, ops))
+
     def _numbered(self, rtype: str, rec: dict) -> dict:
         number, of = self.number_fn(rtype, rec) or (None, None)
         return {"number": number, "number_of": of}
@@ -325,10 +332,12 @@ class LocalRecordStore:
             key_kept = key or row.get("key")
             follows = workflow or row.get("workflow")
             marked = self._model_mark() or kept or ((row.get("data") or {}).get("meta") or {}).get("kept")
+            deleted = ((row.get("data") or {}).get("meta") or {}).get("deleted")   # only an upgrade writes a deleted record
             rec = {**data, "resourceType": rtype, "id": rid, "meta": {"versionId": str(version), "lastUpdated": utcnow(),
                                                                       **({"key": key_kept} if key_kept else {}),
                                                                       **({"workflow": follows} if follows else {}),
-                                                                      **({"kept": marked} if marked else {})}}
+                                                                      **({"kept": marked} if marked else {}),
+                                                                      **({"deleted": deleted} if deleted else {})}}
             self.db.records.set(row["_id"], {"data": rec, "subject": self.subject_fn(rec), "version": version,
                                              **({"key": key, "kn": int(key.rsplit("-", 1)[1])} if key else {}),
                                              **({"workflow": follows} if follows else {}),
@@ -349,10 +358,12 @@ class LocalRecordStore:
                                              **self._indexed(rec)})
             return rec
 
-    def _filter(self, rtype, subject, text, field, since, until, visible, plain, match, reach, joins) -> tuple[dict, dict | None]:
+    def _filter(self, rtype, subject, text, field, since, until, visible, plain, match, reach, joins,
+                aside=False) -> tuple[dict, dict | None]:
         """The database filter of a search or a count and, when it joins other records (``joins``), the condition to
-        meet after the joins (``match``, which reads what they bring); else ``match`` is in the filter itself."""
-        flt: dict = {}
+        meet after the joins (``match``, which reads what they bring); else ``match`` is in the filter itself. A deleted
+        record (``set_deleted``) is left out unless ``aside``."""
+        flt: dict = {} if aside else {"data.meta.deleted": None}
         if rtype:  # a type, or several (a type and those under it)
             flt["type"] = rtype if isinstance(rtype, str) else rtype[0] if len(rtype) == 1 else {"$in": list(rtype)}
         if subject:
@@ -387,8 +398,9 @@ class LocalRecordStore:
         return flt, after
 
     def search(self, rtype=None, *, subject=None, limit=200, text=None, field=None, since=None, until=None,
-               offset=0, visible=None, plain=None, match=None, order=None, reach=None, joins=None, max_ms=None):
-        """``reach``: a database condition (``Reach.filter``) every record must meet, ANDed into the query itself, so
+               offset=0, visible=None, plain=None, match=None, order=None, reach=None, joins=None, max_ms=None,
+               aside=False):
+        """``aside``: with the deleted records, which every search and count leaves out otherwise. ``reach``: a database condition (``Reach.filter``) every record must meet, ANDed into the query itself, so
         a record out of the reader's reach is never read and offsets, limits and counts leave it out.
         ``visible`` (with ``plain``): the reader may not read some fields' data classes. Each word must then be
         in a part of the record they may read: one with a data class in ``visible``, or a record of a type in
@@ -399,7 +411,7 @@ class LocalRecordStore:
         value, "then": [the same, for the keys after it]}``, in place of newest first (records with no key last either
         way). ``joins``: pipeline stages that bring in records a reference names (``Pipeline._hop``), run before
         ``match``, which then reads them. ``max_ms``: the longest the database may work on it; past that, ``TooCostly``."""
-        flt, after = self._filter(rtype, subject, text, field, since, until, visible, plain, match, reach, joins)
+        flt, after = self._filter(rtype, subject, text, field, since, until, visible, plain, match, reach, joins, aside)
         try:
             if order is not None or joins:
                 stages: list[dict] = [{"$match": flt}, *(joins or [])]
@@ -427,10 +439,10 @@ class LocalRecordStore:
             raise TooCostly(max_ms) from exc
 
     def count(self, rtype=None, *, subject=None, reach=None, text=None, visible=None, plain=None, match=None,
-              joins=None, max_ms=None) -> int:
+              joins=None, max_ms=None, aside=False) -> int:
         """How many records the same query as :meth:`search` finds (a type or several, a subject, ``reach``, and the
         ``text``, ``match`` and ``joins`` of a search), counted in the database, so a count beside a list is the list's own."""
-        flt, after = self._filter(rtype, subject, text, None, None, None, visible, plain, match, reach, joins)
+        flt, after = self._filter(rtype, subject, text, None, None, None, visible, plain, match, reach, joins, aside)
         try:
             if joins:
                 stages = [{"$match": flt}, *joins, *([{"$match": {"$expr": after}}] if after is not None else []),

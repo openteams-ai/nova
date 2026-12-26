@@ -866,6 +866,7 @@ rely on is this, and no more:
 | `office_flip` | `open_zip`, `xml_text`, `rewrite`, `template_to_document`, `OfficeError` | an Office file's parts, a part rewritten, a template as a document; the refusal, in words |
 | `package_fields` | `document_file`, `file_fields`, `fill_file` | a Document's own file, its fill-in fields, a copy with them filled |
 | | `fill_document`, `fill_package`, `next_to_fill`, `person_left`, `package_documents` | fill a record's documents, what is left, the documents of a package |
+| | `tables_shown`, `sort_rows` | the tables of a document that can take more rows, of those with a field in a chunk; the rows given for them parted into those that can go in and those that are wrong, with why (`fill_document` adds them, as `rows`) |
 | | `counted_documents` | the documents of a package that are not left blank: those it is judged by |
 | | `definitions_of_document`, `definition_of`, `check_limits`, `section_words` | what a template says of its fields, limits and sections |
 | `left_blank` | `is_blank`, `in_package` | whether a document is marked as intentionally left blank; those of a package |
@@ -877,7 +878,7 @@ rely on is this, and no more:
 | | `assessment_of`, `total`, `went_down`, `summary_lines` | what a package holds, the total by weight, what scored lower than before, and it all in short |
 | `field_definitions` | `value_problems` | why a value is not one the field takes |
 | `folders` | `released_revision`, `may_read_record` | the released revision of a document; whether a person may read a record |
-| `facts` | `title_of`, `released` | the organization's facts workbook |
+| `facts` | `title_of`, `released`, `fill_package` | the organization's facts workbook, and a package's fields filled from it as the package is made |
 | `xlsx_write` | `read_tables` | a workbook's sheets as tables |
 | `templates` | `act_fill_document` | the action `dms.fill-document`, called from a script's own action |
 | | `sort_figures` | a writer's figures parted into those that can go in and those that are wrong, with why, before any is drawn into a document |
@@ -1056,6 +1057,33 @@ source does not hand it to an agent as company knowledge:
 
 A `type:Type` source (`nova/sources.py`) leaves out a record with that box ticked, and what a `pattern` package holds; a source that
 names the record (`record:Type/id`, `tree:Type/id`) still reads it. Lists and views still show it. A type under it keeps the key. Core 1.37.
+
+### Deleting a record, and restoring it
+
+Whoever is on the **Delete** list of a type's scheme may delete its records, saying why. Nothing is erased: the record is put aside.
+It leaves every list, search, tree, board, count, picker and export, its history and its signatures stay, and its link still opens
+it, marked as deleted, for those who could read it.
+
+- A type whose lifecycle has a state to put a record aside in (`"gone": ["discarded"]`) keeps that move, with its checks, its
+  signature and its `only_by`. It is for the Delete list, not the Move list, and it asks for a reason: the words its dialog asks
+  for (`asks`), else its comment.
+- Any other type needs nothing: Nova marks the record (`meta.deleted`, with who, when and why), with no new version.
+
+It is refused, saying why, while the record holds others (*It still holds 1 controlled document and 1 document folder. Move or
+delete them first.*), while work is open on it, and when it is kept as it is: released or in use, now or once, in a locked or a
+final state, under a signature that covers what it says, or part of a package that is not a draft. To make a record ready to delete, move what is in it, or cancel its work.
+
+- On the pages: **Delete…** in a record's "…" menu.
+- By the API: `DELETE /api/records/<Type>/<id>` with `{"reason": "..."}` and, as for a change, the version you read (the `If-Match`
+  header, or `_version` in the body).
+- By a tool: `delete_<type>`, offered to who is on the list.
+
+An organization owner or a policy owner restores one from **Settings, Deleted**, from the record's own page, or with
+`POST /api/records/<Type>/<id>/restore`. It comes back where it was; that place must still be there, and a value that must be unique
+still free. What was deleted and what was restored are on the track (`record.deleted`, `record.restored`). They see only what they
+may read and reach: a scheme whose View list has none of them, or a private place that lists none of them, holds records nobody can
+restore, and the list says nothing of what is in such a place. A deleted record stays as private as the place it is in, and goes
+with it when that is moved or marked private.
 
 ### A type whose records hold one file: `one_file`
 
@@ -2038,7 +2066,8 @@ only a member named in one of those fields **as the record stands before the mov
 make it by hand; anyone else is refused in words that name who may ("only the owner or the Document controllers group may move it to
 released (Release)"), and the record's page does not offer the move to them (it lists it under what they may not do, with
 why). `fields` are member fields of the record of one value; a group it names must exist. A workflow's own move, Nova's
-automation and an upgrade are not limited. No shipped module uses it now.
+automation and an upgrade are not limited. `"escalation": true` adds the organization's escalation group (`escalation_role`) to the
+groups, whatever it calls it; with no escalation group it adds no one. dms uses it on Discard draft.
 
 Two more lifecycle keys (core contract 1.32), both used by dms. `edit_by = {states, fields, roles, authors, work}` limits who edits a
 record by hand while it is in one of those states: a member named in one of the member `fields`, a member of one of the

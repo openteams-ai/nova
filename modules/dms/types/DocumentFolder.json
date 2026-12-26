@@ -5,8 +5,9 @@
     "at the top of it) or by the folder it sits in: its owner and its parent are one record, as a document's are. A folder",
     "has no review and no signature; whoever may write controlled documents makes one, renames it and moves it, and each move is",
     "on the track as any write is.",
-    "lifecycle: a folder goes through no stages: it is there (active) until it is removed. Only an empty folder of a template or a",
-    "document package that is a draft is removed (code dms.folder-removable). It is put aside, never erased: it leaves the tree, the",
+    "lifecycle: a folder goes through no stages: it is there (active) until it is removed. Only an empty folder is removed, and one",
+    "in a template or a document package only while that is a draft (code dms.folder-removable), by whoever is on the Delete list,",
+    "who says why (the core asks it of every move into a gone state). It is put aside, never erased: it leaves the tree, the",
     "lists, the places offered, and what the next release signature covers and a new package is made from, and its versions stay, so an",
     "earlier released revision still reads back as it was signed. A folder made before it had a status holds none and is active",
     "owner: not hidden: a folder is listed and searched as any record is",
@@ -75,10 +76,11 @@
         "from": ["active"],
         "to": "removed",
         "label": "Remove folder",
-        "confirm": "Remove the folder {title}? It leaves the tree and is not in the next release. A revision already released keeps it.",
+        "comment": true,
+        "confirm": "If it is in a template or a document package, the next release is without it. A revision already released keeps it.",
         "check": [
           {
-            "remark": "code: it holds nothing, and it is in a template or a document package that is a draft",
+            "remark": "code: it holds nothing, and a template or a document package it is in is a draft",
             "code": "dms.folder-removable"
           }
         ]

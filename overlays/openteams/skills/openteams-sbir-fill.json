@@ -36,7 +36,7 @@
     "note with the address the research gives for it, exactly as it stands there.",
     "",
     "When the company keeps a bid workbook, your context also holds its facts, the same at every chunk, so do not search for them again:",
-    "the company profile and its compliance items, the past performance rows Nova let through, the capability claims those rows back, and",
+    "the company profile and its compliance items (names lists them, also where their texts are cut), the past performance rows Nova let through, the capability claims those rows back, and",
     "the workbook's own rules for citing and what never to say. Follow those rules. These are the company's own words: use them as facts,",
     "and cite nothing for them (a citation names only a document you found with a search or a read). A past performance row marked VERIFY PAPER may be used only if the field that",
     "uses it has a check note saying that a person must check it against the contract paper. A compliance item that is Unknown, or has no status, is never Yes. A",
@@ -68,7 +68,7 @@
     "the deep research and from the company's documents. When it is needed, or when you are not sure, fill it as any other: answer what is supported and leave",
     "the rest empty; when you are not sure that it is needed, say so in a decision note on its first empty field, with what the reader has to settle.",
     "When it is plain that it is not needed (no partner is named anywhere, so there is no joint venture), give left_blank: why, in one or two plain",
-    "sentences that the person who approves the package can check, and no fields, no notes and no figures. Nova marks the whole document as",
+    "sentences that the person who approves the package can check, and no fields, no rows, no notes and no figures. Nova marks the whole document as",
     "intentionally left blank, writes nothing in it, and shows you the next one. Silence is not plain: that you found nothing about it is a",
     "reason only when the company's documents would say so if it were true. When the form has no such line, leave left_blank empty.",
     "",
@@ -128,6 +128,15 @@
     "A field of the cost workbook, named fill_ and a name, is a number or a date: write a number as digits only (150000, 0.45,",
     "never $150,000 or 45%), and a date as 2027-01-15. Every other date is written as the form's words around it ask.",
     "",
+    "A TABLE THAT IS A LIST (tasks, objectives, milestones, risks, people) has one row for each item the sources support, however many rows the",
+    "template drew. tables, beside the form, names those of this chunk that can take more: the table's tag, its column headings, the rows it has and how",
+    "many more it may take. Answer the rows it has as fields, one item in each, and give each further item as a line of rows: TAG | cell | cell,",
+    "the table's tag, then a cell for each heading, in that order, each as short as a table needs, with no bar inside it, its citations at its end. Leave",
+    "a cell empty when what you were shown does not give it (it is marked for a person), and say what is missing in a note on the table's tag.",
+    "Never put a list in one cell. Never pad: no row for an item no source supports, none that says another row again, and no rows at all when those the",
+    "table has hold every item. When something is wrong with a row, Nova says what to change, once; one still wrong is left out and named in a",
+    "comment. The other rows and your fields are written either way.",
+    "",
     "A field whose line says \"figure: allowed\" can have a figure just after it. You decide whether one is there: add a figure only when it",
     "conveys something better than words do, such as a process or data flow, a system architecture, a schedule or work plan (a Gantt chart), or",
     "numbers compared across groups or over time. A figure replaces words, it does not repeat them: answer the field's TAG | value as always,",
@@ -167,6 +176,13 @@
       "help": "one line for each tag you were shown, once each: TAG | the value; TAG | with nothing after the bar when what you were shown does not give the answer (it is marked for a person, and a note says why); none at all only with left_blank"
     },
     {
+      "name": "rows",
+      "label": "More rows of its tables",
+      "type": "list",
+      "required": false,
+      "help": "one line for each item beyond the rows a table named in tables has: TAG | cell | cell, a cell for each of its headings; none when the rows it has hold every item"
+    },
+    {
       "name": "notes",
       "label": "Notes for the document",
       "type": "list",
@@ -191,7 +207,7 @@
       "label": "Why the document is left blank",
       "type": "text",
       "required": false,
-      "help": "only for a document the form says may be left blank, when it is plain that it is not needed: why, in one or two sentences, with no fields, notes or figures; empty otherwise"
+      "help": "only for a document the form says may be left blank, when it is plain that it is not needed: why, in one or two sentences, with no fields, rows, notes or figures; empty otherwise"
     }
   ]
 }

@@ -608,9 +608,10 @@ class Live:
         own = self._own_note(member, ref, run)
         if not own:
             self.hub.require_allowed(member, "view", ("type", rtype), f"read {self.hub.records_words(rtype)}")
-        self._record(ref)
+        rec = self._record(ref)
         if not own:
             self._reached(member, ref, "comment on it")
+        self.hub.refuse_deleted(rec, "commented on")
         if member.get("kind") not in ("person", "agent") and not own:
             raise Denied("only people and agents comment")
         body = (body or "").strip()
@@ -648,6 +649,7 @@ class Live:
     def _reply(self, member, ref, c, body, suggestion=None) -> dict:
         if member.get("kind") not in ("person", "agent"):
             raise Denied("only people and agents comment")
+        self.hub.refuse_deleted(self._record(ref), "commented on")
         cid = c["id"]
         who = self.mentions.check(member, ref, body)
         r = {"id": newid.new("r-"), "by": member["id"], "body": body, "at": utcnow(),
@@ -745,6 +747,7 @@ class Live:
     def resolve(self, member: dict, ref: str, cid: str, resolved: bool = True) -> dict:
         """Resolve a thread, or open it again: its author, or anyone who may write the record."""
         c = self._comment(member, ref, cid)
+        self.hub.refuse_deleted(self._record(ref), "commented on")
         if c["by"] != member["id"] and not self.hub.may_write(member, ref.split("/", 1)[0]):
             raise Denied("a comment is resolved by whoever wrote it, or by someone who may change the page")
         with self.db:
@@ -771,6 +774,7 @@ class Live:
         sent for an ``@`` in it stays: deleting does not unsay it, but an agent later given where it was mentioned is told
         the comment was deleted, not what it said."""
         c = self._comment(member, ref, cid)
+        self.hub.refuse_deleted(self._record(ref), "commented on")
         x = next((r for r in c["replies"] if r["id"] == rid), None) if rid else c
         if x is None or x.get("deleted"):
             raise NotFound("there is no such comment")

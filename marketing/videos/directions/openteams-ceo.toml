@@ -27,10 +27,9 @@ track = [
   {name = "Submission", stages = ["Being filled", "With the SME", "Management review", "With document control", "Approved", "Released, to submit"]},
 ]
 
-# A final take reads the month's topics from an export the lead attaches (SBIR.gov does not answer the clock), and the topic is the
-# Navy's: the overlay's stand-in feed is switched off for the take, and the Department of Defense is an agency the organization follows.
+# A final take reads the month's topics from an export the lead attaches, and the topic is the Navy's: the Department of Defense is
+# an agency the organization follows.
 [final_org.sbir]
-stand_in = false
 agencies = ["DOD"]
 
 # --- the organization: [org], theme, [[people]] and [load] ---

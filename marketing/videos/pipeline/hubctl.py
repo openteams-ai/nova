@@ -256,7 +256,7 @@ def main():
             raise SystemExit(f"{e}: {getattr(e, 'problems', '')}") from None
         print(json.dumps({"version": got["version"], "link": got["link"]}))
     elif a.cmd == "settings":
-        # One JSON argument: {"sbir": {"stand_in": false, "agencies": ["DOD"]}}. Each table is merged over the overlay's own
+        # One JSON argument: {"sbir": {"agencies": ["DOD"]}}. Each table is merged over the overlay's own
         # (organization_local, as a policy owner's change is kept), and an Agency record is made for each agency code listed
         # that the organization has none of (the demo made DOE, NSF and NASA; the export's topic is the Navy's).
         want = json.loads(a.args[0])

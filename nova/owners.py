@@ -111,9 +111,12 @@ class OwnersMixin:
         return None
 
     def is_gone(self, rec: dict | None, rt=None) -> bool:
-        """Whether ``rec`` is in a state its type's lifecycle puts a record aside in (``gone``: a draft discarded). Such a
-        record is still a record (it opens by its link, its history shows), but trees, the navigator, outlines, a
-        package's contents and what is counted of them leave it out."""
+        """Whether ``rec`` is put aside: deleted (``meta.deleted``, ``Hub.delete_record``), or in a state its type's
+        lifecycle puts a record aside in (``gone``: a draft discarded). Such a record is still a record (it opens by its
+        link, its history shows), but trees, the navigator, outlines, a package's contents and what is counted of them
+        leave it out."""
+        if ((rec or {}).get("meta") or {}).get("deleted"):
+            return True
         rt = rt or self.record_type_for_reading((rec or {}).get("resourceType") or "")
         lc = (rt.lifecycle if rt is not None else None) or {}
         return bool(lc.get("gone")) and schema.first(rec, lc["path"]) in lc["gone"]
@@ -385,11 +388,20 @@ class OwnersMixin:
                         add(self.writers_of(e))
                 if rec is not None and self.is_gone(rec):   # put aside below it (a folder removed): what it holds changed
                     ctype, cid = gone.split("/", 1)
+                    was = False
                     for v in self.db.record_versions.find({"type": ctype, "id": cid, "version": {"$gt": manifest[gone]["version"]}},
                                                           sort=[("version", ASC)]):
-                        if self.is_gone(v["data"]):
+                        now = self.is_gone(v["data"])
+                        if now and not was:   # (it may have been restored and put aside again: each who did)
                             add(self.writers_of(v))
-                            break   # (nothing leaves the state it is put aside in: the first is the one that did it)
+                        was = now
+                    mark = ((rec.get("meta") or {}).get("deleted") or {}).get("by")
+                    if mark:
+                        add([mark])
+        if since is not None:   # what was put back since is held again: whoever did
+            for e in self.db.events.find({"action": "record.restored", "subject": {"$in": contents}, "seq": {"$gt": since["seq"]}},
+                                         sort=[("seq", ASC)]):
+                add(self.writers_of(e))
         return out
 
     def _owner_workflow_choice(self, rt, rec: dict) -> str | None:

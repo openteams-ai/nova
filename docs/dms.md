@@ -66,18 +66,19 @@ What a released or reviewed template holds is **locked**, and its page offers no
 kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
 TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
 
-**Remove folder** (version 83) takes an empty folder out of a template or a document package that is a draft. It is a button on
-the folder's page and on its row in the tree, shown only to someone who may make the move: the Move and Delete lists of the
-`documents` scheme, as for Discard draft. By the API it is the change `{"status": "removed"}` of the `DocumentFolder`, and by the
-tools `move_documentfolder` with `to: "removed"`.
+**Remove folder** (version 83) takes away an empty folder: one in a space, or one in a template or a document package that is a draft. It
+is a button on the folder's page and on its row in the tree, and it is what **Delete…** in the folder's menu does. It is for the Delete
+list of the `documents` scheme, and it asks why. By the API it is `DELETE /api/records/DocumentFolder/<id>` with a `reason` (or the
+change `{"status": "removed", "_comment": "why"}`), and by the tools `delete_documentfolder`.
 
-- It is refused, saying why, while the folder holds something (*It still holds 2 document folders: move them out first.*), while
-  the template or the package is not a draft (*Locked: part of the template TPL-1, which is released. Revise TPL-1 to change it.*),
-  and for a folder that is in neither. A folder already removed, or a draft discarded, in it counts as nothing, so folders kept in one another
-  are removed from the inside out.
+- It is refused, saying why, while the folder holds something (*It still holds 2 document folders. Move or delete them first.*), and
+  while the template or the package it is in is not a draft (*Locked: part of the template TPL-1, which is released. Revise TPL-1 to
+  change it.*). A folder already removed, or a draft discarded, in it counts as nothing, so folders kept in one another are removed
+  from the inside out.
 - It is put aside, never erased (the lifecycle key `gone`, as for a discarded draft): it leaves the tree, the lists, the search, the
   places offered and what the next release signs, so a package made from that release does not have it. Its link still opens it, its
-  history says who removed it, and nothing is kept in it or made from it again. There is no way back: make a new folder.
+  history says who removed it and why, and nothing is kept in it or made from it again. An organization owner or a policy owner
+  restores it ([Deleting a record](overlays.md#deleting-a-record-and-restoring-it)), while what it was in is a draft.
 - A revision released before is not changed: read as it was signed, it has the folder, and until the next release a package is still
   made with it. What was made from the folder keeps its *made from* link.
 - Whoever removes a folder a released revision holds has changed the template, so they are not the one who releases the next one.
@@ -212,7 +213,7 @@ keeping it, a decline of the proposal, is not signed).
   a Word or Excel file carry an OBSOLETE watermark (the WOPI `WatermarkText`; the bytes Collabora is given are not changed). Each person asked to read it, and its owner, get a notice (the action `dms.notify`).
   Use this template and Make a template from this folder leave it out, as they leave out a discarded document.
 - discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
-  put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it
+  put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again but restoring it (an administrator, from Settings, Deleted); it
   leaves the document tree, the navigator, the "Holds N documents" counts and a package's or template's contents (so it never
   blocks a release), and Use this template and Make a template from this folder do not make it again. It stays on record: its
   link opens it and its history shows. A document that was released once, even one revised back to a draft, is never discarded
@@ -479,6 +480,18 @@ A workflow that has an agent fill a big package, such as one of 350 fields, hand
   document and cut at `cap`, so that what is written next agrees with what is written already.
 - **The context provider `dms-next-to-fill`**, for a run whose record is a document package or a kind of one, shows that chunk to a
   step: whether one was found, the package and document, the form as words, the tags, the digest and the number of fields left.
+- **A table that is a list can take more rows.** `lib/word_rows.py` finds such a table in a Word document by its shape, with nothing
+  marked in the file: a row of column headings and, under it, rows whose every cell is one fill-in field and nothing else (a cell that is
+  empty or only counts the rows, `1` or `Task 1`, may be among them). A row with words of its own (`Total`) ends the list, so new rows go
+  above it, and a form of labels and answers is no list. The chunk names those of its tables that can take more (`tables`: the tag of the
+  first field in the table's last row, the headings, the rows it has and how many more), and `fill_document` takes `rows`,
+  `[{table, cells, from}]`, in the same version as the values. A new row is a copy of the row above it: its height, borders and type, a count
+  gone on by one, and fields of its own, tagged `<tag>.row3` and titled `<title> (row 3)`. So they are in the digest, the fill-in form, the score and
+  the limits like any other, and are held to the definition of the field above them. An empty cell, and one in a column a person answers, is
+  marked `{REQUIRES INPUT}`. A table grows once, to 20 rows in all, or to as many as a definition of one of its fields says (Limit: `6 rows`,
+  alone or after its other limit, `40 characters; 6 rows`). Rows with merged cells, a repeated heading, a table or a picture inside, or an
+  unsettled tracked change are not copied. `package_fields.sort_rows` parts the rows given into those that can go in and those that are wrong,
+  with why, and writes nothing. Workbooks do not grow.
 - **`mark` is a set of tags** as well as a yes or no, in `fill_file` and `fill_document` (Word and Excel). With a set, only the fields it
   names are marked `{REQUIRES INPUT}` in red; with yes, every field still unfilled is, as before. A step that answers some of a chunk's
   fields can then mark just the ones it left empty.
@@ -564,7 +577,8 @@ other Source stays words for a person. When `dms.use-template` makes a package i
 workbook as it was last released, and the document's history says "Filled by Nova from DOC-14 revision 3: ...". A later revision of
 the workbook reaches the next package made, never one already made. These are left for a person, as before: a row that is not there,
 an empty value, a row found twice with different values, and a value the field's own kind, limit or choices refuse. A workbook the
-person making the package may not read is not used; one that cannot be read is said in the package's summary.
+person making the package may not read is not used; one that cannot be read is said in the package's summary. An organization whose own
+action makes its packages fills them the same way by calling `facts.fill_package` last, after what it knows itself.
 
 ## PowerPoint templates (version 70)
 

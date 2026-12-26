@@ -11,8 +11,9 @@ dms 22 (the provider dms-still-to-fill). From dms 66 a package made from a templ
 (``field_definitions.py``) reads each field's definition in filling: a field defined as not required does not hold the package
 back, a chunk carries each field's definition, and a field defined as answered by a person is not asked of a model and is
 marked for a person. A package whose template holds none works as before. Filling may also leave comments at fields
-(dms 74: :func:`fill_document` with ``notes``): a Word comment at the field, a note on a workbook's cell. Standard library
-only."""
+(dms 74: :func:`fill_document` with ``notes``): a Word comment at the field, a note on a workbook's cell. It may also add rows to
+a Word table that is a list of items (:func:`fill_document` with ``rows``; ``word_rows.py`` finds such a table by its shape and copies
+its last row), so that a list is not cut to the rows its template drew. Standard library only."""
 
 import json
 import re
@@ -78,8 +79,11 @@ def definitions_of(hub, pkg: str) -> dict[str, dict]:
 
 
 def definition_of(defs: dict, key) -> dict | None:
-    """The definition of the field ``key`` (a Word tag, or a workbook name with or without ``fill_``) in ``defs`` (:func:`definitions_of`)."""
-    return defs.get(_folded(key)) if defs else None
+    """The definition of the field ``key`` (a Word tag, or a workbook name with or without ``fill_``) in ``defs`` (:func:`definitions_of`).
+    A field of a row that was added to a table has that of the field it was made from."""
+    if not defs:
+        return None
+    return defs.get(_folded(key)) or defs.get(_folded(lib.word_rows.added_to(key)))   # noqa: F821 - lib/word_rows.py
 
 
 def definitions_of_document(hub, doc: dict) -> dict[str, dict]:
@@ -366,7 +370,8 @@ def _word_problems(hub, pkg_docs: list, fields: dict) -> list[str]:
         if not got:
             continue
         for tag, (title, words) in _field_texts(*got).items():
-            if (hit := asked.get(tag.casefold().removeprefix("fill_"))) and (n := _word_count(words)) > hit[1]:
+            hit = asked.get(_folded(tag)) or asked.get(_folded(lib.word_rows.added_to(tag)))   # noqa: F821 - a row that was added is held to its column's
+            if hit and (n := _word_count(words)) > hit[1]:
                 out.append(f"{title} in {_named(hub, ref, doc)} has {n} words, {n - hit[1]} more than the {hit[1]} it may have")
     return out
 
@@ -855,8 +860,144 @@ def _person_note(keys: list[str]) -> dict:
     return {"keys": keys, "text": f"The template says a person answers {'this field' if len(keys) == 1 else 'these fields'}."}
 
 
+# ------------------------------------------------------------------------------------------------------------ rows
+MOST_ROWS = 20       # rows of items one table may be let grow to, when its fields' definitions give no number
+HEADING_CHARS = 60   # characters of one column's heading
+
+
+def _growing(data: bytes, ext: str, defs: dict) -> list[dict]:
+    """The tables of a Word file that can take more rows (``word_rows.lists``): ``{"name", "columns", "rows", "more", "at", "width"}`` each.
+    ``name`` is the tag of the first field in its last row, by which the table is called; ``columns`` the headings over the fields that
+    are not a person's; ``rows`` the tags of those fields, a list for each row; ``more`` how many rows it may still take: up to the number
+    a definition of one of its fields gives, else :data:`MOST_ROWS` in all; ``at`` the place of each of those fields among the row's, which has ``width`` of them.
+    A table that has grown once is not one: its new rows are fields like any other, and a later answer never adds them again."""
+    if ext != "docx":
+        return []
+    try:
+        found = lib.word_rows.lists(lib.word_write.main_xml(data))   # noqa: F821
+    except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):   # noqa: F821
+        return []
+    out = []
+    for t in found:
+        if any(lib.word_rows.added_to(tag) for row in t["rows"] for tag in row):   # noqa: F821
+            continue
+        its = [definition_of(defs, tag) or {} for tag in t["rows"][-1]]
+        at = [i for i, d in enumerate(its) if d.get("by") != "person"]
+        more = min([n for d in its if (n := (d.get("limit") or {}).get("rows"))] or [MOST_ROWS]) - len(t["rows"])
+        if at and more > 0:
+            out.append({"name": t["rows"][-1][at[0]], "columns": [trimmed(t["columns"][i], HEADING_CHARS) for i in at],
+                        "rows": [[row[i] for i in at] for row in t["rows"]], "more": more, "at": at, "width": len(its)})
+    return out
+
+
+def _shown_growing(data: bytes, ext: str, defs: dict, todo, shown) -> list[dict]:
+    """:func:`_growing`, those with a field in ``shown``, the fields of a chunk. One with a field among ``todo`` (all that are to fill in the
+    document) that the chunk does not show has ``later``: True, for it takes its new rows with the chunk that shows the last of it."""
+    out, todo, shown = [], set(todo), set(shown)
+    for t in _growing(data, ext, defs):
+        mine = {tag for row in t["rows"] for tag in row}
+        if mine & shown:
+            out.append({**t, **({"later": True} if mine & todo - shown else {})})
+    return out
+
+
+def tables_shown(hub, doc: dict, shown) -> list[dict]:
+    """The tables of a draft document that can take more rows and have a field among ``shown``, the tags of a chunk: what
+    :func:`next_to_fill` gives as the chunk's ``tables``, worked out again."""
+    got = _file(hub, doc)
+    if got is None:
+        return []
+    defs = definitions_of_document(hub, doc)
+    todo = [f["key"] for f in file_fields(*got) or [] if f["state"] in ("empty", "guidance") and (definition_of(defs, f["key"]) or {}).get("by") != "person"]
+    return _shown_growing(*got, defs, todo, shown)
+
+
+def table_words(tables: list[dict]) -> list[str]:
+    """What a model is told of ``tables`` (a chunk's), a line for each: ``task_2: Task | Months (2 rows; at most 18 more)``."""
+    return [f"{t['name']}: {' | '.join(t['columns'])} ({len(t['rows'])} row{'' if len(t['rows']) == 1 else 's'}; "
+            + ("the rest of it is shown later, and takes new rows then)" if t.get("later") else f"at most {t['more']} more)") for t in tables]
+
+
+def sort_rows(hub, doc: dict, tables: list[dict], rows: list, values: dict) -> tuple[list[dict], list[tuple[dict, str]]]:
+    """``(the rows that can be added, [(a row that is wrong, why)])`` of ``rows``, each ``{"table": its name, "cells": [words, ...]}`` with
+    anything else the caller keeps on it. ``tables`` are the chunk's (:func:`next_to_fill`, :func:`tables_shown`) and ``values`` the answers
+    given with the rows, by tag. A row is wrong when no such table takes rows now, when its cells are not as many as the table's columns,
+    when none has words, when a cell does not fit its column's definition, when it says what another row of the table says, when the table
+    has a row nobody has filled, and when it is one too many. ``why`` follows "the row". Nothing is written and nothing raised."""
+    by_name = {t["name"].casefold(): t for t in tables}
+    defs = definitions_of_document(hub, doc)
+    got = _file(hub, doc)
+    held = {**(held_words(*got) if got else {}), **{k: v for k, v in (values or {}).items() if str(v or "").strip()}}
+    alike = lambda cells: tuple(" ".join(str(c or "").split()).casefold() for c in cells)   # noqa: E731
+    have = {name: [alike(held.get(tag) for tag in row) for row in t["rows"]] for name, t in by_name.items()}
+    good, bad, added = [], [], {}
+    for row in rows:
+        name, cells = str(row.get("table") or "").strip().casefold(), list(row.get("cells") or [])
+        t = by_name.get(name)
+        if t is None:
+            bad.append((row, "is for no table that takes more rows here"))
+            continue
+        width = len(t["columns"])
+        if len(cells) == width + 1 and not str(cells[-1] or "").strip():
+            cells = cells[:-1]   # a bar at the end of the line
+        misfit = next((p for c, tag, title in zip(cells, t["rows"][-1], t["columns"]) if (d := definition_of(defs, tag))
+                       for p in lib.field_definitions.value_problems({**d, "tag": title}, c)), "")   # noqa: F821
+        if t.get("later"):
+            why = "is for a table whose other rows are shown later: give it then"
+        elif len(cells) != width:
+            why = f"has {len(cells)} cell{'' if len(cells) == 1 else 's'}, and the table has {width}: {' | '.join(t['columns'])}"
+        elif not any(alike(cells)):
+            why = "has no words"
+        elif misfit:
+            why = f"does not fit: {misfit}"
+        elif alike(cells) in have[name]:
+            why = "says what another row of the table says"
+        elif any(not any(r) for r in have[name]):
+            why = "is one more in a table that still has an empty row: fill that one first"
+        elif added.get(name, 0) >= t["more"]:
+            why = f"is one too many: the table takes at most {t['more']} more"
+        else:
+            added[name] = added.get(name, 0) + 1
+            have[name].append(alike(cells))
+            good.append({**row, "table": t["name"], "cells": cells})
+            continue
+        bad.append((row, why))
+    return good, bad
+
+
+def _add_rows(data: bytes, ext: str, defs: dict, rows: list) -> tuple[bytes, list[dict], list[tuple[dict, str]]]:
+    """``(file, the rows added, [(a row not added, why)])``: ``rows`` (as :func:`sort_rows` answers them) added to the tables of a Word file,
+    each table's after its last row, in the order given. A row added has ``tags``, its fields', and ``empty``, those of them that were given
+    no words and are marked, a person's column among them."""
+    tables = {t["name"]: t for t in _growing(data, ext, defs)}
+    done, left, after = [], [], {}
+
+    def change(xml, ctx, note_styles):
+        for row in rows:
+            t = tables.get(row["table"])
+            if t is None or len(row["cells"]) != len(t["at"]) or sum(1 for d in done if d["table"] == t["name"]) >= t["more"]:
+                left.append((row, "cannot be added: its table takes no such row"))
+                continue
+            cells = [""] * t["width"]
+            for place, words in zip(t["at"], row["cells"]):
+                cells[place] = str(words or "").strip()
+            try:
+                xml, tags = lib.word_rows.add_row(xml, after.get(t["name"], t["name"]), cells)   # noqa: F821
+            except lib.word_rows.RowError as e:   # noqa: F821
+                left.append((row, f"cannot be added: the row above it {e}"))
+                continue
+            after[t["name"]] = tags[t["at"][0]]
+            done.append({**row, "columns": t["columns"], "tags": tags, "empty": [tag for tag, words in zip(tags, cells) if not words]})
+        return xml
+    made = lib.word_write.edit(data, change) if rows and tables else data   # noqa: F821
+    if rows and not tables:
+        left = [(row, "cannot be added: its table takes no such row") for row in rows]
+    return (made if done else data), done, left
+
+
 def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=False, run_id=None,
-                  said: str = "Filled", source: str | dict = "", by: str = "", notes: list | None = None, over=()) -> dict | None:
+                  said: str = "Filled", source: str | dict = "", by: str = "", notes: list | None = None, over=(),
+                  rows: list | None = None) -> dict | None:
     """Fill a draft Document's own file (:func:`fill_file`), keep the new file as a new version of it, and say on it what was
     filled and what is marked, by field title. None when the document
     is not a draft, is marked as intentionally left blank, has no Word document or workbook, or nothing changed. ``mark``: True, or a set of tags (see :func:`fill_file`).
@@ -885,7 +1026,13 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     writes no comment.
 
     ``over`` (dms 85) names fields that may be written again although they hold words: whoever calls has seen to whose words they are
-    (``scores.change_fields``: an agent's, that no person changed)."""
+    (``scores.change_fields``: an agent's, that no person changed).
+
+    ``rows``: ``[{"table", "cells", "from"}]``, rows to add to the document's tables after the fields are filled, as :func:`sort_rows`
+    answers them (which says of a row what is wrong with it; here one that cannot be added is only left out). Each is a copy of the
+    table's last row, its cells ``cells``; ``from`` is the documents it was written from, with a ``source`` by tag. A cell with no words,
+    and a column a person answers, is marked. The new cells are fields of the document from then on, ``<tag>.row3`` and so on, filled by
+    whoever filled the rest. The answer then has ``rows``, how many were added, and ``rows_left``, ``[(row, why)]``."""
     if doc.get("status") != "draft" or lib.left_blank.is_blank(doc):   # noqa: F821 - its file says only that it is left blank
         return None
     got = _file(hub, doc)
@@ -894,14 +1041,18 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     data, ext = got
     before = {f["key"]: f for f in file_fields(data, ext) or []}
     person = set()
+    defs = definitions_of_document(hub, doc) if mark or rows else {}
     if mark:   # one that fills and marks what it cannot answer (a model): what the template says a person answers is not for it (dms 66)
-        defs = definitions_of_document(hub, doc)
         person = {k for k, f in before.items() if f["state"] != "filled" and (d := definition_of(defs, k)) and d["by"] == "person"}
         if person:
             left_to = {_folded(k) for k in person}
             values = {k: v for k, v in (values or {}).items() if _folded(k) not in left_to}
             mark = mark if mark is True else set(mark) | person   # marked as an unknown is: the same path
     made, filled, marked = fill_file(data, ext, values, mark=mark, over=over)
+    made, grown, rows_left = _add_rows(made, ext, defs, rows) if rows else (made, [], [])
+    empty = [tag for r in grown for tag in r["empty"]]
+    person |= {tag for tag in empty if (definition_of(defs, tag) or {}).get("by") == "person"}
+    marked += empty
     who = _said(by) or _said((actor or {}).get("name") or (actor or {}).get("id")) or "Nova"
     noted, unplaced, note_keys = 0, [], []
     if notes is not None:
@@ -911,14 +1062,17 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
         made, noted, lost, note_keys = _write_notes(made, ext, list(notes) + mine, fields, who)
         unplaced = [n for n in lost if not any(n is m for m in mine)]
     if made == data:
-        if not unplaced:
+        if not unplaced and not rows_left:
             return None
-        return {"reference": ref, "filled": [], "marked": [], "noted": 0, "unplaced": unplaced, "note_keys": [],
+        return {"reference": ref, "filled": [], "marked": [], **({"noted": 0, "unplaced": unplaced, "note_keys": []} if notes is not None else {}),
+                **({"rows": 0, "rows_left": rows_left} if rows else {}),
                 "left": sum(1 for f in before.values() if f["state"] != "filled")}
     att = doc["file"]
     new = hub.add_file(actor, "Document", made, att.get("name") or f"{hub.short_title(doc)}.{ext}",
                        {"docx": DOCX, "xlsx": XLSX, "pptx": PPTX}[ext])
-    left = [f for f in file_fields(made, ext) or [] if f["state"] != "filled"]
+    after = file_fields(made, ext) or []
+    left = [f for f in after if f["state"] != "filled"]
+    before = {**{f["key"]: f for f in after}, **before}   # the new rows' fields too
 
     def titles(keys) -> str:
         return ", ".join(before[k]["title"] if k in before else k for k in keys)
@@ -932,6 +1086,11 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
                          else f"Written by {who}, no document named: {group}.")   # the keys are the ones named for the fields, marked as such
     elif filled:
         words.append(f"{said}: {titles(filled)}.")
+    for table in dict.fromkeys(r["table"] for r in grown):
+        its = [r for r in grown if r["table"] == table]
+        named_rows = list(dict.fromkeys(k for r in its for k in _sources_of(r.get("from")))) if by_field else []
+        told = f"Added {len(its)} row{'' if len(its) == 1 else 's'} to the table of {_joined(its[0]['columns'])}"
+        words.append(keylinks.join([f"{told}, from ", keylinks.keyed(named_rows), "."], "") if named_rows else f"{told}.")
     if marked:
         words.append(f"Marked {MARK} in red, for a person to write: {titles(marked)}.")
     for_person = [k for k in marked if k in person]   # of those, what the template says only a person answers
@@ -940,16 +1099,19 @@ def fill_document(hub, actor: dict, ref: str, doc: dict, values: dict, mark=Fals
     if noted:
         words.append(f"Added {noted} comment{'' if noted == 1 else 's'} in the file.")
     wrote = None
-    if (source or by_field) and filled:   # where the words Nova wrote came from, for the form that asks for the rest
+    if (source or by_field) and (filled or grown):   # where the words Nova wrote came from, for the form that asks for the rest
         wrote = {"blob": new["blob"], "fields": {k: {"from": _and(named[k]) if by_field else source,
                                                      "by": who if by_field else ""} for k in filled}}
+        wrote["fields"].update({tag: {"from": _and(_sources_of(r.get("from"))) if by_field else source, "by": who if by_field else ""}
+                                for r in grown for tag in r["tags"] if tag not in r["empty"]})
     comment, comment_links = keylinks.join(words)
     hub.update_record(actor, ref, {"file": new}, run_id=run_id, comment=comment, comment_links=comment_links,
                       wrote=wrote)
     return {"reference": ref, "filled": [before[k]["title"] if k in before else k for k in filled],
             "marked": [before[k]["title"] if k in before else k for k in marked], "left": len(left),
             **({"person": [before[k]["title"] for k in for_person]} if for_person else {}),
-            **({"noted": noted, "unplaced": unplaced, "note_keys": note_keys} if notes is not None else {})}
+            **({"noted": noted, "unplaced": unplaced, "note_keys": note_keys} if notes is not None else {}),
+            **({"rows": len(grown), "rows_left": rows_left} if rows else {})}
 
 
 def fill_package(hub, actor: dict, pkg: str, values: dict, mark=False, run_id=None,
@@ -1012,7 +1174,10 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
 
     ``needed_when`` (dms 84) is in the answer only for a document its template says is needed only at times, while nobody has
     written in it: when it is needed, in the template's words. Whoever fills the package decides first whether it is, and
-    :func:`left_blank.mark` marks one that is not."""
+    :func:`left_blank.mark` marks one that is not.
+
+    ``tables`` is in the answer when a field of the chunk is in a table that can take more rows: ``[{"name", "columns", "rows", "more"}]``
+    (:func:`_growing`; :func:`table_words` says them), with ``later`` on one whose other fields come in a later chunk."""
     chunk, left, documents, person = None, 0, 0, 0
     defs = definitions_of(hub, pkg)
     for ref, doc in counted_documents(hub, pkg):
@@ -1040,6 +1205,8 @@ def next_to_fill(hub, pkg: str, limit: int = CHUNK_FIELDS, max_chars: int = CHUN
             chunk = {"document": ref, "key": hub.key_of(ref) or ref, "title": hub.short_title(doc), "fields": fields}
             if doc.get("needed_when") and not lib.left_blank.agent_refusal(hub, ref, doc):   # noqa: F821
                 chunk["needed_when"] = " ".join(str(doc["needed_when"]).split())
+            if (tables := _shown_growing(*got, defs, [f["key"] for f in todo], [f["key"] for f in fields])):
+                chunk["tables"] = tables
     if chunk is None:
         return None
     return {**chunk, "left": left, "documents_left": documents, **({"person_left": person} if defs else {})}

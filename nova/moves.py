@@ -90,12 +90,13 @@ class MovesMixin:
             why = self.not_by_refusal(kind.get("not_by"), actor, ref, rec) if kind else None
             if why:
                 return f"signing {t['sign']!r}: {why}"
+        elif to in ((rt.lifecycle or {}).get("gone") or ()):
+            # putting a record aside is deleting it: the Delete list's (and, below, the move's own ``only_by``), whether or not
+            # who asks is on the Move list
+            if not self.may_delete(actor, rt.id):
+                return self._who_words("delete", rt.data_class, f"putting {schema.with_article(label)} aside")
         elif not self.may_move(actor, rt.id):
             return self._who_words("move", rt.data_class, f"moving {schema.with_article(label)}")
-        elif to in ((rt.lifecycle or {}).get("gone") or ()) and not self.may_delete(actor, rt.id):
-            # putting a record aside is a move into a ``gone`` state: besides the Move list, the Delete list (and, below,
-            # the move's own ``only_by``)
-            return self._who_words("delete", rt.data_class, f"putting {schema.with_article(label)} aside")
         why = self.only_by_refusal(actor, rt, t, rec) if actor.get("kind") != "automation" else None
         if why:
             return why
@@ -197,6 +198,8 @@ class MovesMixin:
         makes that move. None while a package keeps it frozen (``_check_package_lock`` refuses every move). The record
         page's moves and a board's both read this."""
         rt = self.type_for(rt, raw)  # the moves of the workflow this record follows
+        if self.deleted_mark(raw):
+            return []   # deleted: it is restored first, and nothing of it moves until then
         lc = rt.lifecycle
         cur = rt.state_of(raw)
         pkg = self.package_of(raw, rt) if self.package_types() and not rt.package else None
@@ -757,7 +760,17 @@ class MovesMixin:
             out.append({"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": "signature",
                         "meaning": (e["data"].get("signed") or {}).get("meaning")})
         out += self._relocations(viewer, ref, cut)
+        out += self._deletions(ref, cut)
         return out
+
+    def _deletions(self, ref: str, cut) -> list[dict]:
+        """Each time the record was deleted by its mark (``Hub.delete_record``) and restored, as ``{"seq", "at", "actor", "kind": "deleted"
+        or "restored", "comment"}`` (why). Neither makes a version; for a record its lifecycle put aside, both are its moves."""
+        events = self.db.events.find({"subject": {"$in": self.refs_of(ref)}, "action": {"$in": ["record.deleted", "record.restored"]},
+                                      "data.to": None}, sort=[("seq", ASC)])
+        return [{"seq": e["seq"], "at": e["at"], "actor": e["actor"], "kind": e["action"].removeprefix("record."), "version": None,
+                 "comment": (e.get("data") or {}).get("why") or None, "unread": False, "hide": None}
+                for e in events if not (cut and cut[1] is not None and e["seq"] >= cut[1])]
 
     def _relocations(self, viewer: dict, ref: str, cut) -> list[dict]:
         """Each move of the record to another place (``Hub.place``, ``record.moved``) as ``{"seq", "at", "actor", "kind":
@@ -808,6 +821,8 @@ class MovesMixin:
                     text += f"; signed {c['signed']['meaning']!r} by {who(c['signed']['actor'])}"
             elif kind == "relocated":
                 text = f"Moved from {c['from_label']} to {c['to_label']}"
+            elif kind in ("deleted", "restored"):
+                text = kind.capitalize()
             elif kind == "edit" and c.get("placed"):
                 text = "Placed" + (", changing " + ", ".join(c["changed"]) if c["changed"] else "")
                 if c["unread"]:

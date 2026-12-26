@@ -61,6 +61,7 @@ from .retype import RetypeMixin
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .policy import PolicyMixin
 from .groups import GROUPS_SEEN, GroupsMixin
+from .deletion import DeletionMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
@@ -312,7 +313,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
-          RetypeMixin, HandOverMixin, TapasMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin):
+          RetypeMixin, HandOverMixin, TapasMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin, DeletionMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -1343,6 +1344,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             follows = self._chosen_workflow(rt, {"resourceType": rtype, **body})
             pin = {**({"workflow": follows} if follows else {}),
                    **({"kept": before["meta"]["kept"]} if (before.get("meta") or {}).get("kept") else {})}  # the mark stays
+            kept_links = (self.db.records.get(ref) or {}).get("links_kept")
             # a record that carries its history is made at the number after the last it carried, so its version and the
             # history rows count the same (an edit started from a version looks that version up in the history)
             start = 1
@@ -1352,6 +1354,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.records.create(rtype, body, key=kept, version=start, **pin)
             if carry and not into:
                 self._carry_versions(ref, new_ref)  # first: the version written next goes on from them
+            if self.deleted_mark(before) and not into:   # an upgrade's: one that was deleted stays so
+                self.records.set_deleted(rtype, new_id, self.deleted_mark(before))
+                rec = self.records.read(rtype, new_id)
+                if kept_links:
+                    self.db.records.set(new_ref, {"links_kept": kept_links})
             self._write_version(rt, rec, actor, None)
 
             def swap(v):
@@ -1534,6 +1541,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if not before:
                 raise NotFound(f"there is no {ref}")
             self._check_reach_before(member, old, ref, before)
+            self.refuse_deleted(before)
             old = self.type_for(old, before)
             why = self.kind_change_refusal(member, old, ref, before)
             if why is not None:
@@ -1893,7 +1901,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             kind, did = label.split(" ", 1)
             if kind == "type" and did in m.replaces_types.values():
                 continue  # renamed: its records become the new type's (``replaces_types``)
-            if kind == "type" and self.records.search(did, limit=1):
+            if kind == "type" and self.records.search(did, limit=1, aside=True):
                 problems.append(f"it no longer has the record type {did}, and there are {did} records")
             elif kind == "workflow" and did not in (m.organization.get("replaces") or []):
                 if running is None:
@@ -1905,7 +1913,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             owner = self._owner_of("type", old)
             if owner not in (None, m.id):
                 problems.append(f"it renames {old} to {new}, and {old} belongs to {owner or 'the organization'}")
-            elif self.records.search(new, limit=1):
+            elif self.records.search(new, limit=1, aside=True):
                 problems.append(f"it renames {old} to {new}, and there are {new} records already: a type's records "
                                 f"are kept under one id")
         users = [f"{x} (needs {m.id} {want} or later)" for x in self.installed_modules() if x != m.id
@@ -2124,6 +2132,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 out[rt.key] = rt.label
         return out
 
+    def find_listed(self, member: dict | None, text: str) -> dict | None:
+        """What :meth:`find_key` finds, for a search or a picker: nothing for a record that is put aside (``is_gone``), whose key
+        opens it at its own address only."""
+        got = self.find_key(member, text)
+        return None if got and got.get("ref") and self.gone_among([got["ref"]]) else got
+
     def find_key(self, member: dict | None, text: str, *, reach=None) -> dict | None:
         """What a key names, for a member who may see it: ``{"key", "ref"}`` for a record (ENG-12, in any case, with
         or without spaces around it; the key a record had before it was converted into another type, or moved to
@@ -2151,8 +2165,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 key = ev["data"]["key"]
         number = (text or "").strip()
         if 0 < len(number) <= 60 and schema.NUMBER_TEXT.fullmatch(number) and any(c.isdigit() for c in number):
-            for row in self.db.records.find({"number": {"$in": sorted({number, number.upper()})}},
-                                            sort=[("type", ASC)], limit=10, fields=["_id", "key", "number"]):
+            for row in self.there_among(self.db.records.find({"number": {"$in": sorted({number, number.upper()})}},
+                                                             sort=[("type", ASC)], limit=10, fields=["_id", "key", "number"])):
                 rtype = row["_id"].split("/", 1)[0]
                 rt = self.record_type_for_reading(rtype)
                 # a scoped type's number names one record only within its scope: its key finds it, not that
@@ -2183,7 +2197,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rows = self.db.records.find({"$or": [{"type": t, f"data.{f['path']}": {"$in": said}} for t, f in fields]},
                                     sort=[("updated_at", -1)], limit=20,
                                     fields=["_id", "key", "type", *sorted({f"data.{f['path']}" for _, f in fields})])
-        for row in rows:
+        for row in self.there_among(rows):
             for t, f in fields:
                 v = schema.first(row.get("data") or {}, f["path"])
                 if t == row.get("type") and v in said and self._may_find(member, t, f, ref=row["_id"], reach=reach):
@@ -2208,11 +2222,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         named = [(t, f) for t, rt in types.items() for f in rt.fields
                  if f.get("identifier") and "*" not in f["path"] and self._may_find(member, t, f)]
         names: set[str] = set()
-        frag = reach.filter(None) if reach is not None else None  # only the names of records they may reach
+        frag = self.there_filter(member, None)  # only the names of records they may reach, and none put aside
 
         def shortest(flt: dict, field: str) -> None:  # the first ``limit`` by length, then as written
             n = f"${field}"
-            flt = {"$and": [flt, frag]} if frag else flt
+            flt = {"$and": [flt, frag]}
             names.update(r["n"] for r in self.db.records.aggregate([
                 {"$match": flt},
                 {"$project": {"n": n, "len": {"$cond": [{"$eq": [{"$type": n}, "string"]}, {"$strLenCP": n}, 999]}}},
@@ -2981,7 +2995,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 "code_changed": m.module_sha256 != (self._module_code_sha(m.id) or ""), "roles": [],
                 "data_classes": [], "grants_added": [], "grants_removed": [],
                 "retyped": [f"{old} becomes {new}" for new, old in m.replaces_types.items()
-                            if self.records.search(old, limit=1)]}
+                            if self.records.search(old, limit=1, aside=True)]}
         plan["unread"] = web_access.unread_declared(m)  # what its code (read, not run) lets send an agent's words unread
         plan["reviewed_by"] = self.module_code_reviewers(m.id, m)
         plan["changes"] = str(m.organization.get("changes") or "").strip()  # its own note of what this version changed
@@ -6252,7 +6266,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return self.allowed(member, "move", ("type", rtype)) and self.writes_directly(member)
 
     def may_delete(self, member: dict, rtype: str) -> bool:
-        """Whether the member may put records of the type aside (a move into a ``gone`` state): the Delete list."""
+        """Whether the member may delete records of the type (``delete_record``; a move into a ``gone`` state is one): the
+        Delete list."""
         return self.allowed(member, "delete", ("type", rtype)) and self.writes_directly(member)
 
     @staticmethod
@@ -6532,8 +6547,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         does not leak a class); across every type (no ``rtype``), records of types they may not read are left out.
         ``rtype`` may be a list of types (a query over several): the kinds the member may read are worked out first,
         so the page, its offset and the total are of what they may read. ``joins`` and ``max_ms``: see the store's
-        ``search`` (``TooCostly`` when it takes longer). ``aside``: with the records put aside by a lifecycle that does
-        nothing else (a folder removed), which a list and a search leave out (``_listed_where``).
+        ``search`` (``TooCostly`` when it takes longer). ``aside``: with the records put aside by their lifecycle (a folder
+        removed, a draft discarded), which a list and a search leave out (``_listed_where``); one deleted by the core's mark
+        is left out always (``LocalRecordStore._filter``).
         A type takes in every type under it (one data class: a type under another keeps its parent's).
         ``member`` None (a lookup that sees only what every reader does) and the hub's own automation are not
         checked."""
@@ -6613,16 +6629,16 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _listed_where(self, member: dict | None, kin: list[str] | None, match: dict | None, aside: bool) -> dict | None:
         """The database condition of a member's list, search or count: what is in their reach (``reach_filter``) and,
-        unless ``aside``, not a record put aside by a lifecycle that does nothing else (``RecordType.only_aside``: a folder
-        removed). A ``match`` that asks about that type's state sees them. None: no limit."""
+        unless ``aside``, not a record its lifecycle put aside (``gone``: a folder removed, a draft discarded). A ``match``
+        that asks for that state of the type (``asks_for_gone``) sees them. None: no limit."""
         frag = self.reach_filter(member, kin)
         if aside or not hasattr(self.records, "reindex"):
             return frag
         types = {t: self.record_type_for_reading(t) for t in kin} if kin else self.record_types()
         asked = json.dumps(match, default=str) if match is not None else ""
         out = [{"type": t, f"data.{rt.lifecycle['path']}": {"$in": list(rt.lifecycle["gone"])}}
-               for t, rt in types.items() if rt is not None and rt.only_aside
-               and not re.search(rf"data\.{re.escape(rt.lifecycle['path'])}\b", asked)]
+               for t, rt in types.items() if rt is not None and (rt.lifecycle or {}).get("gone")
+               and not (re.search(rf"data\.{re.escape(rt.lifecycle['path'])}\b", asked) and self.asks_for_gone(rt, asked))]
         if not out:
             return frag
         return {"$and": [frag, {"$nor": out}]} if frag else {"$nor": out}
@@ -6658,9 +6674,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 extra[k] = v
         return self.records.count(kin, subject=subject, reach=self._listed_where(member, kin, match, aside), **extra)
 
-    def _reach_arg(self, member: dict | None, types) -> dict:
-        """``{"reach": <condition>}`` for a call to the store's search, or nothing: what a member's own listing adds."""
-        frag = self.reach_filter(member, types)
+    def _reach_arg(self, member: dict | None, types, aside: bool = False) -> dict:
+        """``{"reach": <condition>}`` for a call to the store's search, or nothing: what a member's own listing adds, their
+        reach and (unless ``aside``) that nothing its lifecycle put aside is listed."""
+        frag = self._listed_where(member, list(types) if types else None, None, aside)
         return {"reach": frag} if frag else {}
 
     def require_reach(self, member: dict | None, ref: str) -> None:
@@ -6943,7 +6960,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         self.require(member, "policy_owner", "organization:main", "report who accessed a file")
         if "/" not in (subject or ""):
             raise Invalid("name the subject as Type/id")
-        refs = {subject} | {f"{r['resourceType']}/{r['id']}" for r in self.records.search(subject=subject, limit=None)}
+        refs = {subject} | {f"{r['resourceType']}/{r['id']}" for r in self.records.search(subject=subject, limit=None, aside=True)}
         # and every record that was ever about the subject, even if it is about someone else now
         refs |= {f"{r['type']}/{r['id']}" for r in self.db.record_versions.find({"refs": subject},
                                                                                 fields=["type", "id"])}
@@ -7380,7 +7397,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                     raise NotFound(f"there is no {to}")
                 if to == ref:
                     raise Invalid("a record is not linked to itself")
+                self.refuse_deleted(target, "linked to")
                 self._link_target_problem(rt, rec, x, trt, target, to)
+            self.refuse_deleted(rec, "linked")
             self._link_frozen(rt, rec, member, run_id)
             key = f"{ref}|{rel}|{to}"
             there = self.db.links.find_one({"_id": key})
@@ -7446,12 +7465,14 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def linked(self, member: dict, ref: str) -> list[dict]:
         """Records that point at this one, that the member may read and reach: (rel, ref). One out of their reach
-        under scopes is not among them, nor counted."""
+        under scopes is not among them, nor counted; nor is one put aside."""
         out, reach = [], self.reach(member)
-        for r in self.db.links.find({"to_ref": ref}, sort=[("from_ref", ASC), ("rel", ASC)]):
+        rows = self.db.links.find({"to_ref": ref}, sort=[("from_ref", ASC), ("rel", ASC)])
+        gone = self.gone_among(r["from_ref"] for r in rows)
+        for r in rows:
             t = r["from_ref"].split("/")[0]
             rt = self.record_type(t)
-            if rt and self.allowed(member, "view", ("scheme", rt.data_class)) and not reach.keeps_from(r["from_ref"]):
+            if rt and r["from_ref"] not in gone and self.allowed(member, "view", ("scheme", rt.data_class)) and not reach.keeps_from(r["from_ref"]):
                 out.append({"rel": r["rel"], "ref": r["from_ref"], "hand": bool(r.get("hand"))})
         return out
 
@@ -7477,11 +7498,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 for among in (own, [t for t in kin if t not in own]):
                     rows = self.db.titles.find({"type": {"$in": among}, "key": key}) if among else []
                     if rows:
-                        return self._oldest([r["_id"] for r in rows])
+                        return self._oldest([r["_id"] for r in self.there_among(rows)])
             else:
-                row = self.db.titles.find_one({"type": {"$in": kin}, "key": key}, sort=[("_id", 1)])
-                if row:
-                    return row["_id"]
+                rows = self.there_among(self.db.titles.find({"type": {"$in": kin}, "key": key}, sort=[("_id", 1)]))
+                if rows:
+                    return rows[0]["_id"]
         found = self.find_key(None, target.strip()) if key else None  # linked for everyone; shown to who may read it
         return (found or {}).get("ref")
 
@@ -7615,7 +7636,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rel = krt.field(krt.parent)["rel"] or krt.parent
             kids += [self.records.read(*r["from_ref"].split("/", 1)) for r in self.db.links.find(
                 {"to_ref": ref, "rel": rel, "from_ref": {"$regex": f"^{re.escape(kt)}/"}})]
-        return sorted(self.reachable(self.redact(member, k) for k in kids if k),
+        return sorted(self.reachable(self.redact(member, k) for k in kids if k and not self.is_gone(k)),
                       key=lambda r: natural_key(self.title(r)))
 
     # ------------------------------------------------------------------ parts and links
@@ -7659,10 +7680,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for rt in self.part_types(ref.split("/", 1)[0]):
             if not self.may_read(member, rt.id):
                 f = rt.field(rt.part_of["field"])
-                hidden += self.db.links.count({"to_ref": ref, "rel": f["rel"] if f else rt.part_of["field"],
-                                               "from_ref": {"$regex": f"^{re.escape(rt.id)}/"}})
+                kept = {x["from_ref"] for x in self.db.links.find({"to_ref": ref, "rel": f["rel"] if f else rt.part_of["field"],
+                                                                  "from_ref": {"$regex": f"^{re.escape(rt.id)}/"}})}
+                hidden += len(kept - self.gone_among(kept))
                 continue
-            recs = self._part_records(ref, rt, exact=True)
+            recs = self.without_gone(self._part_records(ref, rt, exact=True))
             shown = self.reachable(self.redact_all(member, recs))
             for r in shown:
                 if not visibility.withheld(r) or not visibility.withheld(r).get("whole"):
@@ -8145,10 +8167,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         named = {str(x).removeprefix("member:") for n in by["fields"] if rt.field(n)
                  for v in schema.get(before, rt.field(n)["path"]) for x in (v if isinstance(v, list) else [v]) if x}
-        if member.get("id") in named or set(by["roles"]) & set(self.roles_of(member["id"])):
+        esc = self.organization.get("escalation_role") if by.get("escalation") else None
+        roles = list(by["roles"]) + ([esc] if esc and esc not in by["roles"] else [])
+        if member.get("id") in named or set(roles) & set(self.roles_of(member["id"])):
             return None
         who = [rt.field(n)["label"].lower() for n in by["fields"] if rt.field(n)] + [
-            self.group_words(r) + " group" for r in by["roles"]]
+            self.group_words(r) + " group" for r in roles]
         return f"only the {' or the '.join(who)} may move it to {schema.mid_sentence(rt.state_label(t['to']))} ({t['label']})"
 
     def _check_record(self, rt: schema.RecordType, rec: dict, before: dict | None = None,
@@ -8169,8 +8193,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if t in members:  # a member, by its id: one the write adds is one the hub has, or the hub's own actor
                 if to not in had and not tid.startswith(BUILT_IN_ACTORS) and tid not in self._member_ids():
                     problems.append(f"{rt.label}: {rel} points at {to}: there is no such member")
-            elif self.record_type(t) and not self.records.read(t, tid):
-                problems.append(f"{rt.label}: {rel} points at {to}, which does not exist")
+            elif self.record_type(t):
+                there = self.records.read(t, tid)
+                if not there:
+                    problems.append(f"{rt.label}: {rel} points at {to}, which does not exist")
+                elif to not in had and self.deleted_mark(there) and not getattr(self, "_upgrading", False):
+                    problems.append(f"{rt.label}: {rel} points at {to}, which was deleted")
         up = self.parent_of(rt, rec) if rt.parent and not problems else None
         me, hops = f"{rt.id}/{rec.get('id')}", 0
         while up and hops < 200:  # a record never sits under itself, however far down, whatever types are between
@@ -8281,8 +8309,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                         and self.may_read(member, r.split("/", 1)[0])]
             got = self.records.read_many(readable) if readable else {}
             for r in todo:
-                rec = self.redact(member, got.get(r)) if r in got else None
-                if (visibility.withheld(rec) or {}).get("scope"):
+                rec = self.redact(member, got.get(r)) if r in got and not self.is_gone(got[r]) else None
+                if (visibility.withheld(rec) or {}).get("scope") or r in got and rec is None:   # (one put aside is left out too)
                     apart.add(r)
                 seen_ok[r] = None if not rec or (visibility.withheld(rec) or {}).get("whole") else rec
 
@@ -8889,20 +8917,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                               data={"workflow": owner, "error": f"starting it again: {exc}"})
             return False
 
-    def _pick_up(self, rt, ref: str, rec: dict, member: dict, cause: int | None) -> bool:
+    def _pick_up(self, rt, ref: str, rec: dict, member: dict, cause: int | None, again: bool = False) -> bool:
         """Start the workflow ``rt`` names about ``ref`` where it is, if its ``when`` holds, nothing of it is open
         about the record and its active version has never walked it (idempotent). A record in a state where the
         workflow starts (its start edge's) is walked from the start edge; one in a state with work of its own is taken
         up in that state, with its work, not sent back to the start; one in a locked state the workflow has no work in
         is left as it is (a type that starts naming a workflow moves no signed record). A start that fails is noted
-        (``trigger.failed``) in a savepoint of its own. Whether it started."""
+        (``trigger.failed``) in a savepoint of its own. ``again``: also where this version walked it before (a record restored).
+        Whether it started."""
         owner = rt.workflow["id"]
         if schema.starts_workflow(rt, rec) != owner or self._governed(rt, rec):
             return False
         last = self.db.runs.find_one({"workflow_id": owner, "record": ref}, sort=RUNS_NEWEST,
                                      fields=["id", "status", "version"])
         wf, row = self.workflow(owner)
-        if last and (last["status"] == "running" or last["version"] >= row["version"]):
+        if last and (last["status"] == "running" or not again and last["version"] >= row["version"]):
             return False
         at = None
         takes = self.engine.takes_up_in(wf, rt)
@@ -9035,6 +9064,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         or the new one link afresh."""
         from .records import fold
         ref = f"{rt.id}/{rec['id']}"
+        if self.deleted_mark(rec):
+            return
         kin = self._titled_family(rt, skip=ref)
         key = fold(self.title_to_match(rec)).strip()
         row = self.db.titles.get(ref)
@@ -9055,6 +9086,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         The titles it names are kept too, so that a record given one of those titles later links back."""
         from .records import fold
         ref = f"{rt.id}/{rec['id']}"
+        if self.deleted_mark(rec):
+            return self._out_of_indexes(ref)
         self.db.links.delete({"from_ref": ref, "hand": {"$ne": True}})  # links made by hand are not in the record
         self.db.links.insert_many([{"_id": f"{ref}|{rel}|{to}", "from_ref": ref, "rel": rel, "to_ref": to}
                                    for rel, to in sorted(set(schema.links(rt, rec)) | set(self.mention_links(rt, rec)))])
@@ -9478,7 +9511,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.require_allowed(member, "edit", ("type", rtype), f"reply in a comment of {self.records_words(rtype)}")
         if member.get("kind") != "automation" and _signature is None and _commented is None:
             self.require_writer(member, rt, f"write {self.records_words(rtype)}", run_id=run_id,
-                                action="move" if _moved else "edit")   # a move of the record is the Move list's
+                                action=self._move_list(rt, data) if _moved else "edit")   # a move of the record is the Move list's
         words = self._file_words(rt, data)  # a file's words, read before the transaction
         if hooks.commits(self.pack) and rt.lifecycle and schema.first(data, rt.lifecycle["path"]) is not None:
             was = self.records.read(rtype, rid)
@@ -9493,6 +9526,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise NotFound(f"there is no {ref}")
             rt = self.type_for(rt, before)  # the moves of the workflow this record follows
             self._check_reach_before(member, rt, ref, before)  # a record out of reach is not written
+            self.refuse_deleted(before)
             if _commented is not None:
                 # (that its saver held the review's work was checked when they saved: it may be done by now, a decision
                 # that moves the record first makes their save a version)
@@ -9644,6 +9678,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 # a workflow's write that changes nothing writes nothing; nor does a person's to a locked record (a
                 # new version there would only leave the signatures on it not covering it), a note with it or not
                 return self.redact(member, before)
+            self._check_said_why(rt, moved, after, comment, member, run_id)
             # a store replaces the record: store what was validated
             rec = self.records.update(rtype, rid, after, **({"key": rekey[1]} if rekey else {}),
                                       **({"workflow": handed[1]} if handed else {}))
@@ -9735,6 +9770,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         for below in self.owned_below(ref):  # whatever it owns, parts or not, to any depth
             self.db.records.update({"_id": below}, {"$set": {"scope": now}})
+        self._deleted_follow_scope(was)
 
     def _rekeyed(self, rt: schema.RecordType, before: dict, after: dict) -> tuple[str, str, str | None, str] | None:
         """A record of a type keyed from a record (``key = { from = ... }``) that now points at another one is keyed
@@ -9795,6 +9831,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise NotFound(f"there is no {ref}")
             rt = self.type_for(rt, before)
             self._check_reach_before(member, rt, ref, before)
+            self.refuse_deleted(before, "moved")
             was = schema.ref_of(schema.first(before, rt.owner["path"]))
             if not isinstance(target, str) or "/" not in target or self.records.read(*target.split("/", 1)) is None:
                 raise Invalid(f"There is no place {to!r} to move it to.")
@@ -10034,7 +10071,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if prt is None or not prt.part_of:
             return []
         out = []
-        for r in self._part_records(ref, prt):
+        for r in self.without_gone(self._part_records(ref, prt)):
             sigs = self._signatures_of(f"{r['resourceType']}/{r['id']}", r)
             out.append({"record": {**schema._named_values(prt, r), **r},
                         "signed": sorted({s["meaning"] for s in sigs if s["current"] and s["valid"] and s["meaning"]})})
@@ -10056,7 +10093,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             seen.add(x["from_ref"])
             r = self.records.read(*x["from_ref"].split("/", 1))
-            if not r or (not hand and ref not in {schema.ref_of(v) for v in schema.get(r, f["path"])}):
+            if not r or self.is_gone(r) or (not hand and ref not in {schema.ref_of(v) for v in schema.get(r, f["path"])}):
                 continue
             if limit is not None and len(out) > limit:
                 break
@@ -10432,6 +10469,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         workflow; and the package it is below, or the record a part is covered by, while that holds it
         (``_check_package_lock``, asked about the record with a change). A live editor asks before anyone types."""
         rt = self.type_for(rt, rec)
+        if self.deleted_mark(rec):
+            return "It was deleted: it is not changed unless it is restored first."
         st = schema.first(rec, rt.lifecycle["path"]) if rt.lifecycle else None
         if rt.lifecycle and st in rt.lifecycle.get("locked", []) and not self._by_workflow(member, run_id):
             return self._not_edited_words(rt, st)
@@ -10746,6 +10785,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         rtype, rid = ref.split("/", 1)
         rt = self._type(rtype)
         rec = self.read_record(member, ref, stored=True)
+        self.refuse_deleted(rec, "signed")
         meaning = (meaning or "").strip()
         if not meaning:
             raise Invalid("say what your signature means")
@@ -10776,6 +10816,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         moves = bool(kind and kind.get("moves_to") and rt.lifecycle)
         with self.db:  # read, check and write as one step, so a change in between cannot slip under the signature
             rec = self.read_record(member, ref, raw=True)
+            self.refuse_deleted(rec, "signed")
             rt = self.type_for(rt, rec)
             if seen is not None and seen != self._record_digest(rec):
                 raise Invalid("the record changed since you read it: read it again, then sign what it says now")
@@ -10994,7 +11035,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         out, hidden, withheld = {}, 0, 0
         self.note_view(member, subject, how="whole file")
         # what is out of the member's reach under scopes is left out in the query: never shown, never counted
-        for rec in self.records.search(subject=subject, limit=None, **self._reach_arg(member, None)):
+        for rec in self.records.search(subject=subject, limit=None, **self._reach_arg(member, None)):   # (nor one put aside)
             if rec.get("resourceType") == subject.split("/")[0] and f"{rec['resourceType']}/{rec['id']}" == subject:
                 continue
             rt = self.record_type(rec["resourceType"])
@@ -11670,13 +11711,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if outcome is not None and need.get("outcomes") is not None and outcome not in need["outcomes"]:
                 continue
             if need["from"]:
-                n = self.db.links.count({"to_ref": ref, "rel": need["rel"], "from_ref": self.family_rx(need["from"])})
+                n = self._linked_there({"to_ref": ref, "rel": need["rel"], "from_ref": self.family_rx(need["from"])}, "from_ref")
                 other = self.record_type(need["from"])
                 x = other.link(need["rel"]) if other else None
                 words = (other.plural if need["min"] > 1 else other.label).lower() if other else need["from"]
                 what = f"{words} linked to it" + (f" as {x['label'].lower()}" if x else "")
             else:
-                n = self.db.links.count({"from_ref": ref, "rel": need["rel"]})
+                n = self._linked_there({"from_ref": ref, "rel": need["rel"]}, "to_ref")
                 x = rt.link(need["rel"]) if rt else None
                 what = (x["label"] if x else need["rel"]).lower()
             if n < need["min"]:

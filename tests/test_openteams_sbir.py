@@ -51,7 +51,7 @@ COMPANY_DOCUMENTS = {
 
 HANDBOOK = "Team handbook"      # an ordinary document in an open space, so the tree and search have something besides the SBIR records
 COMPANY = "Company documents"
-SETTINGS = {"sbir": {"name": "SBIR", "stand_in": True, "programs": ["SBIR", "STTR"], "keywords": KEYWORDS, "max_topics": 30, "lead": "priya",
+SETTINGS = {"sbir": {"name": "SBIR", "programs": ["SBIR", "STTR"], "keywords": KEYWORDS, "max_topics": 30, "lead": "priya",
                      "space": "SBIR Documents"}}
 
 
@@ -81,7 +81,7 @@ def firm(monkeypatch):
         make_doc(h, h.member("priya"), {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
                                         "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
     h = snapshot_hub("openteams:sbir", "openteams", build)
-    ob.use_standin(h)   # the test topic feed, in the place the collector looks for its stand-in
+    ob.use_standin(h)   # the test topic feed, in the place of SBIR.gov's website
     h._lib = _lib(h)
     return h
 
@@ -407,26 +407,26 @@ class FakeSbir:
 
 class FakeSite:
     """SBIR.gov's website as the hub's outside client sees it (``submit_form``): the topic search's Download button, answered
-    with ``csv`` (bytes recorded in the website's own header style), or refused (a 403) when ``csv`` is None. It records every
-    call."""
+    with ``csv`` (bytes recorded in the website's own header style), or ``fail`` (refused with a 403 unless a test says
+    otherwise) when ``csv`` is None. It records every call."""
 
-    def __init__(self, csv=None):
-        self.csv = csv
+    def __init__(self, csv=None, fail=None):
+        self.csv, self.fail = csv, fail
         self.calls = []
 
     def submit_form(self, page, *, fields=None, button=None, max_bytes=None):
         from nova import outside
         self.calls.append((page, dict(fields or {}), button))
         if self.csv is None:
-            raise outside.Refused(403, "Forbidden")
+            raise self.fail or outside.Refused(403, "Forbidden")
         return 200, {"content-type": "text/csv; charset=utf-8"}, self.csv
 
 
 def sbir_gov(h, monkeypatch, fake=None, site=None, **settings):
-    """The firm reading the real way (no stand-in), through ``fake`` in place of SBIR.gov's API and ``site`` in place of its
+    """The firm reading through ``fake`` in place of SBIR.gov's API and ``site`` in place of its
     website (which refuses unless given a CSV, so the API is the way unless a test says otherwise). Nothing reaches the network."""
     fake = fake or FakeSbir()
-    settings_with(h, stand_in=False, **settings)
+    settings_with(h, **settings)
     monkeypatch.setattr(h._lib.source, "connect", lambda hub, cfg, actor=None: fake)
     fake.site = site or FakeSite()
     monkeypatch.setattr(h._lib.source, "connect_site", lambda hub, cfg, actor=None: fake.site)
@@ -494,8 +494,9 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
 def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_are_controlled_documents_in_a_private_space():
     doc = defs.meaning(OVERLAY / "pack")
     lists = doc["access"]["schemes"]
-    readers = sorted({g for a in ("view", "create", "edit", "delete", "move") for g in lists["sbir"][a]})
-    assert readers == ["sbir-lead", "sbir-manager", "sbir-sme"]            # the scheme sbir is the agencies' now
+    ours = ["sbir-lead", "sbir-manager", "sbir-sme"]                       # the scheme sbir is the agencies' now
+    assert {a: sorted(lists["sbir"][a]) for a in ("create", "edit", "move")} == dict.fromkeys(("create", "edit", "move"), ours)
+    assert sorted(lists["sbir"]["view"]) == sorted(lists["sbir"]["delete"]) == ["director", *ours]   # a director sees and deletes them, no more (#126)
     assert "sbir-analyst" in lists["documents"]["view"] and "sbir-analyst" not in lists["documents"]["edit"]   # the company's own controlled documents: read only
     assert not [a for a in ("create", "delete", "move") if "sbir-analyst" in lists["documents"][a]]
     assert {r["id"] for r in doc["groups"]} >= {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
@@ -510,7 +511,7 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
 
 def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     overlay = defs.meaning(OVERLAY / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=85"]
+    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=89"]
     members = {m["id"]: m for m in overlay["members"]}
     agent = members["sbir-analyst"]
     assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
@@ -522,7 +523,7 @@ def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
     for m in members.values():
         if m.get("kind") == "agent":
             assert not set(m.get("groups") or []) & {"sbir-lead", "sbir-manager", "sbir-sme"}, m["id"]
-    assert overlay["organization"]["sbir"]["stand_in"] is True and "lead" not in overlay["organization"]["sbir"]
+    assert "stand_in" not in overlay["organization"]["sbir"] and "lead" not in overlay["organization"]["sbir"]
     assert list(members) == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"] and {m["sponsor"] for m in members.values()} == {"first-owner"}   # the overlay names no person: they come from Tapas
 
 
@@ -827,7 +828,7 @@ def test_the_search_asks_for_one_program_only_when_the_organization_follows_exac
     assert src.export_fields({"agencies": [], "programs": ["SBIR", "STTR"]}) == {"status": "Open"}
 
 
-def test_the_website_refusing_sends_the_batch_to_the_api_and_the_csv_is_not_asked_again(firm, monkeypatch):
+def test_the_website_refusing_sends_the_batch_to_the_api_and_the_csv_is_not_asked_between_its_pages(firm, monkeypatch):
     sols = standin_solicitations(firm)
     fake = sbir_gov(firm, monkeypatch, FakeSbir({"DOE": [sols[0], sols[2]]}), agencies=["DOE"])   # the website refuses (no CSV)
     monkeypatch.setattr(firm._lib.config, "PAGE_ROWS", 1)
@@ -839,8 +840,61 @@ def test_the_website_refusing_sends_the_batch_to_the_api_and_the_csv_is_not_aske
     assert len(fake.site.calls) == 1 and [c[0] for c in fake.calls] == ["/solicitations"] and "source" not in out   # the API, in the same tick
     firm._lib.collect.collect(firm, NOON)
     firm._lib.collect.collect(firm, NOON)
-    assert len(fake.site.calls) == 1 and len(fake.calls) == 3                          # the website is not asked again for this batch
+    assert len(fake.site.calls) == 1 and len(fake.calls) == 3                          # the website is not asked between two pages
     assert read(firm, ref)["snapshot"]["blob"] and read(firm, ref)["topics"]
+
+
+def started(h) -> str:
+    """This month's one batch, opened by the lead and waiting for its topics."""
+    h.engine._now = NOON
+    h.engine.start(h.member("priya"), "openteams-sbir-monthly")
+    (b,) = batches(h)
+    return ref_of("SbirBatch", b)
+
+
+def test_a_website_that_failed_once_is_asked_again_after_the_wait_and_its_file_fills_the_batch(firm, monkeypatch):
+    from nova import outside
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(fail=outside.Failed("timed out after 60 s")), agencies=["DOE"])
+    fake.fail = outside.Refused(403, "Forbidden")                     # the API refuses, as it does today
+    ref, collect = started(firm), firm._lib.collect.collect
+    collect(firm, NOON)
+    assert (len(fake.site.calls), len(fake.calls)) == (1, 1) and read(firm, ref)["fetch_failures"] == 1   # one try, both asked
+    fake.site.csv = RECORDED_CSV
+    collect(firm, NOON + timedelta(minutes=4))                        # the wait after a failure holds for the website too
+    assert len(fake.site.calls) == 1
+    out = collect(firm, NOON + timedelta(minutes=6))
+    assert out["source"] == "csv" and (len(fake.site.calls), len(fake.calls)) == (2, 1)
+    got = read(firm, ref)
+    assert got["topic_count"] == 2 and got["fetch_failures"] == 0 and not got.get("fetch_error")
+
+
+def test_a_website_that_says_how_long_to_wait_is_not_asked_before_then(firm, monkeypatch):
+    from nova import clock, outside
+    limit = outside.RateLimited(clock.utc(NOON, firm.engine.zone()) + timedelta(minutes=30))
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(fail=limit), agencies=["DOE"])
+    fake.fail = outside.Failed("down")
+    ref, collect = started(firm), firm._lib.collect.collect
+    collect(firm, NOON)
+    fake.site.csv = RECORDED_CSV
+    collect(firm, NOON + timedelta(minutes=6))                        # the API alone: the website said half an hour
+    assert (len(fake.site.calls), len(fake.calls)) == (1, 2) and read(firm, ref)["fetch_failures"] == 2
+    collect(firm, NOON + timedelta(minutes=37))
+    assert (len(fake.site.calls), len(fake.calls)) == (2, 2) and read(firm, ref)["topic_count"] == 2
+
+
+def test_when_neither_answers_the_lead_is_told_what_each_said_and_how_to_get_the_file(firm, monkeypatch):
+    from nova import outside
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(b"<html>maintenance</html>"))
+    fake.fail = outside.Refused(403, "Forbidden <b>at the edge</b>")
+    ref = started(firm)
+    for n in range(3):
+        firm._lib.collect.collect(firm, NOON + timedelta(hours=n))
+    assert len(fake.site.calls) == 3
+    assert read(firm, ref)["fetch_error"] == (
+        "SBIR.gov's website could not be read: its Download button did not give a file of topics. SBIR.gov's public API refused the "
+        "request (403). Nova tried 3 times and has stopped asking. On SBIR.gov's topic search (www.sbir.gov/topics), with the status set "
+        "to open, choose Download. Attach the file to this batch (the Export field), then choose Load the export.")
+    assert item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "load")          # and the lead has the work
 
 
 def test_a_csv_that_is_not_a_topic_export_is_a_failed_route_not_a_batch(firm, monkeypatch):
@@ -855,7 +909,7 @@ def test_a_csv_that_is_not_a_topic_export_is_a_failed_route_not_a_batch(firm, mo
 def test_the_website_client_may_submit_the_topic_search_form_and_nothing_else(firm):
     from nova import outside
     cfg = firm._lib.config.settings(firm)
-    client = firm._lib.source.connect_site(firm, cfg)
+    client = firm._lib.source.connect_site.real(firm, cfg)   # the overlay's own, not the stand-in's
     with pytest.raises(outside.Blocked, match="not one whose form the service declared"):
         client.submit_form("/somewhere-else")                                           # refused before anything is sent
     with pytest.raises(outside.Blocked, match="read only"):
@@ -887,7 +941,7 @@ def test_a_second_month_leaves_out_what_an_earlier_batch_held_and_an_empty_month
     firm._lib.collect.collect(firm, NOON)
     first = batches(firm)[0]
     assert first["topic_count"] == 3 and first["left_out"] == 0
-    settings_with(firm, stand_in=False, agencies=["DOE", "NSF"])
+    settings_with(firm, agencies=["DOE", "NSF"])
     firm.engine._now = datetime(2027, 1, 1, 9, 0)
     firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
     for _ in range(2):
@@ -904,6 +958,173 @@ def test_a_second_month_leaves_out_what_an_earlier_batch_held_and_an_empty_month
     third = batches(firm)[2]
     assert third["topic_count"] == 0 and third["status"] == "released" and third["outcome"] == "No new topics"
     assert run_of(firm, ref_of("SbirBatch", third), "openteams-sbir-batch")["status"] == "completed"
+
+
+# ------------------------------------------------------------------------------------- several runs, and what is new in each
+def topics_csv(*topics, close="July 7, 2027", link="https://www.sbir.gov/topics/{}") -> bytes:
+    """The website's file with ``topics`` (numbers), each on a page of its own unless ``link`` names one page for all."""
+    head = RECORDED_CSV.split(b"\n", 1)[0].decode()
+    return "\n".join([head, *(f'"Python tool {t}","Open-source python.",{t},BOTH,BOTH,DOE,,"{close}","May 22, 2026","May 22, 2026",'
+                              f'https://example.gov/doe,Open,2026,{link.format(t)}' for t in topics)]).encode() + b"\n"
+
+
+def numbers(h, ref) -> list[str]:
+    return [r["topic_number"] for r in read(h, ref).get("topics") or []]
+
+
+def runs_of_the_month(h, how_many) -> list[str]:
+    """That many runs of December, started one right after the other before the clock has collected any, in the order they were opened."""
+    h.engine._now = NOON
+    for _ in range(how_many):
+        h.engine.start(h.member("priya"), "openteams-sbir-monthly")
+    return [ref_of("SbirBatch", b) for b in sorted(batches(h), key=lambda b: b["run"])]
+
+
+def neither_answers(h, monkeypatch, **settings):
+    """The firm with SBIR.gov's website and its API both down."""
+    from nova import outside
+    fake = sbir_gov(h, monkeypatch, **settings)
+    fake.fail = outside.Failed("down")
+    return fake
+
+
+def test_two_runs_started_together_are_collected_in_order_and_the_second_holds_only_what_is_new_since(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2")), agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, first) == ["X1", "X2"] and not read(firm, second).get("snapshot")     # one batch a tick, the first opened first
+    fake.site.csv = topics_csv("X1", "X2", "X3")                                                # the agency adds one before the next tick
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, second) == ["X3"] and read(firm, second)["left_out"] == 2
+    assert [read(firm, r)["title"] for r in (first, second)] == ["SBIR topics: December 2026", "SBIR topics: December 2026-1"]
+
+
+def test_a_second_run_with_nothing_new_closes_by_itself_and_says_so(firm, monkeypatch):
+    sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2")), agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    for _ in range(2):
+        firm._lib.collect.collect(firm, NOON)
+    got = read(firm, second)
+    assert got["status"] == "released" and got["outcome"] == "No new topics" and (got["topic_count"], got["left_out"]) == (0, 2)
+    assert read(firm, first)["status"] == "draft"                                               # the first goes on to its review
+
+
+def test_two_leads_who_start_a_run_at_the_same_moment_open_two_runs_with_a_number_each(firm):
+    firm.engine._now = NOON
+    firm.set_roles(firm.member("daniel"), "sophie", ["sbir-lead"])
+    at_once, failed = threading.Barrier(2), []
+
+    def start(who):
+        try:
+            at_once.wait(30)
+            firm.engine.start(firm.member(who), "openteams-sbir-monthly")
+        except Exception as exc:  # noqa: BLE001 - shown by the assert below
+            failed.append(exc)
+    threads = [threading.Thread(target=start, args=(who,)) for who in ("priya", "sophie")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(120)
+    assert not failed and sorted(b["title"] for b in batches(firm)) == ["SBIR topics: December 2026", "SBIR topics: December 2026-1"]
+    assert len({b["parent"]["reference"] for b in batches(firm)}) == 1                          # and one set of the month's folders
+
+
+def test_a_topic_whose_closing_date_moved_or_that_comes_another_way_is_not_new_again(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2")), agencies=["DOE"])
+    first, second, third = runs_of_the_month(firm, 3)
+    firm._lib.collect.collect(firm, NOON)
+    fake.site.csv = topics_csv("X1", "X2", "X3", close="August 7, 2027")      # Nova makes the solicitation's number of the closing date
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, second) == ["X3"]
+    fake.site.csv = None                                                       # the third run is read from the API, which gives the agency's own number
+    fake.by_agency = {"DOE": [{"solicitation_number": "DE-1", "program": "SBIR", "agency": "DOE", "close_date": "2027-08-07", "solicitation_topics": [
+        {"topic_number": t, "topic_title": f"Python tool {t}", "topic_description": "", "sbir_topic_link": f"https://www.sbir.gov/topics/{t}"} for t in ("X1", "X3", "X4")]}]}
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, third) == ["X4"] and read(firm, third)["left_out"] == 2
+
+
+def test_an_address_several_topics_share_hides_no_new_topic_with_a_number_used_before(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2", link="https://example.gov/all")), agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    firm._lib.collect.collect(firm, NOON)
+    fake.site.csv = topics_csv("X1", "X2", close="July 7, 2028", link="https://example.gov/all")      # the next year's solicitation uses the numbers again
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, first) == numbers(firm, second) == ["X1", "X2"] and read(firm, second)["left_out"] == 0
+
+
+def test_an_export_loaded_into_the_first_run_leaves_out_what_the_second_was_given_meanwhile(firm, monkeypatch):
+    fake = neither_answers(firm, monkeypatch, agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    for n in range(3):
+        firm._lib.collect.collect(firm, NOON + timedelta(hours=n))                              # nothing answers: the first run waits for a file
+    assert read(firm, first)["fetch_error"] and not read(firm, second).get("fetch_failures")
+    fake.site.csv = topics_csv("X1", "X2")
+    firm._lib.collect.collect(firm, NOON + timedelta(hours=4))
+    assert numbers(firm, second) == ["X1", "X2"]
+    attach(firm, first, topics_csv("X1", "X2"), name="topics.csv")
+    why = refused(lambda: decide(firm, "priya", first, "openteams-sbir-batch", "load", "loaded"))[0]
+    assert "2 matched, and another batch has them already" in why
+    attach(firm, first, topics_csv("X1", "X2", "X3"), name="topics.csv")
+    decide(firm, "priya", first, "openteams-sbir-batch", "load", "loaded")
+    assert numbers(firm, first) == ["X3"]
+
+
+def test_a_topic_two_batches_are_given_at_the_same_moment_is_kept_by_one(firm, monkeypatch):
+    """A lead loads the export into one run while the clock is writing the same topics on the next: the clock compares and writes in one
+    transaction, so the lead's load waits for it, and then finds nothing new. Undo: take the transaction off and both keep them."""
+    fake = neither_answers(firm, monkeypatch, agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    for n in range(3):
+        firm._lib.collect.collect(firm, NOON + timedelta(hours=n))
+    attach(firm, first, topics_csv("X1", "X2"), name="topics.csv")
+    fake.site.csv = topics_csv("X1", "X2")
+    real, said, loads = firm._lib.source.own_pages, [], []
+
+    def load():
+        try:
+            decide(firm, "priya", first, "openteams-sbir-batch", "load", "loaded")
+        except Invalid as exc:
+            said.extend(exc.problems)
+
+    def while_comparing(narrowed):                      # what the other batches hold has just been read
+        if not loads:
+            loads.append(threading.Thread(target=load))
+            loads[0].start()
+            loads[0].join(1)                            # it cannot end before the clock's write does: this only gives it the time to
+        return real(narrowed)
+    monkeypatch.setattr(firm._lib.source, "own_pages", while_comparing)
+    firm._lib.collect.collect(firm, NOON + timedelta(hours=4))
+    loads[0].join(120)
+    assert numbers(firm, second) == ["X1", "X2"] and numbers(firm, first) == [] and "another batch has them already" in said[0]
+
+
+def test_a_file_the_lead_attaches_while_the_website_is_being_read_is_what_the_batch_holds(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2")), agencies=["DOE"])
+    ref, answer = started(firm), fake.site.submit_form
+
+    def slow(page, **kw):
+        attach(firm, ref, topics_csv("P9"), name="topics.csv")
+        return answer(page, **kw)
+    monkeypatch.setattr(fake.site, "submit_form", slow)
+    assert firm._lib.collect.collect(firm, NOON)["source"] == "export" and numbers(firm, ref) == ["P9"]
+
+
+def test_a_batch_whose_work_was_cancelled_is_not_collected_and_keeps_no_topic_from_the_next(firm, monkeypatch):
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(topics_csv("X1", "X2")), agencies=["DOE"])
+    first, second = runs_of_the_month(firm, 2)
+    owner = next(m for m in firm.members("person") if firm.is_policy_owner(m))
+    firm.engine.cancel(owner, run_of(firm, first, "openteams-sbir-batch")["id"], "Started by mistake.")
+    firm._lib.collect.collect(firm, NOON)
+    assert numbers(firm, second) == ["X1", "X2"] and not read(firm, first).get("snapshot") and len(fake.site.calls) == 1
+
+
+def test_no_setting_puts_invented_topics_in_place_of_sbir_gov(firm, monkeypatch):
+    """The stand-in is gone from the overlay: an organization whose settings still name it (``stand_in``) reads SBIR.gov all the same."""
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(RECORDED_CSV), agencies=["DOE"], stand_in=True)
+    ref = started(firm)
+    firm._lib.collect.collect(firm, NOON)
+    assert len(fake.site.calls) == 1 and numbers(firm, ref) == ["X1", "X2"]
+    assert not (OVERLAY / "scripts" / "sbir_standin.py").exists()
 
 
 def test_three_failed_reads_in_a_row_say_so_on_the_batch_and_ask_the_lead_for_the_export(firm, monkeypatch):
@@ -944,7 +1165,6 @@ def test_a_failure_that_is_not_the_service_s_is_counted_too_and_a_good_read_ends
 
 def test_nothing_read_in_three_days_goes_to_the_export_too(firm, monkeypatch):
     monkeypatch.setattr(firm._lib.collect, "collect", lambda hub, now: {})              # the clock's collection reads nothing
-    settings_with(firm, stand_in=False)
     firm.engine._now = NOON
     firm.engine.start(firm.member("priya"), "openteams-sbir-monthly")
     (b,) = batches(firm)
@@ -1007,7 +1227,9 @@ def test_loading_is_refused_in_words_with_no_export_or_one_that_is_not_one_or_ha
     attach(firm, ref, b"[ not json")
     assert "does not read as JSON" in refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded"))[0]
     attach(firm, ref, json.dumps([{**standin_solicitations(firm)[0], "program": "Other"}]).encode())
-    assert "no new topics" in refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded"))[0]
+    why = refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded"))[0]
+    edges = {e["label"] for e in json.loads((OVERLAY / "workflows" / "openteams-sbir-batch.json").read_text())["edge"]}
+    assert "no new topics" in why and why.endswith("choose Release without topics.") and "Release without topics" in edges   # the choice by its name
     assert read(firm, ref).get("topic_count") is None and run_of(firm, ref, "openteams-sbir-batch")["status"] == "running"   # nothing was written
     decide(firm, "priya", ref, "openteams-sbir-batch", "load", "close", reason="Nothing to read this month.")
     b = read(firm, ref)
@@ -1034,7 +1256,7 @@ def test_the_export_is_read_after_the_timeout_too_and_a_page_that_comes_in_late_
     firm._lib.collect.collect(firm, NOON + timedelta(days=4, minutes=5))
     assert not fake.calls and not read(firm, ref).get("topics")
     assert item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "load")
-    settings_with(firm, stand_in=False, agencies=["DOE", "NSF", "NASA"])   # an export holds every agency: the three are followed
+    settings_with(firm, agencies=["DOE", "NSF", "NASA"])   # an export holds every agency: the three are followed
     attach(firm, ref, json.dumps(standin_solicitations(firm)).encode())
     decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded")
     assert read(firm, ref)["topic_count"] == 10
@@ -2428,7 +2650,7 @@ def test_removing_an_agency_mid_collection_starts_the_cursor_again_and_is_no_fai
     (b,) = batches(firm)
     ref = ref_of("SbirBatch", b)
     firm._lib.collect.collect(firm, NOON)                                       # DOE read; NSF is next
-    settings_with(firm, stand_in=False, agencies=["DOE"])
+    settings_with(firm, agencies=["DOE"])
     firm._lib.collect.collect(firm, NOON)
     got = read(firm, ref)
     assert not got.get("fetch_failures") and got["topic_count"] == 3 and [c[1].get("agency") for c in fake.calls] == ["DOE", "DOE"]
@@ -3433,7 +3655,7 @@ def test_the_monthly_collection_leaves_the_roles_a_document_controller_set_on_th
     cfg = firm._lib.config.settings(firm)
     firm._lib.pages.ensure_space(firm, priya, cfg)
     assert sorted(read(firm, ref)["reach_roles"]) == ["sbir-analyst", "sbir-lead", "sbir-manager"]   # not put back to the four
-    settings_with(firm, stand_in=True)
+    settings_with(firm)
     ob.ensure_document_space(firm, priya)   # nor does the demo
     assert sorted(read(firm, ref)["reach_roles"]) == ["sbir-analyst", "sbir-lead", "sbir-manager"]
     # the same four in another order is the same list: nothing is written

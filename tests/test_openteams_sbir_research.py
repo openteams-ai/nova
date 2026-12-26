@@ -80,7 +80,7 @@ def marked(h, monkeypatch):
     headline, the lead's request for another draft and the words the organization follows."""
     company_documents(h)
     release(h, write_doc(h, "priya", f"Past work ({COMPANY})", f"We built an open-source python tool for sensor data. {COMPANY}."), "priya", "ethan")
-    settings_with(h, stand_in=True, keywords=["open-source", "python", "machine learning", "cloud", "scientific", "sensor", "software", KEYWORD])
+    settings_with(h, keywords=["open-source", "python", "machine learning", "cloud", "scientific", "sensor", "software", KEYWORD])
     drafts = h._lib.drafts
     parts, answer = drafts._scripted_parts, drafts.review_standin
     monkeypatch.setattr(drafts, "_scripted_parts", lambda t, d: {n: x if n in ("fit", "recommend") else f"{x} {ANALYST}" for n, x in parts(t, d).items()})

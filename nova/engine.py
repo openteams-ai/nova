@@ -863,8 +863,8 @@ def bookings(hub, *, active_only: bool = True, since: str | None = None, until: 
         held = (rt.base_map.get("start") or {}).get("fields") or [] if rt else []
         start_path = rt.field(held[0])["path"] if len(held) == 1 else None
         ranged = bool((since or until) and start_path and "*" not in start_path and schema.FIELD_PATH.fullmatch(start_path))
-        for rec in hub.records.search(rtype, limit=None, field=start_path if ranged else None,
-                                      since=since if ranged else None, until=until if ranged else None):
+        for rec in hub.without_gone(hub.records.search(rtype, limit=None, field=start_path if ranged else None,
+                                                       since=since if ranged else None, until=until if ranged else None)):
             raw = schema.project(rt, rec, hub.member_types())
             if member is not None:
                 rec = hub.redact(member, rec)
@@ -1411,6 +1411,7 @@ class Engine:
                 else hub.reached_record(actor, at, f"start work on this {hub._label_of(at.split('/')[0])}")
             if not got or not via_automation and acting.is_model(actor) and not acting.may_see_ref(hub, actor, at):
                 raise Invalid(f"there is no {at}")
+            hub.refuse_deleted(got, "worked on")
             if record:
                 subject = hub.subject_of(got)
         given = dict(inputs or {})
@@ -1693,7 +1694,11 @@ class Engine:
         was. A record its own lifecycle locks (one released) is only read by work started on it, which goes on (a
         released template filled into a new document); a record that goes through no stages (a folder) too."""
         hub = self.hub
-        if not record or "/" not in record or not hub.package_types():
+        if not record or "/" not in record:
+            return None
+        if hub.deleted_mark(hub.records.read(*record.split("/", 1))):
+            return "It was deleted: no work is started on it unless it is restored first"
+        if not hub.package_types():
             return None
         rt = hub.record_type(record.split("/", 1)[0])
         rec = hub.records.read(*record.split("/", 1)) if rt is not None else None
@@ -5871,7 +5876,7 @@ class Engine:
                         recs.append(main)
                         seen.add(ref)
                 if about and not step.own_record_only:  # the others of that class about them
-                    for r in hub.records.search(subject=about, limit=None):
+                    for r in hub.without_gone(hub.records.search(subject=about, limit=None)):
                         ref = f"{r['resourceType']}/{r['id']}"
                         if hub.class_or_none(r["resourceType"]) == dc and ref not in seen:
                             recs.append(r)
@@ -7382,7 +7387,7 @@ class Engine:
             actor = self.automation_actor_for(wf)
             seq = hub.track.append(actor, "schedule.fired", f"workflow:{wf.id}", data={"slot": slot})
             if wf.for_each:
-                for rec in hub.records.search(hub.family(wf.for_each), limit=None):
+                for rec in hub.without_gone(hub.records.search(hub.family(wf.for_each), limit=None)):
                     if wf.where and not expr.holds(wf.where, {**self.where_context(rec), "run": {"today": now.date().isoformat()}}):
                         continue
                     if hub.runs_instead(hub.record_type(rec["resourceType"]), wf.id):

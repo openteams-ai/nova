@@ -13,8 +13,10 @@ The workbook's tabs are the organization's own. This overlay knows five of them 
 * Read Me, the workbook's own rules for citing and what never to say, whole, taken from the workbook and never copied here.
 
 The company's own words, not words from outside, so nothing here is framed as untrusted. Each tab is held to a cap, and what
-does not fit is said (the search over the documents still finds it). Nothing is given when the organization names no workbook,
-none is released, the SME the step reads for may not read it, or it cannot be read."""
+does not fit is said (the search over the documents still finds it): of the two tabs that are filtered, each row left out for
+room is named, so a row that is withheld is never taken for one of them. ``names`` lists the facts of the two short tabs.
+Nothing is given when the organization names no workbook, none is released, the SME the step reads for may not read it, or it
+cannot be read."""
 
 import re
 
@@ -23,7 +25,8 @@ CAPS = {PROFILE: 8000, COMPLIANCE: 8000, PAST: 12000, CAPABILITY: 8000, README: 
 VERIFIED, VERIFY_PAPER = "verified", "verify paper"
 MARK = "[VERIFY PAPER: flag this for a person to check against the contract paper before it is cited] "
 NOTE = ("Unknown, or no status at all, means not established: it is never Yes. A past performance row marked VERIFY PAPER may be "
-        "used only with a check note on the field that uses it. Rows of the workbook that are not shown here are not to be cited.")
+        "used only with a check note on the field that uses it. A row of the workbook that is neither shown nor named here is not to be "
+        "cited, also when a search finds it.")
 
 
 def _f(text) -> str:
@@ -52,15 +55,35 @@ def _line(table: dict, row: dict, replace: dict | None = None) -> str:
     return f"- {first}" + (f" ({rest})" if rest and first else rest if rest else "")
 
 
-def _held(lines: list[str], cap: int) -> str:
-    """The lines that fit in ``cap`` characters, in order, and a sentence that says how many did not."""
+def _held(lines: list[str], cap: int, names: list[str] | None = None) -> str:
+    """The lines that fit in ``cap`` characters, in order, and a sentence that says how many did not. ``names``: what each row is called,
+    for a tab Nova filters: the sentence names those left out for room, so that they are told from the rows that are never given."""
     out, used = [], 0
     for i, line in enumerate(lines):
         if used + len(line) + 1 > cap:
-            return "\n".join(out + [f"({len(lines) - i} more rows are not shown here: the search over the documents can find them)"])
+            more = f"{len(lines) - i} more rows"
+            return "\n".join(out + [f"({more} may be used but do not fit here: {', '.join(names[i:])}. The search over the documents can find them)"
+                                    if names else f"({more} are not shown here: the search over the documents can find them)"])
         out.append(line)
         used += len(line) + 1
     return "\n".join(out)
+
+
+def _name(table: dict, row: dict, marked: bool = False) -> str:
+    """What a row is called, short: the words of its first column, with the mark in brief when it is one to check against the paper."""
+    return " ".join(str(row.get(table["headers"][0]) or "").split())[:60] + (" (VERIFY PAPER)" if marked else "")
+
+
+def names(tables) -> list[str]:
+    """What each fact given whole is called: the rows of Company Profile that hold a value and the items of Compliance. Before the agent
+    answers, it searches with what it was given cut to fit, long texts first; a list of short names is never cut, so there too it
+    can see which facts it has and need not look for."""
+    out = []
+    for sheet in (PROFILE, COMPLIANCE):
+        t = _table(tables, sheet)
+        value = _column(t, "value") if t and sheet == PROFILE else None
+        out += [n for r in (t["rows"] if t else []) if (not value or str(r.get(value) or "").strip()) and (n := _name(t, r))]
+    return list(dict.fromkeys(out))
 
 
 def whole(tables, sheet, cap, unknown: bool = False) -> str:
@@ -78,7 +101,7 @@ def past_performance(tables) -> tuple[str, set, set]:
     col = _column(t, "verif") if t else None
     if not t or not col:
         return "", set(), set()
-    lines, ids, marked = [], set(), set()
+    lines, called, ids, marked = [], [], set(), set()
     for r in t["rows"]:
         status = _f(r.get(col))
         if status not in (VERIFIED, VERIFY_PAPER):   # Gap, Unverified, empty or anything unforeseen: never given
@@ -88,7 +111,8 @@ def past_performance(tables) -> tuple[str, set, set]:
         if status == VERIFY_PAPER:
             marked.add(key)
         lines.append(_line(t, r).replace("- ", "- " + (MARK if status == VERIFY_PAPER else ""), 1))
-    return _held(lines, CAPS[PAST]), ids, marked
+        called.append(_name(t, r, status == VERIFY_PAPER))
+    return _held(lines, CAPS[PAST], called), ids, marked
 
 
 def capability(tables, ids: set, marked: set) -> str:
@@ -96,16 +120,17 @@ def capability(tables, ids: set, marked: set) -> str:
     col = _column(t, "past performance") or _column(t, "backing") if t else None
     if not t or not col:
         return ""
-    lines = []
+    lines, called = [], []
     for r in t["rows"]:
         refs = [" ".join(p.split()) for p in re.split(r"[,;\n/]+", r.get(col, "")) if p.strip()]
         given = [x for x in refs if _f(x) in ids]
         if not given:
             continue
         shown = ", ".join(given)
-        line = _line(t, r, {col: shown})
-        lines.append(line.replace("- ", "- " + (MARK if any(_f(x) in marked for x in given) else ""), 1))
-    return _held(lines, CAPS[CAPABILITY])
+        line, paper = _line(t, r, {col: shown}), any(_f(x) in marked for x in given)
+        lines.append(line.replace("- ", "- " + (MARK if paper else ""), 1))
+        called.append(_name(t, r, paper))
+    return _held(lines, CAPS[CAPABILITY], called)
 
 
 def rules(tables) -> str:
@@ -117,7 +142,7 @@ def rules(tables) -> str:
 
 def provide(engine, run, step, member) -> dict:
     """``PROVIDERS["openteams-sbir-facts"]``: the workbook's tabs as the fill is given them (see the top of this file):
-    ``{"found": bool, "key", "revision", "profile", "compliance", "past_performance", "capability_statements", "rules", "note",
+    ``{"found": bool, "key", "revision", "names", "profile", "compliance", "past_performance", "capability_statements", "rules", "note",
     "problem"}``. The same at every chunk of a submission's fill, so it is not ``per_visit``. Read for the submission's SME."""
     hub = engine.hub
     lib = _dms(hub)
@@ -136,7 +161,7 @@ def provide(engine, run, step, member) -> dict:
     except (ValueError, OSError, KeyError) as e:
         return {"found": False, "problem": f"The facts workbook {found['key']} could not be read: {str(e)[:200].rstrip('.')}."}
     past, ids, marked = past_performance(tables)
-    return {"found": True, "key": found["key"], "revision": found.get("revision"),
+    return {"found": True, "key": found["key"], "revision": found.get("revision"), "names": names(tables),
             "profile": whole(tables, PROFILE, CAPS[PROFILE]), "compliance": whole(tables, COMPLIANCE, CAPS[COMPLIANCE], unknown=True),
             "past_performance": past, "capability_statements": capability(tables, ids, marked), "rules": rules(tables), "note": NOTE}
 

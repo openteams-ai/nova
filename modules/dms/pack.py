@@ -482,6 +482,9 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     the form are read as the template's words;
     ``tags`` are the fields' tags in order; ``digest`` the values filled so far (cut at 12,000 characters): the document being
     filled first, then what the documents say alike, then the others (see :func:`package_digest`);
+    ``tables``, when a field of the chunk is in a table that can take more rows (a list of items, by its shape: ``word_rows.lists``), says
+    which: a line for each, ``<tag>: <column> | <column> (2 rows; at most 18 more)``, the tag being that of the first field in its last
+    row (:func:`package_fields.table_words`);
     ``left`` the fields still to fill in the whole package; for a package whose template defines its fields, ``person_left`` too,
     how many a person answers (they are not in ``form``, and a line under the lines of the form says so). ``found`` is False, and ``form`` says every field is filled, when
     none is left, and False for a record that is not a document package.
@@ -529,6 +532,7 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
             "form": "\n".join(lines), **({"figure_tags": takes, "figure_guide": lib.figures.GUIDE} if takes else {}),   # noqa: F821
             "tags": [f["key"] for f in got["fields"]],
+            **({"tables": lib.package_fields.table_words(got["tables"])} if got.get("tables") else {}),   # noqa: F821
             "digest": lib.package_fields.package_digest(   # noqa: F821
                 hub, ref, cap=lib.package_fields.DIGEST_CHARS, current=got["document"]),   # noqa: F821
             "left": got["left"], **({"needed_when": got["needed_when"]} if got.get("needed_when") else {}),
@@ -857,29 +861,16 @@ def check_folder_tree(record: dict, hub, before=None) -> list[str]:
 
 
 def check_folder_removable(record: dict, hub) -> list[str]:
-    """dms.folder-removable, on the move that removes a folder: it is in a template or a document package that is a draft, and
-    it holds nothing. What was put aside in it (a folder removed, a draft discarded) counts as nothing; whatever else it owns,
-    of any kind, is said by how many there are."""
+    """dms.folder-removable, on the move that removes a folder: it holds nothing, and a template or a document package it is in
+    is a draft (one in none is in nothing that was released). What was put aside in it (a folder removed, a draft discarded)
+    counts as nothing; whatever else it holds, of any kind, is said by how many there are (``Hub.holds_words``)."""
     pkg = hub.package_of(record, hub.record_type_for_reading(record.get("resourceType") or "DocumentFolder"))
-    if pkg is None:
-        return [schema.Sentence("Only a folder in a template or a document package is removed, and this one is in neither.")]
-    if pkg.hold != "editable":
+    if pkg is not None and pkg.hold != "editable":
         name, state = hub._package_name(pkg), schema.mid_sentence(pkg.rt.state_label(pkg.state))
         return [schema.Sentence(hub.package_lock_words(pkg) if pkg.hold in ("locked", "frozen") else
                                 f"{name} is {state}: a folder is removed only while what it is in is a draft.")]
-    below = hub.owned_directly(f"{record['resourceType']}/{record['id']}") if record.get("id") else []
-    held: dict[str, int] = {}
-    for rec in (hub.records.read_many(below) if below else {}).values():
-        if not hub.is_gone(rec):
-            held[rec["resourceType"]] = held.get(rec["resourceType"], 0) + 1
-    if not held:
-        return []
-    words = []
-    for t in sorted(held):
-        rt = hub.record_type_for_reading(t)
-        words.append(f"{held[t]} {schema.mid_sentence(rt.label if held[t] == 1 else rt.plural or rt.label) if rt else t}")
-    said = ", ".join(words[:-1]) + (" and " if len(words) > 1 else "") + words[-1]
-    return [schema.Sentence(f"It still holds {said}: move {'it' if sum(held.values()) == 1 else 'them'} out first.")]
+    held = hub.holds_words(f"{record['resourceType']}/{record['id']}") if record.get("id") else ""
+    return [schema.Sentence(held)] if held else []
 
 
 def check_never_released(record: dict, hub, before=None) -> list[str]:
