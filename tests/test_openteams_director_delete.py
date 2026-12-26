@@ -137,8 +137,8 @@ def test_a_director_deletes_nothing_in_a_private_space_that_does_not_list_them(f
         assert "invented" not in str(no.value)       # nothing of it is said
         assert not firm.is_gone(firm.records.read(*ref.split("/", 1)))
     firm.delete_record(writer, f"DocumentFolder/{folder['id']}", "Not used")
-    got = firm.deleted_records(emma)                 # nor is it in their Deleted list, which says some are kept from them
-    assert got["rows"] == [] and got["hidden"]
+    got = firm.deleted_records(emma)                 # nor is it in their Deleted list, which says nothing of it
+    assert got == {"rows": [], "n": 0, "hidden": False}
 
 
 def test_a_member_without_the_delete_list_is_refused_and_sees_no_delete(firm):

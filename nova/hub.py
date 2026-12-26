@@ -9768,6 +9768,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return
         for below in self.owned_below(ref):  # whatever it owns, parts or not, to any depth
             self.db.records.update({"_id": below}, {"$set": {"scope": now}})
+        self._deleted_follow_scope(was)
 
     def _rekeyed(self, rt: schema.RecordType, before: dict, after: dict) -> tuple[str, str, str | None, str] | None:
         """A record of a type keyed from a record (``key = { from = ... }``) that now points at another one is keyed

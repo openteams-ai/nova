@@ -1080,7 +1080,9 @@ final state, under a signature that covers what it says, or part of a package th
 An organization owner or a policy owner restores one from **Settings, Deleted**, from the record's own page, or with
 `POST /api/records/<Type>/<id>/restore`. It comes back where it was; that place must still be there, and a value that must be unique
 still free. What was deleted and what was restored are on the track (`record.deleted`, `record.restored`). They see only what they
-may read, so a scheme whose View list has none of them holds records nobody can restore.
+may read and reach: a scheme whose View list has none of them, or a private place that lists none of them, holds records nobody can
+restore, and the list says nothing of what is in such a place. A deleted record stays as private as the place it is in, and goes
+with it when that is moved or marked private.
 
 ### A type whose records hold one file: `one_file`
 

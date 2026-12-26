@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 
-from . import acting, hooks, schema, visibility
+from . import acting, hooks, reach as reachmod, schema, visibility
 from .db import utcnow
 from .store import ASC, DESC
 
@@ -338,6 +338,17 @@ class DeletionMixin:
             else:
                 self.db.links.replace({"_id": f"{row['from_ref']}|{row['rel']}|{row['to_ref']}", **row, "hand": True})
 
+    def _deleted_follow_scope(self, was: str | None) -> None:
+        """A record that changed scope took what it owns with it, found by the link index, which holds no link of a deleted record:
+        each deleted one that was in the scope ``was`` too is given the scope its owner is in now, with whatever it owns. Else it would
+        stay open to who could reach the old scope, and come back so."""
+        plan = reachmod.plan_of(self)
+        for row in self.db.records.find({"scope": was, "type": {"$in": sorted(set(plan.scoped) - set(plan.scopes))},
+                                         "data.meta.deleted": {"$type": "object"}}, fields=["data"]):
+            now = reachmod.scope_ref(self, row["data"], plan, strict=True)
+            for ref in [row["_id"], *self.owned_below(row["_id"])] if now != was else []:
+                self.db.records.update({"_id": ref}, {"$set": {"scope": now}})
+
     def _restrictions_changed(self, rt) -> None:
         if rt.is_a("Restriction"):
             self.restrictions.reset()
@@ -351,8 +362,9 @@ class DeletionMixin:
 
     def deleted_records(self, member: dict) -> dict:
         """Every record put aside that the member may read, the last deleted first: ``{"rows": [{"ref", "rec", "rt", "by", "name",
-        "at", "why", "from", "refusal"}], "n" (how many there are), "hidden" (whether some are kept from them)}``. ``refusal``:
-        why it is not restored now, in words, or None."""
+        "at", "why", "from", "refusal"}], "n" (how many there are), "hidden" (whether some are of a type they may not read)}``.
+        ``refusal``: why it is not restored now, in words, or None. Nothing is said of one out of their reach (in a private place that does
+        not list them, or withheld by a directive), not even that there is one."""
         from .hub import Denied
         if not self.may_restore(member):
             raise Denied("only an organization owner or a policy owner sees what was deleted")
@@ -360,7 +372,9 @@ class DeletionMixin:
         reach, rows, hidden = self.reach(member), [], False
         for row in self.db.records.find({"$or": asks}, fields=["type", "data"]):
             ref, rt = row["_id"], self.record_type_for_reading(row["type"])
-            if rt is None or not self.may_read(member, rt.id) or self.kept_from(member, ref, reach=reach):
+            if self.kept_from(member, ref, reach=reach):
+                continue
+            if rt is None or not self.may_read(member, rt.id):
                 hidden = True
                 continue
             rows.append({"ref": ref, "rec": self.redact(member, row["data"]), "rt": rt, **self.deleted_said(row["data"], rt)})
@@ -394,7 +408,7 @@ class DeletionMixin:
         from .hub import Invalid
         for path in dict.fromkeys(p for p in ((rt.owner or {}).get("path"), rt.parent and rt.field(rt.parent)["path"]) if p):
             up = schema.ref_of(schema.first(rec, path))
-            above = self.records.read(*up.split("/", 1)) if up and "/" in up else None
+            above = self.resolve_record(up)[1]   # (also one whose kind was changed since)
             if up and above is None:
                 raise Invalid("What it was kept in is not there any more.")
             if above is not None and self.is_gone(above):

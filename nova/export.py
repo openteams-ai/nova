@@ -742,16 +742,18 @@ def everything(hub, member, fmt: str = "ndjson") -> tuple[dict[str, bytes], dict
     for t, rt in hub.record_types().items():
         if t in hub.member_types():
             continue
-        held = hub.db.records.count({"type": t})  # each type's own records (an abstract type's, kept from before)
-        n = hub.db.records.count({"$and": [{"type": t}, hub.there_filter(None, [t])]})
-        if rt.abstract and not held:
+        n = hub.db.records.count({"$and": [{"type": t}, hub.there_filter(None, [t])]})  # each type's own records
+        if rt.abstract and not hub.db.records.count({"type": t}):  # (an abstract type's, kept from before)
             continue
-        if held > n:   # what was put aside is in no export of the records, and that is said: a backup or a seed has everything
-            left_out.append({"type": t, "count": held - n, "reason": "deleted"})
         if not hub.may_read(member, t):
             if n:
                 left_out.append({"type": t, "count": n})
             continue
+        # what was put aside is in no export of the records, and that is said, of what they may reach (a backup or a seed has it all)
+        gone = hub.db.records.count({"$and": [{"type": t}, hub.reach_filter(member, [t]) or {}]}) \
+            - hub.db.records.count({"$and": [{"type": t}, hub.there_filter(member, [t])]})
+        if gone:
+            left_out.append({"type": t, "count": gone, "reason": "deleted"})
         recs = _framed(hub, member, hub.redact_all(member, hub.records.search(t, limit=None, **hub._reach_arg(member, [t]))))
         if n > len(recs):  # what is outside the scopes they are in: said by how many, never which
             left_out.append({"type": t, "count": n - len(recs), "reason": "outside what you may reach"})
