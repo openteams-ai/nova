@@ -641,7 +641,9 @@ def _watch_read(hub, w: dict, now: datetime) -> None:
                 change.update(changes=int(cur.get("changes") or 0) + 1, changed_at=stamp, snapshot_before=before, diff=(
                     "The page's text changed. The earlier text was not kept, so no line is shown." if kept is None else
                     pagewatch.diff(kept, text) or "The page changed again: its text is as it was before the change."))
-    hub.update_record(WATCH_ACTOR, ref, {**cur, **change})
+    # whoever follows the watch is told of a change of the page, or that it cannot be read (or can again): not of every read
+    lost, found = change["failures"] == 3, not error and int(cur.get("failures") or 0) >= 3
+    hub.update_record(WATCH_ACTOR, ref, {**cur, **change}, tell=lost or found or "changed_at" in change)
     if odd is not None:
         raise odd
 

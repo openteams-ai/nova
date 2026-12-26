@@ -9388,8 +9388,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                       _stamp_at: datetime | None = None, imported: dict | None = None,
                       placed: bool = False, _moved: bool = False, _commented: str | None = None,
                       _reply: bool = False, comment_links: list[dict] | None = None,
-                      wrote: dict | None = None) -> dict:
-        """``wrote``: what the writer says this write put where (whatever a module needs to read back from the history),
+                      wrote: dict | None = None, tell: bool = True) -> dict:
+        """``tell``: False for a write that gives whoever follows the record nothing to look at (the clock's note that it
+        looked and found nothing new): they are not told of it, and it is on the track as any other.
+
+        ``wrote``: what the writer says this write put where (whatever a module needs to read back from the history),
         kept as ``wrote`` on its ``record.updated`` event and nowhere on the record. ``comment``: why, kept on the version (and on the move, if the record moves). ``comment_links``: where the comment
         names a record by its key (``nova/keylinks.py``), for the history to link for a reader who may open it; those that do not
         match the comment's own words are dropped. ``authors``: who wrote the
@@ -9653,7 +9656,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                       self.package_of(rec, rt) if governed_by is not None else None, ev)
             self.engine.on_record("transitioned" if moved else "updated", rt, rec, before, member, ev)
             self._scope_followed(member, rt, ref, before, rec, ev)
-            self.following.changed(member, ref, rec, cause=ev)
+            if tell:
+                self.following.changed(member, ref, rec, cause=ev)
         if rt.is_a("Restriction"):
             self.restrictions.reset()
             self.credentials_within_reach(member, "a directive changed")

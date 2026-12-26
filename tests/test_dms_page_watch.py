@@ -127,6 +127,29 @@ def test_an_unchanged_read_a_day_later_writes_only_when_it_was_read(dms, site):
     assert runs(dms, "dms-page-changed", w) == []
 
 
+def test_whoever_follows_a_watch_is_told_of_a_change_and_not_of_every_read(dms, site):
+    w = watch(dms, site)
+    dms.following.follow(M(dms, "amara"), w)
+
+    def told():
+        return len(list(dms.db.events.find({"action": "follow.told", "subject": w, "actor": "tick:dms.watch-pages"})))
+    baseline(dms, w)
+    tick(dms, T0 + timedelta(days=1))
+    tick(dms, T0 + timedelta(days=2))
+    assert len(site.hits) == 3 and told() == 0
+    site.stage = "Draft RFP"
+    tick(dms, T0 + timedelta(days=3))
+    assert told() == 1
+    site.status = 500
+    for hours, n in ((0, 1), (1, 1), (7, 2), (31, 2)):   # the third failure in a row, once
+        tick(dms, T0 + timedelta(days=4, hours=hours))
+        assert told() == n
+    assert read(dms, w)["failures"] == 4
+    site.status = 200
+    tick(dms, T0 + timedelta(days=7))
+    assert told() == 3   # it can be read again
+
+
 def test_the_same_words_with_other_spacing_and_a_new_script_raise_nothing(dms, site):
     w = watch(dms, site)
     baseline(dms, w)
