@@ -634,22 +634,28 @@ managers", "Ask an analyst to call the client"):
 - **History** is a table of what changed: Date, Actor, Change, Initial value and End value, newest first
   (`Hub.history_rows`, `nova/history.py`). A row is one field changed (a member by name, a choice by its label, a reference
   by its key and title), a move (the states it went between, and its Note), a signature, a file replaced, a comment, reply
-  or deletion, or the record's making; the rows of one save sit together (a move with the signature that made it and the
-  fields it wrote), each saying its date and its actor in full. The actor is marked by what it is: a person or an agent
-  by avatar and name, a workflow or scheduled work by the gear and the automation badge ("the Review workflow", "after
-  Jo's move"). A field the reader may not read is one row of "Hidden" with no name or value, and a record they may not
-  read is "a record you may not read". A long value (past 120 characters, or on more than one line) shows its first 80
-  characters, and opens under it to its difference (struck through and underlined, word by word, or a row to a line for a
-  table); a file is named with its size and linked where the reader may open it (none where the file would be refused
-  them, as a draft's to a reader given only the version in force); a field row links to Compare, the two versions side
-  by side. "Export this history (CSV)" (`/records/T/id/history.csv`, `export.history`) gives the same rows with the form's
-  filters and order, whole values and no difference, "Hidden" where the reader may not read, a cell a spreadsheet would read as
-  a formula quoted; the export is on the track like a trace's. Above the table a band draws the stages the record has been in, each segment as wide
-  as the time it was there (never under a small least width) with a tick for each change, shaped by its kind (a diamond for
+  or deletion, or the record's making; the rows of one save sit together (a move with the signature that made it, the
+  fields it wrote and what its workflow wrote because of it), each saying its date and its actor in full. The actor is
+  marked by what it is: a person or an agent by avatar and name, a workflow or scheduled work by the gear and the
+  automation badge ("the Review workflow"), with whose decision or move set it going however many automated steps came
+  between ("after Jo's move": how a return, which nobody signs, says who returned it; what a wait that ended set going is
+  no one's). A field the reader may not read is one row of "Hidden" with no name or value, only the name of its access
+  scheme, and a record they may not read is "a record you may not read". A long value (past 120 characters, or on more
+  than one line) shows its first 80 characters, and opens under it to its difference (struck through and underlined, word
+  by word, or a row to a line for a table); a file is named with its size and linked where the reader may open it (none
+  where the file would be refused them, as a draft's to a reader given only the version in force); a field row links to
+  Compare, the two versions side by side, their values in the same words. "Export this history (CSV)"
+  (`/records/T/id/history.csv`, `export.history`) gives the same rows with the form's filters and order, whole values and
+  no difference, "Hidden" where the reader may not read, a cell a spreadsheet would read as a formula quoted; the export
+  is on the track like a trace's. Above the table a band draws the stages the record has been in, each segment as wide as
+  the time it was there (never under a small least width) with a tick for each change, shaped by its kind (a diamond for
   its making, a circle for a field, a triangle for a move, a square for a signature, a cross for a file, a ring for a
-  comment); every segment and tick has its words in its title, the stages are written out under it, and under 640 px the
-  band gives way to the same stages as a strip (`nova/web/history_band.py`); a type with no lifecycle has none. The form above the table filters by who, what, and the days (in the organization's
-  time zone) and reverses the order, all on the server and in the address; it is paged by fifty saves, with Newer and Older.
+  comment; where two kinds fall in one place, each goes on a row of its own under the band); every segment and tick has
+  its words in its title, the stages are written out under it, and under 640 px the band gives way to the same stages as a
+  strip (`nova/web/history_band.py`); a type with no lifecycle has none. The form above the table filters by who (a
+  member's name finds every row that names them: what they did, wrote with others or set going), what, and the days (in
+  the organization's time zone) and reverses the order, all on the server and in the address; it is paged by fifty saves,
+  with Newer and Older.
   **By stage** (one click away, `?tab=history&hv=stages`) is the record's whole journey, nested (`Hub.record_journey`, `nova/journey.py`). Across
   the top are the stages it has been in, in order: a stop its own workflow keeps is one, but another workflow's
   stop is where that run is, not the record (a record another workflow has filed elsewhere is still where it was),

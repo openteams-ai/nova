@@ -59,6 +59,18 @@ def test_the_filters_and_the_order_of_the_tab_carry_over_to_the_file(yard, web):
     assert sheet(web, hub, "ann", ref, "?from=2026-12-09")[1] == []
 
 
+def test_the_actor_is_said_in_the_file_as_on_the_tab_with_who_wrote_it_too_and_whose_move_it_followed(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair"}, authors=["ann", "eli"])
+    went = hub.track.append(M(hub, "max"), "gate.decided", ref, data={})
+    hub.update_record(ann(hub), ref, {"note": "Rounds, late"})
+    hub.db.record_versions.update({"_id": f"{ref}@3"}, {"$set": {"actor": "tick:yard.tides", "run_id": "run-1", "via": went}})
+    assert [r[1:3] for r in sheet(web, hub, "ann", ref)[1]] == [
+        ["Scheduled work (yard) after Max Pye’s move", "automation"], ["Ann Lowe with Eli Munro", "person"], ["Ann Lowe", "person"]]
+    assert [r[4] for r in sheet(web, hub, "ann", ref, "?actor=max")[1]] == ["Note"]
+
+
 def test_the_link_on_the_tab_carries_the_filters_to_the_file(yard, web):
     hub = yard
     ref = made(hub)

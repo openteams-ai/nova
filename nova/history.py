@@ -3,7 +3,7 @@
 ``Hub.history_rows(viewer, ref)`` is the one builder behind the History tab (and, later, its CSV and the API). It reads
 the record's versions, its track events and its comments once each, and gives plain dicts, oldest first::
 
-    {"seq", "group", "at", "actor": {"id", "name", "kind", "via", "authors"}, "kind", "field", "version", "change",
+    {"seq", "group", "at", "actor": {"id", "name", "kind", "via", "authors", "members"}, "kind", "field", "version", "change",
      "before", "after", "full_before", "full_after", "hidden", "links", "note", "note_links", ...}
 
 ``note_links`` says where the note names a record by its key (``{"at", "key"}``: ``nova/keylinks.py``), put there by the code that wrote
@@ -12,6 +12,8 @@ the note, never read out of its words; the page links each for a reader who may 
 ``kind`` is created, field, move, signature, file or comment. ``group`` is the write the row belongs to (the seq of its
 track event): a move's values, the signature that made it and what its edge ran share the move's group; a comment, or a
 signature given on its own, is a group alone; a version seeded with no event is the negative of its version number.
+``actor.via`` (``{"seq", "id", "name"}``) is the member's own act that set an automation going (a decision, a move), however many
+automated steps lie between; ``actor.members`` (``{id: name}``) everyone the row names, which is who the filter finds it by.
 ``before`` and ``after`` are the words for a cell ("—" when there is nothing), a long value cut to its first 80 characters
 (``short_form``; the row is then ``long``, and ``row_diff`` tells its difference: by word, or by line when ``by_line``: a table or
 a field of several values); ``full_before`` and ``full_after`` are the whole text ("" when there is nothing). A file row has
@@ -49,9 +51,10 @@ FILTERS = ("actor", "kind", "from", "to", "order")
 
 
 def arrange(rows: list[dict], asked: dict, zone) -> list[list[dict]]:
-    """The writes of a history as a reader asked for them (each a GET parameter: ``actor`` a member's id or people, agents,
-    services or automations; ``kind`` a comma list; ``from`` and ``to`` days in the organization's zone; ``order=oldest``):
-    each a list of the rows saved together, newest first unless asked for oldest. The page and its export read the same."""
+    """The writes of a history as a reader asked for them (each a GET parameter: ``actor`` a member's id, for every row that names
+    them (what they did, wrote with others or set going), or people, agents, services or automations, for what those did;
+    ``kind`` a comma list; ``from`` and ``to`` days in the organization's zone; ``order=oldest``): each a list of the rows saved
+    together, newest first unless asked for oldest. The page and its export read the same."""
     from . import clock
     kinds = {k for k in (asked.get("kind") or "").split(",") if k}
     actor, lo, hi = asked.get("actor") or "", asked.get("from") or "", asked.get("to") or ""
@@ -60,7 +63,7 @@ def arrange(rows: list[dict], asked: dict, zone) -> list[list[dict]]:
     for r in rows:
         if kinds and r["kind"] not in kinds:
             continue
-        if actor and ((r["actor"]["kind"] != kind) if kind else (r["actor"]["id"] != actor)):
+        if actor and ((r["actor"]["kind"] != kind) if kind else (actor != r["actor"]["id"] and actor not in r["actor"]["members"])):
             continue
         day = clock.shown(r["at"], zone)[:10]
         if (lo and day < lo) or (hi and day > hi):
@@ -72,6 +75,12 @@ def arrange(rows: list[dict], asked: dict, zone) -> list[list[dict]]:
     if asked.get("order") != "oldest":
         groups.reverse()
     return groups
+
+
+def actor_line(a: dict) -> str:
+    """Who did it as one line of words, as the table says it: whose move set an automation going, and who wrote it with them."""
+    return a["name"] + (f" after {a['via']['name']}’s move" if a.get("via") else "") + (
+        f" with {', '.join(a['authors'])}" if a.get("authors") else "")
 
 
 def cut(text: str) -> str:
@@ -252,13 +261,15 @@ class HistoryMixin:
         self._history_regroup(rows)
         rows.sort(key=lambda r: (max(r["group"], -1), (r["version"] or 0) if r["group"] < 0 else 0, r["_rank"], r["seq"], r["_sub"]))
         for r in rows:
-            r.pop("_sub"), r.pop("_rank")
+            r.pop("_sub"), r.pop("_rank"), r.pop("_moved", None)
         return rows
 
     @staticmethod
     def _history_regroup(rows: list[dict]) -> None:
         """A workflow's signed decision is in the group of the move it made: the signature, what its run wrote on the way
-        (the numbers and dates its edge sets) and the move itself, up to the first move that run made after it."""
+        (the numbers and dates its edge sets) and the move itself, up to the first move that run made after it. So is what an
+        edge wrote that a decision with no signature (a return) or a person's own move set going: with the move of the same
+        beginning (``actor.via``) that came next, else the last before it."""
         moves = sorted((r for r in rows if r["kind"] == "move" and r.get("run")), key=lambda r: r["seq"])
         for sig in [r for r in rows if r["kind"] == "signature" and r.get("run") and r["group"] == r["seq"]]:
             move = next((m for m in moves if m["run"] == sig["run"] and m["seq"] > sig["seq"]), None)
@@ -268,7 +279,16 @@ class HistoryMixin:
                 if r is sig or (r["run"] == sig["run"] and sig["seq"] < r["seq"] <= move["seq"] and r["kind"] != "comment"):
                     r["group"] = move["group"]
                     r["_rank"] = 1 if r is sig else 0 if r is move else 2   # the move, its signature, then what its run wrote
-
+        begun: dict = {}
+        for m in (r for r in rows if r["kind"] == "move"):
+            begun.setdefault(m["actor"]["via"]["seq"] if m["actor"]["via"] else m.get("_moved"), []).append(m)
+        for r in rows:
+            if r["kind"] not in ("field", "file") or not r["run"] or not r["actor"]["via"] or r["group"] != r["seq"]:
+                continue
+            mine = begun.get(r["actor"]["via"]["seq"]) or []
+            move = next((m for m in mine if m["seq"] >= r["seq"]), mine[-1] if mine else None)
+            if move is not None and move["seq"] != r["seq"]:
+                r["group"], r["_rank"] = move["group"], 2
 
     # ------------------------------------------------------------------------------------------ the writes
     def _history_writes(self, b) -> list[dict]:
@@ -288,7 +308,7 @@ class HistoryMixin:
                 continue
             seq = c["seq"]
             group = seq if seq >= 0 else -v["version"]
-            actor = b.actor(c["actor"], run=v.get("run_id") or c.get("run"), via=v.get("via"), authors=v.get("authors"))
+            actor = b.actor(c["actor"], run=v.get("run_id") or c.get("run"), via=b.set_going(v, c), authors=v.get("authors"))
             note = c.get("comment") or ""
             base = dict(seq=seq, group=group, at=v["at"], actor=actor, version=v["version"], note=note, run=v.get("run_id"),
                         note_links=keylinks.clean(note, c.get("comment_links")))   # the keys Nova itself named in it, for the page to link
@@ -304,7 +324,7 @@ class HistoryMixin:
                 ran = b.ran(c)
                 out.append(b.row(**base, sub=0, kind="move", change=state_label or "State",
                                  before=rt.state_label(c.get("from")) if c.get("from") else "",
-                                 after=rt.state_label(c.get("to")) if c.get("to") else "", ran=ran))
+                                 after=rt.state_label(c.get("to")) if c.get("to") else "", ran=ran, _moved=c.get("moved")))
             elif kind == "same" and note:
                 out.append(b.row(**base, sub=0, kind="field", change="Saved with a note"))
             if kind in ("move", "edit"):
@@ -337,7 +357,9 @@ class HistoryMixin:
                                      compare=f"/records/{ref}/compare?a={prev['version']}&b={v['version']}" if prev else None, **extra))
                     n += 1
                 if c.get("unread") or c.get("hide"):
-                    classes = f" ({c['hide']})" if c.get("hide") else ""
+                    # (the schemes of what the viewer may not read, by name, whether the write held other fields or not)
+                    named = " and ".join(b.scheme_name(s) for s in c.get("unread_classes") or ())
+                    classes = f" ({named})" if named else ""
                     # (a field its scheme hides is hidden by its scheme, not withheld at a request)
                     out.append(b.row(**base, sub=n, kind="field", change=WITHHELD if kept and b.scheme_hides <= set(kept.get("fields") or ()) else HIDDEN_CHANGE + classes,
                                      before=HIDDEN, after=HIDDEN, hidden=True))
@@ -373,6 +395,7 @@ class HistoryMixin:
 
     # ------------------------------------------------------------------------------------------ the comments
     def _history_comments(self, b) -> list[dict]:
+        from .live import Live
         refs = self.refs_of(b.ref)
         events = self.db.events.find({"subject": {"$in": refs},
                                       "action": {"$in": ["comment.added", "comment.replied", "comment.deleted"]}},
@@ -393,7 +416,7 @@ class HistoryMixin:
             kind = "Reply" if rid else "Comment"
             who = b.actor(e["actor"])
             base = dict(seq=e["seq"], group=e["seq"], at=e["at"], actor=who, version=None, sub=0, kind="comment",
-                        links=[{"anchor": t["id"]}])
+                        links=[{"anchor": t["id"]}] if Live.shown(t) else [])   # (a thread with nothing left to read is not on the page)
             if e["action"] == "comment.deleted":
                 out.append(b.row(**base, change=f"{kind} deleted"))
             else:
@@ -412,7 +435,7 @@ class _Build:
         self.rows: dict = {}  # a member's row, read once
         self.names: dict = {}
         self.runs: dict = {}
-        self.vias: dict = {}
+        self.schemes: dict = {}
         rows = keep.framed_history(hub, viewer, ref, hub.record_history(viewer, ref))  # noted as viewed; an agent: framed
         self.versions = {v["version"]: v for v in rows}
         self.withheld = visibility.withheld(rows[0]["data"]) if rows else None  # (newest first)
@@ -420,6 +443,7 @@ class _Build:
         # a directive withholds every one of them (else it cannot be told which it was, and says only that it was hidden)
         self.scheme_hides = {f["label"] for f in visibility.hidden_fields(hub, viewer, rt)}
         self.changes = hub._record_changes(viewer, rt, ref)
+        self.vias = self._begun({self.set_going(self.versions.get(c.get("version")) or {}, c) for c in self.changes} - {None})
         self._activity = None
         self._openable: set | None = None
 
@@ -448,29 +472,57 @@ class _Build:
             out |= {a["blob"] for a in _files_in(hub.restrictions.apply(viewer, v["data"]) if masked else v["data"])}
         return out
 
+    def scheme_name(self, sid: str) -> str:
+        if sid not in self.schemes:
+            self.schemes[sid] = self.hub._class_label(sid)
+        return self.schemes[sid]
+
     # ------------------------------------------------------------------ who
+    @staticmethod
+    def set_going(v: dict, c: dict) -> int | None:
+        """The event that set a run's write going: the one its version names, or for the move a run made, its event's cause."""
+        return v.get("via") or (c.get("cause") if c["kind"] == "move" and v.get("run_id") else None)
+
+    def _begun(self, vias: set) -> dict:
+        """The act of a member behind each event in ``vias``, as that member's event, or None. An automated step follows on from the
+        one before it (``action.ran``), so each is followed back past those to what set the first of them going; a wait that ended, a
+        time that came, is no one's. One read for each step of the way, however many writes there are."""
+        events: dict = {}
+        at = {v: v for v in vias}
+        going = dict(at)
+        while going:
+            want = {s for s in going.values() if s not in events}
+            events.update({s: None for s in want})
+            events.update({e["seq"]: e for e in self.hub.db.events.find({"seq": {"$in": sorted(want)}},
+                                                                         fields=["seq", "action", "actor", "cause"])} if want else {})
+            going = {v: e["cause"] for v, s in going.items() if (e := events[s]) and e["action"] == "action.ran"
+                     and isinstance(e.get("cause"), int) and e["cause"] < s and not self.member(e["actor"])}
+            at.update(going)
+        return {v: events[s] if events[s] and self.member(events[s]["actor"]) else None for v, s in at.items()}
+
+    def member(self, mid) -> dict | None:
+        """The row of a member who acts for themselves (a person, an agent or a service), else None."""
+        if mid not in self.rows:
+            self.rows[mid] = self.hub.db.members.get(mid) if mid else None
+        row = self.rows[mid]
+        return row if (row or {}).get("kind") in ("person", "agent", "service") else None
+
     def actor(self, mid, *, run=None, via=None, authors=None) -> dict:
         hub = self.hub
-        if mid not in self.rows:
-            self.rows[mid] = hub.db.members.get(mid) if mid else None
-        row = self.rows[mid]
-        kind = (row or {}).get("kind")
-        kind = kind if kind in ("person", "agent", "service") else "automation"
-        name = hub._who(self.names, mid) if row else (hub.actor_words(mid) or "Nova")
+        row = self.member(mid)
+        kind = row["kind"] if row else "automation"
+        name = hub._who(self.names, mid) if self.rows[mid] else (hub.actor_words(mid) or "Nova")
         if kind == "automation" and run:
             title = self.workflow_title(run)
             if title:
                 name = f"the {title} workflow"
-        out = {"id": mid, "name": name, "kind": kind, "via": None, "authors": []}
-        if via is not None:
-            if via not in self.vias:
-                ev = hub.db.events.get(via)
-                who = hub.db.members.get(ev["actor"]) if ev else None   # the move of a person or an agent (not of another automation)
-                self.vias[via] = (who or {}).get("name") if (who or {}).get("kind") in ("person", "agent", "service") else None
-            if self.vias[via]:
-                out["via"] = {"seq": via, "name": self.vias[via]}
-        if authors:
-            out["authors"] = [hub._who(self.names, a) for a in authors]
+        out = {"id": mid, "name": name, "kind": kind, "via": None, "authors": [], "members": {mid: name} if row else {}}
+        if (ev := self.vias.get(via)) and ev["actor"] != mid:   # (what a member's own act set going under their own name is theirs)
+            out["via"] = {"seq": ev["seq"], "id": ev["actor"], "name": hub._who(self.names, ev["actor"])}
+            out["members"][ev["actor"]] = out["via"]["name"]
+        if others := [a for a in authors or () if a != mid]:   # (a live session's version names everyone who wrote it, whoever saved it too)
+            out["authors"] = [hub._who(self.names, a) for a in others]
+            out["members"].update(zip(others, out["authors"]))
         return out
 
     def workflow_title(self, run_id) -> str | None:

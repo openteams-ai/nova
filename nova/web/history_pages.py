@@ -13,7 +13,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from .. import clock
-from ..history import ACTORS, FILTERS, arrange, row_diff
+from ..history import ACTORS, FILTERS, NONE, arrange, row_diff
 from ..schema import human as schema_human
 from . import history_band
 from .journey_pages import span_words
@@ -132,9 +132,8 @@ class HistoryPages:
 
     def _history_filters(self, me, rows: list[dict], asked: dict, url: str) -> str:
         people = {}
-        for r in rows:
-            if r["actor"]["id"] and r["actor"]["kind"] in ("person", "agent", "service"):
-                people.setdefault(r["actor"]["id"], r["actor"]["name"])
+        for r in rows:   # everyone a row names: who did it, who wrote it with them, whose move set it going
+            people |= {i: w for i, w in r["actor"]["members"].items() if i not in people}
         sel = lambda cur, val: " selected" if cur == val else ""  # noqa: E731
         known = {n for n, _, _ in ACTORS} | set(people)
         extra = (f'<option value="{e(asked["actor"])}" selected>{e(asked["actor"])}</option>'
@@ -179,7 +178,9 @@ class HistoryPages:
         said = f'<p class="muted hist-note">“{self.linked_words(note, r.get("note_links"))}”</p>' if note else ""
         ran = "".join(f"<li>{e(x['said'] or x['title'] or '')}</li>" for x in r.get("ran") or [] if x.get("said") or x.get("title"))
         ran = f'<ul class="plain muted hist-ran">{ran}</ul>' if ran else ""
-        label = f'<span class="muted">{e(r["change"])}</span>' if r["hidden"] else f"<b>{e(r['change'])}</b>"
+        # (a change named as its kind is, "Created", "File", is said once)
+        label = (f'<span class="muted">{e(r["change"])}</span>' if r["hidden"] else
+                 f"<b>{e(r['change'])}</b>" if r["change"] != html.unescape(word) else "")
         more = ""
         for link in r.get("links") or []:
             if link.get("anchor"):
@@ -187,9 +188,10 @@ class HistoryPages:
         if r.get("compare"):
             more += f' <a href="{e(r["compare"])}">Compare versions</a>'
         change = f'<span class="hist-kind"><span aria-hidden="true">{icon}</span> {word}</span> {label}{more}{said}{ran}'
+        nothing = r["kind"] == "created" and r["before"] == r["after"] == NONE   # (a type with no lifecycle: no stage arrow to show)
         return (f'<tr><td class="hist-date{mark}">{self._at(r["at"])}</td><td class="hist-actor{mark}">{self._history_actor(r["actor"])}</td>'
-                f'<td class="hist-change">{change}</td><td class="hist-before">{self._history_value(r, "before")}</td>'
-                f'<td class="hist-after">{self._history_value(r, "after")}{self._history_diff(r)}</td></tr>')
+                f'<td class="hist-change">{change}</td><td class="hist-before">{"" if nothing else self._history_value(r, "before")}</td>'
+                f'<td class="hist-after">{"" if nothing else self._history_value(r, "after")}{self._history_diff(r)}</td></tr>')
 
     def _history_diff(self, r: dict) -> str:
         """What a long value changed, opened under its short form: struck through what was taken out and underlined what was put in
@@ -197,13 +199,17 @@ class HistoryPages:
         runs = row_diff(r)
         if not runs:
             return ""
-        body = "".join(f"<del>{e(t)}</del>" if k == "del" else f"<ins>{e(t)}</ins>" if k == "ins" else e(t) for k, t in runs) \
-            if not r.get("by_line") else "".join(
-                f'<div class="diff-line">{"<del>" if k == "del" else "<ins>" if k == "ins" else ""}{e(t) or "&nbsp;"}'
-                f'{"</del>" if k == "del" else "</ins>" if k == "ins" else ""}</div>' for k, t in runs)
         return (f'<details class="diff hist-diff"><summary>Show the difference</summary>'
                 f'<p class="muted diff-key">Taken out: <del>like this</del>. Put in: <ins>like this</ins>.</p>'
-                f'<div class="diff-text">{body}</div></details>')
+                f'<div class="diff-text">{self._diff_html(runs, r.get("by_line"))}</div></details>')
+
+    @staticmethod
+    def _diff_html(runs: list[tuple[str, str]], by_line) -> str:
+        """A difference (``history.row_diff``) as HTML: in the text, or (``by_line``) each line on its own."""
+        if not by_line:
+            return "".join(f"<del>{e(t)}</del>" if k == "del" else f"<ins>{e(t)}</ins>" if k == "ins" else e(t) for k, t in runs)
+        return "".join(f'<div class="diff-line">{"<del>" if k == "del" else "<ins>" if k == "ins" else ""}{e(t) or "&nbsp;"}'
+                       f'{"</del>" if k == "del" else "</ins>" if k == "ins" else ""}</div>' for k, t in runs)
 
     def _history_files(self, files: list[dict]) -> str:
         """The files of one side of a file row: each by name and size, a link to open it where the viewer may (none where they
@@ -231,8 +237,8 @@ class HistoryPages:
         scheduled work by the gear and the automation badge, in words; the member whose move set it going, and everyone who
         wrote it together (a live session), after."""
         if a["kind"] == "automation":
-            who = (f'<span class="who"><span class="av automation" title="automation">⚙</span>{e(a["name"])} '
-                   f'<span class="badge automation">automation</span></span>')
+            who = (f'<span class="who"><span class="av automation" title="automation">⚙</span><span>{e(a["name"])} '
+                   f'<span class="badge automation">automation</span></span></span>')
         else:
             who = self.who(a["id"])
         if a.get("via"):

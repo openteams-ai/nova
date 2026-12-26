@@ -10,7 +10,8 @@ also written out in a ``<details>``, and on a narrow screen the band gives way t
   ``MIN_SEG``: those that would be are held at it and the rest share what is left, in proportion. When no time passed at all,
   they share the width equally.
 * **Ticks.** A tick stands where its change happened, in the segment of the stage then. Changes of one kind that fall on the
-  same place are one tick, its words counting them.
+  same place are one tick, its words counting them. Where changes of two kinds fall so close that their shapes would lie on
+  each other (a move, its signature and what it wrote), the later one goes down a row, so each shape is seen whole.
 """
 
 from __future__ import annotations
@@ -24,7 +25,8 @@ BAND_Y = 18      # the band's top (the dates above it)
 BAND_H = 30      # the band's height
 TICK_Y = BAND_Y + BAND_H + 12   # the middle of the row of ticks under it
 MARK = 5         # a tick's half-size
-LEGEND_Y = TICK_Y + 22
+ROW_H = 14       # from one row of ticks to the next
+LEGEND_DY = 22   # from the last row of ticks to the legend
 MIN_SEG = 28.0   # the least a segment's width
 GLYPH = 6.4      # what one letter takes, for deciding whether a label fits in its segment
 SHAPES = {"created": "diamond", "field": "circle", "move": "triangle", "signature": "square", "file": "cross", "comment": "ring"}
@@ -58,7 +60,8 @@ def _widths(spans: list[float], room: float) -> list[float]:
 def layout(stages: list[dict], ticks: list[dict], width: int = W) -> dict:
     """Where each segment and tick goes. ``stages``: ``{"label", "tone", "start", "end", "now"}`` (datetimes, aware or not alike),
     oldest first. ``ticks``: ``{"at", "kind", "words"}``. Returns ``segments`` (each stage with ``x``, ``w`` and ``seconds``),
-    ``ticks`` (``{"x", "kind", "shape", "words", "count"}``, left to right) and the drawing's ``width`` and ``height``."""
+    ``ticks`` (``{"x", "row", "kind", "shape", "words", "count"}``, left to right), how many ``rows`` they take, and the drawing's
+    ``width`` and ``height``."""
     spans = [max((s["end"] - s["start"]).total_seconds(), 0.0) for s in stages]
     widths = _widths(spans, width - 2 * EDGE)
     segs, x = [], float(EDGE)
@@ -79,8 +82,16 @@ def layout(stages: list[dict], ticks: list[dict], width: int = W) -> dict:
         else:
             placed[key] = {"x": tx, "kind": t["kind"], "shape": SHAPES.get(t["kind"], "circle"), "words": t["words"],
                            "first": t["words"], "count": 1}
-    out = sorted(placed.values(), key=lambda t: (t["x"], t["kind"]))
-    return {"segments": segs, "ticks": out, "width": width, "height": LEGEND_Y + 14}
+    order = list(SHAPES)
+    out = sorted(placed.values(), key=lambda t: (round(t["x"]), order.index(t["kind"]) if t["kind"] in order else len(order), t["kind"]))
+    rows: list[list[dict]] = []   # each row's ticks so far: only those near enough to touch the next one matter
+    for t in out:
+        near = [[p for p in r if t["x"] - p["x"] < 2 * MARK + 3] for r in rows]
+        t["row"] = next((n for n, r in enumerate(near) if all(p["kind"] == t["kind"] for p in r)), len(rows))
+        rows = near + ([[]] if t["row"] == len(rows) else [])
+        rows[t["row"]].append(t)
+    return {"segments": segs, "ticks": out, "rows": len(rows), "width": width,
+            "height": TICK_Y + max(len(rows) - 1, 0) * ROW_H + LEGEND_DY + 14}
 
 
 def _mark(shape: str, x: float, y: float) -> str:
@@ -115,14 +126,16 @@ def draw(lay: dict, *, say, kinds: list[tuple[str, str, str]], title: str) -> st
                    f'<text class="hist-date" x="{lay["width"] - EDGE}" y="{BAND_Y - 6}" text-anchor="end">'
                    f'{"Now" if last.get("now") else e(say(last["end"]))}</text>')
     for t in lay["ticks"]:
-        out.append(f'<g class="hist-tick {t["kind"]}">{_mark(t["shape"], t["x"], TICK_Y)}<title>{e(t["words"])}</title></g>')
+        out.append(f'<g class="hist-tick {t["kind"]}">{_mark(t["shape"], t["x"], TICK_Y + t["row"] * ROW_H)}'
+                   f'<title>{e(t["words"])}</title></g>')
     present = {t["kind"] for t in lay["ticks"]}
+    legend = lay["height"] - 14
     x = float(EDGE)
     for kind, icon, word in kinds:
         if kind not in present:
             continue
-        out.append(f'<g class="hist-tick hist-key {kind}">{_mark(SHAPES.get(kind, "circle"), x + MARK + 1, LEGEND_Y)}'
-                   f'<text x="{x + 2 * MARK + 8:.1f}" y="{LEGEND_Y + 4}">{e(word)}</text></g>')
+        out.append(f'<g class="hist-tick hist-key {kind}">{_mark(SHAPES.get(kind, "circle"), x + MARK + 1, legend)}'
+                   f'<text x="{x + 2 * MARK + 8:.1f}" y="{legend + 4}">{e(word)}</text></g>')
         x += 2 * MARK + 8 + len(word) * GLYPH + 18
     return (f'<svg class="hist-svg" viewBox="0 0 {lay["width"]} {lay["height"]}" role="img" aria-label="{e(title)}" '
             f'preserveAspectRatio="xMinYMin meet"><title>{e(title)}</title>{"".join(out)}</svg>')
