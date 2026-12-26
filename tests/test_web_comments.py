@@ -572,7 +572,7 @@ class Models:
         self.asked += 1
         return {"body": self.body}
 
-    def reply_system(self, agent, ctx, organization="", feedback=()):
+    def reply_system(self, agent, ctx, organization="", feedback=(), system=""):
         return "", ""
 
     def chat(self, *a, **k):
@@ -1003,3 +1003,95 @@ def test_a_web_agent_reads_the_page_it_was_asked_on_with_the_two_tools_and_may_q
     assert h.db.mentions.get(row["id"])["answered"] and h.db.mentions.get(row["id"])["tool_calls"] == 1
     assert KNOWN in h.db.live_comments.get(c["id"])["replies"][-1]["body"]
     assert len(events(h, "agent.sources")) == 1
+
+
+def test_its_answer_to_a_follow_up_leaves_its_put_aside_first_mention_declined_and_unanswered(team):
+    h, ref = team, page(team)
+    c, row = ask(h, ref)
+    h.engine.acknowledge(M(h, ANALYST), h.db.mentions.get(row["id"])["item"])  # it puts the first notice aside
+    assert h.db.mentions.get(row["id"])["declined"] is True
+    live_of(h).reply(M(h, "sophie"), ref, c["id"], "And the next call?")
+    follow = next(r for r in h.db.mentions.find({"anchor": c["id"], "member": ANALYST}) if r.get("follow_up"))
+    mark = head(h)
+    answer(h, follow["id"], "It is on the calendar.")
+    assert h.db.mentions.get(follow["id"])["answered"] is True
+    first = h.db.mentions.get(row["id"])
+    assert first["declined"] is True and not first["answered"]
+    assert [e["data"]["mention"] for e in events(h, "mention.answered", mark)] == [follow["id"]]
+
+
+LEAKS = [  # what a small model wrote into the body: the answer's own envelope, at its end (invented words)
+    ("The rota is on the shared calendar.\n\nReason: Answered from Document DOC-12\nEscalate: false",
+     "The rota is on the shared calendar."),
+    ("The rota is on the shared calendar.\nReason: Answered from Document DOC-12\nEscalate: false\n}\n\n",
+     "The rota is on the shared calendar."),
+    ("The rota is on the shared calendar.\n\nEscalate: false\nReason: from the page\n  }",
+     "The rota is on the shared calendar."),
+    ("Reason: the rule is the rule.", "Reason: the rule is the rule."),  # no envelope: its own words stay
+]
+
+
+@pytest.mark.parametrize("leaked,kept", LEAKS)
+def test_the_answers_own_envelope_is_never_posted_in_the_reply(team, leaked, kept):
+    h, ref = team, page(team)
+    c, row = ask(h, ref)
+    gateway = ModelGateway(h, standins={"mention": lambda ctx: {"body": leaked}}, scripted=True)
+    assert AgentRunner(LocalClient(h, ANALYST), gateway, quiet).work_once() >= 1
+    assert h.db.live_comments.get(c["id"])["replies"][-1]["body"] == kept
+
+
+def test_a_document_named_by_its_key_and_file_is_a_link_to_its_record_for_who_may_read_it(team, monkeypatch):
+    h, ref = team, page(team)
+    app = App(h)
+    app._local.me = M(h, "sophie")
+    key, sha = h.key_of(ref), "#file:0123456789abcdef"  # its key, as a search names it
+    assert key
+    link = app.record_link(ref)
+    assert f'href="/records/{ref}">Call notes</a>' in link
+    for cited in (f"{ref}{sha}", f"Document {ref}{sha}", f"Document {key}{sha}"):  # the kind before it goes with it
+        assert app.mention_text(f"It is in {cited}.") == f"It is in {link}."
+    assert app.mention_text(f"See {key}{sha}") == f"See {link}"  # any other word before it stays
+    # at the start of a line and in quotes, beside a member who is named
+    assert app.mention_text(f"Read:\n{key}{sha} or '{key}{sha}' <b>") == f"Read:<br>{link} or &#x27;{link}&#x27; &lt;b&gt;"
+    assert app.mention_text(f"@daniel {key}{sha}") == f'{app.mention_text("@daniel")} {link}'
+    unknown = f"See Document NOPE-1{sha}."
+    assert app.mention_text(unknown) == unknown  # no such record: as written
+    monkeypatch.setattr(app, "_record_closed", lambda me, r: r == ref)
+    closed = f"See Document {key}{sha}."
+    assert app.mention_text(closed) == closed  # not theirs to open: as written, with no title and no link
+
+
+def test_a_reply_posted_while_a_web_agent_answers_is_answered_once(team):
+    h, ref, said = team, page(team), []
+    c, row = ask(h, ref)
+
+    def mention(ctx):
+        said.append(ctx["mention"]["around"])
+        if len(said) == 1:
+            live_of(h).reply(M(h, "sophie"), ref, c["id"], "And the next call?")
+        return {"body": f"Answer {len(said)}."}
+    runner = AgentRunner(LocalClient(h, ANALYST), ModelGateway(h, standins={"mention": mention}, scripted=True), quiet)
+    assert [runner.work_once() for _ in range(3)] == [1, 1, 0]
+    assert said[1] == "And the next call?"
+    assert [(r["by"], r["body"]) for r in h.db.live_comments.get(c["id"])["replies"]] == [
+        ("sophie", "And the next call?"), (ANALYST, "Answer 1."), (ANALYST, "Answer 2.")]
+    rows = h.db.mentions.find({"anchor": c["id"], "member": ANALYST})
+    assert len(rows) == 2 and all(r["answered"] for r in rows) and len(events(h, "mention.answered")) == 2
+
+
+def test_a_mention_its_runner_put_aside_stays_declined_when_it_answers_a_later_question(team, monkeypatch):
+    h, ref = team, page(team)
+    c, row = ask(h, ref)
+    runner = AgentRunner(LocalClient(h, ANALYST), ModelGateway(h, standins={"mention": lambda ctx: {"body": "On Friday."}},
+                                                               scripted=True), quiet)
+    with monkeypatch.context() as mp:  # it may not read the page for now
+        mp.setattr(mentions_of(h), "_reach_checks", lambda member, r: (_ for _ in ()).throw(Denied("not yours to read")))
+        runner.work_once()
+    assert h.db.mentions.get(row["id"])["declined"] and not h.db.live_comments.get(c["id"])["replies"]
+    live_of(h).reply(M(h, "sophie"), ref, c["id"], "And the next call?")
+    assert runner.work_once() == 1 and runner.work_once() == 0
+    assert [r["body"] for r in h.db.live_comments.get(c["id"])["replies"]] == ["And the next call?", "On Friday."]
+    first = h.db.mentions.get(row["id"])
+    assert first["declined"] and not first["answered"]
+    [done] = events(h, "mention.answered")
+    assert done["data"]["mention"] != row["id"]

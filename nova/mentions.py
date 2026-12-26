@@ -240,12 +240,13 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                                   writer=writer if writer and writer != author["id"] else "", passage=passage))
         return out
 
-    def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None) -> list[dict]:
+    def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None,
+                  only: str = "") -> list[dict]:
         """A person's ``reply`` in the thread ``c`` reaches the agents already in it (one mentioned there, or one that
         wrote there), though it names none of them. Only a person's words do: an agent's reply tells no one. An ``@``
         in the reply names who it is for, so then nobody else is told. An agent with a notice still open in this thread
         gets no second one (it reads the whole thread when it answers); one that may no longer read the record, or that
-        only answers and is not let comment, is not told (the first on the track)."""
+        only answers and is not let comment, is not told (the first on the track). ``only``: tell just that agent."""
         if author.get("kind") != "person" or reply.get("mentions"):
             return []
         cid = c["id"]
@@ -254,6 +255,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             + [i for r in c.get("replies") or [] for i in [*(r.get("mentions") or []), *([r["by"]] if r.get("agent") else [])]]))
         told, refused = [], []
         for mid in ids:
+            if only and mid != only:
+                continue
             try:
                 m = self.hub.member(mid)
             except NotFound:
@@ -453,6 +456,10 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             mention["follow_up"] = True
         if row.get("passage"):
             mention["passage"] = row["passage"]
+        if member.get("kind") == "agent" and thread and not row.get("answered"):
+            # what the thread held when the agent was given it: a person's reply after this is not what it answered
+            reps = thread["replies"] or []
+            self.db.mentions.set(mid, {"seen": reps[-1]["id"] if reps else ""})
         mention["edit"] = self.may_edit_for(member, row)
         if row.get("step"):  # given by a workflow step: what it asks is its instructions, and why not is said, not guessed
             mention["step"] = True
@@ -740,21 +747,50 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                     return c
                 anchor = c["id"]
             if suggest is not None:
-                return live.suggest(member, ref, anchor, str(suggest.get("field") or row["field"] or ""),
-                                    str(suggest.get("find") or ""), str(suggest.get("text") or ""), body)
-            return live.reply(member, ref, anchor, body)
+                c = live.suggest(member, ref, anchor, str(suggest.get("field") or row["field"] or ""),
+                                 str(suggest.get("find") or ""), str(suggest.get("text") or ""), body)
+            else:
+                c = live.reply(member, ref, anchor, body)
+            self.answered(member, ref, anchor, only=row["id"])  # this is the one it answers, whatever it had read of the thread
+            return c
 
     def answered(self, member: dict, ref: str, anchor: str, cause: int | None = None, only: str = "") -> None:
         """``member`` answered in the thread at ``anchor``: its open mentions there are done, or only mention ``only``
-        (the others there were not what it answered)."""
-        flt = {"ref": ref, "anchor": anchor, "member": member["id"], "answered": False, **({"_id": only} if only else {})}
-        for row in self.db.mentions.find(flt):
+        (the others there were not what it answered). A mention put aside (``declined``) stays so: it was closed
+        without an answer, and a later answer in the thread is not an answer to it. What a person wrote in the thread after
+        an agent was given it was not answered: an ``@`` of it there stays open, and a reply that names nobody is told to
+        it as a follow-up (:meth:`_came_since`)."""
+        flt = {"ref": ref, "anchor": anchor, "member": member["id"], "answered": False, "declined": {"$ne": True},
+               **({"_id": only} if only else {})}
+        rows = list(self.db.mentions.find(flt))
+        newer = self._came_since(member, ref, anchor, rows)
+        unread = set() if only else {r["id"] for r in newer}
+        for row in rows:
+            if row.get("source") in unread:
+                continue
             self.db.mentions.set(row["_id"], {"answered": True, "answered_at": utcnow()})
             item = self.db.items.get(row["item"])
             if item and item["status"] in ("open", "claimed"):
                 self.db.items.set(row["item"], {"status": "done", "claimed_by": member["id"], "updated_at": utcnow()})
             self.hub.track.append(member, "mention.answered", ref, cause=cause, run_id=row["run"],
                                   data={"mention": row["_id"], "anchor": anchor})
+        # the newest reply that names nobody: told as any follow-up is, so not while a notice of the agent's is still open
+        last = next((r for r in reversed(newer) if not r.get("mentions")), None)
+        if last:
+            self.follow_up(self.hub.member(last["by"]), ref, self.db.live_comments.get(anchor), last, cause=cause,
+                           only=member["id"])
+
+    def _came_since(self, member: dict, ref: str, anchor: str, rows: list[dict]) -> list[dict]:
+        """What people wrote in the thread at ``anchor`` after ``member`` (an agent) was given it (``seen``, on the notices
+        ``rows`` it answers now: the newest reply then), oldest first: it answers without having read these. None where
+        no notice says what it was given (an agent that never asked for it)."""
+        seen = [row["seen"] for row in rows if "seen" in row]
+        c = self.db.live_comments.get(anchor) if seen and anchor else None
+        if member.get("kind") != "agent" or not c or c["ref"] != ref:
+            return []
+        replies = c.get("replies") or []
+        at = {r["id"]: n for n, r in enumerate(replies, 1)}
+        return [r for r in replies[max(at.get(s, 0) for s in seen):] if not r.get("agent") and not r.get("deleted")]
 
 
 def framed_kept(text: str) -> str:

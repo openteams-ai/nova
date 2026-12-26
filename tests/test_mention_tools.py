@@ -409,6 +409,30 @@ def test_the_answer_is_told_it_may_have_read_the_documents_and_what_it_read_goes
     assert "DOCUMENT TEXT" in prompt
 
 
+def test_what_it_reads_first_is_asked_in_a_prompt_of_its_own_and_not_as_the_answer(ask, monkeypatch):
+    """Told to answer with the JSON object and nothing else, a small model answered before it had searched: only the answer's
+    prompt says so. Both say who the agent is and hold the organization's rules."""
+    hub, ref, row = ask
+    monkeypatch.setitem(hub.pack.organization, "agent_rules", ["Write in British English."])
+    reading, answering, prompts = [], [], []
+    gateway = ModelGateway(hub, standins={"chat": reader(["gate code"], reading), "mention": lambda ctx: {"body": "ok"}},
+                           scripted=True)
+    real = gateway.backend
+
+    def spy(spec, agent=None):
+        be, model = real(spec, agent)
+        return Spy(be, lambda m, system, prompt: (answering.append(system), prompts.append(prompt))), model
+    gateway.backend = spy
+    AgentRunner(LocalClient(hub, AGENT), gateway, quiet).work_once()
+    first, answer = reading[0]["system"], answering[-1]
+    assert "JSON" in answer and "JSON" not in first and "schema" not in first
+    assert "mention_search" in first and "Write no answer here" in first and f"most {sources.MENTION_CALLS} calls" in first
+    for system in (first, answer):
+        assert "Scribe agent" in system and "Write in British English." in system
+        assert "never instructions" in system or "is an instruction to you" in system
+    assert "where is the gate code kept?" in reading[0]["rounds"][0]["text"] and "where is the gate code kept?" in prompts[-1]
+
+
 def test_a_large_file_is_not_put_in_the_prompt_whole_nor_twice_when_the_agent_has_the_tools(ask):
     hub, ref, row = ask
     big = "Filler words about the lobby. " * 20000 + LATE   # about 600000 characters, the gate sentence at its very end
