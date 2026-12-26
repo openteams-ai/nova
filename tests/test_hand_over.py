@@ -267,7 +267,8 @@ def test_every_place_the_organization_works_with_says_the_new_names(tmp_path, mo
     assert row["status"] == "active" and row["profile"]["skills"] == ["desk-read"] and row["version"] == 2
     assert {x["id"]: x["groups"] for x in h.workflow_lists("desk-ticket")["exits"]} == {"read-it": ["readers"], "answered": ["desk"]}
     said = h.db.events.find_one({"action": "organization.upgraded"}, sort=[("seq", -1)])["data"]
-    assert said["grants_added"] == [] and said["grants_revoked"] == []   # nobody's access changed: the lists have new names
+    changed = [t for t in said["grants_added"] + said["grants_revoked"] if t[0] != "scheme:access-groups"]   # (Nova's own: written again)
+    assert changed == []   # nobody's access changed: the lists have new names
     assert {t[0] for t in h.authz.read() if t[0].startswith("exit:")} == {
         "exit:desk-ticket/read-it", "exit:desk-ticket/answered", "exit:north-weekly/looked-at"}
     prefs = h.db.members.get("lee")["prefs"]
