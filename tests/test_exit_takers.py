@@ -221,3 +221,48 @@ def test_the_record_page_offers_a_named_person_only_the_moves_of_the_exits_they_
     app = App(hub, dev=False)
     moves = app._edge_moves(rt, raw, M(hub, "mel"))
     assert set(moves) == {"working"}   # go-ahead leads to Being worked on; drop (to Dropped) is not his
+
+
+def test_an_exit_taken_by_everyone_alone_is_offered_to_any_member_who_may_act_on_the_record(tmp_path, monkeypatch):
+    """``everyone`` as an exit's only taker once left the step with no group: the inbox listed it to nobody."""
+    def by_everyone(doc):
+        doc["access"]["workflows"]["yard-job"]["exits"] = {"estimated": ["everyone"]}
+    hub, _ = a_yard(tmp_path, monkeypatch, by_everyone)
+    run, open_item = at_the_gate(hub)
+    item = open_item()
+    assert item["step_id"] == "estimate"
+    wf = hub.workflow("yard-job")[0]
+    step = wf.step("estimate")
+    assert hub.work_takers(step) == ["everyone"] and step.role is None
+    for m in [m for m in hub.members("person") if m.get("status") == "active"]:
+        assert hub.takes_work(m, step), m["id"]
+        assert item["id"] in {i["id"] for i in hub.engine.inbox(m)}, m["id"]
+        assert hub.engine.eligibility(m, item)[0], (m["id"], hub.engine.eligibility(m, item))
+    assert [i["id"] for i in hub.db.items.find({"run_id": run["id"]})] == [item["id"]]   # no "nobody may take it" alert raised
+    assert not hub.engine.agents_that_could(step)   # everyone is every person, never an agent
+    hub.engine.complete(M(hub, "bo"), item["id"], {"hours": 3, "summary": "Two days on the hard"})   # a shipwright takes it
+    assert open_item()["step_id"] != "estimate"
+
+
+def test_a_move_to_a_step_everyone_alone_takes_offers_every_person_and_requires_a_pick(tmp_path, monkeypatch):
+    """The decision after the estimate is taken by everyone alone: finishing the estimate asks who does it, and the pick is required."""
+    from nova.hub import Invalid
+
+    def by_everyone(doc):
+        doc["access"]["workflows"]["yard-job"]["exits"] = {"go-ahead": ["everyone"], "drop": ["everyone"]}
+    hub, _ = a_yard(tmp_path, monkeypatch, by_everyone)
+    run, open_item = at_the_gate(hub)
+    item = open_item()
+    bo = M(hub, "bo")
+    wf = hub.workflow("yard-job")[0]
+    agree = wf.step("agree")
+    assert agree.role is None and hub.everyone_alone_takes(agree)
+    people = {m["id"] for m in hub.members("person") if m.get("status") == "active"}
+    needed = hub.engine.assignments_needed(hub.engine.run(run["id"]), wf.step("estimate"), "estimated", bo)
+    assert [n["key"] for n in needed] == ["yard-job/agree"]
+    assert {p["id"] for p in needed[0]["people"]} == people and all(p["kind"] == "person" for p in needed[0]["people"])
+    with pytest.raises(Invalid):   # no pick, where one is required
+        hub.engine.complete(bo, item["id"], {"hours": 3, "summary": "Two days on the hard"}, assign={}, assign_required=True)
+    hub.engine.complete(bo, item["id"], {"hours": 3, "summary": "Two days on the hard"},
+                        assign={"yard-job/agree": "una"}, assign_required=True)
+    assert open_item()["step_id"] == "agree" and open_item()["assignee"] == "una"

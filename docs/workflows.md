@@ -123,7 +123,7 @@ A workflow's text names no groups. The organization's overlay says who may do wh
 - Each **exit** (an edge out of a state) has a list of groups that may take it, by choosing it or by finishing the work that
   leads out that way. An exit with no list of its own is taken by the groups on the Move list of the workflow's record
   type (the type's scheme, see overlays.md).
-- A list may name `everyone` (every person, never an agent).
+- A list may name `everyone` (every person, never an agent). An exit whose only taker is `everyone` leaves its step with no group: every person is offered the step in their inbox and may take it, as far as the record, `not_by` and an assignment allow.
 - The work in a state is done by the people (and the agents, where the work allows them) in the groups that may take the
   exits out of the state. They are also who can be picked for it.
 - Nova warns, in plain words, about a Start list nobody is in when nothing else starts the workflow, and about an exit nobody may
