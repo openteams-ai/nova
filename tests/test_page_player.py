@@ -5,7 +5,7 @@ import pytest
 
 from page_player import Miss, Player, select, tree
 
-PAGE = """<body><main><h1>Order 7</h1><section class="card wide"><h3>What changes</h3><ul><li>One</li></ul></section>
+PAGE = """<body><script>In a script</script><main><h1>Order 7</h1><section class="card wide"><h3>What changes</h3><ul><li>One</li></ul></section>
 <table><tr id="v1"><th>Version</th><td>1</td></tr></table><table class="last"></table>
 <p>Waiting for <a href="/team/kay">Kay</a></p><p hidden>Put away</p><details><summary>More</summary><p>Inside</p></details>
 <a href="/items/1?outcome=go" data-modal>Send it on…</a><a href="/other">Elsewhere</a>
@@ -44,9 +44,10 @@ def test_a_target_is_found_by_the_recorder_s_rules(at):
     assert [n.text for n in select(page, ".card:has(> h3:text-is('What changes')) > ul")] == ["One"]
     assert select(page, "h3:has-text('changes') + *")[0].tag == "ul" and select(page, "tr#v1 td")[0].text == "1"
     assert select(page, "main table >> nth=-1")[0].attrs["class"] == "last" and select(page, "a[href*='team']")[0].text == "Kay"
-    assert not select(page, "a[href^='team']") and not select(page, "h1.card")
+    for none in ("a[href^='team']", "h1.card", "h3:has-text('What stays')", "h3:text-is('What')", ".card:has(> h1)"):
+        assert not select(page, none), none
     assert at.find("waiting for").tag == "p" and at.find("exact=Kay").tag == "a" and at.find("row=Version").tag == "th"
-    for gone in ("Put away", "Inside", "exact=Order", "css=dialog[open]", "Note"):
+    for gone in ("Put away", "Inside", "In a script", "exact=Order", "css=dialog[open]", "Note"):
         with pytest.raises(Miss):
             at.find(gone)
     with pytest.raises(Miss, match="404"):
