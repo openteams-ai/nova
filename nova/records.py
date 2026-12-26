@@ -95,6 +95,18 @@ def words_in(rec) -> list[str]:
     return sorted(out)
 
 
+def has_words(rec: dict, text: str | None) -> bool:
+    """Whether every word of ``text`` starts a word of ``rec``: what the words index answers, asked of a record in hand
+    (one as its reader is shown it, which the index does not hold)."""
+    have = words_in(rec)
+    return all(any(h.startswith(w) for h in have) for w in search_words(text))
+
+
+def search_words(text: str | None) -> list[str]:
+    """The words a search looks for in the index (at most eight)."""
+    return [t for w in words_of(text) for t in _WORD.findall(w)][:8]
+
+
 def _prefix(word: str) -> dict:
     return {"$regex": "^" + re.escape(word)}
 
@@ -349,15 +361,18 @@ class LocalRecordStore:
                                              **self._indexed(rec)})
             return rec
 
-    def _filter(self, rtype, subject, text, field, since, until, visible, plain, match, reach, joins) -> tuple[dict, dict | None]:
+    def _filter(self, rtype, subject, text, field, since, until, visible, plain, match, reach, joins,
+                by_hand=None) -> tuple[dict, dict | None]:
         """The database filter of a search or a count and, when it joins other records (``joins``), the condition to
-        meet after the joins (``match``, which reads what they bring); else ``match`` is in the filter itself."""
+        meet after the joins (``match``, which reads what they bring); else ``match`` is in the filter itself.
+        ``by_hand``: ``(found, not found)``, the records whose words the index cannot answer for this reader (it holds a
+        draft they are not shown, or what is withheld from them), looked at by the hub."""
         flt: dict = {}
         if rtype:  # a type, or several (a type and those under it)
             flt["type"] = rtype if isinstance(rtype, str) else rtype[0] if len(rtype) == 1 else {"$in": list(rtype)}
         if subject:
             flt["subject"] = subject
-        words = [t for w in words_of(text) for t in _WORD.findall(w)][:8]
+        words = search_words(text)
         if words:
             # every word starts a word of the record, folded as the record is: "helene" finds "Hélène"
             if visible is None:
@@ -367,6 +382,9 @@ class LocalRecordStore:
                 flt["$and"] = [{"$or": [{"type": {"$in": sorted(plain or [])}, "search_parts": None, "words": _prefix(w)},
                                         {"search_parts": {"$elemMatch": {"c": {"$in": seen}, "w": _prefix(w)}}}]}
                                for w in words]
+            if by_hand and (by_hand[0] or by_hand[1]):
+                yes, no = (sorted(refs) for refs in by_hand)
+                flt["$and"] = [{"$or": [{"_id": {"$in": yes}}, {"$and": [*flt["$and"], {"_id": {"$nin": no}}]}]}]
         if field and (since or until):
             if not FIELD.fullmatch(field):
                 raise ValueError(f"cannot search by {field!r}")
@@ -387,7 +405,8 @@ class LocalRecordStore:
         return flt, after
 
     def search(self, rtype=None, *, subject=None, limit=200, text=None, field=None, since=None, until=None,
-               offset=0, visible=None, plain=None, match=None, order=None, reach=None, joins=None, max_ms=None):
+               offset=0, visible=None, plain=None, match=None, order=None, reach=None, joins=None, max_ms=None,
+               by_hand=None):
         """``reach``: a database condition (``Reach.filter``) every record must meet, ANDed into the query itself, so
         a record out of the reader's reach is never read and offsets, limits and counts leave it out.
         ``visible`` (with ``plain``): the reader may not read some fields' data classes. Each word must then be
@@ -398,8 +417,9 @@ class LocalRecordStore:
         sort key's expression, "dir": 1 or -1, "text": true when the key is text, which then sorts with the numbers in it by
         value, "then": [the same, for the keys after it]}``, in place of newest first (records with no key last either
         way). ``joins``: pipeline stages that bring in records a reference names (``Pipeline._hop``), run before
-        ``match``, which then reads them. ``max_ms``: the longest the database may work on it; past that, ``TooCostly``."""
-        flt, after = self._filter(rtype, subject, text, field, since, until, visible, plain, match, reach, joins)
+        ``match``, which then reads them. ``max_ms``: the longest the database may work on it; past that, ``TooCostly``.
+        ``by_hand``: see ``_filter``."""
+        flt, after = self._filter(rtype, subject, text, field, since, until, visible, plain, match, reach, joins, by_hand)
         try:
             if order is not None or joins:
                 stages: list[dict] = [{"$match": flt}, *(joins or [])]
@@ -427,10 +447,10 @@ class LocalRecordStore:
             raise TooCostly(max_ms) from exc
 
     def count(self, rtype=None, *, subject=None, reach=None, text=None, visible=None, plain=None, match=None,
-              joins=None, max_ms=None) -> int:
+              joins=None, max_ms=None, by_hand=None) -> int:
         """How many records the same query as :meth:`search` finds (a type or several, a subject, ``reach``, and the
         ``text``, ``match`` and ``joins`` of a search), counted in the database, so a count beside a list is the list's own."""
-        flt, after = self._filter(rtype, subject, text, None, None, None, visible, plain, match, reach, joins)
+        flt, after = self._filter(rtype, subject, text, None, None, None, visible, plain, match, reach, joins, by_hand)
         try:
             if joins:
                 stages = [{"$match": flt}, *joins, *([{"$match": {"$expr": after}}] if after is not None else []),

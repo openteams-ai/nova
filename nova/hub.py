@@ -6331,6 +6331,22 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         shown = {**row["data"], "meta": rec.get("meta")} if row else rec
         return visibility.redact(self, member, shown, reach=reach)
 
+    def faces(self, member: dict | None, kin) -> dict[str, dict]:
+        """``{Type/id: the version row in force}`` for every record of these types that is being revised and whose draft
+        the member is not shown (``sees_draft``): the version :meth:`face_of` gives of one, for a search over many."""
+        out: dict[str, dict] = {}
+        if member is None or member.get("kind") == "automation":
+            return out
+        for tid in kin:
+            rt = self.record_type(tid)
+            lc = rt.lifecycle if rt else None
+            if not lc or not lc.get("in_use") or not lc.get("revising") or self.may_write(member, tid):
+                continue
+            rows = self.db.records.find({"type": tid, f"data.{lc['path']}": {"$in": list(lc["revising"])}}, fields=["data"])
+            out.update((ref, row) for ref, row in self.in_force_rows([r["data"] for r in rows]).items()
+                       if not self.holds_work_on(member, ref))
+        return out
+
     def _refuse_reach(self, member: dict, ref: str, rtype: str, scope: str | None, what: str, words: str) -> None:
         """A write is refused for want of reach: ``access.denied`` (kept though the write's transaction is undone: ref
         and the scope **type** only) and Denied in words."""
@@ -6493,7 +6509,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                        limit: int | None = 200, subject: str | None = None, field: str | None = None,
                        since: str | None = None, until: str | None = None, offset: int = 0,
                        match: dict | None = None, order: dict | None = None, joins: list | None = None,
-                       max_ms: int | None = None, aside: bool = False) -> list[dict]:
+                       max_ms: int | None = None, aside: bool = False, as_seen: bool = False) -> list[dict]:
         """Records as the member may see them (the store's search, then ``redact``), a page of them (``limit`` from
         ``offset``), counted in the database. A search by words matches only what the member may read of each
         record: the database looks for each word in the parts of the record whose data classes they read, so a
@@ -6506,7 +6522,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         ``rtype`` may be a list of types (a query over several): the kinds the member may read are worked out first,
         so the page, its offset and the total are of what they may read. ``joins`` and ``max_ms``: see the store's
         ``search`` (``TooCostly`` when it takes longer). ``aside``: with the records put aside by a lifecycle that does
-        nothing else (a folder removed), which a list and a search leave out (``_listed_where``).
+        nothing else (a folder removed), which a list and a search leave out (``_listed_where``). ``as_seen``: matched,
+        ordered and given as the record's page shows each one (``_search_as_seen``): a query's.
         A type takes in every type under it (one data class: a type under another keeps its parent's).
         ``member`` None (a lookup that sees only what every reader does) and the hub's own automation are not
         checked."""
@@ -6529,6 +6546,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if listed and not hasattr(self.records, "reindex"):
             raise Invalid("a list is filtered and sorted in Nova's own record store, and this organization keeps its "
                           "records elsewhere")
+        if as_seen:
+            listed.update(self._search_as_seen(member, kin, text, joins))
         # reach: what the member may reach under scopes, in the query itself, so the rows, the offsets and every count
         # beside them leave out what is out of reach (a store that cannot be filtered keeps no scoped types)
         frag = self._listed_where(member, kin, match, aside)
@@ -6602,11 +6621,11 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def count_records(self, member: dict | None, rtype=None, *, subject: str | None = None, text: str | None = None,
                       match: dict | None = None, joins: list | None = None, max_ms: int | None = None,
-                      aside: bool = False) -> int:
+                      aside: bool = False, as_seen: bool = False) -> int:
         """How many records :meth:`search_records` would list for the member (a type and those under it, or a list of
         types, or every type), counted in the database with the same reach condition, so a count never differs from its
         list. ``text``, ``match`` and ``joins``: a query's (words in what the member may read, a condition, the records
-        it follows); ``max_ms``: ``TooCostly`` past it."""
+        it follows); ``max_ms``: ``TooCostly`` past it; ``as_seen``: as the search has it."""
         if isinstance(rtype, list) and not rtype:
             return 0
         kin = self._kin_of(member, rtype)
@@ -6629,7 +6648,42 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for k, v in (("match", match), ("joins", joins), ("max_ms", max_ms)):
             if v is not None:
                 extra[k] = v
+        if as_seen:
+            extra.update(self._search_as_seen(member, kin, text, joins))
         return self.records.count(kin, subject=subject, reach=self._listed_where(member, kin, match, aside), **extra)
+
+    def _search_as_seen(self, member: dict | None, kin: list[str] | None, text: str | None, joins: list | None) -> dict:
+        """What a search and its count are given so that they read each record as its page shows it to the member, and not
+        as it is stored (``joins`` and ``by_hand`` of the store's ``search``): a record being revised that they have no part
+        in is its revision in force (``faces``), and the words index is not believed where it holds more than they are
+        shown (a draft's words, a file's kept from a hosted model, what a directive withholds): those records are read here."""
+        from .views_query import face_stages
+        kin = list(kin) if kin else [t for t in self.record_types() if member is None or self.may_read(member, t)]
+        faces = self.faces(member, kin)
+        out: dict = {}
+        if faces or joins:
+            out["joins"] = [*face_stages(self.db.record_versions.c.name, faces), *(joins or [])]
+        if not text:
+            return out
+        from .records import has_words
+        self._search_ready(kin)
+        yes = {ref for ref, row in faces.items() if has_words(self.redact(member, row["data"]), text)}
+        no = set(faces) - yes
+        about, whole = set(), []   # the subjects something is withheld of, and the types whose file words are
+        for t in kin:
+            rt = self.record_type_for_reading(t)
+            mk = self.restrictions.masks_for(member, rt)
+            about |= mk["subjects"] | {r.split("|", 1)[1] for r in mk["records"]} | {s for ss in mk["fields"].values() for s in ss}
+            if visibility.from_files(self, member, rt):
+                whole.append(t)
+        doubt = [x for x in ({"subject": {"$in": sorted(about)}} if about else None,
+                             {"type": {"$in": whole}} if whole else None) if x]
+        if doubt:
+            seen = self.redact_all(member, self.records.search(kin, text=text, limit=None, reach={"$or": doubt}))
+            no |= {f"{r['resourceType']}/{r['id']}" for r in seen if not has_words(r, text)} - set(faces)
+        if yes or no:
+            out["by_hand"] = (yes, no)
+        return out
 
     def _reach_arg(self, member: dict | None, types) -> dict:
         """``{"reach": <condition>}`` for a call to the store's search, or nothing: what a member's own listing adds."""

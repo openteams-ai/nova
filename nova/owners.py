@@ -148,6 +148,44 @@ class OwnersMixin:
                 out.append(cand)
         return out
 
+    def owned_by_any(self, refs) -> list[str]:
+        """The records whose owner is one of ``refs``, by reference: :meth:`owned_directly` of many in a few queries, for a
+        walk down a tree a level at a time."""
+        of: dict[str, str] = {}   # each name an owner may be known by (its own type, and those above it): the owner
+        for ref in refs:
+            t, _, rid = ref.partition("/")
+            rt = self.record_type_for_reading(t)
+            of.update({f"{x}/{rid}": ref for x in dict.fromkeys([t, *(rt.ancestors if rt else ())])})
+        names, found = sorted(of), {}
+        for i in range(0, len(names), 1000):
+            for row in self.db.links.find({"to_ref": {"$in": names[i:i + 1000]}}, fields=["from_ref", "to_ref", "rel"]):
+                frt = self.record_type_for_reading(row["from_ref"].split("/", 1)[0])
+                f = frt.field(frt.owner["field"]) if frt is not None and frt.owner else None
+                if f is not None and row["rel"] == f["rel"]:
+                    found.setdefault(row["from_ref"], of[row["to_ref"]])
+        out = []
+        for ref, rec in self.records.read_many(found).items():   # what it names now, not what a link remembers
+            rt = self.record_type_for_reading(rec.get("resourceType") or "")
+            named = schema.ref_of(schema.first(rec, rt.owner["path"])) if rt is not None and rt.owner else None
+            if named in of:
+                out.append(ref)
+        return out
+
+    def held_by_patterns(self) -> list[str]:
+        """The records held by a package that is only a pattern, which :meth:`without_patterns` leaves out of rows in hand:
+        by reference, for a search that pages and counts in the database."""
+        tops = [t for t, rt in self.package_types().items() if rt.package.get("pattern")]
+        layer = [r["_id"] for r in self.db.records.find({"type": {"$in": tops}}, fields=["_id"])] if tops else []
+        below: dict[str, None] = {}
+        for _ in range(MAX_OWNER_DEPTH):
+            layer = [r for r in self.owned_by_any(layer) if r not in below] if layer else []
+            below.update(dict.fromkeys(layer))
+            if not layer:
+                break
+        rows = list(self.records.read_many(below).values())
+        kept = {id(r) for r in self.without_patterns(rows)}
+        return [f"{r['resourceType']}/{r['id']}" for r in rows if id(r) not in kept]
+
     def places(self, me: dict | None = None):
         """An index of the places a record may be kept in (``nova/places.py``): read once, asked for paths, packages and why a
         place refuses a record. ``me``: the member whose reach the paths and the offer follow; None: everything."""
