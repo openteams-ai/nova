@@ -1874,13 +1874,24 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return (f'<span class="at who" data-member="{e(mem["id"])}">{self._av(mem)}'
                 f'<a href="/team/{e(mem["id"])}">{e(mem["name"])}</a>{self._kind_tag(mem)}</span>')
 
+    # what is drawn in a comment's escaped words: a line break, a member named by ``@id``, and a document named as an
+    # agent's search named it to it (``Document DOC-12#file:<sha>``, the kind before it or not)
+    _IN_COMMENT = re.compile(r"\n|(?<![\w@/&#;])@(?P<who>[a-z0-9][a-z0-9_.-]*[a-z0-9])"
+                             r"|(?<![\w/&#.-])(?P<word>[A-Z][A-Za-z0-9_]* )?"
+                             r"(?P<cited>[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)#file:[0-9a-f]{8,64}\b")
+
     def mention_text(self, text: str) -> str:
         """Text someone wrote (a comment, a reply), escaped, with each ``@id`` of a member shown as that member: avatar,
-        name (a link to their page) and the agent badge. The stored text keeps the id; an ``@`` of nobody stays as written."""
+        name (a link to their page) and the agent badge. The stored text keeps the id; an ``@`` of nobody stays as written.
+        A document named with its file (``DOC-12#file:<sha>``) is a link to its record (:meth:`_cited`)."""
         cache: dict = {}
 
         def one(m):
-            mid = m.group(1)
+            if m["cited"]:
+                return self._cited(m)
+            mid = m["who"]
+            if mid is None:
+                return "<br>"
             if mid not in cache:
                 try:
                     cache[mid] = self.hub.member(mid)
@@ -1888,27 +1899,18 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                     cache[mid] = None
             mem = cache[mid]
             return m.group(0) if mem is None else self.member_at(mem)
-        out = e(text or "").replace("\n", "<br>")
-        out = re.sub(r"(?<![\w@/&#;])@([a-z0-9][a-z0-9_.-]*[a-z0-9])", one, out)
-        return self._file_citations(out)
+        return self._IN_COMMENT.sub(one, e(text or ""))
 
-    _FILE_CITE = re.compile(r"(?<![\w/\"=>-])(?:[A-Z][A-Za-z0-9_]* )?([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)#file:[0-9a-f]{8,64}\b")
-
-    def _file_citations(self, html: str) -> str:
-        """A document an agent names as ``Type/id#file:<sha>`` or ``KEY#file:<sha>`` (the key its search gave it, with or
-        without the type before it) is shown as a link to that record, by its title, as a ``[[KEY]]`` is: only to who may
-        read it. One that is no record, or not theirs to read, stays as written."""
-        def one(m):
-            try:
-                ref = self.hub.mention_ref(None, m.group(1))
-                me = self.reader()
-                rec = self.hub.records.read(*ref.split("/", 1)) if ref else None
-                if not rec or self._record_closed(me, ref):
-                    return m.group(0)
-                return f'<a class="mention" href="{e(self.record_href(ref))}">{e(self.hub.title(rec))}</a>'
-            except Exception:  # noqa: BLE001 - not a thing to look up: leave the words as they are
-                return m.group(0)
-        return self._FILE_CITE.sub(one, html) if "#file:" in html else html
+    def _cited(self, m) -> str:
+        """A document an agent names as its search named it (``Type/id#file:<sha>`` or ``KEY#file:<sha>``), as ``record_link``
+        shows its record, for a reader who may open it; the kind written before it goes, any other word stays. One that
+        is no record, or not theirs to open, is as written: nothing is said of it."""
+        ref = self.hub.mention_ref(None, m["cited"])   # who may open it is asked below, as ``linked_words`` asks
+        rt = self.hub.record_type(ref.partition("/")[0]) if ref else None
+        if rt is None or self._record_closed(self.reader(), ref):
+            return m.group(0)
+        word = m["word"] or ""
+        return ("" if word.strip().casefold() in (rt.id.casefold(), rt.label.casefold()) else word) + self.record_link(ref)
 
     def _at(self, ts: str) -> str:
         """A time as pages show it: in the organization's time zone (``clock.shown``; the track keeps instants in UTC)."""

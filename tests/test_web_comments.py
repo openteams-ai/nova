@@ -1040,14 +1040,22 @@ def test_the_answers_own_envelope_is_never_posted_in_the_reply(team, leaked, kep
     assert h.db.live_comments.get(c["id"])["replies"][-1]["body"] == kept
 
 
-def test_a_document_named_by_its_key_and_file_is_a_link_to_its_record_for_who_may_read_it(team):
+def test_a_document_named_by_its_key_and_file_is_a_link_to_its_record_for_who_may_read_it(team, monkeypatch):
     h, ref = team, page(team)
     app = App(h)
     app._local.me = M(h, "sophie")
-    key = h.key_of(ref)  # its key, as a search names it
+    key, sha = h.key_of(ref), "#file:0123456789abcdef"  # its key, as a search names it
     assert key
-    for cited in (f"{ref}#file:0123456789abcdef", f"Document {ref}#file:0123456789abcdef",
-                  f"Document {key}#file:0123456789abcdef"):
-        out = app.mention_text(f"See {cited} for it.")
-        assert f'<a class="mention" href="/records/{ref}">' in out and "#file:" not in out
-    assert "#file:" in app.mention_text("See Document NOPE-1#file:0123456789abcdef.")  # no such record: as written
+    link = app.record_link(ref)
+    assert f'href="/records/{ref}">Call notes</a>' in link
+    for cited in (f"{ref}{sha}", f"Document {ref}{sha}", f"Document {key}{sha}"):  # the kind before it goes with it
+        assert app.mention_text(f"It is in {cited}.") == f"It is in {link}."
+    assert app.mention_text(f"See {key}{sha}") == f"See {link}"  # any other word before it stays
+    # at the start of a line and in quotes, beside a member who is named
+    assert app.mention_text(f"Read:\n{key}{sha} or '{key}{sha}' <b>") == f"Read:<br>{link} or &#x27;{link}&#x27; &lt;b&gt;"
+    assert app.mention_text(f"@daniel {key}{sha}") == f'{app.mention_text("@daniel")} {link}'
+    unknown = f"See Document NOPE-1{sha}."
+    assert app.mention_text(unknown) == unknown  # no such record: as written
+    monkeypatch.setattr(app, "_record_closed", lambda me, r: r == ref)
+    closed = f"See Document {key}{sha}."
+    assert app.mention_text(closed) == closed  # not theirs to open: as written, with no title and no link
