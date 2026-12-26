@@ -57,7 +57,7 @@ class SearchPages:
         if len(q) >= 2:
             def row(href, title, kind):
                 rows.append(f'<a role="option" href="{e(href)}"><b>{e(title)}</b> <small class="muted">{e(kind)}</small></a>')
-            found = self.hub.find_key(me, q)  # a key names its record: it comes first, as Enter opens it
+            found = self.hub.find_listed(me, q)  # a key names its record: it comes first, as Enter opens it
             if found and "ref" in found:
                 try:  # as the member may read it: a record they may not is no suggestion
                     rec = self.hub.read_record(me, found["ref"])
@@ -84,7 +84,7 @@ class SearchPages:
         if not q:
             return self.layout(req, "Search", '<p class="muted">Type a name, a title or a key (like ENG-12) in the box above to '
                                                 'find people, records and work.</p>')
-        found = hub.find_key(me, q)  # a key opens its record: ENG-12
+        found = hub.find_listed(me, q)  # a key opens its record: ENG-12
         if found:
             raise self._redirect(self._key_href(found))
         people = self._search_people(me, q, FOUND)

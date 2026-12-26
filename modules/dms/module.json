@@ -128,12 +128,13 @@
       "32: the fill-in form is in words (a field's title, never its tag; what it holds or the template shows; where a value Nova filled",
       " came from: prefilled, values_from); no_task and approver on a package (see changes). Needs core 1.33. No stored data changes."
     ],
-    "requires_core": "1.91",
+    "requires_core": "1.95",
     "id": "dms",
     "name": "Document control",
-    "version": "88",
+    "version": "89",
     "replaces": ["dms-review"],
     "changes": [
+      "89: any empty folder can be removed, one in a space too, by whoever is on the Delete list, who says why; removing it no longer needs the Move list, and an administrator restores it; the organization's escalation group may discard a draft that was never released, besides its keeper and a document controller (#231, #126). A Word table that is a list of items can take more rows (#229): word_rows finds it by its shape and copies its last row, once per document, up to 20 rows or as many as a definition's Limit says (\"6 rows\"); tables from next_to_fill and dms-next-to-fill, fill_document(rows=), tables_shown and sort_rows. facts.fill_package is one of the names an overlay may rely on (#273). No stored data changes. Needs core 1.95.",
       "88: a document space may be private (part of #489): Private on the space's form, with the people and the groups that may see it (new fields private, people and reach_roles on DocumentSpace). A private space, and every folder, document, template and package kept in it, is seen only by them; it only narrows, for reading still needs the View lists. Who edits a document space marks it and changes its lists, and one that lists nobody is refused. A space that says nothing is open, so after the upgrade every space, folder, document, template and package is seen by whoever saw it before. No group, list or stored record changes; the new version of the DocumentSpace type waits for a policy owner, as any changed definition.",
       "87: every dms action declares its parameters (part of #28): ask-trainees, document-fields, fill-template, needed-after-all (none), open-training (none), release-package, template-definitions, template-fields, template-from-folder, training-overdue, use-template and withdraw-training now say their names, types, which are required and what each does, so the workflow editor shows a form for them instead of a JSON box, and a workflow that gives one a parameter it does not have, or leaves out a required one, is refused when it is written. No stored data changes.",
       "86: the file of a document marked as intentionally left blank says only that: a Word document with the one line Intentionally left blank, whatever kind of file the form is, and nothing of the form. The reason stays on the record. Needed after all brings back the file the document had before the mark, with what was written in it. A document marked before this version keeps its form until it is marked again. No field, group or right changes.",

@@ -146,12 +146,15 @@ def review_draft(values, ctx, hub) -> list[str]:
     in_parts = bool((ctx.get("step") or {}).get("in_parts")) and agent
     if in_parts and run:   # said once: whatever is still wrong then is taken out when Nova writes the document (sbir_pages.scratch_sections)
         from nova.fields import ONCE
-        gone = [(sec["topic"], n, a) for sec in _lb().pages.scratch_sections(hub, run, batch, ids, at=_step(ctx)) for n, a in sec["gone"]]
+        sections = _lb().pages.scratch_sections(hub, run, batch, ids, at=_step(ctx))
+        gone, lost = ([(sec["topic"], n, x) for sec in sections for n, x in sec[what]] for what in ("gone", "lost"))
         problems += [ONCE + (f"your notes on {topic} (matches) name {a}: matches is for the company's documents alone, so Nova takes the address out"
                              if n == "matches" else
                              f"your notes on {topic} ({n}) name {a}, which the topics did not give and you did not open: Nova takes the address out "
                              f"and writes there that a source could not be confirmed. Say in gaps which statement this leaves without a source")
                      for topic, n, a in gone[:20]]
+        problems += [ONCE + f"your notes on {topic} ({n}) cite [[{d}]], which you were not shown: Nova takes it out and writes there that a "
+                     f"document could not be confirmed, so rest nothing in your answer on it" for topic, n, d in lost[:20]]
     for line in ([] if in_parts else assessment_lines(values.get("assessments"))):
         parts = [p.strip() for p in line.split("|")]
         if len(parts) < 4:

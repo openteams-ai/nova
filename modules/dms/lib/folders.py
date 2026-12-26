@@ -390,10 +390,10 @@ def _made_by(hub, ref: str, run_id: str | None) -> bool:
 
 
 def _same_name(hub, rtype: str, where: str, title: str, source: str) -> list[str]:
-    """The records of ``rtype`` in ``where`` titled ``title`` and made from ``source``: made by any run."""
+    """The records of ``rtype`` in ``where`` titled ``title`` and made from ``source``, but none put aside: made by any run."""
     owned = hub.owned_directly(where)
     return [ref for ref, rec in (hub.records.read_many(owned) if owned else {}).items()
-            if ref.startswith(rtype + "/") and _ref(rec.get("made_from")) == source and rec.get("title") == title]
+            if ref.startswith(rtype + "/") and _ref(rec.get("made_from")) == source and rec.get("title") == title and not hub.is_gone(rec)]
 
 
 def _taken_words(hub, rtype: str, where: str, title: str, source: str, what: str) -> str:

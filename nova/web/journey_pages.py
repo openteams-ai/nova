@@ -205,6 +205,10 @@ class JourneyPages:
             return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">→</span> '
                     f'Moved from {e(ln["from"])} to {e(ln["to"])} <span class="jr-who">{self._by(ln["by"])}</span>'
                     f'{at(ln["at"])}</li>')
+        if kind in ("deleted", "restored"):
+            why = f': {e(ln["why"])}' if ln.get("why") else ""
+            return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">{"×" if kind == "deleted" else "↺"}</span> '
+                    f'{kind.capitalize()}{why} <span class="jr-who">{self._by(ln["by"])}</span>{at(ln["at"])}</li>')
         if kind == "signature":
             return (f'<li class="jr-line jr-edit"><span class="jr-mark" aria-hidden="true">✎</span> '
                     f'Signed {e(repr(ln["meaning"]))} by {e((ln["by"] or {}).get("name") or "someone")}'

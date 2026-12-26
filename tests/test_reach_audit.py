@@ -49,6 +49,16 @@ FUNCTIONS = {
     ("nova/history.py", "_files_to_open"): "reads the record only to ask whether a subject's directive masks its versions "
                                            "(``restrictions.mask``), as ``Hub._reads_file_in`` does; ``history_rows`` has already refused "
                                            "a viewer out of reach or without the type's scheme before any build, and only blob ids come back",
+    ("nova/deletion.py", "gone_among"): "which of the refs given are put aside: only refs the caller already had come back, for it to leave out",
+    ("nova/deletion.py", "gone_ids"): "the ids of the records put aside, for a chart to leave them out of its query; nothing of one is shown",
+    ("nova/deletion.py", "delete_refusal"): "why a record is not deleted now, for its own page: every caller has read it as the member first "
+                                            "(``read_record``), and ``delete_record`` reads it so itself",
+    ("nova/deletion.py", "restore_refusal"): "why a record is not restored now: asked by the Deleted list past ``kept_from``, and by the record's "
+                                             "own page once it is read; ``restore_record`` reads it as the member itself",
+    ("nova/deletion.py", "_keep_links"): "writes down the links made by hand of a record being deleted or restored; nothing is returned",
+    ("nova/deletion.py", "_back_in_indexes"): "puts the links of a record being restored back in the index; nothing is returned",
+    ("nova/deletion.py", "_deleted_follow_scope"): "writes the scope column of deleted records whose owner changed scope, so that reach goes on "
+                                                   "holding for them; nothing is returned",
     ("nova/handover.py", "_rename_in_work"): "an overlay upgrade renames a workflow it hands over: it reads which workflow each "
                                              "record follows, to write the new name, and shows nothing to anyone",
     ("nova/retype.py", "retype_records"): "an approved module upgrade renames a type: it rewrites every record of "

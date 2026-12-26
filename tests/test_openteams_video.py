@@ -253,7 +253,7 @@ def test_the_directions_pass_the_recorder_s_own_checks_in_both_modes(kit, rehear
             assert kit.cards.html(scene["card"], d["theme"])
         else:
             assert steps_of(kit, d, int(n))
-    assert d["final_org"]["sbir"] == {"stand_in": False, "agencies": ["DOD"]}   # the export's path, in a rehearsal as in a final build
+    assert d["final_org"]["sbir"] == {"agencies": ["DOD"]}   # the export's path, in a rehearsal as in a final build
     prep = [kit.D.verb_of(a) for a in d["scene"]["5"]["prep"]]
     assert prep.index("export") < prep.index("clock")   # attached before the clock collects: SBIR.gov is asked nothing
     if rehearse:

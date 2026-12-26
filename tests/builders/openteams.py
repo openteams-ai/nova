@@ -1,11 +1,12 @@
 """OpenTeams test data: the overlay installed on its own (its JSON definitions), then what a test organization starts from: the
 SBIR roles given to the policy owners, the agencies, the two private SBIR document spaces, and the invented monthly summary
 Word template, released by two different people. It makes no batch: the lead starts the month's. The data is invented, made
-for tests only; the SBIR stand-in (``tests/builders/sbir_standin.py``) is the topic feed the tests collect from, put in place
-by ``stand_in`` (``use_standin``).
+for tests only; the SBIR stand-in (``tests/builders/sbir_standin.py``) is the topic feed the tests collect from, put in place of
+SBIR.gov's website by ``use_standin``.
 
 Call ``build`` through ``snapshot_hub`` (``openteams_org``)."""
 
+import json
 import re
 import types
 
@@ -264,11 +265,26 @@ def build(hub) -> None:
     use_standin(hub)
 
 
+class StandinSite:
+    """SBIR.gov's website as the collector's outside client sees it, answering its Download button with this month's invented topics
+    (in the API's shape, which the reader of the file takes as well). Nothing leaves the machine."""
+
+    def __init__(self, hub):
+        self.hub = hub
+
+    def submit_form(self, page, *, fields=None, button=None, max_bytes=None):
+        return 200, {}, json.dumps(scripts.sbir_standin.solicitations(self.hub.engine.now().date())).encode()
+
+
 def use_standin(hub) -> None:
-    """Put the test SBIR feed in the overlay's scripts, in the place the collector looks for its stand-in."""
+    """Put the test SBIR feed (``scripts.sbir_standin``, for a test to change) in the place of SBIR.gov's website, the first the collector asks."""
     global scripts
     scripts = hub.pack.scripts
     scripts.sbir_standin = sbir_standin
+    src = scripts.sbir_source
+    real = getattr(src.connect_site, "real", src.connect_site)
+    src.connect_site = lambda hub, cfg, actor=None: StandinSite(hub)
+    src.connect_site.real = real   # for a test of the overlay's own client
 
 
 def make(hub) -> None:

@@ -573,6 +573,16 @@ def _tools(hub, sid: str, member: dict) -> list[dict]:
              "description": f"Read one {lab.lower()}, whole (the read is recorded, as on its page).",
              "inputSchema": _obj({"id": ID_PROP}, ["id"]), "annotations": {**READ, "title": f"Read {schema.a_an(lab.lower())}"},
              "_call": ("read", rt.id)})
+        if hub.may_delete(member, rt.id) and not rt.abstract:   # the Delete list alone: who writes none may be on it
+            add({"name": f"delete_{n}", "title": f"Delete {schema.a_an(lab.lower())}",
+                 "description": f"Delete {schema.a_an(lab.lower())}, saying why. It is put aside, never erased: it leaves every list, "
+                                f"search and tree, keeps its history, and an administrator can restore it. Refused, in words, for "
+                                f"one that is released or signed, one that still holds records, and one with work open on it.",
+                 "inputSchema": _obj({"id": ID_PROP, "version": VERSION_PROP,
+                                      "reason": {"type": "string", "maxLength": hub.DELETE_WHY_MAX,
+                                                 "description": "why it is deleted (kept with the record)"}},
+                                     ["id", "version", "reason"]),
+                 "annotations": {**CHANGE, "title": f"Delete {schema.a_an(lab.lower())}"}, "_call": ("delete", rt.id)})
         if not hub.may_write(member, rt.id) or rt.abstract:  # an abstract type's records are its subtypes'
             continue
         unset = visibility.hidden_fields(hub, member, rt, write=True)  # a field of a class they may not write
@@ -921,7 +931,7 @@ def _summary(hub, rt, rec: dict) -> dict:
     key = (rec.get("meta") or {}).get("key")
     return {"ref": f"{rt.id}/{rec['id']}", **({"key": key} if key else {}), "title": hub.title(rec), "state": st,
             "version": str((rec.get("meta") or {}).get("versionId", "")),
-            **({"withheld": gone["note"]} if gone else {})}
+            **({"withheld": gone["note"]} if gone else {}), **({"deleted": True} if hub.is_gone(rec, rt) else {})}
 
 
 def _run(hub, sid, member, what, target, a, seq, how) -> dict:
@@ -1039,6 +1049,12 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
         rec = hub.place(member, ref, a["to"])
         rt = hub.record_type(rec.get("resourceType") or ref.split("/", 1)[0])
         return {**_summary(hub, rt, rec), "_text": f"{ref} is kept in {a['to']}"}
+    if what == "delete":
+        ref = f"{target}/{a['id']}"
+        if acting.is_model(member) and not acting.may_see_ref(hub, member, ref):
+            raise NotFound(f"there is no {ref}")
+        rec = hub.delete_record(member, ref, a["reason"], expected_version=a["version"])
+        return {**_summary(hub, hub.record_type(target), rec), "_text": f"{ref} is deleted"}
     if what == "change_kind":
         rt = hub.record_type(target)
         ref = f"{target}/{a['id']}"
@@ -1091,7 +1107,7 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
         data = _values(rt, a, {k: v for k, v in before.items() if k != "meta"}, only=t["asks"])
         data = schema.put(data, rt.lifecycle["path"], a["to"])
         rec = hub.update_record(member, ref, data, cause=seq, expected_version=a["version"],
-                                comment=a.get("comment") if t["comment"] else None)
+                                comment=a.get("comment") if t["comment"] or t["to"] in (rt.lifecycle.get("gone") or []) else None)
         return {**_summary(hub, rt, rec), "_text": f"{ref} is {a['to']}"}
     if what == "start":
         run = eng.start(member, target, record=a.get("record"), inputs=a.get("input") or {}, cause=seq)

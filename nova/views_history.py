@@ -266,16 +266,17 @@ def _reached(hub, kin: list[str], frag: dict, ids: list[str] | None = None) -> l
     return [r["id"] for r in hub.db.records.find({"$and": [flt, frag]}, fields=["id"])]
 
 
-def _versions(hub, kin: list[str], bounds: list[str], about: list[str] | None, member=None):
+def _versions(hub, kin: list[str], bounds: list[str], about: list[str] | None, member=None, gone=frozenset()):
     """Each record's versions that matter, ``{id: [row, ...]}`` oldest first: the latest before the window (one) and
     those written in it; with ``about``, every version of each record that ever named it, up to the window's end.
     Raises ValueError, in words, past the limits. The limits count what the member reaches: the records, and the changes
     of them, that fall under a scope they are not in are never read, so are not counted (``record_versions`` has no
-    scope of its own: the records the member reaches are asked of ``records``, and their ids go into each query)."""
+    scope of its own: the records the member reaches are asked of ``records``, and their ids go into each query).
+    ``gone``: the ids of the records put aside (``Hub.gone_ids``), which are on no day of a chart."""
     vs, t = hub.db.record_versions, {"$in": kin}
     frag = hub.reach_filter(member, kin)
     if about:
-        ids = vs.distinct("id", {"type": t, "refs": {"$in": about}})
+        ids = [i for i in vs.distinct("id", {"type": t, "refs": {"$in": about}}) if i not in gone]
         if frag and ids:
             ids = _reached(hub, kin, frag, ids)
         if len(ids) > MAX_RECORDS:
@@ -288,7 +289,8 @@ def _versions(hub, kin: list[str], bounds: list[str], about: list[str] | None, m
         if count > MAX_RECORDS:
             raise ValueError(f"a history chart reads at most {MAX_RECORDS:,} records, and there are {count:,} of "
                              f"these")
-        only = {"id": {"$in": _reached(hub, kin, frag)}} if frag else {}  # (at most MAX_RECORDS: counted above)
+        only = {"id": {"$in": [i for i in _reached(hub, kin, frag) if i not in gone]}} if frag else \
+            {"id": {"$nin": sorted(gone)}} if gone else {}  # (at most MAX_RECORDS: counted above)
         rows = _read_rows(vs, {"type": t, **only, "at": {"$gte": bounds[0], "$lt": bounds[-1]}}, MAX_CHANGES + 1)
         if len(rows) <= MAX_CHANGES:  # and the latest of each before it, by its index on type and at
             before = vs.aggregate([{"$match": {"type": t, **only, "at": {"$lt": bounds[0]}}},
@@ -342,7 +344,7 @@ def history_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
     kin = hub.readable_family(member, rt.id)
     about = (ctx or {}).get("about")
     try:
-        found = _versions(hub, kin, bounds, about, member)
+        found = _versions(hub, kin, bounds, about, member, hub.gone_ids(kin, aside=hub.asks_for_gone(rt, w.get("where"))))
     except ValueError as exc:
         return empty(str(exc)), []
     about_set = set(about or [])

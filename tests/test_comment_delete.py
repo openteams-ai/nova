@@ -5,6 +5,7 @@ comment, an agent's, or a note a workflow wrote for a person's move (a send-back
 decision), each refused in words. An agent later given where it was mentioned in a deleted comment is told the comment was
 deleted, not what it said. Run on the neutral test organization (the workshop)."""
 
+import re
 import urllib.parse
 
 import pytest
@@ -25,6 +26,11 @@ def _page(hub, server, who="amara", ref=None):
     return call(server, "GET", f"/records/{ref}", token(hub, who))[1]
 
 
+def _deletes(page) -> list[str]:
+    """The delete buttons of comments on the page (deleting the record itself is a link, to its dialog)."""
+    return re.findall(r'action="[^"]*/delete"', page)
+
+
 def _deleted_events(hub, after=0):
     return [e for e in hub.db.events.find({"action": "comment.deleted"}, sort="seq") if e["seq"] > after]
 
@@ -37,7 +43,7 @@ def test_the_author_deletes_a_comment_it_is_gone_from_the_page_and_kept_marked_o
     assert "Parts are on order" in page
     # the author sees Delete, with its words; someone else does not
     assert f'action="/records/{ref}/comments/{c["id"]}/delete"' in page and WORDS in page
-    assert "/delete" not in _page(hub, server, "liam", ref)
+    assert not _deletes(_page(hub, server, "liam", ref))
     back = _posted_to(server, f"/records/{ref}/comments/{c['id']}/delete", token(hub, "amara"), {})
     assert back == f"/records/{ref}#{c['id']}"
     for who in ("amara", "liam"):
@@ -59,7 +65,7 @@ def test_a_reply_is_deleted_and_the_thread_stays(hub, server):
     live.reply(amara, ref, c["id"], "Asked the store.")
     page = _page(hub, server, "liam", ref)
     assert f'/comments/{c["id"]}/replies/{r["id"]}/delete' in page  # Liam's reply: his button
-    assert page.count("/delete") == 1  # not Amara's comment or reply
+    assert len(_deletes(page)) == 1  # not Amara's comment or reply
     assert _posted_to(server, f"/records/{ref}/comments/{c['id']}/replies/{r['id']}/delete", token(hub, "liam"),
                       {}) == f"/records/{ref}#{c['id']}"
     page = _page(hub, server, "amara", ref)
@@ -117,7 +123,7 @@ def test_an_agents_comment_cannot_be_deleted_by_anyone(hub, server):
     live, agent = live_of(hub), M(hub, "scribe-agent")
     c = live.comment(agent, ref, "Drafted the note for the visit.")
     page = _page(hub, server, "amara", ref)
-    assert "Drafted the note for the visit." in page and "/delete" not in page
+    assert "Drafted the note for the visit." in page and not _deletes(page)
     for who in ("scribe-agent", "amara", agent["sponsor"]):
         with pytest.raises(Denied, match="an agent's comment is part of the record of its work"):
             live.delete(M(hub, who), ref, c["id"])
@@ -137,7 +143,7 @@ def test_a_note_a_workflow_wrote_for_a_move_cannot_be_deleted(hub, server):
     assert done["commented"] is True
     assert hub.db.live_comments.get(done["comment"])["run"] == "run-1"
     page = _page(hub, server, "amara", ref)
-    assert "Sent back: the seal is wrong." in page and "/delete" not in page  # her own words, but no button
+    assert "Sent back: the seal is wrong." in page and not _deletes(page)  # her own words, but no button
     with pytest.raises(Denied, match="part of the record of that decision"):
         live.delete(amara, ref, done["comment"])
     code, body = call(server, "POST", f"/records/{ref}/comments/{done['comment']}/delete", token(hub, "amara"), form={})

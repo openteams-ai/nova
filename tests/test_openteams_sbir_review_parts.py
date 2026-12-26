@@ -193,3 +193,59 @@ def test_a_redraft_works_every_topic_again_in_sections_of_its_own_and_that_is_wh
     decide(firm, "priya", ref, WF, "look-again", "keep-again")
     assert all(r["asks"].endswith(" REDRAFT") for r in read(firm, ref)["topics"])         # the rows are made from the redraft's sections
     assert words_of(firm, ref).count(" REDRAFT") == 10
+
+
+def test_a_document_the_analyst_was_not_shown_is_taken_out_of_its_notes_and_one_it_was_shown_stays(firm, monkeypatch):
+    """A key a model made up never reaches the batch's document or its rows; the analyst is told of it once, and the work goes on. Undo:
+    write the notes as they were kept (``_with_documents`` returns its text), or leave ``lost`` out of the guard (the analyst is not told)."""
+    company_documents(firm)
+    inner, cited = firm._lib.drafts._scripted_parts, []
+
+    def made_up(topic, docs):
+        parts = inner(topic, docs)
+        if topic["number"] == "DEMO-C01-01":
+            cited.extend(re.findall(r"\[\[(DOC-\d+)\]\]", parts["matches"]))
+            parts = {**parts, "matches": parts["matches"] + " Also [[DOC-999]] and [[ doc-999 ]].", "angle": "Build on [[A paper nobody wrote]]."}
+        return parts
+    monkeypatch.setattr(firm._lib.drafts, "_scripted_parts", made_up)
+    ref = opened(firm)
+    run_all_local(firm, log=quiet)
+    said = "(a document could not be confirmed)"
+    run, batch = run_of(firm, ref, WF), read(firm, ref)
+    sec = next(x for x in firm._lib.pages.scratch_sections(firm, run, batch, firm._lib.source.row_ids(batch["topics"])) if x["topic"] == "DEMO-C01-01")
+    assert cited and f"[[{cited[0]}]]" in sec["parts"]["matches"] and sec["parts"]["matches"].endswith(f" Also {said} and {said}.")
+    assert sec["parts"]["angle"] == f"Build on {said}." and [d for _, d in sec["lost"]] == ["DOC-999", "doc-999", "A paper nobody wrote"]
+    words = words_of(firm, ref)
+    assert words.count(said) == 3 and "999" not in words and "nobody wrote" not in words
+    told = [str(e["data"]) for e in firm.db.events.find({"action": "item.answer_refused", "actor": AGENT})]
+    assert len(told) == 1 and "your notes on DEMO-C01-01 (matches) cite [[DOC-999]], which you were not shown" in told[0]
+    decide(firm, "priya", ref, WF, "look", "keep")
+    row = next(r for r in read(firm, ref)["topics"] if r["topic_number"] == "DEMO-C01-01")
+    assert cited[0] in row["matches"] and "999" not in row["matches"] and row["angle"] == f"Build on {said}."
+
+
+def test_a_redraft_may_cite_a_document_the_first_review_was_shown(firm, monkeypatch):
+    """The redraft is the same work of the same agent, so what it was shown for the first draft still holds, also when it does not search
+    again. Undo: count only the documents shown at the step ``redo``."""
+    company_documents(firm)
+    inner, scripted, redo, first = firm._lib.drafts.research_standin, firm._lib.drafts._scripted_parts, {}, {}
+
+    def research(ctx):
+        redo["now"] = bool((ctx.get("context") or {}).get("look.changes"))
+        return inner({**ctx, "tools": [t for t in ctx.get("tools") or [] if t != "sources_search"]} if redo["now"] else ctx)
+
+    def parts_of(topic, docs):
+        parts = scripted(topic, docs)
+        if redo["now"]:
+            return {**parts, "matches": first[topic["number"]]}
+        first[topic["number"]] = parts["matches"]
+        return parts
+    monkeypatch.setitem(firm.pack.standins, "research:openteams-sbir-review", research)
+    monkeypatch.setattr(firm._lib.drafts, "_scripted_parts", parts_of)
+    ref = opened(firm)
+    run_all_local(firm, log=quiet)
+    decide(firm, "priya", ref, WF, "look", "redraft", changes="Say more of the risks.")
+    run_all_local(firm, log=quiet)
+    batch = read(firm, ref)
+    sections = firm._lib.pages.scratch_sections(firm, run_of(firm, ref, WF), batch, firm._lib.source.row_ids(batch["topics"]))
+    assert "[[DOC-" in first["DEMO-C01-01"] and {s["topic"]: s["parts"]["matches"] for s in sections} == first and not any(s["lost"] for s in sections)

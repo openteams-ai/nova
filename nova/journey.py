@@ -43,7 +43,8 @@ _STEP_ACTIONS = ["run.started", "run.completed", "run.cancelled", "run.stopped",
                  "step.queued", "step.started", "item.claimed", "item.completed", "item.held", "item.released",
                  "item.escalated", "item.asked_again", "gate.decided", "action.ran", "item.answer_refused",
                  "item.taken_over", "item.passed_on", "item.overdue"]
-_OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed", "record.moved"]
+_OWN_ACTIONS = ["record.created", "record.updated", "record.transitioned", "record.signed", "record.moved",
+                "record.deleted", "record.restored"]
 _GOING = ("queued", "running")
 LIVE_FOR = 600  # seconds an agent's open work, or a message waiting to be sent, keeps the page asking for news
 THINKING_FOR = 300  # seconds thinking that has not ended may go unwritten (the model is writing its answer) before
@@ -87,6 +88,7 @@ class JourneyMixin:
                      "error", "thoughts", "retrievals", "frames" (an agent's step done with Frames: "name version" each)}
                   | {"kind": "edit", "at", "by", "changed", "unread", "comment", "placed" (drags in a row: how many)}
                   | {"kind": "relocated", "at", "by", "from", "to"} (moved to another place: no version)
+                  | {"kind": "deleted" or "restored", "at", "by", "why"} (put aside, or back: no version)
                   | {"kind": "signature", "at", "by", "meaning"}
                   | {"kind": "handover", "what": "passed" | "asked-again" | "claimed" | "released" | "switched-off" |
                      "reassigned" | "passed-on" | "late", "title", "at", "by", "note", "from", "to", "level"}
@@ -369,7 +371,7 @@ class _Journey:
                     "at": last["at"] if last else None,
                     "ms": (steps.get(sid) or {}).get("ms"),
                     "since": (steps.get(sid) or {}).get("started_at") or (steps.get(sid) or {}).get("queued_at"),
-                    "error": (steps.get(sid) or {}).get("error") if status == "failed" and not withheld and not named else None,
+                    "error": self.view.step_error(wf, run, sid) if status == "failed" and not withheld and not named else None,
                     "said": said_of(output) if status == "done" and not withheld and not named else None,
                     "retried": [{"at": e["at"], "by": self.who(e["actor"], e.get("actor_kind")),
                                  "reason": (e.get("data") or {}).get("reason") or None}
@@ -632,6 +634,8 @@ class _Journey:
             elif c["kind"] == "relocated":
                 st["_lines"].append((c["seq"], {"kind": "relocated", "at": c["at"], "by": self.who(c["actor"]),
                                                 "from": c["from_label"], "to": c["to_label"]}))
+            elif c["kind"] in ("deleted", "restored"):
+                st["_lines"].append((c["seq"], {"kind": c["kind"], "at": c["at"], "by": self.who(c["actor"]), "why": c.get("comment")}))
             elif c["kind"] == "signature":
                 st["_lines"].append((c["seq"], {"kind": "signature", "at": c["at"], "by": self.who(c["actor"]),
                                                 "meaning": c["meaning"]}))
@@ -838,7 +842,7 @@ class _Journey:
             if state == "done":
                 line.update(status="done", done_at=closing["at"] if closing else None)
             elif state == "failed":
-                line.update(status="failed", error=None if withheld else st.get("error"))
+                line.update(status="failed", error=None if withheld else self.view.step_error(wf, run, sid))
             elif state in _GOING:
                 line.update(status=state if running else undone)
                 self.busy = self.busy or running

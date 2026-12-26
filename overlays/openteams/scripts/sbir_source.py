@@ -1,5 +1,5 @@
-"""Where the topics come from: SBIR.gov's public API (a page at a time, no key) and an export a person attaches (JSON in the
-API's own shape, or a CSV with a topic on each row, such as the file the Download button on SBIR.gov's topic search gives),
+"""Where the topics come from: the file the Download button on SBIR.gov's topic search gives (a CSV with a topic on each row),
+SBIR.gov's public API (a page at a time, no key) and an export a person attaches (that file, or JSON in the API's own shape),
 made into the same thing, a list of solicitations with their topics,
 then filtered by the organization's settings and made into the rows of a batch.
 
@@ -56,8 +56,11 @@ def fetch_export(client, cfg: dict) -> list[dict]:
     ``parse_export``. Anything but a 200 is a failure, said in words."""
     status, _headers, raw = client.submit_form(TOPICS_PAGE, fields=export_fields(cfg), button=("op", "Download"))
     if status != 200:
-        raise RuntimeError(f"SBIR.gov's topic search answered {status} to the download")
-    return parse_export(raw, "topics.csv")
+        raise RuntimeError(f"its topic search answered {status} to the download")
+    try:
+        return parse_export(raw, "topics.csv")
+    except ValueError:   # its words are for a person who attached a file
+        raise RuntimeError("its Download button did not give a file of topics") from None
 
 
 def fetch_page(client, agency: str, start: int, rows: int) -> list[dict]:
@@ -68,8 +71,8 @@ def fetch_page(client, agency: str, start: int, rows: int) -> list[dict]:
         params["agency"] = agency
     status, _headers, body = client.get("/solicitations", params)
     if status != 200:
-        raise RuntimeError(f"SBIR.gov answered {status} for the open solicitations")
-    return solicitations_in(body, "SBIR.gov's answer")
+        raise RuntimeError(f"it answered {status} for the open solicitations")
+    return solicitations_in(body, "its answer")
 
 
 def solicitations_in(body, what: str) -> list[dict]:
@@ -282,6 +285,17 @@ def topic_key(solicitation: dict, topic: dict) -> tuple[str, str]:
     """What names a topic once: its solicitation's number and its own."""
     cf = _lb().config
     return cf.plain(solicitation.get("solicitation_number"), 80), cf.plain(topic.get("topic_number"), 60)
+
+
+def own_pages(solicitations: list[dict]) -> dict:
+    """The address of each topic's own page, by :func:`topic_key`: the one it gives when no other topic gives the same (an address
+    that several topics share is a list of them, and names none)."""
+    given: dict = {}
+    for s in solicitations:
+        for t in s.get("solicitation_topics") or []:
+            if t.get("sbir_topic_link"):
+                given.setdefault(t["sbir_topic_link"], set()).add(topic_key(s, t))
+    return {next(iter(keys)): link for link, keys in given.items() if len(keys) == 1}
 
 
 def row_ids(rows: list[dict]) -> list[str]:

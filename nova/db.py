@@ -144,7 +144,7 @@ SHAPES = {
     "source_passages": ('"doc:n"', "doc ref n where text terms tf len"),
     # records
     "records": ('"Type/id"', "type id key kn workflow number number_of subject scope scope_members scope_roles scope_closed data "
-                             "version updated_at words search_parts ix by_model"),
+                             "version updated_at words search_parts ix by_model links_kept"),   # links_kept: a deleted one's links made by hand
     "record_versions": ('"Type/id@version"', "type id version data refs actor run_id via at comment comment_links authors commented"),
     "links": ('"from_ref|rel|to_ref"', "from_ref rel to_ref hand"),
     "titles": ('"Type/id"', "type key"),                 # the title folded, for types with formatted text

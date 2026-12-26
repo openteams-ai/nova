@@ -375,7 +375,7 @@ def test_the_keeper_starts_as_whoever_makes_the_document_so_its_author_discards_
     h.move_record(M(h, "sam"), mine, "discarded", {"discarded_because": "Not needed"})
     assert status(h, mine) == "discarded"
     theirs = ref(doc(h, "sam", "Cover", sp, keeper="rana"))   # an author who does not keep it is told why not
-    with pytest.raises(Denied, match="only the owner or the Document controller group may move it to discarded"):
+    with pytest.raises(Denied, match="only the owner or the Document controller group or the Workshop manager group may move it to discarded"):
         h.move_record(M(h, "sam"), theirs, "discarded", {"discarded_because": "Mine"})
 
 

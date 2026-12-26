@@ -440,12 +440,14 @@ def via_problem(type_of, rt, name: str, of: str) -> str | None:
     return None
 
 
-def via_ids(hub, rt, f: dict, refs: list[str]) -> list[str]:
+def via_ids(hub, rt, f: dict, refs: list[str], where: str | None = None) -> list[str]:
     """The records of ``rt`` (and the types under it) whose field ``f`` names one of ``refs`` (the record a view is
-    of, under its own type and each type above it), read from the links index, each once, in order."""
+    of, under its own type and each type above it), read from the links index, each once, in order. Not one put aside,
+    unless ``where`` (the widget's condition) asks for those."""
     kin = set(hub.family(rt.id))
     found = hub.db.links.find({"to_ref": {"$in": list(refs)}, "rel": f["rel"]}, sort=[("from_ref", 1)])
-    return sorted({x["from_ref"] for x in found if x["from_ref"].partition("/")[0] in kin})
+    named = {x["from_ref"] for x in found if x["from_ref"].partition("/")[0] in kin}
+    return sorted(named if hub.asks_for_gone(rt, where) else named - hub.gone_among(named))
 
 
 def _names(rec: dict, f: dict, refs) -> bool:
@@ -470,7 +472,7 @@ def via_rows(hub, member, w: dict, ctx: dict | None) -> tuple[list[dict], str | 
     hidden = hides_path(hub, member, rt.id, f["path"]) if f.get("path") else None
     if hidden:
         return [], f"needs access to {hidden.get('data_class')} records"
-    got = hub.records.read_many(via_ids(hub, rt, f, refs))
+    got = hub.records.read_many(via_ids(hub, rt, f, refs, w.get("where")))
     return hub.reachable(hub.redact_all(member, [r for r in got.values() if r and _names(r, f, refs)])), None
 
 
@@ -504,9 +506,10 @@ def subtree_refs(hub, w: dict, ctx: dict | None, *, keep=None, cap: int | None =
         kf = krt.field(krt.parent)
         kinds.append((kt, kf["rel"] or krt.parent, keep(kt) if keep else True))
     found: list[str] = []
+    with_gone = hub.asks_for_gone(rt, w.get("where"))
     seen, frontier = {ref}, [ref]
     while frontier and (cap is None or len(found) < cap) and len(seen) < 20000:  # the cap bounds the walk too
-        below = []
+        below, level = [], []
         for kt, rel, ok in kinds:
             for x in hub.db.links.find({"to_ref": {"$in": frontier}, "rel": rel,
                                         "from_ref": {"$regex": f"^{re.escape(kt)}/"}}, sort=[("from_ref", 1)]):
@@ -514,7 +517,9 @@ def subtree_refs(hub, w: dict, ctx: dict | None, *, keep=None, cap: int | None =
                     seen.add(x["from_ref"])
                     below.append(x["from_ref"])
                     if ok:
-                        found.append(x["from_ref"])
+                        level.append(x["from_ref"])
+        gone = set() if with_gone else hub.gone_among(level)   # one put aside is not listed
+        found += [r for r in level if r not in gone]
         frontier = below
     return found
 
@@ -754,7 +759,8 @@ class Pipeline:
     and every type under it (a widget reads the fields the named type has)."""
 
     def __init__(self, hub, member, rt, *, today: str, tz: str = "UTC", rows: dict | None = None,
-                 about: list[str] | None = None, fixed: dict | None = None, via: dict | None = None):
+                 about: list[str] | None = None, fixed: dict | None = None, via: dict | None = None,
+                 where: str | None = None):
         self.hub, self.member, self.rt, self.today, self.tz, self.rows = hub, member, rt, today, tz, rows
         self.fixed = fixed or {}
         self.coll = hub.db.records.c.name
@@ -762,13 +768,13 @@ class Pipeline:
         first: dict = {"type": kin[0] if len(kin) == 1 else {"$in": kin}}
         # what the member may reach under scopes: in the first match, so a record out of reach is never counted, and
         # (below) in each reference followed, so one out of reach reads as a value they need access to
-        self.reach_cond = hub.reach_filter(member, kin)
+        self.reach_cond = hub.there_filter(member, kin, aside=hub.asks_for_gone(rt, where))   # nor what is put aside
         self.hop_reach = hub.reach_filter(member, None)
         if via:  # a view of one record: the records whose field ``via`` names it (the links index says which)
-            first["_id"] = {"$in": via_ids(hub, rt, via, about or [])}
+            first["_id"] = {"$in": via_ids(hub, rt, via, about or [], where)}
         elif about:  # ... or the records about it, by its reference under any type it is
             first["subject"] = {"$in": list(about)}
-        self.stages: list[dict] = [{"$match": {"$and": [first, self.reach_cond]} if self.reach_cond else first}]
+        self.stages: list[dict] = [{"$match": {"$and": [first, self.reach_cond]}}]
         if via and via.get("path"):  # the field is read, to be sure of what a rel shared by two fields of a type says
             held = _walk("$data", via["path"].removesuffix(".*"))
             named = {"$in": [_ref("$$v"), {"$literal": list(about or [])}]}
@@ -1271,7 +1277,7 @@ def records_numbers(hub, member, w: dict, ctx: dict | None = None) -> tuple[dict
     if via and subtree_via(hub, w):  # by its own tree field: the viewed record and everything below it, so the
         about = list(dict.fromkeys([*about, *subtree_refs(hub, w, ctx)]))  # query still carries the reader's reach
     p = Pipeline(hub, member, rt, today=hub.engine.now().date().isoformat(), tz=tz, rows=cols["rows"],
-                 about=about, fixed=scope(ctx), via=via)
+                 about=about, fixed=scope(ctx), via=via, where=w.get("where"))
     try:
         stages = p.build(cols, node)
     except Untranslatable as exc:

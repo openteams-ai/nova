@@ -27,7 +27,7 @@ ACTION_LABELS = {"view": "View", "create": "Create", "edit": "Edit", "delete": "
 HELP = {"view": "Read the records. Whoever may create, edit, delete or move them can read them too.",
         "create": "Make a new record by hand.",
         "edit": "Change the fields of a record.",
-        "delete": "Discard a record: move it to the state where it is gone (no record is ever erased).",
+        "delete": "Delete a record, saying why. It is put aside, never erased, and an administrator can restore it.",
         "move": "Move a record from one state to the next, where no exit of its own list says who."}
 
 

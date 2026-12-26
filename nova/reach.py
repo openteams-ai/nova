@@ -145,7 +145,7 @@ def scope_ref(hub, rec: dict | None, plan: Plan | None = None, _depth: int = 0, 
     owner = schema.ref_of(schema.first(rec, rt.owner["path"])) if rt is not None and rt.owner else None
     if not owner or _depth > 20:
         return None
-    row = hub.db.records.get(owner)
+    row = hub.db.records.get(owner) or hub.db.records.get(hub.resolve_ref(owner) or "")   # (a deleted record names an owner as it was then)
     if not row:
         return None
     if "scope" in row and not strict:

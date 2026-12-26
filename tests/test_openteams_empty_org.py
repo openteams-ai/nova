@@ -8,6 +8,7 @@ from datetime import datetime
 
 import pytest
 
+from builders.openteams import use_standin
 from conftest import quiet, snapshot_hub
 from nova import web_access
 from nova.agents.runner import run_all_local
@@ -26,6 +27,7 @@ def empty(monkeypatch):
     web_access.forget_tools()
     h = snapshot_hub("openteams:empty-org", "openteams", lambda x: x.install("openteams"))
     h.engine._now = NOON
+    use_standin(h)   # the invented topics, in place of SBIR.gov
     return h
 
 
@@ -34,7 +36,7 @@ def person(h, mid, groups=LEAD_GROUPS):
 
 
 def name_the_lead(h, mid):
-    h.db.set_setting("organization_local", {"sbir": {"name": "SBIR", "stand_in": True, "lead": mid}})
+    h.db.set_setting("organization_local", {"sbir": {"name": "SBIR", "lead": mid}})
 
 
 def batches(h):

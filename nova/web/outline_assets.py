@@ -118,7 +118,6 @@ dialog.ot-confirm p{margin:0 0 12px}.ot-confirm .ot-actions{display:flex;gap:8px
 .ot-leaf:hover>.ot-tools,.ot-leaf:focus-within>.ot-tools,.ot-tools:hover,.ot-tools:focus-within,.otree.ot-selecting .ot-tools{opacity:1}
 .ot-node:has(>.ot-tools):has(>details>summary.ot-row:hover,>details>summary.ot-row:focus-within,>.ot-tools:hover,>.ot-tools:focus-within)>details>summary .ot-n{visibility:hidden}
 .ot-pick{width:16px;height:16px;margin:0;cursor:pointer}
-.ot-aside{display:flex;margin:0}
 .ot-moveto,.ot-away{display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--radius-sm);cursor:pointer;
 color:var(--subtle);background:var(--surface);box-shadow:inset 0 0 0 1px var(--border)}
 .ot-moveto svg,.ot-away svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -132,7 +131,7 @@ dialog.ot-picker::backdrop{background:rgba(0,0,0,.35)}
 .ot-picker h2{margin:0 0 8px;font-size:16px;line-height:22px}.ot-picker input[type=search]{width:100%;box-sizing:border-box;margin:0 0 8px}
 .ot-picker select{width:100%;box-sizing:border-box}.ot-picker .ot-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 .ot-note span.ot-line{display:block}
-@media (hover:none){.otree .ot-tools{opacity:1}.otree .ot-row{padding-right:90px}.ot-node:has(>.ot-tools>.ot-aside)>details>.ot-row{padding-right:120px}}
+@media (hover:none){.otree .ot-tools{opacity:1}.otree .ot-row{padding-right:90px}.ot-node:has(>.ot-tools>.ot-away)>details>.ot-row{padding-right:120px}}
 .ot-still .ot-chev::before{transition:none}
 @media (prefers-reduced-motion:reduce){.ot-chev::before{transition:none}}
 """

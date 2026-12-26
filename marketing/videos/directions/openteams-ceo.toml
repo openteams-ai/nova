@@ -32,15 +32,13 @@ track = [
   {name = "Submission", stages = ["Template", "Writing", "Agent review", "With the SME", "Management review", "With document control", "Released, to submit"]},
 ]
 
-# The month's topics come from an export the lead attaches (scene 5), and they are the Navy's: the overlay's stand-in feed is switched
-# off, and the Department of Defense is an agency the organization follows.
+# The month's topics come from an export the lead attaches (scene 5), and they are the Navy's: the Department of Defense is an agency
+# the organization follows.
 [final_org.sbir]
-stand_in = false
 agencies = ["DOD"]
 
 # A rehearsal does the same, with an invented export (fixtures/sbir-export.csv).
 [rehearsal_org.sbir]
-stand_in = false
 agencies = ["DOD"]
 
 # --- the organization: [org], theme, [[people]] and [load] ---

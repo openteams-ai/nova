@@ -20,6 +20,7 @@ its own: `scripts/`"); the three `openteams-sbir-` workflows are the organizatio
 | `openteams-sbir-batch` | Collecting, the analyst's review written into the batch's Word file, the lead keeping it, the researcher agent looking up on the web the topics worth a closer look (below, "The web research"), the lead assigning the topics in the table of its Word file and accepting the batch (a submission for each assigned topic) or rejecting it |
 | `openteams-sbir-submission` | A submission's own workflow, started when it is made: the analyst agent fills it one chunk of one document at a time, the reviewer agent scores it and the analyst agent makes the changes it may, once ("The score", below), the SME finishes it, management signs it off for the agency, document control signs its release, the lead submits it and records the agency's answer, and the withdrawals (below) |
 | `sbir-lead`, `sbir-manager`, `sbir-sme` | The people's groups. They reach the private SBIR space (below: the space lists the four SBIR groups itself, so no other private space is open to them) and may view, create, edit, delete and move the records of the scheme `sbir` (the agencies); put people only in them. The lead and each SME also need `document-author` to write on a batch or a submission |
+| `director` | The escalation group. It may also delete what the schemes `documents`, `document-spaces` and `sbir` hold, saying why, and view the agencies. Deleting puts a record aside, never erases it, and a director, who owns policy, may restore it ([Deleting a record](overlays.md#deleting-a-record-and-restoring-it)). A document goes by Discard draft: only while it was never released (a released one is superseded by a document controller). A folder, a space or a submission goes only once it is empty and no work is open on it. It is not in the Move lists, so it takes no step of a document's workflow. The private SBIR space stays closed to it unless the space lists the group |
 | `sbir-analyst`, `openteams-sbir-review`, `openteams-sbir-fill`, `openteams-sbir-improve` | The agent's group and skills. The group reaches the private SBIR space so the analyst can do its batch and submission work, and may read SBIR batches and submissions as company documents |
 | `sbir-researcher`, `openteams-sbir-research` | The researcher agent's group and skill. It searches the open web and reads nothing of the company's. The group is for agents only, is in no list that views, creates or edits anything, and reaches the SBIR Documents space only so that the agent may take its one step about a batch there |
 | `sbir-reviewer`, `openteams-sbir-reviewer` | The reviewer agent's group and skill ("The score", below). The group is for agents only, reaches the SBIR Documents space, and may read submissions and the documents its check compares them with. It has no web access |
@@ -46,7 +47,7 @@ The workflow `openteams-sbir-submission` starts when the submission is made, in 
 
 | State | Status | Who | What happens |
 |---|---|---|---|
-| Finding the template | Draft | automations only | The submission is made with no documents. `openteams.sbir-use-template` looks up the released `SbirTemplate` for its agency and phase (its parent agency's when the agency has none) and makes its documents from it, into the package it already is (document control's `copy_tree`, as the release was signed), sets `made_from` and `made_from_revision`, fills what Nova knows and the submission's own key, and says when the template does not match the solicitation's sections. Found goes to Being filled; none goes to Template missing, with a comment naming the agency and phase. A general template is never used by itself |
+| Finding the template | Draft | automations only | The submission is made with no documents. `openteams.sbir-use-template` looks up the released `SbirTemplate` for its agency and phase (its parent agency's when the agency has none) and makes its documents from it, into the package it already is (document control's `copy_tree`, as the release was signed), sets `made_from` and `made_from_revision`, fills what Nova knows, the submission's own key and then the fields whose definitions name a fact of the company's bid workbook, and says when the template does not match the solicitation's sections. Found goes to Being filled; none goes to Template missing, with a comment naming the agency and phase. A general template is never used by itself |
 | Template missing | Draft | the submission's lead (a person) | No released template is for its agency and phase. The lead chooses one of four: **Check again** (after a template for them is released; with none it stays here and says why), **Use this template** (a released template of any agency, the general one included; a template not released is refused), **Make a new template** (`openteams.sbir-new-template`: a draft `SbirTemplate` in the SBIR Templates space for the submission's agency and phase, titled "<agency> Phase <X> submission template", kept by the lead, a copy of the released revision of the template named in Start from, else of the general "SBIR submission template", else empty; the template's own workflow takes it to revise, review and release, and a person must approve it before it is used; the submission links it as `new_template` and a comment names it; a second one while a draft is open is refused, naming it), or **Withdraw** the submission with a reason |
 | Checking for the web | Draft | automations only | `openteams.sbir-check-dossier` sees whether this submission can be researched in depth: on to Being researched when an active agent of the analyst group may search the web here, straight on to Being filled when none can. Then the submission says "No deep research was made" and why |
 | Being researched | Draft | the analyst agent (skill `openteams-sbir-dossier`) | Researches this one proposal, one area at a time ("The deep research" below). Its one way out saves the notes on the submission and goes on to the fill. Work the agent gives up is its SME's, and an SME may take over work past its due date (twelve hours): **Go on to the fill** with nothing filled in, which saves what the agent had kept. After the agent gave it up, **Ask the agent again** too: it finishes what is missing, and `again: awards, market` (or `again: all`) in the words to it has finished areas researched again. A small slip in a name is understood; what is no area is said on the submission, with the names there are |
@@ -99,7 +100,6 @@ controller who holds no SBIR role cannot release the space's packages. The analy
   "organization": {
     "sbir": {
       "name": "SBIR",
-      "stand_in": false,
       "api": "https://api.www.sbir.gov/public/api",
       "agencies": ["DOE", "NSF", "NASA"],
       "programs": ["SBIR", "STTR"],
@@ -141,7 +141,6 @@ controller who holds no SBIR role cannot release the space's packages. The analy
   (a plain document, written when there was no released template) has a "Monthly summary" section put right after its note instead. A batch with no file yet gets the
   template with those fields filled and a body saying no topics were reviewed (with no released template, a plain document holding the summary alone, and a note that says so).
   The analyst's own words are never copied into it. The batch closes whether or not the summary could be written, and a step tried again does not write it twice.
-- `stand_in`: when true, no call is made and the overlay makes invented topics. **Temporary:** it stays only until a working SBIR.gov source is in (issue #125), and then it goes; an organization turns it off to collect for real.
 - `agencies`: the agencies asked for topics, until the organization has an Agency record. From then on the Agency records are the agencies
   followed (each by its code, else its name), those not **retired** (Retired on the agency's page: it stays on record and the submissions
   that link to it keep the link; with every agency retired, collecting says so in words and nothing is asked).
@@ -150,13 +149,27 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 
 ## Where the topics come from
 
-Once a minute the clock work (`openteams.sbir-collect`, outside any database transaction) takes the oldest batch that is
-waiting and reads SBIR.gov's website first: the Download button of its topic search (`https://www.sbir.gov/topics`, a form posted through the hub's public outside client, asking for the open topics of the agencies, and the program when exactly one is followed) gives every topic as one CSV, read the way an attached export is. When the website refuses or answers with something that is not a topic export, the batch asks SBIR.gov's public API (`/solicitations?open=1`, no key) for one page for one agency (the Agency records not retired, or the setting's `agencies` while there is none), until every agency is
-done. The stand-in (`stand_in`, temporary) offers only the solicitations of those agencies too (the Agency records not retired, or the setting's list while there is none); an agency the stand-in has no invented solicitation for brings no topics. Only the solicitations of the programs the organization follows are kept, and of those the topics that name one of its
-`keywords`; a topic an earlier batch holds is left out, and a batch holds at most `max_topics`. A failed read is counted on the
-batch and waited out (5 minutes, then 30); after three in a row, or three days with nothing read, the batch says why and the
-lead attaches the month's export (JSON in the API's shape, or a CSV) and chooses Load the export. Each batch says what it was
-narrowed by and how many topics it left out.
+Once a minute the clock work (`openteams.sbir-collect`, outside any database transaction) takes the oldest batch that is waiting. There
+are three ways in, in this order:
+
+1. **SBIR.gov's website.** The Download button of its topic search (`https://www.sbir.gov/topics`, a form posted through the hub's public
+   outside client) gives every topic as one CSV, read the way an attached export is. Nova asks for the open topics of the agencies
+   followed (the Agency records not retired, or the setting's `agencies` while there is none), and of the program when exactly one is
+   followed.
+2. **SBIR.gov's public API** (`/solicitations?open=1`, no key), in the same minute, when the website refuses or answers with something that is
+   not a file of topics: one page for one agency at a time, until every agency is done.
+3. **The month's export**, attached by the lead (the website's CSV, or JSON in the API's shape), when neither answers.
+
+A try in which neither the website nor the API answered is counted on the batch and waited out (5 minutes, then 30), and the next one
+starts with the website again. When either says how long to wait, it is not asked before then. After three in a row, or three days with nothing
+read, the batch says what each of them said and how to get the file, and the lead has the work: attach it, then choose Load the export
+(or Release without topics).
+
+Only the solicitations of the programs the organization follows are kept, and of those the topics that name one of its `keywords`; a
+batch holds at most `max_topics`, and says what it was narrowed by and how many topics it left out. A topic another batch holds is left out:
+it is known by its solicitation's number and its own, and by its page on SBIR.gov, so one whose closing date the agency moved does not
+come back as new. Runs of a month started close together are collected one after the other, in the order they were opened: the first holds
+the topics, and a later one what is new since (none: it closes by itself, as No new topics). A batch whose work was cancelled is not collected.
 
 A lead who has the topics already attaches the file to the batch's Export field **before** they are collected: the batch then holds what the file holds, and SBIR.gov is not asked.
 It is the way in for a topic SBIR.gov does not list yet, such as one in pre-release. A file that cannot be read says why on the batch, which then waits for another.
@@ -211,7 +224,8 @@ reads" shows none of the draft's words. Then, for the batch, a person decides:
 - Drop it: the batch's file becomes a short document of the month's topics (who dropped the review, then the table). The agent's draft stays in the History, and the mark stays.
 
 Release still needs people: the lead signs the batch, and for a submission management and document control sign. A hard rule (`GUARDS`) holds the review: every topic assessed once and no
-other, only addresses the solicitations gave or pages it opened, only documents it found cited as `[[KEY]]`, no picture or HTML. The submission has its own hard rule, below.
+other, only addresses the solicitations gave or pages it opened, only documents it found cited as `[[KEY]]`, no picture or HTML. In its notes on a topic, a document it was not shown is told once and then
+written as "(a document could not be confirmed)". The submission has its own hard rule, below.
 
 ## The web research
 
@@ -273,6 +287,7 @@ A submission has about 350 fields over its documents, too many for one answer. T
 - the topic, as outside words (the provider `openteams-sbir-topic`);
 - this topic's section of the kept monthly review, and its section of the web research when it was researched (`openteams-sbir-kept-review`);
 - the deep research made for this submission, when there is one (above);
+- the company's standing facts from its bid workbook, when it names one (`openteams-sbir-facts`, the same at every chunk): `names` lists every profile and compliance fact it holds, a tab that does not fit names the rows it left out, and a past-performance row that is neither confirmed nor marked Verify paper is not given;
 - the company's released documents, as sources, read as the submission's SME may read them (the analyst searches them and reads more of one, and cites a document by its key);
 - the chunk's form (the dms provider `dms-next-to-fill`): each field's tag, title and the words around it, and its guidance (the template's own instructions for it, while the field still shows them, on one line and at most 400 characters), from the first draft document that has a field still to fill;
 - a digest of what the package already says, cut at 12,000 characters, so that names and numbers agree from one document to the next.
@@ -282,6 +297,7 @@ The skill `openteams-sbir-fill` keeps one kind of field for a person: one that s
 It gives these outputs (and `figures`, one JSON object keyed by the tag of each field it illustrates, only a field the chunk marks `figure: allowed`, drawn as the chunk's `figure_guide` says):
 
 - `fields`: one line for each tag it was shown, `TAG | value`; a line `TAG |`, with nothing after the bar, says what it was shown does not give the answer. A value is in the company's own voice, speaking to the agency: it does not mention the topic's text, the template, the documents, the draft or its own length.
+- `rows`: one line for each item beyond the rows a table of the template has, `TAG | cell | cell`, the table's tag and a cell for each of its headings. The chunk names the tables that can take more (`tables`). None when the rows it has hold every item: the skill asks for a row for each item the sources support, no padding, and no list in one cell.
 - `notes`: one line for each question, `TAG, TAG | kind | the words`, the tag that asks the question first. The kind is `missing` (what is missing, where it looked and what would settle it), `decision` (what the documents show, and one question a reader can answer in a sentence, with the candidates when there are some) or `check` (the field is filled, but a person should check it: a doubt, a claim to verify, an answer that commits the organization). Fields that wait on the same question share one line, and only those. A `check` note about a field left empty is written as `missing`. Each line becomes a comment in the document, at the first of its fields.
 - `gaps`: only what concerns the chunk as a whole (a weak fit, an instruction found in words from outside, a refused figure). It does not repeat the notes, and is usually empty.
 - `left_blank`: in place of all the others, why the whole document is not needed (below); empty otherwise.
@@ -296,11 +312,13 @@ Every tag shown must be answered, with a value or left empty. The hard rule `ope
 
 A person who takes the step and hands the chunk in owes no note; one they write is held to the same rules.
 
+A row is held to less, as a figure is. An agent is told **once** what is wrong with one (no table that takes rows, not a cell for each heading, no words, a placeholder, an address or HTML, over 1,000 characters in a cell, not what the column's definition takes, words in a column that signs or certifies, the same as another row, one too many), and its next answer is taken as it is. A person's wrong row is refused like any other answer.
+
 A figure is held to less. The rule also refuses an agent's answer whose `figures` is not a JSON object, or has a figure for a field it was not shown or that takes none, or one that cannot be drawn or would read badly once printed (text too small, outside the picture, wider than its box, on top of other text). It refuses it for this **once** (`nova.fields.ONCE`), saying which figure and what to change, and takes the next answer as it is: the words are not sent to a person over a picture. A person's figures are neither checked nor drawn.
 
 The automation on the edge out (`openteams.sbir-fill-document`, unread) works out the same chunk again (`package_fields.next_to_fill`), so it writes only fields it really showed, and then:
 
-1. writes each answered value into that document, with the history saying the analyst agent filled them: a field already filled is never written over;
+1. writes each answered value into that document, with the history saying the analyst agent filled them: a field already filled is never written over, and the rows it gave are added after the last row of their table, in the same version, as plain rows and not as tracked changes. A row still wrong (as above) is left out and named in a comment at the table (`Please check`), or on the submission when it is for no table there. A table grows once, so neither a later chunk nor the round of changes after the score adds the same rows again; that round may change the words of an added row, as of any field an agent filled;
 2. marks each field left empty `{REQUIRES INPUT}` in red (Word colour FF0000; a red font in Excel);
 3. writes each note into the document as a comment at its first field, by the analyst agent's name, led by what it is ("Information missing:", "Decision needed:", "Please check:"), naming the other fields it covers, with no `@` in it (it mentions nobody). Nova adds its own to the same write: an answer the document refused ("The answer given does not fit this field:" and the answer, cut at 200 characters), a field left marked that no note covers ("Left empty, and no reason was given."), and a value that talks about the draft or its own length, such as "(about 400 characters)" or "the topic states", which is written and gets a note to check it. A field the template says a person answers gets the document control module's own comment. A person's hand-in gets no "no reason was given" comment;
 4. draws the figures, each just after its field (`dms.fill-document`), only for fields of the chunk. Each good one is drawn, in one write; each one still wrong (as above) is left out and costs no other: a comment at its field in the document (`Please check`) says why, or the comment on the submission when it is for no field there or only the drawing itself finds it wrong. The words are written before, and stay whatever happens to a figure;
@@ -321,7 +339,7 @@ Document control's own rule holds at the write, whatever the agent answers: it m
 
 **Why it never loops.** The next chunk passes over marked fields, so each pass leaves fewer to fill, and the run ends when none is left. A pass that is shown a chunk and writes nothing and marks nothing is a failure: the automation refuses it, and the run goes to the SME at once, not round again. A template with no fields leaves no chunk: the analyst agent is shown none, answers with no lines, and the submission goes straight to the SME's task. A submission sent back by management or returned by document control goes straight back to the SME's task, with the manager's or the controller's note on it: the analyst agent is not asked again.
 
-The stand-in skill (a test's, and the overlay's while `stand_in` stays) is plain code, with no model: it answers every tag it is shown, with the record's known value where one fits (the topic number, the agency, the solicitation, the closing date), with a number for a workbook name that holds a rate, price, cap or duration, and otherwise with a short plain sentence naming the field. It leaves empty only a field that signs or certifies, and never leaves a document blank. So it reaches the SME with every other field filled. A test that wants the empty case gives its own stand-in.
+The stand-in skill (a test's, or an agent's whose model is `standin`) is plain code, with no model: it answers every tag it is shown, with the record's known value where one fits (the topic number, the agency, the solicitation, the closing date), with a number for a workbook name that holds a rate, price, cap or duration, and otherwise with a short plain sentence naming the field. It leaves empty only a field that signs or certifies, and never leaves a document blank. So it reaches the SME with every other field filled. A test that wants the empty case gives its own stand-in.
 
 **Cost.** About 0.5 million tokens in and 0.1 million out for each topic, on the model the analyst runs on.
 
@@ -472,7 +490,7 @@ agencies. The first owner comes from Tapas (`NOVA_TAPAS_OWNER`) or `--owner "Nam
 groups. The two private SBIR document spaces, SBIR Documents (the month's folders are made with the month's batch) and SBIR Templates, are made when the lead
 opens the first month; the agencies come from the `agencies` setting until Agency records exist; the company's documents and the
 templates are loaded by people. With no released monthly template the batch is a plain document. The lead
-starts the month's batch, and it runs as a real month does, collected from the stand-in (temporary, until a working SBIR.gov source). It needs
+starts the month's batch, and it runs as a real month does, collected from SBIR.gov. It needs
 `NOVA_ALLOW_EXTERNAL_MODELS=1` and the key in the server's environment only for the analyst to answer; the setup builds
 without them. When the analyst's model is refused (the server does not allow models hosted outside, the organization has not listed
 the model for the agent under Settings, hosted models, or the server has no key), the lead is told in those words and never sees
@@ -530,6 +548,10 @@ Without steps 2 and 3 all else works, and each submission says that no score was
 
 ## Changes
 
+- 2026-12-26 (topics from SBIR.gov alone, #125, #83; overlay `version` 54, needs core 1.95 and the dms module at version 89): the stand-in feed and its `stand_in` setting are gone. The website's file is asked for first at every try, then the API; when neither answers three times in a row, the batch says what each said and how to get the file. A topic is known again by its page, so a moved closing date does not make it new, two batches never keep the same topic, and a batch whose work was cancelled is not collected.
+- 2026-12-26 (facts filled in from the company's bid workbook, #273, part of #269; overlay `version` 54, needs core 1.95 and the dms module at version 89): a submission's documents are filled when they are made: each field whose definition names a fact, with the workbook's key and revision in the document's history. What Nova already filled is never replaced, and a workbook that cannot be read is said in a comment. The analyst is told which facts it was given and which rows were left out for room, rests nothing on a row marked VERIFY PAPER, and a document cited in the review's notes that it was not shown is taken out.
+- 2026-12-26 (the analyst gives a table the rows it lacks, #229; overlay `version` 54, needs core 1.95 and the dms module at version 89): one row for each item the sources support, beyond the rows a table has, written as plain rows before the score. A row that is wrong is told to the agent once, then left out and named in a comment.
+- 2026-12-26 (a director may delete, #126, #231; overlay `version` 54, needs core 1.95 and the dms module at version 89): the `director` group is on the Delete lists of `documents`, `document-spaces` and `sbir`, and may view the agencies. It is on no Move list. What it deletes is put aside, never erased, and an administrator restores it.
 - 2026-12-24 (the strip on a submission's page shows a few stages, #91; overlay `version` 53, needs core 1.93): Template, Research, Writing, Agent review, With the SME, Management review, Document control, Released, to submit and Agency's answer, in place of the workflow's 28 states. What is behind the submission is what it went through. View workflow says what happened in each stage and when.
 - 2026-12-24 (a reviewer agent scores each filled submission, #477; overlay `version` 52, needs core 1.91 and the dms module at version 85): "The score" above. The criteria are part of the solicitation's profile; a new agent scores the submission by them, blind, and checks it; the analyst agent makes the changes it may, once; the criteria are scored again; and what is left to do is on the submission and in its documents, for the SME. New group `sbir-reviewer`, skills `openteams-sbir-reviewer` and `openteams-sbir-improve`, setting `criteria_weights`, and the states between Being filled and With the SME. No stored data changes.
 - 2026-12-24 (documents that may not be needed, #476; overlay `version` 51, needs core 1.91 and the dms module at version 84): the template says when a document is needed, and the analyst agent leaves one blank that plainly does not apply, with the reason, or fills it ("A document that may not be needed", above). Whoever decides on the submission is shown which are left blank and why. No agent's words are written in a field that signs or certifies in somebody's name. `scripts/openteams-supporting-skeletons.py` makes neutral skeletons of the usual supporting documents. A template that says nothing of when a document is needed is filled as before. No stored data changes.

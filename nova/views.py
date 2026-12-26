@@ -689,9 +689,7 @@ def list_states(hub, rt, member) -> list[str]:
     if db is not None and rt.workflow.get("from"):
         kin = [t for t in hub.family(rt.id) if hub.may_read(member, t)]
         if kin:
-            match = {"type": {"$in": kin}}
-            frag = hub.reach_filter(member, kin)  # the workflows of the records they reach, not of all
-            match = {"$and": [match, frag]} if frag else match
+            match = {"$and": [{"type": {"$in": kin}}, hub.there_filter(member, kin)]}  # the workflows of the records they reach, not of all
             cards = [{"meta": {"workflow": w}} for w in db.records.distinct("workflow", match) if isinstance(w, str)]
             if db.records.aggregate([{"$match": {**match, "workflow": None}}, {"$limit": 1}, {"$project": {"_id": 1}}]):
                 cards.append({"meta": {}})  # a record with none follows the type's default
@@ -703,9 +701,7 @@ def list_states(hub, rt, member) -> list[str]:
             if not held:
                 continue
             # one pass over the scope type's records (a project count, not the records that follow them)
-            frag = hub.reach_filter(member, held)
-            for row in db.records.aggregate([{"$match": {"$and": [{"type": {"$in": held}}, frag]} if frag
-                                             else {"type": {"$in": held}}},
+            for row in db.records.aggregate([{"$match": {"$and": [{"type": {"$in": held}}, hub.there_filter(member, held)]}},
                                              {"$group": {"_id": "$data." + f["path"]}}]):
                 w = row["_id"]
                 if w is None:
@@ -1555,16 +1551,17 @@ def rows_for(hub, member: dict, w: dict, ctx: dict | None = None) -> tuple[list[
     if w["source"] == "records":
         if not hub.may_read(member, w["type"]):
             return [], f"needs access to {hub.class_of(w['type'])} records"
+        aside = hub.asks_for_gone(hub.record_type(w["type"]), w["where"])   # what is put aside is in no view but one that asks for it
         if views_query.subtree_via(hub, w):  # a tree by its own tree field: all that is below the one it is of
             rows, note = views_query.subtree_rows(hub, member, w, ctx)
         elif w.get("via"):  # the records whose field names the one the view is of
             rows, note = views_query.via_rows(hub, member, w, ctx)
         elif (ctx or {}).get("about"):  # its subject named by its own type or one above it: each a search
-            rows = [r for ref in ctx["about"] for r in hub.search_records(member, w["type"], limit=None, subject=ref)]
+            rows = [r for ref in ctx["about"] for r in hub.search_records(member, w["type"], limit=None, subject=ref, aside=aside)]
         elif w.get("every_kind"):  # every kind of page in its tree that the member may read, not the type's own alone
-            rows = hub.search_records(member, kinds_base(hub, w["type"]), limit=None)
+            rows = hub.search_records(member, kinds_base(hub, w["type"]), limit=None, aside=aside)
         else:
-            rows = hub.search_records(member, w["type"], limit=None)  # a filter sees only what the member sees
+            rows = hub.search_records(member, w["type"], limit=None, aside=aside)  # a filter sees only what the member sees
         rows = hub.without_patterns(rows)  # what a pattern package holds is its own: not among the records in use
         today = hub.engine.now().date().isoformat()
         rt = hub.record_type(w["type"])
