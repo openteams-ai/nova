@@ -748,3 +748,46 @@ def test_an_action_is_given_a_field_not_the_whole_record(hub):
 def test_a_workflow_that_passes_a_kept_value_is_not_proposed(hub):
     approved(hub, visit_action({"comment": True}))
     a_problem(refused_workflow(hub, visit_flow("{{record.reason_text}}")), "goes only to workshop-service")
+
+
+# -- a new version of an action is checked against the workflows in force that name it
+def in_force(hub, source):
+    wid = json.loads(source)["id"]
+    hub.approve_workflow(M(hub, "rana"), wid, hub.propose_workflow(M(hub, "jo"), source, "x")["version"])
+
+
+def test_a_version_that_would_break_a_workflow_in_force_is_not_approved(hub):
+    approved(hub, customer_action())
+    in_force(hub, workflow())
+    params = json.loads(customer_action())["params"]
+    needs = customer_action(params=[*params, {"name": "last_day", "type": "date", "required": True}])
+    with pytest.raises(Invalid) as e:
+        approved(hub, needs)
+    assert "would break workflows" in str(e.value)
+    assert e.value.problems == ["Run an own action: step tidy: own.tidy needs its parameter 'last_day': Last day"]
+    assert hub.action("tidy")[1]["version"] == 1 and hub.action_versions("tidy")[0]["status"] == "proposed"  # nothing kept
+    assert not [x for x in hub.track.list(limit=5000) if x["action"] == "action.approved" and x["data"]["version"] == 2]
+    # the way to add it: optional first, then the workflow gives it, then required
+    optional = customer_action(params=[*params, {"name": "last_day", "type": "date"}])
+    assert approved(hub, optional, author="sam") == 3
+    doc = json.loads(workflow())
+    doc["start"]["do"][0]["params"]["last_day"] = "{{run.today}}"
+    in_force(hub, json.dumps(doc))
+    assert approved(hub, needs, author="sam") == 4
+
+
+def test_a_version_that_would_carry_a_kept_value_out_is_not_approved(hub):
+    approved(hub, visit_action({"set": ["urgency_reason"]}))
+    in_force(hub, visit_flow("{{record.reason_text}}"))
+    with pytest.raises(Invalid) as e:
+        approved(hub, visit_action({"set": ["urgency_reason"], "comment": True}))
+    a_problem(e.value.problems, "would comment (scheme workshop-visits)")
+    assert hub.action("tidy")[1]["version"] == 1
+
+
+def test_what_was_already_wrong_with_a_workflow_is_not_held_against_a_new_version(hub, monkeypatch):
+    approved(hub, visit_action({"comment": True}))
+    with monkeypatch.context() as m:       # put in force before what a step passes was checked
+        m.setattr(actions, "param_flows", lambda *a: [])
+        in_force(hub, visit_flow("{{record.reason_text}}"))
+    assert approved(hub, visit_action({"comment": True}, summary="In other words")) == 2

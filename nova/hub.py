@@ -11997,7 +11997,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "", alone: str = "") -> dict:
         """A different policy owner approves, and signs the version, its code, the writes it declares and the flows
         between schemes it was allowed (``actions.class_flows``). What is signed is composed here, never given: a
-        ``meaning`` the approver gives is added to it as their own note."""
+        ``meaning`` the approver gives is added to it as their own note. Refused when a workflow in force that names the
+        action would no longer pass its check with this version (a new required parameter, a wider write)."""
         row = self._approvable("action", actor, aid, version, alone)
         try:
             a = actionsmod.check_definition(self, row["source"])
@@ -12009,9 +12010,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 + (f"; and these flows between access schemes: {'; '.join(flows)}" if flows else ""))
         if meaning.strip():
             said += f". My note: {meaning.strip()}"
+        held = self._workflows_broken_by("action", aid)  # what is already wrong with them: not this change's to answer for
         with self.db:
             self._activate("action", actor, aid, version, row, said,
                            extra={"code_sha256": a.code_sha256, "writes": a.declared_writes(), "flows": flows})
+            if broken := [p for p in self._workflows_broken_by("action", aid) if p not in held]:
+                raise Invalid("approving this action would break workflows the organization runs", broken)
         return {"action_id": aid, "version": version}
 
     def withdraw_action(self, actor: dict, aid: str, version: int, reason: str = "") -> None:
