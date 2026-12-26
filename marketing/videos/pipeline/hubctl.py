@@ -272,20 +272,20 @@ def main():
         ref = found["ref"]
         lib = next(m for m in h.pack.modules if m.id == "dms").module.lib.package_fields
         who = h.member(sme)
-        values = {f["key"]: "Stated in the company's released documents (invented)." for d in lib.unfilled_fields(h, ref) for f in d["fields"]}
         wf = "openteams-sbir-submission"
         run = next(r for r in h.engine.runs(record=ref, limit=50) if r["workflow_id"] == wf and r["status"] == "running")
-        if values:   # as the fill dialog's action writes them: in the submission's run (a document's "fields still to fill" is the workflow's to change)
-            lib.fill_package(h, who, ref, values, mark=False, said="Filled by the SME", run_id=run["id"])
-            left = {f["key"]: "1" for d in lib.unfilled_fields(h, ref) for f in d["fields"]}   # a workbook's number cells take no words
-            if left:
+        filled = 0
+        for words in ("Stated in the company's released documents (invented).", "1", h.engine.now().date().isoformat()):   # a workbook's cell may take only a number, or a day
+            left = {f["key"]: words for d in lib.unfilled_fields(h, ref) for f in d["fields"]}
+            if left:   # as the fill dialog's action writes them: in the submission's run (a document's "fields still to fill" is the workflow's to change)
                 lib.fill_package(h, who, ref, left, mark=False, said="Filled by the SME", run_id=run["id"])
+            filled = filled or len(left)
         item = h.db.items.find_one({"run_id": run["id"], "step_id": "finish", "kind": {"$ne": "notice"},
                                     "status": {"$in": ["open", "claimed"]}}, sort="n")
         if item:
             h.engine.complete(who, item["id"], {"outcome": "to-management"}, assign={f"{wf}/manage": manager})
         _due_soon(h, run)
-        print(json.dumps({"filled": len(values), "sent": bool(item)}))
+        print(json.dumps({"filled": filled, "sent": bool(item)}))
     elif a.cmd == "take":
         # args: the submission's key, its SME. When the analyst agent hands its fill to people (it found the documents
         # contradicting each other), the fill task waits with the SME. The SME takes it over: the chunk it was on is
