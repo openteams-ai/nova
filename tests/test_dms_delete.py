@@ -201,12 +201,14 @@ def test_an_export_of_the_organization_keeps_what_was_deleted_and_it_is_restored
     d = ref(doc(h, "sam", "Notes", space(h, "Full"), keeper="sam"))
     h.delete_record(M(h, "rana"), empty, WHY)
     h.delete_record(M(h, "sam"), d, WHY)
+    h._keep_links(empty, [{"from_ref": d, "rel": "beside", "to_ref": empty}])   # a link by hand, kept with the record
     body, _name = seedmod.export(h, M(h, "rana"))
     path = tmp_path / "export.h5"
     path.write_bytes(body)
     other = restore(path, monkeypatch, tmp_path, target())
     assert other.verify()["ok"]
     assert read(other, empty) == read(h, empty) and read(other, d) == read(h, d)
+    assert other.db.records.get(empty)["links_kept"] == h.db.records.get(empty)["links_kept"] != []
     assert not {empty, d} & shown(other)
     assert {r["ref"]: r["why"] for r in other.deleted_records(M(other, "amara"))["rows"]} == {empty: WHY, d: WHY}
     other.restore_record(M(other, "amara"), empty)
