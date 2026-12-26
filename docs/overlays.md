@@ -201,6 +201,8 @@ What an overlay says:
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
   top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (the people page does not offer it to one). Late work of such a group is still taken over by a person of the group its step passes it up to (`escalate_to`). Both together is a problem in the pack.
 - **Words for a module**: `types.<TypeId>` (below).
+- **Handing over to a module**: `hand_over` names definitions of the overlay's own that a module brings now
+  ("Handing definitions over to a module" below).
 - **Leaving out of a module**: `leave_out` names workflows (and the types and views that exist only for them) of the modules it
   uses that this organization never installs (below).
 - **Connectors**: `"connectors": ["mailbox"]`, or `"connectors": {"mailbox": {...}}` with the connector's settings (below).
@@ -618,6 +620,63 @@ overlay's list that was brought back here stays in use, and an overlay upgrade n
 says the same simply makes the change redundant, and it is dropped). The overlay's own entries show, under **Workflows**, **Record
 types** and **Views** (Define), as *Not used here*, *from the organization's pack*, with a button to use one again; what was
 said here shows as *set here*. A module upgrade does not propose what is not used here, however it was said.
+
+### Handing definitions over to a module (`hand_over`)
+
+Sometimes what one organization wrote for itself turns out to be worth sharing: its types, workflows, skills and views move
+into a module, and its overlay requires that module instead of holding the files. `hand_over` in the overlay's `pack.json`
+(core contract 1.94) says which definitions the module brings now, so that the organization keeps its records and the work
+under way. A list, one table for each module:
+
+```json
+"requires": ["dms", "matters"],
+"hand_over": [
+  {"to": "matters",
+   "types": ["Matter", "MatterNote"],
+   "schemes": ["matters"],
+   "names": {"acme-matter-": "matters-", "acme.matter-": "matters."}},
+  {"to": "dms", "types": ["DocumentSpace"], "workflows": ["dms-page-changed"]}
+]
+```
+
+- `names` says how ids begin now: `acme-matter-review` becomes `matters-review` when the module has it under that name.
+  Every workflow, skill, block and view it renames is handed over without being listed. A record type keeps its id, so
+  records, keys, signatures and links are not touched.
+- `types`, `workflows`, `skills`, `blocks` and `views` name what is handed over **without** a new name. `schemes` are the access
+  schemes the module defines now; the organization's lists on them stay.
+- A module the organization already runs can be named too: that gives back a definition the overlay had replaced (the second
+  table above), and the module's own text is in force again.
+
+**What the upgrade does.** `nova overlay review` and `upgrade`, by two policy owners, as for any overlay upgrade, all of it in one
+transaction: it installs the module, renames every version of what is renamed (version numbers stay, each version's seal is
+checked before and written anew after, and the text as it was approved is kept beside it), and says the new names in runs and
+their work, access lists, agents' skills and settings. Runs under way go on at the step and the version they were at. Then the
+module's text is put in force. Where the organization had changed a definition itself, its own text stays in force and the
+module's is proposed; what it had retired stays retired. History is not rewritten: the track says the old names, and a
+link to a workflow, view or skill under its old id still opens it.
+
+**It is refused, before anything is written**, while a change to one of these definitions, to an agent's skills or to an
+access list waits for approval (decide it first), when the module already uses an id for something else, when a workflow
+under way names something the module does not have, and when the organization itself changed a replaced definition that is
+to be given back.
+
+**Order of work.** The module's code is reviewed by a policy owner like any module's (`nova module review matters`). **Stop Nova
+before the upgrade and start it again after**: a server that is running still holds the code and the names from before. Keep an
+export from before the upgrade. `hand_over` can stay in the overlay afterwards: what was handed over once is not handed over
+again, and an organization that starts with the new overlay has nothing to hand over.
+
+#### Groups a module names (`needs_groups`)
+
+A module defines no groups, but its code or its skills may have to name some. It lists them in `module.json`, and an
+organization that installs it defines a group under each of these ids, with a name, people and lists of its own:
+
+```json
+"module": {"id": "matters", "needs_groups": [
+  {"id": "reviewers", "name": "Reviewers", "description": "Review a matter before it is closed.", "people_only": true}]}
+```
+
+`people_only` and `agents_only` are optional. Installing the module, and reading an overlay that requires it, is refused in words
+that name the group, what it is for and which module needs it, until the organization has it.
 
 #### Dropping a workflow the overlay itself defines
 

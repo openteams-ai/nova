@@ -71,7 +71,9 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
   clock work (`TICKS`), `Hub.outside`, the action `record.advance`, and work for an agent that reads outside words: a step's
   `internet`, an automation's `unread`, and the literal `OUTSIDE` and `UNREAD` tables). Write the least version that has what
   the module uses.
-- A module names no groups and gives no lists: the organization's overlay names its groups and lists them in `access`. `everyone` is every person (never an agent) and is named in an overlay's lists, not defined.
+- A module defines no groups and gives no lists: the organization's overlay defines its groups and lists them in `access`. If the module's
+  code or a skill must name a group, list it in `needs_groups` of `"module"` (id, name, description, and `people_only` or
+  `agents_only`; core 1.94): the module is refused, in words, until the organization has a group of that id. `everyone` is every person (never an agent) and is named in an overlay's lists, not defined.
 - `extends/` only adds lists of objects. It never changes or removes anything; a workflow extension adds states, edges,
   work on an existing state (`"state": "<id>"`), or automations on an existing edge (`"edge": "<id>"`); a type extension
   adds fields, checks, links and widgets (`extends/types/<Type>.json`), a view extension widgets. The hub marks what a
