@@ -225,3 +225,24 @@ def test_send_for_review_warns_of_the_field_list_with_the_list_and_still_moves(d
     assert "plan__extra has no definition" in said[1] and "intro__goal is in the field list, but no document holds it." in said[2]
     h.update_record(M(h, "sam"), tref, {"status": "review"})   # it warned and did not refuse
     assert status(h, tref) == "review"
+
+
+def test_the_send_dialog_on_the_template_s_page_shows_the_field_list_s_warning(dms):
+    """A template is sent for review from its own page, whose dialog is the record's move and not the step's form: it says what the
+    step warns of too, above the form. Undo: leave the step's warning out of ``_move_page`` and nobody who sends it there sees it."""
+    from nova.web.server import App
+    from test_web import token
+    h = dms
+    tref, docs = template_of(h, Cover=[goal(), name()])
+    app, sam = App(h, dev=False), {"authorization": f"Bearer {token(h, 'sam')}"}
+
+    def dialog(to="review"):
+        code, _, body = app.handle("GET", f"/records/{tref}/move?to={to}", sam, b"")[:3]
+        assert code == 200
+        return body.decode()
+    page = dialog()
+    said = page.split("step-warning", 1)[1].split("</div>", 1)[0]
+    assert "2 fields; 2 without a definition" in said and f"intro__goal has no definition (in {h.key_of(docs['Cover'])} Cover)." in said
+    assert page.index("step-warning") < page.index("Send for review</button>")   # read before it is sent
+    refresh(h, tref)
+    assert "step-warning" not in dialog()   # nothing to say: nothing is shown

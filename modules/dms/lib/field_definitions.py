@@ -6,7 +6,8 @@ so a field used in several of the template's documents is defined once. The head
 column the sheet has not is left blank; one it has that is not listed is ignored):
 
 ========================  =====================================================================================================
-Tag                       the field's tag in the Word documents, or its ``fill_`` name in a workbook without ``fill_``
+Tag                       the field's tag in the Word documents, or its ``fill_`` name in a workbook or a presentation without
+                          ``fill_`` (case and a leading ``fill_`` are ignored, as filling ignores them)
 Title                     what the field is called to a person
 What goes in it           what a good answer contains
 Example                   an answer to learn from
@@ -56,6 +57,11 @@ _LEAST = re.compile(rf"(?:at\s+least|min(?:imum)?)\s*({_NUMBER})", re.I)
 _MOST = re.compile(rf"(?:at\s+most|max(?:imum)?)\s*({_NUMBER})", re.I)
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}\b)")
 _CACHE: dict[str, tuple[dict, list[str]]] = {}
+
+
+def _folded(tag) -> str:
+    """A tag as filling compares it (``package_fields.definition_of``): case ignored, a leading ``fill_`` left off."""
+    return lib.package_fields._folded(tag)   # noqa: F821 - lib/package_fields.py
 
 
 def _words(text) -> str:
@@ -164,8 +170,8 @@ def read(data: bytes) -> tuple[dict[str, dict], list[str]]:
     """The definitions in a workbook: ``({tag: definition}, problems)``. A definition is ``{tag, title, what, example, kind
     ("" when the sheet gives none), limit (None, ``{"characters": n}``, ``{"words": n}`` or ``{"min": a, "max": b}``),
     limit_text, choices, required, by ("agent" or "person"), source, used_in, remark, row}``. Each problem is a sentence naming
-    the row and its tag; a row with a problem is left out, and a tag given twice keeps its first row. Nothing is raised for a
-    file that is no workbook or has no Tag column: that is a problem too."""
+    the row and its tag; a row with a problem is left out, and a tag given twice (``rate`` and ``Fill_Rate`` are one) keeps its
+    first row. Nothing is raised for a file that is no workbook or has no Tag column: that is a problem too."""
     flat = lib.office_flip   # noqa: F821 - lib/office_flip.py
     try:
         book = lib.xlsx_fill.Book(data)   # noqa: F821 - lib/xlsx_fill.py
@@ -185,11 +191,10 @@ def read(data: bytes) -> tuple[dict[str, dict], list[str]]:
                 if any(_cell(book, sheet, r, c) for c in cols.values()):
                     problems.append(f"Row {r}: it has no tag, so it defines no field.")
                 continue
-            if tag in seen:
-                problems.append(f"Row {r} ({tag}): the tag is defined again, as it is in row {seen[tag]}: each tag is "
+            if (first := seen.setdefault(_folded(tag), r)) != r:
+                problems.append(f"Row {r} ({tag}): the tag is defined again, as it is in row {first}: each tag is "
                                 f"defined once, so this row is left out.")
                 continue
-            seen[tag] = r
             definition, bad = _row(book, sheet, r, cols)
             problems += bad
             if not bad:
@@ -287,7 +292,8 @@ def value_problems(definition: dict, words) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------ the template's own fields
-# what a control is, in words, the kind its tag is guessed to be, and the kinds it can take (what is written into it is text)
+# what a control is, in words, the kind its tag is guessed to be, and the kinds it can take (what is written into it is text).
+# ``cell`` and ``shape`` in a name say it is a workbook's or a presentation's: the others are Word's
 CONTROLS = {
     "plain-text": ("a plain text field", "text", {"text", "narrative", "number", "date"}),
     "rich-text": ("a rich text field", "narrative", {"text", "narrative", "number", "date"}),
@@ -298,12 +304,15 @@ CONTROLS = {
     "number cell": ("a number cell", "number", {"number"}),
     "date cell": ("a date cell", "date", {"date"}),
     "cell range": ("a table of cells", "narrative", {"text", "narrative"}),
+    "text shape": ("a text shape", "narrative", {"text", "narrative", "number", "date", "choice"}),   # each line a paragraph
 }
 SHOWN_KINDS = {"text": "short text", "narrative": "narrative", "number": "number", "date": "date", "choice": "choice"}
 UNUSED = "Unused: no document of the template holds this field."
 FILE_NAME = "Field definitions.xlsx"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 LISTED = 30   # problems a warning lists before it says how many more there are
+# what Word itself shows in a new control: nobody wrote it, so it says nothing of what goes in the field
+_STOCK = re.compile(r"(?:click(?: or tap)?(?: here)? to enter (?:text|a date)|choose an item)\.?", re.I)
 _ITEM = re.compile(r'<w:listItem\b[^>]*?w:(?:displayText|value)="([^"]*)"')
 _COLUMNS = [("tag", "Tag", 22), ("title", "Title", 26), ("what", "What goes in it", 50), ("example", "Example", 30),
             ("kind", "Kind", 14), ("limit", "Limit", 14), ("choices", "Choices", 24), ("required", "Required", 11),
@@ -320,10 +329,15 @@ def _scan(data: bytes, ext: str) -> list[dict]:
             xml = flat.xml_text(zf, part) or ""
             for c in wc.scan(xml):
                 if wc.is_field(c):
+                    shown = lib.package_fields.trimmed(unescape(c.shown)) if wc.state(c) == "guidance" else ""   # noqa: F821
                     out.append({"tag": c.tag, "title": (c.alias or c.tag).strip(), "kind": c.kind,
-                                "guidance": lib.package_fields.trimmed(unescape(c.shown)) if wc.state(c) == "guidance" else "",   # noqa: F821
+                                "guidance": "" if _STOCK.fullmatch(shown) else shown,
                                 "choices": [unescape(i).strip() for i in _ITEM.findall(c.props)
                                             if i.strip() and i != "Choose an item."]})
+    elif ext in ("pptx", "potx"):
+        for fd, _ in lib.pptx_fill.field_states(data):   # noqa: F821
+            out.append({"tag": fd["key"], "title": lib.templates.field_title(fd["key"]), "kind": "text shape",   # noqa: F821
+                        "guidance": lib.package_fields.trimmed(fd["guidance"]), "choices": []})   # noqa: F821
     else:
         for fd, _ in lib.xlsx_fill.field_states(data):   # noqa: F821
             out.append({"tag": fd.alias, "title": fd.title, "kind": "cell range" if fd.is_range else f"{fd.kind} cell",
@@ -334,13 +348,13 @@ def _scan(data: bytes, ext: str) -> list[dict]:
 def template_fields(hub, tpl: str) -> tuple[dict[str, dict], list[str]]:
     """The fill-in fields of every document of the template ``tpl`` as it stands now, by tag, in the order the documents hold them:
     ``{tag: {title, guidance, choices, docs: [name], keys: [key], seen: [(control, name)]}}``, and the notes for a file that
-    could not be read. A Word field is a content control with a tag, a workbook's a ``fill_`` name; a tag that is in several
-    documents is one field."""
-    out, notes = {}, []
+    could not be read. A Word field is a content control with a tag, a workbook's a ``fill_`` name, a presentation's a text shape
+    with such a name; a tag that is in several documents is one field."""
+    out, notes, spelled = {}, [], {}
     for ref, doc in lib.package_fields.package_documents(hub, tpl):   # noqa: F821
         att = doc.get("file") if isinstance(doc.get("file"), dict) else None
         ext = lib.templates._ext(att) if att else ""   # noqa: F821
-        if ext not in ("docx", "dotx", "xlsx", "xltx") or not att.get("blob"):
+        if ext not in ("docx", "dotx", "xlsx", "xltx", "pptx", "potx") or not att.get("blob"):
             continue
         name, key = lib.package_fields._named(hub, ref, doc), hub.key_of(ref) or ref   # noqa: F821
         got = hub.db.get_file(att["blob"])
@@ -352,7 +366,8 @@ def template_fields(hub, tpl: str) -> tuple[dict[str, dict], list[str]]:
             notes.append(f"{name} could not be read, so its fields are not listed.")
             continue
         for f in found:
-            one = out.setdefault(f["tag"], {"title": f["title"], "guidance": "", "choices": [], "docs": [], "keys": [], "seen": []})
+            tag = spelled.setdefault(_folded(f["tag"]), f["tag"])   # as the first document spells it
+            one = out.setdefault(tag, {"title": f["title"], "guidance": "", "choices": [], "docs": [], "keys": [], "seen": []})
             one["guidance"] = one["guidance"] or f["guidance"]
             one["choices"] = one["choices"] or f["choices"]
             if name not in one["docs"]:
@@ -363,24 +378,49 @@ def template_fields(hub, tpl: str) -> tuple[dict[str, dict], list[str]]:
     return out, notes
 
 
-def _raw(data: bytes | None) -> tuple[dict[str, str], dict[str, tuple[int, dict]]]:
-    """The workbook's headers (``{column key: header as written}``) and its rows by tag (the first of a tag): ``{tag: (row,
-    {column key: text})}``, bad rows too. Nothing for a file with no Tag in its first row."""
+def _kinds(f: dict) -> list[str]:
+    """The kinds of control a field is, once each, in the order its documents hold them (keys of :data:`CONTROLS`)."""
+    return list(dict.fromkeys(k for k, _ in f["seen"]))
+
+
+def _fits_all(kinds: list[str]) -> set[str]:
+    """The kinds of answer that every one of these controls can take."""
+    return set.intersection(*(CONTROLS[k][2] for k in kinds))
+
+
+def _disagree(kinds: list[str]) -> bool:
+    """Whether these controls of one tag are no one field: two kinds of them in files of one sort (a plain text field and a date
+    field in two Word documents), or no kind of answer that all of them take. A field shared by a Word document, a workbook and a
+    presentation is a control, a cell and a shape, so between files of different sorts only what they take is compared."""
+    sorts = {"workbook" if "cell" in k else "presentation" if "shape" in k else "Word" for k in kinds}
+    return len(kinds) > len(sorts) or not _fits_all(kinds)
+
+
+def _where(f: dict, kinds: list[str]) -> str:
+    """Which documents hold a field as each of these controls, in words: ``a date field in DOC-6 Plan and a date cell in DOC-8 Costs``."""
+    return " and ".join(f"{CONTROLS[k][0]} in {', '.join(n for kk, n in f['seen'] if kk == k)}" for k in kinds)
+
+
+def _raw(data: bytes | None) -> tuple[dict[str, str], dict[str, tuple[int, dict]], int]:
+    """The workbook's headers (``{column key: header as written}``), its rows by tag as written (the first of a tag): ``{tag:
+    (row, {column key: text})}``, bad rows too, and the number of its last row that holds anything (one with no tag or a tag given
+    again too). Nothing for a file with no Tag in its first row."""
     if not data:
-        return {}, {}
+        return {}, {}, 1
     try:
         headers, rows = lib.xlsx_write.read_rows(data)   # noqa: F821
     except (lib.office_flip.OfficeError, zipfile.BadZipFile, OSError, ValueError, KeyError):   # noqa: F821
-        return {}, {}
+        return {}, {}, 1
     keys = {h: HEADERS[_words(h)] for h in headers if _words(h) in HEADERS}
     if "tag" not in keys.values():
-        return {}, {}
-    out = {}
+        return {}, {}, 1
+    out, seen = {}, set()
     for n, cells in rows:
         row = {keys[h]: v for h, v in cells.items() if h in keys}
-        if row.get("tag") and row["tag"] not in out:
+        if row.get("tag") and _folded(row["tag"]) not in seen:
+            seen.add(_folded(row["tag"]))
             out[row["tag"]] = (n, row)
-    return {k: h for h, k in keys.items()}, out
+    return {k: h for h, k in keys.items()}, out, max([n for n, _ in rows] + [1])
 
 
 def _definitions_file(hub, rec: dict) -> bytes | None:
@@ -393,26 +433,26 @@ def report(hub, tpl: str, data: bytes | None = None) -> dict:
     """What is wrong with a template's field list now. ``data``: the workbook to read (the template's own as it stands when none).
     ``{fields, notes, undefined, unused, conflicts, bad, rows}``: ``fields`` the template's fields (:func:`template_fields`),
     ``undefined`` the tags with no row or a row that says nothing of what goes in it, ``unused`` the rows no document holds,
-    ``conflicts`` each in words (a tag that is a different kind of field in different documents, or defined as a kind a field
+    ``conflicts`` each in words (a tag that is no one field in its documents, :func:`_disagree`, or defined as a kind a field
     of it cannot take), ``bad`` the rows :func:`read` refused, in words."""
     fields, notes = template_fields(hub, tpl)
     if data is None:
         data = _definitions_file(hub, hub.records.read(*tpl.split("/", 1)) or {})
     defined, bad = read(data) if data else ({}, [])
-    _, rows = _raw(data)
-    undefined = [t for t in fields if t not in rows or not rows[t][1].get("what")]
-    unused = [t for t in rows if t not in fields]
+    _, rows, _ = _raw(data)
+    says_what = {_folded(t) for t, (_, row) in rows.items() if row.get("what")}
+    undefined = [t for t in fields if _folded(t) not in says_what]
+    held = {_folded(t) for t in fields}
+    unused = [t for t in rows if _folded(t) not in held]
+    kind_of = {_folded(t): d["kind"] for t, d in defined.items()}
     conflicts = []
     for tag, f in fields.items():
-        kinds = list(dict.fromkeys(k for k, _ in f["seen"]))
-        if len(kinds) > 1:
-            says = " and ".join(f"{CONTROLS[k][0]} in {', '.join(n for kk, n in f['seen'] if kk == k)}" for k in kinds)
-            conflicts.append(f"{tag} is {says}: one tag is one kind of field, so give each its own tag.")
-        want = (defined.get(tag) or {}).get("kind") if len(kinds) == 1 else None   # said once: a tag of two kinds is that conflict
-        cannot = [(k, n) for k, n in f["seen"] if want and want not in CONTROLS[k][2]]
-        if cannot:
-            conflicts.append(f"{tag} is defined as {SHOWN_KINDS[want]}, which {CONTROLS[cannot[0][0]][0]} in "
-                             f"{', '.join(dict.fromkeys(n for _, n in cannot))} cannot take.")
+        kinds = _kinds(f)
+        want = kind_of.get(_folded(tag))
+        if _disagree(kinds):   # said once: a tag that is no one field is that conflict, whatever its row says
+            conflicts.append(f"{tag} is {_where(f, kinds)}: one tag is one kind of field, so give each its own tag.")
+        elif want and (cannot := [k for k in kinds if want not in CONTROLS[k][2]]):
+            conflicts.append(f"{tag} is defined as {SHOWN_KINDS[want]}, which {_where(f, cannot)} cannot take.")
     return {"fields": fields, "notes": notes, "undefined": undefined, "unused": unused, "conflicts": conflicts, "bad": bad,
             "rows": rows, "has_file": data is not None}
 
@@ -444,7 +484,9 @@ def warning(hub, tpl: str) -> list[str]:
 
 
 def _row_for(tag: str, f: dict) -> dict:
-    kind = CONTROLS[f["seen"][0][0]][1]
+    kinds = _kinds(f)
+    fits = _fits_all(kinds)   # a field shared with a workbook's number cell is a number, though a Word field takes any text
+    kind = next((k for k in (CONTROLS[c][1] for c in kinds) if k in fits), CONTROLS[kinds[0]][1])
     return {"tag": tag, "title": f["title"], "what": f["guidance"], "kind": SHOWN_KINDS[kind],
             "choices": "; ".join(f["choices"]) if kind == "choice" else "", "required": "yes", "by": "agent",
             "used_in": "; ".join(f["keys"])}
@@ -468,20 +510,20 @@ def refresh(hub, tpl: str) -> tuple[bytes | None, dict, int]:
                  if k in ("kind", "required", "by") else {})} for k, h, w in _COLUMNS],
             [[r.get(k, "") for k, _, _ in _COLUMNS] for r in rows])
         return made, report(hub, tpl, made), len(rows)
-    headers, rows = _raw(data)
+    headers, rows, last = _raw(data)
     if "tag" not in headers:
         raise ValueError("The field list's first row does not name its columns (Tag, Title, What goes in it, ...): put them back "
                          "there, then refresh it.")
-    edits, first = {}, max([n for n, _ in rows.values()] + [1]) + 1
-    nxt = first
+    mine, have = {_folded(t): f for t, f in fields.items()}, {_folded(t) for t in rows}
+    edits, nxt = {}, last + 1
 
     def put(row: int, key: str, value: str) -> None:
         if key in headers:
             edits[(row, headers[key])] = value
     for tag, (n, cells) in rows.items():
-        if tag in fields:
-            if "used_in" in headers and cells.get("used_in", "") != "; ".join(fields[tag]["keys"]):
-                put(n, "used_in", "; ".join(fields[tag]["keys"]))
+        if (f := mine.get(_folded(tag))):
+            if "used_in" in headers and cells.get("used_in", "") != "; ".join(f["keys"]):
+                put(n, "used_in", "; ".join(f["keys"]))
             if cells.get("remark", "").startswith(UNUSED):
                 put(n, "remark", cells["remark"][len(UNUSED):].strip())
         else:
@@ -490,12 +532,12 @@ def refresh(hub, tpl: str) -> tuple[bytes | None, dict, int]:
             if "remark" in headers and not cells.get("remark", "").startswith(UNUSED):
                 put(n, "remark", f"{UNUSED} {cells.get('remark', '')}".strip())
     for tag, f in fields.items():
-        if tag not in rows:
+        if _folded(tag) not in have:
             for key, value in _row_for(tag, f).items():
                 put(nxt, key, value)
             nxt += 1
     made = lib.xlsx_write.set_cells(data, edits) if edits else None   # noqa: F821
-    return made, report(hub, tpl, made or data), nxt - first
+    return made, report(hub, tpl, made or data), nxt - last - 1
 
 
 def act_refresh(engine, run, step, params, actor):

@@ -4729,6 +4729,8 @@ class RecordPages:
         ver = e(str((rec.get("meta") or {}).get("versionId", "")))
         said = self.move_confirm(rt, t, rec) if t else ""  # what follows the move, as the type says it
         does = (f'<p class="muted">This is the step “{e(m["does"])}”.</p>' if m.get("does") else "")
+        if m.get("does") and (opened := hub.open_step(rt, ref)):  # what that step warns of, here as in its own dialog
+            does += self.step_warning(me, opened[0], opened[2])
         body = (f'<div data-modal-body>{err}<p>{e(hub.short_title(rec))}: from {here} to '
                 f'{e(self._state_in_text(to, rt))}.</p>{does}'
                 + (f'<p class="move-follows">{e(said)}</p>' if said else "") +
