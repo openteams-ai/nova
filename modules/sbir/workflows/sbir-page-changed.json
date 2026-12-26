@@ -1,6 +1,6 @@
 {
   "remark": [
-    "The overlay's own version of dms-page-changed (replaced by id): started when the clock's reading of a solicitation page finds that its",
+    "Runs in place of document control's dms-page-changed (SolicitationPage says so): started when the clock's reading of a solicitation page finds that its",
     "text changed. The SBIR lead or manager picked on the record gets the task, with what changed on the record and the SBIR submission",
     "template opened beside it. The person revises the template under document control (Revise, a reason, review, release), then chooses",
     "Updated; or To draft RFP / To final RFP, which also set the page's stage; or No change needed, with a comment.",

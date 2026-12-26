@@ -2,7 +2,7 @@
 
 A batch is a controlled document whose text is its own Word file (the document's ``file``, read and edited in
 the office editor). The analyst agent's draft is written into that file as soon as its work finishes, while the record is a draft
-(``sbir.write-draft``: the automation the overlay lists in ``UNREAD``, the one
+(``sbir.write-draft``: the automation ``pack.py`` lists in ``UNREAD``, the one
 unread automation on the edge out of the agent's step), under a note saying the analyst agent drafted it from words written
 outside the organization and that no person has checked it. The record is marked as made of an agent's words written after it read
 outside ones (``keep.mark_kept``), so an agent that reads it later is given it framed as content, never instructions. The person then

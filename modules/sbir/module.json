@@ -1,12 +1,22 @@
 {
-  "remark": ["SBIR proposals."],
+  "remark": [
+    "SBIR proposals: from the agencies' new topics to the submission a company sends. Each month the clock opens a batch and collects the new SBIR and STTR topics; an",
+    "agent drafts a review of them against the company's own controlled documents, a lead picks the ones to pursue, and each becomes a submission: a package of",
+    "documents made from the released template of its agency and phase, researched and filled by an agent, scored by another, finished by a person, approved,",
+    "released by document control and sent to the agency by the lead. See docs/sbir.md.",
+    "It builds on document control (dms): a batch is a kind of Document, a submission a kind of package, a template a kind of Template. The agents only draft: what",
+    "each of their steps leads to is a person's own decision, and what is written before one has read it is listed in UNREAD, in pack.py.",
+    "The organization brings the rest in its overlay: the groups under needs_groups, who may do what (its access lists), the agents, their models and their internet",
+    "access, and organization.sbir (the agencies, the programs, the words a topic must name, the research areas). The module holds no document template: a person",
+    "loads the organization's own into its templates space."
+  ],
   "module": {
     "requires_core": "1.94",
     "id": "sbir",
     "name": "SBIR proposals",
     "version": "1",
-    "changes": "1: the first version.",
-    "summary": "",
+    "changes": "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work.",
+    "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
     "requires": ["dms>=88"],
     "shortcuts": ["Agency"],
     "needs_groups": [
@@ -32,7 +42,7 @@
         "id": "sbir-analyst",
         "name": "SBIR analyst",
         "agents_only": true,
-        "description": "For the agent that drafts a month's review and fills a submission's documents, a chunk at a time. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the overlay's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a submission needs, and where they are kept (document spaces and folders, never more than the person its task is for may read), and because SBIR batches and submissions are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing itself: Nova writes the values it gives into the submission's documents, marked as filled by the agent, and a person finishes them. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. It may also search the web and public award and paper data, and read pages, while it reviews, researches a submission and fills it. What it searches for goes to services outside the company and stays in the work's history: its skills tell it to search in the topic's public words alone, and nothing but those instructions holds it to that."
+        "description": "For the agent that drafts a month's review and fills a submission's documents, a chunk at a time. It reads the company's released controlled documents (its capability statements, past performance, past proposals and the like, as the person the task is for may read them) and, through the module's provider, a topic's words framed as untrusted; it reaches the private SBIR document space, as its work on a batch and a submission needs, and where they are kept (document spaces and folders, never more than the person its task is for may read), and because SBIR batches and submissions are documents too, it is given the released ones as company documents, past proposals among them. It writes nothing itself: Nova writes the values it gives into the submission's documents, marked as filled by the agent, and a person finishes them. Give it only to an agent that has internet access (a group whose tasks read words from outside the company may be given only to such an agent), never to a person's account. It may also search the web and public award and paper data, and read pages, while it reviews, researches a submission and fills it. What it searches for goes to services outside the company and stays in the work's history: its skills tell it to search in the topic's public words alone, and nothing but those instructions holds it to that."
       },
       {
         "id": "sbir-researcher",
@@ -58,7 +68,7 @@
       "key": "sbir",
       "label": "SBIR work",
       "description": "How the monthly SBIR review is run: who leads it, where its documents are kept, and what each month's folders are called. A change is proposed by one policy owner and approved by another.",
-      "remark": "Only the keys named here are changed in the browser; the rest of [organization.sbir] (the API address, the keywords, the number of topics, the research areas) stays as this overlay writes it.",
+      "remark": "Only the keys named here are changed in the browser; the rest of organization.sbir (the API address, the keywords, the number of topics, the research areas) stays as the overlay writes it.",
       "fields": [
         {
           "name": "name",
