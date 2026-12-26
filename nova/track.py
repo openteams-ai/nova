@@ -223,12 +223,15 @@ class Track:
     def get(self, seq: int) -> dict | None:
         return self.db.events.get(seq) if seq is not None else None
 
-    def list(self, *, run_id: str | None = None, actor: str | None = None, limit: int = 200) -> list[dict]:
+    def list(self, *, run_id: str | None = None, actor: str | None = None, subject: str | None = None,
+             limit: int = 200) -> list[dict]:
         flt: dict = {}
         if run_id:
             flt["run_id"] = run_id
         if actor:
             flt["actor"] = actor
+        if subject:
+            flt["subject"] = subject
         return self.db.events.find(flt, sort=[("_id", DESC)], limit=limit)
 
     def chain(self, seq: int) -> list[dict]:

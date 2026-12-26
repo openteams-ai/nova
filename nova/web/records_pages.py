@@ -5686,8 +5686,10 @@ class RecordPages:
                             f'value="{e(mid)}"><button class="primary" data-confirm="{what} {e(mid)}? You sign it '
                             f'in.">{what}</button></form>')
             elif reviewers == [me["id"]]:
-                buttons += "<p class='muted'>You reviewed it: another policy owner puts it into force.</p>"
-                if not plan["clashes"] and hub.may_approve_alone(me, "you reviewed it"):   # the owner may, alone, with a reason
+                alone = not plan["clashes"] and hub.may_approve_alone(me, "you reviewed it")
+                buttons += ("<p class='muted'>You reviewed it: another policy owner puts it into force"
+                            + (", or you alone, as the organization's owner, with a reason" if alone else "") + ".</p>")
+                if alone:
                     buttons += self._alone_form(
                         me, "/modules" if not installed else f"/modules/{e(mid)}/upgrade",
                         f'<input type="hidden" name="name" value="{e(mid)}">',

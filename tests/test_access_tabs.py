@@ -196,7 +196,7 @@ def test_a_change_proposed_on_the_tab_waits_on_the_page_and_the_second_owner_app
                                                                     ("note", "only the lead edits")]
     code, _, page = _post(app, "una", "/define/types/Job/access", pairs)
     assert code == 200 and b"Proposed" in page and b"Waiting for approval" in page and b"Approve and sign" not in page
-    assert b"You proposed it: another policy owner approves it." in page
+    assert b"You proposed it: another policy owner approves it, or you alone, as the organization's owner" in page
     assert hub.scheme_lists("yardwork")["edit"] != ["yard-lead"]
     code, _, page = _get(app, "finn", "/define/types/Job/access")
     assert b"Approve and sign" in page and b"Who may edit Yard jobs records: Yard lead" in page and b"Proposed by Una" in page

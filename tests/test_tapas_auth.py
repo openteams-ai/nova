@@ -198,6 +198,30 @@ def test_an_unknown_name_leaves_one_access_request_an_admin_admits(hub, tapas_en
         hub.add_member(rana, {"id": "alice-two", "name": "Alice Two", "roles": [], "external_id": ALICE})
 
 
+def test_the_owner_who_admits_a_second_director_is_told_they_may_approve_it_alone_and_does(hub, tapas_env):
+    """The organization's owner starts as the only policy owner under Tapas (issue 121): both group pickers say what they may do
+    alone, and the approval is made on the page, signed through Tapas. An admin who is not the owner is told no such thing."""
+    app, clause = App(hub), "(or you, as the organization's owner, may approve alone)"
+    owner = Viewer(app, who=tapas_id("rana", "sub-rana"))
+    admit_as(hub, "rana", owner.who)
+    Viewer(app).get("/")   # Alice asks to join
+    assert owner.get("/team")[1].count(clause) == 2   # admitting them, and an invite
+    hub.authz.write([("group:workshop-manager", "member", "member:liam")])
+    admit_as(hub, "liam", BOB)
+    seen = Viewer(app, who=BOB).get("/team")[1]
+    assert "Asking to join" in seen and "These wait for a second policy owner:" in seen and clause not in seen
+    assert owner.post(f"/team/access/{ALICE}/admit", {"name": "Alice Example", "roles": ["workshop-director"]})[0] == 303
+    alice = hub.member_by_tapas(ALICE)["id"]
+    assert hub.role_request(alice) and not hub.is_policy_owner(M(hub, alice))
+    history = owner.get(f"/team/{alice}")[1].split('class="member-history"', 1)[1].split("</section>", 1)[0]
+    assert "Access admitted" in history and "Workshop director" in history and "workshop-director" not in history
+    assert owner.post(f"/team/{alice}/approve-roles", {})[0] == 403   # plainly, no: they asked for it
+    assert owner.post(f"/team/{alice}/approve-roles", {"alone": "There is no other director yet"})[0] == 303
+    assert hub.is_policy_owner(M(hub, alice))
+    signed = last_signature(hub, "rana")
+    assert signed["data"]["alone"] == "owner" and signed["data"]["through"]["tapas_id"] == owner.who
+
+
 def test_a_request_can_be_declined_and_it_is_on_the_track(hub, tapas_env):
     app = App(hub)
     Viewer(app).get("/")

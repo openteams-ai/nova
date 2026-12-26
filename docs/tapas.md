@@ -151,8 +151,9 @@ servers to everyone and `setup` to a few. A person on `setup` may propose what t
 takes the shortcut that puts a remarks-only edit into force at once, even for a policy owner; the proposer never
 approves it; and the page says "Proposed from the Tapas chat: a model wrote this for <person>" above its changes. The
 track shows `<kind>.proposed` with `via: "model"` and the client. The chat cannot approve, withdraw, retire, roll back or
-sign. Definitions proposed together are approved once, by a second policy owner who wrote none of them, and come into force
-together or not at all; none is approved alone, and declining one declines all. Each keeps its own `<kind>.proposed` event,
+sign. Definitions proposed together are approved once, by a second policy owner who wrote none of them (or by the
+organization's owner alone, on their page), and come into force together or not at all; none is approved by itself, and
+declining one declines all. Each keeps its own `<kind>.proposed` event,
 with `via: "model"`, the client and the id they share (`together`).
 
 **Tapas tool marks.** Tapas reads `readOnlyHint` only as a first guess: each tool's mode (read, write or off) is the
@@ -189,7 +190,8 @@ and so one card: the first one's `text` is a row, and `together_with` is a row h
 4. **Attesting the client in Nova** (two policy owners, Settings, Connections): for each server the chat may reach (core,
    and the modules', such as dms), a policy owner names the groups or members who may connect and, under Clients, the
    connector's client with where its model runs (`nova-connector | <where the chat's model runs>`), ticks that they
-   checked where it sends what it reads, and asks; a second policy owner approves. No client connects to a server until it
+   checked where it sends what it reads, and asks; a second policy owner approves (or the organization's owner alone, with a
+   reason). No client connects to a server until it
    is named there.
 5. **Each person connects their account once**, in Tapas, Settings, Connected accounts. They must be a member of Nova
    already (an admin added them, or they were admitted through Tapas).

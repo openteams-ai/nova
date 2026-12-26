@@ -720,6 +720,7 @@ fieldset.choices.inline label{display:inline-flex;margin-right:16px}
 /* a single choice is a row of option cards, several are chips: the native input stays (keyboard, screen
    readers, required, posting) but is hidden; the card around it shows the choice */
 fieldset.options{display:flex;flex-wrap:wrap;gap:8px}
+fieldset.options .role-wait-head{flex:0 0 100%;margin:8px 0 0}
 fieldset.options>legend{width:100%;float:left}
 input.opt-input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
 fieldset.options label.radio,label.radio:has(>input.opt-input){position:relative;display:inline-flex;flex-direction:column;

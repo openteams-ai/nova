@@ -60,7 +60,8 @@ restart. What still needs a file, or the command line, is listed after the table
 
 A scheme's lists, a workflow's lists, the organization's lists (policy owner, member admin, break glass), the law, the overlay's own
 settings, listed models and internet addresses are **proposed by one policy owner and approved, signed, by another**, as a record
-type is: the page says in words what approving does, and a second policy owner approves it there or in Your work. Who is in a
+type is: the page says in words what approving does, and a second policy owner approves it there or in Your work (or the
+organization's owner alone, with a reason, as above). Who is in a
 group is changed by a member admin; putting someone into a group on the policy owner or member admin list, or an agent into a group
 on a restricted scheme's lists, waits for a second policy owner. A group is the overlay's own: a module names none, and the
 approved change to a list is the organization's own version, which a later upgrade of the overlay never overwrites (when the upgrade
@@ -245,7 +246,8 @@ Nova holds you to these while you do it:
 
 - The owner is someone other than whoever adds the agent, and must themselves reach whatever the agent's groups
   reach.
-- A group on a restricted scheme's lists waits for a second policy owner when it is given to an agent (`nova member approve-groups`).
+- A group on a restricted scheme's lists waits for a second policy owner when it is given to an agent (`nova member approve-groups`;
+  the organization's owner may approve alone, with `--alone "<reason>"`).
 - Taking a group, a skill or risk away applies at once.
 
 **Design the schemes first.** Permissions are per scheme, never per record type, so the schemes decide what
@@ -344,7 +346,8 @@ A Frame steers an agent, so a list changes as a skill does:
 
 1. A policy owner (or, for one agent, whoever may change its profile) picks a Frame at one version. Nova reads its text and keeps it.
 2. A second policy owner sees the whole text, and what changed since the version given before, and approves it. Taking a Frame
-   away waits for approval too: it may hold a limit.
+   away waits for approval too: it may hold a limit. The organization's owner may approve alone, with a reason, once they have
+   read the text.
 3. From the next step an agent takes, it is given Nova's copy of that text. A step already taken goes on with the Frames it was
    taken with, and the track names each one and its version.
 
@@ -1142,7 +1145,8 @@ To bring a running hub up to an overlay that has gained modules, a connector and
 attaches a `mailbox` connector and has a new agent, `mail-reader`, that sorts what the connector brings):
 
 1. `nova overlay review --as <owner>`, then `nova overlay upgrade --as <another owner>`. Approve what it proposes in the web app, each by
-   a policy owner other than the one who upgraded.
+   a policy owner other than the one who upgraded. (The organization's owner may do both, with `--alone "<reason>"` on the
+   command line or the reason on the page.)
 2. For each module the hub already has that moved on (`nova module plan <id>` says; here `dms`):
    `nova module review`, then `nova module upgrade` by another owner, and approve everything it proposes (the changed types,
    workflows and views it lists) before going on.

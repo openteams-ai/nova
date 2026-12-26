@@ -372,14 +372,22 @@ def test_the_proposer_never_approves_and_a_second_policy_owner_does(hub):
 
 
 def test_a_proposal_from_the_chat_cannot_be_put_in_force_by_its_proposer_whoever_they_are(hub):
-    """Nothing that lets the organization's owner approve alone (issue 188) is for a change a model wrote."""
+    """The author is barred, owner or not. The organization's owner may then approve alone, but only as themselves and with a
+    reason (issue 121, docs/tapas.md): never the chat for them."""
     on(hub)
     out = text_of(propose(hub, "rana", kind="type", id="Visit", ops=BAY))
     row = hub.db.type_versions.get(f"Visit@{out['version']}")
     assert hub.approval_refusal(M(hub, "rana"), row)  # the author is barred, owner or not
     assert not hub.approval_refusal(M(hub, "amara"), row)
     ev = next(e for e in proposed_events(hub, "type") if e["data"]["version"] == out["version"])
-    assert ev["data"]["via"] == "model"  # what any later owner-alone path reads to refuse it
+    assert ev["data"]["via"] == "model"  # the track says a model wrote it, whoever approves
+    with pytest.raises(Denied, match="proposed a change does not approve"):
+        hub.approve(M(hub, "rana"), "type", "Visit", out["version"])
+    with acting.acting_for(hub, M(hub, "rana"), "a-chat") as held, pytest.raises(Denied):
+        hub.approve(held, "type", "Visit", out["version"], alone="the chat asks")
+    assert not hub.record_type("Visit").field("bay")
+    hub.approve(M(hub, "rana"), "type", "Visit", out["version"], alone="the only director")
+    assert hub.record_type("Visit").field("bay")
 
 
 def test_a_person_who_may_not_connect_to_setup_proposes_nothing(hub):
