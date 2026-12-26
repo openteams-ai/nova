@@ -3600,7 +3600,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     # what a policy owner may change on the organization settings page; who the organization is (its id, kind, jurisdiction,
     # privacy law, where its data stays) comes from its pack, and changes only by a reviewed pack upgrade
     ORGANIZATION_EDITABLE = ("name", "code", "timezone", "phone", "email", "address", "website", "escalation_role",
-                         "shortcuts", "office_format", "blank_kinds")
+                         "shortcuts", "office_format", "blank_kinds", "search_seconds")
     # the kinds of office file Nova makes (a new document, an export): Word and Excel, or OpenDocument (U3, the default is Word)
     OFFICE_FORMATS = {"word": "Word and Excel (.docx, .xlsx)", "opendocument": "OpenDocument (.odt, .ods)"}
 
@@ -3621,6 +3621,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if isinstance(got, list) and got and all(k in collabora.BLANK_KINDS for k in got):
             return [k for k in collabora.BLANK_KINDS if k in got]
         return list(self.BLANK_DEFAULTS[self.office_format()])
+
+    # the longest the database may work on one advanced search, in seconds: what an organization that set none has, and the most
+    SEARCH_SECONDS, SEARCH_SECONDS_MAX = 2, 30
+
+    def search_ms(self) -> int:
+        """The longest the database may work on a query (``nova/query.py``), in milliseconds: the organization's
+        ``search_seconds`` setting, else 2 seconds."""
+        v = self.organization.get("search_seconds")
+        ok = isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= self.SEARCH_SECONDS_MAX
+        return 1000 * (v if ok else self.SEARCH_SECONDS)
+
     # what a policy owner proposes and another approves (``propose_setting``): who the organization is in law, and the
     # groups of settings its overlay declares (``settings`` in its pack.json, ``Pack.settings``)
     ORGANIZATION_PROPOSED = ("jurisdiction", "privacy_law", "data_residency")
@@ -3689,6 +3700,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 if len(set(v)) != len(v):
                     raise Invalid("blank_kinds: each kind once")
                 v = [x for x in collabora.BLANK_KINDS if x in v]
+            if k == "search_seconds":  # empty: the default again
+                if v and not (v.isascii() and v.isdigit() and 1 <= int(v) <= self.SEARCH_SECONDS_MAX):
+                    raise Invalid(f"search_seconds: a whole number from 1 to {self.SEARCH_SECONDS_MAX}")
+                v = int(v) if v else None
+                if (v or self.SEARCH_SECONDS) * 1000 != self.search_ms():
+                    clean[k] = v
+                continue
             if k == "escalation_role" and v not in {r["id"] for r in self.roles()}:
                 raise Invalid(f"escalation_role: there is no group {v!r}")
             if k == "blank_kinds":
