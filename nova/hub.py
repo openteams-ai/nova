@@ -60,7 +60,7 @@ from .handover import HandOverMixin
 from .retype import RetypeMixin
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .policy import PolicyMixin
-from .groups import GroupsMixin
+from .groups import GROUPS_SEEN, GroupsMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
@@ -3065,8 +3065,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     @staticmethod
     def _is_grant_tuple(t) -> bool:
         """Whether a tuple is one a pack's access keys give (``_grant_tuples``), not a membership, a sponsor or a
-        starter: a scheme's or an organization's power, or an exit's taker, given to a group."""
-        return bool(_group_of(t[2]) is not None and (
+        starter: a scheme's or an organization's power, or an exit's taker, given to a group. That everyone sees the
+        groups is Nova's own (``groups.GROUPS_SEEN``)."""
+        return bool(_group_of(t[2]) is not None and tuple(t) != GROUPS_SEEN and (
             (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
             or (t[0].startswith("exit:") and t[1] == "taker")))
