@@ -18,6 +18,7 @@ def test_a_tool_a_person_has_and_a_web_agent_has_not_is_refused_to_the_agent_as_
     person = {t["name"] for t in mcp.tools(h, "core", M(h, "priya"))}
     web = {t["name"] for t in mcp.tools(h, "core", M(h, WEB))}
     assert "list_inbox" in person and "list_inbox" not in web
+    assert "query_records" in person & web  # it only reads
     assert not ask(h, "priya", "list_inbox").get("error")  # the control: a person is given it
     said = ask(h, WEB, "list_inbox")  # it exists, for someone else: told so, as the result of the call
     assert "error" not in said and said["result"]["isError"] is True

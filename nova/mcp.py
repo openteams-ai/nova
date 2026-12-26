@@ -40,7 +40,7 @@ import threading
 from collections import OrderedDict
 
 from . import fields as fieldmod
-from . import acting, keep, schema, sources, visibility, web_access
+from . import acting, export, keep, query, schema, sources, visibility, web_access
 from . import views as viewmod
 from .db import utcnow
 from .hub import Conflict, Denied, HubError, Invalid, NotFound
@@ -699,6 +699,22 @@ def _core_tools(member: dict) -> list[dict]:
          "inputSchema": _obj({"key": {"type": "string", "maxLength": 20, "description": "a key, like ENG-12"}},
                              ["key"]),
          "annotations": {**READ, "title": "Find by key"}, "_call": ("key", None)},
+        {"name": "query_records", "title": "Find records by a query",
+         "description": "Find records of any type you may read by a query over their fields, as the advanced search page "
+                        "does: type = Task AND state = \"In review\" AND due <= today + 7d ORDER BY due. Conditions are joined "
+                        "by AND, OR and NOT, with brackets. Operators: = != < <= > >=, in (a, b), not in (a, b), is empty, is "
+                        "not empty, text ~ \"words\", in folder \"name\", under \"name\". type, key, state, updated and text "
+                        "are of every type; for any other field name the type first. Values: me, myGroups(), today, today - 7d, "
+                        "startOfWeek(), startOfMonth(), endOfMonth(), 2026-01-31, or words in quotes. Gives each record's ref, "
+                        "key, title and state, the columns asked for, and how many there are in all. A query that cannot be "
+                        "read is an error that says what is wrong and at which character.",
+         "inputSchema": _obj({"query": {"type": "string", "maxLength": query.MAX_QUERY, "description": "the query"},
+                              "columns": {"type": "array", "items": {"type": "string", "maxLength": 100},
+                                          "description": "fields of the type to give of each record, by name"},
+                              "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": 25},
+                              "offset": {"type": "integer", "minimum": 0, "maximum": 1000000, "default": 0,
+                                         "description": "how many to pass over: the next page"}}, ["query"]),
+         "annotations": {**READ, "title": "Find records by a query"}, "_call": ("query", None)},
         {"name": "sources_search", "title": "Search documents",
          "description": "Search the words of the documents and records you may read, their text and their files. Gives "
                         "the passages that match, each with its record (Type/id), where in it, and the ref and part for "
@@ -924,6 +940,34 @@ def _summary(hub, rt, rec: dict) -> dict:
             **({"withheld": gone["note"]} if gone else {})}
 
 
+def _query(hub, member, a: dict) -> dict:
+    """``query_records``: what the advanced search page finds for the same member and the same text."""
+    try:
+        found = query.run(hub, member, a["query"], limit=min(int(a.get("limit") or 25), MAX_LIMIT), offset=int(a.get("offset") or 0))
+    except query.QueryError as exc:
+        raise Invalid("the query cannot be read", [f"at character {exc.pos + 1}: {exc.message}"]) from None
+    except query.TooCostly as exc:
+        raise Invalid(f"the search took longer than {query.seconds(exc.max_ms or hub.search_ms())}, so it was stopped: name a type, "
+                      f"or add a condition on a date or a state") from None
+    recs = keep.framed_all(hub, member, found.rows)  # an agent's kept words, from after it read outside ones: content
+    if acting.is_model(member):
+        recs = [acting.without_hidden_refs(hub, member, r) for r in recs]
+    cols, problems = query.choose(hub, member, found.types, a.get("columns") or []) if a.get("columns") else ([], [])
+    reach = hub.reach(member)
+    rows = []
+    for r in recs:
+        rt = hub.record_type_for_reading(r["resourceType"])
+        own = [(c.name, c.field_of(hub, r)) for c in cols]
+        rows.append({**_summary(hub, rt, r), "type": r["resourceType"],
+                     **({"fields": {n: export.value_words(hub, member, f, r, reach) if f is not None and schema.shows(rt, f, r) else ""
+                                    for n, f in own}} if cols else {})})
+    hub.note_list(member, recs, how="mcp", what="records", text=a["query"])
+    notes = [*found.notes, *problems]
+    many = "more than were counted" if found.total is None else f"{found.total} in all"
+    return {"records": rows, "total": found.total, "offset": found.offset, **({"notes": notes} if notes else {}),
+            "_text": " ".join([f"{len(rows)} record{'' if len(rows) == 1 else 's'}, {many}.", *notes])}
+
+
 def _run(hub, sid, member, what, target, a, seq, how) -> dict:
     if what not in web_access.READ_CALLS and hub.is_answer_only(member):  # whatever listed the tool: it reads only
         raise Denied(web_access.barred_words(member, "use this tool", hub.answer_only_why(member)))
@@ -947,6 +991,8 @@ def _run(hub, sid, member, what, target, a, seq, how) -> dict:
         rec = hub.redact(member, hub.records.read(rtype, rid))
         hub.note_list(member, [rec], how="key", what=f"records:{rtype}", text=found.get("was") or found["key"])
         return {**found, **_summary(hub, rt, rec), "_text": f"{found['key']}: {hub.title(rec)}"}
+    if what == "query":
+        return _query(hub, member, a)
     if what == "sources_search":
         got = sources.own_search(hub, member, a["query"], a.get("limit"))
         for h in got["hits"]:  # its words were given: a view of the record, or of its file
