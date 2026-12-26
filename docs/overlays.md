@@ -657,8 +657,9 @@ link to a workflow, view or skill under its old id still opens it.
 
 **It is refused, before anything is written**, while a change to one of these definitions, to an agent's skills or to an
 access list waits for approval (decide it first), when the module already uses an id for something else, when a workflow
-under way names something the module does not have, and when the organization itself changed a replaced definition that is
-to be given back.
+under way names something the module does not have, when the organization itself changed a replaced definition that is
+to be given back, and when the module's text of a type says something else about who sees its records (its `scheme`,
+`members` or `access`, or a field's `scheme`): the hand-over never opens a record to somebody who could not see it.
 
 **Order of work.** The module's code is reviewed by a policy owner like any module's (`nova module review matters`). **Stop Nova
 before the upgrade and start it again after**: a server that is running still holds the code and the names from before. Keep an
