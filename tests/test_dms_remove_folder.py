@@ -34,7 +34,7 @@ def shown(h, who: str = "rana") -> set[str]:
 
 
 def remove(h, r: str, who: str = "sam") -> dict:
-    return h.move_record(M(h, who), r, "removed")
+    return h.move_record(M(h, who), r, "removed", comment="Not needed any more")
 
 
 def why(h, r: str, who: str = "sam") -> str:
@@ -85,6 +85,8 @@ def test_a_released_template_loses_its_empty_folders_by_the_api_and_the_revision
     # 3. the folders, the inner ones first
     for r in (t["working"], t["final"], t["outer"]):
         code, body = patch(sam, r, {"status": "removed"})
+        assert code == 422 and "Say why it is deleted" in str(body), body
+        code, body = patch(sam, r, {"status": "removed", "_comment": "Left over from the shared drive"})
         assert code == 200 and body["status"] == "removed", body
     # 4. released again: sent for review, then a controller who wrote none of it signs
     code, body = patch(sam, t["template"], {"status": "review", "change_summary": "The folders of the shared drive are gone"})
@@ -119,33 +121,34 @@ def test_while_the_next_revision_is_a_draft_a_package_is_still_made_with_the_fol
 def test_a_folder_that_holds_something_is_refused_and_says_what_and_one_that_holds_only_removed_ones_is_empty(dms):
     h = dms
     t = layout(h)
-    assert why(h, t["outer"]) == "It still holds 2 document folders: move them out first."
-    assert why(h, t["working"]) == "It still holds 1 controlled document: move it out first."
+    assert why(h, t["outer"]) == "It still holds 2 document folders. Move or delete them first."
+    assert why(h, t["working"]) == "It still holds 1 controlled document. Move or delete it first."
     ref(doc(h, "sam", "Notes", t["outer"]))
-    assert why(h, t["outer"]) == "It still holds 1 controlled document and 2 document folders: move them out first."
+    assert why(h, t["outer"]) == "It still holds 1 controlled document and 2 document folders. Move or delete them first."
     remove(h, t["final"])
     h.update_record(M(h, "sam"), t["doc"], {"keeper": "sam"})
     h.move_record(M(h, "sam"), t["doc"], "discarded", {"discarded_because": "Not wanted"})
     remove(h, t["working"])   # a discarded draft is not in it any more
-    assert why(h, t["outer"]) == "It still holds 1 controlled document: move it out first."
+    assert why(h, t["outer"]) == "It still holds 1 controlled document. Move or delete it first."
     h.place(M(h, "sam"), next(r for r in h.owned_directly(t["outer"]) if r.startswith("Document/")), t["template"])
     assert remove(h, t["outer"])["status"] == "removed"
 
 
-def test_a_folder_is_removed_only_from_a_template_or_a_package_that_is_a_draft(dms):
+def test_an_empty_folder_of_a_space_is_removed_and_one_of_a_template_only_while_that_is_a_draft(dms):
     h = dms
     t = layout(h)
     loose = ref(folder(h, "sam", "Loose", space(h, "Manual")))
-    assert "only a folder in a template or a document package is removed" in why(h, loose).lower()
+    inner = ref(folder(h, "sam", "Inner", loose))
+    assert why(h, loose) == "It still holds 1 document folder. Move or delete it first."
+    assert remove(h, inner)["status"] == "removed" and remove(h, loose)["status"] == "removed"   # in no template: nothing locks it
     h.update_record(M(h, "sam"), t["template"], {"status": "review"})
     key = h.key_of(t["template"])
     assert why(h, t["final"]).startswith(f"Locked: part of the template {key}, which is in review.")
     decide(h, t["template"], "approve")
     assert why(h, t["final"]) == f"Locked: part of the template {key}, which is released. Revise {key} to change it."
-    with pytest.raises((Denied, Invalid)) as no:   # written as an edit of its status, the same answer
+    with pytest.raises((Denied, Invalid)) as no:   # written as an edit of its status, with no reason: the same answer
         h.update_record(M(h, "sam"), t["final"], {"status": "removed"})
     assert f"Revise {key} to change it" in str(no.value)
-    assert why(h, loose) and "status" in read(h, loose) and read(h, loose)["status"] == "active"
 
 
 def test_a_draft_package_loses_an_empty_folder_and_a_released_one_does_not(dms):
@@ -160,18 +163,19 @@ def test_a_draft_package_loses_an_empty_folder_and_a_released_one_does_not(dms):
     assert why(h, b) == f"{h.key_of(p)} is released: a folder is removed only while what it is in is a draft."
 
 
-def test_only_who_is_on_the_move_and_the_delete_lists_removes_a_folder_by_any_way_of_writing_it(dms):
+def test_only_who_is_on_the_delete_list_removes_a_folder_by_any_way_of_writing_it_and_need_not_be_on_the_move_list(dms):
     h = dms
     t = layout(h)
     assert "for the" in why(h, t["final"], "liam")   # he reads documents and writes none
-    real = h.may_delete
-    h.may_delete = lambda member, rtype: member["id"] != "sam" and real(member, rtype)   # sam moves and edits, and is not on Delete
+    delete, move = h.may_delete, h.may_move
+    h.may_delete = lambda member, rtype: member["id"] != "sam" and delete(member, rtype)   # sam moves and edits, and is not on Delete
     assert why(h, t["final"]).startswith("putting a document folder aside is for the")
     with pytest.raises(Denied) as no:   # the API's and the tools' way: an edit of the status
-        h.update_record(M(h, "sam"), t["final"], {"status": "removed"})
-    assert "aside is for the" in str(no.value) and read(h, t["final"])["status"] == "active"
-    h.may_delete = real
-    assert h.update_record(M(h, "sam"), t["final"], {"status": "removed"})["status"] == "removed"
+        h.update_record(M(h, "sam"), t["final"], {"status": "removed"}, comment="Not needed")
+    assert "for the" in str(no.value) and read(h, t["final"])["status"] == "active"
+    h.may_delete = delete
+    h.may_move = lambda member, rtype: member["id"] != "sam" and move(member, rtype)   # on Delete, and not on Move
+    assert h.update_record(M(h, "sam"), t["final"], {"status": "removed"}, comment="Not needed")["status"] == "removed"
 
 
 def test_who_removed_a_folder_of_a_released_template_does_not_release_the_next_revision(dms):
@@ -286,31 +290,34 @@ def test_the_button_is_on_the_page_and_the_row_only_when_it_may_be_pressed(dms, 
     t = layout(h)
     sam, liam = token(h, "sam"), token(h, "liam")
     page = lambda r, who=sam: call(server, "GET", f"/records/{r}", who)[1]
-    row = lambda html, r: f'action="/records/{r}/move" class="ot-aside"' in html
+    row = lambda html, r: f'class="ot-away" href="/records/{r}/delete' in html
     html = page(t["final"])
-    assert "Remove folder…</button>" in html and row(html, t["final"])
+    assert "Remove folder…</a>" in html and row(html, t["final"])
     assert 'class="wf-strip"' not in html and "Active" not in re.sub(r"<script.*?</script>", "", html, flags=re.S)
     html = page(t["working"])                     # it holds a document: no button, and why is said
-    assert "Remove folder…</button>" not in html and not row(html, t["working"]) and "It still holds 1 controlled document" in html
+    assert "Remove folder…</a>" not in html and not row(html, t["working"]) and "It still holds 1 controlled document" in html
     html = page(t["final"], liam)                 # he may not
-    assert "Remove folder…</button>" not in html and "ot-aside" not in html
+    assert "Remove folder…</a>" not in html and "ot-away" not in html
     loose = ref(folder(h, "sam", "Loose", space(h, "Manual")))
-    html = page(loose)                            # in no template: neither the button nor a word about it
-    assert "Remove folder…</button>" not in html and not row(html, loose) and "Remove folder</b>" not in html
-    # pressed in the tree: back where the folder was
+    html = page(loose)                            # in no template: removed as any empty folder is
+    assert "Remove folder…</a>" in html and row(html, loose)
+    # pressed in the tree: its dialog asks why, and comes back to where the folder was
+    html = call(server, "GET", f"/records/{t['final']}/delete?_back=/records/{t['outer']}", sam)[1]
+    assert "Remove the folder Final?" in html and 'name="reason"' in html and f'name="_back" value="/records/{t["outer"]}"' in html
     from test_web import opener
     import urllib.error
     import urllib.request
-    form = f"to=removed&_back=/records/{t['outer']}".encode()
-    req = urllib.request.Request(f"{server}/records/{t['final']}/move", data=form, method="POST",
+    form = f"reason=Not+needed&_back=/records/{t['outer']}".encode()
+    req = urllib.request.Request(f"{server}/records/{t['final']}/delete", data=form, method="POST",
                                  headers={"Authorization": f"Bearer {sam}", "Content-Type": "application/x-www-form-urlencoded"})
     with pytest.raises(urllib.error.HTTPError) as went:
         opener.open(req)
     assert went.value.code == 303 and went.value.headers["Location"].endswith(f"/records/{t['outer']}")
     assert read(h, t["final"])["status"] == "removed"
     release(h, t["template"])
-    html = page(t["working"])                     # released: nothing is offered in it
-    assert "Remove folder…</button>" not in html and "ot-aside" not in html
+    html = page(t["working"])                     # released: nothing is offered in it (the loose folder is in the tree beside it)
+    assert "Remove folder…</a>" not in html
+    assert row(html, loose) and html.count('class="ot-away"') == 1
 
 
 def test_the_tools_move_it_as_any_other_record_and_a_refusal_is_in_the_same_words(dms):
@@ -319,11 +326,12 @@ def test_the_tools_move_it_as_any_other_record_and_a_refusal_is_in_the_same_word
     who = M(h, "sam")
     tool = next(x for x in mcp.tools(h, "dms", who) if x["name"] == "move_documentfolder")
     assert tool["inputSchema"]["properties"]["to"]["enum"] == ["removed"] and "Remove folder" in tool["description"]
-    go = lambda r: mcp.call_tool(h, "dms", who, "move_documentfolder",
-                                 {"id": r.split("/", 1)[1], "version": read(h, r)["meta"]["versionId"], "to": "removed"})
-    assert not go(t["final"]).get("isError") and read(h, t["final"])["status"] == "removed"
-    got = go(t["working"])
-    assert got["isError"] and "It still holds 1 controlled document: move it out first." in json.dumps(got)
+    go = lambda r, **more: mcp.call_tool(h, "dms", who, "move_documentfolder",
+                                 {"id": r.split("/", 1)[1], "version": read(h, r)["meta"]["versionId"], "to": "removed", **more})
+    assert "Say why it is deleted" in json.dumps(go(t["final"]))
+    assert not go(t["final"], comment="Not needed").get("isError") and read(h, t["final"])["status"] == "removed"
+    got = go(t["working"], comment="Not needed")
+    assert got["isError"] and "It still holds 1 controlled document. Move or delete it first." in json.dumps(got)
     assert read(h, t["working"])["status"] == "active"
 
 
@@ -367,12 +375,12 @@ def _emptied(h, t: dict) -> str:
     return t["working"]
 
 
-def test_a_list_export_of_every_folder_has_the_removed_ones_and_says_none_was_left_out(dms):
+def test_a_list_export_of_every_folder_leaves_the_removed_ones_out_as_the_list_does(dms):
     from nova import export
     h = dms
     t = layout(h)
     remove(h, t["final"])
     n = h.count_records(M(h, "rana"), "DocumentFolder")
     got = export.records_list(h, M(h, "rana"), "DocumentFolder", "csv", every=True)
-    assert got.body.decode().count("Final") >= 1 and got.count == n + 1 and got.left_out == 0
+    assert "Final" not in got.body.decode() and got.count == n and got.left_out == 0
     assert export.records_list(h, M(h, "rana"), "DocumentFolder", "csv").count == n

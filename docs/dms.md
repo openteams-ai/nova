@@ -66,18 +66,19 @@ What a released or reviewed template holds is **locked**, and its page offers no
 kind, New document or add-under (the tree's "+" too). One banner says it: *Locked: part of the template TPL-1, which is released. Revise
 TPL-1 to change it.* (`Hub.package_lock`, `package_lock_words`).
 
-**Remove folder** (version 83) takes an empty folder out of a template or a document package that is a draft. It is a button on
-the folder's page and on its row in the tree, shown only to someone who may make the move: the Move and Delete lists of the
-`documents` scheme, as for Discard draft. By the API it is the change `{"status": "removed"}` of the `DocumentFolder`, and by the
-tools `move_documentfolder` with `to: "removed"`.
+**Remove folder** (version 83) takes away an empty folder: one in a space, or one in a template or a document package that is a draft. It
+is a button on the folder's page and on its row in the tree, and it is what **Delete…** in the folder's menu does. It is for the Delete
+list of the `documents` scheme, and it asks why. By the API it is `DELETE /api/records/DocumentFolder/<id>` with a `reason` (or the
+change `{"status": "removed", "_comment": "why"}`), and by the tools `delete_documentfolder`.
 
-- It is refused, saying why, while the folder holds something (*It still holds 2 document folders: move them out first.*), while
-  the template or the package is not a draft (*Locked: part of the template TPL-1, which is released. Revise TPL-1 to change it.*),
-  and for a folder that is in neither. A folder already removed, or a draft discarded, in it counts as nothing, so folders kept in one another
-  are removed from the inside out.
+- It is refused, saying why, while the folder holds something (*It still holds 2 document folders. Move or delete them first.*), and
+  while the template or the package it is in is not a draft (*Locked: part of the template TPL-1, which is released. Revise TPL-1 to
+  change it.*). A folder already removed, or a draft discarded, in it counts as nothing, so folders kept in one another are removed
+  from the inside out.
 - It is put aside, never erased (the lifecycle key `gone`, as for a discarded draft): it leaves the tree, the lists, the search, the
   places offered and what the next release signs, so a package made from that release does not have it. Its link still opens it, its
-  history says who removed it, and nothing is kept in it or made from it again. There is no way back: make a new folder.
+  history says who removed it and why, and nothing is kept in it or made from it again. An organization owner or a policy owner
+  restores it ([Deleting a record](overlays.md#deleting-a-record-and-restoring-it)), while what it was in is a draft.
 - A revision released before is not changed: read as it was signed, it has the folder, and until the next release a package is still
   made with it. What was made from the folder keeps its *made from* link.
 - Whoever removes a folder a released revision holds has changed the template, so they are not the one who releases the next one.
@@ -191,7 +192,7 @@ keeping it, a decline of the proposal, is not signed).
   a Word or Excel file carry an OBSOLETE watermark (the WOPI `WatermarkText`; the bytes Collabora is given are not changed). Each person asked to read it, and its owner, get a notice (the action `dms.notify`).
   Use this template and Make a template from this folder leave it out, as they leave out a discarded document.
 - discarded (version 16, **Discard draft**): a draft that was never released (no released revision anywhere in its history) is
-  put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again; it
+  put aside by its owner or a document controller, who says why (*Why discard it*). It is locked and nothing moves it again but restoring it (an administrator, from Settings, Deleted); it
   leaves the document tree, the navigator, the "Holds N documents" counts and a package's or template's contents (so it never
   blocks a release), and Use this template and Make a template from this folder do not make it again. It stays on record: its
   link opens it and its history shows. A document that was released once, even one revised back to a draft, is never discarded
