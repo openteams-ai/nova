@@ -211,7 +211,8 @@ reads" shows none of the draft's words. Then, for the batch, a person decides:
 - Drop it: the batch's file becomes a short document of the month's topics (who dropped the review, then the table). The agent's draft stays in the History, and the mark stays.
 
 Release still needs people: the lead signs the batch, and for a submission management and document control sign. A hard rule (`GUARDS`) holds the review: every topic assessed once and no
-other, only addresses the solicitations gave or pages it opened, only documents it found cited as `[[KEY]]`, no picture or HTML. The submission has its own hard rule, below.
+other, only addresses the solicitations gave or pages it opened, only documents it found cited as `[[KEY]]`, no picture or HTML. In its notes on a topic, a document it was not shown is told once and then
+written as "(a document could not be confirmed)". The submission has its own hard rule, below.
 
 ## The web research
 

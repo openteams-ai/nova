@@ -314,9 +314,38 @@ def _plain(text, allowed: dict) -> tuple[str, list[str]]:
     return r.cited(HTML.sub("", r.AUTOLINK.sub(r"\1", IMAGE.sub("", MARKDOWN_HEAD.sub("", str(text or ""))))), allowed, bare_names=False)
 
 
+def _documents_shown(hub, item: str, steps: tuple[str, ...]) -> dict:
+    """The company's documents the analyst was shown a passage of at the steps, by every name one may be cited by (its key, its number, its
+    title, its file's name), from the track, which still has them once the work has moved on."""
+    from nova import sources
+    refs = dict.fromkeys(r for e in hub.db.events.find({"subject": f"item:{item}", "action": sources.TALK}, sort=[("seq", 1)])
+                         if (e.get("data") or {}).get("step") in steps for r in e["data"].get("refs") or [])
+    rows = []
+    for ref in refs:
+        rec = hub.records.read(*ref.split("/", 1)) or {}
+        att = rec.get("file") if isinstance(rec.get("file"), dict) else {}
+        rows += [{**sources.cite_of(hub, ref), "title": t} for t in dict.fromkeys((hub.title(rec) if rec else "", str(att.get("name") or "")))]
+    return _lb().guards.shown_names({"sources": {"read": rows}})
+
+
+def _with_documents(text: str, shown: dict) -> tuple[str, list[str]]:
+    """The words with each ``[[DOC-12]]`` that names a document the analyst was not shown replaced by words that say a document could not be
+    confirmed, and what those named: a review holds no key a model made up."""
+    lost = []
+
+    def one(m) -> str:
+        named = " ".join(m.group(1).split())
+        if named.casefold() in shown:
+            return m.group(0)
+        lost.append(named[:60])
+        return _lb().dossier.NO_DOCUMENT
+    return DOC_LINK.sub(one, text), list(dict.fromkeys(lost))
+
+
 def scratch_sections(hub, run, batch: dict, ids: list[str], at: str = "") -> list[dict]:
     """What the analyst kept for each topic of the batch, from the scratchpad of its work: ``[{"topic": the topic's id, "title",
-    "parts": {note: words}, "gone": [(note, an address taken out)]}]`` in the batch's order. An address stays when the agencies gave it or
+    "parts": {note: words}, "gone": [(note, an address taken out)], "lost": [(note, a document taken out)]}]`` in the batch's order. A
+    document stays cited only when the analyst was shown a passage of it in this work. An address stays when the agencies gave it or
     the analyst opened that page at the step the review is from, and in ``matches``, which is for the company's documents, only when the agencies gave it.
     ``at``: the step, for an answer that is not done yet. They are given for the topics whose section holds every part of :data:`NOTES` (the runner asks for
     each, and lists a topic that lacks one as not assessed). Empty when the work has no scratchpad (a person wrote the review by hand)."""
@@ -328,6 +357,7 @@ def scratch_sections(hub, run, batch: dict, ids: list[str], at: str = "") -> lis
     rows = batch.get("topics") or []
     given = _lb().research.known(_lb().collect.snapshot_addresses(hub, batch))
     allowed = {**_opened(hub.engine, run, again), **given}
+    shown = _documents_shown(hub, iid, ("review", "redo") if again else ("review",))   # one work item: a redraft may cite what its first review was shown
     held = {}
     for sec in (pad.get(hub, iid).get("sections") or {}).values():
         held[str(sec.get("name") or "").casefold()] = {p["name"]: str(p.get("text") or "") for p in (sec.get("parts") or {}).values()}
@@ -336,8 +366,9 @@ def scratch_sections(hub, run, batch: dict, ids: list[str], at: str = "") -> lis
         parts = held.get(_lb().providers.section_name(ident, again).casefold())
         if parts and all(parts.get(n, "").strip() for n in NOTES):
             said = {n: _plain(parts[n], given if n == "matches" else allowed) for n in NOTES}
-            out.append({"topic": ident, "title": _one(row.get("title")), "parts": {n: words for n, (words, _) in said.items()},
-                        "gone": [(n, a) for n, (_, gone) in said.items() for a in gone]})
+            docs = {n: _with_documents(words, shown) for n, (words, _) in said.items()}
+            out.append({"topic": ident, "title": _one(row.get("title")), "parts": {n: words for n, (words, _) in docs.items()},
+                        "gone": [(n, a) for n, (_, gone) in said.items() for a in gone], "lost": [(n, d) for n, (_, lost) in docs.items() for d in lost]})
     return out
 
 
