@@ -2,6 +2,7 @@
 sends a notice to each member the file's comments newly link to. No Collabora runs: a stand-in serves its discovery, and
 the files are written by hand."""
 
+import html
 import io
 import json
 import re
@@ -225,3 +226,34 @@ def test_the_editor_page_answers_collaboras_at_list_and_says_where_a_reader_comm
     asked = _page(app, f"/api/mentions/candidates?ref={ref}&q=am")[2]
     assert [m["id"] for m in json.loads(asked)["members"]][:1] == ["amara"]  # the list the page answers Collabora with
     assert re.search(r'"may_read": true', asked.decode())
+
+
+UNREAD = "An @ in this file's comments tells no one: comment on the record instead."
+
+
+def _file_document(hub, ext: str):
+    """A draft document of rana's holding a file of the kind ``ext``, as the address of its editor page."""
+    rana = M(hub, "rana")
+    data = cool.blank_document(ext) if ext in cool.BLANK_KINDS else b"invented"
+    att = hub.add_file(rana, "Document", data, f"Notes.{ext}", cool.mime_of(ext))
+    rec = make_doc(hub, rana, {"title": f"Notes in {ext}", "status": "draft", "file": att})
+    return f"/records/Document/{rec['id']}/office/file/{att['blob']}"
+
+
+def test_the_editor_says_an_at_tells_no_one_in_exactly_the_kinds_whose_comments_nova_does_not_read(docs, mock_cool, monkeypatch):
+    hub, _, _ = docs
+    monkeypatch.setenv("NOVA_COLLABORA_URL", mock_cool)
+    monkeypatch.setattr(cool.Collabora, "action", lambda self, ext, want="edit": "http://office.test/cool.html?")   # it edits them all
+    app = App(hub, dev=True)
+
+    def shown(path, who="rana"):
+        return UNREAD in html.unescape(_page(app, path, who)[2].decode())
+    at = {ext: _file_document(hub, ext) for ext in ("ppt", "doc", "xls", "rtf", "txt", "csv", "ott", "ots", "otp",
+                                                   "docx", "xlsx", "pptx", "odt", "ods", "odp")}
+    assert [ext for ext in at if shown(at[ext])] == ["ppt", "doc", "xls", "rtf", "txt", "csv", "ott", "ots", "otp"]
+    assert shown(at["ppt"] + "?embed=1") and not shown(at["pptx"] + "?embed=1")   # the frame on the record's page is edited in too
+    for path in (at["ppt"], at["ppt"] + "?embed=1", at["ppt"] + "?view=1"):       # who only reads writes no comment in it
+        assert not shown(path, "jo")
+    assert not shown(at["ppt"] + "?view=1")
+    monkeypatch.setattr(filecomments, "READ_KINDS", (*filecomments.READ_KINDS, "ppt"))   # one list: what Nova reads is said nowhere else
+    assert not shown(at["ppt"]) and shown(at["doc"])

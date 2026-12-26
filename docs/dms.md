@@ -108,8 +108,8 @@ of them.
 
 ## Its content is an office file
 
-The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word file
-(`.docx`) or an OpenDocument file (`.odt`, `.ods`, `.odp`) is edited together in Collabora Online while the document is a draft, and each save is a
+The document's `file` field says `office = true` (docs/overlays.md, "A file edited in the office suite"): a Word, Excel or
+PowerPoint file, or an OpenDocument one (`.odt`, `.ods`, `.odp`), is edited together in Collabora Online while the document is a draft, and each save is a
 new version of the document. **New document** on a page makes a blank Word document, Excel workbook or presentation to
 write in (OpenDocument text and spreadsheet when the organization chose them, below). Once it is sent for review the file opens
 read-only. A PDF is kept as it was filed.
@@ -130,8 +130,8 @@ owner changes it, tracked). A file already made stays as it is, and both kinds a
 `?format=docx` both answer).
 
 **Blank files.** Which blank files a person may start a document from (New document) is the organization's `blank_kinds` setting:
-a checkbox for each kind Nova makes (Word, Excel, text, spreadsheet, presentation), under "Blank files offered". Until it is
-saved, it follows `office_format` (Word, Excel and a presentation, or the three OpenDocument kinds). A field offers only the
+a checkbox for each kind Nova makes (Word, Excel, PowerPoint, and OpenDocument text, spreadsheet and presentation), under "Blank
+files offered". Until it is saved, it follows `office_format` (Word, Excel and PowerPoint, or the three OpenDocument kinds). A field offers only the
 ticked kinds its `accept` lists and Collabora can edit; a kind not offered is refused. A file is never limited by this setting:
 anything a field accepts can still be attached.
 
@@ -172,10 +172,12 @@ keeping it, a decline of the proposal, is not signed).
   itself, and a reader sees them; Collabora's CODE build has no comment-only mode, so a reader comments on the record
   (the editor page says so), whose own Comments section is unchanged. An `@` in a Collabora comment lists the record's
   members who may read it, and a name picked is a link to that member's page in Nova. A member is told only when Nova keeps a
-  save (a version of the document): each member the saved `.docx` or `.odt`'s comments newly link to is mentioned, by the
+  save (a version of the document): each member the saved `.docx` or `.odt`'s comments newly link to, or a `.pptx`, `.xlsx`,
+  `.odp` or `.ods` comment newly names in words (`@Rana Haddad`: Collabora keeps no link in one), is mentioned, by the
   person who saved, with that comment as the quote, as in a comment on the record (someone who may not read the document is
-  not mentioned, and the same mention is not sent again on the next save). A comment written and left, or a spreadsheet's or
-  presentation's (which hold no link), sends no notice. The file is untrusted: what is read from it is limited as a file's
+  not mentioned, and the same mention is not sent again on the next save). A comment written and left sends no notice, and
+  neither does one in a file of any other kind (`.doc`, `.xls`, `.ppt`, `.rtf`, a template): Nova does not read its comments
+  (`filecomments.READ_KINDS`), and the editor page says so to whoever may comment in it. The file is untrusted: what is read from it is limited as a file's
   words are (`nova/filecomments.py`). A fill may also leave comments at a draft's fields (see **Comments left by a fill**).
   In review the document is locked, but whoever the approval is given to (or took) opens a Word, Excel, PowerPoint or
   OpenDocument file with editing so that they can comment in it (`comment_by`, core 1.43; the page says "In review: your
@@ -278,7 +280,7 @@ or anyone who may write documents, starts **Fill in its fields** (`dms-document-
 while the document is a draft whose own Word file has a field still to fill, read from the file whatever way it came (made
 from a template, attached later, saved in the office editor), by the workflow's `offer_by_guard`: the page offers the start
 only where its start guard would let this person start it. A card on the page, **Fields still to fill**, names each field
-and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx` or `.xlsx` file, has no field
+and how it is unfilled. Nothing is made if the document is not a draft, is a template, has no `.docx`, `.xlsx` or `.pptx` file, has no field
 left to fill, or (for a Word file) Collabora is not set up: the start is refused in a sentence.
 
 1. **Its fields are read** from the file each time the form is shown (the provider `dms-document-fields`): the same tag, name, kind, count and surrounding words as for a template,
@@ -407,7 +409,7 @@ A document package may say that every field of its documents is required (`every
 `dms.make-package` or `dms.use-template` with `"every_field_required": true`). Such a package is not sent for review, approved or
 released while any document in it has a field that is empty, still shows the template's guidance, or holds `{REQUIRES INPUT}`
 (the check `dms.package-filled`, on the moves **Send for review**, **Approve** and **Release**). A field is a Word content control
-with a tag (of a kind whose words are written) or a workbook's `fill_` name. The refusal is one sentence naming each document
+with a tag (of a kind whose words are written), a workbook's `fill_` name or a presentation's `fill_` shape. The refusal is one sentence naming each document
 by its key and title and each field by its title and how it is unfilled ("DOC-12 Cover sheet: Principal investigator (marked
 {REQUIRES INPUT})"), and says to write them in the office editor (**Edit**) or with **Fill in its fields**. The approval is
 checked as sending it is, before anyone signs: its dialog says first that approving it is refused, with the same words (in place
@@ -493,7 +495,7 @@ A workflow that has an agent fill a big package, such as one of 350 fields, hand
   document and cut at `cap`, so that what is written next agrees with what is written already.
 - **The context provider `dms-next-to-fill`**, for a run whose record is a document package or a kind of one, shows that chunk to a
   step: whether one was found, the package and document, the form as words, the tags, the digest and the number of fields left.
-- **`mark` is a set of tags** as well as a yes or no, in `fill_file` and `fill_document` (Word and Excel). With a set, only the fields it
+- **`mark` is a set of tags** as well as a yes or no, in `fill_file` and `fill_document`. With a set, only the fields it
   names are marked `{REQUIRES INPUT}` in red; with yes, every field still unfilled is, as before. A step that answers some of a chunk's
   fields can then mark just the ones it left empty.
 - **`dms.package-fields`** says `next`, true while a chunk is left to fill, so a workflow can go round again until it is not.
@@ -610,6 +612,9 @@ else in the file changes; a blank value leaves the shape. Tables, charts and pic
 - **Use this template** makes a `.pptx` draft from a `.potx`, marked to fill. **Fill a document template**, **Fill in its
   fields** (`dms.fill-document`) and the agent's package fill (`package_fields`) fill it as they do a Word file; the agent's
   `{REQUIRES INPUT}` marks, in red, a shape it cannot fill.
+- **The field list.** Refresh the field list has a row for each `fill_` shape of the template's presentations, and what the
+  list says of a field (what goes in it, its limit) is beside it in the form and given to the agent, as for a Word field. An
+  agent's words in a shape can be written again by an agent (`scores.change_fields`); a person's cannot.
 - The templates' text says "Word, Excel or PowerPoint template" where it names the kinds.
 
 ## Comments left by a fill (version 74)

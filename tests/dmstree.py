@@ -17,6 +17,7 @@ MIME = {"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.
         "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
         "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "pdf": "application/pdf"}
 NOVA = {"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}   # what a retry or an upgrade runs as
 

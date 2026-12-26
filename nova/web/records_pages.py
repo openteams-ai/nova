@@ -21,6 +21,7 @@ from ..natural import natural_key
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
 from .. import clock, decimals
+from ..integrations.collabora import blank_words
 from ..records import fold
 from .outline import CONTROLS, Tree, adder, counted, nodes_of_rows, outline_html
 
@@ -256,7 +257,7 @@ class RecordPages:
         rec = hub.read_record(me, ref)  # refused when out of their reach, as opening it is
         base = f"/records/{rtype}/{urllib.parse.quote(rid)}/export?format="
         hints = {"json": "Its fields as JSON, for another system",
-                 "file": "The file it holds, as it is kept: Word, Excel or a PDF, to open in its own program"}
+                 "file": "The file it holds, as it is kept: Word, Excel, PowerPoint or a PDF, to open in its own program"}
         picks = self._export_pick([(base + f, f, hints.get(f, "")) for f in exportmod.offered(hub, rtype, "record", rec)])
         return self._export_page(req, "Export", f"Export <b>{e(hub.short_title(rec))}</b> ({e(self._lower(rt.label))}):",
                                  picks, [("/records", "Records"), (f"/records/{rtype}", rt.plural),
@@ -1600,8 +1601,8 @@ class RecordPages:
                 continue
             cid, ids = self._control_id(name, True)
             chosen = ((kept or {}).get("_blank") or {}).get(name, blanks[0][0])
-            opts = "".join(f'<option value="{e(k)}"{" selected" if k == chosen else ""}>Blank {e(lbl.lower())} (.{e(k)})</option>'
-                           for k, lbl in blanks)
+            opts = "".join(f'<option value="{e(k)}"{" selected" if k == chosen else ""}>Blank {e(blank_words(k))} (.{e(k)})</option>'
+                           for k, _ in blanks)
             opts += f'<option value="{ATTACH}"{" selected" if chosen == ATTACH else ""}>Attach a completed file</option>'
             out.append(
                 f'<div class="field" data-attach><label>{self._label_words(f)}<select name="_blank_{e(name)}" data-attach-choice>'
@@ -3521,6 +3522,9 @@ class RecordPages:
                         f'</div><p class="doc-skip"><a href="#tabs">Skip the document</a></p><span id="doc-end-{n}"></span></figure>')
             return (f'<figure class="rec-file rec-file-box">{head}</p><p class="muted">'
                     f'{e(viewer.get("without") or "Download the file to read it.")}</p></figure>')
+        if found:  # a kind its viewer does not frame here (an old .ppt, .doc or .xls): only its buttons, to open it on its own page
+            buttons, refused = (hooks.ask(found[0], k, "", self, rec, a, kind=str) for k in ("buttons", "refused"))
+            return f'<figure class="rec-file rec-file-box">{head}{buttons}</p>{refused}</figure>'
         return f'<figure class="rec-file rec-file-box">{head}</p></figure>'
 
     def post_override(self, req, rtype, rid):
@@ -3675,9 +3679,11 @@ class RecordPages:
                     ctype = str(a.get("contentType") or "").split(";", 1)[0].strip().lower()
                     found = hooks.viewer_for(self.hub.pack, name, ctype)
                     viewer = frame = ""
-                    if found and found[1] in (found[0].get("shown") or found[0]["extensions"]):
+                    if found:
                         got = hooks.ask(found[0], "revision", None, self, base, f["name"], a, version, kind=tuple)
                         viewer, frame = got if got and len(got) == 2 else ("", "")
+                        if found[1] not in (found[0].get("shown") or found[0]["extensions"]):
+                            frame = ""  # not framed here: only the link that opens it
                     opens = f' <a class="btn secondary" href="{e(viewer)}">Open read only</a>' if viewer else ""
                     head = (f'<figure class="rec-file"><p class="rec-file-head"><b>{e(name)}</b> '
                             f'<a href="{e(href)}" download>Download</a>{opens}</p>')
@@ -3685,7 +3691,7 @@ class RecordPages:
                         out.append(f'{head}<iframe class="doc-frame" src="{e(href)}" title="{e(name)}" loading="lazy"></iframe></figure>')
                     elif ctype in self.IMAGES:
                         out.append(f'{head}<img class="doc-image" src="{e(href)}" alt="{e(name)}"></figure>')
-                    elif viewer:
+                    elif frame:
                         out.append(f'{head}<div class="doc-wrap"><iframe class="doc-frame doc-office" src="{e(frame)}" '
                                    f'title="{e(name)}" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen">'
                                    f'</iframe></div></figure>')

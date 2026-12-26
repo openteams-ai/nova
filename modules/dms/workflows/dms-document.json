@@ -68,7 +68,7 @@
           "escalate_to": "document-controller",
           "context": ["record:documents"],
           "instructions": [
-            "Write or revise the document, then send it for review (here, or on its page). A Word or OpenDocument file",
+            "Write or revise the document, then send it for review (here, or on its page). A Word, Excel, PowerPoint or OpenDocument file",
             "opens in the browser to edit (Edit together, beside the file on its page; New document makes a blank one); or attach",
             "a new file. If it was returned, the reason is on the document: Returned because. Whoever writes this revision cannot",
             "approve it."

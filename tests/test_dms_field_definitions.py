@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, tree_org
+from conftest import M, item_for, tree_org
 from dmstree import decide, doc, office, output_of, package, proposal_template, read, ref, release, space, template, use
 from test_dms_pptx_fill import deck, para as slide_para, shape
 from test_dms_templates import dotx, para, sdt
@@ -477,6 +477,47 @@ def test_two_rows_that_name_one_field_are_a_tag_defined_twice_and_the_first_is_k
         ["fill_rate", "Rate", "The rate.", None, "number", None, None, "yes", "person"], ["Rate", "Rate", None, None, None, None, None, "yes", "agent"]]))
     assert list(rows) == ["fill_rate"] and rows["fill_rate"]["by"] == "person"
     assert bad == ["Row 3 (Rate): the tag is defined again, as it is in row 2: each tag is defined once, so this row is left out."]
+
+
+def test_a_presentations_fill_shapes_are_in_the_field_list_and_what_it_says_reaches_the_form_and_the_agent(dms):
+    from test_dms_pptx_fill import deck, good, para as line, shape
+    h, pf = dms, mod(dms).package_fields
+    tref, docs = template_of(h, Cover=[goal()])
+    docs["Deck"] = ref(doc(h, "sam", "Deck", tref, ("Deck.potx", good(template=True))))
+    out, rows = refresh(h, tref)                     # a slide's shapes are fields as a Word document's are
+    assert list(rows) == ["intro__goal", "title", "owner", "summary", "Budget"] and out["added"] == 5 and out["unused"] == 0
+    assert (rows["title"]["Title"], rows["title"]["Kind"], rows["title"]["What goes in it"], rows["title"]["Used in"]) == (
+        "Title", "narrative", "The name of the project", h.key_of(docs["Deck"]))   # a new line starts a new paragraph on a slide
+    edit_list(h, tref, {(3, "Limit"): "40 characters", (4, "Kind"): "short text", (5, "What goes in it"): "Two sentences.", (6, "What goes in it"): "Dollars."})
+    assert refresh(h, tref)[0]["conflicts"] == 0     # a text shape may be held to one line too
+    release(h, tref)
+    _, got = use(h, tref, "Move the workshop", where=space(h, "Work"), keeper="sam", who="sam")
+    made = next(r for r in got["to_fill"] if read(h, r)["title"] == "Deck")
+    pkg = h.package_of(read(h, made)).ref
+    cover = next(r for r in got["to_fill"] if r != made)
+    pf.fill_document(h, M(h, "sam"), cover, read(h, cover), {"intro__goal": "To move it"})
+    chunk = pf.next_to_fill(h, pkg)                  # the agent is told what the list says of a shape
+    assert chunk["document"] == made and chunk["fields"][0]["key"] == "title" and chunk["fields"][0]["definition"]["limit"] == "40 characters"
+    pf.fill_document(h, M(h, "sam"), made, read(h, made), {"title": "Moving the workshop"})
+    form = mod(h).templates.act_document_fields(h.engine, {"record": made}, None, {}, None)["form"]
+    title = next(f for f in form if f["label"].startswith("Title"))
+    assert "The name of the project" in title["help"] and "Now 19 of 40 characters." in title["help"]   # its count, as a Word field says it
+    run = h.engine.start(M(h, "sam"), "dms-document-fill", record=made)
+    i = item_for(h, run, "supply")
+    h.engine.claim(M(h, "sam"), i)
+    with pytest.raises(Invalid, match="does not pass") as no:      # held to what the list says of it: the owner is one line
+        h.engine.complete(M(h, "sam"), i, {"owner": "Kim\nLee", "budget": "One.\nTwo."})
+    assert no.value.problems == ["owner is short text, which is one line, and this runs over several."]
+    h.engine.complete(M(h, "sam"), i, {"owner": "Kim", "budget": "One.\nTwo."})   # and a shape takes several lines unless the list says otherwise
+    held = h.read_file(M(h, "sam"), made, read(h, made)["file"]["blob"])[0]
+    assert mod(h).pptx_fill.field_words(held, lines=True) == {
+        "title": "Moving the workshop", "owner": "Kim", "summary": "Already written", "Budget": "One.\nTwo."}
+    new = h.add_file(M(h, "sam"), "Document", deck([shape("fill_title", line("[Project title]"))], template=True), "Deck.potx",
+                     "application/vnd.openxmlformats-officedocument.presentationml.template")
+    revise(h, tref)
+    h.update_record(M(h, "sam"), docs["Deck"], {"file": new})
+    out, rows = refresh(h, tref)                     # the shapes are gone from the deck: their rows are marked unused
+    assert out["unused"] == 3 and rows["title"]["Remark"] == "" and rows["Budget"]["Remark"] == mod(h).field_definitions.UNUSED
 
 
 def test_only_a_draft_templates_field_list_is_refreshed_and_a_row_with_nothing_in_it_lacks_a_definition(dms):

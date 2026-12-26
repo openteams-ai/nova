@@ -604,18 +604,18 @@ def _sheet_values(data: bytes, values: dict, states: list, over=()) -> tuple[dic
     return good, left
 
 
-def _slide_values(values: dict, states: list) -> tuple[dict, list[str]]:
+def _slide_values(values: dict, states: list, over=()) -> tuple[dict, list[str]]:
     """The values a presentation can take, of those given for its unfilled fields (by the name without ``fill_``, or the full
-    name), and the fields still unfilled after."""
+    name) and for the filled ones ``over`` names, and the fields still unfilled after."""
     folded = {str(k).casefold(): v for k, v in (values or {}).items()}
     good, left = {}, []
     for f in states:
-        if f["state"] == "filled":
+        if f["state"] == "filled" and f["key"] not in over:
             continue
         v = folded.get(f["key"].casefold(), folded.get(f"fill_{f['key']}".casefold()))
         if isinstance(v, str) and v.strip() and v.strip() != MARK:
             good[f["key"]] = v
-        else:
+        elif f["state"] != "filled":
             left.append(f["key"])
     return good, left
 
@@ -633,7 +633,7 @@ def fill_file(data: bytes, ext: str, values: dict, mark=False, over=()) -> tuple
     """``(file, filled, marked)``: the Word document or workbook with each unfilled field given a value in ``values`` (by tag,
     or by the ``fill_`` name) holding it, and, with ``mark``, each one still unfilled holding :data:`MARK` in red. ``mark``
     is True (every field left unfilled) or a set of tags (only those of them that are left unfilled after the write). What a
-    field already holds is never written over, but for the keys in ``over`` (dms 85; not in a presentation): a caller that knows whose words they
+    field already holds is never written over, but for the keys in ``over`` (dms 85): a caller that knows whose words they
     are says so. A figure under such a field stays. ``filled`` and ``marked`` are field keys."""
     flat = lib.office_flip   # noqa: F821
     if ext == "docx":
@@ -660,7 +660,7 @@ def fill_file(data: bytes, ext: str, values: dict, mark=False, over=()) -> tuple
         return lib.xlsx_fill.fill(data, good, mark=marks), list(good), marks   # noqa: F821
     if ext == "pptx":
         states = file_fields(data, "pptx") or []
-        good, left = _slide_values(values, states)
+        good, left = _slide_values(values, states, over)
         marks = [k for k in left if _chosen(mark, k) and next(f["state"] for f in states if f["key"] == k) != "marked"]
         if not good and not marks:
             return data, [], []
