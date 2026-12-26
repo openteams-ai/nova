@@ -774,8 +774,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         return out
 
     def _known_words(self, member: dict, row: dict) -> str:
-        """The words a web agent's answer may name addresses from: the record as it reads it, the passage and the thread
-        it was given (what the people reading the answer already hold)."""
+        """The words a web agent's answer may name addresses from: the record as it reads it, the passage, the file's text
+        and the thread it was given (what the people reading the answer already hold)."""
         ref = row["ref"]
         out: list[str] = [row.get("quote") or "", row.get("around") or ""]
 
@@ -788,8 +788,14 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
             elif isinstance(v, (list, tuple)):
                 for x in v:
                     walk(x)
-        walk(self.hub.read_record(member, ref))
+        rec = self.hub.read_record(member, ref)
+        walk(rec)
         out += self._read_words(member, row)
+        if row.get("file") and not self._field_hidden(member, row):  # as :meth:`context` gave them
+            inside = (row["anchor"] or "").startswith("file:")
+            out += [row.get("passage") or "",
+                    self.file_text(member, ref, row["field"], row["file"], rec=rec, as_open=inside)["text"]]
+            walk(self.file_thread(member, ref, row, rec) if inside else None)
         c = self.db.live_comments.get(row["anchor"]) if row.get("anchor") else None
         c = _live().shown(c) if c else None
         if c and c["ref"] == ref:
