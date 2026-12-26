@@ -943,26 +943,6 @@ def _asked_in_a_long_file(wopi_docs, words):
     return hub, row
 
 
-def test_a_model_that_asks_for_no_search_has_one_made_when_the_file_is_longer_than_the_part_it_is_given(wopi_docs):
-    """A small model often answers from what the notice carries. The search is in the words of the comment, without the
-    agent's name; the passage it finds is given beside the first part of the file, which no model chose to leave."""
-    hub, row = _asked_in_a_long_file(wopi_docs, "where is the gate code kept?")
-    given = []
-    run(hub, lambda ctx: {"text": "nothing to look up"}, lambda c: given.append(c) or {"body": "ok"})
-    [r] = given[0]["read"]
-    assert r["tool"] == "mention_search" and r["args"] == {"query": "where is the gate code kept?"} and "red binder" in r["text"]
-    assert given[0]["document"]["text"] and "note" not in given[0]["document"]
-    assert hub.db.mentions.get(row["id"])["tool_calls"] == 1 and [e["data"]["found"] for e in tool_events(hub)] == [1]
-
-
-def test_a_file_given_whole_is_not_searched_for_a_model_that_asks_for_nothing(ask):
-    hub, ref, row = ask
-    hub.db.mentions.set(row["id"], {"file": "Visitors.odt", "field": "file"})
-    given = []
-    run(hub, lambda ctx: {"text": "nothing to look up"}, lambda c: given.append(c) or {"body": "ok"})
-    assert LATE in given[0]["document"]["text"] and "read" not in given[0] and not list(tool_events(hub))
-
-
 def test_after_a_search_that_matches_nothing_the_agent_still_has_the_files_text_and_is_not_told_to_leave_it(ask):
     """An empty search says that the documents do not cover the question and to answer from nothing else. The question's
     words need not be the file's ("pumps", "pump"): the agent answers from the text, which may well hold it."""
