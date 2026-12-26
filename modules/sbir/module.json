@@ -14,8 +14,11 @@
     "requires_core": "1.94",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "1",
-    "changes": "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work.",
+    "version": "2",
+    "changes": [
+      "2: the page SBIR topics and submissions (#489): the open topics by closing date with what the review said, and each submission's stage, who has it now and whether it is late. The views of batches and of submissions, and the list of submissions, link to it.",
+      "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
+    ],
     "summary": "SBIR and STTR proposals: each month's new topics reviewed, the ones to pursue picked, and a submission for each drafted from the company's documents, approved, released and sent.",
     "requires": ["dms>=88"],
     "shortcuts": ["Agency"],
