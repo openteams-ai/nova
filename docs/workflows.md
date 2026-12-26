@@ -906,6 +906,24 @@ changes hands afterwards.
   parties (who gave it, who it was given to, who it was taken from) and by whoever may reassign that work, or a policy
   owner; everyone else reads the line without it. A switch-off line never carries the reason it was made for: that is
   for the person given the work, in their notice.
+  An agent's work line carries a folded **Looked up (n)**: each search and read its step made, in words ("Searched for
+  “…”: 3 passages from DOC-12 Title (p. 4, Scope > Purpose)", "Read DOC-12 Title, passages 3 to 6"; passages are counted
+  from 1). Each document is a link,
+  shown by key and title as they were in the version read, so a later revision changes nothing the History says: a
+  version inside a released revision opens that revision, the one in force opens the record, a PDF opens at its page, and
+  any other version opens the comparison with the latest. A call from before versions were kept links the version
+  current at the time and says "place not recorded". A document the reader may not read is counted ("1 document you may
+  not read"), never named or linked, and then the query is not shown either.
+  What a web agent asked of the outside is in the same list, under the step it was asked at, marked **Outside search** (the
+  words searched for), **Outside page** (the address, and from which character a long page was read) or **Outside tool** (the
+  outside server and its tool). A line under the list says that Nova keeps no copy of what came back, nor the words an outside
+  tool was asked with, so a page may have changed since. The address of a page that answered is a link when it is http or
+  https, opened in a new tab (`rel="noopener noreferrer nofollow"`); any other is shown as words.
+  A call that brought nothing back says so and why ("Tried to read …: Nova refused the call", "Opened …, which held nothing
+  to read", "nothing came back"), never that something was read. The first 300 calls of a piece of work are listed, and how
+  many more the track holds. The finished work says it was written after reading the web only when a call brought something back.
+  A document the step's answer cites (`[[KEY]]` or `[[NUMBER]]` anywhere in what the work was completed with) is marked
+  **cited**, so a reviewer can tell what the answer rested on from what was only looked at.
 
 **Where work opens.** Every link to a piece of work (a board card, a row in Your work, a row of the Work tab, an
 Urgent row, "in the work" beside a signature) opens its record's page on the **Work** tab with that work expanded

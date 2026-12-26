@@ -318,6 +318,7 @@ class JourneyPages:
                 passed = (f'<span class="jr-passed muted small">{self._by(p["by"])} gave it back'
                           f' at {self._clock(p["at"], day)}{why}</span>')
         thoughts = "".join(self._thought_html(t, len(ln.get("thoughts") or []) > 1) for t in ln.get("thoughts") or [])
+        looked = self._looked_html(ln["retrievals"], day) if ln.get("retrievals") else ""
         refused = "".join(self._refusal_html(r, day) for r in ln.get("refusals") or [])
         outside = (f'<span class="jr-outside muted small">'
                    f'{e(self.outside_words(ln["outside"], (ln.get("by") or {}).get("name"), said=True))}</span>'
@@ -329,7 +330,88 @@ class JourneyPages:
             title += ":"  # the work, then where it stands: "Review the draft: to do, for the reviewer role"
         return (f'<li class="jr-line jr-work jr-{cls} jr-{e(status)}{going}">{mark}{title} '
                 f'<span class="jr-said">{said}</span> <span class="jr-who">{who}</span>{at}{passed}{given}{outside}{refused}'
-                f'{thoughts}</li>')
+                f'{thoughts}{looked}</li>')
+
+    LOOKED_SHOWN = 300   # calls listed under one piece of work: a step that works through a long list can make thousands
+    OUTSIDE_MARKS = {"search": "Outside search", "fetch": "Outside page", "mcp": "Outside tool"}
+    # why a call brought nothing back, by the status the track has of it
+    NOT_BACK = {"refused": "Nova refused the call", "blocked": "Nova does not allow that address",
+                "error": "it answered with an error", "unavailable": "this server could not make the call"}
+
+    def _doc_link(self, d: dict) -> str:
+        """A document as the version read: its key and title, and its file where that has a name of its own; a link only where the
+        viewer was given one."""
+        name = str(d.get("file") or "")
+        words = e(f'{d["key"]} {d["title"]}' + (f" ({name})" if name and name.rpartition(".")[0] != d["title"] else ""))
+        return f'<a href="{e(d["href"])}">{words}</a>' if d.get("href") else words
+
+    def _outside_look(self, o: dict, status) -> str:
+        """A call an agent made to the outside: a web search, a page it asked for, or a tool of an outside server. Marked as
+        that; one that brought nothing back says so, never that something was read. The address of a page that answered is a
+        link when it is http or https, opened in a new tab; any other is words."""
+        ok = status == "ok"
+        if o["kind"] == "search":
+            said = f'{"Searched" if ok else "Tried to search"} the web for “{e(o["query"] or "")}”'
+        elif o["kind"] == "fetch":
+            url = e(o["url"] or "")
+            link = (f'<a href="{e(o["href"])}" target="_blank" rel="noopener noreferrer nofollow">{url}'
+                    f'<span aria-hidden="true"> ↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>'
+                    if o.get("href") else url)
+            said = (f"Tried to read {link}" if not ok else f"Opened {link}, which held nothing to read" if not o["read"]
+                    else f"Read {link}" + (f', from character {o["start"]:,} on' if o.get("start") else ""))
+        else:
+            tool = f' ({e(o["tool"].replace("_", " "))})' if o.get("tool") else ""
+            said = f'{"Asked" if ok else "Tried to ask"} {e(o.get("server") or "an outside tool")}{tool}'
+        return (f'<span class="loz default">{self.OUTSIDE_MARKS[o["kind"]]}</span> {said}'
+                + ("" if ok else f': {self.NOT_BACK.get(status, "nothing came back")}'))
+
+    def _sources_look(self, c: dict) -> str:
+        """A search or a read of the organization's documents, in words. Documents the viewer may not read are counted, never
+        named, and then the query is not shown."""
+        docs, unseen, read = c.get("documents") or [], int(c.get("unseen") or 0), c["tool"] == "sources_read"
+        if c.get("status") == "refused":
+            return f'Tried to {"read a document" if read else "search the documents"}: Nova refused the call'
+        first, last = c.get("span") or [next((p.get("n") for d in docs for p in d.get("passages") or []), None)] * 2
+        # which passages a read gave, counted from 1 for people (the agent's own numbers start at 0)
+        which = "" if not read or first is None else (
+            f", passage {first + 1}" if first == last else f", passages {first + 1} to {last + 1}")
+        parts = []
+        for d in docs:
+            ps = [p for p in d.get("passages") or [] if p.get("where")]
+            place = f' ({"from " if read and first != last else ""}{e("; ".join(dict.fromkeys(p["where"] for p in ps)))})' if ps else (
+                ' <span class="muted">(place not recorded)</span>' if not d.get("placed") else "")
+            parts.append(self._doc_link(d) + place + which + (' <span class="loz success">cited</span>' if d.get("cited") else ""))
+        if unseen:
+            parts.append(f'{unseen} document{"s" if unseen != 1 else ""} you may not read')
+        what = ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else "".join(parts)
+        if read:
+            if not parts:
+                return ("Asked for a document whose file its model is not given" if c.get("status") == "withheld"
+                        else "Asked for a document that is not among those it may read here")
+            return f"Read {what}"
+        head = (f"Searched for “{e(c['query'])}”" if c.get("query")
+                else "Searched the documents (query not shown)" if c.get("query_hidden") else "Searched the documents")
+        if not parts:
+            return f"{head}: nothing came back"
+        n = int(c.get("found") or 0) or sum(len(d.get("passages") or []) for d in docs) or len(docs) + unseen
+        return f'{head}: {n} passage{"s" if n != 1 else ""} from {what}'
+
+    def _looked_html(self, calls: list[dict], day=None) -> str:
+        """What an agent looked up in the step, folded under the line: each call in words, in the order made, each document a
+        link to the version read, and under them what Nova keeps of what came from outside."""
+        items = "".join(
+            f'<li>{self._outside_look(c["outside"], c.get("status")) if c.get("outside") else self._sources_look(c)} '
+            f'<span class="jr-at muted small">{self._clock(c["at"], day)}</span></li>' for c in calls[:self.LOOKED_SHOWN])
+        key, more = e(f'looked-{calls[0]["at"]}'), len(calls) - self.LOOKED_SHOWN
+        notes = [f"The first {self.LOOKED_SHOWN} are listed; {more:,} more {'is' if more == 1 else 'are'} on the track."] if more > 0 else []
+        back = {c["outside"]["kind"] for c in calls if c.get("outside") and c.get("status") == "ok"}
+        if back:
+            notes.append("Nova keeps no copy of what came from outside" + (
+                ", nor the words an outside tool was asked with" if "mcp" in back else "")
+                + ("; a page may have changed since." if "fetch" in back else "."))
+        said = f'<p class="muted small">{" ".join(notes)}</p>' if notes else ""
+        return (f'<details class="jr-looked" data-key="{key}"><summary>Looked up ({len(calls):,})</summary>'
+                f'<ul class="jr-looked-list" data-scroll-key="{key}">{items}</ul>{said}</details>')
 
     @staticmethod
     def _names(people: list[dict]) -> str:

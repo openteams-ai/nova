@@ -120,12 +120,14 @@ class JourneyMixin:
         characters left out of the middle of very long thinking.
 
         ``retrievals`` (an agent's work, never for a run withheld from the viewer): what it looked up, call by call, oldest
-        first (``nova/retrievals.py``): ``{"at", "by", "for", "tool" (sources_search, sources_read, web_search, web_fetch),
+        first (``nova/retrievals.py``): ``{"at", "by", "for", "tool" (sources_search, sources_read, web_search, web_fetch,
+        outside_tool),
         "status", "found", "query" (None when the viewer may not read every document that came back: ``query_hidden``),
-        "documents": [{"doc", "ref", "key", "title", "file", "version", "where", "passages": [{"n", "where"}], "placed"
+        "documents": [{"doc", "ref", "key", "title", "file", "version", "where", "cited" (the step's answer cites it, ``[[KEY]]``), "passages": [{"n", "where"}], "placed"
         (false: a call written before places were kept), "href"}], "unseen" (documents they may not read: counted, never
-        named), "outside": {"kind", "query", "url", "href", "at", "version": None} | None}``; each document as it was in the
-        version read."""
+        named), "span": [first, last] (of a read of several passages in one call), "outside": {"kind" (search, fetch, mcp),
+        "query", "url", "href", "read" (whether it brought anything back to read), "start" (the character a page was read from),
+        "server", "tool", "at", "version": None} | None}``; each document as it was in the version read."""
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         self.require_allowed(viewer, "view", ("type", rtype), f"read {self.records_words(rtype)}")
@@ -201,7 +203,7 @@ class _Journey:
                 {"run_id": {"$in": ids}, "action": {"$in": _STEP_ACTIONS}},
                 sort=[("seq", ASC)],
                 fields=["seq", "at", "actor", "actor_kind", "action", "cause", "run_id", "signature", "data.step",
-                        "data.output.outcome", "data.output.comment", "data.error", "data.state", "data.reason", "data.why",
+                        "data.output.outcome", "data.output.comment", "data.output.outside", "data.error", "data.state", "data.reason", "data.why",
                         "data.approved_by", "data.attested", "data.failed", "data.ms", "data.how", "data.note",
                         "data.attempt", "data.problems", "data.from", "data.to", "data.claimed", "data.frames", "data.switched_off",
                         "data.level"])
@@ -217,6 +219,7 @@ class _Journey:
                 self.by_step.setdefault((e["run_id"], sid), []).append(e)
         self.looked = retrievals.read(hub, ids, before, self.lap_of)   # what agents looked up, by (run, step)
         self.lookups = retrievals.Lines(hub, self.viewer, self.who)
+        self.cites = retrievals.cited(hub, self.looked, before, self.lap_of)   # what each step's answer cites, by (run, step)
         self.thoughts: dict = {}
         # thinking and open items are the run's as it is now, so a reader cut at a draft (``before``) is told neither (a
         # thought or an item kept on a step they are told of may be the draft's; the events above are what is theirs)
@@ -723,7 +726,7 @@ class _Journey:
                     line["level"] = int(data.get("level") or 1)
                 where_said["_lines"].append((ev["seq"], line))
         thoughts = [] if withheld else self.thought_lines(self.thoughts.get((run["id"], sid)) or [])
-        looked = [] if withheld else self.lookups.lines(self.looked.get((run["id"], sid)) or [])
+        looked = [] if withheld else self.lookups.lines(self.looked.get((run["id"], sid)) or [], self.cites.get((run["id"], sid)))
         opened = next((e for e in evs if e["action"] in ("step.activated", "step.waiting", "step.queued")), first)
         claimed = next((e for e in reversed(evs) if e["action"] == "item.claimed"), None)
         item = self.items.get(st.get("item")) if st.get("item") else None
@@ -756,7 +759,10 @@ class _Journey:
                 mark = (data.get("output") or {}).get("outside")
                 if isinstance(mark, dict) and not withheld:  # the hub's mark on a draft an agent wrote from outside words
                     line["outside"] = {"web": int(mark.get("web") or 0) if isinstance(mark.get("web"), int) else 0,
-                                       "kind": "web" if mark.get("kind") == "web" else "words"}
+                                       "kind": "web" if mark.get("kind") == "web" else "words",
+                                       # whether a call to the web brought anything back, and whether the web was switched off
+                                       "read": any((c["outside"] or {}).get("read") for c in looked),
+                                       **({"without": True} if mark.get("without") else {})}
                 if outcome and not withheld and (outcome in labels or step.kind == "gate"):
                     line["chose"] = labels.get(outcome) or schema.state_words(outcome)  # the way out it chose
                 # a task whose own move of the record was refused: its edge says so, once

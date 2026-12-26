@@ -568,6 +568,8 @@ class RecordWork:
             return (f"Written by {by or 'an agent'} without the web: internet access was off." if said else
                     f"{who} wrote this draft without the web: internet access was off on this server. No person has checked it. "
                     f"Read it before you decide.")
+        if said and web and mark.get("read") is False:
+            return f"Written by {by or 'an agent'}, which could read the web and read nothing there."
         if said:
             return f"Written by {by or 'an agent'} after reading {what}."
         # only a draft made after reading the web has pages (sources) to open
