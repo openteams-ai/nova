@@ -51,6 +51,41 @@ def read(hub, ids: list[str], before: int | None, lap_of) -> dict:
     return out
 
 
+_CITE = re.compile(r"\[\[([^\[\]\n|]{1,200})(?:\|[^\[\]\n]{0,200})?\]\]")
+_CITE_SCAN = 200000   # characters of an answer read for citations
+
+
+def cited(hub, looked: dict, lap_of) -> dict:
+    """What the answers of the steps in ``looked`` (``read``'s result) cite, as ``{(run, step): {"KEY", ...}}`` in capitals:
+    every ``[[KEY]]`` (or ``[[KEY|words]]``) in the words of what each ``item.completed`` of the step answered, whatever
+    field they are in. Only the steps that looked something up are read."""
+    runs = sorted({e["run_id"] for evs in looked.values() for e in evs})
+    steps = {step for _, step in looked}
+    if not runs:
+        return {}
+    out: dict = {}
+    done = hub.db.events.find({"run_id": {"$in": runs}, "action": "item.completed"}, sort=[("seq", ASC)],
+                              fields=["seq", "run_id", "data.step", "data.output"])
+    for e in done:
+        data = e.get("data") or {}
+        if data.get("step") not in steps:
+            continue
+        words, left = [], _CITE_SCAN
+        stack = [data.get("output")]
+        while stack and left > 0:
+            v = stack.pop()
+            if isinstance(v, str):
+                words.append(v[:left])
+                left -= len(v)
+            elif isinstance(v, dict):
+                stack.extend(v.values())
+            elif isinstance(v, list):
+                stack.extend(v)
+        keys = {m.group(1).strip().upper() for w in words for m in _CITE.finditer(w)}
+        out.setdefault((lap_of(e["run_id"], seq=e["seq"]), data["step"]), set()).update(keys)
+    return out
+
+
 class Lines:
     """One viewer's reading of the calls: the memo of what they may read and of each version, for one journey."""
 
@@ -59,13 +94,24 @@ class Lines:
         self.reach = hub.reach(viewer)
         self.versions: dict = {}   # ref -> [(version, at, state, data)] oldest first
         self.revs: dict = {}
+        self.cites: dict = {}      # ref -> the names it may be cited by, in capitals
         self.docs: dict = {}       # (doc, ref, version, at if guessed) -> the document as told, or None
 
     # ------------------------------------------------------------------ one call
-    def lines(self, evs: list[dict]) -> list[dict]:
-        return [self.line(e) for e in evs]
+    def lines(self, evs: list[dict], cited: set | None = None) -> list[dict]:
+        return [self.line(e, cited) for e in evs]
 
-    def line(self, e: dict) -> dict:
+    def is_cited(self, ref: str, cited: set | None) -> bool:
+        """Whether the answer cites the record, by its key or its number (``[[DOC-12]]``)."""
+        if not cited:
+            return False
+        if ref not in self.cites:
+            from . import sources
+            c = sources.cite_of(self.hub, ref)
+            self.cites[ref] = {str(x).upper() for x in (c["key"], c["number"]) if x}
+        return bool(self.cites[ref] & cited)
+
+    def line(self, e: dict, cited: set | None = None) -> dict:
         data = e.get("data") or {}
         line = {"at": e["at"], "by": self.who(e["actor"], e.get("actor_kind")),
                 "for": self.who(data["person"]) if data.get("person") else None, "status": data.get("status"),
@@ -86,7 +132,7 @@ class Lines:
             if told is None:
                 unseen += 1
             else:
-                seen.append(told)
+                seen.append({**told, "cited": self.is_cited(told["ref"], cited)})
         line.update(documents=seen, unseen=unseen)
         # the query names what was looked for: shown only to someone who may read all that came back
         line["query"] = str(data.get("query") or "") or None if not unseen else None

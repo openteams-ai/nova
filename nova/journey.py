@@ -122,7 +122,7 @@ class JourneyMixin:
         ``retrievals`` (an agent's work, never for a run withheld from the viewer): what it looked up, call by call, oldest
         first (``nova/retrievals.py``): ``{"at", "by", "for", "tool" (sources_search, sources_read, web_search, web_fetch),
         "status", "found", "query" (None when the viewer may not read every document that came back: ``query_hidden``),
-        "documents": [{"doc", "ref", "key", "title", "file", "version", "where", "passages": [{"n", "where"}], "placed"
+        "documents": [{"doc", "ref", "key", "title", "file", "version", "where", "cited" (the step's answer cites it, ``[[KEY]]``), "passages": [{"n", "where"}], "placed"
         (false: a call written before places were kept), "href"}], "unseen" (documents they may not read: counted, never
         named), "outside": {"kind", "query", "url", "href", "at", "version": None} | None}``; each document as it was in the
         version read."""
@@ -217,6 +217,7 @@ class _Journey:
                 self.by_step.setdefault((e["run_id"], sid), []).append(e)
         self.looked = retrievals.read(hub, ids, before, self.lap_of)   # what agents looked up, by (run, step)
         self.lookups = retrievals.Lines(hub, self.viewer, self.who)
+        self.cites = retrievals.cited(hub, self.looked, self.lap_of)   # what each step's answer cites, by (run, step)
         self.thoughts: dict = {}
         # thinking and open items are the run's as it is now, so a reader cut at a draft (``before``) is told neither (a
         # thought or an item kept on a step they are told of may be the draft's; the events above are what is theirs)
@@ -723,7 +724,7 @@ class _Journey:
                     line["level"] = int(data.get("level") or 1)
                 where_said["_lines"].append((ev["seq"], line))
         thoughts = [] if withheld else self.thought_lines(self.thoughts.get((run["id"], sid)) or [])
-        looked = [] if withheld else self.lookups.lines(self.looked.get((run["id"], sid)) or [])
+        looked = [] if withheld else self.lookups.lines(self.looked.get((run["id"], sid)) or [], self.cites.get((run["id"], sid)))
         opened = next((e for e in evs if e["action"] in ("step.activated", "step.waiting", "step.queued")), first)
         claimed = next((e for e in reversed(evs) if e["action"] == "item.claimed"), None)
         item = self.items.get(st.get("item")) if st.get("item") else None

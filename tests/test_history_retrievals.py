@@ -291,3 +291,34 @@ def test_a_viewer_who_may_not_see_the_step_sees_neither_query_nor_address(firm, 
     code, page = call(web, "GET", f"/records/{run['record']}?tab=history&hv=stages", token(h, "daniel"))
     assert code == 200 and 'id="journey"' in page   # the History is still theirs; the step's work is not
     assert "secret-page" not in page and "Outside page" not in page and "Looked up" not in page
+
+
+def test_of_two_documents_retrieved_only_the_one_the_answer_cites_is_marked(firm, web):
+    h = firm
+    refs = library(h)
+    run, item = analyst_item(h)
+    claimed(h, item)
+    ask(h, item, "sensor fusion toolkit lidar")
+    ask(h, item, "proposal guidance technical objectives")
+    for k in ("past", "guide"):
+        h.engine.sources(h.member(AGENT), item, "sources_read", {"ref": h.key_of(refs[k]), "part": 0})
+    h.engine.complete(h.member(AGENT), item, {
+        "title": "Sensor fusion", "body": f"As in the past proposal [[{h.key_of(refs['past'])}]]."})
+    calls = looked(h, "priya", run["record"])["retrievals"]
+    docs = [d for c in calls for d in c["documents"]]
+    assert {d["ref"] for d in docs} >= {refs["past"], refs["guide"]}
+    assert all(d["cited"] == (d["ref"] == refs["past"]) for d in docs)
+    fold = folded(web, h, "priya", run["record"])
+    assert fold.count(">cited<") == len([d for d in docs if d["cited"]]) >= 1
+    assert "Proposal guidance</a> <span" not in fold   # the one not cited has no mark after it
+
+
+def test_an_answer_that_cites_nothing_marks_nothing(firm):
+    h = firm
+    refs = library(h)
+    run, item = analyst_item(h)
+    claimed(h, item)
+    ask(h, item, "sensor fusion toolkit lidar")
+    h.engine.complete(h.member(AGENT), item, {"title": "Sensor fusion", "body": "Nothing here is cited."})
+    docs = [d for c in looked(h, "priya", run["record"])["retrievals"] for d in c["documents"]]
+    assert docs and not any(d["cited"] for d in docs)
