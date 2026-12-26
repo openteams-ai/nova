@@ -60,6 +60,22 @@ def test_a_tick_stands_where_its_change_happened_and_changes_of_a_kind_in_one_pl
     assert history_band.layout([], [tick(1)])["ticks"] == []
 
 
+def test_ticks_of_two_kinds_in_one_place_go_down_a_row_each_so_no_shape_lies_on_another():
+    stages = [stage("Open", 10, now=True)]
+    lay = history_band.layout(stages, [tick(5, "signature"), tick(5, "field"), tick(5.001, "move"), tick(9, "comment")])
+    at = {t["kind"]: (round(t["x"]), t["row"]) for t in lay["ticks"]}
+    assert [at[k][1] for k in ("field", "move", "signature")] == [0, 1, 2] and at["comment"][1] == 0   # one apart starts at the top again
+    one = history_band.layout(stages, [tick(5, "field"), tick(5.1, "field"), tick(9, "move")])
+    assert [t["row"] for t in one["ticks"]] == [0, 0, 0] and lay["height"] == one["height"] + 2 * history_band.ROW_H   # a kind may touch itself
+    svg = history_band.draw(lay, say=str, kinds=[(k, "", k.title()) for k in history_band.SHAPES], title="t")
+    top = {k: float(y) for k, y in re.findall(r'<g class="hist-tick (\w+)"><(?:circle [^>]*cy="|rect [^>]* y="|polygon points="[\d.]+,)([\d.]+)', svg)}
+    row = lambda n: history_band.TICK_Y + n * history_band.ROW_H  # noqa: E731
+    assert (top["field"], top["move"], top["signature"]) == (row(0), row(1) - history_band.MARK, row(2) - history_band.MARK)   # drawn there too
+    # the legend is under the last row, inside the drawing
+    legend = [float(y) for y in re.findall(r'hist-key \w+">.*?<text x="[\d.]+" y="([\d.]+)">', svg)]
+    assert len(legend) == 4 and min(legend) > history_band.TICK_Y + 2 * history_band.ROW_H + 2 * history_band.MARK and max(legend) < lay["height"]
+
+
 # ------------------------------------------------------------------------------------------------ the page
 def _two_stages(hub):
     """Open for two days, in review for five, then open again (now: the frozen 17:00 UTC of the 8th)."""
