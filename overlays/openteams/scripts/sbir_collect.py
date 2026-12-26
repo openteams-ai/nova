@@ -339,9 +339,9 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
 
 
 def collect(hub, now) -> dict:
-    """``TICKS["openteams.sbir-collect"]``: for the oldest batch that waits for its topics and is worked on, the next ask of SBIR.gov, or
-    (``stand_in``) the invented topics at once. One batch at a time, in the order they were opened (their ids sort so): the second of
-    two started together is given only what the first one does not hold."""
+    """``TICKS["openteams.sbir-collect"]``: for the oldest batch that waits for its topics and is worked on, the file its lead attached, or
+    the next ask of SBIR.gov. One batch at a time, in the order they were opened (their ids sort so): the second of two started
+    together is given only what the first one does not hold."""
     waiting = sorted((b for b in hub.records.search("SbirBatch", limit=None) if _waits(b) and _worked(hub, b)),
                      key=lambda b: (str(b.get("period") or ""), b["id"]))
     if not waiting:
@@ -354,9 +354,6 @@ def collect(hub, now) -> dict:
         # running, until the settings are mended; never a silent skip that leaves the month's batch with no topics
         raise ValueError(f"The month's topics cannot be collected: {exc}") from None
     batch = waiting[0]
-    if cfg["stand_in"]:
-        today = hub.engine.now().date()
-        return _kept(hub, cfg, batch, _lb().source.narrow(cfg, _lb().standin.solicitations(today), by_agency=True))   # the agencies chosen
     if (batch.get("export") or {}).get("blob"):
         return _attached(hub, batch)
     return _step(hub, cfg, batch, now)

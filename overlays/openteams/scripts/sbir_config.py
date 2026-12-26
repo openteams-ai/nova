@@ -4,7 +4,6 @@ The organization's table, as an overlay sets it::
 
     [organization.sbir]
     name = "SBIR"                                     # what the organization calls this work: begins each batch's title ("SBIR topics: December 2026"); "SBIR" when none
-    stand_in = false                                  # true: no network, invented topics (tests)
     api = "https://api.www.sbir.gov/public/api"       # SBIR.gov's public API (no key)
     agencies = ["DOE", "NSF", "NASA"]                 # only until the organization has an Agency record: then its records (not retired) are the agencies followed
     programs = ["SBIR", "STTR"]                       # empty: both
@@ -146,7 +145,7 @@ def settings(hub) -> dict:
     lead = str(raw.get("lead") or "").strip()
     name = " ".join(str(raw.get("name") or NAME).split())[:40] or NAME
     codes, skipped = followed_split(hub, _words(raw, "agencies"))
-    return {"name": name, "api": api, "stand_in": raw.get("stand_in") is True, "agencies": codes, "agencies_skipped": skipped,
+    return {"name": name, "api": api, "agencies": codes, "agencies_skipped": skipped,
             "programs": [p.upper() for p in _words(raw, "programs")], "keywords": _words(raw, "keywords"),
             "max_topics": most, "lead": lead, "space": " ".join(str(raw.get("space") or SPACE.format(name=name)).split()),
             "templates_space": " ".join(str(raw.get("templates_space") or TEMPLATES_SPACE.format(name=name)).split()),
