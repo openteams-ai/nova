@@ -11958,10 +11958,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._require_sealed("action", row)
         return actionsmod.parse(row["source"]), row
 
-    def actions(self) -> list[dict]:
-        """Every own action with an active or proposed version."""
-        out = []
-        for aid in self.db.action_versions.distinct("action_id", {"status": {"$in": ["active", "proposed"]}}):
+    def actions(self, *, retired: bool = False) -> list[dict]:
+        """Every own action with an active or proposed version. ``retired``: instead, those no longer used (approved once,
+        nothing in force or proposed now), each as its newest retired version; ``action`` is None when its text can no
+        longer be read."""
+        out, listed = [], self.db.action_versions.distinct("action_id", {"status": {"$in": ["active", "proposed"]}})
+        if retired:
+            for aid in self.db.action_versions.distinct("action_id", {"status": "retired", "action_id": {"$nin": listed}}):
+                row = self.db.action_versions.find_one({"action_id": aid, "status": "retired"}, sort=[("version", DESC)])
+                try:
+                    a = actionsmod.parse(row["source"])
+                except wfmod.DefinitionError:  # a check since made stricter: still listed, so it can be found
+                    a = None
+                out.append({"action": a, "row": row, "proposed": 0})
+            return out
+        for aid in listed:
             try:
                 a, row = self.action(aid)
             except NotFound:

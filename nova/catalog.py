@@ -2641,4 +2641,6 @@ class CatalogMixin:
             return self.propose_workflow(actor, row["source"], note)
         if kind == "block":
             return self.propose_block(actor, row["source"], note)
+        if kind == "action":  # code: a person proposes it, on the way back too
+            return self.propose_action(actor, row["source"], note)
         return self.propose(kind, actor, row["source"], note)
