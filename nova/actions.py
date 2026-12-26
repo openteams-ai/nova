@@ -367,7 +367,9 @@ def run_sandboxed(code: str, inputs: dict, *, runner: str = "local") -> dict:
     try:
         return sandbox.run_code(code, inputs)
     except sandbox.SandboxError as exc:
-        raise ActionRefused(str(exc), {"log": exc.log, "traceback": exc.traceback}) from None
+        # the sandbox runs blocks too, and calls what it ran "the block": here it is an action
+        raise ActionRefused(re.sub(r"^the block\b", "the action", str(exc)),
+                            {"log": exc.log, "traceback": exc.traceback}) from None
 
 
 class OwnEngine:

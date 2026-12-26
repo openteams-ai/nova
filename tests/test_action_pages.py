@@ -55,6 +55,16 @@ def test_the_create_form_opens_a_skeleton_that_names_the_types_fields_and_passes
     assert call_json(app, hub, "amara", "/api/actions/check", {"source": source})[1] == {"ok": True, "problems": [], "marks": []}
 
 
+def test_the_skeleton_wraps_a_long_list_of_fields_into_comment_lines_that_fit_the_editor(hub):
+    from nova.web import action_pages
+    names = [f"a_field_with_a_name_{i}" for i in range(30)]
+    code = action_pages.skeleton("Tidy", hub.record_type("Task"), names)
+    comment = code.split("def run(input):")[0].splitlines()
+    assert all(line.startswith("# ") and len(line) <= 96 for line in comment), comment
+    assert " ".join(line.lstrip("# ") for line in comment).endswith(", ".join(names))
+    assert code.splitlines()[len(comment)] == "def run(input):"
+
+
 def test_the_create_form_refuses_a_bad_id_a_taken_one_and_an_unknown_type(hub, app):
     assert "lower-case" in get(app, hub, "amara", "/actions/new?id=Bad+Id&title=x&record=Task")[1]
     assert "no record type" in get(app, hub, "amara", "/actions/new?id=ok&title=x&record=Nothing")[1]

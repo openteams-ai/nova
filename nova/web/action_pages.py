@@ -11,6 +11,7 @@ import difflib
 import html
 import json
 import re
+import textwrap
 
 from .. import actions as actionsmod
 from .. import remarks
@@ -29,12 +30,13 @@ LINE = re.compile(r"\bline (\d+)\b")
 def skeleton(title: str, rt, fields: list[str]) -> str:
     """What a new action's code starts as: a short header, a function that reads ``input`` and returns writes that do
     nothing. The record type's field names are listed in a comment."""
-    named = ", ".join(fields) or "none"
+    named = textwrap.fill(f"Fields of {rt.label}: {', '.join(fields) or 'none'}", 96, initial_indent="# ",
+                          subsequent_indent="#   ", break_long_words=False, break_on_hyphens=False)
     return (f"# {title or 'An action'}: say here what it does, in a sentence.\n"
             f"# It works on {schema.a_an(rt.label)} record. input[\"params\"] holds its parameters and\n"
             f"# input[\"record\"][\"fields\"] the fields it reads; return what to write:\n"
             f"# \"set\" (fields to set), \"create\" (records to make), \"comment\" and \"output\".\n"
-            f"# Fields of {rt.label}: {named}\n"
+            f"{named}\n"
             f"def run(input):\n"
             f"    return {{\"set\": {{}}, \"comment\": None}}\n")
 
