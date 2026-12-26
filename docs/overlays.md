@@ -1436,8 +1436,8 @@ View list, and membership grants nothing by itself.
 The scope's `field` is a member field (`list`: true), `override` names the groups that reach every record of this type,
 and `restricted` is an optional boolean field: only a record with it true is limited. `roles` (core 1.30) is an optional
 field (a list of words, `"people": true`) of each scope record that lists groups reaching that record alone: the
-override of one record, where `override` is the override of every record of the type. A private space that lists the
-SBIR groups is reached by them and a private space that lists none stays private to the people it lists. The access
+override of one record, where `override` is the override of every record of the type. A private document
+space (dms 88) that lists a group is reached by it, and one that lists none stays private to the people it lists. The access
 `scope` is a required reference to one scope record.
 
 - **Who sees what.** A record under a scope is seen by the members its scope record lists (people and agents, one
