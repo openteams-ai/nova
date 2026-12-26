@@ -127,7 +127,7 @@ A workflow's text names no groups. The organization's overlay says who may do wh
 - The work in a state is done by the people (and the agents, where the work allows them) in the groups that may take the
   exits out of the state. They are also who can be picked for it.
 - Nova warns, in plain words, about a Start list nobody is in when nothing else starts the workflow, and about an exit nobody may
-  take. A change to these lists is proposed and approved by a second policy owner, apart from a change to the workflow's own text.
+  take. A change to these lists is proposed and approved by a second policy owner (or by the organization's owner alone), apart from a change to the workflow's own text.
 - A scope, `not_by`, `only_by`, a signature's groups and the rules for agents still limit who may take an exit; they are extra
   limits and never give anyone more than the lists do.
 
@@ -1833,7 +1833,7 @@ A `block` that is a python or engine block is an automation. A prompt block is a
   field of a scheme they may not view is empty), and it travels as data like the rest. The step's `context` must
   hold `record:<scheme>` for the field's scheme, so the rules about who may read it apply; a workflow that does not
   is refused, saying which.
-- A block is proposed and approved like a workflow: a different policy owner approves and signs it, after a warning
+- A block is proposed and approved like a workflow: a different policy owner (or the organization's owner alone, marked "approved alone by the owner") approves and signs it, after a warning
   about what it changes (new Python code, a new prompt, a new engine call) and which workflows use it.
 - A run keeps the block versions that were active when it started (`run.blocks`).
 - Work that uses a block takes no `action`, `skill` or `fields`: those come from the block. A failing block fails the
@@ -2066,7 +2066,9 @@ passed up, and only while an active agent is in the groups that may take the exi
    and puts you in the field, and its card or wire name is marked with "!".
    Nova checks it against the groups, skills, actions and schemes, and lists every problem.
 2. A *different* person who is a policy owner approves it. The approver sees the diff and the **agent impact**: work
-   agents may now do that they could not before.
+   agents may now do that they could not before. The organization's owner may approve alone, with a reason, where no
+   second person could: the approval is signed and marked "approved alone by the owner" on the track. This holds for
+   every change in this guide that a second policy owner approves.
 3. New runs use the new version. Runs already started finish on their own version: a run's moves are checked against
    the edges of the version it began on, and the page of a record in a run shows that version's strip and moves, so an
    edit (a state renamed or taken out) never leaves a record unable to move. A policy owner can move a run still on an
