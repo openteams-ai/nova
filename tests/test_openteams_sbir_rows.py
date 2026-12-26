@@ -165,16 +165,17 @@ def test_a_row_still_wrong_is_left_out_and_named_and_costs_no_other_row_and_no_f
 
 def test_no_more_than_twenty_rows_and_never_the_same_rows_twice(sub):
     """A second answer finds the table grown, and the round of changes after the score writes fields alone, an added one among them. Undo: let a table
-    that has grown grow again (``_growing``) and the rows are there twice."""
+    that has grown grow again (``_growing``) and the table of risks, which has room, takes the row a second time."""
     h, ref = sub
     page = to_the_plan(h, ref)
-    got = write(h, ref, {**answer(h, ref, [f"task_2 | Item {n} | 1 |" for n in range(30)]), "by_kind": "agent", "agent": h.member(AGENT)["name"]})
-    assert got["rows"] == 18 and len(cells(h, page)[0]) == 21 and "added 18 row(s) to its tables" in got["summary"]
+    got = write(h, ref, {**answer(h, ref, [*(f"task_2 | Item {n} | 1 |" for n in range(30)), "risk_1 | Ice | Tow it in"]), "by_kind": "agent", "agent": h.member(AGENT)["name"]})
+    assert got["rows"] == 19 and [len(t) for t in cells(h, page)] == [21, 3] and "added 19 row(s) to its tables" in got["summary"]
     (said,) = [c["text"] for c in file_comments(h, page) if "left out" in c["text"]]
     assert "is one too many: the table takes at most 18 more" in said and "And 8 more." in said
     lib = next(m for m in h.pack.modules if m.id == "dms").module.lib
-    again = pf(h).fill_document(h, h.member("priya"), page, read(h, page), {}, rows=[{"table": "task_2", "cells": ["Item 40", "1", ""]}])
-    assert again["rows"] == 0 and len(cells(h, page)[0]) == 21
+    twice = [{"table": name, "cells": ["Ice", "Tow it in"]} for name in ("risk_1", "risk_1.row2")]       # by its old name, and by its last row's now
+    again = pf(h).fill_document(h, h.member("priya"), page, read(h, page), {}, rows=twice)
+    assert again["rows"] == 0 and pf(h).tables_shown(h, read(h, page), ["risk_1"]) == [] and [len(t) for t in cells(h, page)] == [21, 3]
     done = lib.scores.change_fields(h, h.member("priya"), page, {"task_2.row3": "Item 0, in the tank"}, by=h.member(AGENT)["name"])
     assert done == {"changed": ["task_2.row3"], "refused": []}
     assert cells(h, page)[0][3][0] == "Item 0, in the tank" and len(cells(h, page)[0]) == 21
