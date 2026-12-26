@@ -37,6 +37,7 @@ module's tests run on.
 | `sbir-researcher`, `sbir-research` | The researcher agent's group and skill. It searches the open web and reads nothing of the company's. The group is for agents only, is in no list that views, creates or edits anything, and reaches the SBIR Documents space only so that the agent may take its one step about a batch there |
 | `sbir-reviewer`, `sbir-reviewer` | The reviewer agent's group and skill ("The score", below). The group is for agents only, reaches the SBIR Documents space, and may read submissions and the documents its check compares them with. It has no web access |
 | `sbir-batches`, `sbir-submissions` | The views of each |
+| SBIR topics and submissions (`/pages/sbir/month`) | A page of the module's own: the open topics and the submissions by closing date (below, "Topics and submissions by closing date") |
 | Agency (`Agency`, key `AGY`), a plain record | The agency a solicitation comes from (name; code: DOE, NSF, NASA), with an entry of its own in the sidebar. Until the organization has Agency records, the `organization.sbir.agencies` setting names the agencies; a submission links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
 
 The batch and each submission are controlled documents (a submission a package of them), so they have the document lifecycle (draft, review, released and the rest),
@@ -465,6 +466,27 @@ A submission can always leave its wait:
 
 A released submission is never withdrawn by hand outside its workflow: the check `sbir.final-once-released` refuses it, and the workflow's withdrawal asks why (`withdrawn_reason`).
 
+## Topics and submissions by closing date
+
+The page **SBIR topics and submissions** (`/pages/sbir/month`, `modules/sbir/lib/month.py`) answers two questions: which topics are open to
+the organization, when they close and what the review said; and where each submission stands and who has it. The views SBIR batches and SBIR
+submissions, and the list of submissions, link to it.
+
+It is one page so that a topic is on it once: as its submission once it has one, and as an open topic until then.
+
+| Part | Says |
+|---|---|
+| Submissions under way | Those not yet sent to the agency, the soonest to close first: the stage in the workflow's own words, the closing date with the days left, who has it now (a person or an agent by name, else the group it waits for, else that Nova is working on it), its SME when somebody else has it, and what the review said. **Late** when its topic closed before it was submitted, or when the step it is at is past due |
+| Batches being reviewed | Each batch the lead has not finished with, its stage and who has it |
+| Open topics | Every other topic whose closing date has not passed, the soonest first: the fit and whether the analyst recommended it, the start of the reason, and who it was assigned to. A topic says **Not reviewed yet** until the lead keeps the review, **No review was kept** when the lead dropped it, and **Not in the review** when the review left it out. A topic with no closing date says so and comes last |
+| With the agency | Those sent, with the day, and who writes down the answer |
+| Ended | Answered or withdrawn ones, until 30 days after the topic closed or the answer came; older ones are a number |
+| Closed topics | A line for each batch, with how many of its topics have closed |
+
+Days are counted in the organization's time zone. A person sees what they may read and nothing of the rest, not even in a number: a topic
+whose submission they may not read is an open topic like any other, as its batch has it. The page has no button, writes nothing and asks no
+agent. It reads the batches' own copy of the topics, never a Word file.
+
 ## Known limits
 
 When the lead accepts a batch and the accept is refused, the lead's signature made with that decision stays on the batch, though the
@@ -552,6 +574,7 @@ Without steps 2 and 3 all else works, and each submission says that no score was
 
 ## Changes
 
+- 2026-12-26 (topics and submissions by closing date, #489; module version 2): a page of the open topics and of each submission, see "Topics and submissions by closing date" above. It changes nothing by itself.
 - 2026-12-26 (a module of its own, #489; module version 1, needs core 1.94 and the dms module at version 88): see "An organization whose overlay had this work" above. Nothing a person does or sees changes.
 
 The changes below are from before, when the work was in the openteams overlay: their versions are that overlay's, and the ids are written as they are now.
@@ -632,6 +655,7 @@ The changes below are from before, when the work was in the openteams overlay: t
 Tests, on the invented company of `tests/packs/dunmarrow`: `tests/test_sbir.py` (the collection, the batch, accept, the web pages, the space, the settings),
 `tests/test_sbir_submission.py` (a submission from its analyst fill to the agency's answer),
 `tests/test_sbir_templates.py` (the monthly summary template), `tests/test_sbir_export.py` (reading SBIR.gov's
-file), `tests/test_sbir_start.py` (what Start offers and what only a workflow makes), `tests/test_step_sources.py` (what the
+file), `tests/test_sbir_start.py` (what Start offers and what only a workflow makes),
+`tests/test_sbir_month_screen.py` (the page of topics and submissions), `tests/test_step_sources.py` (what the
 analyst reads) and, for what the fill leans on in document control, `tests/test_dms_next_to_fill.py`,
 `tests/test_dms_required_fields.py` and `tests/test_dms_make_package.py`.

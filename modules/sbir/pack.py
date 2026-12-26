@@ -10,8 +10,8 @@ submission's documents with the analyst's answers, write the closed batch's summ
 or the agency's answer),
 ``PROVIDERS`` (what the analyst is shown: the topics, framed as words from outside, and a submission's kept review; what the researcher is shown: the topics alone), ``GUARDS`` (the hard
 rules on its drafts and on a person's decisions on them, and the monthly start's own words), ``STANDINS`` (the model-free analyst),
-``TICKS`` (the collection, every 60 seconds, one page at a time), ``OUTSIDE`` and ``UNREAD``. The other files, in ``lib/``,
-hold what these call.
+``TICKS`` (the collection, every 60 seconds, one page at a time), ``PAGES`` (the open topics and the submissions, by closing date),
+``OUTSIDE`` and ``UNREAD``. The other files, in ``lib/``, hold what these call.
 
 The agent only drafts. What it reads of a stranger's words reaches it through ``OUTSIDE`` (below), so the core checks that every
 step of it leads to a person's own decision (``nova/web_access.py``), and nothing is made or moved before that. The researcher agent reads the open web, so
@@ -409,6 +409,10 @@ def _collect(hub, now):
 
 
 TICKS = {"sbir.collect": {"every": 60, "run": _collect, "name": "SBIR topics collection"}}
+
+
+# -------------------------------------------------------------------------------------------------------------- pages
+PAGES = {**lib.month.PAGES}   # the open topics and the submissions, by closing date
 
 
 # ---------------------------------------------------------------------------------------------------------- upgrades
