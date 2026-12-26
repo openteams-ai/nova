@@ -36,11 +36,12 @@ def tab(h, who, path, width):
 OPEN = "(async () => {" + UNTIL_JS + """
   const link = document.querySelector('a[href$="/delete"][data-modal]');
   if (!link) return { link: false };
-  link.closest("details, .menu-pop")?.setAttribute("open", "");
+  document.querySelector('summary[aria-label="More actions"]').click();
+  const at = link.getBoundingClientRect(), seen = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2) === link;
   link.click();
   const dlg = await until(() => document.querySelector("dialog.form-modal[open] textarea[name=reason]"), "the dialog");
   const d = document.querySelector("dialog.form-modal"), box = d.getBoundingClientRect();
-  return { link: true, words: d.textContent, over: location.pathname, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  return { link: true, seen, words: d.textContent, over: location.pathname, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
            inside: box.left >= 0 && box.right <= innerWidth + 1 };
 })()"""
 SEND = "(() => { const d = document.querySelector('dialog.form-modal'); d.querySelector('textarea[name=reason]').value = 'Made twice';" \
@@ -54,7 +55,7 @@ def test_a_folder_is_deleted_from_its_menu_and_restored_from_the_settings(dms, w
     f, d = ref(folder(h, "sam", "Drafts", sp)), ref(doc(h, "sam", "Field notes", sp))
     with tab(h, "rana", f"/records/{f}", width) as (chrome, page, run):
         got = run(OPEN)
-        assert got["link"] and "Nothing is erased" in got["words"] and "Why it is deleted" in got["words"]
+        assert got["link"] and got["seen"] and "Nothing is erased" in got["words"] and "Why it is deleted" in got["words"]
         assert got["over"] == f"/records/{f}" and got["wide"] <= 0 and got["inside"]
         run(SEND)
         chrome.event("Page.loadEventFired")
