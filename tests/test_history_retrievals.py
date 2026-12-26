@@ -262,3 +262,32 @@ def test_a_pdf_is_linked_at_its_page(firm, web):
     fold = folded(web, h, "priya", run["record"])
     assert f'href="/records/{ref}/files/{full}#page=4"' in fold
     assert "p. 4, Scope &gt; Purpose" in fold and "scan.pdf" in fold
+
+
+def test_a_web_agents_search_and_fetch_are_outside_pages_in_the_same_list(firm, web):
+    h = firm
+    refs, run, item, doc = start(h)
+    agent = h.member(AGENT)
+    for kind, what in (("search", {"query": "quokka <b>migration</b>"}), ("fetch", {"url": "https://example.org/a?b=1&c=2"}),
+                       ("fetch", {"url": "javascript:alert(1)"})):
+        web_access.track(h, agent, h.member("priya"), f"item:{item}", kind, None, "ok", what=what, size=10)
+    fold = folded(web, h, "priya", run["record"])
+    assert "Looked up (5)" in fold and fold.count("Outside page") == 3
+    assert "quokka &lt;b&gt;migration&lt;/b&gt;" in fold and "<b>migration" not in fold
+    assert ('<a href="https://example.org/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer nofollow">' in fold)
+    assert "javascript:alert(1)" in fold and 'href="javascript' not in fold   # shown as words, never a link
+    assert fold.count("no version is kept") == 3
+
+
+def test_a_viewer_who_may_not_see_the_step_sees_neither_query_nor_address(firm, web, monkeypatch):
+    h = firm
+    refs, run, item, doc = start(h)
+    web_access.track(h, h.member(AGENT), h.member("priya"), f"item:{item}", "fetch", None, "ok",
+                     what={"url": "https://example.org/secret-page"}, size=10)
+    assert "example.org/secret-page" in folded(web, h, "priya", run["record"])
+    kept = h.kept_from
+    monkeypatch.setattr(h, "kept_from", lambda m, ref, reaching=False, reach=None:
+                        (m or {}).get("id") == "daniel" and ref == run["record"] or kept(m, ref, reaching, reach))
+    code, page = call(web, "GET", f"/records/{run['record']}?tab=history&hv=stages", token(h, "daniel"))
+    assert code == 200 and 'id="journey"' in page   # the History is still theirs; the step's work is not
+    assert "secret-page" not in page and "Outside page" not in page and "Looked up" not in page
