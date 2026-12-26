@@ -3522,6 +3522,9 @@ class RecordPages:
                         f'</div><p class="doc-skip"><a href="#tabs">Skip the document</a></p><span id="doc-end-{n}"></span></figure>')
             return (f'<figure class="rec-file rec-file-box">{head}</p><p class="muted">'
                     f'{e(viewer.get("without") or "Download the file to read it.")}</p></figure>')
+        if found:  # a kind its viewer does not frame here (an old .ppt, .doc or .xls): only its buttons, to open it on its own page
+            buttons, refused = (hooks.ask(found[0], k, "", self, rec, a, kind=str) for k in ("buttons", "refused"))
+            return f'<figure class="rec-file rec-file-box">{head}{buttons}</p>{refused}</figure>'
         return f'<figure class="rec-file rec-file-box">{head}</p></figure>'
 
     def post_override(self, req, rtype, rid):
@@ -3676,9 +3679,11 @@ class RecordPages:
                     ctype = str(a.get("contentType") or "").split(";", 1)[0].strip().lower()
                     found = hooks.viewer_for(self.hub.pack, name, ctype)
                     viewer = frame = ""
-                    if found and found[1] in (found[0].get("shown") or found[0]["extensions"]):
+                    if found:
                         got = hooks.ask(found[0], "revision", None, self, base, f["name"], a, version, kind=tuple)
                         viewer, frame = got if got and len(got) == 2 else ("", "")
+                        if found[1] not in (found[0].get("shown") or found[0]["extensions"]):
+                            frame = ""  # not framed here: only the link that opens it
                     opens = f' <a class="btn secondary" href="{e(viewer)}">Open read only</a>' if viewer else ""
                     head = (f'<figure class="rec-file"><p class="rec-file-head"><b>{e(name)}</b> '
                             f'<a href="{e(href)}" download>Download</a>{opens}</p>')
@@ -3686,7 +3691,7 @@ class RecordPages:
                         out.append(f'{head}<iframe class="doc-frame" src="{e(href)}" title="{e(name)}" loading="lazy"></iframe></figure>')
                     elif ctype in self.IMAGES:
                         out.append(f'{head}<img class="doc-image" src="{e(href)}" alt="{e(name)}"></figure>')
-                    elif viewer:
+                    elif frame:
                         out.append(f'{head}<div class="doc-wrap"><iframe class="doc-frame doc-office" src="{e(frame)}" '
                                    f'title="{e(name)}" loading="lazy" allow="clipboard-read; clipboard-write; fullscreen">'
                                    f'</iframe></div></figure>')
