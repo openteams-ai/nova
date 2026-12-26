@@ -39,6 +39,7 @@ from . import clock
 from . import ids as newid
 from . import expr
 from . import frames
+from . import reach as reachmod
 from . import schema
 from . import visibility
 from . import sources as srcs
@@ -3842,9 +3843,30 @@ class Engine:
         block.params = checked
         rt = hub.record_type(ref.split("/", 1)[0])
         block.read = {f["path"]: schema.first(rec, f["path"]) for n in a.set if rt and (f := rt.field(n))}
+        block.scope = self._limited_scope(ref)
         given = actionsmod.sandbox_input(hub, a, ref, rec, checked, self.now().date().isoformat(), utcnow())
         return block, actionsmod.OwnEngine, given, {"run": run["id"], "step": step.id, "version": block.version,
                                                     "params": checked}
+
+    def _limited_scope(self, ref: str) -> str | None:
+        """The scope a record falls under, when only its members reach it (``nova/reach.py``); None when it falls under none,
+        or under one that is open."""
+        db = self.hub.db.records
+        scope = (db.get(ref) or {}).get("scope")
+        return scope if scope and (db.get(scope) or {}).get("scope_closed") else None
+
+    def _own_scope_kept(self, run: dict, block, creates: list[dict]) -> None:
+        """What an own action read in a limited scope stays in it: each record it makes falls under the scope its run's
+        record was in when the code was given it. The automation reaches every scope, so nothing else refuses this."""
+        if not block.scope:
+            return
+        hub = self.hub
+        label = reachmod.plan_of(hub).labels.get(str(run["record"]).split("/", 1)[0]) or "scope"
+        for made in creates:
+            if reachmod.scope_ref(hub, {**made["data"], "resourceType": made["type"]}) != block.scope:
+                what = hub.record_type(made["type"]).label
+                raise ValueError(f"the action would make {schema.a_an(what)} outside the {label} of the record it works on, "
+                                 f"which is limited to its members: what it makes must be in the same {label}")
 
     def _own_result(self, run: dict, step, block, res: dict, actor: dict, cause) -> tuple[dict, dict]:
         """What an own action answered: its writes are checked against what it declared (a refusal keeps nothing) and
@@ -3864,6 +3886,7 @@ class Engine:
                 # (a copy of the step with no params of its own: a parameter the action declares, such as ``ref``, is
                 # not the record.update parameter of that name)
                 as_run(act_record_update, {"set": writes["set"]}, dataclasses.replace(step, params={}))
+            self._own_scope_kept(run, block, writes["create"])
             for made in writes["create"]:
                 as_run(act_record_create, made)
             if writes["comment"]:

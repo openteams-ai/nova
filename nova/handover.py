@@ -23,7 +23,8 @@ rewritten either: the track, a record's earlier versions and who added a file go
 
 Refused, in words, before anything is written: a change to one of these definitions, to an agent's skills or to an access list that
 waits for approval (it was written against the old names); an id the module already uses; a name in a workflow under way
-that the module does not have; and a replaced definition the organization changed on top.
+that the module does not have; a replaced definition the organization changed on top; and a type whose records other people
+could see under the module's text.
 
 The core names no organization, module or id here: everything comes from the overlay's ``hand_over``."""
 
@@ -76,6 +77,14 @@ def value_swap(names: dict[str, str]):
     return swap
 
 
+def who_sees(source: str) -> dict:
+    """What a record type's text says about who sees its records, by the words a refusal uses."""
+    d = remarks.loads(source)
+    said = {"its scheme": d.get("scheme"), "members": d.get("members"), "access": d.get("access")}
+    said.update({f"the scheme of its field {f.get('name')}": f["scheme"] for f in d.get("field") or [] if f.get("scheme")})
+    return {k: v for k, v in said.items() if v}
+
+
 @dataclass
 class HandOver:
     """What one upgrade hands over, worked out before anything is written."""
@@ -84,6 +93,7 @@ class HandOver:
     given: dict = field(default_factory=dict)       # (kind, id as it is after) -> the module it goes to
     back: dict = field(default_factory=dict)        # (kind, id) -> the module whose own text comes back
     schemes: dict = field(default_factory=dict)     # scheme id -> the module it goes to
+    named: set = field(default_factory=set)         # (kind, id) the overlay names, whoever has it now
     install: list = field(default_factory=list)     # (module as loaded, what its installation says of its review)
     texts: dict = field(default_factory=dict)       # (kind, id as it is after) -> what the overlay in force ships of it
     proposed: list = field(default_factory=list)    # what the organization had changed: the module's text, waiting
@@ -133,6 +143,7 @@ class HandOverMixin:
             if not here:
                 m, extra = self._module_to_install(actor, m, p, alone)
                 h.install.append((m, extra))
+            h.named |= {(kind, did) for kind, key in KIND_KEYS.items() for did in entry[key]}
             names = self._names_of(entry, m)
             h.names.update(names)
             starts += list(entry["names"])
@@ -206,7 +217,8 @@ class HandOverMixin:
         have = {r["id"]: r for r in [*self.db.roles.find({}), *p.roles]}
         out += packmod.groups_missing(p, have, [m for m, _ in h.install])
         word, named = text_swap(h.names), value_swap(h.names)
-        mine = {(k, d) for k, d in [*h.given, *h.back]} | set(h.renamed)
+        # (one it names may be the module's already: a replacement of it that was proposed and never approved waits still)
+        mine = {(k, d) for k, d in [*h.given, *h.back]} | set(h.renamed) | h.named
         left = re.compile(rf"(?<![\w.-])(?:{_either(dict.fromkeys(starts, ''))})[a-z0-9-]*[a-z0-9]") if starts else None
         used = {(r["workflow_id"], r["version"]) for r in self.db.runs.find({"status": "running"}, fields=["workflow_id", "version"])}
         for (kind, old), new in sorted(h.renamed.items()):
@@ -239,6 +251,25 @@ class HandOverMixin:
                 out.append(f"the overlay replaced the {mid} module's {kind} {did}, and the organization changed it since: put the "
                            f"overlay's text back in force first (propose the version it had), then make the change again on the "
                            f"module's")
+        out += self._seen_otherwise(h)
+        return out
+
+    def _seen_otherwise(self, h: HandOver) -> list[str]:
+        """A type whose records other people could see under the module's text than now: never put in force by a hand-over,
+        whatever version of the module is here (a private space's documents would be open the moment it is)."""
+        out, coming = [], {m.id: m for m, _ in h.install}
+        for (kind, did), mid in sorted({**h.given, **h.back}.items()):
+            row = self._active_row(kind, did) if kind == "type" else None
+            if row is None or self._changed_since(h, kind, did, row):   # (what the organization changed stays in force)
+                continue
+            text = self._module_text_of(coming[mid], kind, did) if mid in coming else self._module_text(mid, kind, did)
+            if text is None:
+                continue
+            now, then = who_sees(self._own_text(row["source"], "")), who_sees(text)
+            differ = sorted(k for k in {*now, *then} if now.get(k) != then.get(k) and not (k.startswith("the scheme of its field") and k not in now))
+            if differ:
+                out.append(f"the {mid} module's type {did} does not say the same as the one in force here about who sees its records "
+                           f"({', '.join(differ)}): others could see them. The module has to say the same first, or a newer version of it")
         return out
 
     def _changed_since(self, h: HandOver, kind: str, did: str, row: dict | None) -> bool:

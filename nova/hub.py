@@ -60,7 +60,7 @@ from .handover import HandOverMixin
 from .retype import RetypeMixin
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .policy import PolicyMixin
-from .groups import GroupsMixin
+from .groups import GROUPS_SEEN, GroupsMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
@@ -3065,8 +3065,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     @staticmethod
     def _is_grant_tuple(t) -> bool:
         """Whether a tuple is one a pack's access keys give (``_grant_tuples``), not a membership, a sponsor or a
-        starter: a scheme's or an organization's power, or an exit's taker, given to a group."""
-        return bool(_group_of(t[2]) is not None and (
+        starter: a scheme's or an organization's power, or an exit's taker, given to a group. That everyone sees the
+        groups is Nova's own (``groups.GROUPS_SEEN``)."""
+        return bool(_group_of(t[2]) is not None and tuple(t) != GROUPS_SEEN and (
             (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
             or (t[0].startswith("exit:") and t[1] == "taker")))
@@ -4724,7 +4725,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
-        pages = {"workflow": "/workflows/{}", "block": "/blocks/{}", "type": "/define/types/{}",
+        pages = {"workflow": "/workflows/{}", "block": "/blocks/{}", "action": "/actions/{}", "type": "/define/types/{}",
                  "view": "/define/views/{}", "skill": "/define/skills/{}"}
         for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
             req = row["value"] or {}
@@ -4733,6 +4734,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             try:
                 name = {"workflow": lambda: self.workflow(did)[0].title, "block": lambda: self.block(did)[0].title,
+                        "action": lambda: self.action(did)[0].title,
                         "type": lambda: self.record_type(did).label}.get(kind, lambda: did)()
             except Exception:  # noqa: BLE001 - one that cannot be read is named by its id
                 name = did
@@ -12013,10 +12015,21 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self._require_sealed("action", row)
         return actionsmod.parse(row["source"]), row
 
-    def actions(self) -> list[dict]:
-        """Every own action with an active or proposed version."""
-        out = []
-        for aid in self.db.action_versions.distinct("action_id", {"status": {"$in": ["active", "proposed"]}}):
+    def actions(self, *, retired: bool = False) -> list[dict]:
+        """Every own action with an active or proposed version. ``retired``: instead, those no longer used (approved once,
+        nothing in force or proposed now), each as its newest retired version; ``action`` is None when its text can no
+        longer be read."""
+        out, listed = [], self.db.action_versions.distinct("action_id", {"status": {"$in": ["active", "proposed"]}})
+        if retired:
+            for aid in self.db.action_versions.distinct("action_id", {"status": "retired", "action_id": {"$nin": listed}}):
+                row = self.db.action_versions.find_one({"action_id": aid, "status": "retired"}, sort=[("version", DESC)])
+                try:
+                    a = actionsmod.parse(row["source"])
+                except wfmod.DefinitionError:  # a check since made stricter: still listed, so it can be found
+                    a = None
+                out.append({"action": a, "row": row, "proposed": 0})
+            return out
+        for aid in listed:
             try:
                 a, row = self.action(aid)
             except NotFound:
@@ -12051,7 +12064,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "", alone: str = "") -> dict:
         """A different policy owner approves, and signs the version, its code, the writes it declares and the flows
-        between schemes it was allowed (``actions.class_flows``). What is signed is composed here, never given: a
+        to other readers it was allowed (``actions.class_flows``). What is signed is composed here, never given: a
         ``meaning`` the approver gives is added to it as their own note. Refused when a workflow in force that names the
         action would no longer pass its check with this version (a new required parameter, a wider write)."""
         row = self._approvable("action", actor, aid, version, alone)
@@ -12062,7 +12075,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         flows = actionsmod.class_flows(self, a)["listed"]
         said = (f"I approve version {version} of the {a.title} action, including its Python code "
                 f"(sha256 {a.code_sha256}) and the writes it declares: {a.writes_in_words()}"
-                + (f"; and these flows between access schemes: {'; '.join(flows)}" if flows else ""))
+                + (f"; and these flows to other readers: {'; '.join(flows)}" if flows else ""))
         if meaning.strip():
             said += f". My note: {meaning.strip()}"
         held = self._workflows_broken_by("action", aid)  # what is already wrong with them: not this change's to answer for
