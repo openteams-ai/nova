@@ -303,7 +303,7 @@ def test_the_button_is_on_the_page_and_the_row_only_when_it_may_be_pressed(dms, 
     assert "Remove folder…</a>" in html and row(html, loose)
     # pressed in the tree: its dialog asks why, and comes back to where the folder was
     html = call(server, "GET", f"/records/{t['final']}/delete?_back=/records/{t['outer']}", sam)[1]
-    assert "Remove the folder Final?" in html and 'name="reason"' in html and f'name="_back" value="/records/{t["outer"]}"' in html
+    assert "Final leaves every list" in html and "the next release is without it" in html and 'name="reason"' in html and f'name="_back" value="/records/{t["outer"]}"' in html
     from test_web import opener
     import urllib.error
     import urllib.request

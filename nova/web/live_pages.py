@@ -324,7 +324,7 @@ class LivePages:
                 'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>'
                 + self._held_replies_html(ref)
                 + (threads(opened) if opened else "")
-                + ('<p class="muted c-none">No comments yet.{" Write one below." if form else ""}</p>' if not items else "")
+                + (f'<p class="muted c-none">No comments yet.{" Write one below." if form else ""}</p>' if not items else "")
                 + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")
                 + form + '</section>')
 

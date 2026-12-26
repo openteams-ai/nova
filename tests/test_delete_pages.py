@@ -10,7 +10,11 @@ import pytest
 
 from conftest import M, tree_org
 from dmstree import doc, folder, read, ref, release, space, template
+from nova.deletion import DeletionMixin
+from nova.hub import Hub
 from nova.live import live_of
+from nova.web.deletion_pages import DeletionPages
+from nova.web.server import App
 from test_web import call, opener, server, token  # noqa: F401 - server is a fixture
 
 WHY = "Made twice"
@@ -79,20 +83,31 @@ def test_the_page_of_a_deleted_record_says_so_and_offers_nothing_but_restore_to_
     sp = ref(space(h, "Old projects"))
     live_of(h).comment(M(h, "sam"), sp, "Is this one used?")
     h.delete_record(M(h, "rana"), sp, WHY)
+    assert h.may_write(M(h, "rana"), "DocumentSpace")   # who may write it changes it no more
+    writers = call(server, "GET", f"/records/{sp}", token(h, "rana"))[1].split('<main', 1)[1]
     html = call(server, "GET", f"/records/{sp}", token(h, "sam"))[1]
     note = html.split('class="flash warning deleted-note"', 1)[1].split("</div>", 1)[0]
     assert "Deleted" in note and h.member("rana")["name"] in note and WHY in note and "an administrator can restore it" in note
     main = html.split('<main', 1)[1]
-    for gone in ("?edit=1", "/delete\"", "/restore", "/comments\"", "Reply</summary>", "/kind\"", "/attach\"", "Add to Old projects"):
-        assert gone not in main, gone
+    for gone in ("?edit=1", "/delete\"", "/undelete", "/comments\"", "Reply</summary>", "/kind\"", "/attach\"", "Add to Old projects"):
+        assert gone not in main and (gone not in writers or gone == "/undelete"), gone   # (rana owns the organization)
     assert "Is this one used?" in main                       # what was said on it is still read
     assert "Deleted" in call(server, "GET", f"/records/{sp}?tab=history", token(h, "sam"))[1]
     html = call(server, "GET", f"/records/{sp}", token(h, "amara"))[1]
-    assert f'action="/records/{sp}/restore"' in html
-    assert post(server, f"/records/{sp}/restore", token(h, "sam"), {})[0] == 403
-    assert post(server, f"/records/{sp}/restore", token(h, "amara"), {}) == (303, f"/records/{sp}")
+    assert f'action="/records/{sp}/undelete"' in html
+    assert post(server, f"/records/{sp}/undelete", token(h, "sam"), {})[0] == 403
+    assert post(server, f"/records/{sp}/undelete", token(h, "amara"), {}) == (303, f"/records/{sp}")
     html = call(server, "GET", f"/records/{sp}", token(h, "amara"))[1]
     assert "deleted-note" not in html and f'href="/records/{sp}/delete"' in html
+
+
+def test_a_record_with_no_comments_says_so_and_asks_for_none_once_it_is_deleted(dms, server):
+    h = dms
+    sp = ref(space(h, "Old projects"))
+    said = lambda: call(server, "GET", f"/records/{sp}", token(h, "sam"))[1].split('class="muted c-none">', 1)[1].split("</p>", 1)[0]
+    assert said() == "No comments yet. Write one below."
+    h.delete_record(M(h, "rana"), sp, WHY)
+    assert said() == "No comments yet."
 
 
 def test_a_field_that_names_a_deleted_record_says_so(dms, server):
@@ -123,8 +138,8 @@ def test_the_deleted_list_is_in_the_settings_of_an_administrator_and_restores(dm
     html = call(server, "GET", "/settings/deleted", amara)[1]
     rows = html.split('class="deleted-list"', 1)[1].split("</table>", 1)[0]
     assert rows.index("Field notes") < rows.index("Old projects")                       # the last deleted first
-    assert "Written elsewhere" in rows and WHY in rows and h.member("rana")["name"] in rows and rows.count("/restore\"") == 2
-    assert post(server, f"/records/{d}/restore", amara, {"_back": "/settings/deleted"}) == (303, "/settings/deleted")
+    assert "Written elsewhere" in rows and WHY in rows and h.member("rana")["name"] in rows and rows.count("/undelete\"") == 2
+    assert post(server, f"/records/{d}/undelete", amara, {"_back": "/settings/deleted"}) == (303, "/settings/deleted")
     assert read(h, d)["status"] == "draft" and "Field notes" not in call(server, "GET", "/settings/deleted", amara)[1]
 
 
@@ -135,3 +150,10 @@ def test_the_move_page_of_a_move_that_puts_a_folder_aside_leads_to_the_delete_di
     with pytest.raises(urllib.error.HTTPError) as went:
         opener.open(req)
     assert went.value.code == 303 and went.value.headers["Location"] == f"/records/{f}/delete"
+
+
+@pytest.mark.parametrize("whole, part", [(App, DeletionPages), (Hub, DeletionMixin)])
+def test_what_deleting_adds_takes_no_name_another_part_has(whole, part):
+    """Restoring a version of a page has its own address and method, and so on: no name here hides another part's."""
+    taken = {n: c.__name__ for c in whole.__mro__ if c not in (part, object) for n in vars(c) if not n.startswith("__")}
+    assert {n: taken[n] for n in vars(part) if n in taken} == {}

@@ -77,7 +77,7 @@
         "to": "removed",
         "label": "Remove folder",
         "comment": true,
-        "confirm": "Remove the folder {title}? If it is in a template or a document package, the next release is without it. A revision already released keeps it.",
+        "confirm": "If it is in a template or a document package, the next release is without it. A revision already released keeps it.",
         "check": [
           {
             "remark": "code: it holds nothing, and a template or a document package it is in is a draft",

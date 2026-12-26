@@ -21,7 +21,7 @@ class DeletionPages:
         one = r"/records/(?P<rtype>[A-Za-z][\w]*)/(?P<rid>[\w.-]+)"
         R("GET", one + "/delete", self.page_delete)
         R("POST", one + "/delete", self.post_delete)
-        R("POST", one + "/restore", self.post_restore)
+        R("POST", one + "/undelete", self.post_undelete)
         R("GET", r"/settings/deleted", self.page_deleted)
 
     def delete_href(self, ref: str, back: str = "") -> str:
@@ -49,9 +49,9 @@ class DeletionPages:
             raise self._redirect(f"{href}/move?{urllib.parse.urlencode({'to': t['to'], **({'_back': back} if back else {})})}")
         err = f'<div class="flash error" role="alert">{self.refusal_html(problem)}</div>' if problem else ""
         said = self.move_confirm(rt, t, rec) if t else ""   # what follows, as its type says it
-        body = (f'<div data-modal-body>{err}' + (f'<p class="move-follows">{e(said)}</p>' if said else "")
-                + f'<p>{e(name)} leaves every list, search and tree. Nothing is erased: its history stays, its link still opens it, and '
-                f'an administrator can restore it.</p>'
+        body = (f'<div data-modal-body>{err}'
+                f'<p>{e(name)} leaves every list, search and tree. Nothing is erased: its history stays, its link still opens it, and '
+                f'an administrator can restore it.</p>' + (f'<p class="move-follows">{e(said)}</p>' if said else "") +
                 f'<form method="post" action="{e(href)}/delete" class="card stack">'
                 f'<input type="hidden" name="_version" value="{e(str((rec.get("meta") or {}).get("versionId", "")))}">'
                 + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "")
@@ -99,11 +99,11 @@ class DeletionPages:
                 + ("." if restore else ", and an administrator can restore it.") + f'</p>{restore}</div>')
 
     def _restore_form(self, ref: str, back: str = "", name: str = "") -> str:
-        return (f'<form method="post" action="{e(self.record_href(ref))}/restore" class="inline">'
+        return (f'<form method="post" action="{e(self.record_href(ref))}/undelete" class="inline">'
                 + (f'<input type="hidden" name="_back" value="{e(back)}">' if back else "")
                 + f'<button class="secondary"{f" aria-label={chr(34)}Restore {e(name)}{chr(34)}" if name else ""}>Restore</button></form>')
 
-    def post_restore(self, req, rtype, rid):
+    def post_undelete(self, req, rtype, rid):
         me, ref = req["me"], f"{rtype}/{rid}"
         back = self.safe_back(self.form(req).get("_back"))
         try:
