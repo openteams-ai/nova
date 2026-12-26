@@ -12,7 +12,7 @@ EXPECTED = {
     "openteams.sbir-open-batch": [], "openteams.sbir-load-export": [], "openteams.sbir-stop-collecting": [],
     "openteams.sbir-write-draft": ["title", "body", "assessments", "gaps", "agent", "by_kind", "outside"],
     "openteams.sbir-keep-review": ["title", "body", "assessments", "gaps", "agent", "person", "outside", "blank"],
-    "openteams.sbir-fill-document": ["fields", "gaps", "notes", "figures", "left_blank", "by", "agent", "by_kind", "outside"],
+    "openteams.sbir-fill-document": ["fields", "rows", "gaps", "notes", "figures", "left_blank", "by", "agent", "by_kind", "outside"],
     "openteams.sbir-accept-batch": ["by"], "openteams.sbir-use-template": ["template", "strict"],
     "openteams.sbir-new-template": ["start_from"], "openteams.sbir-tell": ["ref", "managers", "reason", "answer"],
     "openteams.sbir-write-summary": ["how", "by", "reason"],
