@@ -107,8 +107,8 @@ def test_a_topic_with_no_phase_is_a_phase_i_one_and_an_unkept_agency_gets_no_tem
 
 def test_a_document_author_refreshes_an_sbir_template_s_field_list_and_its_send_for_review_warns(navy):
     """The kind the overlay's templates are (``SbirTemplate``) has what a ``Template`` has: Refresh the field list, for who may start it
-    (document-author), and the warning on Send for review. Undo: take the Start list out of ``pack.json``, or let the workflow
-    run on a ``Template`` alone, and this fails."""
+    (document-author), and the warning on Send for review. Undo: give the Start in ``pack.json`` to another group, or let the
+    workflow run on a ``Template`` alone, and this fails."""
     h, dod, nav = navy
     from dmstree import doc
     from test_dms_field_definitions import goal, word
@@ -122,7 +122,8 @@ def test_a_document_author_refreshes_an_sbir_template_s_field_list_and_its_send_
     with pytest.raises(Denied):
         h.engine.start(h.member("daniel"), "dms-template-definitions", record=ref)
     assert not read(h, ref).get("field_definitions")
-    h.engine.start(h.member("priya"), "dms-template-definitions", record=ref)
+    assert {"document-author", "document-controller"} & set(h.member("chloe")["roles"]) == {"document-author"}
+    h.engine.start(h.member("chloe"), "dms-template-definitions", record=ref)
     assert read(h, ref)["field_definitions"]["name"].endswith(".xlsx") and warned() == []
 
 
