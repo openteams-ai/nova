@@ -357,6 +357,40 @@ def test_an_edit_that_runs_out_of_time_stops_the_same_way(stage):
     assert [e["data"]["kind"] for e in events(hub, "coedit.stopped")] == ["time"]
 
 
+def test_a_file_collabora_is_just_closing_is_asked_for_again_until_it_has_closed(monkeypatch):
+    """The last who had the file open left a moment ago: Collabora refuses whoever joins until it has closed it (its own page asks
+    again), and an agent asked as someone closes their tab is that quick. Undo: join only once and the first half fails."""
+    asked, closing = [], [2]
+    class Clock:                       # the module's own clock: only its sleeps move it
+        now = 0.0
+        def monotonic(self):
+            return self.now
+        def sleep(self, seconds):
+            self.now += seconds
+    class Cool:
+        def __init__(self, url, **_):
+            asked.append(url)
+            self.says = ["error: cmd=load kind=docunloading"] if closing[0] else ['status: {"type":"spreadsheet"}']
+            closing[0] = max(0, closing[0] - 1)
+        def send(self, line):
+            pass
+        def recv(self, seconds):
+            if not self.says:
+                raise ce.coolws.Closed("closed by the other side")
+            return self.says.pop(0)
+        def close(self):
+            pass
+    monkeypatch.setattr(ce.coolws, "Socket", Cool)
+    monkeypatch.setattr(ce, "time", Clock())
+    sock = ce.CoolSocket("http://cool.example", "http://nova.example", deadline=600)
+    sock.join("http://nova.example/wopi/files/f?access_token=t")
+    assert len(asked) == 3 and len(set(asked)) == 1 and sock.kind == "spreadsheet" and ce.time.now == 2 * ce.JOIN_AGAIN
+    closing[0] = 10 ** 9                        # one that never closes is given up when the time to join has run out, in words
+    with pytest.raises(ce.Stopped) as exc:
+        ce.CoolSocket("http://cool.example", "http://nova.example", deadline=600).join("http://nova.example/wopi/files/f")
+    assert "still closing the document" in exc.value.why and ce.time.now == 2 * ce.JOIN_AGAIN + ce.JOIN_SECONDS
+
+
 def open_person(hub, w, ref, turn_track_on=False):
     """A person's view of the session, kept open (its socket), with track changes turned on by them if asked."""
     sock = ce.CoolSocket(w.cool.discovery_url.rsplit("/hosting/discovery", 1)[0], w.cool.origin, deadline=time.monotonic() + 120)
