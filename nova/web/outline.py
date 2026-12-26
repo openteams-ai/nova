@@ -19,6 +19,7 @@ from html import escape as e
 
 from .. import schema
 from ..places import is_folder_tree
+from .assets import ICONS
 
 # Expand all and Collapse all, over any tree (the script wires them: ``outline_assets.OUTLINE_JS``)
 CONTROLS = ('<span class="ot-ctl"><button type="button" class="btn subtle" data-ot="expand">Expand all</button>'
@@ -268,8 +269,8 @@ class Tree:
 
     def aside(self, node: dict) -> str:
         """For a row with nothing under it whose type's lifecycle only puts a record aside (``RecordType.only_aside``: a folder),
-        the button that does, when the member may do it now (``Hub.move_options``, the record page's own answer); "" for any
-        other. It asks first, and comes back to what held the record."""
+        the button that opens its Delete dialog, when the member may do it now (``Hub.move_options``, the record page's own answer); "" for any
+        other. The dialog asks why, and comes back to what held the record."""
         hub, rec = self.hub, node["rec"]
         rt = hub.record_type(rec["resourceType"])
         if self.me is None or node["kids"] or rt is None or not rt.only_aside:
@@ -284,13 +285,9 @@ class Tree:
             if o["why"] or t["to"] not in rt.lifecycle["gone"] or t["asks"] or t["sign"]:
                 continue
             words = f'{t["label"]}: {hub.title(rec)}'
-            said = self.pages.move_confirm(rt, t, rec) or f'{t["label"]}?'
-            out += (f'<form method="post" action="{e(self.pages.record_href(node["ref"]))}/move" class="ot-aside">'
-                    f'<input type="hidden" name="to" value="{e(t["to"])}">'
-                    f'<input type="hidden" name="_version" value="{e(str((raw.get("meta") or {}).get("versionId", "")))}">'
-                    + (f'<input type="hidden" name="_back" value="{e(self.pages.record_href(up))}">' if up else "")
-                    + f'<button class="ot-away" title="{e(t["label"])}" aria-label="{e(words)}" data-confirm="{e(said)}">'
-                      f'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button></form>')
+            href = self.pages.delete_href(node["ref"], self.pages.record_href(up) if up else "")   # its dialog asks why
+            out += (f'<a class="ot-away" href="{e(href)}" data-modal title="{e(t["label"])}" aria-label="{e(words)}">'
+                    f'<svg viewBox="0 0 24 24" aria-hidden="true">{ICONS["deleted"]}</svg></a>')
         return out
 
     def draw(self, node: dict, above=None) -> str:

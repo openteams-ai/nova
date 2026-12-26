@@ -446,7 +446,7 @@
       },
       {
         "remark": [
-          "Discarding a draft puts it aside: only its keeper or a document controller does it, and only a document that was never",
+          "Discarding a draft puts it aside: only its keeper, a document controller or the organization's escalation group (escalation) does it, and only a document that was never",
           "released (code dms.never-released); one that was is superseded. It asks why, and the reason stays with the document.",
           "A package that holds it ignores it; while the package is locked, only the package's own workflow moves what is in it."
         ],
@@ -457,7 +457,8 @@
         "requires": ["discarded_because"],
         "only_by": {
           "fields": ["keeper"],
-          "roles": ["document-controller"]
+          "roles": ["document-controller"],
+          "escalation": true
         }
       },
       {

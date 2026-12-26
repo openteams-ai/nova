@@ -2206,7 +2206,7 @@ class CatalogMixin:
                 notes.append(f"{n} {schema.mid_sentence(new.plural)} exist, and it becomes abstract: they are kept as they are, and "
                              f"change only by moving each to a type under it.")
             elif n:
-                bad = sum(1 for r in self.records.search(did, limit=None) if schema.validate(new, r, before=r))
+                bad = sum(1 for r in self.records.search(did, limit=None, aside=True) if schema.validate(new, r, before=r))
                 notes.append(f"{n} {schema.mid_sentence(new.plural)} exist" + (f"; {bad} of them would not pass this version"
                                                                    if bad else ", and all of them pass this version") + ".")
         elif kind == "skill":

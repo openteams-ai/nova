@@ -102,6 +102,7 @@ from .type_preview import TypePreview
 from .search_pages import SearchPages
 from .policy_pages import PolicyPages
 from .access_pages import AccessPages
+from .deletion_pages import DeletionPages
 from . import flow_changes, source_words
 from ..groups import GROUP_TYPE
 from .tapas_pages import NotAdmitted, TapasPages
@@ -160,7 +161,7 @@ def _json(obj) -> bytes:
 
 
 # ================================================================================================== the app
-class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
+class App(PolicyPages, AccessPages, DeletionPages, CalendarPages, RecordWork, WorkPanel, RecordPages, JourneyPages, HistoryPages, DashboardPages, DefinitionPages, StructurePages, OfficePages, LivePages,
           McpPages, AnalyticsPages, BpmnPages, HolderWords, PassPages, ModulePages, ActionPages, FlowDetails,
           SearchPages, TapasPages, TypePreview):
     def __init__(self, hub, *, dev: bool = False, oidc=None):
@@ -208,6 +209,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         R("GET", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)", self.api_record)
         R("POST", r"/api/records/(?P<rtype>[A-Za-z]+)", self.api_create_record)
         R("PATCH", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)", self.api_update_record)
+        R("DELETE", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)", self.api_delete_record)
+        R("POST", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)/restore", self.api_restore_record)
         R("GET", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)/links", self.api_hand_links)
         R("POST", r"/api/records/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)/(?P<verb>link|unlink)", self.api_link)
         R("GET", r"/api/file/(?P<rtype>[A-Za-z]+)/(?P<rid>[\w.-]+)", self.api_file)
@@ -309,6 +312,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         self.live_routes(R)
         self.work_routes(R)
         self.record_routes(R)
+        self.deletion_routes(R)
         self.dashboard_routes(R)
         self.structure_routes(R)  # before /define/<kinds>/...
         self.policy_routes(R)
@@ -891,12 +895,29 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
 
     def api_update_record(self, req, rtype, rid):
         """Change a record. The ``If-Match`` header (or ``_version`` in the body) names the version the caller read;
-        it is required, so one client never overwrites another's change unseen."""
+        it is required, so one client never overwrites another's change unseen. ``_comment``: why, kept with the version."""
         b = self.body_json(req)
         ver = (req.get("headers") or {}).get("if-match") or b.pop("_version", None)
         if not ver:
             raise Invalid("say which version you changed: the If-Match header, or _version in the body")
-        return self.hub.update_record(req["me"], f"{rtype}/{rid}", b, expected_version=str(ver).strip('"W/'))
+        comment = b.pop("_comment", None)
+        return self.hub.update_record(req["me"], f"{rtype}/{rid}", b, expected_version=str(ver).strip('"W/'),
+                                      comment=str(comment) if comment else None)
+
+    def api_delete_record(self, req, rtype, rid):
+        """Delete a record (``Hub.delete_record``: put aside, never erased): ``{"reason": why}``, and the version the caller read
+        (``If-Match``, or ``_version`` in the body), as for a change. The record as it is now, marked, is the answer."""
+        b = self.body_json(req)
+        ver = (req.get("headers") or {}).get("if-match") or b.get("_version")
+        if not ver:
+            raise Invalid("say which version you delete: the If-Match header, or _version in the body")
+        return self.hub.delete_record(req["me"], f"{rtype}/{rid}", str(b.get("reason") or ""),
+                                      expected_version=str(ver).strip('"W/'))
+
+    def api_restore_record(self, req, rtype, rid):
+        """Restore a deleted record (``Hub.restore_record``), for an organization owner or a policy owner: ``{"reason": why}``, which
+        may be left out."""
+        return self.hub.restore_record(req["me"], f"{rtype}/{rid}", str(self.body_json(req).get("reason") or ""))
 
     def api_hand_links(self, req, rtype, rid):
         """The links a record's type allows by hand (``[[link]]``), and what each links to now."""
@@ -1130,6 +1151,8 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         if self._may_review_access(me):   # the policy owners and the people who manage members
             audit.insert(2 if owner else 0, ("/settings/access", "Who may do what",
                                              "what each person and group may do, by person and by group", "rights"))
+        if me and self.hub.may_restore(me):
+            audit.append(("/settings/deleted", "Deleted", "what was deleted, by whom and why, to restore it", "deleted"))
         if me and (owner or self.hub.allowed(me, "view", ("scheme", self.hub.message_class))):
             audit.append(("/outbox", "Outbox", "messages waiting to go and those sent", "outbox"))
         # who does not own policy changes none of the rest at once (a policy owner installs and approves): they are
@@ -3861,6 +3884,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         "hold.decided": "decided on the held work", "notice.acknowledged": "read a notice",
         "record.created": "created", "record.updated": "changed", "record.transitioned": "moved on",
         "record.signed": "signed", "record.attested": "attested", "record.viewed": "opened",
+        "record.deleted": "deleted", "record.restored": "restored",
         "file.added": "added a file", "file.commented": "added comments in a file", "booking.overbooked": "overbooked a slot", "event.received": "received an event",
     }
 
@@ -5330,7 +5354,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def page_subjects(self, req, sp):
         sc = self._subject_at(sp)
         me, st, label = req["me"], sc["type"], sc["label"].lower()
-        found = self.hub.find_key(me, req["query"].get("q", ""))  # the search box takes a key too: ENG-12 opens it
+        found = self.hub.find_listed(me, req["query"].get("q", ""))  # the search box takes a key too: ENG-12 opens it
         if found:
             raise Redirect(self._key_href(found))
         if not self.hub.may_read(me, st):
@@ -7346,7 +7370,7 @@ def make_handler(app, only: bool = False, *, max_body=MAX_BODY, timeout: float |
             self.end_headers()
             self.wfile.write(payload)
 
-        do_GET = do_POST = do_PATCH = _do
+        do_GET = do_POST = do_PATCH = do_DELETE = _do
 
         def log_message(self, fmt, *args):  # no request lines with tokens or record ids in logs
             pass

@@ -571,7 +571,8 @@ class RecordPages:
         rec = (read(ref) if read else self.hub.records.read(t, rid)) if self.hub.record_type(t) else None
         if rec:  # named by its title; the field's label says what it is
             name = self.hub.short_title(rec)
-            return f'{self.key_tag_of(rec, name)}<a href="{e(self.record_href(ref))}">{e(name)}</a>'
+            gone = ' <span class="muted">(deleted)</span>' if self.hub.is_gone(rec) else ""
+            return f'{self.key_tag_of(rec, name)}<a href="{e(self.record_href(ref))}">{e(name)}</a>{gone}'
         return f'<a href="{e(self.record_href(ref))}">{e(rt.label if rt else ref)}</a>'
 
     def _record_closed(self, me, ref: str) -> bool:
@@ -1907,7 +1908,7 @@ class RecordPages:
         from .server import SHOWN
         q = req["query"].get("q", "").strip()  # the top bar's search, where the organization names no subject to search
         if q:
-            found = hub.find_key(me, q)  # a key opens its record: ENG-12
+            found = hub.find_listed(me, q)  # a key opens its record: ENG-12
             if found:
                 raise self._redirect(self._key_href(found))
             hits = hub.search_records(me, None, text=q, limit=SHOWN + 1)
@@ -3046,9 +3047,10 @@ class RecordPages:
         out += own
         if links:
             out.append('<h2 class="links-head" id="links">Linked here</h2>' + "".join(links))
-        hidden += sum(1 for x in hub.db.links.find({"to_ref": ref}, fields=["from_ref"])
-                      if hub.record_type(x["from_ref"].split("/")[0])
-                      and not self._may_read(me, x["from_ref"].split("/")[0]))
+        kept = [x["from_ref"] for x in hub.db.links.find({"to_ref": ref}, fields=["from_ref"])
+                if hub.record_type(x["from_ref"].split("/")[0]) and not self._may_read(me, x["from_ref"].split("/")[0])]
+        gone = hub.gone_among(kept)
+        hidden += sum(1 for x in kept if x not in gone)
         return "".join(out), rail, hidden
 
     def owner_rail(self, title: str, rail: list[tuple[str, str, int]], extra: list | tuple = (), label: str = "record") -> str:
@@ -3100,7 +3102,7 @@ class RecordPages:
             f = self._owner_field(rt)
             for x in hub.db.links.find({"to_ref": ref, "rel": f["rel"], "from_ref": {"$regex": f"^{re.escape(rt.id)}/"}}):
                 r = self._seen(me, x["from_ref"])
-                if r and schema.is_active(rt, r):
+                if r and schema.is_active(rt, r) and not hub.is_gone(r):
                     found.append((rt, r))
         if not found:
             return ""
@@ -3135,7 +3137,7 @@ class RecordPages:
                     continue
                 seen.add(x["from_ref"])
                 r = self._seen(me, x["from_ref"])
-                if r and r.get(lc["field"]) in states:
+                if r and r.get(lc["field"]) in states and not hub.is_gone(r):
                     out.append((rt, r, rt.state_label(r.get(lc["field"]))))
         return out
 
@@ -3367,7 +3369,7 @@ class RecordPages:
                        primary: bool, edit_live: str | None = None) -> str:
         """The one action row of a record's header, the same for every kind: the one primary move (Edit, when the
         member may edit and the workflow strip has no primary move of its own: ``primary`` False makes it a quiet
-        button, so a page has one) and a "…" menu with the rest: Follow, Export, Change type. ``edit_live``: the
+        button, so a page has one) and a "…" menu with the rest: Follow, Export, Change type, and Delete for whoever is on the type's Delete list. ``edit_live``: the
         page's own Edit (a page edited together in the live editor), in the place of the plain one."""
         main = edit_live or (f'<a class="btn {"primary" if primary else "secondary"}" href="{url}?edit=1#edit" '
                              f'accesskey="e" aria-keyshortcuts="Alt+E">Edit</a>' if editable else "")
@@ -3378,6 +3380,8 @@ class RecordPages:
         more = [self.follow_button(me, ref), f'<a href="{url}/export" data-modal>Export</a>']
         if change_kind:
             more.append(f'<a href="{url}/kind" data-modal>Change type</a>')
+        if self.hub.may_delete(me, rt.id) and not self.hub.is_gone(rec, rt):   # (its dialog says why one is not deleted now)
+            more.append(f'<a href="{url}/delete" data-modal>Delete…</a>')
         menu = ('<details class="menu-pop"><summary class="btn secondary" aria-label="More actions" title="More actions">'
                 '…</summary><ul class="plain toc">' + "".join(f"<li>{x}</li>" for x in more if x) + "</ul></details>")
         return main + menu
@@ -3717,7 +3721,8 @@ class RecordPages:
         rt = hub.type_for(rt, rec)  # the moves of the workflow this record follows
         lc = rt.lifecycle
         st = schema.first(rec, lc["path"]) if lc else None
-        may_write = False if retired else hub.may_write(me, rtype)
+        deleted = hub.deleted_mark(rec) is not None   # deleted: read, never written, until it is restored
+        may_write = False if retired or deleted else hub.may_write(me, rtype)
         # a draft only some people edit (its lifecycle's ``edit_by``): to the others no Edit, no live editing, no file or
         # link to add, and a line that they can comment
         barred = hub.edit_by_refusal(me, rt, ref, hub.records.read(rtype, rid) or rec) if may_write else None
@@ -3836,6 +3841,8 @@ class RecordPages:
                          f'You can read it, but its work and actions have stopped.'
                          + (f' <a href="/modules/{e(owning)}">Put it right</a>.' if hub.is_policy_owner(me) else "")
                          + '</p></div>')
+        if (gone_note := self.deleted_note(me, rt, rec, ref)) and not editing:
+            notes.insert(0, gone_note)
         if retired:
             notes.append(f'<div class="flash info"><p>This {e(self._lower(rt.label))} belongs to a module that was removed: '
                          f'it stays here to read, with its history and signatures, and can no longer be changed. A policy '
@@ -3851,7 +3858,7 @@ class RecordPages:
                         if out_of_use.get("by") else "")
             notes.append(f'<div class="flash warning obsolete-note"><p><b>{e(out_of_use["label"])}{e(out_of_use["on"])}</b>{replaced}.'
                          f' Do not follow it. Its files are marked OBSOLETE when they are downloaded or printed.</p></div><div class="obsolete-mark" aria-hidden="true">OBSOLETE</div>')
-        read_only = "" if may_write or locked or editing else (
+        read_only = "" if may_write or locked or editing or deleted else (
             f"<p class='muted'>{e(barred)}.</p>" if barred else "<p class='muted'>You may read this record but not change it.</p>")
         attach = ""
         files = [f for f in rt.fields if f["type"] == "attachment" and SIMPLE.fullmatch(f["path"])
@@ -4339,6 +4346,8 @@ class RecordPages:
         if me["kind"] != "person":
             out.append("<p class='muted'>Only people sign records.</p>")
             return "".join(out)
+        if hub.deleted_mark(rec):
+            return "".join(out)
         open_work = [r for r, _ in self.open_runs(me, ref) if not r.get("resting")]  # its own, not what read it
         if open_work:
             out.append('<div class="flash warning"><p><b>There is open work on this record.</b> A review, decision or '
@@ -4470,8 +4479,8 @@ class RecordPages:
             if owner:
                 refs = [r["from_ref"] for r in hub.db.links.find(
                     {"to_ref": owner, "from_ref": {"$regex": f"^{re.escape(t)}/"}}, fields=["from_ref"])]
-                recs = hub.within_reach(me, [r for r in (hub.records.read(*r.split("/", 1))
-                                                         for r in dict.fromkeys(refs)) if r])
+                recs = hub.within_reach(me, hub.without_gone(r for r in (hub.records.read(*r.split("/", 1))
+                                                                         for r in dict.fromkeys(refs)) if r))
                 if q:
                     recs = [r for r in recs if fold(q) in fold(hub.labelled(r))]
             else:
@@ -4658,8 +4667,11 @@ class RecordPages:
         if not rt or not rt.lifecycle:
             raise Invalid(f"{schema.a_an(rtype)} has no lifecycle")
         rec = keep.framed_for(hub, me, hub.read_record(me, f"{rtype}/{rid}", stored=True))
-        return self._move_page(req, rt, rec, req["query"].get("to", ""),
-                               back=self.safe_back(req["query"].get("_back")))
+        to, back = req["query"].get("to", ""), self.safe_back(req["query"].get("_back"))
+        t = hub.type_for(rt, rec).transition(rt.state_of(rec), to)
+        if t and to in (rt.lifecycle.get("gone") or []) and not t["asks"] and not t["sign"]:   # deleting: its dialog asks why
+            raise self._redirect(self.delete_href(f"{rtype}/{rid}", back))
+        return self._move_page(req, rt, rec, to, back=back)
 
     def _move_page(self, req, rt, rec, to: str, *, form: dict | None = None, problem="", back: str = ""):
         """The screen of the move to ``to`` (``Hub.transition_screen``): the fields it asks for with what they hold

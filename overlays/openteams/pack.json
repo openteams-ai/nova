@@ -464,7 +464,7 @@
         "view": ["everyone", "sbir-analyst", "sbir-reviewer", "document-controller"],
         "create": ["document-controller"],
         "edit": ["document-controller"],
-        "delete": ["document-controller"],
+        "delete": ["document-controller", "director"],
         "move": ["document-controller"]
       },
       "documents": {
@@ -477,14 +477,14 @@
         ],
         "create": ["document-controller", "document-author"],
         "edit": ["document-controller", "document-author"],
-        "delete": ["document-controller", "document-author"],
+        "delete": ["document-controller", "document-author", "director"],
         "move": ["document-controller", "document-author"]
       },
       "sbir": {
-        "view": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "view": ["sbir-lead", "sbir-manager", "sbir-sme", "director"],
         "create": ["sbir-lead", "sbir-manager", "sbir-sme"],
         "edit": ["sbir-lead", "sbir-manager", "sbir-sme"],
-        "delete": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "delete": ["sbir-lead", "sbir-manager", "sbir-sme", "director"],
         "move": ["sbir-lead", "sbir-manager", "sbir-sme"]
       }
     },
