@@ -1943,7 +1943,8 @@ only a member named in one of those fields **as the record stands before the mov
 make it by hand; anyone else is refused in words that name who may ("only the owner or the Document controllers group may move it to
 released (Release)"), and the record's page does not offer the move to them (it lists it under what they may not do, with
 why). `fields` are member fields of the record of one value; a group it names must exist. A workflow's own move, Nova's
-automation and an upgrade are not limited. No shipped module uses it now.
+automation and an upgrade are not limited. `"escalation": true` adds the organization's escalation group (`escalation_role`) to the
+groups, whatever it calls it; with no escalation group it adds no one. dms uses it on Discard draft.
 
 Two more lifecycle keys (core contract 1.32), both used by dms. `edit_by = {states, fields, roles, authors, work}` limits who edits a
 record by hand while it is in one of those states: a member named in one of the member `fields`, a member of one of the

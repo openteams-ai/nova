@@ -8100,10 +8100,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         named = {str(x).removeprefix("member:") for n in by["fields"] if rt.field(n)
                  for v in schema.get(before, rt.field(n)["path"]) for x in (v if isinstance(v, list) else [v]) if x}
-        if member.get("id") in named or set(by["roles"]) & set(self.roles_of(member["id"])):
+        esc = self.organization.get("escalation_role") if by.get("escalation") else None
+        roles = list(by["roles"]) + ([esc] if esc and esc not in by["roles"] else [])
+        if member.get("id") in named or set(roles) & set(self.roles_of(member["id"])):
             return None
         who = [rt.field(n)["label"].lower() for n in by["fields"] if rt.field(n)] + [
-            self.group_words(r) + " group" for r in by["roles"]]
+            self.group_words(r) + " group" for r in roles]
         return f"only the {' or the '.join(who)} may move it to {schema.mid_sentence(rt.state_label(t['to']))} ({t['label']})"
 
     def _check_record(self, rt: schema.RecordType, rec: dict, before: dict | None = None,
