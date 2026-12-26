@@ -579,11 +579,11 @@ def _textarea(page, name):
 
 
 def test_the_type_builder_round_trips_through_json(hub, server):
-    """The form is the default editor; "Edit as JSON" gives the text the validator checks, and back to the form gives
+    """The form is the default editor; "Text" gives the text the validator checks, and back to the form gives
     the same form: nothing is lost either way."""
     rana = _modules(hub, server)
     code, page = call(server, "GET", "/define/types/Document/edit", rana)
-    assert code == 200 and 'id="type-builder"' in page and "Edit as JSON" in page
+    assert code == 200 and 'id="type-builder"' in page and 'name="op" value="json">Text</button>' in page
     # its workflow's edges are its moves too: said, with where they are changed, above the moves people make by hand
     assert page.index('href="/workflows/dms-document"') < page.index('id="b-lc-trans"')
     assert "Not by hand (a workflow or a signature)" in page
@@ -643,6 +643,8 @@ def test_the_editors_show_what_a_module_added_but_never_let_it_be_changed(hub, s
     assert "added_by" not in own and "From modules" in toml   # the organization's own part: what a module added is not in it
     full = next(v for v in hub.definition_versions("type", "Document") if v["status"] == "active")["source"]
     assert '"added_by": "dms-site"' in full and '"choices": ["north", "south"]' in full
+    draft = call(server, "POST", "/define/types/build", rana, form=form + [("op", "preview")])[1]
+    assert 'name="site"' in draft and "added_by" not in draft   # people meet the module's field in the preview, and it stays the module's
     altered = full.replace('"choices": ["north", "south"]', '"choices": ["north", "east"]')
     code, page = call(server, "POST", "/define/types/propose", rana, form={"source": altered, "note": "x"})
     assert code == 200 and "It was not saved" in page and "cannot be changed here" in html.unescape(page)

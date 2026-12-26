@@ -1131,7 +1131,9 @@ margin-bottom:-2px;box-shadow:inset 0 -2px 0 transparent}
 flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .ed-bar:has(.ed-problems){position:static}
 .ed-bar .status{flex:1;min-width:min(220px,100%)}.ed-bar input{width:auto;flex:1;min-width:min(200px,100%);margin:0}
-.ed-problems{margin:4px 0 0;padding-left:16px;color:var(--danger-fg)}
+.ed-problems{margin:4px 0 0;padding-left:16px;color:var(--danger-fg)}.ed-type{margin:4px 0 0}
+.ed-bar:has(.ed-type) .status{flex:2}
+@media (max-width:640px){.ed-bar:has(.ed-type){position:static}}
 .ed-go{all:unset;cursor:pointer;vertical-align:top;text-decoration:underline;overflow-wrap:anywhere}
 .ed-go:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .bad-json{border-color:var(--danger)!important}
@@ -1143,9 +1145,9 @@ flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .fb-module{border-top:1px solid var(--border);padding-top:8px;margin-top:8px}.fb-module h3{font-size:14px;margin:0 0 4px}
 .fb-mod-fields{margin:0 0 8px;padding-left:16px}.fb-mod-fields li{margin:2px 0}
 .fb-module pre.code{max-height:240px;overflow:auto;font-size:12px}
-.fb-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-.fb-head h2,form.fb h2.fb-h{margin:8px 0 0;font-size:16px;line-height:20px}
+form.fb h2.fb-h{margin:8px 0 0;font-size:16px;line-height:20px}
 form.fb h3.fb-h3{margin:4px 0 0;font-size:14px}
+#type-draft~.card .actions{margin-top:12px}
 .fb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:8px 12px;align-items:start}
 .fb-grid>.field{margin:0}.fb-req{align-self:end;padding-bottom:6px}
 .fb-fd{border:1px solid var(--border);border-radius:var(--radius);padding:4px 12px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;scroll-margin-top:72px}
@@ -2634,7 +2636,7 @@ function editor(root, boot) {
         if (!agentWork || now.size !== agentWork.size || [...now].some((x) => !agentWork.has(x))) { agentWork = now; fresh = true; }
       }
       if (fresh) { showGraph(); for (const [n, get] of sayers) n.textContent = get(); }
-      showProblems(res.problems || [res.error || "could not check"], res.ends, res.places);
+      showProblems(res.problems || [res.error || "could not check"], res.ends, res.places, res.unnamed);
       return res;
     } catch (e) {
       checked.textContent = "Could not reach Nova to check the workflow.";
@@ -2663,8 +2665,8 @@ function editor(root, boot) {
       const now = about(where.at);  // the list may be a moment behind the model: never lead to another part
       if (now && now.obj === there.obj) lead(where); } }, words));
   }
-  function showProblems(problems, ends, where) {
-    lastShown = [problems, ends, where];
+  function showProblems(problems, ends, where, unnamed) {  // unnamed: the record type does not name this workflow
+    lastShown = [problems, ends, where, unnamed];
     where = where || [];
     const was = bad;
     bad = new Set(tab === "visual" && wf ? where.map((w) => w && w.at && (about(w.at) || {}).obj).filter(Boolean) : []);
@@ -2679,6 +2681,8 @@ function editor(root, boot) {
       checked.append(el("span", { class: "loz removed" }, problems.length + (problems.length === 1 ? " problem" : " problems")),
         el("ul", { class: "ed-problems" }, problems.map((p, i) => problemItem(p, where[i]))));
     }
+    if (unnamed) checked.append(el("p", { class: "ed-type" }, el("span", { class: "loz moved" }, "its record type"), " " + unnamed.says));
+    form.querySelector("[name=both]").hidden = !(unnamed && unnamed.both);
     if (was.size !== bad.size || [...bad].some((o) => !was.has(o))) showGraph();
   }
 
@@ -3397,7 +3401,7 @@ function editor(root, boot) {
   });
   showGraph(); renderPanel(); restart();
   if (boot.problems && boot.problems.length) {
-    showProblems(boot.problems, null, boot.places);
+    showProblems(boot.problems, null, boot.places, boot.unnamed);
     lastSent = JSON.stringify(tab === "toml" || !wf ? { source: tomlBox.value } : { model: wf });
   } else check();
 }

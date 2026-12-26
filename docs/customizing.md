@@ -28,6 +28,9 @@ Two things hold at every level:
   waiting, never from the version in force, so it does not drop it.
   A record type, its workflow and a view may be proposed together. They then wait as one entry, on one page that shows
   what each of them changes as if all were in force, and are approved or declined once. The page of each links there.
+  The workflow editor offers this too: when the record type does not name the workflow, so that its records would not
+  follow it, the editor says so and has **Propose both**, which changes the type to name it. If the type names another
+  workflow, the editor warns that the other one's open work on those records stops.
 - **The rules are not configurable.** Every agent has an owner, agents never sign, high-risk agent work is held for
   its owner, and every event is on the signed track. A module or overlay decides *what* is high risk and *who* signs. It cannot
   switch the rule off. The README lists the rules.
@@ -734,7 +737,11 @@ its `email` field is narrowed here: write only what changes):
   narrows or leaves to its workflow, and its own checks. The parent's fields show read only, marked "from" the parent;
   its lifecycle's states and moves are the parent's, and a move its own workflow makes with a check
   (`"by": "workflow"`) is kept as written.
-- The builder also holds what a process needs, without "Edit as JSON": a lifecycle's locked states and, shown as final,
+- A record type is changed in three views, **Form**, **Preview** and **Text**, a button for each on top of the page. Each
+  carries what you have so far to the next, and nothing is stored until you propose it. The preview is the one its
+  approver reads: the states, the create form, and what changes from the version in force marked on the fields. A draft
+  with problems lists them there. A text in a shape the form cannot show stays in **Text**, with the reason.
+- The builder also holds what a process needs, without going to **Text**: a lifecycle's locked states and, shown as final,
   its end states (a state no move leaves: it is an end by itself, and nothing is written into the type for it); a
   field's decimal places and unit, whether it names a record (`identifier`), what a new record's form starts it with
   (`default`: today for a date, "me" for a member, yes or no for a yes-or-no field, one of its choices for a choice
