@@ -99,7 +99,6 @@ controller who holds no SBIR role cannot release the space's packages. The analy
   "organization": {
     "sbir": {
       "name": "SBIR",
-      "stand_in": false,
       "api": "https://api.www.sbir.gov/public/api",
       "agencies": ["DOE", "NSF", "NASA"],
       "programs": ["SBIR", "STTR"],
@@ -141,7 +140,6 @@ controller who holds no SBIR role cannot release the space's packages. The analy
   (a plain document, written when there was no released template) has a "Monthly summary" section put right after its note instead. A batch with no file yet gets the
   template with those fields filled and a body saying no topics were reviewed (with no released template, a plain document holding the summary alone, and a note that says so).
   The analyst's own words are never copied into it. The batch closes whether or not the summary could be written, and a step tried again does not write it twice.
-- `stand_in`: when true, no call is made and the overlay makes invented topics. **Temporary:** it stays only until a working SBIR.gov source is in (issue #125), and then it goes; an organization turns it off to collect for real.
 - `agencies`: the agencies asked for topics, until the organization has an Agency record. From then on the Agency records are the agencies
   followed (each by its code, else its name), those not **retired** (Retired on the agency's page: it stays on record and the submissions
   that link to it keep the link; with every agency retired, collecting says so in words and nothing is asked).
@@ -150,13 +148,27 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 
 ## Where the topics come from
 
-Once a minute the clock work (`openteams.sbir-collect`, outside any database transaction) takes the oldest batch that is
-waiting and reads SBIR.gov's website first: the Download button of its topic search (`https://www.sbir.gov/topics`, a form posted through the hub's public outside client, asking for the open topics of the agencies, and the program when exactly one is followed) gives every topic as one CSV, read the way an attached export is. When the website refuses or answers with something that is not a topic export, the batch asks SBIR.gov's public API (`/solicitations?open=1`, no key) for one page for one agency (the Agency records not retired, or the setting's `agencies` while there is none), until every agency is
-done. The stand-in (`stand_in`, temporary) offers only the solicitations of those agencies too (the Agency records not retired, or the setting's list while there is none); an agency the stand-in has no invented solicitation for brings no topics. Only the solicitations of the programs the organization follows are kept, and of those the topics that name one of its
-`keywords`; a topic an earlier batch holds is left out, and a batch holds at most `max_topics`. A failed read is counted on the
-batch and waited out (5 minutes, then 30); after three in a row, or three days with nothing read, the batch says why and the
-lead attaches the month's export (JSON in the API's shape, or a CSV) and chooses Load the export. Each batch says what it was
-narrowed by and how many topics it left out.
+Once a minute the clock work (`openteams.sbir-collect`, outside any database transaction) takes the oldest batch that is waiting. There
+are three ways in, in this order:
+
+1. **SBIR.gov's website.** The Download button of its topic search (`https://www.sbir.gov/topics`, a form posted through the hub's public
+   outside client) gives every topic as one CSV, read the way an attached export is. Nova asks for the open topics of the agencies
+   followed (the Agency records not retired, or the setting's `agencies` while there is none), and of the program when exactly one is
+   followed.
+2. **SBIR.gov's public API** (`/solicitations?open=1`, no key), in the same minute, when the website refuses or answers with something that is
+   not a file of topics: one page for one agency at a time, until every agency is done.
+3. **The month's export**, attached by the lead (the website's CSV, or JSON in the API's shape), when neither answers.
+
+A try in which neither the website nor the API answered is counted on the batch and waited out (5 minutes, then 30), and the next one
+starts with the website again. When either says how long to wait, it is not asked before then. After three in a row, or three days with nothing
+read, the batch says what each of them said and how to get the file, and the lead has the work: attach it, then choose Load the export
+(or Release without topics).
+
+Only the solicitations of the programs the organization follows are kept, and of those the topics that name one of its `keywords`; a
+batch holds at most `max_topics`, and says what it was narrowed by and how many topics it left out. A topic another batch holds is left out:
+it is known by its solicitation's number and its own, and by its page on SBIR.gov, so one whose closing date the agency moved does not
+come back as new. Runs of a month started close together are collected one after the other, in the order they were opened: the first holds
+the topics, and a later one what is new since (none: it closes by itself, as No new topics). A batch whose work was cancelled is not collected.
 
 A lead who has the topics already attaches the file to the batch's Export field **before** they are collected: the batch then holds what the file holds, and SBIR.gov is not asked.
 It is the way in for a topic SBIR.gov does not list yet, such as one in pre-release. A file that cannot be read says why on the batch, which then waits for another.
@@ -321,7 +333,7 @@ Document control's own rule holds at the write, whatever the agent answers: it m
 
 **Why it never loops.** The next chunk passes over marked fields, so each pass leaves fewer to fill, and the run ends when none is left. A pass that is shown a chunk and writes nothing and marks nothing is a failure: the automation refuses it, and the run goes to the SME at once, not round again. A template with no fields leaves no chunk: the analyst agent is shown none, answers with no lines, and the submission goes straight to the SME's task. A submission sent back by management or returned by document control goes straight back to the SME's task, with the manager's or the controller's note on it: the analyst agent is not asked again.
 
-The stand-in skill (a test's, and the overlay's while `stand_in` stays) is plain code, with no model: it answers every tag it is shown, with the record's known value where one fits (the topic number, the agency, the solicitation, the closing date), with a number for a workbook name that holds a rate, price, cap or duration, and otherwise with a short plain sentence naming the field. It leaves empty only a field that signs or certifies, and never leaves a document blank. So it reaches the SME with every other field filled. A test that wants the empty case gives its own stand-in.
+The stand-in skill (a test's, or an agent's whose model is `standin`) is plain code, with no model: it answers every tag it is shown, with the record's known value where one fits (the topic number, the agency, the solicitation, the closing date), with a number for a workbook name that holds a rate, price, cap or duration, and otherwise with a short plain sentence naming the field. It leaves empty only a field that signs or certifies, and never leaves a document blank. So it reaches the SME with every other field filled. A test that wants the empty case gives its own stand-in.
 
 **Cost.** About 0.5 million tokens in and 0.1 million out for each topic, on the model the analyst runs on.
 
@@ -472,7 +484,7 @@ agencies. The first owner comes from Tapas (`NOVA_TAPAS_OWNER`) or `--owner "Nam
 groups. The two private SBIR document spaces, SBIR Documents (the month's folders are made with the month's batch) and SBIR Templates, are made when the lead
 opens the first month; the agencies come from the `agencies` setting until Agency records exist; the company's documents and the
 templates are loaded by people. With no released monthly template the batch is a plain document. The lead
-starts the month's batch, and it runs as a real month does, collected from the stand-in (temporary, until a working SBIR.gov source). It needs
+starts the month's batch, and it runs as a real month does, collected from SBIR.gov. It needs
 `NOVA_ALLOW_EXTERNAL_MODELS=1` and the key in the server's environment only for the analyst to answer; the setup builds
 without them. When the analyst's model is refused (the server does not allow models hosted outside, the organization has not listed
 the model for the agent under Settings, hosted models, or the server has no key), the lead is told in those words and never sees
