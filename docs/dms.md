@@ -541,7 +541,8 @@ other Source stays words for a person. When `dms.use-template` makes a package i
 workbook as it was last released, and the document's history says "Filled by Nova from DOC-14 revision 3: ...". A later revision of
 the workbook reaches the next package made, never one already made. These are left for a person, as before: a row that is not there,
 an empty value, a row found twice with different values, and a value the field's own kind, limit or choices refuse. A workbook the
-person making the package may not read is not used; one that cannot be read is said in the package's summary.
+person making the package may not read is not used; one that cannot be read is said in the package's summary. An organization whose own
+action makes its packages fills them the same way by calling `facts.fill_package` last, after what it knows itself.
 
 ## PowerPoint templates (version 70)
 

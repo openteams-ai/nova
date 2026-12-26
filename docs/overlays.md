@@ -817,7 +817,7 @@ rely on is this, and no more:
 | | `assessment_of`, `total`, `went_down`, `summary_lines` | what a package holds, the total by weight, what scored lower than before, and it all in short |
 | `field_definitions` | `value_problems` | why a value is not one the field takes |
 | `folders` | `released_revision`, `may_read_record` | the released revision of a document; whether a person may read a record |
-| `facts` | `title_of`, `released` | the organization's facts workbook |
+| `facts` | `title_of`, `released`, `fill_package` | the organization's facts workbook, and a package's fields filled from it as the package is made |
 | `xlsx_write` | `read_tables` | a workbook's sheets as tables |
 | `templates` | `act_fill_document` | the action `dms.fill-document`, called from a script's own action |
 | | `sort_figures` | a writer's figures parted into those that can go in and those that are wrong, with why, before any is drawn into a document |
