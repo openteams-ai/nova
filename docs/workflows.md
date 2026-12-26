@@ -1822,10 +1822,21 @@ A `block` that is a python or engine block is an automation. A prompt block is a
 
 | Runtime | What it is | Who may write it |
 |---|---|---|
-| `python` | `def run(input) -> dict`, run in a sandbox: its own process, an empty environment, 5 s wall clock, 2 s CPU, 512 MB, no files, network or processes, a short list of standard modules. Its SHA-256 is in every `action.ran` event | people only |
+| `python` | `def run(input) -> dict`, run in a sandbox: its own process, an empty environment, 5 s wall clock, 2 s CPU, 512 MB, no files, network or processes, a short list of standard modules (what else the code may use is below). Its SHA-256 is in every `action.ran` event | people only |
 | `prompt` | an injected prompt that becomes the agent's instructions; the answer is checked against the block's outputs. An agent takes it only if its profile lists the block (or the skill the block `extends`) | anyone, agents included |
 | `external` | runs on an automation engine under Nova (`"engine": "webhook"` or `"kestra"`, `target` = what to run there). The engine sees the inputs only | people only |
 
+- **What Python code may use** (a python block's and an own action's alike; `check_code` in `nova/sandbox.py`). Check names
+  each line that uses something else, and the code is checked again each time it is loaded and run.
+  - Imports only from the list the editor shows, and a module only as `module.name`.
+  - No attribute that starts with an underscore, and no `open`, `eval`, `exec`, `getattr`, `globals` or the like.
+    `functools.wraps` is one of these: it copies any attribute by its name. Write the decorator without it.
+  - `type` only to ask the class of one value: `type(x)`, `type(x) is int`. It is not given another name, passed on
+    (`map(type, rows)`), used as a base class or tested for with `isinstance`, it does not answer for a class, and a
+    variable of your own needs another name, such as `kind`. `isinstance(x, dict)` is as always.
+  - In a `match`, `case int(n)` takes the value for Python's own `int`, `str`, `float`, `bool`, `bytes`, `bytearray`,
+    `list`, `tuple`, `dict`, `set` and `frozenset`. For any other class name the attribute: `case Point(x=a)`, not
+    `case Point(a)`.
 - **Plain params in a prompt block are written into the prompt; params read from the run are not.** The prompt says
   `[question: see block-input.question in the context]` and the value travels as data (`block-input.question`), so the
   client's words can never become an instruction. A param may read the run's record too: `"question": "{{record.title}}"`
