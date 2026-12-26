@@ -51,6 +51,27 @@ def test_the_owner_alone_check_refuses_a_group_policy_owner_an_agent_a_switched_
     assert hub.may_approve_alone(hub.db.members.get("rana"), "you asked for it") is False
 
 
+def test_a_model_acting_for_the_owner_never_passes_the_check_however_it_names_them(hub):
+    from nova import acting
+    rana = M(hub, "rana")
+    with acting.acting_for(hub, rana, "a-chat") as held:
+        for actor in (held, rana, {k: v for k, v in rana.items() if k != "via_model"}):
+            with pytest.raises(Denied, match="only the organization's owner"):
+                hub._owner_alone(actor, "the chat says so")
+        assert hub.may_approve_alone(rana, "you asked for it") is False
+    assert hub.may_approve_alone(rana, "you asked for it") is True   # and is theirs again when it has done
+
+
+def test_an_agent_is_told_a_group_change_is_not_for_agents_even_one_with_a_policy_owners_group(hub):
+    ask_director(hub)
+    agent = hub.members("agent")[0]["id"]
+    hub.authz.write([("group:workshop-director", "member", f"member:{agent}")])
+    for reason in ("", "I run the place"):
+        with pytest.raises(Denied, match="approved by a person, never an agent"):
+            hub.approve_roles(M(hub, agent), "liam", reason)
+    assert hub.role_request("liam")
+
+
 # ------------------------------------------------------------------------------------------- the minimum of two
 def test_with_the_owner_and_one_other_director_the_other_may_lose_the_group_and_the_owner_stays_alone(hub):
     assert hub.policy_owner_count() == 2
@@ -280,3 +301,9 @@ def test_the_command_line_names_the_owners_way_where_it_asks_for_another_policy_
     monkeypatch.setattr(hub, "approve_connector_code",
                         lambda actor, cid: {"connector": cid, "version": "2", "digest": "d" * 64})
     assert "another policy owner can upgrade to it now; " + review in said("overlay", "review")
+
+
+def test_the_server_holder_is_told_the_owners_way_where_the_recovery_path_does_not_apply(hub):
+    with pytest.raises(Denied, match="approves .*the organization's owner may approve alone, with --alone"):
+        hub.recover_policy_owner("liam", "we want a third")
+    assert not hub.is_policy_owner(M(hub, "liam"))

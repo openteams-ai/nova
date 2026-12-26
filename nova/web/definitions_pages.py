@@ -153,6 +153,7 @@ class DefinitionPages:
                         f'<div class="section"><h2>In force: v{active["version"]}</h2>'
                         f'<pre class="code">{e(active["source"])}</pre></div>')
         rows, proposals = [], []
+        alone = hub.versions_approved_alone(f"{kind}.approved", f"{kind}:{did}")
         for v in versions:
             if v["status"] == "proposed" and v.get("together"):   # decided on the page of all of them, not here
                 proposals.append(self._part_of_set(kind, v))
@@ -186,7 +187,7 @@ class DefinitionPages:
                         f'<button class="secondary">Propose going back to this</button></form>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"] or "")}</td>'
-                        f'<td>{self.who(v["approved_by"]) if v.get("approved_by") else ""}</td><td>{back}</td></tr>')
+                        f'<td>{self._approved_by(v, alone)}</td><td>{back}</td></tr>')
         main.append('<div class="section"><h2>Versions</h2><div class="tablewrap"><table><thead><tr>'
                     '<th scope="col">Version</th><th scope="col">Status</th><th scope="col">Author</th>'
                     '<th scope="col">Note</th><th scope="col">Approved by</th><th scope="col">'
@@ -369,7 +370,9 @@ class DefinitionPages:
         if row.get("replaced_by"):
             said = "<p>Replaced by a later change that carries it, now approved.</p>"
         elif row.get("approved_by"):
-            said = f'<p>Approved by {self.who(row["approved_by"])} on {self._at(row["approved_at"])}.</p>'
+            did = row[hub.KINDS[kind][1]]
+            by = self._approved_by(row, hub.versions_approved_alone(f"{kind}.approved", f"{kind}:{did}"))
+            said = f'<p>Approved by {by} on {self._at(row["approved_at"])}.</p>'
         else:
             ev = hub.db.events.find_one({"action": f"{kind}.withdrawn", "subject": f"{kind}:{row[hub.KINDS[kind][1]]}",
                                          "data.version": row["version"]}) or {"actor": row["author"], "data": {}}

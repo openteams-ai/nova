@@ -2,7 +2,10 @@
 where the plain approval is refused to them, the form needs a reason and the signer's passphrase, and a call made with a token
 never approves alone."""
 
+import pytest
+
 from conftest import M
+from test_owner_alone_every_approval import CONTROLS
 from test_web import browser, call, passphrase, server, token  # noqa: F401 - server is a fixture
 
 
@@ -116,6 +119,7 @@ def test_the_inbox_lists_what_only_the_owner_may_approve_alone_and_other_directo
     owner, words = sign_in(hub, server, "rana")
     page = owner("GET", "/")[1]
     assert "You may approve these alone, as the organization" in page and "/team/liam" in page
+    assert "another policy owner approves them, or you do so alone" in page   # amara has them in the plain list
     hub.approve_roles(M(hub, "rana"), "liam", "no other director")
     assert hub.waiting_approvals(M(hub, "rana"), alone=True) == []
     other, _ = sign_in(hub, server, "amara")
@@ -185,3 +189,111 @@ def test_an_ordinary_member_does_not_read_what_was_done_to_somebody_else(hub, se
     for who in ("liam", "amara"):
         reads, _ = sign_in(hub, server, who)
         assert "a matter between the directors" in reads("GET", "/team/liam")[1].split('class="member-history"', 1)[1], who
+
+
+# --------------------------------------------------------------------------- every page and call that approves
+def _posts(hub, control):
+    """Where ``control`` (test_owner_alone_every_approval) is approved, on a page and by the API, with what the form sends."""
+    from test_owner_alone_every_approval import own_action, together
+    agent = hub.members("agent")[0]["id"]
+    if control is together:
+        tid = hub.db.view_versions.find_one({"view_id": "loans-out"})["together"]
+        return [(f"/define/together/{tid}/approve", {})]
+    if control is own_action:
+        return [("/actions/tidy-note/1/approve", {})]
+    newest = lambda table, **at: hub.db[table].find_one(at, sort=[("version", -1)])["version"]  # noqa: E731
+    intake, fee = "workshop-new-customer-intake", "workshop-missed-appointment-fee"
+    return {
+        "groups": lambda: [("/team/liam/approve-roles", {}), ("/api/members/liam/approve-roles", {})],
+        "switch_off": lambda: [("/team/liam/approve-disable", {}), ("/api/members/liam/approve-switch-off", {})],
+        "profile": lambda: [(p, {"version": newest("agent_profile_versions", agent_id=agent)}) for p in
+                            (f"/team/{agent}/approve-profile", f"/api/members/{agent}/approve-profile")],
+        "mcp_access": lambda: [("/settings/connections/organization/approve", {})],
+        "record_type": lambda: [("/define/types/Widget/1/approve", {})],
+        "view": lambda: [("/define/views/mine/1/approve", {})],
+        "skill": lambda: [(f"/define/skills/workshop-intake-review/{newest('skill_versions', skill_id='workshop-intake-review')}"
+                           "/approve", {})],
+        "workflow": lambda: [(f"{p}/{intake}/{newest('workflow_versions', workflow_id=intake)}/approve", {})
+                             for p in ("/workflows", "/api/workflows")],
+        "block": lambda: [(f"{p}/{fee}/{newest('block_versions', block_id=fee)}/approve", {}) for p in ("/blocks", "/api/blocks")],
+        "retirement": lambda: [("/define/types/Widget/approve-retire", {})],
+        "setting": lambda: [("/settings/policy/approve", {"kind": "setting", "key": "jurisdiction", "version": 1})],
+        "access_list": lambda: [("/settings/policy/approve", {"kind": "access", "key": f"workflow:{intake}", "version": 1})],
+    }[control.__name__]()
+
+
+@pytest.mark.parametrize("control", CONTROLS)
+def test_no_token_approves_anything_alone_and_the_page_does_with_a_reason_and_the_passphrase(hub, server, control):
+    _, in_force, _ = control(hub, "rana")
+    posts, mine = _posts(hub, control), token(hub, "rana")
+    refused = 200 if control.__name__ == "mcp_access" else 403   # Connections says a refusal on its own page
+    for path, form in posts:
+        sent = {"body": {**form, "alone": "from a token"}} if path.startswith("/api/") else \
+            {"form": {**form, "alone": "from a token"}}
+        code, said = call(server, "POST", path, mine, **sent)
+        assert code == refused and "never with a token" in said, (path, code, said[:200])
+    assert not in_force() and hub.approved_alone() == []
+    path, form = posts[0]
+    other, theirs = sign_in(hub, server, "amara")
+    code, said = other("POST", path, {**form, "alone": "I may too", "passphrase": theirs})
+    assert code == refused and "nly the organization" in said and not in_force(), (code, said[:200])
+    owner, words = sign_in(hub, server, "rana")
+    (waits,) = hub.waiting_approvals(M(hub, "rana"), alone=True)
+    assert f'href="{waits["href"]}"' in owner("GET", "/")[1].split('class="waiting-alone"', 1)[1]
+    assert has_button(owner("GET", waits["href"].partition("#")[0])[1]), waits["href"]   # the list leads to the form
+    owner("POST", path, {**form, "alone": "nobody else is in", "passphrase": "not these words"})
+    assert not in_force()
+    owner("POST", path, {**form, "alone": "nobody else is in", "passphrase": words})
+    assert in_force()
+    listed = owner("GET", "/")[1].split('class="approved-alone"', 1)[1].split("</section>", 1)[0]
+    assert "nobody else is in" in listed
+    for raw in ("member:", "type:", "view:", "skill:", "workflow:", "block:", "action:", "policy:", "mcp:"):   # named in words
+        assert f"<td>{raw}" not in listed, (raw, listed)
+
+
+def test_a_table_of_versions_says_which_one_the_owner_approved_alone(hub, server):
+    """A type's, a workflow's, a block's and an agent's versions: the mark is on the one approved alone, not on the next, which
+    a second policy owner approved."""
+    from test_owner_alone_every_approval import block, profile, record_type, workflow
+    owner, _ = sign_in(hub, server, "rana")
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    agent = hub.members("agent")[0]["id"]
+    pages = {record_type: "/define/types/Widget", workflow: "/workflows/workshop-new-customer-intake",
+             block: "/blocks/workshop-missed-appointment-fee", profile: f"/team/{agent}"}
+    mark = '<span class="badge alone">approved alone by the owner</span></td>'
+
+    def marks(page):   # in its table of versions (an agent's page has its History too, which marks the event)
+        html = owner("GET", page)[1]
+        return html[html.index("Profile versions (" if page.startswith("/team/") else ">Versions<"):].partition("</table>")[0].count(mark)
+    for control, page in pages.items():
+        approve, _, _ = control(hub, "rana")
+        assert marks(page) == 0, page
+        approve(rana, alone="nobody else is in")
+        assert marks(page) == 1, page
+    again = hub.propose("type", rana, WIDGET + "\n[[field]]\nname = \"y\"\n")
+    hub.approve(amara, "type", "Widget", again["version"])
+    assert marks(pages[record_type]) == 1
+
+
+def test_a_change_to_a_setting_says_to_its_proposer_who_may_approve_it(hub, server):
+    clause = "or you alone, as the organization"
+    hub.propose_setting(M(hub, "rana"), "jurisdiction", {"value": "Nova Scotia"})
+    owner, _ = sign_in(hub, server, "rana")
+    assert clause in owner("GET", "/settings/data-location")[1]
+    hub.propose_setting(M(hub, "amara"), "privacy_law", {"value": "PIPEDA"})
+    other, _ = sign_in(hub, server, "amara")
+    page = other("GET", "/settings/data-location")[1]
+    assert "You proposed it: another policy owner approves it." in page and clause not in page
+
+
+def test_what_an_approval_was_about_reads_as_a_sentence_and_keeps_its_name_when_it_is_gone(hub):
+    from nova.web.server import App
+    app = App(hub, dev=False)
+    hub.propose("view", M(hub, "rana"), '{"id": "slip", "title": "The slipway", "widget": [{"title": "All", "kind": "table", '
+                                        '"source": "records", "type": "Task", "columns": ["what"]}]}')
+    assert app._subject_words("view:slip", 1) == "The slipway view, version 1"
+    assert app._subject_words("type:Task") == f"The {hub.record_type('Task').label} record type"
+    assert app._subject_words("member:liam") == M(hub, "liam")["name"] and app._subject_words("member:gone") == "gone"
+    assert app._subject_words("policy:setting:nothing", 9) == "A change to the setting"
+    assert app._subject_words("connector:mail-bridge") == "The mail bridge connector"
+    assert app._subject_words("organization:main") == "The organization's overlay"

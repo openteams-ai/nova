@@ -4699,6 +4699,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                 + (f": {req['reason']}" if req.get("reason") else ""),
                         "by": req.get("by"), "at": req.get("at") or "", "href": pages[kind].format(did)})
         out += self.leave_out_waiting(actor, alone)
+        out += self._people_waiting(actor, skip)
         sets = set()   # those proposed together are one entry: they are approved once, on a page of their own
         for kind, (table, col) in self.KINDS.items():  # a type, view, skill, workflow or block change somebody proposed
             for row in self.db[table].find({"status": "proposed"}):
@@ -4742,12 +4743,40 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                             "at": req.get("at") or "", "href": f"/modules/{mid}"})
         return sorted(out, key=lambda x: x["at"])
 
+    def _people_waiting(self, actor: dict, skip) -> list[dict]:
+        """For ``_waiting_approvals``: the switch-offs policy owners asked for, and who may connect to an MCP server."""
+        from . import mcp
+        out = []
+        for row in self.db.settings.find({"_id": {"$regex": "^off_request:"}}):
+            req, mid = row["value"] or {}, row["_id"].removeprefix("off_request:")
+            target = self.db.members.get(mid)
+            if not target or target["status"] != "active" or actor["id"] == mid or skip(actor["id"] == req.get("by")):
+                continue
+            out.append({"what": f"Switching {target['name']} off: {req.get('reason') or ''}", "by": req.get("by"),
+                        "at": req.get("at") or "", "href": f"/team/{mid}"})
+        prefix = mcp.REQUEST_SETTING.format("")
+        asked = {row["_id"].removeprefix(prefix): row["value"] or {}
+                 for row in self.db.settings.find({"_id": {"$regex": f"^{prefix}"}})}
+        for s in mcp.servers(self) if asked else ():
+            req = asked.get(s["id"])
+            if req and not skip(actor["id"] in {req.get("by"), *req.get("asked_by", [])}):
+                out.append({"what": f"Who may connect to the {s['name']} MCP server: {req.get('reason') or ''}",
+                            "by": req.get("by"), "at": req.get("at") or "", "href": "/settings/connections"})
+        return out
+
     def approved_alone(self, limit: int = 20) -> list[dict]:
-        """The latest approvals the organization's owner made alone, newest first: the sealed events that carry
-        ``data.alone`` (``{"seq", "at", "actor", "action", "subject", "reason"}``)."""
-        rows = self.track.trusted({"data.alone": "owner"}, sort=[("seq", DESC)], limit=limit)
+        """The latest approvals the organization's owner made alone, newest first: the sealed, signed events that carry
+        ``data.alone`` (``{"seq", "at", "actor", "action", "subject", "version", "reason"}``). What an approval brought with
+        it (a profile's listed model) carries it too, unsigned, and is not one of them."""
+        rows = self.track.trusted({"data.alone": "owner", "signature": {"$ne": None}}, sort=[("seq", DESC)], limit=limit)
         return [{"seq": r["seq"], "at": r["at"], "actor": r["actor"], "action": r["action"], "subject": r["subject"],
-                 "reason": r["data"].get("alone_reason", "")} for r in rows]
+                 "version": r["data"].get("version"), "reason": r["data"].get("alone_reason", "")} for r in rows]
+
+    def versions_approved_alone(self, action: str, subject: str) -> set[int]:
+        """The versions of ``subject`` (``type:Visit``, ``member:<an agent's id>``) that the organization's owner approved
+        alone, by the events ``action`` says (``type.approved``, ``agent.profile_approved``)."""
+        return {r["data"].get("version") for r in
+                self.track.trusted({"action": action, "subject": subject, "data.alone": "owner"})}
 
     def privileged_roles(self) -> set[str]:
         """Roles whose holders approve changes or manage members."""
@@ -5062,6 +5091,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def approve_roles(self, actor: dict, mid: str, alone: str = "") -> dict:
         """A second policy owner gives the roles another member admin (or policy owner) asked for. The organization's owner,
         given a reason in ``alone``, may approve what they asked for themselves (never a change to their own groups)."""
+        if actor.get("kind") != "person":
+            raise Denied("a group change is approved by a person, never an agent")
         self.require(actor, "policy_owner", "organization:main", "approve a group change")
         req = self.role_request(mid)
         if not req:
@@ -5178,11 +5209,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def _owner_alone(self, actor: dict, reason: str) -> dict:
         """The check for approving a change alone, as the organization's owner, and the data the approval's event carries:
         ``{"alone": "owner", "alone_reason": reason}``. Refused (``Denied``) for anyone who is not an active person holding
-        the ``owner`` relation directly (an agent, a service, a policy owner by group, an owner who is switched off) and for
-        a reason that is empty or longer than ``ALONE_REASON_MAX`` characters."""
+        the ``owner`` relation directly (an agent, a service, a policy owner by group, an owner who is switched off, a model
+        acting for the owner: ``nova/acting.py``) and for a reason that is empty or longer than ``ALONE_REASON_MAX``
+        characters."""
         row = self.db.members.get(actor.get("id") or "") or {}
         if (actor.get("kind") != "person" or row.get("kind") != "person" or row.get("status") != "active"
-                or not self.is_organization_owner(actor)):
+                or acting.is_model(actor) or not self.is_organization_owner(actor)):
             raise Denied("only the organization's owner, an active person, may approve alone")
         reason = " ".join(str(reason or "").split())
         if not reason:
@@ -5263,7 +5295,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(f"{target['name']} is already a policy owner")
         if self.policy_owner_count() >= self.MIN_POLICY_OWNERS:
             raise Denied("the organization has two active policy owners: a member admin asks and a second policy owner "
-                         "approves (nova member groups / approve-groups)")
+                         "approves (nova member groups / approve-groups; the organization's owner may approve alone, "
+                         "with --alone)")
         def granted(rel):
             return {_group_of(t[2])
                     for t in self.authz.read(obj="organization:main", relation=rel) if _group_of(t[2])}
