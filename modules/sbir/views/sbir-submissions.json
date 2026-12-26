@@ -5,6 +5,22 @@
   "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
   "widget": [
     {
+      "kind": "links",
+      "title": "See also",
+      "links": [
+        {
+          "label": "Open topics and submissions by closing date",
+          "href": "/pages/sbir/month"
+        }
+      ],
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 2
+      }
+    },
+    {
       "kind": "board",
       "title": "Submissions by status",
       "type": "SbirPackage",
@@ -12,7 +28,7 @@
       "columns": ["title", "status", "agency", "close_date", "sme", "fit"],
       "grid": {
         "x": 0,
-        "y": 0,
+        "y": 2,
         "w": 12,
         "h": 7
       },
@@ -30,7 +46,7 @@
       "where": "record.status in ['drafting', 'review', 'approved']",
       "grid": {
         "x": 0,
-        "y": 7,
+        "y": 9,
         "w": 4,
         "h": 2
       }
@@ -42,7 +58,7 @@
       "where": "record.status == 'released' and (record.result == null or record.result == '')",
       "grid": {
         "x": 4,
-        "y": 7,
+        "y": 9,
         "w": 4,
         "h": 2
       }
@@ -54,7 +70,7 @@
       "where": "record.result == 'selected'",
       "grid": {
         "x": 8,
-        "y": 7,
+        "y": 9,
         "w": 4,
         "h": 2
       }
