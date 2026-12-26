@@ -15,7 +15,9 @@ import shutil
 from conftest import M, quiet
 from nova import pack as packmod
 from nova.hub import Denied, Hub
+from nova.web.server import App
 from test_core_is_neutral import NEUTRAL
+from test_web import server  # noqa: F401 - a fixture
 
 
 def a_yard(tmp_path, monkeypatch, edit, files=None):
@@ -263,6 +265,78 @@ def test_a_move_to_a_step_everyone_alone_takes_offers_every_person_and_requires_
     assert {p["id"] for p in needed[0]["people"]} == people and all(p["kind"] == "person" for p in needed[0]["people"])
     with pytest.raises(Invalid):   # no pick, where one is required
         hub.engine.complete(bo, item["id"], {"hours": 3, "summary": "Two days on the hard"}, assign={}, assign_required=True)
+    with pytest.raises(Invalid) as exc:   # an agent, sent by hand: everyone is every person
+        hub.engine.complete(bo, item["id"], {"hours": 3, "summary": "Two days on the hard"},
+                            assign={"yard-job/agree": "yard-agent"}, assign_required=True)
+    assert "is done by a person here, and Estimating agent is not one" in str(exc.value)
     hub.engine.complete(bo, item["id"], {"hours": 3, "summary": "Two days on the hard"},
                         assign={"yard-job/agree": "una"}, assign_required=True)
     assert open_item()["step_id"] == "agree" and open_item()["assignee"] == "una"
+
+
+def test_work_a_step_gives_one_person_stays_theirs_when_everyone_takes_its_exits(tmp_path, monkeypatch):
+    """The decision names an agent (``assign_to``), who is no person: it is raised, and nobody else is offered it in its place."""
+    def by_everyone(doc):
+        doc["access"]["workflows"]["yard-job"]["exits"].update({"go-ahead": ["everyone"], "drop": ["everyone"]})
+    hub, _ = a_yard(tmp_path, monkeypatch, by_everyone, the_gate_goes_to("yard-agent"))
+    item, step = given_the_gate(hub)
+    assert hub.work_takers(step) == ["everyone"] and not hub.everyone_alone_takes(step)
+    assert item["assignee"] is None and not item["role"]
+    for who in ("una", "bo", "mel"):
+        assert not hub.engine.eligibility(M(hub, who), item)[0] and item["id"] not in {i["id"] for i in hub.engine.inbox(M(hub, who))}
+    assert hub.db.events.find_one({"action": "item.unstaffed", "subject": f"item:{item['id']}"})
+
+
+def test_work_everyone_takes_is_raised_when_every_person_is_kept_out_of_it(tmp_path, monkeypatch):
+    """Nobody who changed the job may agree it, and every person has: a policy owner is told, with who is kept out and why."""
+    def by_everyone(doc):
+        doc["access"]["workflows"]["yard-job"]["exits"].update({"go-ahead": ["everyone"], "drop": ["everyone"]})
+        doc["access"]["schemes"]["yardwork"]["edit"] = ["yard-lead", "shipwright", "dock-office"]
+
+    def not_by_its_editors(path):
+        wf = path / "workflows" / "yard-job.json"
+        doc = json.loads(wf.read_text())
+        next(w for st in doc["state"] for w in st.get("work", []) if w["id"] == "agree")["not_by"] = ["record.editors"]
+        wf.write_text(json.dumps(doc, indent=1))
+    hub, _ = a_yard(tmp_path, monkeypatch, by_everyone, not_by_its_editors)
+    people = [m["id"] for m in hub.members("person") if m.get("status") == "active"]
+    run, open_item = at_the_gate(hub)
+    first = open_item()
+    assert first["step_id"] == "estimate"
+    for n, who in enumerate(people):
+        hub.update_record(M(hub, who), run["record"], {"what": f"Antifoul the hull, {n + 1} coats"})
+    hub.engine.complete(M(hub, "bo"), first["id"], {"hours": 3, "summary": "Two days on the hard"})
+    item = hub.db.items.find_one({"run_id": run["id"], "kind": "gate", "status": "open"})
+    assert item["step_id"] == "agree" and not item["role"] and not item["assignee"]
+    assert {m["id"] for m, _ in hub.engine.blocked_holders(hub.engine.item(item["id"]))} == set(people)
+    told = [i for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"}) if i["title"].startswith("Nobody may take")]
+    assert {i["assignee"] for i in told} == {"una", "finn"}   # the policy owners
+    assert "every person is kept out: " in told[0]["title"] and "None" not in told[0]["title"]
+    page = App(hub, dev=False)._blocked_html(hub.engine.item(item["id"]))
+    assert "Every person is kept out of it" in page and "None" not in page
+
+
+def test_the_strip_draws_the_stages_everyone_may_lead_to_with_their_buttons_for_any_person(hub, server, monkeypatch):
+    """The stages ahead on a record's page are those a viewer's own moves lead to: work everyone alone takes is any person's."""
+    from conftest import set_access
+    from test_record_page_fields import REQ, REQ_FLOW
+    from test_rules import _type
+    from test_web import call, token
+    rana, amara = M(hub, "rana"), M(hub, "amara")
+    _type(hub, REQ.replace('workflow = { id = "req-flow", when = "record.status == \'review\'" }\n', ""), "Req")
+    hub.approve_workflow(amara, "req-flow", hub.propose_workflow(rana, REQ_FLOW, "reqs")["version"])
+    exits = ("approve", "approve-noted", "reject")
+    set_access(hub, "req-flow", start=["workshop-technician"], exits={e: ["workshop-technician"] for e in exits})
+    _type(hub, REQ[:REQ.index('[[lifecycle.transition]]\nfrom = ["review"]')], "Req")
+    monkeypatch.setattr("nova.web.record_work.Viewer.full", lambda self, wf: False)   # one who may not read all the workflow reads
+
+    def strip(who, title):
+        ref = f"Req/{hub.create_record(amara, 'Req', {'title': title})['id']}"
+        hub.move_record(amara, ref, "review")
+        return call(server, "GET", f"/records/{ref}", token(hub, who))[1].split('class="wf-strip"', 1)[1].split("</section>", 1)[0]
+    held = strip("rana", "A new lathe")          # rana is in no group that takes it
+    assert ">Rejected</span>" not in held and "/decide?outcome=" not in held
+    set_access(hub, "req-flow", exits={e: ["everyone"] for e in exits})
+    hers = strip("rana", "A second lathe")
+    assert ">Approved</span>" in hers and ">Rejected</span>" in hers
+    assert {e for e in exits if f"/decide?outcome={e}" in hers} == set(exits)
