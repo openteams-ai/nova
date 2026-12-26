@@ -293,7 +293,9 @@ def act_use_template(engine, run, step, params, actor):
     agency and phase have no released template, makes nothing and answers ``found`` false (``strict`` raises instead, so the edge's
     ``on_fail`` keeps the submission where it is and says why). Found, it makes the documents (document control's ``copy_tree``, in
     ``use`` mode, as the released revision was signed), writes ``made_from`` and ``made_from_revision`` on the package, fills what Nova
-    already knows (``known_values``, the submission's own key) and says on the package when the template does not match the
+    already knows (``known_values``, the submission's own key), then each field still to fill whose definition names a fact of the company's
+    bid workbook (document control's ``facts.fill_package``, read as the SME may read it; the document's history names the workbook and its
+    revision, and a workbook that cannot be read is said in a comment), and says on the package when the template does not match the
     solicitation's sections. A submission that has its documents is left as it is. ``{"found", "package", "template", "summary"}``."""
     hub = engine.hub
     ref = str(run.get("record") or "")
@@ -339,10 +341,15 @@ def act_use_template(engine, run, step, params, actor):
             fields.fill_package(hub, actor, ref, values, run_id=run.get("id"), source=(hub.key_of(batch_ref) or "")[:80],
                                 said=f"Filled from {hub.key_of(batch_ref)}" if batch_ref and hub.key_of(batch_ref) else "Filled from what was known when it was made")
         fill_own_key(hub, actor, run, ref)
+        facts = dms.facts.fill_package(hub, actor, ref, reader, run.get("id"))   # last: a fact takes the place of nothing already filled
         profile, phase = _profile(hub, row), phase_of(row.get("phase"))
         say_profile(hub, hub.member(lead) if lead else actor, run, ref, profile, phase)
+        if facts["problem"]:
+            from nova.live import live_of
+            live_of(hub).comment(engine.automation_actor(run), ref, f"Nova: {facts['problem']}", run=str(run.get("id") or ""))
     return {"found": True, "package": ref, "template": tpl,
-            "summary": f"Made the documents of {key} from {result['from']}" + (f" revision {result['revision']}" if result["revision"] is not None else "") + "."}
+            "summary": f"Made the documents of {key} from {result['from']}" + (f" revision {result['revision']}" if result["revision"] is not None else "") + "."
+            + (f" Filled {facts['filled']} field(s) from {facts['from']}." if facts["filled"] else "") + (f" {facts['problem']}" if facts["problem"] else "")}
 
 
 TEMPLATE = "SBIR submission template"   # the general template a new one starts as a copy of, when the lead names none (it is never used by itself)
