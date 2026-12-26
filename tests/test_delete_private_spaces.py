@@ -61,9 +61,10 @@ def test_who_may_not_reach_a_private_space_learns_nothing_of_what_was_deleted_in
         me, tok = M(h, who), token(h, who)
         for r in refs:
             rtype, rid = r.split("/")
-            with pytest.raises(Denied) as no:
-                h.read_record(me, r)
-            assert silent(no.value)
+            for ask in (lambda r=r: h.read_record(me, r), lambda r=r: h.delete_record(me, r, "Mine now")):
+                with pytest.raises(Denied) as no:   # (never "it was deleted already")
+                    ask()
+                assert silent(no.value)
             for path in (f"/records/{r}", f"/records/{r}?tab=history", f"/records/{r}/delete"):
                 code, html = call(server, "GET", path, tok)
                 assert code == 403 and silent(html), path
