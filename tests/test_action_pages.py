@@ -177,7 +177,7 @@ def test_a_proposal_over_a_version_in_force_shows_its_own_code_hash_writes_and_f
     top, shown = page.split("<h2>Versions</h2>")[0], card(page, 2)
     assert "In force (v1)" in top and f"SHA-256 {sha(first)}" in top and sha(second) not in top
     assert f"SHA-256 {sha(second)}" in shown and sha(first) not in shown
-    assert "creates Task" in shown and "marker = 2" in shown and "access scheme" in shown
+    assert "creates Task" in shown and "marker = 2" in shown and "It moves no data to other readers." in shown
     post(app, hub, "rana", "/actions/tidy-note/2/approve", [])
     event = [e for e in hub.track.list(limit=5000) if e["action"] == "action.approved"
              and e["data"].get("code_sha256") == sha(second)]
