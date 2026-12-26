@@ -16,8 +16,6 @@ An organization whose zone is unknown, or a machine without tz data, fails when 
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
-from contextvars import ContextVar
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -49,9 +47,6 @@ def local(t: datetime, tz: ZoneInfo) -> datetime:
     return t.astimezone(tz).replace(tzinfo=None) if t.tzinfo else t
 
 
-_BACK: ContextVar = ContextVar("clock_back", default=None)  # how far behind the real clock the code in a ``back_dated`` is
-
-
 def real() -> datetime:
     """The real clock, as an aware UTC instant, and the one place the code reads it (never ``datetime.now`` itself): a test
     that must not depend on the day it runs sets this one function, and every date and time the hub reads follows."""
@@ -59,27 +54,9 @@ def real() -> datetime:
 
 
 def instant() -> datetime:
-    """Now as an aware UTC instant: the real clock, less what a ``back_dated`` in force sets it back."""
-    t = real()
-    back = _BACK.get()
-    return t - back if back else t
-
-
-@contextmanager
-def back_dated(then: datetime):
-    """Within, the clock reads ``then`` (an aware instant, in the past) and goes on from there: what is written (a
-    version, a track event, a work item) is dated then, in the order it is written. For setting up data whose
-    history is real, and shows on the charts that read it; the track still chains and verifies."""
-    if then.tzinfo is None:
-        raise ValueError("back_dated: a time with its zone")
-    real_now = real()
-    if then > real_now:
-        raise ValueError("back_dated: the clock is set back, not forward")
-    token = _BACK.set(real_now - then)
-    try:
-        yield
-    finally:
-        _BACK.reset(token)
+    """Now as an aware UTC instant: what the real clock reads. Nothing sets it back: what is written is dated when it is
+    written."""
+    return real()
 
 
 def now(tz: ZoneInfo) -> datetime:
