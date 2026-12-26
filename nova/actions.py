@@ -283,7 +283,7 @@ def check_definition(hub, source: str) -> Action:
         raise DefinitionError([f"record: there is no record type {a.record!r}"])
     if rt.abstract:
         problems.append(f"record: {rt.label} is a base type with no records of its own; name a type under it")
-    banned, decides = unsettable(rt), audience_fields(hub, rt)
+    banned, decides = unsettable(rt), audience_fields(hub, rt) if a.set else {}
     for name in a.reads:
         f = rt.field(name)
         if f is None:
@@ -341,6 +341,8 @@ def class_flows(hub, a: Action, rt=None) -> dict:
 def _out_of_scope(hub, a: Action, rt) -> list[str]:
     """For the approver: the records it may make where people read them who do not read the record it works on. Which scope a
     new record is in is known only when it is made; out of a limited one it is then refused (``Engine._own_scope_kept``)."""
+    if not a.create:
+        return []
     plan = reach.plan_of(hub)
     open_ones = [t for t in hub.family(rt.id) if t in plan.scoped
                  and any(plan.scopes[s].restricted for s in plan.falls[t])]

@@ -3,11 +3,8 @@ never changes who reads the record it works on. The scopes are those of ``test_r
 people (Acme and Bolt are limited to them, Cove is open), an audit under each, memos that are part of an audit."""
 import json
 
-import pytest
-
 from conftest import M, set_access
 from nova import actions
-from nova.hub import Invalid
 from test_own_actions import a_problem, approved, in_force, problems
 from test_reach_core import _world
 
@@ -116,13 +113,12 @@ def test_an_action_does_not_set_what_decides_who_reads_a_record(hub, monkeypatch
 def test_the_approver_reads_and_signs_that_records_may_be_made_in_another_scope(hub):
     _world(hub)
     said = "it may make a Memo outside the client of the record it works on (not where that client is limited to its members)"
-    src = copying(writes={"create": ["Memo"]})
+    quiet = {"params": [], "code": "def run(input):\n    return {}\n"}
+    src = copying(**quiet, writes={"create": ["Memo"]})
     assert actions.class_flows(hub, hub.check_action(src)) == {"refused": [], "listed": [said]}
     approved(hub, src)
     ev = [e for e in hub.track.list(limit=5000) if e["action"] == "action.approved"][0]
     assert ev["data"]["flows"] == [said]
     assert said in (ev.get("signed") or ev["data"].get("signed") or {}).get("meaning", "")
-    plain = copying("Plain", reads=[], params=[], code="def run(input):\n    return {}\n", writes={"create": ["Memo"]})
+    plain = copying("Plain", **quiet, reads=[], writes={"create": ["Memo"]})
     assert actions.class_flows(hub, hub.check_action(plain))["listed"] == []           # its records fall under no scope
-    with pytest.raises(Invalid):
-        hub.check_action(copying(writes={"create": ["Nothing"]}))

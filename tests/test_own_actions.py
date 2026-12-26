@@ -730,6 +730,14 @@ def test_what_everyone_who_sees_the_run_reads_is_passed_freely(hub):
     assert flow_problems(hub, visit_flow("{{look.found}}", context=())) == []
 
 
+def test_what_comes_from_a_step_that_names_no_scheme_is_the_records_own(hub):
+    approved(hub, visit_action({"create": ["Customer"]}))           # a customer is kept in another scheme than the visit
+    for given in ("{{look.found}}", "{{input.asked}}"):
+        assert flow_problems(hub, visit_flow(given, context=())) == [
+            f"step tidy: own.tidy: it is given note from {given} (scheme workshop-visits) and would create Customer (scheme "
+            f"workshop-demographics): a value kept in scheme workshop-visits goes only to workshop-visits"], given
+
+
 def test_an_actions_own_output_named_by_is_not_who_did_the_step(hub):
     """An automation's answer is all its own: a value it calls ``by`` is not the engine's."""
     from nova import visibility, workflows
