@@ -111,7 +111,7 @@ def test_a_package_s_approval_names_the_document_of_each_figure_and_none_the_mem
     fill(hub, one, figures={"approach": svg_fig("one", "The route")})
     send(hub, pkg)
     head, line = told(hub, "amara", pkg, "dms-package")
-    assert head == "Nova drew 1 figure in its documents for this revision. Look at it in the document before you decide:"
+    assert head == "Nova drew 1 figure in its documents for this revision. Look at it in its document before you decide:"
     assert line == f"{hub.key_of(one)} Route plan (invented): Figure 1. The route (a drawing under Approach)" and hub.key_of(two) not in line
     run = {"id": "r", "workflow_id": "an-edge", "version": 1, "title": "An edge", "record": pkg, "started_by": "sam"}
     alone_ = hub.pack.providers["dms-figures-drawn"]

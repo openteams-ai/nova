@@ -462,8 +462,8 @@ def figures_drawn(hub, ref: str, member: dict) -> list[str]:
     if not out:
         return []
     n, where = len(out), "it" if one else "its documents"
-    return [f"Nova drew {n} figure{'' if n == 1 else 's'} in {where} for this revision. Look at {'it' if n == 1 else 'each'} in the "
-            f"document before you decide:", *out]
+    return [f"Nova drew {n} figure{'' if n == 1 else 's'} in {where} for this revision. Look at {'it' if n == 1 else 'each'} in "
+            f"{'the' if one else 'its'} document before you decide:", *out]
 
 
 def provide_figures_drawn(engine, run, step, member) -> list[str]:
