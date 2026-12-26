@@ -1,14 +1,27 @@
-# SBIR in the openteams overlay
+# SBIR proposals: the `sbir` module
 
-The openteams overlay (`overlays/openteams`) is for now document control, its SBIR work and the agencies the topics come from, and nothing else. It runs its SBIR work itself, on top of the document control module: it checks the US
-government's open SBIR and STTR solicitations once a month, has an analyst agent measure each new topic against what the
-company has already done, and, once the lead has accepted the month's batch, makes a complete submission for each topic the lead
-assigned: the analyst agent fills it field by field, the SME finishes it, management signs it off, document control releases it,
-and the lead submits it to the agency and records the agency's answer. It is the overlay's own: its types, workflows, skills, views, groups, scheme and code are files of the overlay
-(`types/`, `workflows/`, `skills/`, `views/`, `scripts/`, `pack.json`), not a module's, and the overlay requires document control (`dms`)
-and nothing else for it. Another organization that wants the same copies the files into its own overlay and changes the
-settings. The code is the overlay's `scripts/sbir_*.py`, held to the same review as a module's (docs/overlays.md, "Code of
-its own: `scripts/`"); the three `sbir-` workflows are the organization's, changed through change control.
+The module `sbir` (`modules/sbir`, on top of document control, `dms`) finds the US government's open SBIR and STTR topics once a
+month, has an analyst agent measure each new topic against what the company has already done, and, once the lead has accepted the
+month's batch, makes a complete submission for each topic the lead assigned: the analyst agent fills it field by field, the SME
+finishes it, management signs it off, document control releases it, and the lead submits it to the agency and records the agency's
+answer. Its types, workflows, skills, views, scheme, settings and code are the module's, held to the review every module is
+(docs/overlays.md); a changed workflow is proposed by the module's upgrade and approved like any other.
+
+## What an organization brings
+
+An overlay that wants the work says `"requires": ["dms", "sbir"]` and gives, in its own `pack.json`:
+
+- **The groups the module names** (`needs_groups` in `modules/sbir/module.json`): `sbir-lead`, `sbir-manager`, `sbir-sme` (people only), `sbir-analyst`,
+  `sbir-researcher`, `sbir-reviewer` (agents only) and document control's `document-controller`, each with a name and a description of its own. An overlay that
+  leaves one out is refused, in words.
+- **Who may do what** (`access`): the lists of the schemes `documents`, `document-spaces` and `sbir`, and of each workflow's start and ways out.
+- **The agents** (`members`): an analyst, a researcher and a reviewer, each with its group, its model and its skills (`sbir-review`, `sbir-dossier`, `sbir-fill`, `sbir-improve`
+  and `sbir-solicitation`; `sbir-research`; `sbir-reviewer`), the hosted models they may use, and what they may do on the web (`internet`).
+- **What it looks for** (`organization.sbir`, below).
+- **Its documents**: the templates and the company's own documents, loaded by people. The module ships none.
+
+`overlays/openteams` is the overlay the work was first written in, and does just that; `tests/packs/dunmarrow` is an invented company that does the same, which the
+module's tests run on.
 
 ## What it holds
 
@@ -24,7 +37,7 @@ its own: `scripts/`"); the three `sbir-` workflows are the organization's, chang
 | `sbir-researcher`, `sbir-research` | The researcher agent's group and skill. It searches the open web and reads nothing of the company's. The group is for agents only, is in no list that views, creates or edits anything, and reaches the SBIR Documents space only so that the agent may take its one step about a batch there |
 | `sbir-reviewer`, `sbir-reviewer` | The reviewer agent's group and skill ("The score", below). The group is for agents only, reaches the SBIR Documents space, and may read submissions and the documents its check compares them with. It has no web access |
 | `sbir-batches`, `sbir-submissions` | The views of each |
-| Agency (`Agency`, key `AGY`), a kind of the core's `Subject` | The agency a solicitation comes from (name; code: DOE, NSF, NASA), the one thing the organization's work is about, as every organization names one. Until the organization has Agency records, the `organization.sbir.agencies` setting names the agencies; a submission links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
+| Agency (`Agency`, key `AGY`), a plain record | The agency a solicitation comes from (name; code: DOE, NSF, NASA), with an entry of its own in the sidebar. Until the organization has Agency records, the `organization.sbir.agencies` setting names the agencies; a submission links to its agency (`agency_record`) when its topic's agency matches one by name or code, and leaves it blank when none does |
 
 The batch and each submission are controlled documents (a submission a package of them), so they have the document lifecycle (draft, review, released and the rest),
 the document tree and the record page with its workflow strip. The batch's words are its own Word file
@@ -82,7 +95,7 @@ SBIR Documents
     └── Submissions   a submission for each topic assigned (SBIR-1 .. SBIR-N)
 ```
 
-Opening the month's batch makes the month's folders (`sbir_pages.month_folders`, which gives the month, its `topics` folder and its `submissions` folder), and accepting the batch makes the submissions in them. Nova remembers the folders of each month by their
+Opening the month's batch makes the month's folders (`month_folders` in `modules/sbir/lib/pages.py`, which gives the month, its `topics` folder and its `submissions` folder), and accepting the batch makes the submissions in them. Nova remembers the folders of each month by their
 reference (the setting `sbir_months`), never by their names: a folder a person renames is still the month's, a folder of the same
 name somewhere else is not, and one that was removed or moved out of the month is made again the next time the month needs it.
 Making them twice makes nothing new. A space made before this layout keeps its old `Proposals` folder as it was; nothing new is put in it.
@@ -119,16 +132,16 @@ controller who holds no SBIR role cannot release the space's packages. The analy
 }
 ```
 
-- `lead` is optional (the overlay sets none): the month's lead is the one active person in the `sbir-lead` group. With several, a policy owner names one in this setting; with none, or with several and none named, the monthly run stops, says why, and tells the owners (the clock does not try again until a person starts the month from the work's page). The first month made on a new organization also makes both SBIR spaces; the agencies are the setting's until there are Agency records.
+- `lead` is optional: the month's lead is the one active person in the `sbir-lead` group. With several, a policy owner names one in this setting; with none, or with several and none named, the monthly run stops, says why, and tells the owners (the clock does not try again until a person starts the month from the work's page). The first month made on a new organization also makes both SBIR spaces; the agencies are the setting's until there are Agency records.
 - `name` begins each batch's title; `space` is the private document space (name or key) that holds each month's batch and its submissions (SBIR Documents), and `templates_space` the private space the SBIR templates are kept in (SBIR Templates, with the same SBIR groups); each is made when it is not there.
-- `research_areas` is what each submission is researched in before it is filled, at most 12, in order: an `id` of its own, a `name`, the `questions` to start from, and `words` that help Nova match the area to the solicitation's sections and the template's fields. The overlay ships eight. An area taken out is not researched; with none, no submission is. It is set in the overlay's `pack.json`, not in the browser.
+- `research_areas` is what each submission is researched in before it is filled, at most 12, in order: an `id` of its own, a `name`, the `questions` to start from, and `words` that help Nova match the area to the solicitation's sections and the template's fields. The openteams overlay has eight. An area taken out is not researched; with none, no submission is. It is set in the overlay's `pack.json`, not in the browser.
 - `criteria_weights` (optional) is what each place in the order of importance weighs when a solicitation names its evaluation criteria without a weight for each: the first number is for the most important, the last also for every place after it. Left out, it is `[3, 2, 1]`. Wherever a score made with these weights is shown, Nova says that they are the organization's own and not the agency's. The criteria are part of the solicitation's profile (its table What the agency scores by): the analyst agent drafts them, and the SBIR lead checks them with the rest. A profile approved before there were criteria has none until a newer one is made.
-- **In the browser.** The overlay declares these keys' schema (`settings` in its pack.json, core 1.31): under Settings, **SBIR work** shows
+- **In the browser.** The module declares these keys' schema (`settings` in its `module.json`): under Settings, **SBIR work** shows
   `name`, `lead`, `space`, `templates_space` (Template space), the names of a month's two folders (`topics_folder`, `submissions_folder`; Topics
   and Submissions when left empty) and the title of the monthly Word template (`summary_template`; the default
   above when left empty), and a policy owner proposes a change that another approves. The rest of the table (the API,
   keywords, programs, the number of topics) stays as the overlay writes it. A folder already made keeps its name: the new name is
-  used for the folders of the months that follow. Nothing of these is fixed in the overlay's scripts: the scripts read the settings, and
+  used for the folders of the months that follow. Nothing of these is fixed in the module's code: it reads the settings, and
   the words above are only what is used when a setting is left empty (the lead is then the one person in the lead group; with
   several, the first by id). The spaces the settings name are made when the lead opens the first month (when they are not there), never a second one.
 - The groups `sbir-lead`, `sbir-manager` and `sbir-sme` are **people only** (`"people_only": true`): an agent or a service is refused them. The groups `sbir-analyst`, `sbir-researcher` and `sbir-reviewer` are **agents only** (`"agents_only": true`): a person is refused them. Work of theirs that is past due may be taken over by the group its step escalates to.
@@ -141,7 +154,7 @@ controller who holds no SBIR role cannot release the space's packages. The analy
   (a plain document, written when there was no released template) has a "Monthly summary" section put right after its note instead. A batch with no file yet gets the
   template with those fields filled and a body saying no topics were reviewed (with no released template, a plain document holding the summary alone, and a note that says so).
   The analyst's own words are never copied into it. The batch closes whether or not the summary could be written, and a step tried again does not write it twice.
-- `stand_in`: when true, no call is made and the overlay makes invented topics. **Temporary:** it stays only until a working SBIR.gov source is in (issue #125), and then it goes; an organization turns it off to collect for real.
+- `stand_in`: when true, no call is made and the module makes invented topics. **Temporary:** it stays only until a working SBIR.gov source is in (issue #125), and then it goes; an organization turns it off to collect for real.
 - `agencies`: the agencies asked for topics, until the organization has an Agency record. From then on the Agency records are the agencies
   followed (each by its code, else its name), those not **retired** (Retired on the agency's page: it stays on record and the submissions
   that link to it keep the link; with every agency retired, collecting says so in words and nothing is asked).
@@ -183,12 +196,12 @@ released revision**, never a draft one, so a new revision applies to the next ba
 - **No released template.** When the monthly template is missing, was never released, or cannot be used (its file has no place for the body), the plain document is
   written as before and says so in words, in the action's note and the record's comment: "No released SBIR monthly summary template, so the review was written as
   a plain document." A batch is never held back for it. Accepting a batch with no released submission template makes no submission: nothing is made and the refusal says why.
-- **Made by.** Nobody at install: installing or upgrading the overlay makes no template and no other record. An organization loads its own Word file as the summary template into its templates space, and one person who may write documents keeps it and another who may release them releases it through document control's own path (the two-person rule holds). Until one is released a batch is a plain document. No Word file is kept in the repository.
+- **Made by.** Nobody at install: installing or upgrading the module makes no template and no other record. An organization loads its own Word file as the summary template into its templates space, and one person who may write documents keeps it and another who may release them releases it through document control's own path (the two-person rule holds). Until one is released a batch is a plain document. No Word file is kept in the repository.
 - The templates are controlled documents in force once released, but they are forms, not company knowledge: a document ticked as a template is left out of the analyst's `type:Document@in_use` source (document control's `Document` says `pattern_field = "template"`, core 1.37), as are the skeleton documents a template package holds. So the analyst reads none of them and cannot cite a blank form as a capability. A source that names a template (`record:Document/<id>`) would still read it.
 
 ## The agent only drafts
 
-A solicitation's words were written by strangers. The analyst reads them only through the overlay's providers
+A solicitation's words were written by strangers. The analyst reads them only through the module's providers
 (`sbir-batch`, `-topic` and `-kept-review`, listed in the literal `OUTSIDE` of `modules/sbir/pack.py`), framed as untrusted,
 and has no write of its own on a batch or a submission. The agent is one of `internet.agents` (an agent whose role reads an `OUTSIDE`
 provider must be a web agent: `web_access.plain_role_problems`), given by `internet.only` a web search, pages and the public award and paper tools, and the only one
@@ -197,7 +210,7 @@ out, to a person's own decision on the draft (for a submission, to the SME's rev
 
 On the one edge out of each drafting step (the review and its redraft, the web research, each chunk of a submission, each answer of the reviewer agent and the one round of changes) the workflow runs one
 automation that says `unread = true`, the core's one exception to "a person decides first" (`web_access.work_problems`; an
-action the overlay lists in `UNREAD`, each parameter one placeholder over that step's output): `sbir.write-draft` writes the review straight into the batch's Word file
+action the module lists in `UNREAD`, each parameter one placeholder over that step's output): `sbir.write-draft` writes the review straight into the batch's Word file
 while the batch is a draft, and `sbir.fill-document` writes a chunk's answers straight into a submission's document while it is a draft. The batch's file is written under
 a note: drafted by the SBIR analyst agent on that day from the agencies' own words (and the web, when it fetched pages), no person
 has checked it yet, and an agent wrote it after reading words from outside the organization. The record is marked as made of an
@@ -307,7 +320,7 @@ The automation on the edge out (`sbir.fill-document`, unread) works out the same
 5. comments on the submission only what has no place in a document: the chunk's `gaps`, a citation or a figure left out, and a note that could not be placed (its words go there, so no reason is lost). It is written by the workflow itself (the analyst agent is a web agent, and Nova lets it write only the draft of a step a person decides on), marked as words written after reading words from outside, and names nobody;
 6. when nothing is left to fill, comments once on the submission with a count for each document, read from the files: the fields left for a person, why (fields the template says a person answers, questions with information missing, decisions needed, answers that did not fit, fields with no reason given), what there is to check, and which documents are left blank and why, such as "DOC-4: 7 fields left for a person (2 questions with information missing, 1 decision needed), 3 to check." A comment a person has resolved is not counted. A document with neither is left out.
 
-**A document that may not be needed (overlay 51).** The submission template holds every document an agency may take. One that is not always needed says when it is, in one line, at its field **Needed only when** in the template ("a partner outside the company takes part"); a document with nothing there is always needed. When the next chunk is of such a document and nobody has written in it, the chunk says so, and the analyst agent decides first whether it applies: from the topic, from what the solicitation's approved profile asks for in the submission's phase (`sbir-asks`, given at these chunks only), from the deep research and from the company's documents. Three things can follow:
+**A document that may not be needed.** The submission template holds every document an agency may take. One that is not always needed says when it is, in one line, at its field **Needed only when** in the template ("a partner outside the company takes part"); a document with nothing there is always needed. When the next chunk is of such a document and nobody has written in it, the chunk says so, and the analyst agent decides first whether it applies: from the topic, from what the solicitation's approved profile asks for in the submission's phase (`sbir-asks`, given at these chunks only), from the deep research and from the company's documents. Three things can follow:
 
 - It applies: the agent fills it as any other.
 - It plainly does not: the agent says why in `left_blank`, in one or two sentences, and gives no answers. The same automation marks the document **intentionally left blank** instead of writing in it, and the next chunk is another document's.
@@ -321,13 +334,13 @@ Document control's own rule holds at the write, whatever the agent answers: it m
 
 **Why it never loops.** The next chunk passes over marked fields, so each pass leaves fewer to fill, and the run ends when none is left. A pass that is shown a chunk and writes nothing and marks nothing is a failure: the automation refuses it, and the run goes to the SME at once, not round again. A template with no fields leaves no chunk: the analyst agent is shown none, answers with no lines, and the submission goes straight to the SME's task. A submission sent back by management or returned by document control goes straight back to the SME's task, with the manager's or the controller's note on it: the analyst agent is not asked again.
 
-The stand-in skill (a test's, and the overlay's while `stand_in` stays) is plain code, with no model: it answers every tag it is shown, with the record's known value where one fits (the topic number, the agency, the solicitation, the closing date), with a number for a workbook name that holds a rate, price, cap or duration, and otherwise with a short plain sentence naming the field. It leaves empty only a field that signs or certifies, and never leaves a document blank. So it reaches the SME with every other field filled. A test that wants the empty case gives its own stand-in.
+The stand-in skill (a test's, and the module's while `stand_in` stays) is plain code, with no model: it answers every tag it is shown, with the record's known value where one fits (the topic number, the agency, the solicitation, the closing date), with a number for a workbook name that holds a rate, price, cap or duration, and otherwise with a short plain sentence naming the field. It leaves empty only a field that signs or certifies, and never leaves a document blank. So it reaches the SME with every other field filled. A test that wants the empty case gives its own stand-in.
 
 **Cost.** About 0.5 million tokens in and 0.1 million out for each topic, on the model the analyst runs on.
 
 ## The score
 
-When nothing is left to fill, a second agent, the reviewer, scores the submission by the agency's own criteria and says how to raise the score. It is an estimate by an agent, not a prediction: it stops nothing, approves nothing, and is never part of what is sent. The mechanism (scores, quotes, places, suggestions, the panel) is document control's (`lib/scores.py`, [overlays.md](overlays.md)); the criteria, the agent and the steps are the overlay's (`modules/sbir/lib/scores.py`, `modules/sbir/lib/changes.py`).
+When nothing is left to fill, a second agent, the reviewer, scores the submission by the agency's own criteria and says how to raise the score. It is an estimate by an agent, not a prediction: it stops nothing, approves nothing, and is never part of what is sent. The mechanism (scores, quotes, places, suggestions, the panel) is document control's (`lib/scores.py`, [overlays.md](overlays.md)); the criteria and the steps are the module's (`modules/sbir/lib/scores.py`, `modules/sbir/lib/changes.py`).
 
 **The criteria** are those of the solicitation's approved profile (its table What the agency scores by), for the submission's phase, with the agency's weights, or the organization's own (`criteria_weights`) when the agency gives only an order; the page then says so. With no approved criteria there is no score, only the checks and their suggestions.
 
@@ -380,7 +393,7 @@ shows in it; a field Nova filled holds those words and says where they came from
 ## The company's own documents
 
 What the company has done (its capability statements, past performance, past proposals, capture material, CVs, templates and
-guidance) is its controlled documents, the ones a person loaded into the dms module and released. The overlay requires `dms`.
+guidance) is its controlled documents, the ones a person loaded into the dms module and released. The module requires `dms`.
 There is no page, no sample text and no setting that stands in for them. The analyst's drafting steps (the month's review
 and the redraft in the batch workflow, each chunk of a submission in the submission workflow) name
 `"sources": ["type:Document@in_use"]`: only the controlled documents that are released and in force, never a draft, one in
@@ -410,7 +423,7 @@ stays apart from `sbir-sme`: people hold both.
 ## Assigning the topics, and from a submission to the answer
 
 The batch's Word document holds the topics as a table. When the lead keeps the analyst's review (or drops it), the batch's workflow
-writes the table into the document (`sbir.write-table`, an overlay action (`modules/sbir/lib/tables.py`) set in the workflow's JSON: the `topics` place of the
+writes the table into the document (`sbir.write-table`, an action of the module (`modules/sbir/lib/tables.py`) set in the workflow's JSON: the `topics` place of the
 monthly summary template, or, for a template that has no such place, the end of the document under a Topics heading): a row a topic,
 with the columns Topic (the topic's number, a link to its page), Title, Agency, Program, Closes, Fit, Recommended, Reason, Assignee and
 Submission, in small type. Fit, Recommended and Reason come from the kept review. The analyst reads the topics from Nova's own copy, never
@@ -467,7 +480,7 @@ it saves, and asks the person what to keep.
 
 ## Starting it
 
-`nova init --overlay openteams` starts empty: the definitions are in force, and there are no people, no records, no spaces and no
+`nova init --overlay <organization>` starts empty (`openteams`, for the overlay in this repository): the definitions are in force, and there are no people, no records, no spaces and no
 agencies. The first owner comes from Tapas (`NOVA_TAPAS_OWNER`) or `--owner "Name"`; a member admin admits everyone else into the
 groups. The two private SBIR document spaces, SBIR Documents (the month's folders are made with the month's batch) and SBIR Templates, are made when the lead
 opens the first month; the agencies come from the `agencies` setting until Agency records exist; the company's documents and the
@@ -479,9 +492,18 @@ the model for the agent under Settings, hosted models, or the server has no key)
 a setting or environment variable name: whoever looks after the server is the one who changes it. To show it with data in it, load a
 saved organization (README, "Showing Nova").
 
-### An organization that runs an earlier version
+### An organization whose overlay had this work
 
-An upgrade adds groups, settings, code and new skills, and proposes changed workflows and types; it adds no agent. To bring versions 47 to 49 into force:
+Before it was a module the work was the openteams overlay's own (up to its version 53). Its version 54 requires the module and hands its definitions over (`hand_over` in its
+`pack.json`; [overlays.md](overlays.md), "Handing definitions over to a module": stop Nova before that upgrade and start it again after): the types keep their ids, and the workflows, skills, views and actions called `openteams-sbir-...` and `openteams.sbir-...` are the
+module's `sbir-...` and `sbir....`. Records, keys, history and signatures stay as they are, and so does what each group may do. Two definitions the overlay kept in place of
+document control's own go back to document control: private spaces are its own now, and a solicitation's page that changed is asked about by the module's `sbir-page-changed`
+(`SolicitationPage` says so, `instead_of`), while a watched page of any other kind gets document control's `dms-page-changed`.
+
+An overlay on a version before 52 also has steps of its own that no upgrade takes, because an upgrade adds groups, settings, code and new skills, and proposes changed workflows
+and types, but adds no agent. The versions below are the openteams overlay's.
+
+What versions 47 to 49 need:
 
 1. On the server, set `NOVA_SEARCH_URL` to a SearXNG address, and `NOVA_ALLOW_INTERNET` as for the analyst. Without them all else works, and each batch says that no topic was researched.
 2. `nova overlay review --as <policy owner>`, then `nova overlay upgrade --as <another policy owner>`, then restart Nova. This brings the group **SBIR researcher**, the
@@ -499,7 +521,7 @@ An upgrade adds groups, settings, code and new skills, and proposes changed work
 
 Batches and submissions already under way stay on the version of the workflow they started with, and are not researched.
 
-To bring version 51 into force on an organization that runs 50 (it needs the dms module at version 84):
+What version 51 needs (and the dms module at version 84):
 
 1. `nova module review dms --as <policy owner>`, then `nova module upgrade dms --as <another policy owner>`, and approve what it proposes (the type
    `Document`, and any other it lists) by a policy owner other than the one who upgraded.
@@ -511,7 +533,7 @@ To bring version 51 into force on an organization that runs 50 (it needs the dms
 A submission made before step 3 is of the earlier template, so the agent leaves none of its documents blank; a person may. A submission already being filled stays on
 the version of the workflow it started with.
 
-To bring version 52 into force on an organization that runs 51 (it needs the dms module at version 85), after the module's upgrade as above:
+What version 52 needs (and the dms module at version 85):
 
 1. `nova overlay review --as <policy owner>`, then `nova overlay upgrade --as <another policy owner>`, then restart Nova. This brings the group **SBIR reviewer**, the skills and the code.
    At the restart the group is added to the SBIR Documents space (`sbir-3-reviewer-reach`), unless someone took the analyst's group off that space; then add it there by hand.
@@ -529,6 +551,10 @@ To bring version 52 into force on an organization that runs 51 (it needs the dms
 Without steps 2 and 3 all else works, and each submission says that no score was made. Submissions already under way stay on the version of the workflow they started with, and are not scored.
 
 ## Changes
+
+- 2026-12-26 (a module of its own, #489; module version 1, needs core 1.94 and the dms module at version 88): see "An organization whose overlay had this work" above. Nothing a person does or sees changes.
+
+The changes below are from before, when the work was in the openteams overlay: their versions are that overlay's, and the ids are written as they are now.
 
 - 2026-12-24 (the strip on a submission's page shows a few stages, #91; overlay `version` 53, needs core 1.93): Template, Research, Writing, Agent review, With the SME, Management review, Document control, Released, to submit and Agency's answer, in place of the workflow's 28 states. What is behind the submission is what it went through. View workflow says what happened in each stage and when.
 - 2026-12-24 (a reviewer agent scores each filled submission, #477; overlay `version` 52, needs core 1.91 and the dms module at version 85): "The score" above. The criteria are part of the solicitation's profile; a new agent scores the submission by them, blind, and checks it; the analyst agent makes the changes it may, once; the criteria are scored again; and what is left to do is on the submission and in its documents, for the SME. New group `sbir-reviewer`, skills `sbir-reviewer` and `sbir-improve`, setting `criteria_weights`, and the states between Being filled and With the SME. No stored data changes.
@@ -603,7 +629,7 @@ Without steps 2 and 3 all else works, and each submission says that no score was
   not by @mentions in a page's text. No migration is needed: the overlay is not in production, and the database is rebuilt.
   The overlay's `pack.json` has no `version`, so the change is recorded here.
 
-Tests: `tests/test_sbir.py` (the collection, the batch, accept, the web pages, the space, the settings),
+Tests, on the invented company of `tests/packs/dunmarrow`: `tests/test_sbir.py` (the collection, the batch, accept, the web pages, the space, the settings),
 `tests/test_sbir_submission.py` (a submission from its analyst fill to the agency's answer),
 `tests/test_sbir_templates.py` (the monthly summary template), `tests/test_sbir_export.py` (reading SBIR.gov's
 file), `tests/test_sbir_start.py` (what Start offers and what only a workflow makes), `tests/test_step_sources.py` (what the

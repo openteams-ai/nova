@@ -536,6 +536,14 @@ policy owner reviews a module's code and another installs it (`nova module revie
     read it withdraws their record, and they are asked to read the new revision. Someone put in a group later is asked
     the next morning. The Training view shows what is still to read, by person, by document and by group.
     clause, and says what the software does not satisfy alone.
+- **sbir**, SBIR proposals: from the US government's open solicitations to a submission sent to the agency. It needs dms.
+  - **A month's batch** (`SbirBatch`) holds the new topics of SBIR.gov, each measured by an analyst agent against the company's
+    own released documents. The lead keeps the review or asks again, and gives each topic worth pursuing to a person.
+  - **A submission** (`SbirPackage`, a document package) is made for each of those from the released template of its agency
+    and phase. The analyst agent fills it field by field and a reviewer agent scores it by the agency's criteria; the SME
+    finishes it, a manager and a document controller sign it, and the lead writes down what the agency answers.
+  - **It brings no groups and no agents:** it names the ones it needs, and the organization's overlay gives them
+    ([docs/sbir.md](docs/sbir.md)).
 
 Each module, and the overlay, names its **shortcuts** (`"shortcuts": ["Document", "DocumentSpace"]` in
 `"module"`, or in `"organization"`). These are the record types people work in most, listed in the sidebar and first in
@@ -685,10 +693,9 @@ calls, and only at addresses it has already seen. The one exception is an automa
 words unread, which the approving owners are told of (on the module's page and in `nova module review` before they
 sign, and again at install and upgrade).
 
-The shipped `openteams` overlay is that SBIR work and nothing else for now: it runs SBIR opportunities of its own in a document space, with the agencies they come from (a kind of subject): once a month a batch of the new topics of SBIR.gov's open
-solicitations, an analyst agent that only drafts a review against the company's own controlled documents, and a complete submission for each topic the lead picks: the analyst agent fills it field by field, then the SME, management and document control
-finish and sign it, and the lead submits it and records the agency's answer. They are the overlay's own types, workflows and code (`overlays/openteams`), not a
-module's. See [docs/sbir.md](docs/sbir.md).
+The `sbir` module is the example: once a month a batch of the new topics of SBIR.gov's open solicitations, an analyst agent that only drafts a review against the company's own
+controlled documents, and a complete submission for each topic the lead picks: the analyst agent fills it field by field, then the SME, management and document control finish and sign it, and the
+lead submits it and records the agency's answer. The shipped `openteams` overlay runs it, with groups, agents and settings of its own. See [docs/sbir.md](docs/sbir.md).
 
 ### Released documents
 
@@ -752,11 +759,11 @@ nova/          the core: hub, engine, workflows, blocks, sandbox, backends, trac
   agents/runner.py    an agent's loop: inbox → context → model → answer (or escalate)
   integrations/       Keycloak; Collabora (discovery, proof keys, blank documents) and its WOPI host
 base/                 the base organization: settings, views and skills every overlay starts from
-modules/              dms (document control)
+modules/              dms (document control), sbir (SBIR proposals)
 overlays/             examples of overlays on the base (openteams);
                       a client's own overlay normally lives in its own repository
 connectors/           what comes from outside Nova and an overlay attaches (none ships today)
 tests/                rules, web (real HTTP), an organization of another kind (tests/packs holds the test organizations)
 deploy/               docker compose, Helm chart, LiteLLM config, env example
-docs/                 getting started, customizing, workflows, overlays, document control, openteams SBIR, the portal, Tapas
+docs/                 getting started, customizing, workflows, overlays, document control, SBIR proposals, the portal, Tapas
 ```
