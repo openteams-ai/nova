@@ -10,6 +10,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+from chrome_helper import app_css, chrome_json
 from conftest import M
 from nova.web.server import App, make_handler
 from test_history_rows import ann, made, yard  # noqa: F401 - the fixture
@@ -418,6 +419,12 @@ def test_a_created_row_of_a_type_with_no_lifecycle_has_no_stage_in_either_cell(y
     assert staged[0][4] == "Open"   # a type with a lifecycle still says its first stage
 
 
+def test_a_change_called_what_its_kind_is_is_said_once(yard):
+    out = render(yard, row_(kind="file", change="File"))
+    assert "</span> File</span>" in out and "<b>File</b>" not in out
+    assert "<b>Photo</b>" in render(yard, row_(kind="file", change="Photo"))
+
+
 def test_the_who_filter_offers_everyone_a_row_names_and_finds_what_their_move_set_going(yard, web):
     hub = yard
     ref = made(hub)
@@ -464,3 +471,55 @@ def test_the_compare_page_says_values_in_words_a_name_a_label_a_state_and_a_file
     assert "<del>Open</del>" in said("ann", 3, 4)["State"] and "<ins>In review</ins>" in said("ann", 3, 4)["State"]
     blind = said("vic", 2, 3)["Boat"]   # vic may not read vessels
     assert "a record you may not read" in blind and "Vessel" not in blind and "Wren" not in blind
+
+
+# ------------------------------------------------------------------------------------------------ as the browser lays it out
+def _measured(page: str, script: str, window) -> dict:
+    """What a script measures on the History table of a page, in the app's own style at a window's size."""
+    doc = (f"<!doctype html><meta charset=utf-8><style>{app_css()}</style><body><main>{page}</main><pre id=out></pre><script>"
+           f"window.addEventListener('load', () => {{ document.getElementById('out').textContent = JSON.stringify({script}); }});</script></body>")
+    return chrome_json(doc=doc, window=window)
+
+
+def test_a_date_is_on_one_line_beside_long_names_and_values_in_a_narrow_column(yard):
+    """The width the table has at 1440 px beside the document tree: a date used to break at each of its dashes."""
+    long = "The crane is inspected before each lift: the hook and its latch, the wire rope over its whole length, and the brake"
+    robot = {"id": "workflow:x@v1", "name": "the Control a document workflow", "kind": "automation", "via": {"seq": 4, "id": "bo", "name": "Bo Zwicker"},
+             "authors": [], "members": {"bo": "Bo Zwicker"}}
+    files = [{"blob": "b", "name": "The north gate " + "i" * n + ".jpg", "size": 120_000, "href": None} for n in range(1, 41)]   # ends all along the line
+    body = render(yard, row_(actor=robot, change="What changed since the last revision", before=long, after=long, compare="/x"),
+                  row_(kind="file", change="Photo", before=long, after="x", after_files=files))
+    page = f'<div style="width:800px"><div class="tablewrap"><table class="history-table">{body}</table></div></div>'
+    got = _measured(page, """(() => {
+      const lines = (n) => { const r = document.createRange(); r.selectNodeContents(n); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; };
+      const av = document.querySelector('.hist-actor .av').getBoundingClientRect(), name = document.querySelector('.hist-actor .who > span:last-child').getBoundingClientRect();
+      return {date: lines(document.querySelector('.hist-date')), link: lines(document.querySelector('.hist-change > a')),
+              beside: name.left >= av.right, top: Math.round(name.top - av.top),
+              after: document.querySelector('.hist-actor .badge').getBoundingClientRect().top >= name.top + 20, size: Math.max(...[...document.querySelectorAll('.hist-after > .muted')].map(lines))}; })()""", (1440, 900))
+    assert got["date"] == got["link"] == got["size"] == 1, got
+    assert got["beside"] and abs(got["top"]) <= 4 and got["after"], got   # the avatar by the first line of a long name, the badge after its last word
+
+
+def test_a_cell_with_nothing_to_say_takes_no_line_on_a_narrow_screen(yard):
+    body = render(yard, row_(kind="created", change="Created", before="—", after="—"))
+    page = f'<table class="history-table stacked">{body}</table>'
+    script = "[...document.querySelectorAll('td')].map(c => getComputedStyle(c).display === 'none')"
+    assert _measured(page, script, (390, 800)) == [False, False, False, True, True]
+    assert _measured(page, script, (1440, 800)) == [False] * 5
+
+
+def test_a_forms_button_stands_on_the_line_of_its_fields_and_each_part_apart_from_the_one_above(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair"})
+    form = lambda body, of: re.search(rf'<form method="get" class="filters {of}".*?</form>|<form method="get" action="[^"]*" class="filters {of}".*?</form>',  # noqa: E731
+                                      body, re.S).group(0)
+    filters = form(history(web, hub, "ann", ref), "hist-filters")
+    picks = form(call(web, "GET", f"/records/{ref}/compare?a=1&b=2", token(hub, "ann"))[1], "compare-picks")
+    page = (f'{filters}{picks}<div class="rw-activity">The last move</div><div class="hist-views">List</div>'
+            '<section class="diff"><h2>Log</h2></section><form class="card">Restore</form>')
+    script = """(() => {
+      const bottom = (n) => Math.round(n.getBoundingClientRect().bottom), box = (s) => document.querySelector(s).getBoundingClientRect();
+      const off = [...document.querySelectorAll('form.filters')].map(f => bottom(f.querySelector('button')) - bottom(f.querySelector('select')));
+      return {off, views: Math.round(box('.hist-views').top - box('.rw-activity').bottom), restore: getComputedStyle(document.querySelector('form.card')).marginTop}; })()"""
+    assert _measured(page, script, (1440, 900)) == {"off": [0, 0], "views": 12, "restore": "16px"}

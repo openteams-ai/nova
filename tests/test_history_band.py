@@ -135,7 +135,7 @@ def test_a_narrow_screen_gets_the_same_stages_as_a_strip_in_place_of_the_drawing
         ("Open", "2026-12-01 13:00"), ("In review", "2026-12-03 13:00"), ("Open", "2026-12-08 13:00")]
     assert "<li class=now>" in strip
     css = assets.CSS
-    assert ".hist-band .hist-strip{display:none}" in css
+    assert ".hist-band .hist-strip{display:none" in css
     assert "@media (max-width:640px){.hist-band .hist-svg{display:none}.hist-band .hist-strip{display:flex}}" in css
 
 
@@ -159,3 +159,16 @@ def test_a_wide_screen_shows_only_the_drawing_and_a_narrow_one_only_the_strip_as
     doc = (f"<!doctype html><meta charset=utf-8><style>{app_css()}</style><body>{band}<pre id=out></pre>"
            f"<script>window.addEventListener('load', () => {{ {script} }});</script></body>")
     assert chrome_json(doc=doc, window=(width, 800)) == {"svg": svg, "strip": strip}
+
+
+def test_the_strip_keeps_a_stage_its_mark_and_its_date_apart(yard, web):
+    """On a narrow screen a stage's name used to touch its date, and the ring of the current one to lie over it; the mark before
+    the next stage stands as far from the date before it."""
+    hub = yard
+    page = history(web, hub, "ann", _two_stages(hub))
+    band = re.search(r'<section class="hist-band".*?</section>', page, re.S).group(0)
+    script = """[getComputedStyle(document.querySelector('.hist-strip')).columnGap].concat([...document.querySelectorAll('.hist-strip li')].map(li => {
+      const [loz, date] = [...li.children].map(c => c.getBoundingClientRect()); return Math.round(date.left - loz.right); }))"""
+    doc = (f"<!doctype html><meta charset=utf-8><style>{app_css()}</style><body>{band}<pre id=out></pre><script>"
+           f"window.addEventListener('load', () => {{ document.getElementById('out').textContent = JSON.stringify({script}); }});</script></body>")
+    assert chrome_json(doc=doc, window=(390, 800)) == ["6px", 6, 6, 6]

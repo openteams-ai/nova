@@ -178,7 +178,9 @@ class HistoryPages:
         said = f'<p class="muted hist-note">“{self.linked_words(note, r.get("note_links"))}”</p>' if note else ""
         ran = "".join(f"<li>{e(x['said'] or x['title'] or '')}</li>" for x in r.get("ran") or [] if x.get("said") or x.get("title"))
         ran = f'<ul class="plain muted hist-ran">{ran}</ul>' if ran else ""
-        label = f'<span class="muted">{e(r["change"])}</span>' if r["hidden"] else f"<b>{e(r['change'])}</b>"
+        # (a change named as its kind is, "Created", "File", is said once)
+        label = (f'<span class="muted">{e(r["change"])}</span>' if r["hidden"] else
+                 f"<b>{e(r['change'])}</b>" if r["change"] != html.unescape(word) else "")
         more = ""
         for link in r.get("links") or []:
             if link.get("anchor"):
@@ -235,8 +237,8 @@ class HistoryPages:
         scheduled work by the gear and the automation badge, in words; the member whose move set it going, and everyone who
         wrote it together (a live session), after."""
         if a["kind"] == "automation":
-            who = (f'<span class="who"><span class="av automation" title="automation">⚙</span>{e(a["name"])} '
-                   f'<span class="badge automation">automation</span></span>')
+            who = (f'<span class="who"><span class="av automation" title="automation">⚙</span><span>{e(a["name"])} '
+                   f'<span class="badge automation">automation</span></span></span>')
         else:
             who = self.who(a["id"])
         if a.get("via"):
