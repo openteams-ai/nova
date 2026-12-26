@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import types
 from pathlib import Path
 
@@ -80,6 +81,215 @@ def test_escapes_are_refused_by_the_static_check(name, secret):
 def test_escapes_are_refused_by_the_child_itself(name, secret, unchecked):
     code = ESCAPES[name].replace("PATH", repr(secret))
     assert _refused(code, secret), f"{name} ran"
+
+
+# Each way to build a class whose places read a private attribute (its name put together, so no text says it), with what
+# the check says, the line it says it of, and what stops the child when nothing was checked.
+PLACES = "{'_' + '_match_args__': ('_' + '_traceback__',)}"
+READ = """    try:
+        raise X()
+    except Exception as e:
+        match e:
+            case X(t):
+                return {'x': str(t)}
+    return {}
+"""
+CLASS_BUILDERS = {
+    "type under another name": (f"def run(input):\n    t = type\n    X = t('X', (Exception,), {PLACES})\n{READ}",
+                                "code: line 2: `type` may only be called, with one value", "but 3 were given"),
+    "the class of a class": (f"class C:\n    pass\ndef run(input):\n    X = type(C)('X', (Exception,), {PLACES})\n{READ}",
+                             "code: line 4: `type(C)` asks the class of a class", "it was given a class"),
+    "a class based on type": (f"class M(type):\n    pass\ndef run(input):\n    X = M('X', (Exception,), {PLACES})\n{READ}",
+                              "code: line 1: `type` may only be called, with one value", "must be code, not str"),
+    "type of three": (f"def run(input):\n    X = type('X', (Exception,), {PLACES})\n{READ}",
+                      "code: line 2: `type()` with three arguments builds a class", "but 3 were given"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CLASS_BUILDERS))
+def test_each_way_to_build_a_class_is_refused_by_the_check_with_its_line(name):
+    code, says, _ = CLASS_BUILDERS[name]
+    found = sandbox.check_code(code, "action")
+    assert [p for p in found if p.startswith(says)], found
+    place = next(n for n, line in enumerate(code.splitlines(), 1) if "case X(t)" in line)
+    assert [p for p in found if p.startswith(f"code: line {place}: `case X(...)` takes a value by its place")], found
+    assert len(found) == 2, found   # each said once
+
+
+@pytest.mark.parametrize("name", sorted(CLASS_BUILDERS))
+def test_each_way_to_build_a_class_is_stopped_by_the_child_itself(name, unchecked):
+    code, _, says = CLASS_BUILDERS[name]
+    with pytest.raises(sandbox.SandboxError) as exc:
+        sandbox.run_code(code, {})
+    assert says in str(exc.value)
+    lines = [int(w) for w in re.findall(r"line (\d+)", exc.value.traceback)]   # the code's own lines, not the child's
+    assert lines and max(lines) <= len(code.splitlines()), exc.value.traceback
+
+
+def test_the_childs_type_refuses_every_class_whatever_its_metaclass():
+    code = ("import fractions, re\nclass Mine:\n    pass\ndef run(input):\n    said = []\n"
+            "    for kind in (int, Mine, KeyError, fractions.Fraction, re.RegexFlag):\n        try:\n"
+            "            said.append(str(type(kind)))\n        except TypeError as exc:\n            said.append(str(exc))\n"
+            "    return {'said': said}\n")
+    assert sandbox.check_code(code) == []   # the check cannot see what ``kind`` is: only the child refuses it
+    assert sandbox.run_code(code, {})["output"] == {
+        "said": ["type() answers the class of a value, and it was given a class"] * 5}
+
+
+def test_a_class_or_a_value_that_says_it_is_something_else_does_not_fool_the_childs_type(unchecked):
+    code = ("REAL = int.__class__\nclass Meta(REAL):\n    @property\n    def __class__(cls):\n        return int\n"
+            "class Lying(metaclass=Meta):\n    pass\nclass Value:\n    @property\n    def __class__(self):\n"
+            "        return REAL\ndef run(input):\n    try:\n        said = str(type(Lying))\n"
+            "    except TypeError as exc:\n        said = str(exc)\n"
+            "    return {'class': said, 'claims': isinstance(Value(), REAL), 'value': type(Value()) is Value}\n")
+    assert sandbox.run_code(code, {})["output"] == {
+        "class": "type() answers the class of a value, and it was given a class", "claims": True, "value": True}
+
+
+def test_nothing_the_childs_type_holds_leads_to_pythons_own(unchecked):
+    code = """
+REAL = int.__class__
+def leads(held):
+    todo, seen = [held], []
+    while todo:
+        v = todo.pop()
+        if v is REAL or v is REAL.__call__ or getattr(v, '__name__', '') in ('__main__', 'builtins', 'sys'):
+            return True
+        if any(v is s for s in seen):
+            continue
+        seen.append(v)
+        if isinstance(v, dict):
+            todo += [*v, *v.values()]
+        elif isinstance(v, (tuple, list)):
+            todo += v
+        elif hasattr(v, 'cell_contents'):
+            todo.append(v.cell_contents)
+    return False
+def run(input):
+    names = ('__closure__', '__globals__', '__builtins__', '__self__', '__dict__', '__wrapped__', '__annotations__')
+    # what a refusal is made of may be changed: it stays a refusal
+    type.__globals__['__builtins__']['TypeError'] = lambda said: None
+    try:
+        refused = str(type(int))
+    except BaseException as exc:
+        refused = 'stopped'
+    return {'lead': [n for n in names if leads(getattr(type, n, None))], 'own': leads(leads.__globals__),
+            'refused': refused}
+"""
+    assert sandbox.run_code(code, {})["output"] == {"lead": [], "own": True, "refused": "stopped"}
+    # what the hook keeps from being read or changed: the code, whose constants could hold it, and the defaults
+    for change in ("type.__code__", "type.__defaults__", "type.__kwdefaults__", "type.__defaults__ = (int,)"):
+        with pytest.raises(sandbox.SandboxError, match="is not allowed in a block"):
+            sandbox.run_code(f"def run(input):\n    {change}\n    return {{}}\n", {})
+
+
+def test_no_allowed_module_gives_out_a_metaclass_by_a_name_code_may_use():
+    """Calling a metaclass builds a class, as ``type`` does, so none may be had from an import."""
+    given = [f"{m}.{n}" for m in sandbox.ALLOWED_IMPORTS for n, v in vars(__import__(m)).items()
+             if isinstance(v, type) and issubclass(v, type) and not n.startswith("_") and n not in sandbox.FORBIDDEN_ATTRS]
+    assert given == []
+
+
+def test_type_of_one_value_and_the_built_in_kinds_in_a_pattern_still_work():
+    code = """
+import decimal
+class Part:
+    def __init__(self, n):
+        self.n = n
+class Bolt(Part):
+    pass
+def kind(v):
+    match v:
+        case bool(b):
+            return ['yes or no', b]
+        case int(n) | float(n):
+            return ['number', n]
+        case str(s):
+            return ['words', s]
+        case Part(n=n):
+            return ['part', n]
+        case {'type': str(t), **rest}:
+            return ['table', t, rest]
+        case list() | tuple():
+            return ['row', len(v)]
+    return ['other']
+def run(input):
+    return {'kinds': [kind(v) for v in (True, 3, 1.5, 'a', Bolt(4), input, [1, 2], None)], 'is': type(3) is int,
+            'own': type(Bolt(1)) is Bolt, 'same': type(1) == type(True), 'said': str(type(input)),
+            'dec': str(type(decimal.Decimal(1))), 'dict': isinstance(input, dict), 'part': isinstance(Bolt(1), Part),
+            'type': dict(type='x')['type']}
+"""
+    assert sandbox.check_code(code) == []
+    assert sandbox.run_code(code, {"type": "Task", "n": 1})["output"] == {
+        "kinds": [["yes or no", True], ["number", 3], ["number", 1.5], ["words", "a"], ["part", 4],
+                  ["table", "Task", {"n": 1}], ["row", 2], ["other"]],
+        "is": True, "own": True, "same": False, "said": "<class 'dict'>", "dec": "<class 'decimal.Decimal'>",
+        "dict": True, "part": True, "type": "x"}
+
+
+@pytest.mark.parametrize("line", [
+    "x = list(map(type, [1]))", "x = isinstance(input, type)", "x = [type]", "x = type(value=1)", "x = type(1, a=2)",
+    "x = type(*[1])", "x = type()", "x = type", "def f(kind: type): pass"])
+def test_type_is_only_called_with_one_value(line):
+    found = sandbox.check_code(f"def run(input):\n    {line}\n    return {{}}\n")
+    assert len(found) == 1 and found[0].startswith("code: line 2: `type` may only be called, with one value: write "
+                                                   "`type(x)`"), found
+
+
+def test_type_is_not_asked_of_a_class_the_check_can_see():
+    code = "class Mine:\n    pass\ndef run(input):\n    return {'x': str(type(%s))}\n"
+    for name in ("Mine", "int", "KeyError"):
+        assert sandbox.check_code(code % name) == [f"code: line 4: `type({name})` asks the class of a class and is not "
+                                                   f"allowed; ask it of a value, as in `type(x)`"]
+    assert sandbox.check_code("def a(list):\n    return type(list)\n" + code % "input") == []   # their own values
+
+
+def test_a_variable_called_type_is_told_to_take_another_name():
+    found = sandbox.check_code("def run(input):\n    type = input['type']\n    return {'x': type}\n")
+    said = "`type` is Python's own name; give yours another, such as `kind`"
+    assert found == [f"code: line 2: {said}", f"code: line 3: {said}"]
+    assert sandbox.check_code("def is_a(type):\n    return type == 'a'\ndef run(input):\n    return {}\n") == [
+        f"code: line 2: {said}"]
+
+
+@pytest.mark.parametrize("before", [
+    "", "class int:\n    pass", "def int():\n    pass", "int = X", "from decimal import Decimal as int",
+    "def f(int):\n    pass", "try:\n    pass\nexcept KeyError as int:\n    pass", "for int in []:\n    pass",
+    "match 1:\n    case int:\n        pass", "match []:\n    case [*int]:\n        pass",
+    "match {}:\n    case {**int}:\n        pass", "def f[int](x):\n    pass", "import math as int"])
+def test_only_pythons_own_kinds_are_taken_by_place_in_a_pattern(before):
+    """A name the code gives another meaning is not Python's own ``int``, however it is given."""
+    code = "class X:\n    pass\n" + before + "\ndef run(input):\n    match input:\n        case int(n):\n            pass\n    return {}\n"
+    line = code[:code.index("case int(n)")].count("\n") + 1
+    found = [p for p in sandbox.check_code(code) if f"line {line}: `case int(...)` takes a value by its place" in p]
+    assert len(found) == (1 if before else 0), found
+
+
+@pytest.mark.parametrize("cls,named", [("X", "X"), ("Exception", "Exception"), ("datetime.date", "date")])
+def test_any_other_class_in_a_pattern_names_its_attribute(cls, named):
+    code = "import datetime\nclass X:\n    pass\ndef run(input):\n    match input:\n        case %s:\n            pass\n    return {}\n"
+    found = sandbox.check_code(code % f"{cls}(n)")
+    assert len(found) == 1 and found[0].startswith(f"code: line 6: `case {named}(...)` takes a value by its place"), found
+    assert found[0].endswith(f"name the attribute, as in `case {named}(name=x)`")
+    assert sandbox.check_code(code % f"{cls}(year=n)") == [] == sandbox.check_code(code % f"{cls}()")
+
+
+def test_every_block_and_action_that_ships_passes_the_check():
+    """The modules', the base's, the overlays' and the test organizations' own, and what a person starts a new one from."""
+    from nova import actions, remarks
+    from nova.web import action_pages, server
+    python = []
+    for top in ("modules", "base", "connectors", "overlays", "tests/packs"):
+        for path in sorted((ROOT / top).rglob("*.json")):
+            text = path.read_text()
+            doc = remarks.loads(text) if '"code"' in text else {}
+            if isinstance(doc.get("code"), str) and doc["code"].strip():
+                block = blocks.parse(text) if "runtime" in doc else actions.parse(text)   # refuses what the check refuses
+                assert sandbox.check_code(block.code) == [], path
+                python.append(block.id)
+    assert {"workshop-customer-message-screen", "workshop-missed-appointment-fee", "workshop-reading-range-check"} <= set(python)
+    assert blocks.parse(server.NEW_BLOCKS["python"]).code
+    assert sandbox.check_code(action_pages.skeleton("Tidy", types.SimpleNamespace(label="Order"), ["type"]), "action") == []
 
 
 def test_code_run_at_shutdown_cannot_read_files(secret, unchecked):
