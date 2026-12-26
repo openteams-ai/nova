@@ -919,3 +919,14 @@ def test_a_run_started_before_the_action_was_retired_finishes_with_it(hub):
     assert hub.records.read(*ref.split("/", 1))["active"] is False
     ran = [e for e in hub.track.list(limit=5000) if e["action"] == "action.ran" and e["subject"] == "step:tidy"][0]
     assert ran["data"]["action_version"] == 1
+
+
+def test_a_proposal_to_retire_an_action_waits_in_the_other_policy_owners_list(hub):
+    two_versions(hub)
+    amara, rana = M(hub, "amara"), M(hub, "rana")
+    hub.retire(amara, "action", "tidy-note", "not wanted")
+    waiting = [w for w in hub.waiting_approvals(rana) if w["href"] == "/actions/tidy-note"]
+    assert [w["what"] for w in waiting] == ["Retiring the Tidy it another way action: not wanted"]
+    assert "/actions/tidy-note" not in {w["href"] for w in hub.waiting_approvals(amara)}    # they do not approve their own
+    hub.approve_retirement(rana, "action", "tidy-note")
+    assert "/actions/tidy-note" not in {w["href"] for w in hub.waiting_approvals(rana)}

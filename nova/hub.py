@@ -4684,7 +4684,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             out.append({"what": f"Version {row['version']} of what {target['name']} may do", "by": row["author"],
                         "at": row["created_at"], "href": f"/team/{row['agent_id']}"})
-        pages = {"workflow": "/workflows/{}", "block": "/blocks/{}", "type": "/define/types/{}",
+        pages = {"workflow": "/workflows/{}", "block": "/blocks/{}", "action": "/actions/{}", "type": "/define/types/{}",
                  "view": "/define/views/{}", "skill": "/define/skills/{}"}
         for row in self.db.settings.find({"_id": {"$regex": "^retire_request:"}}):
             req = row["value"] or {}
@@ -4693,6 +4693,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 continue
             try:
                 name = {"workflow": lambda: self.workflow(did)[0].title, "block": lambda: self.block(did)[0].title,
+                        "action": lambda: self.action(did)[0].title,
                         "type": lambda: self.record_type(did).label}.get(kind, lambda: did)()
             except Exception:  # noqa: BLE001 - one that cannot be read is named by its id
                 name = did
