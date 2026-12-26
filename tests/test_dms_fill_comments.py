@@ -514,7 +514,7 @@ def test_a_package_s_notes_go_to_the_document_that_has_the_field(dms):
 def test_the_form_says_how_long_a_field_s_words_are_against_its_limit(dms, fake):
     """A field with a limit in characters or words that holds words says its count, a paragraph break counted as
     ``value_problems`` counts it; an empty or marked one says none. Undo: leave the words out of ``definition_help`` in
-    ``_form``, or count the words joined on one line, and this fails."""
+    ``_form`` or ``read_slide_fields``, or count the words joined on one line, and this fails."""
     h = dms
     rows = [r if r[0] != "theme" else [*r[:5], "3000 characters", *r[6:]] for r in BID_DEFINITIONS]
     pkg = made(h, definitions=rows)
@@ -532,6 +532,10 @@ def test_the_form_says_how_long_a_field_s_words_are_against_its_limit(dms, fake)
     filled(h, costs_ref, {"client": "Acme (invented)"})
     assert "Limit: 20 characters. Now 15 of 20 characters." in helps(cover_ref)
     assert "Limit: 20 characters. Now 15 of 20 characters." in helps(costs_ref)
+    from test_dms_pptx_fill import deck, para as slide_para, shape   # a presentation's form says it as well
+    client = {"client": {"tag": "client", "kind": "text", "limit": {"characters": 20}}}
+    slides = lambda said: templates.read_slide_fields(deck([shape("fill_client", slide_para(said))]), True, None, client)["form"][0]["help"]   # noqa: E731
+    assert "Limit: 20 characters. Now 15 of 20 characters." in slides("Acme (invented)") and "Now " not in slides("{REQUIRES INPUT}")
     d = {"limit": {"characters": 3000}}
     assert templates.definition_help(d, "x" * 1680) == "Limit: 3000 characters. Now 1,680 of 3,000 characters."
     assert templates.definition_help({"limit": {"words": 8}}, "one two\nthree") == "Limit: 8 words. Now 3 of 8 words."
