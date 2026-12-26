@@ -680,7 +680,7 @@ def read_answer(ctx: dict, read: dict) -> tuple[dict, list[str]]:
     return given, unread
 
 
-NUM_CTX = 32768  # the context window a local model is given, unless OLLAMA_NUM_CTX names another
+NUM_CTX = 65536  # the context window a local model is given, unless OLLAMA_NUM_CTX names another
 
 
 def num_ctx() -> int:
@@ -1127,7 +1127,7 @@ class LiteLLM:
 
     @staticmethod
     def window(model: str) -> int:
-        """What a model behind the proxy is taken to hold: ``LITELLM_CONTEXT`` says, else 32768 tokens, the window a
+        """What a model behind the proxy is taken to hold: ``LITELLM_CONTEXT`` says, else 65536 tokens, the window a
         local model is given (the proxy does not say what its models hold)."""
         return int(os.environ.get("LITELLM_CONTEXT") or 0) or num_ctx()
 

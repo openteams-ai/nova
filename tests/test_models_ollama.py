@@ -25,18 +25,18 @@ def test_ollama_reads_the_whole_context_and_answers_without_thinking_first(monke
     monkeypatch.delenv("OLLAMA_THINK", raising=False)
     out = models.Ollama(url="http://ollama.invalid")("gemma", "sys", "prompt", {"type": "object"}, {})
     assert out["answer"] == {"category": "abnormal"}
-    assert sent["options"]["num_ctx"] == 32768 and sent["think"] is False
+    assert sent["options"]["num_ctx"] == 65536 and sent["think"] is False
     assert sent["truncate"] is False and sent["shift"] is False  # a prompt too large is refused, never cut
     sent.clear()
     models.Ollama(url="http://ollama.invalid").chat("gemma", "sys", [{"role": "user", "text": "hi"}], [], {})
-    assert sent["options"]["num_ctx"] == 32768  # a tool-using turn and a mention reply get the same window
+    assert sent["options"]["num_ctx"] == 65536  # a tool-using turn and a mention reply get the same window
     assert sent["truncate"] is False and sent["shift"] is False
 
 
 def test_a_request_the_window_does_not_hold_is_an_error_that_says_so(monkeypatch):
     def refused(*a):
         raise models.ModelError('http://ollama.invalid/api/chat answered 400: {"error":"request (158210 tokens) '
-                                'exceeds the available context size (32768 tokens), try increasing it"}')
+                                'exceeds the available context size (65536 tokens), try increasing it"}')
         yield  # noqa: B901 - a stream that fails as it is read
 
     monkeypatch.setattr(models, "_stream", refused)
@@ -44,7 +44,7 @@ def test_a_request_the_window_does_not_hold_is_an_error_that_says_so(monkeypatch
                         else next(refused()))
     monkeypatch.delenv("OLLAMA_NUM_CTX", raising=False)
     ollama = models.Ollama(url="http://ollama.invalid")
-    said = "more than gemma holds at once \\(158210 tokens, its window is 32768\\).*a person does it"
+    said = "more than gemma holds at once \\(158210 tokens, its window is 65536\\).*a person does it"
     for call in (lambda: ollama("gemma", "sys", "prompt", {}, {}),
                  lambda: ollama.chat("gemma", "sys", [{"role": "user", "text": "hi"}], [], {}),
                  lambda: ollama.read("gemma", "prompt", [], {})):
@@ -390,7 +390,7 @@ class Here:
 def test_a_prompt_has_the_room_of_its_models_window_less_the_answers_in_characters_at_three_to_a_token(monkeypatch):
     gw = models.ModelGateway(None)
     monkeypatch.delenv("OLLAMA_NUM_CTX", raising=False)
-    assert gw.prompt_room("ollama/qwen3.5:4b") == (32768 - 8192) * models.CHARS_PER_TOKEN == 73728
+    assert gw.prompt_room("ollama/qwen3.5:4b") == (65536 - 8192) * models.CHARS_PER_TOKEN == 172032
     monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")                # a quarter of a small window is the answer's
     assert gw.prompt_room("ollama/qwen3.5:4b") == (8192 - 2048) * 3 == 18432
     assert models.ModelGateway(None, scripted=True).prompt_room("standin") == 18432   # a stand-in has the local window
