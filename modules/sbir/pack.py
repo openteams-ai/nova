@@ -2,7 +2,7 @@
 from an export a person attaches), an analyst agent's review of them against the company's own controlled documents (read through the step's sources), and the submissions the lead
 picks from it: each accepted topic becomes an SBIR submission, a package of the submission template's documents that the analyst agent
 fills field by field before the SME finishes it, a manager signs it off, document control releases it and the lead submits it to the agency. Which agencies,
-programs and words, who leads, and the space the batches sit in are the overlay's settings (``[organization.sbir]``).
+programs and words, who leads, and the space the batches sit in are the organization's settings (``organization.sbir``, ``lib/config.py``).
 
 What it holds: ``ACTIONS`` (open the month's batch, read an export, write the analyst's draft review into the record's own
 Word document, keep it or drop it, pick the topics to research on the web and write what the researcher agent found, accept a batch (one submission for each topic the lead assigned in the table of its Word document), fill a chunk of a
@@ -55,8 +55,8 @@ ACTIONS = {"sbir.open-batch": _act("collect", "act_open_batch"), "sbir.load-expo
            "sbir.write-profile": lib.solicitation.act_write_profile,
            "sbir.supersede-profile": lib.solicitation.act_supersede}
 
-# What each action's params are, as a literal (read with ``ast`` from the bytes that are hashed, never run: nova/overlay_scripts.py
-# ``declared_params``): the field specs of nova/fields.py that the workflow editor draws a typed form from and that a workflow's step is
+# What each action's params are, as a literal (read with ``ast`` from the bytes that are hashed, never run: nova/web_access.py
+# ``read_action_params``): the field specs of nova/fields.py that the workflow editor draws a typed form from and that a workflow's step is
 # checked against. Read from what the action reads of its params. An action that takes none is ``[]``, so a step may not give it any.
 ACTION_PARAMS = {
     "sbir.open-batch": [],

@@ -17,7 +17,7 @@
     "with no new topics, or closed without topics. It is a draft while the analyst and the lead work, and nothing leaves released.",
     "Where it is in that work is the step or task that is open (the workflow's stops), not a status: its status is the controlled",
     "document's, draft or released. Every word a solicitation says in it is written by a stranger: people read it, an agent is only ever",
-    "shown it through the overlay's provider. Its data class is documents, as every controlled document's, and the SBIR document space is",
+    "shown it through this module's provider. Its data class is documents, as every controlled document's, and the SBIR document space is",
     "private (see DocumentSpace): only the SBIR roles and who the space lists see a batch, in the tree, in a search or by key.",
     "extends: a kind of Document: its lifecycle, data class and access are the document's; it names its own workflow, over the same states",
     "owner: a document space, or the document folder it sits in (its parent): the document's owners it keeps",

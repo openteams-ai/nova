@@ -28,7 +28,7 @@ def _dms(hub):
 
 
 def _going_on(fn, **out):
-    """``fn`` as an automation that never stops the workflow (``scores.goes_on``; found when it runs, whatever order the scripts load in)."""
+    """``fn`` as an automation that never stops the workflow (``scores.goes_on``; found when it runs, whatever order the files load in)."""
     def act(engine, run, step, params, actor):
         return _lb().scores.goes_on(**out)(fn)(engine, run, step, params, actor)
     return functools.wraps(fn)(act)

@@ -3,7 +3,7 @@
     "What one SBIR solicitation asks of a proposal: its number, agency, the sections of each phase's technical volume (heading, order, guidance, words), the page limits,",
     "what is typed into the agency's portal, the options, the format and the criteria the agency scores by. The analyst agent drafts it from the solicitation's file; the SBIR lead reads it and approves it",
     "(signed) or sends it back, and may edit its tables by hand while it is checked. A newer one in force with the same solicitation number supersedes the older.",
-    "A plain record of the sbir scheme: the file is the solicitation as the agency gave it, words from outside that only the overlay's provider shows the agent."
+    "A plain record of the sbir scheme: the file is the solicitation as the agency gave it, words from outside that only this module's provider shows the agent."
   ],
   "id": "SbirSolicitation",
   "extends": "Record",

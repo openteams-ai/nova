@@ -5,7 +5,7 @@ guard (``GUARDS["sbir-solicitation"]``) checks it hard, an unread automation (``
 into the record's fields and tables, the SBIR lead approves it (signed) or sends it back, and approving it supersedes an older profile
 in force with the same solicitation number (``sbir.supersede-profile``).
 
-For the rest of the overlay: ``profile_for(hub, number)`` (the profile in force), ``limits_for``, ``portal_for``, ``criteria_for`` and
+For the rest of the module: ``profile_for(hub, number)`` (the profile in force), ``limits_for``, ``portal_for``, ``criteria_for`` and
 ``heading_problems`` (the profile's sections of a phase against the headings of a released template)."""
 
 import json
@@ -271,7 +271,7 @@ def act_supersede(engine, run, step, params, actor):
     return {"superseded": done, "summary": "Superseded " + ", ".join(done) + "." if done else "No older profile was in force."}
 
 
-# -------------------------------------------------------------------------------------------------- for the rest of the overlay
+# -------------------------------------------------------------------------------------------------- for the rest of the module
 def profile_for(hub, solicitation_number):
     """The profile in force for a solicitation number (the newest if somehow several), or None."""
     want = str(solicitation_number or "").strip().casefold()

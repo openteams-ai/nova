@@ -1,4 +1,4 @@
-"""What a newer version of this overlay does to records an older one left (``UPGRADES``, run once each when the overlay is upgraded)."""
+"""What a newer version of this module does to records an older one left (``UPGRADES``, run once each when the module is upgraded)."""
 
 
 def upgrade_space_roles(hub, actor):

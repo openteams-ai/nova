@@ -1,7 +1,7 @@
 """The reviewer agent: a filled submission scored by the agency's own criteria before its SME reads it, and what would raise the score.
 
 The reviewer is an agent of its own (``sbir-reviewer``), not the analyst that filled the documents. Document control keeps what it says as data
-on the submission (``lib/scores.py``): this script gives it what to read, holds its answers to the documents, and says what comes next. It
+on the submission (``lib/scores.py``): this file gives it what to read, holds its answers to the documents, and says what comes next. It
 works one thing at a time, a visit of its step for each (as the fill works a chunk at a time), so no visit carries another's words:
 
 * **The score is blind.** For each criterion of the solicitation's profile the reviewer is given the submission's documents, the topic, what the

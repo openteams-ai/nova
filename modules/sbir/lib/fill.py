@@ -426,7 +426,7 @@ def _cell_problem(words: str, column: str, tag: str, by_person: bool) -> str:
 
 
 def _sort_rows(hub, doc: dict, tables: list, raw, values: dict[str, str], by_person: bool) -> tuple[list[dict], list[tuple[str, str, str]]]:
-    """``(the rows to add, [(the tag of a wrong one, its words cut short, why)])`` of an answer's ``rows``: what this overlay asks of any
+    """``(the rows to add, [(the tag of a wrong one, its words cut short, why)])`` of an answer's ``rows``: what this module asks of any
     answer first, then document control's own rules (``package_fields.sort_rows``: which tables take rows, how many cells, how many rows, no
     row twice). ``values``: the answers given with them. A tag that is no table of the chunk is ``""``."""
     rows, unread = rows_of(raw)

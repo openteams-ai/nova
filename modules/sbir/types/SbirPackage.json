@@ -6,7 +6,7 @@
     "in red). The SME then finishes the documents, a manager approves the submission for the agency, a document controller approves the",
     "documents for release (which releases them), and the lead submits it to the agency and records the agency's answer.",
     "The topic's words are copied from the batch's row as they were read: written by a stranger, shown to people, and to an agent only",
-    "through the overlay's providers. Its data class is documents, and the SBIR document space is private (see DocumentSpace): only the SBIR",
+    "through this module's providers. Its data class is documents, and the SBIR document space is private (see DocumentSpace): only the SBIR",
     "groups and who the space lists see a submission, in the tree, in a search or by key.",
     "extends: a kind of DocumentPackage: its states, locks, release signature, the check that every field is filled, and access are the",
     "package's; it names its own workflow (sbir-submission), over the same states, and so is not walked by dms-package",

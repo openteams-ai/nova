@@ -13,7 +13,7 @@ The submission template (the package of documents each accepted topic becomes) i
 batch's accept step names it.
 
 A place is a field on a line of its own that takes a body: headings, paragraphs and tables (document control's
-``word_write.fill_place``). It is made here in code (invented words, no file kept in the repository), by an overlay upgrade (as drafts, for a person to release).
+``word_write.fill_place``). The organization writes its own; the module ships none.
 
 ``compose`` makes a document from the latest *released* revision of a template, never a draft one: a new revision applies to the
 next document made. With no released template it says so in words and the caller writes the plain document it always did. Nothing

@@ -2,7 +2,7 @@
 setting ``facts_workbook``, a released Document, read as tables by ``lib/xlsx_write.read_tables``), so the analyst no longer
 searches for the same facts again in each chunk (#269).
 
-The workbook's tabs are the organization's own. This overlay knows five of them by name and gives them as plain lines:
+The workbook's tabs are the organization's own. This module knows five of them by name and gives them as plain lines:
 
 * Company Profile and Compliance, whole (a Compliance row with no status is shown as Unknown: missing data never clears);
 * Past Performance, filtered by Nova and not by the model: a row whose verification status is Verified is given, a row marked

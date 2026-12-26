@@ -4,7 +4,7 @@
     "template-missing: with none released, the submission waits for its lead, who makes a new template (a draft the dms-template workflow takes to review and release), chooses Check again once one is released, chooses a released template to use, or withdraws it.",
     "to-research, researching, dossier-failed: before the first field is filled, the analyst agent researches this one proposal in depth on the web and in the",
     "company's documents (dossier, in parts over the organization's research areas), and its one edge saves the notes as an internal Word document in the",
-    "submission's own dossier field, never one of the package's documents (sbir.write-dossier, unread: the owner approved on 2026-12-23 that the fill uses it",
+    "submission's own dossier field, never one of the package's documents (sbir.write-dossier, unread: the fill uses it",
     "with no person's approval in between). With no web for agents on the server the state to-research goes straight to the fill and the submission says so.",
     "The stops (finding, template-missing, to-research, researching, dossier-failed, filling, next, controller, with-agency, selected, not-selected, withdrawn-after) are not values of a package's status:",
     "a submission is drafting through filling, next and drafting, in review through review and controller, and released from its release to",

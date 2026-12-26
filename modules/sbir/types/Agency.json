@@ -1,8 +1,8 @@
 {
   "remark": [
     "The agency a solicitation comes from (the Department of Energy, the National Science Foundation, NASA): who the SBIR work is for.",
-    "A plain record type: OpenTeams' work is not about one kind of person or thing, so the organization names no [[subjects]]; an agency",
-    "has its own entry in the sidebar (organization.shortcuts) and its pages are the ones every record has.",
+    "A plain record type, not a kind of person or thing an organization's work is about (it needs no subjects); an agency",
+    "has its own entry in the sidebar (shortcuts, in module.json) and its pages are the ones every record has.",
     "name: the agency as the solicitations name it; identifier: the short code the SBIR.gov API is asked for (DOE, NSF, NASA);",
     "the agencies followed are these records, those not retired (a setting lists them only until there is one); responsible: the member who answers for the relationship (the SBIR lead).",
     "A proposal links to its agency when the topic's agency matches one of these by name or code, and is left blank when none does."

@@ -1,4 +1,4 @@
-"""What the organization says about its SBIR work (``[organization.sbir]``), checked, and the small clean-ups every other part uses.
+"""What the organization says about its SBIR work (``organization.sbir``), checked, and the small clean-ups every other part uses.
 
 The organization's table, as an overlay sets it::
 
