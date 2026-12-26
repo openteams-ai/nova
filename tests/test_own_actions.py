@@ -673,3 +673,78 @@ def test_a_name_no_action_has_is_answered_with_the_own_actions_too(hub):
     doc["start"]["do"][0]["action"] = "own.tidi"
     said = [p for p in refused_workflow(hub, json.dumps(doc)) if "there is no action 'own.tidi'" in p]
     assert said and "own.tidy" in said[0] and "record.update" in said[0]
+
+
+# -- a value passed to an action counts as one it reads: a visit's reason is kept in the service scheme, the visit in another
+def visit_action(writes, **over):
+    doc = {"id": "tidy", "title": "Tidy a visit", "record": "Visit", "reads": [], "writes": writes,
+           "params": [{"name": "by", "type": "member"}, {"name": "note", "type": "text"}],
+           "code": "def run(input):\n    return {}\n"}
+    return json.dumps({**doc, **over})
+
+
+def visit_flow(note, by="{{run.started_by}}", context=("record:workshop-service",), **over):
+    """A workflow about a visit: a person's step that reads ``context``, then the own action, given ``note``."""
+    doc = {"id": "own-visit", "title": "Run an own action on a visit", "record": "Visit", "trigger": {},
+           "input": [{"name": "asked", "type": "string"}], "start": {"to": "looking"},
+           "state": [{"id": "looking", "label": "Looking", "work": [
+               {"id": "look", "title": "Look", "kind": "task", "context": list(context),
+                "fields": [{"name": "found", "type": "text"}]}]}, {"id": "done", "label": "Done"}],
+           "edge": [{"id": "ok", "from": "looking", "to": "done", "label": "Go on", "do": [
+               {"id": "tidy", "title": "Tidy", "action": "own.tidy", "params": {"by": by, "note": note}}]}]}
+    doc.update(over)
+    return json.dumps(doc)
+
+
+def flow_problems(hub, source):
+    """What the check of a workflow says of its own actions (the parsed workflow, whatever else it lacks)."""
+    from nova import workflows
+    return hub._own_action_problems(workflows.parse(source))
+
+
+@pytest.mark.parametrize("given", ["{{record.reason_text}}", "why: {{record.reasonCode}}", "{{record.priority}}",
+                                   "{{run.before.reasonCode}}", "{{look.found}}", "{{look}}", "{{input.asked}}"])
+def test_a_value_kept_in_a_narrower_scheme_is_not_passed_to_an_action_that_writes_outside_it(hub, given):
+    approved(hub, visit_action({"comment": True}))
+    path = given[given.index("{{"):]
+    assert flow_problems(hub, visit_flow(given)) == [
+        f"step tidy: own.tidy: it is given note from {path} (scheme workshop-service) and would comment (scheme "
+        f"workshop-visits): a value kept in scheme workshop-service goes only to workshop-service"]
+
+
+def test_a_value_passed_stays_in_its_scheme_or_goes_into_a_narrower_field(hub):
+    approved(hub, visit_action({"set": ["urgency_reason"]}))                         # a field of the service scheme
+    for given in ("{{record.reason_text}}", "{{look.found}}", "{{record.setting}}", "plain words"):
+        assert flow_problems(hub, visit_flow(given)) == [], given
+    # a record made in the value's own scheme is read by all of it, people who may not read the visit among them
+    approved(hub, visit_action({"create": ["Task"]}), author="sam")
+    a_problem(flow_problems(hub, visit_flow("{{record.reason_text}}")), "and would create Follow-up (scheme workshop-service)")
+
+
+def test_what_everyone_who_sees_the_run_reads_is_passed_freely(hub):
+    approved(hub, visit_action({"comment": True}))
+    for by in ("{{look.by}}", "{{run.started_by}}"):     # who did a step is not what they read
+        for given in ("{{run.today}}", "{{run.record}}", "{{record.id}}", "{{record.setting}}", "{{look.by_name}}"):
+            assert flow_problems(hub, visit_flow(given, by=by)) == [], (by, given)
+    # where the step names no scheme, what it gave counts as the record's own
+    assert flow_problems(hub, visit_flow("{{look.found}}", context=())) == []
+
+
+def test_an_actions_own_output_named_by_is_not_who_did_the_step(hub):
+    """An automation's answer is all its own: a value it calls ``by`` is not the engine's."""
+    from nova import visibility, workflows
+    wf = workflows.parse(visit_flow("{{tidy.by}}"))
+    reads, unknown = visibility.param_reads(wf, wf.step("tidy"), hub.record_type("Visit"))
+    assert ("note", "tidy.by", {"workshop-service"}) in reads and unknown == []
+
+
+def test_an_action_is_given_a_field_not_the_whole_record(hub):
+    approved(hub, visit_action({"comment": True}))
+    for given in ("{{record}}", "{{record.nothing}}"):
+        assert flow_problems(hub, visit_flow(given)) == [
+            f"step tidy: own.tidy: {given} names no field of a Visit: name the field the action is to be given"]
+
+
+def test_a_workflow_that_passes_a_kept_value_is_not_proposed(hub):
+    approved(hub, visit_action({"comment": True}))
+    a_problem(refused_workflow(hub, visit_flow("{{record.reason_text}}")), "goes only to workshop-service")

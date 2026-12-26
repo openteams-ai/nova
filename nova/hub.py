@@ -11749,7 +11749,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _own_action_problems(self, wf: wfmod.Workflow) -> list[str]:
         """A step that names an own action: the action is in force (``Pack.knows_action`` says it is not), it works on the
-        workflow's record type, and the step is not run once per person or on cancel (not in this version)."""
+        workflow's record type, the step is not run once per person or on cancel (not in this version), and what it gives
+        the action does not carry a value out of its access scheme (``actions.param_flows``)."""
         problems = []
         cancel = list(getattr(wf, "on_cancel", None) or [])
         for s in [*wf.steps, *cancel]:
@@ -11768,6 +11769,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about {wf.record}")
             elif not wf.record:
                 problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about no record")
+            elif (rt := self.record_type(wf.record)) is not None:
+                problems += [f"{where}: {s.action}: {p}" for p in actionsmod.param_flows(self, a, wf, s, rt)]
         return problems
 
     def _block_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:
