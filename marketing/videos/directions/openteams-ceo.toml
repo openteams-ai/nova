@@ -6,12 +6,16 @@
 # The walk: a fresh organization (`nova init --overlay openteams --owner ...`, no demo), five people added in this order, the
 # real documents and the released submission template loaded from the environment ([load]: NOVA_VIDEO_DOCS, NOVA_VIDEO_TEMPLATE;
 # a rehearsal loads the invented fixtures instead; real documents are never in the repository). Records: the first SBIR batch
-# is SBIRB-1, the first submission SBIR-1, the template TPL-1, the solicitation page SPAGE-1.
+# is SBIRB-1, the first submission SBIR-1, the template STPL-1 (an SBIR template: for one agency and one phase), the
+# solicitation page SPAGE-1.
 #
-# The month is started by hand (Start work) off camera, and the clock collects its topics (the stand-in feed in a rehearsal;
-# a final build attaches the lead's export where the real feed is not reachable). Scene 5's comment is put into the file by
-# Collabora's editor command (`uno`); scene 6's pick in the Assignee drop-down, scene 9's finish of the gaps and scene 12's
-# proposal are made off camera (`assign`, `finish`, `propose`).
+# The month is started by hand (Start work) off camera, and the clock collects its topics from the lead's export, attached before it
+# (in a rehearsal, the invented one). Scene 5's and scene 7's comments are typed in the editor's own box;
+# scene 6's pick in the Assignee drop-down, scene 9's finish of the gaps and scene 12's proposal are made off camera (`assign`,
+# `finish`, `propose`).
+#
+# tests/test_openteams_video.py walks these steps on today's pages, with the stand-in agents and nothing recorded, and names the
+# steps that only a rehearsal can prove. Not rehearsed since the pages changed (2026-12-26).
 
 theme = "light"   # the cards, the overlay and every person's appearance: Nova and Collabora (#172). Above every [table], or TOML gives it to that table
 
@@ -20,16 +24,22 @@ ack = ["sarah", "ethan", "chloe", "sophie", "daniel"]
 # dev is left to the build: a rehearsal skips passphrases; the final take must not be in dev mode (D2 of #173)
 
 # The nested strip (DIRECTIONS.md, "A nested strip"): the monthly check, its batch and a submission, each level with its
-# workflow's own state labels (overlays/openteams/workflows), on the happy path.
+# workflow's own words (overlays/openteams/workflows), on the happy path: a state's label, or the phase several states share (Template,
+# Writing, Agent review), as a record's own page names them.
 track = [
   {name = "Monthly check", stages = ["The month began", "Batch opened"]},
-  {name = "Batch", stages = ["Collecting topics", "Waiting for the export", "Being reviewed", "Deciding on the draft", "Assigning topics", "Released"]},
-  {name = "Submission", stages = ["Being filled", "With the SME", "Management review", "With document control", "Approved", "Released, to submit"]},
+  {name = "Batch", stages = ["Collecting topics", "Being reviewed", "Deciding on the draft", "Assigning topics", "Released"]},
+  {name = "Submission", stages = ["Template", "Writing", "Agent review", "With the SME", "Management review", "With document control", "Released, to submit"]},
 ]
 
-# A final take reads the month's topics from an export the lead attaches (SBIR.gov does not answer the clock), and the topic is the
-# Navy's: the overlay's stand-in feed is switched off for the take, and the Department of Defense is an agency the organization follows.
+# The month's topics come from an export the lead attaches (scene 5), and they are the Navy's: the overlay's stand-in feed is switched
+# off, and the Department of Defense is an agency the organization follows.
 [final_org.sbir]
+stand_in = false
+agencies = ["DOD"]
+
+# A rehearsal does the same, with an invented export (fixtures/sbir-export.csv).
+[rehearsal_org.sbir]
 stand_in = false
 agencies = ["DOD"]
 
@@ -66,7 +76,14 @@ groups = ["document-controller", "sbir-manager"]   # sbir-manager reaches the pr
 
 [load]                                # local-only data, every path from the environment
 documents = { env = "NOVA_VIDEO_DOCS", space = "SBIR Documents", keeper = "sarah", approver = "daniel" }
-template = { env = "NOVA_VIDEO_TEMPLATE", starter = "sarah", release_by = "daniel", space = "SBIR Templates", title = "SBIR submission template", fixture = "invented-sbir-template" }   # Sarah keeps it, so she may Revise it in scene 11
+# A submission is made from the released template of its topic's agency and phase. The topics are the Navy's, so the Department of Defense
+# and the Navy (a part of it) are made first, by the lead.
+records = [
+  {type = "Agency", by = "sarah", values = {name = "Department of Defense", identifier = "DOD"}},
+  {type = "Agency", by = "sarah", values = {name = "Navy", identifier = "NAVY", part_of = "Agency:name=Department of Defense"}},
+]
+# Sarah keeps the template, so she may Revise it in scene 11
+template = { env = "NOVA_VIDEO_TEMPLATE", starter = "sarah", release_by = "daniel", space = "SBIR Templates", title = "Navy SBIR Phase I submission template", fixture = "invented-sbir-template", type = "SbirTemplate", values = {agency = "Agency:name=Navy", phase = "I"} }
 
 [scene.1.card]
 kind = "problem"
@@ -100,12 +117,13 @@ between = "One core. Document control is a module. SBIR is one overlay."
 reveal = [2, 4, 4, 5, 6, 7, 7, 7]     # a row, then its three short words, then the other rows
 between_at = 8
 
-# The whole workflow, every state of its three workflows (overlays/openteams/workflows), before the walk through it.
+# The whole workflow before the walk through it: its three workflows on their usual path, by the names of their states and phases
+# (overlays/openteams/workflows). Not on the card: what is passed over (Research, when no agent may read the web) or is a way back.
 [scene.3.card]
 kind = "workflow"
 title = "SBIR proposals: the whole workflow"
 between = "Agents draft. People decide and sign. Nova keeps the record."
-reveal = [2, 2, 3, 3, 4, 4, 4, 5, 6, 7, 7, 8, 8, 9, 10]
+reveal = [2, 2, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9]
 between_at = 10
 
 [[scene.3.card.lanes]]
@@ -130,14 +148,14 @@ states = [
 name = "Submission"
 joins = "one for each topic chosen"
 states = [
-  {name = "Being filled", who = "agent", does = "a first draft"},
+  {name = "Template", who = "hub", does = "its agency's, its phase's"},
+  {name = "Writing", who = "agent", does = "a first draft"},
+  {name = "Agent review", who = "agent", does = "scored and checked"},
   {name = "With the SME", who = "person", does = "finish it together"},
   {name = "Management review", who = "person", does = "or send it back", signed = true},
   {name = "Document control", who = "person", does = "or send it back", signed = true},
-  {name = "Approved", who = "hub", does = "documents released"},
   {name = "Released, to submit", who = "person", does = "submits it"},
-  {name = "With the agency", who = "other", does = ""},
-  {name = "Selected, or not", who = "person", does = "records it"},
+  {name = "Agency's answer", who = "person", does = "selected, or not"},
 ]
 
 [scene.4]
@@ -164,20 +182,11 @@ steps = [
 ]
 
 [scene.5]
-# Off camera: the month's topics are collected, then the analyst agent drafts its review (two passes); the batch waits for
-# Sarah. The topics come from the stand-in feed in a rehearsal, so there is no export to attach.
+# Off camera: the lead's export is attached to the batch before the clock collects, so the clock reads the topics from it, SBIR.gov is
+# never asked and nobody signs. Then the analyst agent drafts its review, and the batch waits for Sarah.
 prep = [
+  {export = {batch = "SBIRB-1", file = "sbir-export.csv"}, once = true},
   {clock = true, once = true},
-  # a final take: SBIR.gov does not answer, three ticks in a row say so, and Sarah attaches the lead's export to the batch
-  {retry = true, only = "final", once = true},
-  {clock = true, only = "final", once = true},
-  {retry = true, only = "final", once = true},
-  {clock = true, only = "final", once = true},
-  {export = {batch = "SBIRB-1", file = "sbir-export.csv"}, only = "final", once = true},
-  {goto = "/SBIRB-1", only = "final", once = true},
-  {click = "Load the export…", dialog = true, only = "final", once = true},
-  {passphrase = "sarah", only = "final", once = true},
-  {click = "css=dialog[open] button.primary", nav = true, only = "final", once = true},
   {agents = true, once = true},
   {goto = "/"},
 ]
@@ -190,11 +199,12 @@ steps = [
   {at = 3, lower = ""},
   {at = 3, box = 1, on = "office=Drafted by SBIR analyst agent"},
   {at = 4, unbox = "all"},
+  # The review words itself anew each time: the comment goes beside its first "weak", a topic's rating.
   # Sarah works in the file: a comment on it, mentioning the agent, in the editor's own comment box. Its answer is
   # written into that comment's thread, in the file, once the file is closed; she opens it again and it is there.
   {at = 4, cut = [{goto = "/SBIRB-1"}, {click = "Work in the document"}, {office = {zoom = 10}}, {scroll = "css=iframe.doc-office"}]},
-  {at = 4, comment = {to = "SBIR analyst agent", text = "why is the fit weak?"}, beside = "The topic is rated weak", cps = 30},
-  {at = 4, after = true, cut = [{wait = 12}, {goto = "/"}, {wait = 6}, {agents = true}, {wait = 4}, {goto = "/SBIRB-1"}, {click = "Work in the document"}, {office = {zoom = 10, find = "The topic is rated weak"}}]},
+  {at = 4, comment = {to = "SBIR analyst agent", text = "why is the fit weak?"}, beside = "weak", cps = 30},
+  {at = 4, after = true, cut = [{wait = 12}, {goto = "/"}, {wait = 6}, {agents = true}, {wait = 4}, {goto = "/SBIRB-1"}, {click = "Work in the document"}, {office = {zoom = 10, find = "weak"}}]},
   {at = 5, box = 3, on = "office=css:.cool-annotation:has-text('reads the web')", most = 330},
   {at = 6, unbox = "all"},
   {at = 6, cut = [{goto = "/SBIRB-1"}, {office = true}]},
@@ -230,15 +240,11 @@ steps = [
 
 [scene.7]
 # Split screen: Ethan on the left, Chloe on the right, in the one document (the first of the package's). Off camera: the
-# analyst agent fills the submission, a chunk at a time. Both type in the file itself, and Ethan's comment names Chloe.
+# agents work until the submission is with Ethan: the analyst agent fills it, the reviewer agent scores and checks it. Both people type in
+# the file itself, and Ethan's comment names Chloe.
 split = ["ethan", "chloe"]
 prep = [
   {agents = true, once = true},
-  {agents = true, once = true},
-  {agents = true, once = true},
-  {agents = true, only = "final", once = true},
-  {agents = true, only = "final", once = true},
-  {agents = true, only = "final", once = true},
   {goto = "/SBIR-1", pane = "left"},
   {goto = "/SBIR-1", pane = "right"},
   {click = "03_Proposal", nav = true, pane = "left"},
@@ -257,10 +263,15 @@ prep = [
 steps = [
   {at = 1, stage = "With the SME", level = "Submission"},
   {at = 1, lower = "Whitepaper: Organizational Memory"},
-  {at = 1, write = " Our team has delivered four open-source scientific tools.", beside = "This plan covers", pane = "left", cps = 30},
+  # What a person writes goes beside words the template prints, never the agent's own, which change with each take. The final's three
+  # are the real template's: read them off it before the take. A rehearsal's are the invented one's.
+  {at = 1, write = " Our team has delivered four open-source scientific tools.", beside = "This plan covers", pane = "left", cps = 30, only = "final"},
+  {at = 1, write = " Our team has delivered four open-source scientific tools.", beside = "Introduction (invented)", pane = "left", cps = 30, only = "rehearsal"},
   # the script's first callout ("Two people, one document, live", across both halves) has no `on` target the build can read, so it is not drawn
-  {at = 2, write = " We hold a week for the review.", beside = "The solicitation closes", pane = "right", cps = 30},
-  {at = 3, comment = {to = "Chloe Campbell", text = "can you check the dates?"}, beside = "The solicitation closes", pane = "left", cps = 30},
+  {at = 2, write = " We hold a week for the review.", beside = "The solicitation closes", pane = "right", cps = 30, only = "final"},
+  {at = 2, write = " We hold a week for the review.", beside = "the invented solicitation closes", pane = "right", cps = 30, only = "rehearsal"},
+  {at = 3, comment = {to = "Chloe Campbell", text = "can you check the dates?"}, beside = "The solicitation closes", pane = "left", cps = 30, only = "final"},
+  {at = 3, comment = {to = "Chloe Campbell", text = "can you check the dates?"}, beside = "the invented solicitation closes", pane = "left", cps = 30, only = "rehearsal"},
   {at = 4, cut = [{wait = 15}, {goto = "/"}], pane = "right"},
   {at = 4, box = 1, on = "css=h2:has-text('Notices') + *", pane = "right"},
   {at = "end", hold = 1.0},
@@ -268,20 +279,17 @@ steps = [
 ]
 
 [scene.8]
-# Ethan, at the same submission: a red gap in a document, then the refusal when he sends it to management (a rehearsal's
-# stand-in leaves no gap, so there the send goes through; the real analyst leaves {REQUIRES INPUT} marks).
-prep = [{switch = "ethan", to = "/SBIR-1"}, {click = "03_Proposal", nav = true}, {click = "01_Planning", nav = true}, {click = "Proposal plan", nav = true}, {scroll = "css=iframe.doc-office"}, {office = {zoom = 10, find = "{REQUIRES INPUT}"}}]
+# Ethan, at the same submission: a red gap in a document (who signs is always left to a person), then his way on to management, which
+# the page does not offer while a field is open: it says in words what is left. The real analyst may stop part way and hand the fill
+# to Ethan (two documents disagree): `take` answers for him, off camera, and does nothing when no fill waits with him.
+prep = [{take = {submission = "SBIR-1", sme = "ethan"}, once = true}, {agents = true, once = true}, {switch = "ethan", to = "/SBIR-1"}, {click = "03_Proposal", nav = true}, {click = "01_Planning", nav = true}, {click = "Proposal plan", nav = true}, {scroll = "css=iframe.doc-office"}, {office = {zoom = 10, find = "{REQUIRES INPUT}"}}]
 steps = [
   {at = 1, lower = "Whitepaper: a Guard"},
   {at = 1, box = 1, on = "office={REQUIRES INPUT}"},
   {at = 2, unbox = "all"},
   {at = 2, lower = ""},
   {at = 2, goto = "/SBIR-1"},
-  # a rehearsal's stand-in leaves no gap, so its send opens the dialog; the real analyst's gaps leave no send to click: the task says
-  # in words what is left, and that is what is boxed
-  {at = 2, click = "Send to management…", dialog = true, only = "rehearsal"},
-  {at = 2, box = 2, on = "css=dialog[open]", only = "rehearsal"},
-  {at = 2, box = 2, on = "Every field of every document", only = "final"},
+  {at = 2, box = 2, on = "Every field of every document"},
   {at = "end", hold = 1.0},
   {at = "end", unbox = "all"},
 ]
@@ -318,7 +326,7 @@ steps = [
   {at = 4, passphrase = "daniel"},
   {at = 4, box = 3, on = "css=dialog[open] input[name=passphrase]"},
   {at = 4, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}]},
-  {at = 4, after = true, stage = "Approved", level = "Submission"},
+  {at = 4, after = true, stage = "Released, to submit", level = "Submission"},   # "Approved" passes in a second: Nova releases the documents
   {at = "end", hold = 1.5},
   {at = "end", unbox = "all"},
 ]
@@ -359,6 +367,7 @@ prep = [
   {goto = "/records/SolicitationPage/new"},
   {fill = "Topic X solicitation (invented)", into = "css=main form input[name=title]"},
   {fill = "{page}", into = "css=main form input[name=address]"},
+  {select = "STPL-1 Navy SBIR Phase I submission template", into = "css=main form select[name=about]"},
   {select = "Sarah Martin", into = "css=main form select[name=watcher]"},
   {click = "Next: More"},
   {click = "css=main form button.primary", nav = true},
@@ -366,7 +375,7 @@ prep = [
   {goto = "/"},
 ]
 steps = [
-  {at = 1, track = ["RFI", "draft RFP", "final RFP"], track_name = "Solicitation", stage = "RFI"},
+  {at = 1, track = ["RFI", "Draft RFP", "Final RFP"], track_name = "Solicitation", stage = "RFI"},
   {at = 1, lower = "Whitepaper: Frames, versioned and approved"},
   {at = 1, after = true, goto = "/SPAGE-1"},
   {at = 2, box = 1, on = "css=main h1"},
@@ -378,9 +387,9 @@ steps = [
     {clock = true},
     {goto = "/"},
   ]},
-  {at = 2, after = true, stage = "draft RFP"},
+  {at = 2, after = true, stage = "Draft RFP"},
   {at = 2, hold = 1.5},   # Sarah's new task, on her own list
-  {at = 3, goto = "/TPL-1"},
+  {at = 3, goto = "/STPL-1"},
   {at = 3, click = "exact=Revise", dialog = true},
   {at = 3, after = true, cut = [{click = "css=dialog[open] button.primary", nav = true}]},
   {at = 4, click = "Send for review…", dialog = true},
@@ -395,9 +404,9 @@ steps = [
     {click = "Release it…", dialog = true},
     {passphrase = "daniel"},
     {click = "css=dialog[open] button.primary", nav = true},
-    {switch = "sarah", to = "/TPL-1"},
+    {switch = "sarah", to = "/STPL-1"},
   ]},
-  {at = 5, stage = "final RFP"},
+  {at = 5, stage = "Final RFP"},
   {at = 5, click = "css=a[href*='tab=revisions']", nav = true},
   {at = 5, box = 3, on = "css=main table >> nth=-1"},
   {at = 7, unbox = "all"},
