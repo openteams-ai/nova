@@ -218,7 +218,7 @@ def test_the_agents_token_is_for_one_edit_and_ends_with_it(stage, monkeypatch):
 
 def test_a_seat_that_has_left_releases_its_lock_and_does_nothing_else(stage):
     """Collabora unlocks with the seat's token after the seat has left, when the edit is over. Refused, the lock would stand and
-    the next seat would be given the file read only. Undo: drop the ``UNLOCK`` branch in ``Wopi.handle`` and this fails."""
+    the next seat would be given the file read only. Undo: drop the ``UNLOCK`` answer in ``Wopi._seat_gone`` and this fails."""
     hub, w, host, ref, row = stage
     ed = ce.Coedit(w).allow(row["id"])
     w.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}": {"mention": row["id"], "by": AGENT}}})
@@ -233,9 +233,47 @@ def test_a_seat_that_has_left_releases_its_lock_and_does_nothing_else(stage):
     w.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})        # the seat has left
     assert [call(op, **{"x-wopi-lock": "seat"}) for op in ("LOCK", "REFRESH_LOCK", "PUT_USER_INFO")] == [403, 403, 403]
     assert call("PUT", contents=True) == 403
-    assert call("UNLOCK", **{"x-wopi-lock": "another"}) == 409 and w.db.get(ed.sess["_id"])["lock"]
-    assert call("UNLOCK", **{"x-wopi-lock": "seat"}) == 200 and w.db.get(ed.sess["_id"])["lock"] is None
+    held = lambda: w._lock_of(w.db.get(ed.sess["_id"]))  # noqa: E731
+    assert call("UNLOCK", **{"x-wopi-lock": "another"}) == 409 and held()
+    assert call("UNLOCK", **{"x-wopi-lock": "seat"}) == 200 and not held()
+    # its last save is refused, and takes the lock with it: only the one it names, and only the save Collabora closes the file with
+    lock = lambda: w.db.update({"_id": ed.sess["_id"]}, {"$set": {"lock": {"id": "seat", "exp": "9999", "by": AGENT}}})  # noqa: E731
+    leaving = {"x-cool-wopi-isexitsave": "true", "x-wopi-lock": "seat"}
+    lock()
+    for kept in ({**leaving, "x-wopi-lock": "another"}, {**leaving, "x-cool-wopi-isexitsave": "false"}):
+        assert call("PUT", contents=True, **kept) == 403 and held()
+    assert call("PUT", contents=True, **leaving) == 403 and not held()
+    # an agent switched off in the middle: the same, though nothing else is answered
+    lock()
+    hub.set_status(hub.member(hub.member(AGENT)["sponsor"]), AGENT, "disabled", "test")
+    assert call("REFRESH_LOCK", **{"x-wopi-lock": "seat"}) == 401 and held()
+    assert call("PUT", contents=True, **leaving) == 401 and not held()
+    lock()
+    assert call("UNLOCK", **{"x-wopi-lock": "seat"}) == 200 and not held()
     assert len(versions(hub, ref)) == 1
+
+
+@pytest.mark.parametrize("ends", ["nothing applied", "switched off"])
+def test_an_edit_that_saved_nothing_leaves_the_file_free_for_the_next_person(stage, ends):
+    """The seat leaves a session it has changed (track changes on and off, steps undone) and nobody else is in: Collabora saves it
+    on the way out with the seat's token, is refused, and gives the file up without unlocking. Nova lets go of the lock itself; kept,
+    whoever opened the file in the next half hour had it read only, and no move on the record's page went through (its save first
+    failed). Undo: drop ``_seat_gone`` from ``Wopi.handle`` and this fails."""
+    hub, w, host, ref, row = stage
+    if ends == "switched off":
+        res = Switch(w).edit(row["id"], {"steps": [replace(), {"op": "insert", "after": "Badges", "text": "!"}]})
+        assert "switched off" in res["stopped"]
+    else:
+        res = ce.Coedit(w).edit(row["id"], {"steps": [replace("nothing like this", "x")]})
+        assert res["applied"] == 0
+    assert not res["saved"]
+    sess = w.db.find({"ref": ref})[0]
+    end = time.monotonic() + 30
+    while w._lock_of(w.db.get(sess["_id"])) and time.monotonic() < end:
+        time.sleep(0.1)
+    assert not w._lock_of(w.db.get(sess["_id"]))
+    text, track = words_now(w, hub, ref)              # the next person reads what was there, and can edit it
+    assert OLD in text and track is False and len(versions(hub, ref)) == 1
 
 
 def test_a_step_that_does_not_match_is_reported_and_not_guessed(stage):
