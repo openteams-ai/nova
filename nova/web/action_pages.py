@@ -77,7 +77,8 @@ class ActionPages:
         R("POST", r"/actions/propose", self.post_action_propose)
         R("GET", r"/actions/(?P<aid>[a-z][a-z0-9-]*)", self.page_action)
         R("GET", r"/actions/(?P<aid>[a-z][a-z0-9-]*)/edit", self.page_action_edit)
-        R("POST", r"/actions/(?P<aid>[a-z][a-z0-9-]*)/(?P<ver>\d+)/(?P<verb>approve|withdraw)", self.post_action_verb)
+        R("POST", r"/actions/(?P<aid>[a-z][a-z0-9-]*)/(?P<ver>\d+)/(?P<verb>approve|withdraw|rollback)",
+          self.post_action_verb)
 
     # ------------------------------------------------------------------------------------------ what a person may name
     def _readable_fields(self, me, rt) -> list[str]:
@@ -151,22 +152,31 @@ class ActionPages:
         return {}
 
     # ------------------------------------------------------------------------------------------ the list
+    @staticmethod
+    def _action_row(a: dict) -> str:
+        act, row = a["action"], a["row"]
+        aid = row["action_id"]
+        prop = f' <span class="badge proposed">{a["proposed"]} proposed</span>' if a["proposed"] else ""
+        state = f'v{row["version"]}' if row.get("version") else "not approved yet"
+        what = (f'<td>{e(act.record)}</td><td>{e(act.writes_in_words())}</td>' if act else
+                '<td></td><td class="muted">Nova can no longer read its text</td>')
+        return (f'<tr><td><a href="/actions/{e(aid)}"><b>{e(act.title if act else aid)}</b></a>{prop}</td>'
+                f'<td><code>{e(actionsmod.PREFIX + aid)}</code></td>{what}<td>{e(state)}</td></tr>')
+
     def page_actions(self, req):
-        rows = []
-        for a in self.hub.actions():
-            act, row = a["action"], a["row"]
-            prop = f' <span class="badge proposed">{a["proposed"]} proposed</span>' if a["proposed"] else ""
-            state = f'v{row["version"]}' if row.get("version") else "not approved yet"
-            rows.append(f'<tr><td><a href="/actions/{e(act.id)}"><b>{e(act.title)}</b></a>{prop}</td>'
-                        f'<td><code>{e(act.key)}</code></td><td>{e(act.record)}</td><td>{e(act.writes_in_words())}</td>'
-                        f'<td>{e(state)}</td></tr>')
+        head = '<tr><th>Action</th><th>Name in a step</th><th>Record</th><th>Writes</th><th>Version</th></tr>'
+        rows = [self._action_row(a) for a in self.hub.actions()]
+        gone = [self._action_row(a) for a in self.hub.actions(retired=True)]
+        unused = (f'<div class="section" id="unused"><h2>No longer used</h2><p class="muted">No workflow can use these. A '
+                  f'policy owner can bring one back from its page.</p><table>{head}{"".join(gone)}</table></div>'
+                  if gone else "")
+        empty = f'<tr><td colspan=5 class=muted>No actions {"in use" if gone else "yet"}.</td></tr>'
         body = ('<p class="muted">An action is Python an organization writes to do one thing to a record: it reads the '
                 'record and returns the changes it wants, and Nova makes them. A workflow step names it as '
                 '<code>own.&lt;id&gt;</code>. Every action is approved and signed by a second policy owner, and its code '
                 'runs in a sandbox.</p>'
                 '<p><a class="btn" href="/actions/new">New action</a></p>'
-                f'<table><tr><th>Action</th><th>Name in a step</th><th>Record</th><th>Writes</th><th>Version</th></tr>'
-                f'{"".join(rows) or "<tr><td colspan=5 class=muted>No actions yet.</td></tr>"}</table>')
+                f'<table>{head}{"".join(rows) or empty}</table>{unused}')
         return self.layout(req, "Actions", body)
 
     # ------------------------------------------------------------------------------------------ create
@@ -324,7 +334,12 @@ class ActionPages:
             act, active = hub.action(aid)
         except NotFound:
             act, active = None, None
+        owner = me["kind"] == "person" and hub.is_policy_owner(me)
         main = []
+        if act is None and any(v["status"] == "retired" for v in versions):
+            main.append('<div class="flash warning" role="status"><p>This action was retired: no workflow can use it now. '
+                        'Work that began with it finishes with the version it began with. A policy owner can bring it back '
+                        'from its versions below.</p></div>')
         if act:
             main.append(f'<h2>In force (v{active["version"]})</h2><p>{e(act.summary)}</p>{self._action_body(act)}')
         rows = []
@@ -364,18 +379,27 @@ class ActionPages:
                 extra = (f'<div class="card"><h3>Before you approve</h3>{body}<details{" open" if act else ""}><summary>'
                          f'Changes to the text</summary><pre class="diff">{self._diff(diff)}</pre></details>'
                          f'<div class="filters" style="margin-top:10px">{approve}{withdraw}</div></div>')
+            back = ""
+            if owner and v["status"] == "retired":
+                back = (f'<form method="post" action="/actions/{e(aid)}/{v["version"]}/rollback" class="inline">'
+                        f'<button class="secondary">Propose going back to this</button></form>')
             rows.append(f'<tr id="v{v["version"]}"><td>v{v["version"]}</td><td><span class="badge {e(v["status"])}">'
                         f'{e(v["status"])}</span></td><td>{self.who(v["author"])}</td><td>{e(v["note"])}</td>'
-                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td></tr>'
-                        + (f'<tr><td colspan="5">{extra}</td></tr>' if extra else ""))
+                        f'<td>{self.who(v["approved_by"]) if v["approved_by"] else ""}</td><td>{back}</td></tr>'
+                        + (f'<tr><td colspan="6">{extra}</td></tr>' if extra else ""))
         main.append(f'<div class="section"><h2>Versions</h2><table><tr><th></th><th>Status</th><th>Author</th><th>Note</th>'
-                    f'<th>Approved by</th></tr>{"".join(rows)}</table></div>')
+                    f'<th>Approved by</th><th><span class="visually-hidden">Actions</span></th></tr>{"".join(rows)}</table>'
+                    f'</div>')
+        main.append(self.retire_section(req, "actions", aid, act is not None))
         return self.layout(req, act.title if act else aid, "".join(main), crumbs=[("/actions", "Actions")],
                            actions=f'<a class="btn" href="/actions/{e(aid)}/edit">Edit action</a>')
 
     def post_action_verb(self, req, aid, ver, verb):
         if verb == "approve":
             self.hub.approve_action(req["me"], aid, int(ver), alone=self._alone_reason(req, self.form(req)))
+        elif verb == "rollback":
+            out = self.hub.roll_back(req["me"], "action", aid, int(ver))
+            raise _redirect(f"/actions/{aid}#v{out['version']}")
         else:
             self.hub.withdraw_action(req["me"], aid, int(ver), self.form(req).get("reason", ""))
         raise _redirect(f"/actions/{aid}")
