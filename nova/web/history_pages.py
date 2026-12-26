@@ -13,7 +13,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 from .. import clock
-from ..history import ACTORS, FILTERS, arrange, row_diff
+from ..history import ACTORS, FILTERS, NONE, arrange, row_diff
 from ..schema import human as schema_human
 from . import history_band
 from .journey_pages import span_words
@@ -187,9 +187,10 @@ class HistoryPages:
         if r.get("compare"):
             more += f' <a href="{e(r["compare"])}">Compare versions</a>'
         change = f'<span class="hist-kind"><span aria-hidden="true">{icon}</span> {word}</span> {label}{more}{said}{ran}'
+        nothing = r["kind"] == "created" and r["before"] == r["after"] == NONE   # (a type with no lifecycle: no stage arrow to show)
         return (f'<tr><td class="hist-date{mark}">{self._at(r["at"])}</td><td class="hist-actor{mark}">{self._history_actor(r["actor"])}</td>'
-                f'<td class="hist-change">{change}</td><td class="hist-before">{self._history_value(r, "before")}</td>'
-                f'<td class="hist-after">{self._history_value(r, "after")}{self._history_diff(r)}</td></tr>')
+                f'<td class="hist-change">{change}</td><td class="hist-before">{"" if nothing else self._history_value(r, "before")}</td>'
+                f'<td class="hist-after">{"" if nothing else self._history_value(r, "after")}{self._history_diff(r)}</td></tr>')
 
     def _history_diff(self, r: dict) -> str:
         """What a long value changed, opened under its short form: struck through what was taken out and underlined what was put in

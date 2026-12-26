@@ -8,6 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from chrome_helper import app_css, chrome_json
+
 from conftest import M
 from nova.web import assets, history_band
 from test_history_page import history, web  # noqa: F401 - the fixture
@@ -117,8 +119,8 @@ def test_a_narrow_screen_gets_the_same_stages_as_a_strip_in_place_of_the_drawing
         ("Open", "2026-12-01 13:00"), ("In review", "2026-12-03 13:00"), ("Open", "2026-12-08 13:00")]
     assert "<li class=now>" in strip
     css = assets.CSS
-    assert ".hist-strip{display:none}" in css
-    assert "@media (max-width:640px){.hist-band .hist-svg{display:none}.hist-strip{display:flex}}" in css
+    assert ".hist-band .hist-strip{display:none}" in css
+    assert "@media (max-width:640px){.hist-band .hist-svg{display:none}.hist-band .hist-strip{display:flex}}" in css
 
 
 def test_a_record_of_a_type_with_no_lifecycle_has_no_band(yard, web):
@@ -128,3 +130,16 @@ def test_a_record_of_a_type_with_no_lifecycle_has_no_band(yard, web):
     page = history(web, hub, "una", vessel)
     assert "history-table" in page and "hist-band" not in page and "hist-svg" not in page
     assert "hist-band" in history(web, hub, "ann", made(hub))
+
+
+@pytest.mark.parametrize("width, svg, strip", [(1440, "block", "none"), (390, "none", "flex")])
+def test_a_wide_screen_shows_only_the_drawing_and_a_narrow_one_only_the_strip_as_the_browser_computes_it(yard, web, width, svg, strip):
+    hub = yard
+    page = history(web, hub, "ann", _two_stages(hub))
+    band = re.search(r'<section class="hist-band".*?</section>', page, re.S).group(0)   # (the later .jr-strip rule must not win)
+    script = ("document.getElementById('out').textContent = JSON.stringify({"
+              "svg: getComputedStyle(document.querySelector('.hist-band .hist-svg')).display,"
+              "strip: getComputedStyle(document.querySelector('.hist-band .hist-strip')).display});")
+    doc = (f"<!doctype html><meta charset=utf-8><style>{app_css()}</style><body>{band}<pre id=out></pre>"
+           f"<script>window.addEventListener('load', () => {{ {script} }});</script></body>")
+    assert chrome_json(doc=doc, window=(width, 800)) == {"svg": svg, "strip": strip}

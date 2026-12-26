@@ -253,6 +253,17 @@ class LivePages:
         except NotFound:
             return str(mid)
 
+    def _actor_name(self, aid) -> str:
+        """A member's name; a workflow's actor id (``workflow:<id>@v<n>``) as the workflow's title, else the id."""
+        aid = str(aid)
+        if aid.startswith("workflow:"):
+            wid, _, ver = aid[len("workflow:"):].partition("@v")
+            try:
+                return self.hub.workflow(wid, int(ver) if ver.isdigit() else None)[0].title or aid
+            except Exception:  # noqa: BLE001 - a workflow since removed
+                return aid
+        return self._member_name(aid)
+
     # ------------------------------------------------------------------ comments
     def _comments_panel(self, me, rt, rec, ref) -> str:
         """The comments on a page-layout record, all in one section below its text: the open threads on words (each
@@ -616,7 +627,7 @@ class LivePages:
         def pick(name, cur):
             return (f'<label>{"From" if name == "a" else "To"} <select name="{name}">' + "".join(
                 f'<option value="{v["version"]}"{" selected" if v["version"] == cur else ""}>v{v["version"]} · '
-                f'{self._at(v["at"])} · {e(self._member_name(v["actor"]) if v["actor"] else "")}'
+                f'{self._at(v["at"])} · {e(self._actor_name(v["actor"]) if v["actor"] else "")}'
                 f'{(" · " + e(v["comment"])) if v.get("comment") else ""}</option>' for v in versions)
                 + "</select></label>")
         out = [f'<form method="get" class="filters" action="{url}/compare">{pick("a", a)}{pick("b", b)}'
