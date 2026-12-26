@@ -500,10 +500,9 @@ def _decode(body: bytes, ctype_header: str) -> str:
         m = re.search(rb"<meta[^>]+charset\s*=\s*[\"']?([\w.:-]+)", body[:4096], re.I)
         charset = m.group(1).decode("ascii", "replace") if m else "utf-8"
     try:
-        codecs.lookup(charset)
-    except LookupError:
-        charset = "utf-8"
-    return body.decode(charset, errors="replace")
+        return body.decode(charset, errors="replace")
+    except (LookupError, ValueError):  # a name nobody knows, or one that is no text encoding ("hex", "idna")
+        return body.decode("utf-8", errors="replace")
 
 
 def _reads(headers: dict) -> bool:
@@ -549,6 +548,8 @@ def fetch(url: str, cfg: dict, *, max_bytes: int = 2_000_000, timeout: float = 2
             unread = True
             text = "[a PDF, not read: " + ("it is longer than the size limit]" if truncated
                                            else "it has no text layer, or could not be opened]")
+        elif (filetext.pdf_page_count(body) or 0) > filetext.MAX_PAGES:
+            truncated = True  # its later pages were not read
         title = ""
     elif kind == "html":
         title, text = _html_text(_decode(body, ctype))

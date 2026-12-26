@@ -1814,9 +1814,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 raise internet.Blocked("a watched page must be an https address")
             got = internet.fetch(str(url).strip(), {}, https_only=True)
             status = got["status"]
-            if internet._kind(got["content_type"]) == "other" or got["text"].startswith(("[a PDF, not read", "[unknown type: not text")):
+            if got.get("unread"):  # its text only says why it was not read
                 error = "NotText"
-                raise internet.Failed("the page did not answer with text")
+                raise internet.Failed(f"the page did not answer with text ({got['text'].strip('[]')[:120]})")
             return {**got, "fingerprint": pagewatch.readable_fingerprint(got["text"])}
         except Exception as exc:  # noqa: BLE001 - noted by its kind alone, then the caller's
             error = error or type(exc).__name__
