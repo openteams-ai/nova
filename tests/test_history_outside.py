@@ -5,6 +5,7 @@ tells it: every call, under the step it was made at, and one that brought nothin
 import html
 import re
 
+from nova.retrievals import Lines
 from nova.web.server import App
 from test_web_parts import folder, shop, web  # noqa: F401 - the fixtures
 from test_web_two_agents import SCOUT, SCRIBE
@@ -87,6 +88,7 @@ def test_an_address_that_is_none_or_was_cut_is_words_and_the_history_still_opens
     _, cut, odd = lines(s)["Look it up"]["retrievals"]
     assert cut["status"] == "ok" and cut["outside"]["url"] == long[:500] and cut["outside"]["href"] is None
     assert odd["outside"]["url"] == "http://[maker" and odd["outside"]["href"] is None
+    assert Lines.outward("http://[maker") is None and Lines.outward("https://a:b@maker.example/") is None
 
 
 def test_a_very_long_list_is_cut_and_says_how_many_more_there_are(shop):

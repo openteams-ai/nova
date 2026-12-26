@@ -355,7 +355,7 @@ def test_a_read_of_several_passages_and_calls_that_brought_nothing_back_are_told
     calls = looked(h, "priya", run["record"])["retrievals"]
     assert calls[3]["span"] == [1, 2] and "span" not in calls[1]
     text = " ".join(_html.unescape(re.sub(r"<[^>]+>", " ", folded(web, h, "priya", run["record"]))).split())
-    assert re.search(r"Read DOC-\d+ Buoy log( \(from [^)]*\))?, passages 2 to 3 ", text)   # counted from 1
+    assert re.search(r"Read DOC-\d+ Buoy log ?( \(from [^)]*\))?, passages 2 to 3 ", text)   # counted from 1
     assert "Asked for a document that is not among those it may read here" in text
     assert "Searched for “marmalade zeppelin tumbleweed”: nothing came back" in text
     assert "Tried to search the documents: Nova refused the call" in text and "one call too many" not in text

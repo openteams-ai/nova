@@ -7177,7 +7177,13 @@ border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;ani
 .jr-think.going>summary{color:var(--brand);font-weight:600}.jr-think.looped>summary{color:var(--danger-fg)}
 .jr-looked{flex-basis:100%;margin:0 0 2px 32px;min-width:0}
 .jr-looked>summary{cursor:pointer;color:var(--subtle);font-size:13px}
-.jr-looked-list{margin:4px 0 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere;max-height:320px;overflow-y:auto}
+.jr-looked-list{margin:4px 0 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere;max-height:320px;overflow-y:auto;
+/* a list longer than its box shows a shadow on the edge that has more, as .tablewrap does */
+background:linear-gradient(to bottom,var(--bg) 30%,transparent) center top/100% 40px no-repeat local,
+linear-gradient(to top,var(--bg) 30%,transparent) center bottom/100% 40px no-repeat local,
+radial-gradient(farthest-side at 50% 0,rgba(0,0,0,.35),transparent) center top/100% 12px no-repeat scroll,
+radial-gradient(farthest-side at 50% 100%,rgba(0,0,0,.35),transparent) center bottom/100% 12px no-repeat scroll}
+@media print{.jr-looked-list{max-height:none;overflow:visible;background:none}}
 .jr-looked-list li{margin:0 0 4px}.jr-looked>p{margin:4px 0 0}
 .jr-think-text{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.45;
 margin:4px 0 0;padding:8px 10px;background:var(--sunken);border:1px solid var(--line);border-radius:var(--radius);color:var(--subtle)}
