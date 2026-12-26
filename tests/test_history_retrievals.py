@@ -176,3 +176,89 @@ def test_a_title_is_never_made_from_a_field_the_viewer_may_not_read(firm, monkey
     assert shown and all("Past proposal" not in d["title"] for d in shown)
     assert all(d["title"] for d in shown)   # what the record is called to them, with no word of the hidden field
     assert any(d["title"] == "Past proposal: sensor fusion" for c in looked(h, "priya", run["record"])["retrievals"] for d in c["documents"])
+
+
+# ------------------------------------------------------------------------------------------------ the History tab
+import html as _html
+import re
+import threading
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from nova.web.server import App, make_handler
+from test_web import call, token
+
+
+@pytest.fixture
+def web(firm):
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(firm, dev=False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_port}"
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def folded(web, h, who, ref) -> str:
+    """The "Looked up" fold of the record's History tab, as a person's browser is sent it ('' when the line has none)."""
+    page = call(web, "GET", f"/records/{ref}?tab=history&hv=stages", token(h, who))[1]
+    got = re.search(r'<details class="jr-looked".*?</details>', page, re.S)
+    return got.group(0) if got else ""
+
+
+def test_the_history_tab_folds_what_was_looked_up_with_a_link_to_each_document(firm, web):
+    h = firm
+    refs, run, item, doc = start(h)
+    fold = folded(web, h, "priya", run["record"])
+    assert "Looked up (2)" in fold
+    text = _html.unescape(re.sub(r"<[^>]+>", " ", fold))
+    assert "Searched for “sensor fusion toolkit lidar”" in text and "Past proposal: sensor fusion" in text
+    assert re.search(r"Read .*Past proposal: sensor fusion.*, passage \d+", " ".join(text.split()))
+    key = h.key_of(refs["past"])
+    assert f'<a href="/records/{refs["past"]}' in fold and key in text
+
+
+def test_the_links_name_the_version_read_and_what_is_written_is_escaped(firm, web):
+    h = firm
+    refs, run, item, doc = start(h)
+    ref = refs["past"]
+    h.update_record(h.member("priya"), ref, {"status": "draft", "revision_reason": "Revised"})
+    ts.release(h, ref, "priya", "ethan")
+    for e in events(h):
+        h.db.events.update({"_id": e["_id"]}, {"$set": {"at": "2099-01-01T00:00:00Z"}})
+    v = next(d for d in looked(h, "priya", run["record"])["retrievals"][0]["documents"] if d["ref"] == ref)["href"]
+    assert "/revisions/" in v
+    assert f'href="/records/{ref}/revisions/' in folded(web, h, "priya", run["record"])
+    # a query is words, never markup
+    ask(h, item, '<script>alert(1)</script> lidar')
+    fold = folded(web, h, "priya", run["record"])
+    assert "<script>" not in fold and "&lt;script&gt;" in fold
+
+
+def test_a_reader_without_access_sees_a_count_and_no_title_link_or_query(firm, web, monkeypatch):
+    h = firm
+    refs, run, item, doc = start(h)
+    kept = h.kept_from
+    monkeypatch.setattr(h, "kept_from", lambda m, ref, reaching=False, reach=None:
+                        (m or {}).get("id") == "daniel" and ref == refs["past"] or kept(m, ref, reaching, reach))
+    fold = folded(web, h, "daniel", run["record"])
+    assert "1 document you may not read" in fold and "query not shown" in fold
+    for word in ("Past proposal", "sensor fusion", refs["past"], h.key_of(refs["past"]), "<a "):
+        assert word not in fold
+
+
+def test_a_pdf_is_linked_at_its_page(firm, web):
+    h = firm
+    refs, run, item, doc = start(h)
+    ref = refs["past"]
+    h.update_record(h.member("priya"), ref, {"status": "draft", "revision_reason": "Revised"})
+    blob = h.add_file(h.member("priya"), "Document", b"%PDF-1.4 invented", "scan.pdf", "application/pdf")
+    h.update_record(h.member("priya"), ref, {"file": blob})
+    v = h.record_version(ref)
+    full = next(a["blob"] for a in __import__("nova.hub", fromlist=["_files_in"])._files_in(h.records.read(*ref.split("/", 1))))
+    (read,) = [e for e in events(h) if e["data"]["tool"] == "sources_read"]
+    hit = {**read["data"]["read"], "doc": f"{ref}#file:{full[:16]}", "version": v, "blob": full, "where": "p. 4, Scope > Purpose"}
+    h.db.events.update({"_id": read["_id"]}, {"$set": {"data": {**read["data"], "read": hit}}})
+    fold = folded(web, h, "priya", run["record"])
+    assert f'href="/records/{ref}/files/{full}#page=4"' in fold
+    assert "p. 4, Scope &gt; Purpose" in fold and "scan.pdf" in fold
