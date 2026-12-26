@@ -915,7 +915,7 @@ changes hands afterwards.
   https, opened in a new tab (`rel="noopener noreferrer nofollow"`); any other is shown as words.
   A call that brought nothing back says so and why ("Tried to read …: Nova refused the call", "Opened …, which held nothing
   to read", "nothing came back"), never that something was read. The first 300 calls of a piece of work are listed, and how
-  many more the track holds.
+  many more the track holds. The finished work says it was written after reading the web only when a call brought something back.
   A document the step's answer cites (`[[KEY]]` or `[[NUMBER]]` anywhere in what the work was completed with) is marked
   **cited**, so a reviewer can tell what the answer rested on from what was only looked at.
 

@@ -97,3 +97,20 @@ def test_a_very_long_list_is_cut_and_says_how_many_more_there_are(shop):
     assert whole.count("<li>") == app.LOOKED_SHOWN and "on the track" not in whole
     assert cut.count("<li>") == app.LOOKED_SHOWN and "Looked up (1,500)" in cut
     assert words(cut)[-1].startswith("The first 300 are listed; 1,200 more are on the track.")
+
+
+def test_the_finished_step_says_it_was_written_after_reading_the_web_only_when_something_was_read(shop):
+    s = shop
+    h, lena = s.h, s.h.member("lena-ross")
+    said = lambda title: re.findall(r'<span class="jr-outside[^>]*>(.*?)</span>', App(h, dev=True)._work_html(lines(s)[title]))   # noqa: E731
+    s.start(1)
+    s.call("web_fetch", url=HEMP)
+    assert said("Look it up") == []                                # it has answered nothing yet
+    h.engine.complete(h.member(SCOUT), s.item, {"summary": "Hemp."})
+    assert said("Look it up") == ["Written by Scout Bot after reading the web."]
+    h.engine.complete(lena, s.item, {"ok": "yes"})
+    h.engine.claim(h.member(SCRIBE), s.item)
+    assert h.engine.internet(h.member(SCRIBE), s.item, "web_fetch", {"url": GONE})["refused"]
+    h.engine.complete(h.member(SCRIBE), s.item, {"summary": "Nothing more."})
+    assert said("Write it") == ["Written by Scribe Bot, which could read the web and read nothing there."]
+    assert said("Look it up") == ["Written by Scout Bot after reading the web."] and said("Read it") == []

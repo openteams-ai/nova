@@ -203,7 +203,7 @@ class _Journey:
                 {"run_id": {"$in": ids}, "action": {"$in": _STEP_ACTIONS}},
                 sort=[("seq", ASC)],
                 fields=["seq", "at", "actor", "actor_kind", "action", "cause", "run_id", "signature", "data.step",
-                        "data.output.outcome", "data.output.comment", "data.error", "data.state", "data.reason", "data.why",
+                        "data.output.outcome", "data.output.comment", "data.output.outside", "data.error", "data.state", "data.reason", "data.why",
                         "data.approved_by", "data.attested", "data.failed", "data.ms", "data.how", "data.note",
                         "data.attempt", "data.problems", "data.from", "data.to", "data.claimed", "data.frames", "data.switched_off",
                         "data.level"])
@@ -759,7 +759,10 @@ class _Journey:
                 mark = (data.get("output") or {}).get("outside")
                 if isinstance(mark, dict) and not withheld:  # the hub's mark on a draft an agent wrote from outside words
                     line["outside"] = {"web": int(mark.get("web") or 0) if isinstance(mark.get("web"), int) else 0,
-                                       "kind": "web" if mark.get("kind") == "web" else "words"}
+                                       "kind": "web" if mark.get("kind") == "web" else "words",
+                                       # whether a call to the web brought anything back, and whether the web was switched off
+                                       "read": any((c["outside"] or {}).get("read") for c in looked),
+                                       **({"without": True} if mark.get("without") else {})}
                 if outcome and not withheld and (outcome in labels or step.kind == "gate"):
                     line["chose"] = labels.get(outcome) or schema.state_words(outcome)  # the way out it chose
                 # a task whose own move of the record was refused: its edge says so, once

@@ -4,6 +4,7 @@ or declared with is still refused, and an agent without internet access never ta
 A small invented organization (a chandlery); the stand-in model only, no network."""
 
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -200,6 +201,17 @@ def test_the_people_on_the_step_and_those_who_read_the_draft_are_told_the_web_wa
     assert App.outside_words(draft["outside"], "Scout Bot", said=True) == "Written by Scout Bot without the web: internet access was off."
     page = shown(app, lena, h.engine.item(item), h.workflow(FLOW)[0].step("read-it"))
     assert "wrote this draft without the web" in page and "after reading the web" not in page
+
+
+def test_the_history_says_of_the_finished_step_that_it_was_done_without_the_web(optional):
+    h = optional
+    run, item = at_first_step(h)
+    h.engine.claim(h.member(SCOUT), item)
+    h.engine.complete(h.member(SCOUT), item, {"summary": "Nothing the house holds says which."})
+    lena, ref = h.member("lena-ross"), h.engine.run(run)["record"]
+    page = App(h, dev=True)._journey_html(lena, h.record_type("Enquiry"), ref, f"/records/{ref}")
+    said = re.findall(r'<span class="jr-outside[^>]*>(.*?)</span>', page)
+    assert said == ["Written by Scout Bot without the web: internet access was off."]
 
 
 def shown(app, me, item, step) -> str:
