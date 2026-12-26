@@ -611,7 +611,6 @@ WATCH_ACTOR = {"id": "tick:dms.watch-pages", "kind": "automation", "name": "Page
 WATCH_EVERY = 24 * 3600                    # how long a page that was read well is left before it is read again
 WATCH_BACKOFF = (3600, 6 * 3600, 24 * 3600)   # after the 1st, the 2nd and any later failed read in a row
 WATCH_MOST = 5                             # pages read in one pass of the clock (the oldest first)
-WATCH_SHOWN = 60                           # lines of the difference the record's panel draws
 
 
 def _stamp(value) -> datetime | None:
@@ -635,8 +634,9 @@ def _watch_due(w: dict, now: datetime) -> bool:
     return (now - last).total_seconds() >= wait
 
 
-def _kept_text(hub, w: dict) -> str | None:
-    att = w.get("snapshot") if isinstance(w.get("snapshot"), dict) else None
+def _kept_text(hub, att) -> str | None:
+    """The words of a text file kept on a watch (its ``snapshot``, its ``snapshot_before``), or None."""
+    att = att if isinstance(att, dict) else None
     got = hub.db.get_file(att["blob"]) if att and att.get("blob") else None
     return got[0].decode("utf-8", "replace") if got else None
 
@@ -644,53 +644,63 @@ def _kept_text(hub, w: dict) -> str | None:
 def _watch_read(hub, w: dict, now: datetime) -> None:
     """Read one watched page (outside any transaction: ``Hub.read_page``) and write what was seen on the record, as the
     clock. The first read, and the first after the address was changed, only set the baseline; a read whose readable text
-    differs counts one more change and keeps the difference and the text; one that is the same writes only when it was read;
-    one that failed is counted, with its words. The record is read again just before it is written, so a person's edit
-    made while the page was being read is kept."""
+    differs counts one more change and keeps the text and the difference from the text the watcher last dealt with (while a
+    change waits for them, a second one is shown with it, never in its place); one that is the same writes only when it was
+    read; one that failed is counted, with its words, however it failed (what no reading should raise is raised again once it
+    is counted, so the clock tells it too). The record is read again just before it is written, so a person's edit made while
+    the page was being read is kept; one paused or put aside meanwhile is left as it is."""
     from nova import internet, pagewatch
     rtype = w["resourceType"]
     ref = f"{rtype}/{w['id']}"
     fetched = w.get("address") or ""
     stamp = now.isoformat()
-    text, error = "", ""
+    text, error, cut, odd = "", "", False, None
     try:
         got = hub.read_page(fetched, actor=WATCH_ACTOR)
         if not 200 <= int(got["status"]) < 300:
             raise internet.Failed(f"the page answered with status {got['status']}")
-        text = got["text"]
+        text, cut = got["text"], bool(got["truncated"])
         if not text.strip():
             raise internet.Failed("the page has no readable text")
     except (internet.Blocked, internet.Failed) as exc:
         error = str(exc) or type(exc).__name__
+    except Exception as exc:  # noqa: BLE001 - counted as any failed read, so it waits its turn and its watcher is told
+        error, odd = f"the page could not be read ({type(exc).__name__})", exc
     cur = hub.records.read(rtype, w["id"])
-    if cur is None:  # deleted while its page was being read
+    if cur is None or cur.get("paused") or hub.is_gone(cur):  # deleted, paused or put aside while its page was being read
         return
     if error:
         change = {"checked_at": stamp, "check_error": error[:400], "failures": int(cur.get("failures") or 0) + 1,
                   "check_asked": False}
     else:
         fp = pagewatch.readable_fingerprint(text)
-        change = {"checked_at": stamp, "read_at": stamp, "check_error": "", "failures": 0, "check_asked": False}
+        change = {"checked_at": stamp, "read_at": stamp, "check_error": "", "failures": 0, "check_asked": False, "cut": cut}
         baseline = not cur.get("fingerprint") or cur.get("read_address") != fetched
-        kept = None if baseline else _kept_text(hub, cur)
         if baseline or fp != cur.get("fingerprint"):
             name = "".join(c if c.isalnum() else "-" for c in str(cur.get("title") or "page").lower()).strip("-")[:60] or "page"
             change.update(fingerprint=fp, read_address=fetched, snapshot=hub.add_file(
                 WATCH_ACTOR, rtype, text.encode("utf-8"), name=f"{name}.txt", content_type="text/plain"))
             if baseline:
-                change.update(diff="", changes=int(cur.get("changes") or 0))
+                change.update(diff="", snapshot_before=None, changes=int(cur.get("changes") or 0))
             else:
-                shown = pagewatch.diff(kept, text) if kept is not None else ""
-                change.update(changes=int(cur.get("changes") or 0) + 1, changed_at=stamp,
-                              diff=shown or "The page's text changed. The earlier text was not kept, so no line is shown.")
-    hub.update_record(WATCH_ACTOR, ref, {**cur, **change})
+                before = (cur.get("snapshot_before") if cur.get("awaiting") else None) or cur.get("snapshot")
+                kept = _kept_text(hub, before)
+                change.update(changes=int(cur.get("changes") or 0) + 1, changed_at=stamp, snapshot_before=before, diff=(
+                    "The page's text changed. The earlier text was not kept, so no line is shown." if kept is None else
+                    pagewatch.diff(kept, text) or "The page changed again: its text is as it was before the change."))
+    # whoever follows the watch is told of a change of the page, or that it cannot be read (or can again): not of every read
+    lost, found = change["failures"] == 3, not error and int(cur.get("failures") or 0) >= 3
+    hub.update_record(WATCH_ACTOR, ref, {**cur, **change}, tell=lost or found or "changed_at" in change)
+    if odd is not None:
+        raise odd
 
 
 def tick_watch_pages(hub, now) -> dict:
     """``TICKS["dms.watch-pages"]``: read each watched page that is due, the longest unread first, at most ``WATCH_MOST`` in one
-    pass. A page that cannot be read is counted on its record and does not stop the others; a failure of Nova's own
-    (a write refused) is raised after the rest were read, so the clock tells the escalation role."""
-    due = [w for w in hub.records.search(hub.family("WatchedPage"), limit=None) if _watch_due(w, now)]
+    pass; one put aside (by a lifecycle an organization gives the type) is locked, and not read. A page that cannot be read
+    is counted on its record and does not stop the others; a failure of Nova's own (a write refused) is raised after the rest
+    were read, so the clock tells the escalation role."""
+    due = [w for w in hub.records.search(hub.family("WatchedPage"), limit=None) if _watch_due(w, now) and not hub.is_gone(w)]
     due.sort(key=lambda w: (str(w.get("checked_at") or ""), str(w["id"])))
     read, broken = [], None
     for w in due[:WATCH_MOST]:
@@ -736,7 +746,7 @@ def _day(hub, value) -> str:
 
 def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
     """The card of a watched page's record: its address, when Nova last read it and when it last changed, why the last read
-    failed, and the last difference as lines (and one button to copy it). Written from the record: the page is never read on view."""
+    failed, and the last difference (with one button to copy it). Written from the record: the page is never read on view."""
     lines = []
     failing = bool(rec.get("check_error"))
     good = rec.get("read_at") or (None if failing else rec.get("checked_at"))   # a record from before read_at: its last check, if that was good
@@ -752,16 +762,21 @@ def panel_page_watch(hub, member, ref: str, rec: dict) -> dict | None:
         lines.append(f"Last changed: {_day(hub, rec['changed_at'])} ({int(rec.get('changes') or 0)} change(s) seen)")
     if rec.get("paused"):
         lines.append("Paused: Nova does not read this page.")
+    if rec.get("cut"):
+        lines.append("The page is longer than Nova reads: a change past the part it reads is not noticed.")
     if rec.get("check_error"):
-        lines.append(f"Could not be read ({int(rec.get('failures') or 0)} in a row): {rec['check_error']}")
+        n = int(rec.get("failures") or 0)
+        lines.append(f"Could not be read{f' ({n} in a row)' if n else ''}: {rec['check_error']}")
     tags = [{"text": "A change is waiting", "tone": "attention"}] if rec.get("awaiting") else []
     shown = str(rec.get("diff") or "").splitlines()
     out = {"title": "Watched page", "tags": tags, "lines": lines,
            "link": {"href": rec.get("address") or "", "text": rec.get("address") or ""}}
-    if shown:
-        out["lines"] = lines + ["What changed:"] + shown[:WATCH_SHOWN] + (
-            [f"... and {len(shown) - WATCH_SHOWN} more line(s)"] if len(shown) > WATCH_SHOWN else [])
+    if shown[:2] == ["--- before", "+++ after"]:   # drawn once, with its line breaks; its headings are for programs
+        shown = ["..." if ln.startswith("@@") else ln for ln in shown[3:]]
+        lines.append("What changed (- as it was, + as it is now):")
         out["copy"] = [{"label": "Copy the change", "text": "\n".join(shown)}]
+    else:   # said in words: the earlier text was not kept, or the page is as it was again
+        lines.extend(shown)
     return out
 
 

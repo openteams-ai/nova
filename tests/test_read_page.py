@@ -6,12 +6,14 @@ import json
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote
 
 import pytest
 
 import station
 from nova import internet, mcp_client, pagewatch
 from nova.hub import Denied
+from test_internet_fetch import Local
 
 HTML = """<!doctype html><html><head><title>Topic X</title><style>p{color:red}</style>
 <script>var nonce = '%(nonce)s';</script></head><body><nav><a href="/">MENU</a></nav>
@@ -175,6 +177,90 @@ def test_a_private_address_is_refused_and_noted(hub, url):
         hub.read_page(url)
     [one] = _calls(hub)
     assert one["data"]["error"] == "Blocked" and one["data"]["status"] is None
+
+
+# ---------------------------------------------------------------- the reader's own refusals hold for a watched page
+@pytest.fixture
+def reach(hub):
+    """The server of the reader's own tests (redirects, a big page, one that stalls), the only address let through."""
+    s = Local()
+    with mcp_client._allow_for_tests(f"127.0.0.1:{s.port}"):
+        yield s
+    s.close()
+
+
+@pytest.mark.parametrize("target,word", [
+    ("https://10.0.0.5/", "private"),
+    ("https://169.254.169.254/latest/meta-data/", "metadata"),
+    ("https://[::1]/", "loopback"),
+    ("https://[::ffff:127.0.0.1]/", "loopback"),
+    ("https://2130706433/", "number"),
+    ("https://8.8.8.8:8443/", "port"),
+    ("https://user:pw@8.8.8.8/", "user name"),
+    ("file:///etc/passwd", "http"),
+])
+def test_a_redirect_is_checked_again_and_a_refused_place_is_not_reached(hub, reach, target, word):
+    with pytest.raises(internet.Blocked, match=word):
+        hub.read_page(f"{reach.base}/goto?to={quote(target, safe='')}")
+    assert len(reach.hits) == 1   # the one request: nothing was followed
+    [one] = _calls(hub)
+    assert one["data"]["error"] == "Blocked" and one["data"]["status"] is None and "pw" not in json.dumps(one["data"])
+
+
+def test_a_name_with_a_private_address_is_refused_at_the_start_and_at_a_redirect(hub, reach, monkeypatch):
+    asked = []
+
+    def addresses(host, timeout=10.0):
+        asked.append(host)
+        return ["93.184.216.34", "10.1.2.3"]   # one public, one private: every address a name has must be public
+    monkeypatch.setattr(internet, "_resolve", addresses)
+    monkeypatch.setattr(internet, "_Secure", lambda *a, **k: pytest.fail("a connection was made to a refused name"))
+    with pytest.raises(internet.Blocked, match="10.1.2.3 is a private address"):
+        hub.read_page("https://inside.example/page")
+    with pytest.raises(internet.Blocked, match="10.1.2.3 is a private address"):
+        hub.read_page(f"{reach.base}/goto?to={quote('https://inside.example/page', safe='')}")
+    assert asked == ["inside.example", "inside.example"] and [c["data"]["error"] for c in _calls(hub)] == ["Blocked", "Blocked"]
+
+
+def test_more_redirects_than_the_reader_follows_are_refused(hub, reach):
+    assert hub.read_page(f"{reach.base}/hop/4")["url"] == f"{reach.base}/html"   # five redirects
+    reach.hits.clear()
+    with pytest.raises(internet.Blocked, match="more than 5 redirects"):
+        hub.read_page(f"{reach.base}/loop")
+    assert len(reach.hits) == 6
+
+
+def test_a_page_is_read_only_up_to_the_readers_size_and_says_it_was_cut(hub, reach):
+    got = hub.read_page(f"{reach.base}/big")   # 5 MB sent, of which 2 MB are taken and 200,000 characters kept
+    assert got["truncated"] is True and len(got["text"]) == internet.MAX_TEXT == 200_000
+
+
+def test_a_read_keeps_the_readers_time_and_size_limits(hub, reach, monkeypatch):
+    real, asked = internet._get, {}
+
+    def noted(url, cfg, **kw):
+        asked.update(kw)
+        return real(url, cfg, **kw)
+    monkeypatch.setattr(internet, "_get", noted)
+    hub.read_page(f"{reach.base}/html")
+    assert (asked["timeout"], asked["max_bytes"], asked["https_only"], asked["trusted"]) == (20, 2_000_000, True, False)
+    monkeypatch.setitem(internet.fetch.__kwdefaults__, "timeout", 1.0)   # the reader's own limit, made short for the test
+    with pytest.raises(internet.Failed, match="timed out after 1 s"):
+        hub.read_page(f"{reach.base}/dribble")   # a byte every 0.2 s for 20 s never trips the idle limit
+    assert [c["data"].get("error") for c in _calls(hub)] == [None, "Failed"]
+
+
+def test_a_server_that_goes_silent_is_dropped(hub, reach, monkeypatch):
+    monkeypatch.setattr(internet, "IDLE", 0.5)
+    with pytest.raises(internet.Failed, match="sent nothing"):
+        hub.read_page(f"{reach.base}/stall")
+
+
+def test_an_answer_that_was_not_read_says_why(hub, reach):
+    for path, why in (("image", "image/png: not text"), ("blankpdf", "a PDF, not read: it has no text layer")):
+        with pytest.raises(internet.Failed, match=why):
+            hub.read_page(f"{reach.base}/{path}")
+    assert [c["data"]["error"] for c in _calls(hub)] == ["NotText", "NotText"]
 
 
 def test_a_web_agent_is_refused_and_nothing_is_fetched(site, monkeypatch):

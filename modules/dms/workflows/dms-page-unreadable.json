@@ -2,10 +2,13 @@
   "remark": [
     "Started when a watched page has failed to be read three times in a row (failures reaches 3): the watcher, a named member",
     "picked on the record, is asked to look at the address. The clock goes on trying with a longer wait, so a watch never silently",
-    "stops being checked; a read that works clears the failures. Fixed asks for a new reading at once and counts the failures",
+    "stops being checked. Fixed asks for a new reading at once and counts the failures",
     "again from 2, so a page that still cannot be read gives a new task at its next failure. Stop watching pauses the watch,",
-    "and says why (not signed). Fixed is signed: the person says the address was checked. Written as states and edges (nova/states.py).",
-    "trigger.when: only the write that takes the count to 3 starts it, and a paused watch starts none."
+    "and says why (not signed); it ends the count, so a watch taken up again that still cannot be read gives a new task.",
+    "Fixed is signed: the person says the address was checked. Written as states and edges (nova/states.py).",
+    "trigger.when: only the write that takes the count to 3 starts it, and a paused watch starts none.",
+    "trigger.where, with ends_when_not: a read that works clears the failures, and a task nobody has begun is then withdrawn:",
+    "nothing is left to mend, and a later bout of failures gives a task of its own."
   ],
   "id": "dms-page-unreadable",
   "title": "A watched page cannot be read",
@@ -13,8 +16,9 @@
   "record": "WatchedPage",
   "trigger": {
     "event": "record.updated:WatchedPage",
-    "when": "record.failures != null and record.failures >= 3 and (before.failures == null or before.failures < 3)",
-    "where": "record.paused != true"
+    "when": "record.paused != true and record.failures != null and record.failures >= 3 and (before.failures == null or before.failures < 3)",
+    "where": "record.failures != null and record.failures > 0",
+    "ends_when_not": true
   },
   "start": {
     "to": "unreadable",
@@ -91,7 +95,8 @@
           "params": {
             "ref": "{{run.record}}",
             "set": {
-              "paused": true
+              "paused": true,
+              "failures": 0
             }
           }
         }

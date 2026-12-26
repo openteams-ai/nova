@@ -395,6 +395,28 @@ def test_a_pdf_goes_through_filetext(reach):
     assert blank["text"].startswith("[a PDF, not read") and blank["unread"] is True
 
 
+def test_a_pdf_longer_than_is_read_is_said_to_be_cut(reach, monkeypatch):
+    import io
+    from pypdf import PdfReader, PdfWriter
+    from nova import filetext
+    w = PdfWriter()
+    for words in ("The first page", "The second page"):
+        w.add_page(PdfReader(io.BytesIO(_make_pdf(words))).pages[0])
+    buf = io.BytesIO()
+    w.write(buf)
+    reach.srv.pdf = buf.getvalue()
+    whole = internet.fetch(f"{reach.base}/pdf", {})
+    assert "second page" in whole["text"] and whole["truncated"] is False
+    monkeypatch.setattr(filetext, "MAX_PAGES", 1)
+    part = internet.fetch(f"{reach.base}/pdf", {})
+    assert "first page" in part["text"] and "second page" not in part["text"] and part["truncated"] is True
+
+
+@pytest.mark.parametrize("charset", ["hex", "idna", "no-such-charset"])
+def test_a_page_that_names_no_text_encoding_is_read_as_utf8(charset):
+    assert internet._decode("<p>café</p>".encode(), f"text/html; charset={charset}") == "<p>café</p>"
+
+
 def test_anything_else_is_its_content_type_only(reach):
     r = internet.fetch(f"{reach.base}/image", {})
     assert r["content_type"] == "image/png" and r["title"] == ""

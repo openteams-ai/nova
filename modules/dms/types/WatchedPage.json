@@ -12,7 +12,10 @@
     "the fields only the clock and the workflows write are notes (they never change what a document says): the fingerprint",
     "and the address it was read at, when it was last read and last changed, how many changes were seen, the last difference,",
     "the page's latest readable text (a text file), why the last read failed and how many failed in a row.",
-    "awaiting: a change's task is open, so a second change only updates the difference and starts no second task.",
+    "awaiting: a change's task is open, so a second change only updates the difference and starts no second task. The difference",
+    "is then still shown from the text its watcher last dealt with (snapshot_before), so no change waiting for them is lost.",
+    "cut: the page is longer than Nova reads (nova/internet.py: 2 MB, 200,000 characters, a PDF's first 50 pages), so the record",
+    "says that a change past that is not noticed.",
     "check_asked: Check now was chosen; the next pass of the clock reads this page."
   ],
   "id": "WatchedPage",
@@ -125,6 +128,25 @@
       "note": true,
       "show": false,
       "help": "the page's latest readable text, kept so the next change can be shown as a difference"
+    },
+    {
+      "name": "snapshot_before",
+      "label": "The page's text before the change",
+      "type": "attachment",
+      "accept": ["txt"],
+      "by": "workflow",
+      "note": true,
+      "show": false,
+      "help": "the text the last difference starts from: the page as it was when its watcher last had nothing to deal with"
+    },
+    {
+      "name": "cut",
+      "label": "Read in part",
+      "type": "boolean",
+      "by": "workflow",
+      "note": true,
+      "show": "record.cut == true",
+      "help": "the page is longer than Nova reads: a change past the part it reads is not noticed"
     },
     {
       "name": "check_error",
