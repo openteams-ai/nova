@@ -16,6 +16,8 @@ RECENT = 30        # days after it closed, or was answered, that a submission wh
 WHY = 140          # characters of the review's reason, or of why a submission was withdrawn, on the page: the rest is in the record
 NOT_YET = "Not reviewed yet"
 LATE = {"text": "Late", "tone": "ended"}
+NOVA = "Nova is working on it"
+STUCK = "Stuck: a step did not go through, and an owner of the organization can try it again"
 
 
 def _lb():
@@ -129,11 +131,11 @@ class Words:
         that Nova is at work on it or that nobody has it."""
         from nova.web.holder import holder   # who holds a piece of work, as every page of Nova says it
         if any((s or {}).get("state") == "failed" and not s.get("failed_over") for s in ((run or {}).get("steps") or {}).values()):
-            return "Stuck: a step did not go through, and an owner of the organization can try it again"
+            return STUCK
         if not run or run.get("status") != "running" or not item or item.get("status") in ("done", "cancelled"):
             return "Nobody has it: no work is open on it"
         if item.get("status") == "waiting":   # between two people's steps: it still names who did the last one
-            return "Nova is working on it"
+            return NOVA
         held = holder(item)
         if held["member"]:
             who, name = self.member(held["member"]), self.name(held["member"])
@@ -143,7 +145,7 @@ class Words:
             if not there:
                 return f"Waiting for {name}, a group nobody is in"
             return f"Waiting for {'an agent' if all(m.get('kind') == 'agent' for m in there) else 'anyone'} in {name}"
-        return "Nova is working on it"
+        return NOVA
 
 
 def late_of(hub, pkg: dict, item: dict | None, today: date) -> str:
