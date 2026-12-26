@@ -6,14 +6,17 @@ Neutral fixtures: Northside (the overlay ``north``) keeps tickets by itself in v
 and a replacement of the ``rooms`` module's Room type. In version 2 the ``desk`` module has all of it, under ids of its own."""
 
 import json
+import secrets
 
 import pytest
 
-from conftest import M
+from conftest import TEST_URI, M
+from nova import cli, remarks
 from nova import pack as packmod
-from nova import remarks
 from nova.handover import text_swap, value_swap
 from nova.hub import Denied, Hub, Invalid, NotFound
+from nova.store import client_for
+from oldhub import pinned
 
 EVERYONE = ["view", "create", "edit", "delete", "move"]
 ROOM = {"id": "Room", "label": "Room", "plural": "Rooms", "key": "RM", "scheme": "rooms", "extends": "Record", "title": "{name}",
@@ -47,7 +50,7 @@ CALLED = []
 
 
 def act_count(engine, run, step, params, actor):
-    rec = engine.hub.read_record({"id": "hub", "kind": "automation"}, run["record"]) if False else engine.hub.records.read(*run["record"].split("/", 1))
+    rec = engine.hub.records.read(*run["record"].split("/", 1))
     engine.hub.update_record(actor, run["record"], {**rec, "count": (rec.get("count") or 0) + int(params.get("by") or 1)}, run_id=run["id"])
     return {"summary": "Counted"}
 
@@ -263,6 +266,8 @@ def test_every_place_the_organization_works_with_says_the_new_names(tmp_path, mo
     row = h.agent_profile_versions("reader")[0]
     assert row["status"] == "active" and row["profile"]["skills"] == ["desk-read"] and row["version"] == 2
     assert {x["id"]: x["groups"] for x in h.workflow_lists("desk-ticket")["exits"]} == {"read-it": ["readers"], "answered": ["desk"]}
+    said = h.db.events.find_one({"action": "organization.upgraded"}, sort=[("seq", -1)])["data"]
+    assert said["grants_added"] == [] and said["grants_revoked"] == []   # nobody's access changed: the lists have new names
     assert {t[0] for t in h.authz.read() if t[0].startswith("exit:")} == {
         "exit:desk-ticket/read-it", "exit:desk-ticket/answered", "exit:north-weekly/looked-at"}
     prefs = h.db.members.get("lee")["prefs"]
@@ -307,6 +312,29 @@ def test_a_definition_the_organization_changed_stays_in_force_and_the_module_s_i
     row = h.workflow("desk-ticket")[1]
     assert row["version"] == 2 and remarks.loads(row["source"])["state"][1]["label"] == "With the desk"
     assert "the organization had changed this" in h.db.workflow_versions.get("desk-ticket@3")["note"]
+
+
+def test_an_export_after_it_gives_the_same_organization_back(tmp_path, modules_dir, state, monkeypatch):
+    h = Hub(state)
+    ticket, run = start(h)
+    h, _ = hand_over(tmp_path, modules_dir, state)
+    monkeypatch.delenv("NOVA_ANCHORS", raising=False)
+    cli.main(["--state", str(state), "seed", "save", str(tmp_path / "seed")])
+    other = f"nova_test_seed_{secrets.token_hex(4)}"
+    monkeypatch.setenv("NOVA_SECRET", "another-secret")
+    try:
+        cli.main(["--state", str(tmp_path / "state-two"), "seed", "load", str(tmp_path / "seed"), "--database", other, *pinned(tmp_path / "seed")])
+        monkeypatch.setenv("NOVA_DATABASE_NAME", other)
+        two = Hub(tmp_path / "state-two")
+        assert two.db.name == other and two.verify()["ok"]
+        assert {m.id: two.module_status(m.id)["state"] for m in two.pack.modules} == {"rooms": "running", "desk": "running"}
+        assert two._owner_of("workflow", "desk-ticket") == "desk" and two.workflow("north-desk-ticket")[0].id == "desk-ticket"
+        for c in ("records", "record_versions", "runs", "items", "workflow_versions", "skill_versions", "view_versions", "tuples"):
+            assert {r["_id"]: r for r in two.db[c].find({})} == {r["_id"]: r for r in h.db[c].find({})}, c
+        do(two, run, "answer", "lee", {"note": "Moved"})
+        assert two.records.read("Ticket", ticket["id"])["stage"] == "done"
+    finally:
+        client_for(TEST_URI).drop_database(other)
 
 
 def test_what_the_organization_retired_stays_retired(tmp_path, modules_dir, state):
@@ -423,12 +451,14 @@ def test_a_failure_part_way_leaves_the_organization_and_this_process_as_they_wer
     _, run = start(h)
     h.approve_module_code(M(h, "kai"), "desk")
     h.review_pack(M(h, "kai"), str(d))
-    before = everything(h)
+    before, code = everything(h), {t: dict(getattr(h.pack, t)) for t in (*packmod.CODE_TABLES, *packmod.READ_TABLES)}
+    assert "north-1-desk-start" in code["upgrades"]
     monkeypatch.setattr(h, "_install_extensions", lambda *a, **k: (_ for _ in ()).throw(Invalid("stopped here")))
     with pytest.raises(Invalid, match="stopped here"):
         h.upgrade_pack(M(h, "lee"))
     assert everything(h) == before
-    assert [m.id for m in h.pack.modules] == ["rooms"] and "north.desk-count" in h.pack.actions and "desk.count" not in h.pack.actions
+    assert [m.id for m in h.pack.modules] == ["rooms"] and "north.desk-count" in h.pack.actions
+    assert {t: dict(getattr(h.pack, t)) for t in code} == code
     do(h, run, "answer", "lee", {"note": "Still works"})
     assert h.db.runs.get(run)["status"] == "completed"
 
