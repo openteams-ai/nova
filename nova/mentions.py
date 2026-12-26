@@ -746,8 +746,10 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
 
     def answered(self, member: dict, ref: str, anchor: str, cause: int | None = None, only: str = "") -> None:
         """``member`` answered in the thread at ``anchor``: its open mentions there are done, or only mention ``only``
-        (the others there were not what it answered)."""
-        flt = {"ref": ref, "anchor": anchor, "member": member["id"], "answered": False, **({"_id": only} if only else {})}
+        (the others there were not what it answered). A mention put aside (``declined``) stays so: it was closed
+        without an answer, and a later answer in the thread is not an answer to it."""
+        flt = {"ref": ref, "anchor": anchor, "member": member["id"], "answered": False, "declined": {"$ne": True},
+               **({"_id": only} if only else {})}
         for row in self.db.mentions.find(flt):
             self.db.mentions.set(row["_id"], {"answered": True, "answered_at": utcnow()})
             item = self.db.items.get(row["item"])

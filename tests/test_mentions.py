@@ -321,3 +321,16 @@ def test_a_person_in_the_thread_gets_no_follow_up_row(notes):
     hub.engine.acknowledge(M(hub, "noor"), _agent_notice(hub, "noor", c["id"])["id"])  # her notice is closed: nothing else bars her
     hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
     assert len(_rows(hub, "noor", c["id"])) == 1 and not [r for r in _rows(hub, "noor", c["id"]) if r.get("follow_up")]
+
+
+def test_a_notice_the_agent_has_claimed_is_still_open_so_a_reply_adds_no_second_notice(notes):
+    hub, jo = notes, M(notes, "jo")
+    _let_read(hub)
+    ref, _ = _page(hub, "On-call guide")
+    c = hub._live.comment(jo, ref, f"@{AGENT} please check")
+    notice = _agent_notice(hub, AGENT, c["id"])
+    hub.db.items.set(notice["id"], {"status": "claimed", "claimed_by": AGENT})  # as the runner has it mid-answer
+    assert hub.db.items.get(notice["id"])["status"] == "claimed"
+    hub._live.reply(jo, ref, c["id"], "And the weekend rota?")
+    assert len(_rows(hub, AGENT, c["id"])) == 1
+
