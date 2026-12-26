@@ -392,26 +392,27 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
     A package whose every field is required (dms 26) is not approved as it is: the approval says, before anyone decides, why
     approving it is refused (``dms.package-filled``'s words: each document and each field still to fill), and [] once all are.
 
-    Last, for a package, the documents in it that are intentionally left blank, each with why and who marked it (dms 84)."""
+    Then, for a package, the documents in it that are intentionally left blank, each with why and who marked it (dms 84). Last,
+    the figures Nova drew for the revision that is decided (:func:`figures_drawn`)."""
     hub = engine.hub
     ref = str(run.get("record") or "")
     if "/" not in ref:
         return []
     one = hub.is_a(ref.split("/", 1)[0], "Document")
-    blank = [] if one else lib.left_blank.lines(hub, ref, member)   # noqa: F821
+    more = [*([] if one else lib.left_blank.lines(hub, ref, member)), *figures_drawn(hub, ref, member)]   # noqa: F821
     pkg = {} if one else (hub.records.read(*ref.split("/", 1)) or {})
     if not one and (pkg.get("limits") or pkg.get("every_field_required")):
         pf = lib.package_fields   # noqa: F821
         problems, notes = pf.limit_problems(hub, pkg) if pkg.get("limits") else ([], [])
         left = pf.still_to_fill(hub, ref, required_only=True) if pkg.get("every_field_required") else []
         return ([f"Approving it is refused. {pf.limits_refusal(hub, ref, problems)}"] if problems else []) + notes \
-            + ([f"Approving it is refused. {pf.refusal(hub, ref, left)}"] if left else []) + blank
+            + ([f"Approving it is refused. {pf.refusal(hub, ref, left)}"] if left else []) + more
     refs = [ref] if one else [r for r in hub.package_contents(ref) if hub.is_a(r.split("/", 1)[0], "Document")]
     docs = {r: d for r in refs if (d := hub.records.read(*r.split("/", 1))) is not None and not lib.left_blank.is_blank(d)}   # noqa: F821
     left = [r for r, d in docs.items() if d.get("status") != "released"
             and lib.package_fields.has_unfilled(hub, d)]   # noqa: F821
     if not left:
-        return blank
+        return more
     shown = dict(zip(left, hub.redact_all(member, [docs[r] for r in left])))
 
     def name(r: str) -> str:
@@ -419,13 +420,58 @@ def provide_still_to_fill(engine, run, step, member) -> list[str]:
         return f"{key} {title}" if key and key not in title else title
     if one:
         return [f"{name(ref)} still has fields to fill: approving it releases it with the template's guidance still in "
-                f"those fields. Fill them in first (Fill in its fields, on its page), or approve it as it is."]
+                f"those fields. Fill them in first (Fill in its fields, on its page), or approve it as it is.", *more]
     pkg = hub.key_of(ref) or hub.short_title(hub.records.read(*ref.split("/", 1)))
     it, has = ("them", "have") if len(left) > 1 else ("it", "has")
     return [f"{len(left)} of the {len(docs)} documents in {pkg} still {has} fields to fill: approving releases {it} with "
             f"the template's guidance still in those fields. Fill {it} in first (Fill in its fields, on each document's "
             f"page), or approve {it} as {'they are' if len(left) > 1 else 'it is'}.",
-            *sorted(name(r) for r in left), *blank]
+            *sorted(name(r) for r in left), *more]
+
+
+FIGURE_KINDS = {"dot": "a diagram", "chart": "a chart", "svg": "a drawing"}
+
+
+def figures_drawn(hub, ref: str, member: dict) -> list[str]:
+    """What whoever decides on ``ref`` (a document, or a package of them) is told of the figures Nova drew in it: how many, then
+    each by the caption under it, what it is, the field it was drawn for and whether the revision in force had one there. A
+    figure counts when the file last released does not show it. Both files are read: nothing is kept on a record. Only the
+    documents the member may read are named. [] when there is none."""
+    pf, wf = lib.package_fields, lib.word_figures   # noqa: F821
+    one = hub.is_a(ref.split("/", 1)[0], "Document")
+    doc = hub.records.read(*ref.split("/", 1)) if one else None
+    docs = [(ref, doc)] if doc else [] if one else pf.counted_documents(hub, ref)
+    out = []
+
+    def drawn(rec: dict | None) -> list[dict]:
+        got = pf.document_file(hub, rec) if rec else None
+        try:
+            return wf.drawn(got[0]) if got and got[1] == "docx" else []
+        except wf.PlaceError:   # a file that cannot be read
+            return []
+    for r, d in docs:
+        now = drawn(d) if lib.folders.may_read_record(hub, member, r, d) else []   # noqa: F821
+        was = drawn(lib.facts.released_data(hub, d)) if now else []   # noqa: F821
+        names, tags = {f["name"] for f in was}, {f["tag"] for f in was if f["tag"]}
+        key, title = hub.key_of(r), hub.short_title(d)
+        name = "" if one else (f"{key} {title}" if key and key not in title else title) + ": "
+        for f in now:
+            if f["name"] not in names:
+                what = FIGURE_KINDS.get(f["kind"], "a figure") + (f" under {f['title']}" if f["title"] else "")
+                out.append(f"{name}{f['caption'] or 'A figure with no caption'} ({what}{', drawn again' if f['tag'] in tags else ''})")
+    if not out:
+        return []
+    n, where = len(out), "it" if one else "its documents"
+    return [f"Nova drew {n} figure{'' if n == 1 else 's'} in {where} for this revision. Look at {'it' if n == 1 else 'each'} in "
+            f"{'the' if one else 'its'} document before you decide:", *out]
+
+
+def provide_figures_drawn(engine, run, step, member) -> list[str]:
+    """``dms-figures-drawn``, a ``warn`` that refuses nothing: :func:`figures_drawn` of the run's record, for a workflow of an
+    organization's own that asks for the decision with another ``warn`` than ``dms-still-to-fill``, which says them too."""
+    ref = str(run.get("record") or "")
+    kind = ref.split("/", 1)[0]
+    return figures_drawn(engine.hub, ref, member) if engine.hub.is_a(kind, "Document") or engine.hub.is_a(kind, "DocumentPackage") else []
 
 
 def provide_package_left(engine, run, step, member) -> list[str]:
@@ -540,6 +586,7 @@ provide_next_to_fill.per_visit = True
 
 PROVIDERS = {"dms-still-to-fill": provide_still_to_fill, "dms-package-left": provide_package_left,
              "dms-next-to-fill": provide_next_to_fill, "dms-left-blank": provide_left_blank,
+             "dms-figures-drawn": provide_figures_drawn,
              **lib.templates.PROVIDERS,   # noqa: F821
              **lib.scores.PROVIDERS,   # noqa: F821 - lib/scores.py: a package's score in short, for who approves it
              **lib.field_definitions.PROVIDERS}   # noqa: F821 - lib/field_definitions.py: the field list of a template

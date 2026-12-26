@@ -80,12 +80,12 @@ def _candidates(hub, title: str) -> list[dict]:
                    and d.get("status") not in ("superseded", "discarded")), key=lambda d: str(d["id"]))
 
 
-def _released_data(hub, doc: dict) -> dict | None:
+def released_data(hub, doc: dict) -> dict | None:
     """What the document held when it was last released, or None when it never was: a document in force is that, one being
     revised is its last released version, never the draft."""
     if doc.get("status") == "released":
         return doc
-    for v in hub.db.record_versions.find({"type": "Document", "id": doc["id"]}, sort=[("version", DESC)]):
+    for v in hub.db.record_versions.find({"type": doc.get("resourceType") or "Document", "id": doc["id"]}, sort=[("version", DESC)]):
         if (v.get("data") or {}).get("status") == "released":
             return v["data"]
     return None
@@ -95,7 +95,7 @@ def released(hub, title: str) -> dict | None:
     """The facts workbook titled ``title`` as it was last released: ``{"ref", "key", "revision", "data"}`` (``data``: its file's
     bytes), or None when no document of that title has been released with a workbook for its file."""
     for doc in _candidates(hub, title):
-        data = _released_data(hub, doc)
+        data = released_data(hub, doc)
         att = (data or {}).get("file")
         got = hub.db.get_file(att["blob"]) if isinstance(att, dict) and att.get("blob") else None
         if got is not None:

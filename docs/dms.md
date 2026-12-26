@@ -281,7 +281,8 @@ an Excel copy keeps its mark.
 
 **Approving what is still to fill (version 22).** A document still marked to fill can be approved: nothing stops it, and the
 approval releases it with the template's guidance in those fields. Its approval says so above the decision, and a package's
-approval lists the documents in it still to fill, by key and title (the gate's `warn`, the provider `dms-still-to-fill`).
+approval lists the documents in it still to fill, by key and title (the gate's `warn`, the provider `dms-still-to-fill`), then
+the documents left blank and the figures drawn (both below).
 
 ## Figures under text fields (version 81)
 
@@ -331,6 +332,19 @@ The sources are kept in the file, not on the record: a custom XML part (namespac
 `<figure id name tag kind>` for each, holding its `<caption>` and `<source>`; `id` and `name` are the picture's `wp:docPr`,
 and the picture is found by its name, since an office program renumbers the ids when it saves. A source whose picture was
 deleted is dropped at the next fill.
+
+**A revision draws a figure again from its source.** `dms.document-fields` (and the provider `dms-document-fields`) gives, beside a
+Word draft's fields, `figures`: what each figure the draft shows was drawn from, by its field's tag, as `dms.fill-document`
+takes it. Whoever revises the document changes the source and gives it back. The new figure takes the old one's place, and the
+old picture's file leaves the document with it, unless something else in the file still shows that picture: the office editor
+keeps one file for pictures that look the same.
+
+**Whoever approves is told which figures were drawn.** Above the decision, the approval of a document, and of a package, says each
+figure Nova drew for this revision: its caption as the page has it, what it is (a diagram, a chart, a drawing), the field it is
+under, and "drawn again" where the revision in force had one there. A figure is new when the file last released does not show
+it, so both files are read and nothing is kept on a record. A package's lines begin with the document's key and title, and a
+document the approver may not read is left out. The lines come last in `dms-still-to-fill`; the `warn` `dms-figures-drawn` gives
+them alone, for a workflow of an organization's own.
 
 A picture control is ordinary content: never a field, never counted unfilled.
 
