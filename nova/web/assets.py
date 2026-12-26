@@ -186,6 +186,22 @@ color:var(--brand-fg);display:grid;place-items:center;font-size:11px;font-weight
 .search-suggest[hidden]{display:none}
 .search-suggest a{padding:6px 8px;border-radius:var(--radius-sm);color:var(--fg);text-decoration:none}
 .search-suggest a:hover,.search-suggest a:focus-visible{background:var(--raised-hover)}
+.q-suggest{max-height:min(320px,50vh);overflow-y:auto}
+.q-suggest [role=option]{padding:6px 8px;border-radius:var(--radius-sm);cursor:pointer;overflow-wrap:anywhere}
+.q-suggest [role=option] b{font:500 13px/20px var(--font-mono)}.q-suggest [role=option] small{color:var(--subtle);margin-left:8px}
+.q-suggest [role=option]:hover{background:var(--raised-hover)}
+.q-suggest [aria-selected=true],.q-suggest [aria-selected=true]:hover{background:var(--selected-bg);color:var(--selected-fg);box-shadow:inset 2px 0 0 var(--selected-fg)}
+.q-form{max-width:none;margin:0 0 8px}.q-box{position:relative}.q-form textarea{font:14px/22px var(--font-mono);min-height:52px;resize:vertical}
+.q-form .q-error{margin:8px 0}.q-error p{margin:0}.q-place{margin-top:8px!important}.q-place code{background:none;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:20px}
+.q-place mark{background:var(--danger);color:var(--danger-on,#fff);border-radius:var(--radius-sm);padding:0 3px}.q-gap{font-style:italic}
+.q-build,.q-help{margin:8px 0}.q-build>summary,.q-help>summary,.q-cols>summary{color:var(--link);font-weight:500}
+.q-help[open]>summary{margin-bottom:8px}.q-help code{white-space:pre-wrap;overflow-wrap:anywhere}
+.q-rows{max-width:none;padding:8px 0}.q-row{display:flex;flex-wrap:wrap;gap:8px;border:0;margin:0 0 8px;padding:0}
+.q-row label{flex:0 1 220px;min-width:0;margin:0}.q-row label>span{font-size:12px;line-height:16px;color:var(--subtle)}
+.q-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;margin:16px 0 8px}.q-count{margin:0;font-weight:600}
+.q-cols form{padding:8px 0}.q-cols fieldset{border:0;margin:0 0 8px;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px}
+.q-pages{display:flex;align-items:center;gap:12px;margin:16px 0}
+@media (max-width:640px){.q-row label{flex:1 1 100%}}
 .search-suggest a.all{color:var(--subtle);border-top:1px solid var(--border);margin-top:4px;border-radius:0 0 var(--radius-sm) var(--radius-sm)}
 .top form.search input{margin:0}
 .top .spacer{flex:1}
@@ -4481,6 +4497,103 @@ function searchSuggest(form) {
   form.addEventListener("focusout", () => setTimeout(() => { if (!form.contains(document.activeElement)) close(); }, 100));
 }
 
+// The box of an advanced search: as a query is typed, what may come next at the cursor (/search/advanced/suggest, the
+// server's own list) is put under it. The arrow keys go through the list and Enter or Tab takes the one picked; Escape
+// closes it. Enter with none picked searches. Without the script the box is the plain form.
+function queryBox(root) {
+  root.querySelectorAll("textarea[data-q-suggest]").forEach((box) => {
+    if (box.dataset.ready) return;
+    box.dataset.ready = "1";
+    const menu = el("div", { class: "search-suggest q-suggest", role: "listbox", id: "q-suggest", "aria-label": "What may come next", hidden: true });
+    const told = el("span", { class: "visually-hidden", role: "status" });
+    box.after(menu, told);
+    box.setAttribute("aria-autocomplete", "list"); box.setAttribute("aria-haspopup", "listbox"); box.setAttribute("aria-controls", "q-suggest");
+    let timer = 0, asked = 0, on = -1;
+    const items = () => [...menu.children];
+    const close = () => {
+      clearTimeout(timer); asked++; on = -1; menu.hidden = true; menu.replaceChildren(); told.textContent = "";
+      box.removeAttribute("aria-activedescendant");
+    };
+    async function look() {
+      const n = ++asked, q = box.value;
+      let text = "";
+      try {
+        const r = await fetch("/search/advanced/suggest?q=" + encodeURIComponent(q) + "&pos=" + box.selectionStart, { credentials: "same-origin" });
+        if (r.ok) text = await r.text();
+      } catch (_) { /* the box still searches */ }
+      if (n !== asked || box.value !== q) return;
+      if (!text.trim()) { close(); return; }
+      menu.innerHTML = text;  // the server's own markup: the text in it escaped
+      on = -1; box.removeAttribute("aria-activedescendant");
+      menu.hidden = false; menu.scrollTop = 0;
+      const many = items().length;
+      told.textContent = many === 1 ? "1 suggestion" : many + " suggestions";
+    }
+    const later = () => { clearTimeout(timer); timer = setTimeout(look, 150); };
+    const go = (i) => {
+      const all = items();
+      if (all[on]) all[on].setAttribute("aria-selected", "false");
+      on = (i + all.length) % all.length;
+      all[on].setAttribute("aria-selected", "true"); all[on].scrollIntoView({ block: "nearest" });
+      box.setAttribute("aria-activedescendant", all[on].id);
+    };
+    const take = (item) => {
+      const put = item.dataset.put, from = +item.dataset.from, to = +item.dataset.to;
+      close();
+      box.focus();
+      box.setRangeText(put, from, to, "end");
+      if (/[ (]$/.test(put)) look();
+    };
+    box.addEventListener("input", later);
+    box.addEventListener("keydown", (ev) => {
+      if (ev.isComposing) return;
+      const open = !menu.hidden;
+      if (open && ev.key === "ArrowDown") { ev.preventDefault(); go(on + 1); }
+      else if (open && ev.key === "ArrowUp") { ev.preventDefault(); go(on < 0 ? -1 : on - 1); }
+      else if (open && on >= 0 && (ev.key === "Enter" || ev.key === "Tab") && !ev.shiftKey) { ev.preventDefault(); take(items()[on]); }
+      else if (open && ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); }
+      else if (ev.ctrlKey && (ev.key === " " || ev.code === "Space")) { ev.preventDefault(); look(); }
+      else if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); close(); box.form.requestSubmit(); }
+      else if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) close();
+    });
+    menu.addEventListener("mousedown", (ev) => ev.preventDefault());  // the box keeps the cursor
+    menu.addEventListener("click", (ev) => { const item = ev.target.closest("[role=option]"); if (item) take(item); });
+    box.addEventListener("blur", close);
+    if (box.dataset.at !== undefined) {  // a query that could not be read: the cursor is put where it went wrong
+      const at = [...box.value].slice(0, +box.dataset.at).join("").length;
+      box.focus(); box.setSelectionRange(at, at);
+    }
+  });
+  root.querySelectorAll(".q-build").forEach((panel) => {
+    if (panel.dataset.ready) return;
+    panel.dataset.ready = "1";
+    const text = document.getElementById("q-text");
+    let asked = 0;
+    // the form as the server draws it for what is chosen, with the controls that fit; the query it says goes in the box
+    async function draw(query) {
+      const n = ++asked;
+      let html = "";
+      try {
+        const r = await fetch("/search/advanced/build?draw=1&" + query, { credentials: "same-origin" });
+        if (r.ok) html = await r.text();
+      } catch (_) { /* the form still searches */ }
+      if (!html || n !== asked) return null;
+      const had = panel.contains(document.activeElement) ? document.activeElement.name : "";
+      panel.replaceChildren(panel.querySelector("summary"));
+      panel.insertAdjacentHTML("beforeend", html);  // the server's own markup: the text in it escaped
+      const again = had && panel.querySelector('[name="' + had + '"]');
+      if (again) again.focus();
+      return panel.querySelector("[data-q-build]");
+    }
+    panel.addEventListener("change", async (ev) => {
+      if (!ev.target.form) return;
+      const form = await draw(new URLSearchParams(new FormData(ev.target.form)).toString());
+      if (form && text) text.value = form.dataset.q;
+    });
+    panel.addEventListener("toggle", () => { if (panel.open && text) draw("q=" + encodeURIComponent(text.value)); });
+  });
+}
+
 // A graph the server described (.ng-host: its JSON, and where the node graph's script is): drawn once by
 // window.NovaNodeGraph, whose script is loaded when the first one is met, not before
 let graphScript = null;
@@ -4523,6 +4636,7 @@ function wire(root) {
   if (!rankedOn && root.querySelector("[data-ranked] [data-place]")) { rankedOn = true; ranked(modal); }
   liveSections(root);
   filterFields(root);
+  queryBox(root);
   root.querySelectorAll("textarea.markdown[id]").forEach(mdEditor);
   formTabs(root);
   kindFields(root);

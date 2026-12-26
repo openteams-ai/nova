@@ -17,6 +17,7 @@ from .. import definitions, hooks, markup
 from .. import pack as packmod
 from .. import export as exportmod
 from .. import defaults, keep, keylinks, listing, schema, visibility
+from .. import query as querymod, query_help
 from ..natural import natural_key
 from ..schema import a_an  # noqa: F401  (said here too: pages and web modules import it from this module)
 from ..hub import Conflict, HubError, Denied, Invalid, NotFound
@@ -1976,38 +1977,12 @@ class RecordPages:
             if timed and not lst.order:
                 recs.sort(key=lambda r: schema.record_date(rt, r), reverse=True)
         hub.note_list(me, recs, how="search" if q else "list", what=f"records:{rtype}", text=q or None)
-        lc = rt.stages
         if navdata:
             return self._tree_page(req, rt, navdata)
         if outline is not None:
             return self._outline_page(req, rt, outline)
-        heads = visibility.shown(hub, me, rt, schema.list_columns(rt))  # a part: which record it is part of, first; the export has the same
-        keyed = any((r.get("meta") or {}).get("key") for r in recs)  # a store that keeps keys: a Key column
-        kinds = len(hub.family(rtype)) > 1 or any(r.get("resourceType") not in (None, rtype) for r in recs)  # a type with kinds under it lists theirs too: a Type column says which
-
-        def own(r):  # a kind of the tree is read by its own type: its states, its fields
-            return hub.record_type(r.get("resourceType") or rtype) or rt
-
-        def fields_of(r):
-            return {f["path"] for f in own(r).fields}
-
-        stops = self.stop_lozenges(me, recs) if lc else {}  # a stop only a record's own run keeps, as its page says it
-
-        def kind(r):
-            k = hub.record_type(r.get("resourceType") or rtype)
-            return f"<td>{e(k.label if k else r.get('resourceType') or '')}</td>" if kinds else ""
-        rows = "".join(
-            "<tr>" + (f'<td class="key">{e((r.get("meta") or {}).get("key") or "")}</td>' if keyed else "")
-            + f'<td><a href="{e(self.record_href(f"{r.get("resourceType") or rtype}/{r["id"]}"))}">{e(hub.title(r))}</a></td>'
-            + kind(r)
-            + (f'<td>{stops.get(f"{r.get("resourceType") or rtype}/{r["id"]}") or self._state_loz(schema.first(r, lc["path"]), own(r))}</td>' if lc else "")
-            + "".join(f"<td>{self._value_html(f, r) if schema.shows(own(r), f, r) and (own(r).id == rt.id or f['path'] in fields_of(r)) else ''}</td>"
-                      for f in heads)
-            + "</tr>" for r in recs)
         said_q = req["query"].get("q", "").strip()  # what was searched for: an empty result then says nothing matches it
-        table = (f'<div class="tablewrap"><table><tr>' + ("<th>Key</th>" if keyed else "") + f'<th>{e(rt.label)}</th>'
-                 + ("<th>Type</th>" if kinds else "") + ("<th>Status</th>" if lc else "")
-                 + "".join(f"<th>{e(f['label'])}</th>" for f in heads) + f"</tr>{rows}</table></div>") if recs else (
+        table = self.list_table(me, rt, recs) if recs else (
             f"<p class='muted'>No {e(self._lower(rt.plural))} "
             + (f"match '{e(said_q)}'. Check the spelling, or search by another word." if said_q else
                "match. Clear a filter to see more." if lst.chips else
@@ -2057,6 +2032,44 @@ class RecordPages:
         return self.layout(req, rt.plural, search + table + note,
                            crumbs=[("/records", "Records"), (None, rt.plural)], subnav=self.navigator(me, rtype),
                            actions=export + create)
+
+    def list_table(self, me, rt, recs: list[dict], columns=None) -> str:
+        """Records as a table: their key, name, type (when they are of several) and status, then ``columns``
+        (``nova.query.Column``; the fields a list of ``rt`` shows, when none are given). A type's list and what a query finds
+        are drawn here. ``rt``: the type they are listed as, or None for records of any type."""
+        hub = self.hub
+        rtype = rt.id if rt is not None else None
+        if columns is None:  # a part: which record it is part of, first; the export has the same
+            columns = querymod.columns_of(hub, me, rt)
+        keyed = any((r.get("meta") or {}).get("key") for r in recs)  # a store that keeps keys: a Key column
+        # a type with kinds under it lists theirs too: a Type column says which
+        kinds = rt is None or len(hub.family(rtype)) > 1 or any(r.get("resourceType") not in (None, rtype) for r in recs)
+
+        def own(r):  # a kind of the tree is read by its own type: its states, its fields
+            return hub.record_type(r.get("resourceType") or rtype) or rt
+
+        staged = rt.stages if rt is not None else any(own(r) is not None and own(r).stages for r in recs)
+        stops = self.stop_lozenges(me, recs) if staged else {}  # a stop only a record's own run keeps, as its page says it
+
+        def status(r):
+            lc = (own(r) or rt).stages if rt is None else rt.stages
+            return stops.get(f"{r.get('resourceType') or rtype}/{r['id']}") or (
+                self._state_loz(schema.first(r, lc["path"]), own(r)) if lc else "")
+
+        def cell(c, r):
+            f = c.field_of(hub, r)
+            return self._value_html(f, r) if f is not None and schema.shows(own(r), f, r) else ""
+        rows = "".join(
+            "<tr>" + (f'<td class="key">{e((r.get("meta") or {}).get("key") or "")}</td>' if keyed else "")
+            + f'<td><a href="{e(self.record_href(f"{r.get("resourceType") or rtype}/{r["id"]}"))}">{e(hub.title(r))}</a></td>'
+            + (f"<td>{e(own(r).label if own(r) else r.get('resourceType') or '')}</td>" if kinds else "")
+            + (f"<td>{status(r)}</td>" if staged else "")
+            + "".join(f"<td>{cell(c, r)}</td>" for c in columns)
+            + "</tr>" for r in recs)
+        return (f'<div class="tablewrap"><table><tr>' + ("<th>Key</th>" if keyed else "")
+                + f'<th>{e(rt.label if rt is not None else "Record")}</th>'
+                + ("<th>Type</th>" if kinds else "") + ("<th>Status</th>" if staged else "")
+                + "".join(f"<th>{e(c.label)}</th>" for c in columns) + f"</tr>{rows}</table></div>")
 
     def _tree_page(self, req, rt, navdata: dict) -> str:
         """A tree type's page (``/records/<Type>``): the layout of a record of the tree, so opening one only fills the content
@@ -2143,6 +2156,9 @@ class RecordPages:
                 + (f'<label>Sort by <select name="sort"><option value="">(newest first)</option>{how}</select></label>'
                    if sorts else "")
                 + '<button class="secondary">Apply</button></form></details>')
+        if not any(k in rest for k in ("linked", "when", "at")):  # what a query can say too
+            asked = query_help.from_list(hub, me, rt, lst, str(rest.get("q") or ""))
+            out.append(f'<p class="muted small"><a href="{e(self._query_href(asked))}">Open as a query</a></p>')
         if lst.active:
             out.append(
                 f'<form method="post" action="/me/filters" class="filters"><input type="hidden" name="type" value="{e(rtype)}">'
