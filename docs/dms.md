@@ -517,7 +517,7 @@ Tag, Title, What goes in it, Example, Kind (short text, narrative, number, date 
   reads every document's fill-in fields (Word content controls with a tag, workbook `fill_` names, a presentation's `fill_`
   shapes) and writes the workbook as a new
   version, or makes it when the template has none. A tag with no row gets one: its title, a Kind guessed from its control (a plain text
-  field is short text, a rich text field a narrative, a date field a date, a drop-down a choice, a cell by its number format, a shape on a slide short text), the
+  field is short text, a rich text field a narrative, a date field a date, a drop-down a choice, a cell by its number format, a shape on a slide a narrative), the
   guidance it shows as What goes in it, Required yes, Answered by agent. **Used in** is written from the documents (their keys). A row
   whose tag no document holds has its **Used in** emptied and "Unused: ..." put at the start of its **Remark** (taken off when the tag
   comes back). Every other cell of an existing row, and every other part of the file, is kept as it is. Nothing is written when

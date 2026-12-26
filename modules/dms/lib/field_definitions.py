@@ -298,7 +298,7 @@ CONTROLS = {
     "number cell": ("a number cell", "number", {"number"}),
     "date cell": ("a date cell", "date", {"date"}),
     "cell range": ("a table of cells", "narrative", {"text", "narrative"}),
-    "text shape": ("a text shape on a slide", "text", {"text", "narrative", "number", "date", "choice"}),
+    "text shape": ("a text shape on a slide", "narrative", {"text", "narrative", "number", "date", "choice"}),
 }
 SHOWN_KINDS = {"text": "short text", "narrative": "narrative", "number": "number", "date": "date", "choice": "choice"}
 UNUSED = "Unused: no document of the template holds this field."

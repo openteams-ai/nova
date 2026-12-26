@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import M, tree_org
+from conftest import M, item_for, tree_org
 from dmstree import decide, doc, office, output_of, package, proposal_template, read, ref, release, space, template, use
 from test_dms_templates import dotx, para, sdt
 from nova import pack as packmod
@@ -383,9 +383,9 @@ def test_a_presentations_fill_shapes_are_in_the_field_list_and_what_it_says_reac
     out, rows = refresh(h, tref)                     # a slide's shapes are fields as a Word document's are
     assert list(rows) == ["intro__goal", "title", "owner", "summary", "Budget"] and out["added"] == 5 and out["unused"] == 0
     assert (rows["title"]["Title"], rows["title"]["Kind"], rows["title"]["What goes in it"], rows["title"]["Used in"]) == (
-        "Title", "short text", "The name of the project", h.key_of(docs["Deck"]))
-    edit_list(h, tref, {(3, "Limit"): "40 characters", (4, "Kind"): "narrative", (5, "What goes in it"): "Two sentences.", (6, "What goes in it"): "Dollars."})
-    assert refresh(h, tref)[0]["conflicts"] == 0     # a text shape takes a narrative too
+        "Title", "narrative", "The name of the project", h.key_of(docs["Deck"]))   # a new line starts a new paragraph on a slide
+    edit_list(h, tref, {(3, "Limit"): "40 characters", (4, "Kind"): "short text", (5, "What goes in it"): "Two sentences.", (6, "What goes in it"): "Dollars."})
+    assert refresh(h, tref)[0]["conflicts"] == 0     # a text shape may be held to one line too
     release(h, tref)
     _, got = use(h, tref, "Move the workshop", where=space(h, "Work"), keeper="sam", who="sam")
     made = next(r for r in got["to_fill"] if read(h, r)["title"] == "Deck")
@@ -398,6 +398,16 @@ def test_a_presentations_fill_shapes_are_in_the_field_list_and_what_it_says_reac
     form = mod(h).templates.act_document_fields(h.engine, {"record": made}, None, {}, None)["form"]
     title = next(f for f in form if f["label"].startswith("Title"))
     assert "The name of the project" in title["help"] and "Now 19 of 40 characters." in title["help"]   # its count, as a Word field says it
+    run = h.engine.start(M(h, "sam"), "dms-document-fill", record=made)
+    i = item_for(h, run, "supply")
+    h.engine.claim(M(h, "sam"), i)
+    with pytest.raises(Invalid, match="does not pass") as no:      # held to what the list says of it: the owner is one line
+        h.engine.complete(M(h, "sam"), i, {"owner": "Kim\nLee", "budget": "One.\nTwo."})
+    assert no.value.problems == ["owner is short text, which is one line, and this runs over several."]
+    h.engine.complete(M(h, "sam"), i, {"owner": "Kim", "budget": "One.\nTwo."})   # and a shape takes several lines unless the list says otherwise
+    held = h.read_file(M(h, "sam"), made, read(h, made)["file"]["blob"])[0]
+    assert mod(h).pptx_fill.field_words(held, lines=True) == {
+        "title": "Moving the workshop", "owner": "Kim", "summary": "Already written", "Budget": "One.\nTwo."}
     new = h.add_file(M(h, "sam"), "Document", deck([shape("fill_title", line("[Project title]"))], template=True), "Deck.potx",
                      "application/vnd.openxmlformats-officedocument.presentationml.template")
     revise(h, tref)
