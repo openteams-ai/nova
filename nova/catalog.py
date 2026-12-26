@@ -1901,7 +1901,9 @@ class CatalogMixin:
         return out
 
     def view(self, vid: str, version: int | None = None) -> viewmod.View | None:
-        return self._def_get("view", vid, version) or (defaults.view(self, vid) if version is None else None)
+        found = self._def_get("view", vid, version) or (defaults.view(self, vid) if version is None else None)
+        now = vid if found is not None else self.renamed_definition("view", vid)
+        return found if now == vid else self.view(now, version)
 
     def view_ids(self) -> list[str]:
         """Every view id: the organization's own, then the generated defaults (``nova/defaults.py``) it has not replaced."""
@@ -1960,8 +1962,10 @@ class CatalogMixin:
 
     def skill(self, sid: str, version: int | None = None):
         if version is not None:
-            return self._def_get("skill", sid, version) or self.skills_now().get(sid)
-        return self.skills_now().get(sid)
+            return self._def_get("skill", sid, version) or self.skill(sid)
+        found = self.skills_now().get(sid)
+        now = sid if found is not None else self.renamed_definition("skill", sid)
+        return found if now == sid else self.skill(now)
 
     def skill_version(self, sid: str) -> int | None:
         row = self._def_row("skill", sid)
@@ -2168,9 +2172,9 @@ class CatalogMixin:
         return notes
 
     def _workflows_broken_by(self, kind: str, did: str, apart=()) -> list[str]:
-        """Active workflows that no longer validate after a change to a skill, record type or block they depend on
+        """Active workflows that no longer validate after a change to a skill, record type, block or own action they depend on
         (a type's change is one to every type under it). ``apart``: the ids of those left out, checked elsewhere."""
-        if kind not in ("skill", "type", "block"):
+        if kind not in ("skill", "type", "block", "action"):
             return []
         problems, kin = [], set(self.family(did)) if kind == "type" else set()
         for w in self.workflows():
@@ -2179,7 +2183,8 @@ class CatalogMixin:
                 continue
             uses = ((kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record in kin) or
-                    (kind == "block" and any(s.block == did for s in wf.steps)))
+                    (kind == "block" and any(s.block == did for s in wf.steps)) or
+                    (kind == "action" and any(s.action == f"own.{did}" for s in wf.steps)))
             if not uses:
                 continue
             try:
@@ -2640,4 +2645,6 @@ class CatalogMixin:
             return self.propose_workflow(actor, row["source"], note)
         if kind == "block":
             return self.propose_block(actor, row["source"], note)
+        if kind == "action":  # code: a person proposes it, on the way back too
+            return self.propose_action(actor, row["source"], note)
         return self.propose(kind, actor, row["source"], note)
