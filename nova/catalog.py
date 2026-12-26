@@ -2119,6 +2119,11 @@ class CatalogMixin:
                         notes.append(f"{after[n]['label']} changes from {was[n]['type']} to {after[n]['type']}.")
                 if (old.lifecycle or {}) != (new.lifecycle or {}):
                     notes.append("Its lifecycle changes: check which moves only a workflow may make.")
+                was_on, now_on = ((x.workflow or {}).get("id") for x in (old, new))
+                if was_on != now_on:   # ``Hub._release_runs`` stops the open work of the one it named
+                    notes.append((f"Its records follow the {now_on} workflow" if now_on else "Its records follow no workflow")
+                                 + (f" instead of the {was_on} workflow: any open work of {was_on} on them stops when this is "
+                                    "approved." if was_on else "."))
             notes += self._reach_impact(old, new)
             n = self.db.records.count({"type": did})
             if n and new.abstract:

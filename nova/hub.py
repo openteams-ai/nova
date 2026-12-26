@@ -12111,17 +12111,23 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         notes += [f"Warning: {w}" for w in self.workflow_access_warnings(new)]
         return notes
 
+    def type_not_naming(self, wf: wfmod.Workflow) -> schema.RecordType | None:
+        """The record type in force that a workflow is about, when its records have states and it does not say that this workflow
+        is theirs (its own, or one of those its scope record chooses between); else None."""
+        rt = self.record_type(wf.record) if wf.record else None
+        if rt is None or not rt.states() or (rt.workflow or {}).get("id") == wf.id:
+            return None
+        written = self._def_get("type", wf.record)
+        chosen = written is not None and schema.scope_of(written) and wf.id in self._scope_choices(written, {})[0]
+        return None if chosen else rt
+
     def _unnamed_by_type(self, wf: wfmod.Workflow) -> list[str]:
         """A warning (not a refusal) for a workflow that moves its record, when the record's type in force does not name it
         as its own: the first move would be refused as another workflow's, and the run would stick there. It moves its
         record when a stop of it is a state of the type's lifecycle: one written as states and edges whose states are
         only its own stops (a fill-in, a template's use) moves nothing, so it has no first move to refuse."""
-        rt = self.record_type(wf.record) if wf.record else None
-        if rt is None or not rt.states() or not any(s.state in rt.states() for s in wf.steps if s.state):
-            return []
-        written = self._def_get("type", wf.record)
-        if (rt.workflow or {}).get("id") == wf.id or (written is not None and schema.scope_of(written)
-                                                      and wf.id in self._scope_choices(written, {})[0]):
+        rt = self.type_not_naming(wf)
+        if rt is None or not any(s.state in rt.states() for s in wf.steps if s.state):
             return []
         named = (rt.workflow or {}).get("id")
         return [f"Warning: it moves {schema.a_an(schema.mid_sentence(rt.label))}, and the {rt.label} record type in force "

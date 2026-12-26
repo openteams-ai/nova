@@ -25,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 from .. import clock
+from .. import config_ops
 from .. import markup
 from .. import remarks
 from .. import filetext
@@ -4252,14 +4253,17 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
         return self.layout(req, "Workflows", body, crumbs=[("/", "Organization"), ("", "Workflows")],
                            actions='<a class="btn" href="/workflows/new">Create workflow</a>' + self.bpmn_import_form())
 
-    def _propose_form(self, source, note="", problems=None) -> str:
+    def _propose_form(self, source, note="", problems=None, unnamed=None) -> str:
         probs = ("<div class='error'><ul>" + "".join(f"<li>{e(p)}</li>" for p in problems) + "</ul></div>") if problems else ""
         actions = ", ".join(sorted(self._actions()))
         return (f'{probs}<form method="post" action="/workflows/propose" class="card"><label>Workflow (JSON)'
                 f'<textarea name="source" rows="28" class="code" spellcheck="false">{e(source)}</textarea></label>'
                 f'<label>What changes, and why<input name="note" value="{e(note)}" required></label>'
                 f'<small>Actions available to automations: {e(actions)}. Groups: '
-                f'{e(", ".join(sorted(self.hub.pack.role_ids())))}.</small><button>Propose</button></form>')
+                f'{e(", ".join(sorted(self.hub.pack.role_ids())))}.</small>'
+                + (f'<p class="ed-type">{e(unnamed["says"])}</p>' if unnamed else "") + '<button>Propose</button>'
+                + ('<button class="secondary" name="both" value="1">Propose both</button>' if unnamed and unnamed["both"] else "")
+                + '</form>')
 
     def _actions(self):
         from ..engine import CORE_ACTIONS
@@ -4375,7 +4379,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             else:
                 source = self._new_workflow(req["me"])
         if req["query"].get("plain"):
-            return self.layout(req, "Edit workflow", self._propose_form(source, note, problems))
+            return self.layout(req, "Edit workflow", self._propose_form(source, note, problems, self._draft_unnamed(source)))
         try:
             data = remarks.raw(source)  # with its remarks: the diagram carries them as any key it has no control for
         except remarks.TextError:
@@ -4386,6 +4390,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                            "places": self._places(req["me"], data, problems or []),
                            "words": condition_words(data) if visual else {}, "old": old,
                            "agent_work": self._draft_agent_work(source) if visual else [],
+                           "unnamed": self._draft_unnamed(source),
                            "locked_id": bool(wid), "graph": f"nova.graph-edit.{wid or ''}"},  # dragged places, the editor's own
                           default=str).replace("</", "<\\/")
         title = "Create workflow"
@@ -4418,7 +4423,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             '<form method="post" action="/workflows/propose" id="wf-propose" class="ed-bar">'
             '<input type="hidden" name="source"><input type="hidden" name="model"><div class="status" id="wf-status"></div>'
             f'<input name="note" value="{e(note)}" placeholder="What changes, and why" required aria-label="What changes, and why">'
-            '<button>Propose change</button></form></div>'
+            '<button>Propose change</button><button name="both" value="1" hidden>Propose both</button></form></div>'
             f'<noscript><p>The diagram editor needs JavaScript. <a href="?plain=1">Edit the text instead.</a></p></noscript>'
             f'<script type="application/json" id="wf-boot">{boot}</script>')
         return self.layout(req, title, body, crumbs=crumbs, scripts=("nodegraph.js",))
@@ -4426,7 +4431,11 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
     def post_propose(self, req):
         f = self.form(req)
         source = source_of(f)  # the text editor's text, or the visual editor's model written out
+        items = self._with_its_type(source) if f.get("both") else []
         try:
+            if items:
+                out = self.hub.propose_together(req["me"], items, f.get("note", ""))
+                raise Redirect(f"/define/together/{out['together']}")
             out = self.hub.propose_workflow(req["me"], source, f.get("note", ""))
         except Invalid as exc:
             try:
@@ -4435,7 +4444,7 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
                 wid = None
             wid = wid if isinstance(wid, str) and self.hub.versions(wid) else None
             return self.page_workflow_edit(req, wid, source=source, note=f.get("note", ""),
-                                           problems=exc.problems)
+                                           problems=self._own_problems(exc.problems, items))
         raise Redirect(f"/workflows/{out['workflow_id']}#v{out['version']}")
 
     def api_check_workflow(self, req):
@@ -4460,7 +4469,59 @@ class App(PolicyPages, AccessPages, CalendarPages, RecordWork, WorkPanel, Record
             problems = exc.problems
         return {"ok": not problems, "problems": problems, "places": self._places(req["me"], data, problems, model),
                 "data": data, "source": source, "old": is_old_form(data), "words": condition_words(data),
-                "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source)}
+                "agent_work": self._draft_agent_work(source), "ends": self._draft_ends(source),
+                "unnamed": self._draft_unnamed(source)}
+
+    def _draft_unnamed(self, source: str) -> dict | None:
+        """What the editor says when the record type a workflow's text is about does not name it as the one its records follow:
+        ``says``, in words, with what naming it would stop, and ``both``: whether "Propose both" can change the type with it
+        (not where a scope record chooses the workflow). None when the type names it, and for one that only runs beside the
+        type's own (it moves no record). It says no more than the type's page does, which every member may open."""
+        try:
+            wf = wfmod.parse(source)
+            rt = self.hub.type_not_naming(wf)
+        except Exception:  # noqa: BLE001 - a text that cannot be read: its problems are said by the check, not here
+            return None
+        if rt is None:
+            return None
+        other = (rt.workflow or {}).get("id")
+        if not any(s.state in rt.states() for s in wf.steps if s.state) and (other or wf.event or wf.schedule):
+            return None
+        records = schema.mid_sentence(rt.plural)
+        if scope := schema.scope_of(rt):
+            return {"both": False, "says": f"Which workflow {records} follow is chosen by their "
+                                           f"{schema.mid_sentence(rt.field(scope[0])['label'])}: add this one to its choices."}
+        if not other:
+            return {"both": True, "says": f"The {rt.label} record type names no workflow, so its records do not follow this one. "
+                                          f"Propose both changes the type to name it, and one approval puts the two in force."}
+        now = self.hub._workflow_in_force(other)
+        named = now.title if now else other
+        return {"both": True, "says": f"The {rt.label} record type names another workflow, {named}. If you propose both, {records} "
+                                      f"follow this one instead, and any open work of {named} on them stops when it is approved."}
+
+    def _with_its_type(self, source: str) -> list[dict]:
+        """The workflow's text and its record type's, changed to name it, as ``Hub.propose_together`` takes them. Only the id of
+        the workflow the type names changes: when its records start one (``when``, ``again``) stays the type's to say. Empty when
+        the type names it already, or cannot be changed so: the workflow is proposed alone."""
+        if not (self._draft_unnamed(source) or {}).get("both"):
+            return []
+        wf = wfmod.parse(source)
+        text = schema.own_text(self._in_force("type", wf.record))
+        had = remarks.raw(text).get("workflow")
+        name = {**had, "id": wf.id} if isinstance(had, dict) else wf.id
+        ops = [{"op": "set_key", "set": {"workflow": v}} for v in ([None, name] if isinstance(had, dict) else [name])]
+        return [{"kind": "type", "id": wf.record, "source": config_ops.apply_ops("type", text, ops)},
+                {"kind": "workflow", "id": wf.id, "source": source}]
+
+    @staticmethod
+    def _own_problems(problems: list[str], items: list[dict]) -> list[str]:
+        """The problems of definitions proposed together, as the workflow's editor lists them: the workflow's own as its check
+        says them, then those of the type that are not the same thing said again."""
+        if not items:
+            return problems
+        its, mine = f"record type {items[0]['id']}: ", f"workflow {items[1]['id']}: "
+        own = [p.removeprefix(mine) for p in problems if p.startswith(mine)]
+        return own + [p for p in problems if not p.startswith(mine) and p.removeprefix(its) not in own]
 
     def _places(self, me, data, problems, model=None) -> list:
         """``workflow_editor.places``, with the record type's page for who may read the type."""
