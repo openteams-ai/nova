@@ -219,3 +219,66 @@ def test_a_remote_agent_answers_where_it_was_mentioned_over_the_api(notes):
     row = hub.db.mentions.get(row["_id"])
     assert row["answered"] and hub.engine.item(row["item"])["status"] == "done"
     assert 'class=by-agent' in call(srv, "GET", url, token(hub, "jo"))[1]
+
+
+def test_people_ask_in_the_comments_and_the_agent_answers_each_question_once_in_the_thread(notes):
+    """The whole of it over HTTP, as people and the agent loop use it: a question with an ``@``, one the agent cannot answer,
+    a follow-up without an ``@``, one posted while it answers, and one for a colleague."""
+    from conftest import quiet
+    from nova.agents.runner import AgentRunner, HttpClient
+    from nova.models import ModelGateway
+    hub, srv = notes
+    p = _page(hub, "Backups")
+    ref, agent, jo = f"Note/{p['id']}", "scribe-agent", token(hub, "jo")
+    url = f"/records/{ref}"
+    hub.authz.write([("group:document-author", "member", member_ref(agent))])
+    given = []
+
+    def say(body, cid=""):
+        assert call(srv, "POST", f"{url}/comments" + (f"/{cid}/reply" if cid else ""), jo, form={"body": body})[0] == 303
+
+    def chat(ctx):  # it looks something up before each answer
+        return {"calls": [] if ctx["results"] else [{"id": "c0", "name": "mention_search", "args": {"query": "backups"}}]}
+
+    def mention(ctx):
+        given.append(ctx)
+        asked = ctx["mention"]["around"]
+        if "where are the keys" in asked:
+            return {"answer": {}, "escalate": True, "reason": "the page does not say where the keys are"}
+        if "restore" in asked:
+            say("And how long does it take?", ctx["mention"]["anchor"])  # while it answers this one
+        return {"body": f"Answer {len(given)}."}
+    runner = AgentRunner(HttpClient(srv, token(hub, agent)),
+                         ModelGateway(hub, standins={"chat": chat, "mention": mention}, scripted=True), quiet)
+
+    def answers():  # how many mentions one round of the agent answers (it may have other work)
+        before = len(given)
+        runner.work_once()
+        return len(given) - before
+    say(f"@{agent} who keeps these?")
+    assert answers() == 1
+    c = hub.db.live_comments.find_one({"ref": ref, "by": "jo"})
+    say("So where are the keys?", c["id"])
+    assert answers() == 1
+    say("And who may restore one?", c["id"])
+    assert [answers() for _ in range(3)] == [1, 1, 0]  # the one that came in meanwhile is answered next, once
+    say("@noor can you confirm?", c["id"])
+    assert answers() == 0  # for a colleague, not for the agent
+    replies = hub.db.live_comments.get(c["id"])["replies"]
+    cannot = replies[2]["body"]
+    assert cannot.startswith("I can't answer this: the page does not say where the keys are. I searched ")
+    assert [(r["by"], r["body"]) for r in replies] == [
+        (agent, "Answer 1."),
+        ("jo", "So where are the keys?"), (agent, cannot),
+        ("jo", "And who may restore one?"), ("jo", "And how long does it take?"), (agent, "Answer 3."), (agent, "Answer 4."),
+        ("jo", "@noor can you confirm?")]
+    # what it was given: each question in its turn, a follow-up said to be one, and its own earlier replies marked
+    assert [g["mention"]["around"] for g in given] == [
+        f"@{agent} who keeps these?", "So where are the keys?", "And who may restore one?", "And how long does it take?"]
+    assert [bool(g["mention"].get("follow_up")) for g in given] == [False, True, True, True]
+    assert [r["body"] for r in given[-1]["thread"]["replies"] if r.get("yours")] == ["Answer 1.", cannot, "Answer 3."]
+    assert all(g["read"] for g in given) and hub.records.read("Note", p["id"])["body"] == p["body"]
+    page = call(srv, "GET", url, jo)[1]
+    assert page.count('<li class=by-agent>') == 4 and "Answer 4." in page
+    asked = hub.db.mentions.find({"anchor": c["id"], "member": agent})
+    assert len(asked) == 4 and all(r["answered"] for r in asked)
