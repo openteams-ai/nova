@@ -263,15 +263,17 @@ class LivePages:
                          for v in schema.get(rec, f["path"]) if isinstance(v, str))
         url = f"/records/{e(rt.id)}/{e(rec['id'])}"
         may_write = self.hub.may_write(me, rt.id)
+        closed = self.hub.deleted_mark(rec) is not None   # deleted: no comment is made on it until it is restored
 
         def threads(some):
             return ('<ul class="plain threads">' + "".join(
-                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain) for c in some) + "</ul>")
+                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain, closed=closed) for c in some) + "</ul>")
         opened = [c for c in cs if not c["resolved"]]
         done = [c for c in cs if c["resolved"]]
         on_text = [c for c in opened if c["quote"] and not c.get("file")]
         on_page = [c for c in opened if not (c["quote"] and not c.get("file"))]
-        new = (f'<form method="post" action="{url}/comments" class="stack c-new" id="c-new">'
+        new = "" if closed else (
+               f'<form method="post" action="{url}/comments" class="stack c-new" id="c-new">'
                f'<input type="hidden" name="quote" value=""><input type="hidden" name="before" value="">'
                f'<input type="hidden" name="after" value="">'
                f'<p class="c-on muted" hidden></p>'
@@ -283,8 +285,8 @@ class LivePages:
                f'</div></form>')
         return ('<section class="page-comments" id="comments" aria-labelledby="c-page-h"><h2 id="c-page-h">Comments</h2>'
                 + (threads(on_text + on_page) if opened else "")
-                + ('<p class="muted c-none">No comments yet. Select words in the text and choose Comment, or write '
-                   'below.</p>' if not cs else "")
+                + ('<p class="muted c-none">No comments yet.' + ("" if closed else " Select words in the text and choose Comment, or write "
+                                                                 "below.") + '</p>' if not cs else "")
                 + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")
                 + new + '</section>')
 
@@ -305,13 +307,15 @@ class LivePages:
                          for v in schema.get(rec, f["path"]) if isinstance(v, str))
         url = f"/records/{e(rt.id)}/{e(rec['id'])}"
         may_write = self.hub.may_write(me, rt.id)
+        closed = self.hub.deleted_mark(rec) is not None   # deleted: no comment is made on it until it is restored
 
         def threads(some):
             return ('<ul class="plain threads">' + "".join(
-                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain) for c in some) + "</ul>")
+                self._thread_html(me, c, ref=ref, url=url, may_write=may_write, plain=plain, closed=closed) for c in some) + "</ul>")
         opened = [c for c in items if not c["resolved"]]
         done = [c for c in items if c["resolved"]]
-        form = (f'<form method="post" action="{url}/comments" class="stack c-new">'
+        form = "" if closed else (
+                f'<form method="post" action="{url}/comments" class="stack c-new">'
                 f'<label>Comment<textarea name="body" rows="3" required data-at="{e(ref)}" '
                 f'aria-describedby="c-rec-help"></textarea></label><small id="c-rec-help">'
                 f'{e(self.mention_help(ref, "record"))}</small>'
@@ -320,7 +324,7 @@ class LivePages:
                 'aria-labelledby="c-rec-h"><h2 id="c-rec-h">Comments</h2>'
                 + self._held_replies_html(ref)
                 + (threads(opened) if opened else "")
-                + ('<p class="muted c-none">No comments yet. Write one below.</p>' if not items else "")
+                + ('<p class="muted c-none">No comments yet.{" Write one below." if form else ""}</p>' if not items else "")
                 + (f'<details><summary>Resolved ({len(done)})</summary>{threads(done)}</details>' if done else "")
                 + form + '</section>')
 
@@ -369,10 +373,11 @@ class LivePages:
             head = '<p class="muted">Suggested change to the text, waiting for a person to accept it:</p>'
         return f'<div class="c-sug" aria-label="Suggested change">{head}{change}{act}</div>'
 
-    def _thread_html(self, me, c, *, ref, url, may_write, plain="", back="") -> str:
+    def _thread_html(self, me, c, *, ref, url, may_write, plain="", back="", closed=False) -> str:
         """One comment thread: its quote, the comment, replies (an agent's marked), suggestions and the forms.
         ``back``: where its forms return to (the record page when empty). A thread stored on a file (before a comment
-        was always on the record) says which file it was about, in a muted line first, and its quote is only words."""
+        was always on the record) says which file it was about, in a muted line first, and its quote is only words.
+        ``closed``: the record is deleted, so the thread is only read."""
         nxt = f'<input type="hidden" name="next" value="{e(back)}">' if back else ""
         on = str(c.get("file") or "")
         gone = c["quote"] and not on and not self.live.anchored(c, plain)
@@ -389,9 +394,9 @@ class LivePages:
                           f'</span></p><p>{self._comment_text(r["body"], bool(r.get("outside")))}</p>'
                           f'{self._outside_note(r)}'
                           f'{self._suggestion_html(me, c, r, url=url, may_write=may_write, back=back)}'
-                          f'{self._delete_form(me, r, f"{url}/comments/{e(c["id"])}/replies/{e(r["id"])}/delete", nxt)}</li>'
+                          f'{"" if closed else self._delete_form(me, r, f"{url}/comments/{e(c["id"])}/replies/{e(r["id"])}/delete", nxt)}</li>'
                           for r in c["replies"])
-        may_resolve = c["by"] == me["id"] or may_write
+        may_resolve = (c["by"] == me["id"] or may_write) and not closed
         verb = "reopen" if c["resolved"] else "resolve"
         act = (f'<form method="post" action="{url}/comments/{e(c["id"])}/{verb}" class="inline">{nxt}'
                f'<button class="subtle">{"Reopen" if c["resolved"] else "Resolve"}</button></form>'
@@ -409,12 +414,13 @@ class LivePages:
                    # it stay words); a person's comment is plain text
                    + (self.markdown_html(c["body"], None, me) if c.get("kept") else f'<p>{self._comment_text(c["body"], bool(c.get("outside")))}</p>')
                    + self._outside_note(c)
-                   + self._delete_form(me, c, f"{url}/comments/{e(c['id'])}/delete", nxt))
+                   + ("" if closed else self._delete_form(me, c, f"{url}/comments/{e(c['id'])}/delete", nxt)))
                 + (f'<ul class="plain replies">{replies}</ul>' if replies else "")
-                + f'<details class="c-reply"><summary>Reply</summary><form method="post" '
-                  f'action="{url}/comments/{e(c["id"])}/reply" class="stack">{nxt}<label>Reply<textarea name="body" '
-                  f'rows="2" required data-at="{e(ref)}"></textarea></label><button>Reply</button></form></details>'
-                  f'{act}</li>')
+                + ("" if closed else
+                   f'<details class="c-reply"><summary>Reply</summary><form method="post" '
+                   f'action="{url}/comments/{e(c["id"])}/reply" class="stack">{nxt}<label>Reply<textarea name="body" '
+                   f'rows="2" required data-at="{e(ref)}"></textarea></label><button>Reply</button></form></details>')
+                + f'{act}</li>')
 
     DELETE_ASK = "Delete this comment? It is removed from the page; the record keeps it."
 
@@ -543,7 +549,7 @@ class LivePages:
                 cands[ref][0] = min(cands[ref][0], rank)
                 cands[ref][2] = cands[ref][2] or target
 
-        found = hub.find_key(me, q)
+        found = hub.find_listed(me, q)
         if found and found.get("ref"):  # named exactly: offered whatever kind it is, as it was named
             rec = hub.redact(me, hub.records.read(*found["ref"].split("/", 1)))
             if rec:

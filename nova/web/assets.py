@@ -1259,6 +1259,7 @@ MARK_DIR = Path(__file__).parent / "mark"
 ICON_SVG = (MARK_DIR / "nova.svg").read_text()
 
 ICONS = {
+    "deleted": '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
     "inbox": '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/>',
     "board": '<rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/>'
              '<rect x="17" y="4" width="4" height="7" rx="1"/>',

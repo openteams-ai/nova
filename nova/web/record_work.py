@@ -428,8 +428,8 @@ class RecordWork:
         reached = {to for a in acts for to, _ in a["buttons"] if to} | {to for a in acts for to in a.get("leads", ())}  # the states the steps' ways lead to
         aside = ""  # a record that goes through no stages has no strip: the move that puts it aside is a button of its own
         if rt is not None and rt.only_aside and rec and not editing:
-            offered, _ = self.move_buttons_by_state(rt, rec, screen["state"], url, screen["may"])
-            aside = "".join(b for v in offered.values() for b in v)
+            aside = "".join(f'<a class="btn danger-subtle" href="{url}/delete" data-modal>{e(m["label"])}…</a>'   # its dialog asks why
+                            for m in screen["may"] if m["to"] in rt.lifecycle["gone"])
             if hub.package_of(rec, rt) is None:   # nothing holds it: it has nowhere to be taken out of, and why is not said on every page
                 screen = {**screen, "may_not": []}
         for m in screen["may_not"]:  # a refusal that leads with what cannot be done is said as the dialog says it
