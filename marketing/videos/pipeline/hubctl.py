@@ -289,6 +289,10 @@ def main():
         h.db.atomic(h.update_record, lead, found["ref"], {**rec, "export": att})
         print(json.dumps({"exported": name}))
     elif a.cmd == "retry":
+        if a.args == ["pages"]:  # the reading of watched pages alone: due at the next tick, not 15 minutes after the last
+            h.db.set_setting("tick_last", {k: v for k, v in (h.db.get_setting("tick_last", {}) or {}).items() if k != "dms:watch-pages"})
+            print(json.dumps({"retry": ["pages"]}))
+            return
         # The wait the clock keeps after a read of the feed fails (minutes, in a real month) is over: the next tick asks again.
         state = h.db.get_setting("sbir_collect", {}) or {}
         h.db.set_setting("sbir_collect", {k: {x: y for x, y in v.items() if x != "until"} if isinstance(v, dict) else v

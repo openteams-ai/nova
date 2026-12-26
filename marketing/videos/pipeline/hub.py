@@ -232,12 +232,14 @@ class ScratchHub:
         self.log(f"[hub] the stand-in page on http://{self.reach}/")
 
     def page(self, stage: str):
-        """Move the stand-in page to a stage (rfi, draft-rfp, draft-rfp-reflowed or final-rfp), as a person publishing a change would."""
+        """Move the stand-in page to a stage (rfi, draft-rfp, draft-rfp-reflowed or final-rfp), as a person publishing a change would, and let
+        the hub's next tick read it."""
         if not self.page_port:
             raise RuntimeError("no stand-in page: serve the hub with reach=True")
         subprocess.run([self.python, str(ROOT / "marketing" / "videos" / "tools" / "watched_page.py"),
                         "--port", str(self.page_port), "--switch", stage], cwd=ROOT, check=True,
                        stdout=subprocess.DEVNULL)
+        self.ctl("retry", "pages")   # the clock reads watched pages every 15 minutes: the next tick of the scene reads this one
         self.log(f"[hub] the stand-in page is now the {stage}")
 
     def serve(self, dev: bool = True, reach: bool = False):

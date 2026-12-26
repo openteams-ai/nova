@@ -172,3 +172,28 @@ def test_a_rehearsal_loads_the_fixture_folder_a_template_names_and_a_final_build
     assert (VIDEOS / "fixtures" / "invented-sbir-template").is_dir()
     with pytest.raises(SystemExit, match="VIDEO_TEST_TEMPLATE is not set"):
         loading.plan({"load": {"template": row}}, rehearse=False, environ={})
+
+
+def test_the_page_verb_changes_the_stand_in_page_and_lets_the_next_tick_read_it(organization):
+    # the clock reads watched pages at most every 15 minutes, and a scene reads one twice within a minute (its baseline, its change)
+    import threading
+    import urllib.request
+    from pipeline import hub as kit
+    spec = importlib.util.spec_from_file_location("watched_page", VIDEOS / "tools" / "watched_page.py")
+    stand_in = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(stand_in)
+    srv = stand_in.make()
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    h = Hub(organization)
+    h.db.set_setting("tick_last", {"dms:watch-pages": "2026-12-08T13:00:00-04:00", "core:other": "2026-12-08T13:00:00-04:00"})
+    video = object.__new__(kit.ScratchHub)   # what `page` uses of it, without starting a hub
+    video.python, video.state, video.env, video.log = sys.executable, organization, dict(os.environ), lambda line: None
+    video.page_port = srv.server_address[1]
+    try:
+        video.page("draft-rfp")
+        with urllib.request.urlopen(f"http://127.0.0.1:{video.page_port}/", timeout=60) as answer:
+            assert "Topic X: Draft RFP" in answer.read().decode()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert Hub(organization).db.get_setting("tick_last", {}) == {"core:other": "2026-12-08T13:00:00-04:00"}
