@@ -2437,7 +2437,9 @@ def test_a_reviewed_pack_upgrade_takes_break_glass_away(tmp_path, monkeypatch):
     assert not hub.restrictions.may_override(M(hub, "noor"))
     assert not hub.restrictions.may_override(M(hub, "liam"))
     ev = hub.db.events.find_one({"action": "organization.upgraded"}, sort=[("seq", -1)])
-    assert any("break_glass" in str(t) for t in ev["data"]["grants_revoked"]), out
+    # that and nothing else is what the signed event says was taken away: that everyone sees the groups is Nova's own entry
+    assert {tuple(t[:2]) for t in ev["data"]["grants_revoked"]} == {("organization:main", "break_glass")}, out
+    assert ("scheme:access-groups", "viewer", "group:everyone#member") in {tuple(t) for t in hub.authz.read()}
 
 
 def test_a_pack_upgrade_checks_a_new_workflow_against_the_schemes_it_brings(tmp_path, monkeypatch):
