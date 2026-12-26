@@ -613,6 +613,7 @@ class Wopi:
                                 saver, ref, " ".join(f"@{m}" for m in ids) + " " + c["text"].replace("@", ""),
                                 anchor=f"file:{field}:{t['key']}", quote=c["text"][:500], field=field, file=sess["name"],
                                 skip_refused=True, comment=c["key"], thread=t["key"], writer=writer,
+                                follow_ups=set(present) - set(named) if c["parent"] else (),
                                 passage=c.get("passage") or t["comments"][0].get("passage") or "")
                             to = [r["member"] for r in sent]
                             self.hub.db.file_comments.insert(

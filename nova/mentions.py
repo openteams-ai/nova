@@ -214,14 +214,15 @@ class Mentions:
     # ------------------------------------------------------------------ mentioning
     def mention(self, author: dict, ref: str, text: str, *, anchor: str = "", quote: str = "", field: str = "",
                 file: str = "", cause: int | None = None, skip_refused: bool = False, source: str = "",
-                comment: str = "", thread: str = "", writer: str = "", passage: str = "") -> list[dict]:
+                comment: str = "", thread: str = "", writer: str = "", passage: str = "", follow_ups=()) -> list[dict]:
         """Record and send each mention in ``text`` (written by ``author`` on ``ref``). ``anchor`` is where it was
         written (a comment thread's id, or a field of the record); ``source`` the comment or reply it is in (so deleting that
         comment can be told to the one who is later given it); ``quote`` the passage it is about; ``file`` the name of
 the file in ``field`` it is about, when it is about a file rather than the field's text; ``comment`` and ``thread`` the
         key of the comment inside that file it was made in, and of the first comment of its thread; ``writer`` the id of the
         member who wrote the words when that is not ``author`` (who saved them), and is the one never told; ``passage`` the
-words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` characters). With
+words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` characters); ``follow_ups`` the ids told
+        of a reply in a file's thread they are in, which does not name them (as :meth:`follow_up` tells a record's). With
         ``skip_refused`` (text saved by several people at once), a member who may not read ``ref`` is left out and
         the refusal is tracked, instead of stopping the save."""
         if skip_refused:
@@ -237,7 +238,8 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                 continue
             out.append(self._send(author, ref, m, text=text, anchor=anchor, quote=quote, field=field, file=file,
                                   cause=cause, source=source, comment=comment, thread=thread,
-                                  writer=writer if writer and writer != author["id"] else "", passage=passage))
+                                  writer=writer if writer and writer != author["id"] else "", passage=passage,
+                                  follow_up=m["id"] in follow_ups))
         return out
 
     def follow_up(self, author: dict, ref: str, c: dict, reply: dict, cause: int | None = None) -> list[dict]:
@@ -290,6 +292,10 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
         mid = newid.new("mn-")
         rtype, rid = ref.split("/", 1)
         rec = hub.records.read(rtype, rid)
+        # the words around the name: all of a comment made inside a file (its first 500 characters, the quote), the
+        # instructions of a step, the start of a follow-up, else what stands beside the name in the text
+        around = (quote[:500] if comment else text.strip()[:2000 if step else 160] if (follow_up or step)
+                  else _around(text, m["id"]))
         with hub.reading_as(m):  # the title names what they may read of other records, and no more
             title = hub.short_title(rec) if rec else ref
         with self.db:
@@ -311,7 +317,7 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                    "kind": m["kind"], "by": author["id"], "anchor": anchor, "field": field, "file": file or "",
                    "comment": comment or "", "thread": thread or "", "quote": quote[:500], **({"passage": passage[:MAX_PASSAGE]} if passage else {}), **({"source": source} if source else {}),
                    **({"writer": writer} if writer else {}),
-                   "around": text.strip()[:2000 if step else 160] if (follow_up or step) else _around(text, m["id"]),
+                   "around": around,
                    **({"follow_up": True} if follow_up else {}), **({"step": step} if step else {}),
                    "at": utcnow(), "item": item_id, "run": run_id, "answered": False}
             self.db.mentions.insert(doc)

@@ -910,3 +910,14 @@ def test_an_agent_mentioned_in_a_comment_inside_the_file_saved_through_wopi_read
     # the agent holds a read grant only, so its answer cannot be written into the file: it stands on the record, saying so
     [said] = [c["body"] for c in hub.db.live_comments.find({"ref": ref}) if c["by"] == AGENT]
     assert said.startswith("It is kept in the red binder.") and "could not be written into the file" in said
+
+
+def test_the_prompt_says_where_in_the_file_the_comment_is():
+    from nova.models import reply_prompt
+    m = {"by": "rana", "ref": "Document/x", "field": "file", "file": "Plan.xlsx", "anchor": "file:file:k", "around": "Is it right?"}
+    placed = reply_prompt({"id": "a", "name": "A"}, {"mention": {**m, "passage": "sheet Rates, cell B2"}})[1]
+    assert "Their comment:\nIs it right?" in placed and "on what the context gives as the mention's passage" in placed
+    point = reply_prompt({"id": "a", "name": "A"}, {"mention": m})[1]
+    assert "on no marked words of it" in point
+    record = reply_prompt({"id": "a", "name": "A"}, {"mention": {**m, "anchor": "c-1", "file": ""}})[1]
+    assert "inside the file" not in record and "The words around your name:" in record
