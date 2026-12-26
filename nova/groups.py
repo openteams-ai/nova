@@ -14,6 +14,7 @@ from . import remarks
 
 GROUP_TYPE = "UserGroup"          # the type the records are of, under the core's ``Group`` base
 GROUP_SCHEME = "access-groups"    # who may view them: everyone; nobody writes one by hand
+GROUPS_SEEN = (f"scheme:{GROUP_SCHEME}", "viewer", "group:everyone#member")   # Nova's own entry: no overlay gives it or takes it away
 HUB = {"id": "hub", "kind": "automation", "name": "Nova"}
 
 
@@ -60,7 +61,7 @@ class GroupsMixin:
             self.db.data_classes.insert({"_id": GROUP_SCHEME, "id": GROUP_SCHEME, "name": "Groups",
                                          "description": "The records of the groups the organization defines.",
                                          "module": "", "made_by": None})
-        self.authz.write([(f"scheme:{GROUP_SCHEME}", "viewer", "group:everyone#member")])
+        self.authz.write([GROUPS_SEEN])
         if row is None:
             self._install_put(actor, "", None, "type", GROUP_TYPE, src, GROUP_TYPE)
             self._defs_reset()

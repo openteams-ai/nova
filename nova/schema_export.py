@@ -73,7 +73,8 @@ def _type() -> dict:
             "link": _list(_table(k["link"], closed=True)), "links": {"type": "object"},
             "check": _list(_table(k["check"], {"message": TEXT}, closed=True)),
             "also": {"type": "object"}, "summary": TEXT, "id": {"type": "string"}, "extends": {"type": "string"},
-            "abstract": {"type": "boolean"}, "one_file": {"type": "boolean"}}
+            "abstract": {"type": "boolean"}, "one_file": {"type": "boolean"},
+            "instead_of": {"type": "object"}}
     out = _table(k[""], root, closed=True, top=True, title="A Nova record type")
     out["required"] = ["id"]
     return out

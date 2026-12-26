@@ -166,6 +166,9 @@
     "id": {
       "type": "string"
     },
+    "instead_of": {
+      "type": "object"
+    },
     "keep": {},
     "key": {},
     "label": {},

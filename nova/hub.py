@@ -60,7 +60,7 @@ from .handover import HandOverMixin
 from .retype import RetypeMixin
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .policy import PolicyMixin
-from .groups import GroupsMixin
+from .groups import GROUPS_SEEN, GroupsMixin
 from .access_edit import AccessEditMixin
 from .leaveout import LeaveOutMixin
 from .models import default_model
@@ -3065,8 +3065,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     @staticmethod
     def _is_grant_tuple(t) -> bool:
         """Whether a tuple is one a pack's access keys give (``_grant_tuples``), not a membership, a sponsor or a
-        starter: a scheme's or an organization's power, or an exit's taker, given to a group."""
-        return bool(_group_of(t[2]) is not None and (
+        starter: a scheme's or an organization's power, or an exit's taker, given to a group. That everyone sees the
+        groups is Nova's own (``groups.GROUPS_SEEN``)."""
+        return bool(_group_of(t[2]) is not None and tuple(t) != GROUPS_SEEN and (
             (t[0].startswith("scheme:") and t[1] in SCHEME_RELATIONS.values())
             or (t[0] == "organization:main" and t[1] in ("policy_owner", "member_admin", "break_glass"))
             or (t[0].startswith("exit:") and t[1] == "taker")))
@@ -3621,7 +3622,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             rt = self._def_get("type", tid)
             wf = self._own_workflow(rt) if rt is not None else None
             problems = lifecycle_fit(rt, wf) if wf is not None else []
-            problems += self._from_problems(rt) if rt is not None else []
+            problems += self._from_problems(rt) + self._instead_of_problems(rt) if rt is not None else []
             if problems:
                 raise Invalid(f"the record type {tid} in {p.id} has problems", problems)
 
@@ -8771,9 +8772,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             return None
         event = wf.event or ""
         # about the type or one above it (a workflow about an abstract type walks each type under it), and not one
-        # that starts itself on the record events of the type or of one above it
+        # that starts itself on the record events of the type or of one above it (as one that gives way here does not)
         if not (wf.record and rt.is_a(wf.record)) \
-                or (event.startswith("record.") and rt.is_a(event.rpartition(":")[2])):
+                or (event.startswith("record.") and rt.is_a(event.rpartition(":")[2]) and not self.runs_instead(rt, wid)):
             return None
         return wid
 
@@ -9703,12 +9704,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
 
     def _members_removed(self, member: dict, rt: schema.RecordType, before: dict, after: dict) -> list[str]:
         """The ids a write takes off a scope record's member list. A scope that is limited keeps one member at least,
-        unless the writer holds an override role of its type: it would be seen by no one else."""
+        unless it lists a group or the writer holds an override role of its type: it would be seen by no one else."""
         m = reachmod.plan_of(self).scopes.get(rt.id)
         if m is None:
             return []
         was, now = reachmod._ids(before, m.path), reachmod._ids(after, m.path)
-        if was and not now and reachmod.columns(self, {"resourceType": rt.id, **after}).get("scope_closed") \
+        if was and not now and not (m.roles_path and reachmod._words(after, m.roles_path)) \
+                and reachmod.columns(self, {"resourceType": rt.id, **after}).get("scope_closed") \
                 and not self.reach(member).overrides(reachmod.plan_of(self).roots[rt.id]) \
                 and member.get("kind") != "automation":
             raise Invalid(f"{schema.a_an(self._scope_label(rt.id))} needs at least one member: "
@@ -11529,6 +11531,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         problems += [p for p in self._same_input_problems(wf) if p not in problems]
         problems += [p for p in self._linked_each_problems(wf) if p not in problems]
         problems += [p for p in self._notice_problems(wf) if p not in problems]
+        problems += [p for p in self._stand_in_problems(wf) if p not in problems]
         problems += [p for p in self._source_problems(wf) if p not in problems]
         # an agent that reads outside words writes a draft, and the workflow leads it to a person first
         problems += [p for p in web_access.problems_in(self, wf, self.web_roles()) if p not in problems]
@@ -11600,6 +11603,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                     f"(write a member's id, member:<id> or role:<role>)")
             if not str(params.get("text") or "").strip():
                 problems.append(f"{where}: text is the notice's words, and it has none")
+        return problems
+
+    def _stand_in_problems(self, wf: wfmod.Workflow) -> list[str]:
+        """A workflow a record type runs in place of another (``instead_of``) goes on being about that type and starting
+        when the other would: else a version of it would leave nobody told."""
+        problems = []
+        for rt, old in self.stands_in_for(wf.id):
+            theirs = self._active_workflow(old)
+            problems += self.stand_in_problems(rt, theirs, wf) if theirs is not None else []
         return problems
 
     def _linked_each_problems(self, wf: wfmod.Workflow) -> list[str]:

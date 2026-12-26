@@ -4,7 +4,12 @@
     "document is kept in a space (at its top) or in a folder of one, so a document is never loose, and the navigator lists the",
     "spaces, then the open space's folders and documents. A space says what it is for; what it holds is its folders and",
     "documents, not fields of it. Only a document controller makes a space or renames it: it decides where controlled",
-    "documents are kept, so it has a data class of its own (everyone reads it)."
+    "documents are kept, so it has a data class of its own (everyone reads it).",
+    "members (88): a space marked private is a scope (nova/reach.py): only the people it lists and the groups it lists reach it and",
+    "every folder, document, template and package kept in it. It only narrows: who reads documents is still the View list's to say. A",
+    "space that is not marked is open to all of them, as every space was before.",
+    "Who edits a space (the Edit list of document-spaces) marks it private and changes its lists, while the space is within their",
+    "own reach. No group reaches every private space, so one that lists nobody is refused (check): no one could open it again."
   ],
   "id": "DocumentSpace",
   "extends": "Record",
@@ -15,6 +20,19 @@
   "title": "{name}",
   "order": 9,
   "summary": "A place controlled documents are kept: a manual's procedures, a department's forms, with the folders and documents it holds.",
+  "members": {
+    "field": "people",
+    "restricted": "private",
+    "roles": "reach_roles"
+  },
+  "check": [
+    {
+      "remark": "a private space nobody is listed on would be seen by no one, and no one could open it again (no group reaches every space)",
+      "when": "record.private == true",
+      "must": "count(record.people.*) > 0 or count(record.reach_roles.*) > 0",
+      "message": "a private space says who may see it: list people or groups, or nobody could open it again"
+    }
+  ],
   "field": [
     {
       "name": "name",
@@ -28,6 +46,28 @@
       "type": "markdown",
       "max_length": 2000,
       "help": "what the space holds, and who it is for"
+    },
+    {
+      "name": "private",
+      "label": "Private",
+      "type": "boolean",
+      "help": "a private space, and everything kept in it, is seen only by the people and groups listed below; any other space is open to everyone who reads documents"
+    },
+    {
+      "name": "people",
+      "label": "Also open to",
+      "type": "member",
+      "list": true,
+      "agents": false,
+      "help": "the people who may see a private space and what is in it, besides the groups listed below"
+    },
+    {
+      "name": "reach_roles",
+      "label": "Groups that may see it",
+      "type": "choice",
+      "choices_from": "groups",
+      "list": true,
+      "help": "the groups whose members may see a private space and what is in it"
     }
   ]
 }

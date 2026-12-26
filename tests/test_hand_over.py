@@ -267,8 +267,7 @@ def test_every_place_the_organization_works_with_says_the_new_names(tmp_path, mo
     assert row["status"] == "active" and row["profile"]["skills"] == ["desk-read"] and row["version"] == 2
     assert {x["id"]: x["groups"] for x in h.workflow_lists("desk-ticket")["exits"]} == {"read-it": ["readers"], "answered": ["desk"]}
     said = h.db.events.find_one({"action": "organization.upgraded"}, sort=[("seq", -1)])["data"]
-    changed = [t for t in said["grants_added"] + said["grants_revoked"] if t[0] != "scheme:access-groups"]   # (Nova's own: written again)
-    assert changed == []   # nobody's access changed: the lists have new names
+    assert said["grants_added"] == [] and said["grants_revoked"] == []   # nobody's access changed: the lists have new names
     assert {t[0] for t in h.authz.read() if t[0].startswith("exit:")} == {
         "exit:desk-ticket/read-it", "exit:desk-ticket/answered", "exit:north-weekly/looked-at"}
     prefs = h.db.members.get("lee")["prefs"]
@@ -432,6 +431,67 @@ def test_a_change_that_waits_under_an_old_name_is_settled_first(tmp_path, module
         h.upgrade_pack(M(h, "lee"))
     assert any(says in p for p in exc.value.problems)
     assert everything(h) == before and "north.desk-count" in h.pack.actions
+
+
+def started(tmp_path, room=None):
+    """Northside on version 1 of its overlay, whose own text of the Room type is ``room`` (None: it replaces none)."""
+    d = overlay(tmp_path, 1, OLD, ["rooms"])
+    (d / "types" / "Room.json").unlink()
+    if room is not None:
+        put(d, "types", room, OLD)
+    h = Hub(tmp_path / "own", pack=str(d))
+    h.install(str(d))
+    return Hub(tmp_path / "own")
+
+
+def test_a_replacement_nobody_approved_is_settled_first(tmp_path, modules_dir):
+    """The overlay named it as a replacement, but that text was only ever proposed: the module's is in force, nothing is
+    given back, and the proposal would wait for ever."""
+    h = started(tmp_path)
+    h.propose("type", M(h, "lee"), remarks.dumps({**ROOM, "label": "Office"}))
+    assert h.overlay_overrides() == []
+    with pytest.raises(Invalid) as exc:
+        hand_over(tmp_path, modules_dir, tmp_path / "own")
+    assert exc.value.problems == ["version 2 of the type Room waits for approval: approve or decline it first"]
+    h.withdraw(M(h, "lee"), "type", "Room", 2, "Not needed")
+    _, out = hand_over(tmp_path, modules_dir, tmp_path / "own")
+    assert out["handed_over"]["modules"]["desk"]["took"]
+
+
+PRIVATE = {**ROOM, "members": {"field": "people", "restricted": "private"}, "field": [
+    *ROOM["field"], {"name": "private", "label": "Private", "type": "boolean"},
+    {"name": "people", "label": "Open to", "type": "member", "list": True}]}
+
+
+@pytest.mark.parametrize("same", [False, True])
+def test_a_private_record_is_never_opened_by_giving_its_type_back(tmp_path, modules_dir, same):
+    if same:   # the module has private rooms too
+        put(modules_dir / "rooms", "types", PRIVATE, NEW)
+    h = started(tmp_path, {**PRIVATE, "summary": "A room of ours."})
+    room = h.create_record(M(h, "lee"), "Room", {"name": "Blue", "private": True, "people": ["lee"]})
+    ref = f"Room/{room['id']}"
+    with pytest.raises((Denied, NotFound)):
+        h.read_record(M(h, "kai"), ref)
+    before = h.db.records.get(ref)
+    if same:
+        h, _ = hand_over(tmp_path, modules_dir, tmp_path / "own")
+        assert h.overlay_overrides() == []
+    else:
+        with pytest.raises(Invalid) as exc:
+            hand_over(tmp_path, modules_dir, tmp_path / "own")
+        assert ["the rooms module's type Room does not say the same as the one in force here about who sees its records (members)" in p
+                for p in exc.value.problems] == [True]
+        h = Hub(tmp_path / "own")
+    assert h.db.records.get(ref) == before
+    with pytest.raises((Denied, NotFound)):
+        h.read_record(M(h, "kai"), ref)
+
+
+def test_a_type_the_module_keeps_under_another_scheme_is_not_handed_over(tmp_path, modules_dir, state):
+    the_desk(modules_dir, ticket={**TICKET, "scheme": "rooms"})
+    with pytest.raises(Invalid) as exc:
+        hand_over(tmp_path, modules_dir, state, desk=True)
+    assert any("the desk module's type Ticket does not say the same" in p and "(its scheme)" in p for p in exc.value.problems)
 
 
 def test_a_module_nobody_reviewed_is_not_brought_in_by_the_overlay(tmp_path, modules_dir, state):

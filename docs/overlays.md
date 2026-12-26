@@ -657,8 +657,9 @@ link to a workflow, view or skill under its old id still opens it.
 
 **It is refused, before anything is written**, while a change to one of these definitions, to an agent's skills or to an
 access list waits for approval (decide it first), when the module already uses an id for something else, when a workflow
-under way names something the module does not have, and when the organization itself changed a replaced definition that is
-to be given back.
+under way names something the module does not have, when the organization itself changed a replaced definition that is
+to be given back, and when the module's text of a type says something else about who sees its records (its `scheme`,
+`members` or `access`, or a field's `scheme`): the hand-over never opens a record to somebody who could not see it.
 
 **Order of work.** The module's code is reviewed by a policy owner like any module's (`nova module review matters`). **Stop Nova
 before the upgrade and start it again after**: a server that is running still holds the code and the names from before. Keep an
@@ -1311,6 +1312,41 @@ as the person it is) keeps its id, its key (when the new type has the same) and 
 with a key of its own, it is given that key, and its old key still finds it. Into another family, it is given its new
 type's key, and a numbered record is not moved.
 
+### A kind's own workflow in place of its parent's: `instead_of`
+
+A change to a record is also a change to a record of each type its own extends: a workflow that starts on
+`record.updated:Notice` starts for a by-law too, when `Bylaw` extends `Notice`. That is what most kinds want. A kind that
+has a workflow of its own for the same event would start both, and its people would get two tasks. It says which one its own
+runs in place of:
+
+```json
+{
+  "id": "Bylaw",
+  "extends": "Notice",
+  "instead_of": { "notice-changed": "bylaw-changed" }
+}
+```
+
+The first is a workflow that starts on an event of a type this one extends (`record.updated:Notice`, or an event from
+outside about a `Notice`). The second is about this type (`"record": "Bylaw"`) and starts on the same event of it
+(`record.updated:Bylaw`, or that same event from outside); the workflow that walks the type's own records may be named too. For by-laws, and for the kinds under them:
+
+- the first is not started, by an event, by its schedule or by a step of another workflow (`workflow.start`): the second
+  is, where it listens; a step that starts the first starts the second;
+- a record's page, Start, the API and MCP do not offer the first, and starting it by hand is refused in words;
+- a run of the first already under way goes on to its end.
+
+A `Notice` that is no by-law starts what it always did, and a type that says nothing behaves as before: both start. A kind under `Bylaw` keeps what it says, and may
+put its own workflow in place of either one. Until the second is in force the first goes on starting, so somebody is
+always told.
+
+A name that is no workflow, a first that starts on no event of a type above, or a second that is about another type or does not
+start on that event is refused in words when the module is installed or upgraded and when the type is approved; so is a change to the
+second that would stop it starting, and retiring it or leaving it out while the type names it. A first that the organization leaves out or
+retired has given way already. The page of each workflow and of the type say which runs. A module uses it for a kind it adds
+under another module's type, whose workflows it can never change; an overlay may use it, or replace a workflow by its id.
+Core 1.94.
+
 ### A workflow chosen by a scope record
 
 A type's workflow need not be one for all its records. `"workflow": {"id": "<default>", "from": "<reference field>.<choice
@@ -1400,8 +1436,8 @@ View list, and membership grants nothing by itself.
 The scope's `field` is a member field (`list`: true), `override` names the groups that reach every record of this type,
 and `restricted` is an optional boolean field: only a record with it true is limited. `roles` (core 1.30) is an optional
 field (a list of words, `"people": true`) of each scope record that lists groups reaching that record alone: the
-override of one record, where `override` is the override of every record of the type. A private space that lists the
-SBIR groups is reached by them and a private space that lists none stays private to the people it lists. The access
+override of one record, where `override` is the override of every record of the type. A private document
+space (dms 88) that lists a group is reached by it, and one that lists none stays private to the people it lists. The access
 `scope` is a required reference to one scope record.
 
 - **Who sees what.** A record under a scope is seen by the members its scope record lists (people and agents, one

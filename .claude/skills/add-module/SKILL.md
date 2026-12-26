@@ -80,6 +80,9 @@ Hard rules the loader enforces (`load`, `add_module` in `nova/pack.py`):
   module added to another's definition with `"added_by"`, which is dropped where the file is read: write none. To give a type of another module keys it leaves unset (`standard`, `active`,
   `date`, `workflow`, `lifecycle`, `flag`, `flag_tones`, `number`, `unique`, `abstract`), put them in an `"also"` object
   there: never one the type already says, and two modules never open the same one (one module may do it for one type, another for another).
+- A kind under another module's type (`"extends": "WatchedPage"`) starts that module's workflows for its records too. When it
+  brings a workflow of its own for the same event, its type says `"instead_of": {"<that module's>": "<its own>"}` (core 1.94),
+  or both start.
 - A scheme or code id that already exists refuses the module, and the organization stays unchanged.
 - `"replaces_types": {"NewId": "OldId"}` in `"module"` renames a type of the module in a later version and keeps the
   records, in place (`nova/retype.py`): each new id is a type of the module and each old id one it no longer ships.
