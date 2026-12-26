@@ -1328,6 +1328,17 @@ def cmd_pack_upgrade(args):
         print("  the folder it came from has changed since the review: what was reviewed is in force; review again for "
               "the newer files")
     _say_unread(out.get("unread"))
+    given = out.get("handed_over") or {}
+    for mid, got in (given.get("modules") or {}).items():
+        if got["took"]:
+            print(f"  handed over to the {mid} module: {', '.join(got['took'])}")
+        if got["back"]:
+            print(f"  the {mid} module's own again: {', '.join(got['back'])}")
+    if given.get("retired"):
+        print(f"  still retired, as they were here: {', '.join(given['retired'])}")
+    if given.get("renamed"):
+        print(f"  {given['renamed']} renamed; {given.get('runs', 0)} run(s), {given.get('lists', 0)} access list(s) and "
+              f"{given.get('agents', 0)} agent(s) now say the new names")
     for label in out.get("added", []):
         print(f"  added, active: {label}")
     for d in out.get("proposed", []):

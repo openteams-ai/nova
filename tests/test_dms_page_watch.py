@@ -12,7 +12,7 @@ import pytest
 
 from conftest import M, give_workflow_to, item_for, tree_org
 from dmstree import doc, ref, space
-from nova import internet, mcp_client
+from nova import internet, mcp_client, remarks
 from nova.hub import Invalid
 from test_module_workflows import open_run, runs
 
@@ -269,6 +269,29 @@ def test_a_kind_that_extends_a_watched_page_is_read_by_the_tick(dms, site):
     site.stage = "Draft RFP"
     tick(h, T0 + timedelta(days=1))
     assert read(h, w)["changes"] == 1 and len(runs(h, "dms-page-changed", w)) == 1
+
+
+def test_a_kind_with_a_workflow_of_its_own_for_a_changed_page_gives_its_watcher_that_task_alone(dms, site):
+    """A kind says that its own workflow runs in place of ``dms-page-changed`` (``instead_of``): one task, in its own words, that
+    clears the same mark; a plain watched page keeps the module's."""
+    module = next(m for m in dms.pack.modules if m.id == "dms")
+    own = remarks.raw(module.workflow_sources["dms-page-changed"])
+    own.update({"id": "notice-page-changed", "title": "A regulator's notice changed", "record": "NoticePage",
+                "trigger": {**own["trigger"], "event": "record.updated:NoticePage"}})
+    got = dms.propose_together(M(dms, "rana"), [
+        {"kind": "type", "id": "NoticePage", "source": json.dumps({
+            "id": "NoticePage", "extends": "WatchedPage", "label": "Regulator's notice", "plural": "Regulator's notices", "key": "RNOT",
+            "instead_of": {"dms-page-changed": "notice-page-changed"}})},
+        {"kind": "workflow", "id": "notice-page-changed", "source": json.dumps(own)}], "the notices we follow")
+    dms.approve_together(M(dms, "amara"), got["together"])
+    plain = watch(dms, site)
+    notice = ref(dms.create_record(M(dms, "sam"), "NoticePage", {**{k: read(dms, plain)[k] for k in ("title", "address", "watcher", "about")}}))
+    baseline(dms, notice)
+    site.stage = "Draft RFP"
+    tick(dms, T0 + timedelta(days=1))
+    both = ("dms-page-changed", "notice-page-changed")
+    assert [len(runs(dms, wid, notice)) for wid in both] == [0, 1] and read(dms, notice)["awaiting"] is True
+    assert [len(runs(dms, wid, plain)) for wid in both] == [1, 0]
 
 
 def test_the_address_check_refuses_http_and_what_is_not_a_web_address(dms, site):

@@ -49,6 +49,8 @@ FUNCTIONS = {
     ("nova/history.py", "_files_to_open"): "reads the record only to ask whether a subject's directive masks its versions "
                                            "(``restrictions.mask``), as ``Hub._reads_file_in`` does; ``history_rows`` has already refused "
                                            "a viewer out of reach or without the type's scheme before any build, and only blob ids come back",
+    ("nova/handover.py", "_rename_in_work"): "an overlay upgrade renames a workflow it hands over: it reads which workflow each "
+                                             "record follows, to write the new name, and shows nothing to anyone",
     ("nova/retype.py", "retype_records"): "an approved module upgrade renames a type: it rewrites every record of "
                                           "the old type in place; nothing is returned to a member",
     ("nova/retype.py", "_retype_type"): "moves one type's records to the new type id in batches, for the upgrade; "

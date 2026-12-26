@@ -201,6 +201,8 @@ What an overlay says:
   (`Hub.propose_setting`); a key of the table that no field names stays as the overlay writes it, and what was approved stays on
   top of the overlay's table (`organization_local`). A group may say `"people_only": true`: an agent or a service is refused it; or `"agents_only": true`: a person is refused it (the people page does not offer it to one). Late work of such a group is still taken over by a person of the group its step passes it up to (`escalate_to`). Both together is a problem in the pack.
 - **Words for a module**: `types.<TypeId>` (below).
+- **Handing over to a module**: `hand_over` names definitions of the overlay's own that a module brings now
+  ("Handing definitions over to a module" below).
 - **Leaving out of a module**: `leave_out` names workflows (and the types and views that exist only for them) of the modules it
   uses that this organization never installs (below).
 - **Connectors**: `"connectors": ["mailbox"]`, or `"connectors": {"mailbox": {...}}` with the connector's settings (below).
@@ -618,6 +620,64 @@ overlay's list that was brought back here stays in use, and an overlay upgrade n
 says the same simply makes the change redundant, and it is dropped). The overlay's own entries show, under **Workflows**, **Record
 types** and **Views** (Define), as *Not used here*, *from the organization's pack*, with a button to use one again; what was
 said here shows as *set here*. A module upgrade does not propose what is not used here, however it was said.
+
+### Handing definitions over to a module (`hand_over`)
+
+Sometimes what one organization wrote for itself turns out to be worth sharing: its types, workflows, skills and views move
+into a module, and its overlay requires that module instead of holding the files. `hand_over` in the overlay's `pack.json`
+(core contract 1.94) says which definitions the module brings now, so that the organization keeps its records and the work
+under way. A list, one table for each module:
+
+```json
+"requires": ["dms", "matters"],
+"hand_over": [
+  {"to": "matters",
+   "types": ["Matter", "MatterNote"],
+   "schemes": ["matters"],
+   "names": {"acme-matter-": "matters-", "acme.matter-": "matters."}},
+  {"to": "dms", "types": ["DocumentSpace"], "workflows": ["dms-page-changed"]}
+]
+```
+
+- `names` says how ids begin now: `acme-matter-review` becomes `matters-review` when the module has it under that name.
+  Every workflow, skill, block and view it renames is handed over without being listed. A record type keeps its id, so
+  records, keys, signatures and links are not touched.
+- `types`, `workflows`, `skills`, `blocks` and `views` name what is handed over **without** a new name. `schemes` are the access
+  schemes the module defines now; the organization's lists on them stay.
+- A module the organization already runs can be named too: that gives back a definition the overlay had replaced (the second
+  table above), and the module's own text is in force again.
+
+**What the upgrade does.** `nova overlay review` and `upgrade`, by two policy owners, as for any overlay upgrade, all of it in one
+transaction: it installs the module, renames every version of what is renamed (version numbers stay, each version's seal is
+checked before and written anew after, and the text as it was approved is kept beside it), and says the new names in runs and
+their work, access lists, agents' skills and settings. Runs under way go on at the step and the version they were at. Then the
+module's text is put in force. Where the organization had changed a definition itself, its own text stays in force and the
+module's is proposed; what it had retired stays retired. History is not rewritten: the track says the old names, and a
+link to a workflow, view or skill under its old id still opens it.
+
+**It is refused, before anything is written**, while a change to one of these definitions, to an agent's skills or to an
+access list waits for approval (decide it first), when the module already uses an id for something else, when a workflow
+under way names something the module does not have, when the organization itself changed a replaced definition that is
+to be given back, and when the module's text of a type says something else about who sees its records (its `scheme`,
+`members` or `access`, or a field's `scheme`): the hand-over never opens a record to somebody who could not see it.
+
+**Order of work.** The module's code is reviewed by a policy owner like any module's (`nova module review matters`). **Stop Nova
+before the upgrade and start it again after**: a server that is running still holds the code and the names from before. Keep an
+export from before the upgrade. `hand_over` can stay in the overlay afterwards: what was handed over once is not handed over
+again, and an organization that starts with the new overlay has nothing to hand over.
+
+#### Groups a module names (`needs_groups`)
+
+A module defines no groups, but its code or its skills may have to name some. It lists them in `module.json`, and an
+organization that installs it defines a group under each of these ids, with a name, people and lists of its own:
+
+```json
+"module": {"id": "matters", "needs_groups": [
+  {"id": "reviewers", "name": "Reviewers", "description": "Review a matter before it is closed.", "people_only": true}]}
+```
+
+`people_only` and `agents_only` are optional. Installing the module, and reading an overlay that requires it, is refused in words
+that name the group, what it is for and which module needs it, until the organization has it.
 
 #### Dropping a workflow the overlay itself defines
 
@@ -1252,6 +1312,41 @@ as the person it is) keeps its id, its key (when the new type has the same) and 
 with a key of its own, it is given that key, and its old key still finds it. Into another family, it is given its new
 type's key, and a numbered record is not moved.
 
+### A kind's own workflow in place of its parent's: `instead_of`
+
+A change to a record is also a change to a record of each type its own extends: a workflow that starts on
+`record.updated:Notice` starts for a by-law too, when `Bylaw` extends `Notice`. That is what most kinds want. A kind that
+has a workflow of its own for the same event would start both, and its people would get two tasks. It says which one its own
+runs in place of:
+
+```json
+{
+  "id": "Bylaw",
+  "extends": "Notice",
+  "instead_of": { "notice-changed": "bylaw-changed" }
+}
+```
+
+The first is a workflow that starts on an event of a type this one extends (`record.updated:Notice`, or an event from
+outside about a `Notice`). The second is about this type (`"record": "Bylaw"`) and starts on the same event of it
+(`record.updated:Bylaw`, or that same event from outside); the workflow that walks the type's own records may be named too. For by-laws, and for the kinds under them:
+
+- the first is not started, by an event, by its schedule or by a step of another workflow (`workflow.start`): the second
+  is, where it listens; a step that starts the first starts the second;
+- a record's page, Start, the API and MCP do not offer the first, and starting it by hand is refused in words;
+- a run of the first already under way goes on to its end.
+
+A `Notice` that is no by-law starts what it always did, and a type that says nothing behaves as before: both start. A kind under `Bylaw` keeps what it says, and may
+put its own workflow in place of either one. Until the second is in force the first goes on starting, so somebody is
+always told.
+
+A name that is no workflow, a first that starts on no event of a type above, or a second that is about another type or does not
+start on that event is refused in words when the module is installed or upgraded and when the type is approved; so is a change to the
+second that would stop it starting, and retiring it or leaving it out while the type names it. A first that the organization leaves out or
+retired has given way already. The page of each workflow and of the type say which runs. A module uses it for a kind it adds
+under another module's type, whose workflows it can never change; an overlay may use it, or replace a workflow by its id.
+Core 1.94.
+
 ### A workflow chosen by a scope record
 
 A type's workflow need not be one for all its records. `"workflow": {"id": "<default>", "from": "<reference field>.<choice
@@ -1341,8 +1436,8 @@ View list, and membership grants nothing by itself.
 The scope's `field` is a member field (`list`: true), `override` names the groups that reach every record of this type,
 and `restricted` is an optional boolean field: only a record with it true is limited. `roles` (core 1.30) is an optional
 field (a list of words, `"people": true`) of each scope record that lists groups reaching that record alone: the
-override of one record, where `override` is the override of every record of the type. A private space that lists the
-SBIR groups is reached by them and a private space that lists none stays private to the people it lists. The access
+override of one record, where `override` is the override of every record of the type. A private document
+space (dms 88) that lists a group is reached by it, and one that lists none stays private to the people it lists. The access
 `scope` is a required reference to one scope record.
 
 - **Who sees what.** A record under a scope is seen by the members its scope record lists (people and agents, one
