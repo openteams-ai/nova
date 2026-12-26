@@ -787,13 +787,15 @@ class AgentRunner:
 
     @staticmethod
     def _no_plan_why(got: list[dict]) -> str:
-        """Why a step's agent made no edit, in Nova's words: what the hub said of the last read or plan it refused (a plan that
-        did not fit says its problems), else that it made no plan. The model's own words are never used."""
-        last = next((r for r in reversed(got) if r.get("error") and str(r.get("text") or "").strip()), None)
+        """Why a step's agent made no edit, in Nova's words: what the hub said of the last plan it refused (one that did not fit
+        says its problems), else that it made none, and what stopped it. What a refused read said is written for the model
+        and is not repeated; the model's own words are never used."""
+        last = next((r for r in reversed(got) if r["tool"] == "edit_file" and r.get("error")), None)
         if last is None:
-            return "I made no edit plan."
+            return {"spent": f"I used all {srcs.MENTION_CALLS} of my calls and made no edit plan.",
+                    "refused": "a read I asked for was refused, so I made no edit plan."}.get(getattr(got, "stopped", ""), "I made no edit plan.")
         text = " ".join(str(last["text"]).split()).replace("@", "")
-        if last["tool"] == "edit_file" and text.startswith("the plan has problems:"):
+        if text.startswith("the plan has problems:"):
             text = "my plan did not fit: " + text.removeprefix("the plan has problems:").split(". Send the whole plan")[0].strip()
         return text[:400].rstrip(".") + "."
 
