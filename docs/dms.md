@@ -333,6 +333,12 @@ The sources are kept in the file, not on the record: a custom XML part (namespac
 and the picture is found by its name, since an office program renumbers the ids when it saves. A source whose picture was
 deleted is dropped at the next fill.
 
+**A revision draws a figure again from its source.** `dms.document-fields` (and the provider `dms-document-fields`) gives, beside a
+Word draft's fields, `figures`: what each figure the draft shows was drawn from, by its field's tag, as `dms.fill-document`
+takes it. Whoever revises the document changes the source and gives it back. The new figure takes the old one's place, and the
+old picture's file leaves the document with it, unless something else in the file still shows that picture: the office editor
+keeps one file for pictures that look the same.
+
 **Whoever approves is told which figures were drawn.** Above the decision, the approval of a document, and of a package, says each
 figure Nova drew for this revision: its caption as the page has it, what it is (a diagram, a chart, a drawing), the field it is
 under, and "drawn again" where the revision in force had one there. A figure is new when the file last released does not show

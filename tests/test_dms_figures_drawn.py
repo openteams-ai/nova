@@ -1,5 +1,6 @@
 """Whoever approves a document, or a package of them, is told which figures Nova drew for the revision they decide on, above the
-decision: read from the file as it is and from the file last released, with nothing kept on a record. Invented documents; the drawing needs no Collabora (the SVG alone goes in)."""
+decision: read from the file as it is and from the file last released, with nothing kept on a record. And a revision draws a figure
+again from the source its file kept. Invented documents; the drawing needs no Collabora (the SVG alone goes in)."""
 from conftest import M, item_for
 from dmstree import decide, doc, package, ref, space
 from test_dms_fill_figures import GANTT, alone, brief, caption, data_of, draft, fill, figure_under, lib, rich, svg_fig, svgs, xml_of
@@ -129,3 +130,25 @@ def test_the_decision_s_dialog_shows_them_above_the_decision(tree, fake, server)
     item = item_for(hub, open_run(hub, "dms-document", ref_), "approve")
     code, page = call(server, "GET", f"/items/{item}/decide?outcome=approve", token(hub, "amara"))
     assert code == 200 and "Figure 1. The route (a drawing under Approach)" in page
+
+
+def test_a_revision_draws_a_figure_again_from_the_source_its_file_kept(tree, fake):
+    """Undo: do not give back the source and there is nothing to change but the picture."""
+    hub = tree
+    fake()
+    ref_ = draft(hub, words_only())
+    fill(hub, ref_, figures={"approach": svg_fig("one", "The route"), "schedule": CHART})
+    send(hub, ref_)
+    approve(hub, ref_)
+    revise(hub, ref_)
+    run = {"id": "r", "record": ref_, "workflow_id": "w", "version": 1, "title": "t"}
+    fields = lambda: lib(hub).templates.act_document_fields(hub.engine, run, None, {}, None)   # noqa: E731
+    held = fields()["figures"]
+    assert set(held) == {"approach", "schedule"} and held["approach"] == svg_fig("one", "The route")
+    new = {**held["approach"], "source": held["approach"]["source"].replace(">one<", ">two<")}
+    fill(hub, ref_, figures={"approach": new})
+    data = data_of(hub, ref_)
+    assert fields()["figures"] == {**held, "approach": new} and caption(hub, data, "approach") == "Figure 1. The route"
+    assert len(svgs(data)) == 2 and sum(">two<" in s for s in svgs(data)) == 1 and not any(">one<" in s for s in svgs(data))
+    fill(hub, ref_, values={"approach": "By rail.", "schedule": "Nine weeks."})
+    assert "figures" not in fields()

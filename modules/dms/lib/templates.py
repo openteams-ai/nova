@@ -1010,7 +1010,9 @@ provide_document_fields.per_visit = True
 
 
 def act_document_fields(engine, run, step, params, actor):
-    """``dms.document-fields``: the draft's own fields and its words, for whoever supplies the values."""
+    """``dms.document-fields``: the draft's own fields and its words, for whoever supplies the values. ``figures``, when Nova drew
+    any that it shows: what each was drawn from, by its field's tag, as ``dms.fill-document`` takes it, so whoever revises the
+    document changes a figure's source and gives it back to be drawn again."""
     doc, data = _own(engine.hub, params.get("document") or run.get("record"))
     defs = lib.package_fields.definitions_of_document(engine.hub, doc)   # noqa: F821 - dms 66: the package's template defines its fields
     sources = lib.package_fields.still_filled(engine.hub, f"{doc['resourceType']}/{doc['id']}", doc)   # noqa: F821
@@ -1020,6 +1022,8 @@ def act_document_fields(engine, run, step, params, actor):
         got = read_slide_fields(data, True, sources, defs)
     else:
         got = read_fields(data, "docx", True, sources, defs)
+        if (held := lib.word_figures.sources(lib.word_figures.tidy(data))):   # noqa: F821
+            got["figures"] = {e["tag"]: {k: e[k] for k in ("kind", "source", "caption")} for e in held}
     got["form"] = [*got["form"], {"name": SHOWN, "label": "File the form was read from", "type": "string", "hidden": True,
                                   "default": doc["file"]["blob"]}]
     got["summary"] = (f"{engine.hub.short_title(doc)} has {len(got['fields'])} field(s) to fill"
