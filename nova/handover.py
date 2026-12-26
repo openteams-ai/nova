@@ -135,6 +135,7 @@ class HandOverMixin:
             here = to in self.installed_modules()
             m = next(x for x in (self.pack.modules if here else p.modules) if x.id == to)
             found = self._to_hand_over(entry, m, here)
+            h.named |= {(kind, did) for kind, key in KIND_KEYS.items() for did in entry[key]}   # (of an entry with nothing left to do too)
             if not any(found.values()):
                 continue   # done by an earlier upgrade, or never had here
             if here and (state := self.module_status(to))["state"] != "running":   # its text here may be one nobody reviewed
@@ -143,7 +144,6 @@ class HandOverMixin:
             if not here:
                 m, extra = self._module_to_install(actor, m, p, alone)
                 h.install.append((m, extra))
-            h.named |= {(kind, did) for kind, key in KIND_KEYS.items() for did in entry[key]}
             names = self._names_of(entry, m)
             h.names.update(names)
             starts += list(entry["names"])
@@ -273,9 +273,11 @@ class HandOverMixin:
         return out
 
     def _changed_since(self, h: HandOver, kind: str, did: str, row: dict | None) -> bool:
-        """Whether the organization runs something other than what its overlay shipped (nothing to compare with counts as so)."""
+        """Whether the organization runs something other than what its overlay shipped (nothing to compare with counts as so).
+        Both are read with the new names, so it says the same before the renames and after."""
         shipped = h.texts.get((kind, did))
-        return bool(row) and (shipped is None or not remarks.same_meaning(self._own_text(row["source"], ""), self._own_text(shipped, "")))
+        return bool(row) and (shipped is None or not remarks.same_meaning(
+            self._own_text(text_swap(h.names)(row["source"]), ""), self._own_text(shipped, "")))
 
     # ------------------------------------------------------------------ within the upgrade's transaction
     def _hand_over_names(self, actor: dict, h: HandOver, p: packmod.Pack) -> None:
