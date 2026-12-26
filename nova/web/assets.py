@@ -1143,9 +1143,9 @@ flex-wrap:wrap;gap:8px 12px;align-items:center;box-shadow:var(--shadow-overlay)}
 .fb-module{border-top:1px solid var(--border);padding-top:8px;margin-top:8px}.fb-module h3{font-size:14px;margin:0 0 4px}
 .fb-mod-fields{margin:0 0 8px;padding-left:16px}.fb-mod-fields li{margin:2px 0}
 .fb-module pre.code{max-height:240px;overflow:auto;font-size:12px}
-.fb-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-.fb-head h2,form.fb h2.fb-h{margin:8px 0 0;font-size:16px;line-height:20px}
+form.fb h2.fb-h{margin:8px 0 0;font-size:16px;line-height:20px}
 form.fb h3.fb-h3{margin:4px 0 0;font-size:14px}
+#type-draft~.card .actions{margin-top:12px}
 .fb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:8px 12px;align-items:start}
 .fb-grid>.field{margin:0}.fb-req{align-self:end;padding-bottom:6px}
 .fb-fd{border:1px solid var(--border);border-radius:var(--radius);padding:4px 12px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;scroll-margin-top:72px}
