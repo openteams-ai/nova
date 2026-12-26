@@ -218,7 +218,7 @@ def test_the_agents_token_is_for_one_edit_and_ends_with_it(stage, monkeypatch):
 
 def test_a_seat_that_has_left_releases_its_lock_and_does_nothing_else(stage):
     """Collabora unlocks with the seat's token after the seat has left, when the edit is over. Refused, the lock would stand and
-    the next seat would be given the file read only. Undo: drop the ``UNLOCK`` branch in ``Wopi.handle`` and this fails."""
+    the next seat would be given the file read only. Undo: drop the ``UNLOCK`` answer in ``Wopi._seat_gone`` and this fails."""
     hub, w, host, ref, row = stage
     ed = ce.Coedit(w).allow(row["id"])
     w.db.update({"_id": ed.sess["_id"]}, {"$set": {f"coedit.{ed.id}": {"mention": row["id"], "by": AGENT}}})
@@ -233,9 +233,47 @@ def test_a_seat_that_has_left_releases_its_lock_and_does_nothing_else(stage):
     w.db.update({"_id": ed.sess["_id"]}, {"$unset": {f"coedit.{ed.id}": ""}})        # the seat has left
     assert [call(op, **{"x-wopi-lock": "seat"}) for op in ("LOCK", "REFRESH_LOCK", "PUT_USER_INFO")] == [403, 403, 403]
     assert call("PUT", contents=True) == 403
-    assert call("UNLOCK", **{"x-wopi-lock": "another"}) == 409 and w.db.get(ed.sess["_id"])["lock"]
-    assert call("UNLOCK", **{"x-wopi-lock": "seat"}) == 200 and w.db.get(ed.sess["_id"])["lock"] is None
+    held = lambda: w._lock_of(w.db.get(ed.sess["_id"]))  # noqa: E731
+    assert call("UNLOCK", **{"x-wopi-lock": "another"}) == 409 and held()
+    assert call("UNLOCK", **{"x-wopi-lock": "seat"}) == 200 and not held()
+    # its last save is refused, and takes the lock with it: only the one it names, and only the save Collabora closes the file with
+    lock = lambda: w.db.update({"_id": ed.sess["_id"]}, {"$set": {"lock": {"id": "seat", "exp": "9999", "by": AGENT}}})  # noqa: E731
+    leaving = {"x-cool-wopi-isexitsave": "true", "x-wopi-lock": "seat"}
+    lock()
+    for kept in ({**leaving, "x-wopi-lock": "another"}, {**leaving, "x-cool-wopi-isexitsave": "false"}):
+        assert call("PUT", contents=True, **kept) == 403 and held()
+    assert call("PUT", contents=True, **leaving) == 403 and not held()
+    # an agent switched off in the middle: the same, though nothing else is answered
+    lock()
+    hub.set_status(hub.member(hub.member(AGENT)["sponsor"]), AGENT, "disabled", "test")
+    assert call("REFRESH_LOCK", **{"x-wopi-lock": "seat"}) == 401 and held()
+    assert call("PUT", contents=True, **leaving) == 401 and not held()
+    lock()
+    assert call("UNLOCK", **{"x-wopi-lock": "seat"}) == 200 and not held()
     assert len(versions(hub, ref)) == 1
+
+
+@pytest.mark.parametrize("ends", ["nothing applied", "switched off"])
+def test_an_edit_that_saved_nothing_leaves_the_file_free_for_the_next_person(stage, ends):
+    """The seat leaves a session it has changed (track changes on and off, steps undone) and nobody else is in: Collabora saves it
+    on the way out with the seat's token, is refused, and gives the file up without unlocking. Nova lets go of the lock itself; kept,
+    whoever opened the file in the next half hour had it read only, and no move on the record's page went through (its save first
+    failed). Undo: drop ``_seat_gone`` from ``Wopi.handle`` and this fails."""
+    hub, w, host, ref, row = stage
+    if ends == "switched off":
+        res = Switch(w).edit(row["id"], {"steps": [replace(), {"op": "insert", "after": "Badges", "text": "!"}]})
+        assert "switched off" in res["stopped"]
+    else:
+        res = ce.Coedit(w).edit(row["id"], {"steps": [replace("nothing like this", "x")]})
+        assert res["applied"] == 0
+    assert not res["saved"]
+    sess = w.db.find({"ref": ref})[0]
+    end = time.monotonic() + 30
+    while w._lock_of(w.db.get(sess["_id"])) and time.monotonic() < end:
+        time.sleep(0.1)
+    assert not w._lock_of(w.db.get(sess["_id"]))
+    text, track = words_now(w, hub, ref)              # the next person reads what was there, and can edit it
+    assert OLD in text and track is False and len(versions(hub, ref)) == 1
 
 
 def test_a_step_that_does_not_match_is_reported_and_not_guessed(stage):
@@ -299,6 +337,7 @@ def test_a_switched_off_agent_stops_at_the_next_check_and_what_it_made_is_taken_
         assert "switched off" in res["stopped"] and not res["saved"] and [s["applied"] for s in res["steps"]] == [True]
         assert len(versions(hub, ref)) == 1                                  # no version, the agent's or another's
         assert [e["data"]["kind"] for e in events(hub, "coedit.stopped")] == ["switched off"]
+        assert [e["data"]["applied"] for e in events(hub, "coedit.stopped")] == [1] and res["applied"] == 1   # the one step made before it stopped
         assert not events(hub, "coedit.saved")
         text, track = words_now(w, hub, ref)
         assert OLD in text and NEW not in text and track is False            # the person's session holds the words as they were
@@ -316,6 +355,40 @@ def test_an_edit_that_runs_out_of_time_stops_the_same_way(stage):
     res = Slow(w).edit(row["id"], {"steps": [replace(), {"op": "comment", "on": "Badges", "text": "c"}]})
     assert "time" in res["stopped"] and not res["saved"] and len(versions(hub, ref)) == 1
     assert [e["data"]["kind"] for e in events(hub, "coedit.stopped")] == ["time"]
+
+
+def test_a_file_collabora_is_just_closing_is_asked_for_again_until_it_has_closed(monkeypatch):
+    """The last who had the file open left a moment ago: Collabora refuses whoever joins until it has closed it (its own page asks
+    again), and an agent asked as someone closes their tab is that quick. Undo: join only once and the first half fails."""
+    asked, closing = [], [2]
+    class Clock:                       # the module's own clock: only its sleeps move it
+        now = 0.0
+        def monotonic(self):
+            return self.now
+        def sleep(self, seconds):
+            self.now += seconds
+    class Cool:
+        def __init__(self, url, **_):
+            asked.append(url)
+            self.says = ["error: cmd=load kind=docunloading"] if closing[0] else ['status: {"type":"spreadsheet"}']
+            closing[0] = max(0, closing[0] - 1)
+        def send(self, line):
+            pass
+        def recv(self, seconds):
+            if not self.says:
+                raise ce.coolws.Closed("closed by the other side")
+            return self.says.pop(0)
+        def close(self):
+            pass
+    monkeypatch.setattr(ce.coolws, "Socket", Cool)
+    monkeypatch.setattr(ce, "time", Clock())
+    sock = ce.CoolSocket("http://cool.example", "http://nova.example", deadline=600)
+    sock.join("http://nova.example/wopi/files/f?access_token=t")
+    assert len(asked) == 3 and len(set(asked)) == 1 and sock.kind == "spreadsheet" and ce.time.now == 2 * ce.JOIN_AGAIN
+    closing[0] = 10 ** 9                        # one that never closes is given up when the time to join has run out, in words
+    with pytest.raises(ce.Stopped) as exc:
+        ce.CoolSocket("http://cool.example", "http://nova.example", deadline=600).join("http://nova.example/wopi/files/f")
+    assert "still closing the document" in exc.value.why and ce.time.now == 2 * ce.JOIN_AGAIN + ce.JOIN_SECONDS
 
 
 def open_person(hub, w, ref, turn_track_on=False):

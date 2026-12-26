@@ -359,6 +359,23 @@ def test_a_file_row_names_both_files_with_their_sizes_linked_and_both_download(y
         status, body = call(web, "GET", f"/records/{ref}/files/{blob}", token(hub, "ann"))
         assert status == 200 and body in ("first photo", "second photo")
     assert row.index("dock-one.jpg") < row.index("dock-two.jpg")   # before, then after
+    assert "Version 3" not in row                                  # the names tell them apart
+
+
+def test_a_file_saved_again_under_its_name_says_which_version_it_is_on_the_page_and_in_the_csv(yard, web):
+    """A save in Collabora keeps the file's name: both cells would read alike."""
+    hub = yard
+    one = hub.add_file(ann(hub), "Entry", b"first photo", "dock.jpg", "image/jpeg")
+    two = hub.add_file(ann(hub), "Entry", b"second photo", "dock.jpg", "image/jpeg")
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"photo": one})
+    hub.update_record(ann(hub), ref, {"photo": two})
+    row = re.findall(r"<tr>(.*?)</tr>", table(history(web, hub, "ann", ref)), re.S)[1]
+    before, after = (row.split(f'<td class="hist-{side}">', 1)[1].split("</td>", 1)[0] for side in ("before", "after"))
+    assert f"/files/{one['blob']}" in before and "ersion" not in before
+    assert f"/files/{two['blob']}" in after and after.endswith('<br><span class="muted">Version 3</span>')
+    sheet = call(web, "GET", f"/records/{ref}/history.csv", token(hub, "ann"))[1]
+    assert ",dock.jpg,dock.jpg (version 3)," in sheet
 
 
 def test_a_file_the_viewer_may_not_open_is_named_and_not_linked(yard):

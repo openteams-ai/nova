@@ -178,8 +178,8 @@ class Wopi:
         mac = _b64(hmac.new(self.key, f"token|{body}".encode(), hashlib.sha256).digest())
         return f"{body}.{mac}", exp
 
-    def verify(self, token: str, file_id: str) -> dict | None:
-        """The token's claims, if it is ours, unexpired, and for this file; else None."""
+    def _claims(self, token: str, file_id: str) -> dict | None:
+        """What a token says, if it is ours, unexpired, and for this file; else None. Whether it still holds: :meth:`verify`."""
         body, _, mac = (token or "").partition(".")
         want = _b64(hmac.new(self.key, f"token|{body}".encode(), hashlib.sha256).digest())
         if not body or not hmac.compare_digest(mac.encode(), want.encode()):
@@ -190,7 +190,12 @@ class Wopi:
             return None
         if not isinstance(claims, dict) or claims.get("f") != file_id or claims.get("exp", 0) <= time.time() * 1000:
             return None
-        if claims.get("a"):  # an agent's edit token: a kill switch ends it at once, not at the next call that reads the member
+        return claims
+
+    def verify(self, token: str, file_id: str) -> dict | None:
+        """The token's claims, if it is ours, unexpired, and for this file; else None."""
+        claims = self._claims(token, file_id)
+        if claims and claims.get("a"):  # an agent's edit token: a kill switch ends it at once, not at the next call that reads the member
             who = self.hub.db.members.get(str(claims.get("m")))
             if not who or who.get("status") != "active":
                 return None
@@ -954,7 +959,10 @@ class Wopi:
                 return self._json(401, {"error": "the WOPI proof is not valid"})
         claims = self.verify(token, fid)
         if not claims:
-            return self._json(401, {"error": "the access token is not valid, or has expired"})
+            off = self._claims(token, fid)   # (an agent's seat, and the agent switched off since: its lock goes, no more)
+            sess = self.db.get(fid) if off else None
+            gone = self._seat_gone(off, sess, method, contents, headers) if sess else None
+            return gone or self._json(401, {"error": "the access token is not valid, or has expired"})
         sess = self.db.get(fid)
         if not sess:
             return self._json(404, {"error": "no such file"})
@@ -968,9 +976,8 @@ class Wopi:
             try:
                 acting, run_id = self._acting(member, claims, sess)
             except Denied:
-                # an agent's seat that has left: Collabora releases the lock it took with the seat's token only now
-                if claims.get("a") and method == "POST" and not contents and headers.get("x-wopi-override", "").upper() == "UNLOCK":
-                    return self._release(sess, headers)
+                if gone := self._seat_gone(claims, sess, method, contents, headers):
+                    return gone
                 raise
             if method == "GET" and not contents:
                 return self._json(200, self.check_file_info(member, claims, sess, acting))
@@ -1195,8 +1202,21 @@ class Wopi:
             self.db.update({"_id": sess["_id"]}, {"$set": {"save_result": {"ok": True, "why": ""}}})
         return self._json(200, {"LastModifiedTime": modified}, {"X-WOPI-ItemVersion": att["blob"]})
 
+    def _seat_gone(self, claims: dict, sess: dict, method: str, contents: bool, headers: dict):
+        """What Collabora still asks with the token of an agent's seat that has left, or whose agent was switched off: only now
+        does it release the lock it took with that token, and that is answered (else None: the call is refused). A session
+        the seat changed and did not save (track changes on and off, steps undone) with nobody else in it is saved on the way
+        out: that save is refused, and Collabora then gives the file up without unlocking, so the lock goes with the refusal."""
+        if not claims.get("a") or method != "POST":
+            return None
+        if contents:
+            if headers.get("x-cool-wopi-isexitsave", headers.get("x-lool-wopi-isexitsave", "")).lower() == "true":
+                self._release(sess, headers)
+            return None
+        return self._release(sess, headers) if headers.get("x-wopi-override", "").upper() == "UNLOCK" else None
+
     def _release(self, sess: dict, headers: dict):
-        """Release the lock the call names, for an agent's token whose edit is over (``handle``); refused, a kept lock would
+        """Release the lock the call names, for an agent's token whose edit is over (``_seat_gone``); refused, a kept lock would
         stand for ``LOCK_TTL`` and the next to join the file would be given it read only. Nothing is saved and no version
         is made here: a working copy left behind waits for ``settle``, as any does."""
         held = self._lock_of(sess)

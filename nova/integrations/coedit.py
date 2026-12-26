@@ -102,6 +102,7 @@ MAX_TEXT = 2000          # characters of new text or of a comment
 MAX_CELLS = 20           # cells in one added row
 EDIT_SECONDS = 120.0     # an edit, from the first join to the leave
 JOIN_SECONDS = 30.0      # the document loads (a cold one is read by Collabora first)
+JOIN_AGAIN = 0.5         # a file Collabora is just closing is asked for again after this
 SETTLE_SECONDS = 0.3     # the editor takes in a selection (a table command sent at once is dropped)
 ROW_SETTLES = (0.0, 1.0, 2.0)   # before each try at adding a row (a dropped command is sent again after a longer wait)
 CELL_SECONDS = 2.0       # the editor says which cell the search selected (it says nothing when it is the one it was in)
@@ -431,18 +432,15 @@ class CoolSocket:
         return min(left, cap)
 
     def join(self, docurl: str) -> None:
-        """Load the document as this view and wait until it has: its first ``status`` (and the state it starts in)."""
-        src = urllib.parse.quote(docurl.split("?", 1)[0], safe="")
-        scheme = "wss" if self.base.startswith("https") else "ws"
-        host = self.base.split("://", 1)[1]
-        try:
-            self.sock = coolws.Socket(f"{scheme}://{host}/cool/{urllib.parse.quote(docurl, safe='')}/ws?WOPISrc={src}&compat=/ws",
-                                      headers={"Origin": self.origin}, timeout=self._left(JOIN_SECONDS))
-            self.sock.send("coolclient 0.1")
-            self.sock.send(f"load url={docurl} accessibilitystate=false lang=en timezone=UTC deviceFormFactor=desktop")
-        except (OSError, coolws.Closed) as exc:
-            raise Stopped("socket", f"Collabora could not be joined: {exc}") from exc
-        first = self.wait(lambda m: m.startswith("status:"), JOIN_SECONDS, "the document to load")
+        """Load the document as this view and wait until it has: its first ``status`` (and the state it starts in). A file
+        Collabora is closing just then (the last who had it open left a moment ago) is refused until it has closed, so it is
+        asked for again, as Collabora's own page does."""
+        end = time.monotonic() + JOIN_SECONDS
+        while not (first := self._load(docurl)).startswith("status:"):
+            self.leave()
+            if time.monotonic() >= end:
+                raise Stopped("lost", "Collabora was still closing the document from the last time it was open")
+            time.sleep(self._left(JOIN_AGAIN))
         try:
             self.kind = str(json.loads(first[len("status:"):]).get("type") or "")
         except ValueError:
@@ -451,6 +449,22 @@ class CoolSocket:
             # the state the document is in (whether track changes are on) is told after the first status, among the rest
             self.wait(lambda m: m.startswith("statechanged: .uno:TrackChanges="), STEP_SECONDS, "the state of track changes",
                       required=False)
+
+    def _load(self, docurl: str) -> str:
+        """Connect and ask for the document: its first ``status``, or Collabora's word that it is closing the file."""
+        src = urllib.parse.quote(docurl.split("?", 1)[0], safe="")
+        scheme = "wss" if self.base.startswith("https") else "ws"
+        host = self.base.split("://", 1)[1]
+        at = self.mark()
+        try:
+            self.sock = coolws.Socket(f"{scheme}://{host}/cool/{urllib.parse.quote(docurl, safe='')}/ws?WOPISrc={src}&compat=/ws",
+                                      headers={"Origin": self.origin}, timeout=self._left(JOIN_SECONDS))
+            self.sock.send("coolclient 0.1")
+            self.sock.send(f"load url={docurl} accessibilitystate=false lang=en timezone=UTC deviceFormFactor=desktop")
+        except (OSError, coolws.Closed) as exc:
+            raise Stopped("socket", f"Collabora could not be joined: {exc}") from exc
+        return self.wait(lambda m: m.startswith("status:") or (m.startswith("error:") and "kind=docunloading" in m), JOIN_SECONDS,
+                         "the document to load", since=at)
 
     def mark(self) -> int:
         return len(self.log)
@@ -749,6 +763,7 @@ class Coedit:
                 self._save(ed, sock, result)
         except Stopped as exc:
             result["stopped"] = exc.why
+            result["applied"] = sum(1 for s in result["steps"] if s["applied"])   # (a stop in the middle of the steps: those done so far)
             if result["applied"] or done:  # what was made in the session and not saved is taken back
                 self._take_back(sock, done, track_was)
             hub.db.surviving(lambda: hub.track.append(who, "coedit.stopped", ed.ref, run_id=run,

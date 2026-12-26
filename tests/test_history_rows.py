@@ -604,3 +604,32 @@ def test_a_member_is_found_by_every_row_that_names_them_and_a_kind_of_actor_by_w
     assert ("Status", "Draft") in [(r["change"], r["after"]) for r in hers]   # her return is found
     assert {r["actor"]["kind"] for r in found("people")} == {"person"} and {r["actor"]["kind"] for r in found("automations")} == {"automation"}
     assert len(found("people")) + len(found("automations")) == len(got)
+
+
+def test_a_file_saved_again_under_its_name_is_a_row_of_its_own_saying_which_version_and_by_whom(yard, monkeypatch):
+    """What a save in Collabora does: the attachment names a new blob and keeps its name (issue #193). (A real save of comments
+    only, by an agent's seat: tests/test_coedit_authors.py.)"""
+    from nova.integrations.wopi import COMMENTED_BY, EDITED_BY
+    hub = yard
+    hub.authz.write([("group:can-all", "member", "member:yard-agent")])
+    one = hub.add_file(ann(hub), "Entry", b"first photo", "dock.jpg", "image/jpeg")
+    two = hub.add_file(ann(hub), "Entry", b"second photo", "dock.jpg", "image/jpeg")
+    three = hub.add_file(ann(hub), "Entry", b"third photo", "dock.jpg", "image/jpeg")
+    four = hub.add_file(ann(hub), "Entry", b"fourth photo", "dock.jpg", "image/jpeg")
+    ref = made(hub)
+    monkeypatch.setattr(hub, "writes_directly", lambda member: True)   # (the agent's save is made through a run: not what is tried here)
+    hub.update_record(ann(hub), ref, {"photo": one})
+    hub.update_record(ann(hub), ref, {"photo": two}, comment=EDITED_BY + "Ann Lowe")
+    hub.update_record(M(hub, "yard-agent"), ref, {"photo": three}, comment=EDITED_BY + "Estimating agent", _files=(three["blob"],))
+    hub.update_record(ann(hub), ref, {"photo": four}, comment=COMMENTED_BY + "Ann Lowe")
+    hub.db.record_versions.update({"_id": f"{ref}@5"}, {"$set": {"commented": True}})   # (as ``_commented`` marks it, in review)
+    got = rows(hub, "ann", ref, kind="file")
+    assert [r["version"] for r in got] == [2, 3, 4, 5]
+    assert got[0]["after"] == "dock.jpg" and "saved" not in got[0]      # its first file: nothing to tell apart
+    assert [r["after"] for r in got[1:]] == ["dock.jpg (version 3)", "dock.jpg (version 4)", "dock.jpg (version 5, comments only)"]
+    assert [r["before"] for r in got[1:]] == ["dock.jpg"] * 3 and [r["full_after"] for r in got] == [r["after"] for r in got]
+    assert [(r["actor"]["kind"], r["actor"]["name"]) for r in got[1:]] == [("person", "Ann Lowe"), ("agent", "Estimating agent"), ("person", "Ann Lowe")]
+    assert [f["blob"] for f in got[2]["before_files"]] == [two["blob"]] and [f["blob"] for f in got[2]["after_files"]] == [three["blob"]]
+    again = rows(hub, "ann", ref, kind="file")      # saved with the very same file: nothing changed, no row
+    hub.update_record(ann(hub), ref, {"photo": four, "note": "Rounds, again"})
+    assert len(rows(hub, "ann", ref, kind="file")) == len(again)

@@ -90,6 +90,11 @@ def test_only_someone_with_unsaved_changes_is_made_an_author_by_an_agents_save(d
         person.leave()
     closed(w, ref)
     assert (AGENT in hub.revision_authors(ref)) is (typed or act != "reply")      # a reply of comments only has no author
+    # the History tab says the same of the save: the agent's, with amara when the words are theirs too, and what kind it is
+    last = [r for r in hub.history_rows(M(hub, "rana"), ref) if r["kind"] == "file" and r.get("saved")][-1]
+    assert (last["actor"]["id"], last["actor"]["kind"]) == (AGENT, "agent") and last["version"] == versions_of(hub, ref)[-1]["version"]
+    assert last["saved"] == f"version {last['version']}" + ("" if typed or act != "reply" else ", comments only")
+    assert (M(hub, "amara")["name"] in last["actor"]["authors"]) is typed
     assert ("amara" in hub.revision_authors(ref)) is typed
     assert approves(hub, ref, "amara") is not typed
 

@@ -268,9 +268,11 @@ class PassPages:
         if not blocked:
             return ""
         who = "".join(f"<li>{e(m['name'])}: {e(why)}</li>" for m, why in blocked)
-        return (f'<div class="error blocked" role="alert"><p><b>Nobody may take this.</b> Everyone in the group '
-                f'{e(self._role_words(item.get("role")) or item.get("role") or "")} is kept out of it:</p>'
-                f'<ul>{who}</ul><p>A policy owner has been told. Give the group to someone else to go on.</p></div>')
+        role = item.get("role")   # none where everyone alone takes it
+        held = f"Everyone in the group {e(self._role_words(role) or role)}" if role else "Every person"
+        return (f'<div class="error blocked" role="alert"><p><b>Nobody may take this.</b> {held} is kept out of it:</p>'
+                f'<ul>{who}</ul><p>A policy owner has been told. '
+                f'{"Give the group to someone else" if role else "Someone else is needed"} to go on.</p></div>')
 
     @staticmethod
     def _open_wait(run: dict, wf):

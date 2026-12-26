@@ -3371,7 +3371,7 @@ class Engine:
         named by hand is refused in words (``pick_problems``). None when no one is left: it waits for its role, and
         says so. ``deciding``: ``mover`` ended a decision, not made a move (``default_to``'s "mover" is the one who makes
         a move: a decision judges what others wrote)."""
-        if s.kind not in ("task", "gate") or not s.role or s.assign_to or s.for_each:
+        if s.kind not in ("task", "gate") or not (s.role or self.hub.everyone_alone_takes(s)) or s.assign_to or s.for_each:
             return None
         holders = self.hub.step_holders(s)
         if not holders or (s.agents_may and any(m["kind"] != "person" for m in holders)):
@@ -3506,8 +3506,7 @@ class Engine:
                 continue
             if who not in {m["id"] for m in n["people"]}:
                 named = (self.hub.db.members.get(who) or {}).get("name") or who  # people, not ids
-                problems.append(f"“{n['title']}” is done by someone who is in the {self.hub.role_name(n['role'])}: "
-                                f"{named} does not")
+                problems.append(f"“{n['title']}” is done by {'someone who is in the ' + self.hub.role_name(n['role']) + f': {named} does not' if n['role'] else f'a person here, and {named} is not one'}")
                 continue
             picks.update(dict.fromkeys(keys, who))
         if problems:
@@ -4371,6 +4370,8 @@ class Engine:
         person's own work has none: the organization's), or, when nobody holds that either, with each policy owner on
         duty."""
         hub = self.hub
+        if hub.everyone_alone_takes(step):  # it waits in each person's inbox, held by no group: raised only where all are kept out
+            return self._nobody_may_take(run, step, item_id, cause)
         what = "Urgent: " if step.priority == "urgent" else ""
         text = (f"{what}nobody on duty is in the {hub.role_name(step.takers)}: \u201c{step.title}\u201d is waiting ({item_id})"
                 if step.role else  # no group may take its exits
@@ -4386,8 +4387,11 @@ class Engine:
     def blocked_holders(self, item: dict) -> list[tuple[dict, str]] | None:
         """When people on duty hold an open task's or decision's role but none of them may take it (separation of
         duties: each wrote the record, or did an earlier step), each of them with why; None when someone may (or
-        the role is held by nobody: ``_nobody_holds`` raises that)."""
-        if item.get("kind") not in ("task", "gate") or not item.get("role") or item.get("status") not in OPEN_WORK:
+        the role is held by nobody: ``_nobody_holds`` raises that). Work that everyone alone takes is held by every person."""
+        if item.get("kind") not in ("task", "gate") or item.get("status") not in OPEN_WORK:
+            return None
+        if not item.get("role") and (item.get("assignee") or not item.get("run_id")
+                                     or not self.hub.everyone_alone_takes(self.step_of(item)[2])):
             return None
         holders = self._item_holders(item, persons_only=bool(item.get("persons_only")))
         free = {**item, "status": "open", "claimed_by": None, "assignee": None}
@@ -4415,8 +4419,8 @@ class Engine:
                                f"item:{item_id}", run_id=run["id"], cause=cause,
                                data={"role": step.role, "kept_out": [{"member": m["id"], "why": why}
                                                                      for m, why in blocked]})
-        text = (f"Nobody may take \u201c{step.title}\u201d ({item_id}): everyone in the {self.hub.role_name(step.role)} is "
-                f"kept out: {who}. Give the group to someone else.")
+        text = (f"Nobody may take \u201c{step.title}\u201d ({item_id}): {'everyone in the ' + self.hub.role_name(step.role) if step.role else 'every person'} is "
+                f"kept out: {who}. {'Give the group to someone else.' if step.role else 'Someone else is needed to do it.'}")
         owners = [m["id"] for m in hub.members("person") if m.get("status") == "active" and hub.is_policy_owner(m)]
         for mid in owners:
             self._notice(run, step, text, assignee=mid, cause=seq, priority="urgent", about=f"item:{item_id}")
@@ -4681,7 +4685,8 @@ class Engine:
         if item["assignee"] and item["assignee"] != member["id"]:
             yield "it is assigned to someone else"
             return
-        if not item["role"] and item["kind"] in ("task", "gate") and (is_agent or item["assignee"] != member["id"]):
+        if not item["role"] and item["kind"] in ("task", "gate") and (is_agent or item["assignee"] != member["id"]) \
+                and not (not is_agent and not item["assignee"] and hub.everyone_alone_takes(self.step_of(item)[2])):
             # no role: no group may take it, or it is one person's own work (a step with no way out to take), done
             # by them alone; nobody takes it in their place
             yield ("it is one person's own work: only they do it" if item["assignee"]

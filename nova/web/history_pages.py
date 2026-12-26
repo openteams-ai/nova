@@ -226,7 +226,8 @@ class HistoryPages:
         if r["hidden"]:
             return f'<span class="muted">{e(text)}</span>'
         if r.get(f"{side}_files"):
-            return self._history_files(r[f"{side}_files"])
+            saved = f'<br><span class="muted">{e(r["saved"][:1].upper() + r["saved"][1:])}</span>' if side == "after" and r.get("saved") else ""
+            return self._history_files(r[f"{side}_files"]) + saved
         lines = text.split("\n")
         cut = [x if len(x) <= CUT_LINE else x[:CUT_LINE - 1] + "…" for x in lines[:CUT_LINES]] + (
             ["…"] if len(lines) > CUT_LINES else [])

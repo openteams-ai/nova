@@ -7,7 +7,8 @@
 #   scripts/ui-instance.sh serve  <name> <port>   serve it on 127.0.0.1:<port> (run it in the background);
 #                                                 sign in with /login?as=ui-tester (the one owner init made)
 #   scripts/ui-instance.sh agents <name> <port>   one round of the agents' waiting work, answered by the stand-ins
-#                                                 (no model, no cost)
+#                                                 (no model, no cost; NOVA_UI_MODEL=real: their own models, a local
+#                                                 Ollama say). The office host is wired, so agents can co-edit open files.
 #
 # The database is always nova_ui_<name>: never one that holds real data. State is kept in
 # ${TMPDIR:-/tmp}/nova-ui/<name>. NOVA_PY is the Python with Nova's requirements (default: the main checkout's
@@ -15,7 +16,7 @@
 # `$NOVA_PY $NOVA_UI_TEMPLATE --starter ui-tester --release-by ui-reviewer` (optional; the instance works without one).
 # Screenshots: scripts/ui_shot.py.
 set -eu
-[ $# -ge 3 ] || { sed -n '2,17p' "$0"; exit 2; }
+[ $# -ge 3 ] || { sed -n '2,19p' "$0"; exit 2; }
 cmd=$1 name=$2 port=$3
 case "$name" in *[!a-z0-9_]*|"") echo "name: lower-case letters, digits and _ only" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -47,13 +48,18 @@ EOF2
   serve)
     exec "$PY" -m nova.cli serve --dev --host 127.0.0.1 --port "$port" --wopi-host "$host" --tick-interval 0 ;;
   agents)
+    # The office host is wired as `nova agents run` has it (`_office_host`, from NOVA_COLLABORA_URL, exported above), so an agent
+    # can join an open file in Collabora; the serve process answers its WOPI calls. NOVA_UI_MODEL=real runs the agents on
+    # their configured models (a local Ollama, say) instead of the stand-ins.
     "$PY" - <<'EOF'
-import argparse
-from nova.cli import build_hub
+import argparse, os
+from nova.cli import build_hub, _office_host
 from nova.agents.runner import run_all_local
 from nova.models import ModelGateway
 hub = build_hub(argparse.Namespace(state=None))
-print("agent work done:", run_all_local(hub, ModelGateway(hub, scripted=True), log=print))
+_office_host(hub)
+gateway = hub.models if os.environ.get("NOVA_UI_MODEL") == "real" else ModelGateway(hub, scripted=True)
+print("agent work done:", run_all_local(hub, gateway, log=print))
 EOF
     ;;
   *) echo "init, serve or agents" >&2; exit 2 ;;
