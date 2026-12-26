@@ -349,3 +349,33 @@ def test_the_editor_of_a_sheet_and_a_deck_answers_collabora_with_names_and_shows
     names = json.loads(_page(app, f"/api/mentions/candidates?ref={ref}&q=am")[2])["members"]
     assert names and names[0]["id"] == "amara" and names[0]["may_read"]  # the list the page answers Collabora with
     assert "Mentions work in text documents" not in _page(app, f"/records/Document/{ref.split('/')[1]}")[2].decode()
+
+
+# ------------------------------------------------------------------------------------------ where the comment is
+@pytest.mark.parametrize("ext", KINDS)
+def test_a_comment_says_its_cell_or_its_slide_and_the_mention_carries_it(sheets, ext):
+    where = ["sheet \u201cin\u201d, cell A1", "sheet \u201cin\u201d, cell B2"] if ext in ("xlsx", "ods") else ["slide 1"] * 2
+    assert [c["passage"] for c in filecomments.comments_in(_fixture(ext), ext)] == where
+    hub, w = sheets
+    ref, blob = _record(hub, ext, _fixture(ext))
+    _kept(w, hub, ref, blob, "rana", _fixture(ext))
+    assert _notices(hub, "liam")[0]["passage"] == where[1]
+
+
+def test_a_cell_past_repeated_rows_and_columns_and_a_later_slide_are_named_by_their_own_place():
+    def odf(kind: str, body: str) -> bytes:
+        ns = " ".join(f'xmlns:{k}="urn:oasis:names:tc:opendocument:xmlns:{v}:1.0"' for k, v in (
+            ("office", "office"), ("text", "text"), ("table", "table"), ("draw", "drawing")))
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("content.xml", f'<office:document-content {ns} xmlns:o="http://openoffice.org/2009/office"><office:body>'
+                                      f"<office:{kind}>{body}</office:{kind}></office:body></office:document-content>")
+        return out.getvalue()
+    note = "<{0}:annotation><text:p>here</text:p></{0}:annotation>"
+    row = ('<table:table-row table:number-rows-repeated="4"><table:table-cell/></table:table-row><table:table-row><table:table-cell '
+           f'table:number-columns-repeated="26"/><table:table-cell>{note.format("office")}</table:table-cell></table:table-row>')
+    sheet = odf("spreadsheet", f'<table:table table:name="Rates"/><table:table table:name="Costs">{row}</table:table>')
+    assert [c["passage"] for c in filecomments.comments_in(sheet, "ods")] == ["sheet \u201cCosts\u201d, cell AA5"]
+    deck = odf("presentation", f"<draw:page/><draw:page>{note.format('o')}</draw:page>")
+    assert [c["passage"] for c in filecomments.comments_in(deck, "odp")] == ["slide 2"]
+    assert [c["passage"] for c in filecomments.comments_in(_deck(3, 1), "pptx")] == ["slide 1", "slide 2", "slide 3"]
