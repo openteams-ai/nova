@@ -84,6 +84,21 @@ def test_a_persons_reply_without_an_at_reaches_the_agent_in_the_thread(wopi_docs
     assert "badges" in got[1]["quote"]
 
 
+def test_a_reply_without_an_at_is_given_as_a_follow_up_and_a_comment_with_one_as_all_it_says(wopi_docs):
+    from nova.mentions import mentions_of
+    hub, ref, blob, w = wopi_docs
+    ask = "Is the time right? " + "The sign at the gate says something else. " * 5
+    after = _kept(w, hub, ref, blob, "rana", _thread(_first(AGENT, words=ask)))
+    _kept(w, hub, ref, after, "rana", _thread(_first(AGENT, words=ask), _reply("And the badges?"),
+                                              _reply("This too", ids=[AGENT], name="c", date="2026-12-15T09:09:00")))
+    first, plain, named = [mentions_of(hub).context(M(hub, AGENT), r["id"])["mention"] for r in _notices(hub, AGENT)]
+    assert first["around"] == f"@{AGENT} {ask}".strip() and "follow_up" not in first      # not 80 characters of it
+    assert plain["follow_up"] is True and plain["around"] == "And the badges?"            # no @ that nobody wrote
+    assert "follow_up" not in named and named["around"] == f"@{AGENT} This too"
+    said = [hub.db.items.get(r["item"])["title"] for r in _notices(hub, AGENT)]
+    assert ["replied in a thread you are in" in t for t in said] == [False, True, False]
+
+
 def test_a_reply_in_a_thread_no_agent_is_in_sends_nothing(wopi_docs):
     hub, ref, blob, w = wopi_docs
     _kept(w, hub, ref, blob, "rana", _thread(_first(), _reply("Just people talking")))

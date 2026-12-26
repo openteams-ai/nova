@@ -7,7 +7,7 @@ import json
 import pytest
 
 from conftest import M
-from nova import filecomments, filetext, web_access
+from nova import filecomments, filetext, visibility, web_access
 from nova.hub import Denied
 from nova.integrations import collabora as cool
 from nova.integrations.wopi import OUTSIDE_NOTE
@@ -187,3 +187,20 @@ def test_agents_run_from_the_command_line_answer_in_the_file_too(web, monkeypatc
     cli.cmd_agents_run(SimpleNamespace(url=None, agent=None, once=True))
     assert got.get("in_file") is True, got.get("body")
     assert len(_in_file(hub, ref)[1]) == 1
+
+
+def test_its_answer_may_name_an_address_the_file_or_its_thread_gave_it_and_no_other(web, monkeypatch):
+    """The passage, the file's words and the thread are given to it, so an address in them is not a new one."""
+    hub, ref, blob, w = web
+    _kept(w, hub, ref, blob, "rana", _thread(
+        _first(AGENT, words="Is https://rates.example/2026 the right page?"), _reply("Or https://rates.example/2025?")))
+    row = hub.db.mentions.find_one({"member": AGENT})
+    hub.db.mentions.set(row["id"], {"passage": "See https://rates.example/passage"})
+    known = mentions_of(hub)._known_words(M(hub, AGENT), hub.db.mentions.get(row["id"]))
+    for said in ("2026", "2025", "passage"):
+        assert web_access.comment_problems(f"It is https://rates.example/{said}", known) == []
+    assert web_access.comment_problems("It is https://rates.example/other", known)
+    assert "Visitors sign in." in known                                  # the document's own words
+    monkeypatch.setattr(visibility, "hidden_fields", lambda *a, **k: [{"name": "file", "path": "file"}])
+    known = mentions_of(hub)._known_words(M(hub, AGENT), hub.db.mentions.get(row["id"]))
+    assert "passage" not in known and "2025" not in known                # a field it may not read gave it nothing

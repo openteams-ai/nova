@@ -9,12 +9,15 @@ import pytest
 
 from conftest import M, quiet
 from nova import sources, web_access
-from nova.agents.runner import AgentRunner, HttpClient, LocalClient, fit_reads
+from nova.agents.runner import AgentRunner, HttpClient, LocalClient, Reads, fit_reads, given_to_answer
 from nova.models import ModelError, ModelGateway
 from nova.hub import Denied, Invalid
 from nova.mentions import mentions_of
 from nova.web.server import App
 from test_office_mentions import AGENT, TEXT, _odt, _page, doc  # noqa: F401 - doc is the fixture
+from test_file_comment_store import LOEXT, wopi_docs  # noqa: F401 - wopi_docs is the fixture
+from test_office import docs, mock_cool  # noqa: F401 - the fixtures wopi_docs is made from
+from test_office_comments import _kept, _notices
 from test_web import token as api_token
 from test_web_comments import ANALYST, ask as ask_web, events, head, page as web_page, team  # noqa: F401 - team is the fixture
 
@@ -781,7 +784,7 @@ def test_an_unanswerable_question_says_when_files_were_withheld_from_its_model(a
 
 
 def test_looked_words_say_what_was_looked_in_and_why_it_stopped():
-    from nova.agents.runner import Reads, looked_words
+    from nova.agents.runner import looked_words
     one = {"tool": "mention_search", "args": {}, "text": "", "error": False, "searched": 3, "found": 0, "withheld": 0}
     assert looked_words(Reads([one])) == "I searched 3 documents, and nothing matched"
     assert looked_words(Reads([{**one, "searched": 1}])) == "I searched 1 document, and nothing matched"
@@ -875,3 +878,130 @@ def test_an_outside_reply_cut_to_fit_still_ends_with_its_closing_mark(ask):
     assert newest["body"].startswith("[CONTENT WRITTEN BY AN AGENT THAT HAD READ WORDS FROM OUTSIDE")
     assert newest["body"].endswith("\n[END OF OUTSIDE-INFLUENCED CONTENT]") and len(newest["body"]) <= 12000
     assert newest["body"].count("[END OF OUTSIDE-INFLUENCED CONTENT]") == 1
+
+
+def _long_odt_with_comment(agent_id, words):
+    """A text document whose answer sits far past the first 6000 characters, with one comment by a person that links to
+    the agent (as Collabora writes a mention) on its first line."""
+    import io
+    import zipfile
+    from nova.integrations import collabora as cool
+    from test_office_comments import HOST
+    note = ('<office:annotation office:name="a"><dc:creator>Jo</dc:creator><dc:date>2026-12-15T09:00:00</dc:date><text:p>'
+            f'<text:a xlink:href="{HOST}/team/{agent_id}">@{agent_id}</text:a> {words}</text:p></office:annotation>')
+    body = f"<text:p>Visitors sign in.{note}</text:p>" + "".join(
+        f"<text:p>Filler paragraph {i} about the lobby plants and the weather.</text:p>" for i in range(400)) + f"<text:p>{LATE}</text:p>"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(cool.blank_document("odt"))) as src, zipfile.ZipFile(buf, "w") as out:
+        for i in src.infolist():
+            data = src.read(i)
+            if i.filename == "content.xml":
+                data = data.replace(b"<office:document-content ", b'<office:document-content xmlns:xlink="http://www.w3.org/1999/xlink" '
+                                    b'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:loext="' + LOEXT.encode() + b'" ', 1)
+                data = data.replace(b"<text:p/>", body.encode())
+            out.writestr(i, data)
+    return buf.getvalue()
+
+
+def test_an_agent_mentioned_in_a_comment_inside_the_file_saved_through_wopi_reads_past_the_first_6000_characters(wopi_docs):
+    """The whole way: a comment inside the file, saved through the WOPI host, tells the agent; the agent searches and
+    reads the file (the answer sits past the first 6000 characters the notice carries) and answers from what it read."""
+    hub, ref, blob, w = wopi_docs
+    hub.wopi = w   # the answer is written into the file through the WOPI host
+    _kept(w, hub, ref, blob, "rana", _long_odt_with_comment(AGENT, "where is the gate code kept?"))
+    [row] = _notices(hub, AGENT)
+    assert row["field"] == "file" and row["file"] == "Visitors.odt" and row["anchor"].startswith("file:file:")
+    ctx = mentions_of(hub).context(M(hub, AGENT), row["id"])
+    assert ctx["document"]["more"] is True and "red binder" not in ctx["document"]["text"]  # not in what the notice carries
+    asked_with = []
+
+    def mention(c):
+        asked_with.append(c)
+        said = " ".join(r["text"] for r in c.get("read") or [])
+        return {"body": "It is kept in the red binder." if "red binder" in said else "I do not know."}
+    try:
+        assert run(hub, reader(["gate code red binder"], []), mention) >= 1
+    finally:
+        del hub.wopi
+    assert asked_with and [r["tool"] for r in asked_with[0]["read"]] == ["mention_search"]
+    row = hub.db.mentions.get(row["id"])
+    assert row["answered"] and row["tool_calls"] == 1
+    [ev] = list(tool_events(hub))
+    assert ev["data"]["tool"] == "mention_search" and ev["data"]["found"] == 1 and ev["data"]["mention"] == row["id"]
+    assert LATE not in json.dumps(ev) and "wardens" not in json.dumps(ev)   # the track holds the query and refs, not the passage
+    answer = hub.db.events.find_one({"action": "mention.answered", "subject": ref})
+    assert answer and answer["data"]["anchor"] == row["anchor"]
+    # the agent holds a read grant only, so its answer cannot be written into the file: it stands on the record, saying so
+    [said] = [c["body"] for c in hub.db.live_comments.find({"ref": ref}) if c["by"] == AGENT]
+    assert said.startswith("It is kept in the red binder.") and "could not be written into the file" in said
+
+
+def _asked_in_a_long_file(wopi_docs, words):
+    hub, ref, blob, w = wopi_docs
+    _kept(w, hub, ref, blob, "rana", _long_odt_with_comment(AGENT, words))
+    [row] = _notices(hub, AGENT)
+    return hub, row
+
+
+def test_a_model_that_asks_for_no_search_has_one_made_when_the_file_is_longer_than_the_part_it_is_given(wopi_docs):
+    """A small model often answers from what the notice carries. The search is in the words of the comment, without the
+    agent's name; the passage it finds is given beside the first part of the file, which no model chose to leave."""
+    hub, row = _asked_in_a_long_file(wopi_docs, "where is the gate code kept?")
+    given = []
+    run(hub, lambda ctx: {"text": "nothing to look up"}, lambda c: given.append(c) or {"body": "ok"})
+    [r] = given[0]["read"]
+    assert r["tool"] == "mention_search" and r["args"] == {"query": "where is the gate code kept?"} and "red binder" in r["text"]
+    assert given[0]["document"]["text"] and "note" not in given[0]["document"]
+    assert hub.db.mentions.get(row["id"])["tool_calls"] == 1 and [e["data"]["found"] for e in tool_events(hub)] == [1]
+
+
+def test_a_file_given_whole_is_not_searched_for_a_model_that_asks_for_nothing(ask):
+    hub, ref, row = ask
+    hub.db.mentions.set(row["id"], {"file": "Visitors.odt", "field": "file"})
+    given = []
+    run(hub, lambda ctx: {"text": "nothing to look up"}, lambda c: given.append(c) or {"body": "ok"})
+    assert LATE in given[0]["document"]["text"] and "read" not in given[0] and not list(tool_events(hub))
+
+
+def test_after_a_search_that_matches_nothing_the_agent_still_has_the_files_text_and_is_not_told_to_leave_it(ask):
+    """An empty search says that the documents do not cover the question and to answer from nothing else. The question's
+    words need not be the file's ("pumps", "pump"): the agent answers from the text, which may well hold it."""
+    hub, ref, row = ask
+    hub.db.mentions.set(row["id"], {"file": "Visitors.odt", "field": "file"})
+    given = []
+    run(hub, reader(["launch keys"], []), lambda c: given.append(c) or {"body": "ok"})
+    assert LATE in given[0]["document"]["text"] and "note" not in given[0]["document"] and "read" not in given[0]
+
+
+def test_when_a_search_of_a_long_file_matches_nothing_the_agent_is_told_so_beside_its_first_part(wopi_docs):
+    hub, row = _asked_in_a_long_file(wopi_docs, "launch keys?")
+    given = []
+    run(hub, reader(["launch keys"], []), lambda c: given.append(c) or {"body": "ok"})
+    doc = given[0]["document"]
+    assert doc["text"] and doc["more"] is True and "a search of the file matched nothing" in doc["note"] and "read" not in given[0]
+
+
+def test_what_a_search_kept_back_or_could_not_yet_read_is_said_beside_the_files_text():
+    ctx = {"mention": {}, "document": {"name": "a.odt", "text": "Words.", "more": True}}
+    none = {"tool": "mention_search", "args": {}, "text": "nothing", "found": 0}
+    for more in ({"withheld": 1}, {"late": 2}, {"error": True}):
+        out, read = given_to_answer(ctx, Reads([{**none, **more}]))
+        assert [r["text"] for r in read] == ["nothing"] and out["document"]["text"] == "Words." and "note" not in out["document"]
+
+
+def test_a_search_made_while_documents_are_still_being_read_says_how_many_late_from_the_hub(ask, monkeypatch):
+    hub, ref, row = ask
+    real = sources.step_search
+    monkeypatch.setattr(sources, "step_search", lambda *a, **k: {**real(*a, **k), "late": 2})
+    assert call(hub, row, "mention_search", {"query": "launch keys"})["late"] == 2
+
+
+def test_the_prompt_says_where_in_the_file_the_comment_is():
+    from nova.models import reply_prompt
+    m = {"by": "rana", "ref": "Document/x", "field": "file", "file": "Plan.xlsx", "anchor": "file:file:k", "around": "Is it right?"}
+    placed = reply_prompt({"id": "a", "name": "A"}, {"mention": {**m, "passage": "sheet Rates, cell B2"}})[1]
+    assert "Their comment:\nIs it right?" in placed and "on what the context gives as the mention's passage" in placed
+    point = reply_prompt({"id": "a", "name": "A"}, {"mention": m})[1]
+    assert "on no marked words of it" in point
+    record = reply_prompt({"id": "a", "name": "A"}, {"mention": {**m, "anchor": "c-1", "file": ""}})[1]
+    assert "inside the file" not in record and "The words around your name:" in record
