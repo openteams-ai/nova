@@ -156,6 +156,10 @@ shows one); the id must be one a module brings and not one the overlay defines. 
 reviewed overlay upgrade retires it and keeps runs, records and history (`nova overlay status` says what it would retire).
 `docs/overlays.md`, "Leaving out what a module brings".
 
+**Moving the overlay's own definitions into a module.** Say what the module brings now in `hand_over` (`requires_core` 1.94), so an
+organization already running them keeps its records and its work under way; stop Nova before that upgrade.
+`docs/overlays.md`, "Handing definitions over to a module".
+
 Say keys and number patterns before the first record: a type keeps the key its records were given. `overlays/openteams`
 (SBIR words for its own `SbirBatch` and `SbirPackage`) shows both; `docs/overlays.md`, "An organization's
 words for a module's type", has the refusals. Words in a module's workflows and letters are the module's:

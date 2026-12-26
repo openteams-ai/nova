@@ -29,6 +29,7 @@ from . import blocks as blockmod
 from . import clock
 from . import filetext
 from . import frames
+from . import handover
 from . import keylinks
 from . import markup
 from . import definitions, hooks, remarks
@@ -55,6 +56,7 @@ from .history import HistoryMixin
 from .journey import JourneyMixin
 from .owners import OwnersMixin, Package
 from .tapas_people import TapasMixin
+from .handover import HandOverMixin
 from .retype import RetypeMixin
 from .agent_frames import NEVER_FROM_AN_OVERLAY, FramesMixin
 from .policy import PolicyMixin
@@ -310,7 +312,7 @@ class _OutsideCalls:
 
 
 class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin, JourneyMixin, HistoryMixin, OwnersMixin,
-          RetypeMixin, TapasMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin):
+          RetypeMixin, HandOverMixin, TapasMixin, PolicyMixin, FramesMixin, LeaveOutMixin, GroupsMixin, AccessEditMixin):
     def __init__(self, state_dir: Path | str | None, *, pack: str | packmod.Pack | None = None,
                  authorizer: Authorizer | None = None, records: RecordStore | None = None, models=None,
                  keep_overlay: bool = True, overlay_source: str | None = None):
@@ -990,16 +992,24 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         old_grants = {tuple(t) for t in self.authz.read() if t[2] in roles and self._is_grant_tuple(t)}
         new_roles = [r for r in p.roles if not self.db.roles.exists({"_id": r["id"]})]
         new_classes = [d for d in p.data_classes if not self.db.data_classes.exists({"_id": d["id"]})]
+        handed = self._hand_over_ready(actor, p, alone)   # definitions of its own that a module has now (nova/handover.py)
         # the definitions below are checked against the roles and data classes this pack brings, not the ones in
         # force before it (a new workflow may use a new data class); put back if the upgrade does not go through
         held = {k: getattr(self.pack, k) for k in self.PACK_CONFIG} if isinstance(self.pack, packmod.Pack) else None
+        tables = {k: dict(getattr(self.pack, k)) for k in (*packmod.CODE_TABLES, *packmod.READ_TABLES)} if handed else {}
         code = self._reviewed_code_tables(p)
+        done = False
         try:
             out = self._upgrade_pack_in(actor, target, cfg, before, new_grants, old_grants, new_roles, new_classes, held,
-                                        extra)
+                                        extra, handed)
             self.keep_groups()
+            done = True
             return out
         except BaseException:
+            for m, _ in handed.install if handed is not None else ():
+                packmod.remove_module(self.pack, m)
+            for k, v in tables.items():
+                setattr(self.pack, k, v)
             if held is not None:
                 for k, v in held.items():
                     setattr(self.pack, k, v)
@@ -1009,6 +1019,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             if code is not None:  # this process goes on with the code it was started with: the new runs after a restart
                 for k, v in code.items():
                     setattr(self.pack, k, v)
+            if handed is not None and done:   # but not with what the overlay gave away: that is the modules' now
+                self._gave_away(handed)
 
     CODE_TABLES = ("actions", "providers", "standins", "guards", "checks", "writes", "outside", "unread")
 
@@ -1030,7 +1042,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         return held
 
     def _upgrade_pack_in(self, actor, target: OverlayTarget, cfg, before, new_grants, old_grants, new_roles, new_classes,
-                         held, alone: dict | None = None) -> dict:
+                         held, alone: dict | None = None, handed: handover.HandOver | None = None) -> dict:
         p = target.pack
         with self.db:
             previous = self.db.get_setting(overlay_store.IN_FORCE)
@@ -1050,6 +1062,10 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 self.pack.left_out = self.left_out_effective(cfg["left_out"])
                 self.pack.internet = self._internet_with_local(self.pack.internet)
                 self._defs_reset()
+            if handed is not None:   # what it hands over takes its new names first: everything below says those
+                self._hand_over_names(actor, handed, p)
+                swap = handover.value_swap(handed.names)
+                before, old_grants = swap(before), {tuple(swap(list(t))) for t in old_grants}
             # what the reviewed settings say about access takes effect now, not only on paper
             for r in new_roles:
                 self.db.roles.insert({"_id": r["id"], "id": r["id"], "name": r["name"],
@@ -1092,6 +1108,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                                       "meaning": (self._alone_meaning if alone else str)(
                                           f"I put the organization pack {p.id}, version {p.version}, into force")})
             self._pack_words_upgraded(actor, p, root)  # the overlay's own groups and schemes: their new words
+            if handed is not None:
+                self._hand_over_modules(actor, handed)
             # the pack's types, workflows, views, skills and blocks: a new one arrives active, as on install; a
             # changed one is proposed, for a policy owner other than the one upgrading to approve
             added_defs, proposed, remarked = [], [], []
@@ -1118,10 +1136,15 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             self.retire_undefined_role_assignments(actor, f"the organization pack {p.version}")
             self._scopes_ready()
             reach = self.reach_sweep(actor, f"the organization pack {p.version} changed what groups reach")
+        if handed is not None:
+            self._modules_noted(*[m.id for m, _ in handed.install])
         # what this process's pack.py can do now (the new one runs after the restart), in batches of their own: the
         # upgrade stands whether or not they finish here, and what they did not finish goes on at the next start
         self._upgrades_after(actor)
+        if handed is not None:
+            proposed = [*handed.proposed, *proposed]
         return {"pack": p.id, "version": p.version, "restart": True, "added": added_defs, "proposed": proposed,
+                **({"handed_over": handed.said()} if handed is not None else {}),
                 "remarked": remarked, "retired": [f"{r['kind']} {r['id']}" for r in retired], "in_flight": [
                     r for r in retired if r["runs"] or r["records"]],
                 "unread": web_access.unread_list(self.pack),
@@ -2679,6 +2702,26 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             raise Invalid(str(exc)) from None
         if any(x.id == m.id for x in self.pack.modules):
             raise Invalid(f"the module {m.id} is already installed")
+        missing = packmod.groups_missing(self.pack, {r["id"]: r for r in self.db.roles.find({})}, [m])
+        if missing:
+            raise Invalid(f"the {m.id} module names groups this organization does not have", missing)
+        self._module_ready(m)
+        extra = self._require_code_review(actor, m, None, alone)
+        m = self._load_reviewed(name, m, self.pack.left_out)
+        try:
+            with self.db:
+                reach = self._put_module_in(actor, m, extra)
+        except Exception:
+            packmod.remove_module(self.pack, m)
+            self._defs_reset()
+            raise
+        self._modules_noted(m.id)
+        self._upgrades_after(actor)  # what the module does to records an earlier install left, when it can
+        self.keep_groups()   # the groups it brings
+        return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
+
+    def _module_ready(self, m: packmod.Pack) -> None:
+        """Whether what a module builds on is here, running, at the version it needs, and with nothing waiting; refused in words."""
         have = self.installed_modules()
         absent = [r for r in m.requires if r not in have]
         if absent:
@@ -2696,47 +2739,40 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                           f"policy owner to approve ("
                           + "; ".join(f"{r}: {', '.join(w)}" for r, w in waiting.items())
                           + f"): approve them first, then install {m.id}")
-        extra = self._require_code_review(actor, m, None, alone)
-        m = self._load_reviewed(name, m, self.pack.left_out)
+
+    def _put_module_in(self, actor: dict, m: packmod.Pack, extra: dict) -> dict:
+        """A module, read, reviewed and its code run, goes in: within the caller's transaction (``install_module``, or the upgrade
+        of an overlay that hands definitions over to it). The caller takes it out of ``self.pack`` when that fails."""
         try:
             packmod.add_module(self.pack, m)
         except ValueError as exc:
             raise Invalid(str(exc)) from None
-        try:
-            with self.db:
-                mods = list(self.db.get_setting("modules", []) or [])
-                self.db.set_setting("modules", mods + [m.id])
-                if m.upgrades:  # records an earlier install left may be there: its upgrades run again (each is idempotent)
-                    done = list(self.db.get_setting("pack_upgrades_done") or [])
-                    self.db.set_setting("pack_upgrades_done", [u for u in done if u not in m.upgrades])
-                    again = dict(self.db.get_setting(self.UPGRADE_PROGRESS) or {})
-                    if any(u in again for u in m.upgrades):
-                        self.db.set_setting(self.UPGRADE_PROGRESS, {k: v for k, v in again.items() if k not in m.upgrades})
-                root = self.track.append(actor, "module.installed", f"module:{m.id}",
-                                         data={"module": m.id, "version": m.version, "pack_py_sha256": m.module_sha256,
-                                               "digest": m.digest, "unread": web_access.unread_list(m), **extra},
-                                         signed={"module": m.id, "version": m.version,
-                                                 "meaning": (self._alone_meaning if extra else str)(
-                                                     f"I install the {m.organization.get('name', m.id)} module"),
-                                                 "pack_py_sha256": m.module_sha256})
-                self._settle_approval(f"module:{m.id}")
-                self._install_part(actor, m, m.id, root)
-                self._defs_reset()
-                self._give_back_roles(actor, m, root)
-                self._install_definitions(actor, m, m.id, root)
-                self._install_extensions(actor, m, root)
-                self._defs_reset()
-                self._scopes_ready()
-                self._modules_changed()
-                reach = self.reach_sweep(actor, f"the {m.id} module was installed")
-        except Exception:
-            packmod.remove_module(self.pack, m)
-            self._defs_reset()
-            raise
-        self._modules_noted(m.id)
-        self._upgrades_after(actor)  # what the module does to records an earlier install left, when it can
-        self.keep_groups()   # the groups it brings
-        return {"module": m.id, "version": m.version, "unread": web_access.unread_list(m), **reach}
+        mods = list(self.db.get_setting("modules", []) or [])
+        self.db.set_setting("modules", mods + [m.id])
+        if m.upgrades and self._handing is None:   # records an earlier install left may be there: its upgrades run again (each is
+            # idempotent); what the organization's own overlay did to them before it handed them over is done
+            done = list(self.db.get_setting("pack_upgrades_done") or [])
+            self.db.set_setting("pack_upgrades_done", [u for u in done if u not in m.upgrades])
+            again = dict(self.db.get_setting(self.UPGRADE_PROGRESS) or {})
+            if any(u in again for u in m.upgrades):
+                self.db.set_setting(self.UPGRADE_PROGRESS, {k: v for k, v in again.items() if k not in m.upgrades})
+        root = self.track.append(actor, "module.installed", f"module:{m.id}",
+                                 data={"module": m.id, "version": m.version, "pack_py_sha256": m.module_sha256,
+                                       "digest": m.digest, "unread": web_access.unread_list(m), **extra},
+                                 signed={"module": m.id, "version": m.version,
+                                         "meaning": (self._alone_meaning if extra else str)(
+                                             f"I install the {m.organization.get('name', m.id)} module"),
+                                         "pack_py_sha256": m.module_sha256})
+        self._settle_approval(f"module:{m.id}")
+        self._install_part(actor, m, m.id, root)
+        self._defs_reset()
+        self._give_back_roles(actor, m, root)
+        self._install_definitions(actor, m, m.id, root)
+        self._install_extensions(actor, m, root)
+        self._defs_reset()
+        self._scopes_ready()
+        self._modules_changed()
+        return self.reach_sweep(actor, f"the {m.id} module was installed")
 
     def _extended_source(self, src: str, mid: str, fragment: str | None) -> str:
         """``src`` with module ``mid``'s additions replaced by ``fragment`` (or taken out, for None): the definition's
@@ -3004,7 +3040,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         retired (nothing but remarks differs), so the module has not changed it. One a module upgrade retired, or removing
         the module did, is a different matter: if the module ships it again, it is proposed."""
         table, col = self.KINDS[kind]
-        ev = self.track.trusted({"action": f"{kind}.retired", "subject": f"{kind}:{did}"}, sort=[("seq", DESC)], limit=1)
+        ev = self.track.trusted({"action": f"{kind}.retired", "subject": {"$in": self._subjects_of(kind, did)}}, sort=[("seq", DESC)], limit=1)
         last = self.db[table].find_one({col: did}, sort=[("version", DESC)])
         return bool(ev and (ev[0].get("data") or {}).get("proposed_by") and last
                     and remarks.same_meaning(self._own_text(last["source"], mid), self._own_text(src, mid)))
@@ -3506,6 +3542,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 # defines under a module's id replaces the module's, and says so (``overlay_overrides``)
                 self._replace_by_overlay(installer, kind, did, src, held, root)
                 return
+            if self._handing is not None and self._handing.given.get((kind, did)) == module:
+                self._put_handed(installer, self._handing, module, root, kind, did, src)   # the organization's own, handed over
+                return
             if not (module and held == module and not self._active_row(kind, did)):
                 raise Invalid(f"the {kind} {did} already exists in this organization")
             # this module had it before and was removed: it comes back as a new version
@@ -3567,7 +3606,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
             except wfmod.DefinitionError as exc:
                 raise problems_of("workflow", wid, exc) from None
             put("workflow", wid, src, wf.title)
-            self._sync_starters(wf)
+            if self._handing is None or self._active_row("workflow", wid):   # (one retired here stays so: nobody starts it)
+                self._sync_starters(wf)
             walked += [wf.record] if wf.record else []
         for vid, src in p.view_sources.items():
             try:
@@ -10996,6 +11036,9 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         else:
             row = self._row_once(("workflow", wid, version), lambda: self.db.workflow_versions.get(f"{wid}@{version}"))
         if not row:
+            now = self.renamed_definition("workflow", wid)
+            if now != wid:   # the id it had before the organization handed it over to a module
+                return self.workflow(now, version)
             raise NotFound(f"there is no workflow {wid!r}" + (f" version {version}" if version else ""))
         if row["status"] in ("active", "retired"):
             self._require_sealed("workflow", row)
@@ -11073,7 +11116,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
              "type": ("type_versions", "type_id"), "view": ("view_versions", "view_id"),
              "skill": ("skill_versions", "skill_id"), "action": ("action_versions", "action_id")}
 
-    SEALS = ("approved", "installed", "extended", "unextended", "upgraded", "overridden", "remarked")
+    SEALS = ("approved", "installed", "extended", "unextended", "upgraded", "overridden", "remarked", "renamed")
 
     def sealed_sha(self, kind: str, did: str, version: int) -> str | None:
         """The source hash the track recorded when this version was approved, installed or extended: the last such
@@ -11103,7 +11146,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         track), else None."""
         if self._active_workflow(wid) is not None:
             return None
-        for e in self.track.trusted({"subject": f"workflow:{wid}", "action": "workflow.retired"}, sort=[("seq", DESC)],
+        for e in self.track.trusted({"subject": {"$in": self._subjects_of("workflow", wid)}, "action": "workflow.retired"}, sort=[("seq", DESC)],
                                     limit=1):
             row = self.db.workflow_versions.find_one({"workflow_id": wid}, sort=[("version", DESC)], fields=["source"])
             try:
@@ -11121,6 +11164,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         for e in self.track.trusted({"subject": f"{kind}:{did}", "action": {"$in": acts}}, sort=[("seq", DESC)]):
             if e["action"] == f"{kind}.retired":
                 return None
+            if e["action"] == f"{kind}.renamed" and not (e["data"] or {}).get("in_force"):
+                continue   # an earlier version under its new name (nova/handover.py): it was put in force by nothing
             v = (e["data"] or {}).get("version")
             if v is not None:
                 return v
