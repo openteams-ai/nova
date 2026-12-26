@@ -173,7 +173,8 @@ def test_a_save_with_no_change_and_a_note_says_the_note(yard, web):
 def row_(**more):
     return {"seq": 5, "group": 5, "at": "2026-12-08T17:00:00Z", "kind": "field", "field": "", "version": 2, "change": "Weather",
             "before": "—", "after": "Fair", "full_before": "", "full_after": "Fair", "hidden": False, "links": [], "note": "",
-            "run": None, "actor": {"id": "ann", "name": "Ann Lowe", "kind": "person", "via": None, "authors": []}, **more}
+            "run": None, "actor": {"id": "ann", "name": "Ann Lowe", "kind": "person", "via": None, "authors": [],
+                                     "members": {"ann": "Ann Lowe"}}, **more}
 
 
 def render(hub, *rows):
@@ -233,13 +234,14 @@ def test_an_automatic_move_is_not_said_to_follow_a_move_of_a_person(yard, monkey
     hub = yard
     ref = made(hub)
     hub.update_record(ann(hub), ref, {"weather": "fair"})
-    hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"via": hub.db.events.find({"actor": "ann"})[0]["seq"]}})
-    (who,) = [r["actor"] for r in hub.history_rows(ann(hub), ref) if r["field"] == "weather"]
-    assert who["via"] == {"seq": hub.db.events.find({"actor": "ann"})[0]["seq"], "name": "Ann Lowe"}   # a person's move
+    def follows(seq):
+        hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"via": seq}})
+        return next(r["actor"]["via"] for r in hub.history_rows(ann(hub), ref) if r["field"] == "weather")
+    went = hub.track.append(M(hub, "max"), "gate.decided", ref, data={})
+    assert follows(went) == {"seq": went, "id": "max", "name": "Max Pye"}   # a person's move
+    assert follows(hub.db.events.find({"actor": "ann"})[0]["seq"]) is None   # her own write after her own move: hers
     first_auto = next(e for e in hub.db.events.find({}, sort=[("seq", 1)]) if not hub.db.members.get(e["actor"]))
-    hub.db.record_versions.update({"_id": f"{ref}@2"}, {"$set": {"via": first_auto["seq"]}})
-    (who,) = [r["actor"] for r in hub.history_rows(ann(hub), ref) if r["field"] == "weather"]
-    assert who["via"] is None   # nobody's move: Nova's own
+    assert follows(first_auto["seq"]) is None   # nobody's move: Nova's own
 
 
 # ------------------------------------------------------------------------------------------------ filters and paging
@@ -412,3 +414,17 @@ def test_a_created_row_of_a_type_with_no_lifecycle_has_no_stage_in_either_cell(y
     assert (row[3], row[4]) == ("", "")
     staged = [c for c in cells(history(web, hub, "ann", made(hub))) if "Created" in c[2]]
     assert staged[0][4] == "Open"   # a type with a lifecycle still says its first stage
+
+
+def test_the_who_filter_offers_everyone_a_row_names_and_finds_what_their_move_set_going(yard, web):
+    hub = yard
+    ref = made(hub)
+    hub.update_record(ann(hub), ref, {"weather": "fair"}, authors=["ann", "eli"])
+    went = hub.track.append(M(hub, "max"), "gate.decided", ref, data={})
+    hub.update_record(ann(hub), ref, {"note": "Rounds, late"})
+    hub.db.record_versions.update({"_id": f"{ref}@3"}, {"$set": {"actor": "workflow:yard-job@v1", "run_id": "run-1", "via": went}})
+    page = history(web, hub, "ann", ref)
+    who = re.search(r'<select name="actor">(.*?)</select>', page, re.S).group(1)
+    assert {"ann", "eli", "max"} <= set(re.findall(r'<option value="([^"]*)"', who)) and "workflow:" not in who
+    assert [c[2].split()[2] for c in cells(history(web, hub, "ann", ref, "&actor=max"))] == ["Note"]
+    assert [c[2].split()[2] for c in cells(history(web, hub, "ann", ref, "&actor=eli"))] == ["Weather"]

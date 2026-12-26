@@ -132,9 +132,8 @@ class HistoryPages:
 
     def _history_filters(self, me, rows: list[dict], asked: dict, url: str) -> str:
         people = {}
-        for r in rows:
-            if r["actor"]["id"] and r["actor"]["kind"] in ("person", "agent", "service"):
-                people.setdefault(r["actor"]["id"], r["actor"]["name"])
+        for r in rows:   # everyone a row names: who did it, who wrote it with them, whose move set it going
+            people |= {i: w for i, w in r["actor"]["members"].items() if i not in people}
         sel = lambda cur, val: " selected" if cur == val else ""  # noqa: E731
         known = {n for n, _, _ in ACTORS} | set(people)
         extra = (f'<option value="{e(asked["actor"])}" selected>{e(asked["actor"])}</option>'
