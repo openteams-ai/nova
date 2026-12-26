@@ -108,6 +108,22 @@ def test_the_agents_answer_is_written_into_the_comment_thread_when_the_file_is_c
     assert last["actor"] == AGENT and last.get("commented")
 
 
+def test_one_agents_written_reply_is_not_sent_to_the_other_agent_in_the_thread_when_the_file_is_saved_again(ready):
+    other = "billing-agent"
+    hub, ref, blob, w = ready
+    hub.authz.write([("scheme:documents", "viewer", f"member:{other}")])
+    after = _kept(w, hub, ref, blob, "rana", _thread(_first(AGENT, other)))
+    row = hub.db.mentions.find_one({"member": AGENT})
+    assert len(_notices(hub, AGENT)) == 1 and len(_notices(hub, other)) == 1       # both are in the thread, each told once
+    assert mentions_of(hub).reply(M(hub, AGENT), row["id"], REPLY).get("in_file") is True
+    comments, data = _agent_comments(hub, ref)
+    assert [c["parent"] for c in comments if c["text"] == REPLY] == [comments[0]["key"]]
+    # someone saves the file again, as it now stands, with the first agent's reply in it: it is the first agent's own words, noted
+    # as sent when written, so the second agent in the thread is not sent it as a follow-up (agents never bring each other in)
+    _kept(w, hub, ref, hub.read_record(M(hub, "rana"), ref)["file"]["blob"], "rana", data)
+    assert len(_notices(hub, AGENT)) == 1 and len(_notices(hub, other)) == 1
+
+
 def test_while_the_file_is_open_the_answer_is_held_and_written_when_it_is_closed(ready):
     hub, ref, blob, w = ready
     row, after = _mention(hub, ref, w, blob)
