@@ -150,9 +150,10 @@ class ScratchHub:
     def marker(self) -> Path:
         return self.state.parent / "installed"
 
-    def init(self, fresh: bool = False) -> bool:
+    def init(self, fresh: bool = False, seed: tuple[Path, str] | None = None) -> bool:
         """A fresh organization from the overlay, its first owner named (True); a shared install that stands (its
-        marker, for this overlay) is used as it is (False)."""
+        marker, for this overlay) is used as it is (False). ``seed``: a kept setup and its sha256 (seedcache.Cache.found),
+        which the organization is made from instead."""
         if self.shared and not fresh and self.marker.exists() and self.marker.read_text().strip() == self.overlay:
             self.log(f"[hub] the shared {self.overlay} organization in {self.db_name}, as the earlier recordings left it")
             return False
@@ -165,7 +166,9 @@ class ScratchHub:
         for f in self.state.iterdir():
             if f.is_file():
                 f.unlink()
-        for line in self._cli("init", "--force", "--overlay", self.overlay, "--owner", self.owner).strip().splitlines():
+        # a seed carries its overlay and its people, the first owner among them
+        made_from = ("--seed", str(seed[0]), "--sha256", seed[1]) if seed else ("--overlay", self.overlay, "--owner", self.owner)
+        for line in self._cli("init", "--force", *made_from).strip().splitlines():
             self.log("[hub] " + line)
         got = self.ctl("owner")
         if self.owner_id and got != self.owner_id:
@@ -195,6 +198,12 @@ class ScratchHub:
         got = self.ctl("load", json.dumps(plan))
         self.log(f"[hub] loaded local data: {', '.join(got['loaded'])}")
         return got
+
+    def save_seed(self, dest: Path) -> str:
+        """The organization as it is now, saved as a seed in the folder ``dest`` (`nova seed save`): the sha256 to pin it with."""
+        out = self._cli("seed", "save", str(dest))
+        self.log(f"[hub] the setup kept as a seed: {dest.parent}")
+        return re.search(r"--sha256 ([0-9a-f]{64})", out)[1]
 
     def _start(self, args: list[str], ready_line: str, what: str, port_of) -> subprocess.Popen:
         for attempt in range(5):

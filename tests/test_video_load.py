@@ -303,3 +303,73 @@ def test_loading_reads_the_typed_template_and_the_records_and_passes_them_on(tmp
             loading.plan({"load": {"records": [bad]}}, rehearse=True)
     with pytest.raises(SystemExit, match="values is a table"):
         loading.plan({"load": {"template": {**DIRECTIONS["load"]["template"], "values": {"season": ""}}}}, rehearse=True)
+
+
+# ---- a setup kept as a seed (build.py --seed-cache) ----
+
+SETUP = {"org": {"overlay": str(station.OVERLAY), "owner": {"id": "olivia-owner", "name": "Olivia Owner"}}, "theme": "light",
+         "people": [{"id": "kay", "name": "Kay", "groups": ["document-author"]}, {"id": "ced", "name": "Ced", "groups": ["document-controller"]}],
+         **DIRECTIONS}
+
+
+def scratch_hub(tmp_path, name):
+    from pipeline import hub as H
+    return H.ScratchHub("pipe", str(station.OVERLAY), tmp_path / "out", db=f"scratch_pipe_{name}_{os.getpid()}", state=tmp_path / name,
+                        model="standin", owner="Olivia Owner", owner_id="olivia-owner", log=lambda *_: None)
+
+
+def holds(hub) -> dict:
+    """The people, the documents (their files' bytes too) and the template a scratch hub holds."""
+    code = ("import json,sys;from pathlib import Path;from nova.hub import Hub;h=Hub(Path(sys.argv[1]))\n"
+            "docs=[{**{k:d.get(k) for k in ('title','status','number','revision','keeper')},'file':(d.get('file') or {}).get('blob'),"
+            "'there':bool(d.get('file')) and len(h.db.get_file(d['file']['blob'])[0])} for t in ('Document','Template') for d in h.records.search(t,limit=None)]\n"
+            "print(json.dumps({'people':sorted([m['id'],m['name'],sorted(m['roles']),h.preferences(m['id']).get('theme')] for m in h.members('person')),"
+            "'documents':sorted(docs,key=lambda d:(d['title'],d['number'] or ''))}))")
+    out = subprocess.run([hub.python, "-c", code, str(hub.state)], env=hub.env, cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True)
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def test_a_setup_kept_as_a_seed_gives_the_same_people_documents_and_template(tmp_path):
+    from pipeline import seedcache
+    plan = loading.plan(SETUP, rehearse=True)
+    first, second = scratch_hub(tmp_path, "one"), scratch_hub(tmp_path, "two")
+    try:
+        first.init()
+        first.people(SETUP["people"], "light")
+        first.load(plan)
+        cache = seedcache.Cache(tmp_path / "seeds", SETUP, plan, str(station.OVERLAY))
+        assert cache.found() is None
+        cache.keep(first)
+        made = holds(first)
+        found = seedcache.Cache(tmp_path / "seeds", SETUP, plan, str(station.OVERLAY)).found()
+        assert found and (tmp_path / "seeds").stat().st_mode & 0o077 == 0
+        second.init(seed=found)
+        got = holds(second)
+        assert got == made
+        assert [d["status"] for d in got["documents"] if d["title"] in ("Handbook", "Safety plan", "Site visit")] == ["released"] * 3
+        assert any(d["revision"] == 1 and d["status"] == "released" and d["keeper"] == "kay" for d in got["documents"])
+        assert ["kay", "Kay", ["document-author"], "light"] in got["people"]
+    finally:
+        first.stop()
+        second.stop()
+
+
+def test_a_kept_setup_fits_only_what_it_was_made_from_and_never_stays_in_a_repository(tmp_path):
+    from pipeline import seedcache
+    plan = loading.plan(SETUP, rehearse=True)
+    of = lambda d, p: seedcache.key(d, p, str(station.OVERLAY))   # noqa: E731
+    same = of(SETUP, plan)
+    assert of({**SETUP, "scene": {"4": {}}, "pace": 1.2}, plan) == same   # what changes no setup
+    moved = tmp_path / "elsewhere"
+    shutil.copytree(plan["documents"]["path"], moved)
+    there = {**plan, "documents": {**plan["documents"], "path": str(moved)}}
+    assert of(SETUP, there) == same
+    (moved / "Handbook.docx").write_bytes(b"another file")
+    assert of(SETUP, there) != same
+    assert of({**SETUP, "people": SETUP["people"][:1]}, plan) != same
+    with pytest.raises(SystemExit, match="git repository"):
+        seedcache.Cache(ROOT / "out-of-the-way", SETUP, plan, str(station.OVERLAY))
+    assert not (ROOT / "out-of-the-way").exists()
+    cut = seedcache.Cache(tmp_path / "seeds", SETUP, plan, str(station.OVERLAY))
+    (cut.dir / "seed").mkdir(parents=True)   # a save that was cut short, with no pin
+    assert cut.found() is None
