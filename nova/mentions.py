@@ -747,49 +747,50 @@ words of the file the comment is attached to (kept to :data:`MAX_PASSAGE` charac
                     return c
                 anchor = c["id"]
             if suggest is not None:
-                return live.suggest(member, ref, anchor, str(suggest.get("field") or row["field"] or ""),
-                                    str(suggest.get("find") or ""), str(suggest.get("text") or ""), body)
-            return live.reply(member, ref, anchor, body)
+                c = live.suggest(member, ref, anchor, str(suggest.get("field") or row["field"] or ""),
+                                 str(suggest.get("find") or ""), str(suggest.get("text") or ""), body)
+            else:
+                c = live.reply(member, ref, anchor, body)
+            self.answered(member, ref, anchor, only=row["id"])  # this is the one it answers, whatever it had read of the thread
+            return c
 
     def answered(self, member: dict, ref: str, anchor: str, cause: int | None = None, only: str = "") -> None:
         """``member`` answered in the thread at ``anchor``: its open mentions there are done, or only mention ``only``
         (the others there were not what it answered). A mention put aside (``declined``) stays so: it was closed
-        without an answer, and a later answer in the thread is not an answer to it."""
+        without an answer, and a later answer in the thread is not an answer to it. What a person wrote in the thread after
+        an agent was given it was not answered: an ``@`` of it there stays open, and a reply that names nobody is told to
+        it as a follow-up (:meth:`_came_since`)."""
         flt = {"ref": ref, "anchor": anchor, "member": member["id"], "answered": False, "declined": {"$ne": True},
                **({"_id": only} if only else {})}
-        seen: list[str] = []
-        for row in self.db.mentions.find(flt):
-            if "seen" in row:
-                seen.append(row["seen"])
+        rows = list(self.db.mentions.find(flt))
+        newer = self._came_since(member, ref, anchor, rows)
+        unread = set() if only else {r["id"] for r in newer}
+        for row in rows:
+            if row.get("source") in unread:
+                continue
             self.db.mentions.set(row["_id"], {"answered": True, "answered_at": utcnow()})
             item = self.db.items.get(row["item"])
             if item and item["status"] in ("open", "claimed"):
                 self.db.items.set(row["item"], {"status": "done", "claimed_by": member["id"], "updated_at": utcnow()})
             self.hub.track.append(member, "mention.answered", ref, cause=cause, run_id=row["run"],
                                   data={"mention": row["_id"], "anchor": anchor})
-        if seen and member.get("kind") == "agent":
-            self._unanswered_reply(member, ref, anchor, seen, cause)
+        # the newest reply that names nobody: told as any follow-up is, so not while a notice of the agent's is still open
+        last = next((r for r in reversed(newer) if not r.get("mentions")), None)
+        if last:
+            self.follow_up(self.hub.member(last["by"]), ref, self.db.live_comments.get(anchor), last, cause=cause,
+                           only=member["id"])
 
-    def _unanswered_reply(self, agent: dict, ref: str, anchor: str, seen: list[str], cause: int | None) -> None:
-        """``agent`` answered from a thread as it stood when it was given it (``seen``: the newest reply then, per
-        notice it closed). A person's reply that came in after that, while it answered, was not what it answered: it is
-        told again, as for any follow-up (so nothing for its own reply, a reply that names someone, or while a notice
-        of its is still open)."""
-        c = self.db.live_comments.get(anchor) if anchor else None
-        if not c or c["ref"] != ref:
-            return
-        replies = list(c.get("replies") or [])
-        ids = [r["id"] for r in replies]
-        cut = max((ids.index(s) + 1 if s in ids else 0 if not s else len(ids)) for s in seen)
-        for r in reversed(replies[cut:]):
-            if r.get("agent") or r.get("mentions") or r.get("deleted"):
-                continue
-            try:
-                author = self.hub.member(r["by"])
-            except NotFound:
-                return
-            self.follow_up(author, ref, c, r, cause=cause, only=agent["id"])
-            return
+    def _came_since(self, member: dict, ref: str, anchor: str, rows: list[dict]) -> list[dict]:
+        """What people wrote in the thread at ``anchor`` after ``member`` (an agent) was given it (``seen``, on the notices
+        ``rows`` it answers now: the newest reply then), oldest first: it answers without having read these. None where
+        no notice says what it was given (an agent that never asked for it)."""
+        seen = [row["seen"] for row in rows if "seen" in row]
+        c = self.db.live_comments.get(anchor) if seen and anchor else None
+        if member.get("kind") != "agent" or not c or c["ref"] != ref:
+            return []
+        replies = c.get("replies") or []
+        at = {r["id"]: n for n, r in enumerate(replies, 1)}
+        return [r for r in replies[max(at.get(s, 0) for s in seen):] if not r.get("agent") and not r.get("deleted")]
 
 
 def framed_kept(text: str) -> str:

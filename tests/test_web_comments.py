@@ -1059,3 +1059,39 @@ def test_a_document_named_by_its_key_and_file_is_a_link_to_its_record_for_who_ma
     monkeypatch.setattr(app, "_record_closed", lambda me, r: r == ref)
     closed = f"See Document {key}{sha}."
     assert app.mention_text(closed) == closed  # not theirs to open: as written, with no title and no link
+
+
+def test_a_reply_posted_while_a_web_agent_answers_is_answered_once(team):
+    h, ref, said = team, page(team), []
+    c, row = ask(h, ref)
+
+    def mention(ctx):
+        said.append(ctx["mention"]["around"])
+        if len(said) == 1:
+            live_of(h).reply(M(h, "sophie"), ref, c["id"], "And the next call?")
+        return {"body": f"Answer {len(said)}."}
+    runner = AgentRunner(LocalClient(h, ANALYST), ModelGateway(h, standins={"mention": mention}, scripted=True), quiet)
+    assert [runner.work_once() for _ in range(3)] == [1, 1, 0]
+    assert said[1] == "And the next call?"
+    assert [(r["by"], r["body"]) for r in h.db.live_comments.get(c["id"])["replies"]] == [
+        ("sophie", "And the next call?"), (ANALYST, "Answer 1."), (ANALYST, "Answer 2.")]
+    rows = h.db.mentions.find({"anchor": c["id"], "member": ANALYST})
+    assert len(rows) == 2 and all(r["answered"] for r in rows) and len(events(h, "mention.answered")) == 2
+
+
+def test_a_mention_its_runner_put_aside_stays_declined_when_it_answers_a_later_question(team, monkeypatch):
+    h, ref = team, page(team)
+    c, row = ask(h, ref)
+    runner = AgentRunner(LocalClient(h, ANALYST), ModelGateway(h, standins={"mention": lambda ctx: {"body": "On Friday."}},
+                                                               scripted=True), quiet)
+    with monkeypatch.context() as mp:  # it may not read the page for now
+        mp.setattr(mentions_of(h), "_reach_checks", lambda member, r: (_ for _ in ()).throw(Denied("not yours to read")))
+        runner.work_once()
+    assert h.db.mentions.get(row["id"])["declined"] and not h.db.live_comments.get(c["id"])["replies"]
+    live_of(h).reply(M(h, "sophie"), ref, c["id"], "And the next call?")
+    assert runner.work_once() == 1 and runner.work_once() == 0
+    assert [r["body"] for r in h.db.live_comments.get(c["id"])["replies"]] == ["And the next call?", "On Friday."]
+    first = h.db.mentions.get(row["id"])
+    assert first["declined"] and not first["answered"]
+    [done] = events(h, "mention.answered")
+    assert done["data"]["mention"] != row["id"]
