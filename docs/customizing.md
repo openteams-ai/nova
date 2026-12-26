@@ -290,8 +290,15 @@ Write `@` and an agent's name in a comment on any record, or in a page's text, a
 with its profile's model. A comment on the record is always on the record, never on a file it holds: the record's page has
 the one Comments section, and a document's editor page links back to it. (Comments written inside an office file, in
 Collabora, are the file's own: see [dms.md](dms.md); an `@` in one names a member, who is told when Nova keeps the save; in a locked state a type's `comment_by` lets whoever holds its review comment in the file, [overlays.md](overlays.md).) It reads only what its groups' lists let it: the
-record, redacted for it, the thread and the words quoted. When it cannot answer (its model fails, or it escalates), it says so in the thread, so a person sees
-it. Only a person brings an agent into a thread: an agent's own `@` names wake only people, so two agents never
+record, redacted for it, the thread and the words quoted. Before it answers it may search and read the record's text and files,
+and the documents its profile's answer sources name, each only as far as both it and the person who asked may read it. When it
+cannot answer (its model fails, or it escalates), it says so in the thread, with what it searched and why, so a person sees
+it.
+
+Reply in the thread without an `@` and the agent already in it answers that too. A reply that names someone with `@` is for
+them alone. What is written while the agent is still answering is not lost: it answers that next, once.
+
+Only a person brings an agent into a thread: an agent's own `@` names wake only people, so two agents never
 answer each other in a loop. Nobody can mention an agent on a record it may not read, or one a subject's directive
 keeps from it.
 
