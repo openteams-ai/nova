@@ -1,6 +1,6 @@
 """The SBIR solicitation profile (``SbirSolicitation``, workflow ``sbir-solicitation``): made with the solicitation's file, drafted by the
 analyst agent (the stand-in: no model), approved by the SBIR lead (signed) or sent back (a comment), in force, superseded by a newer one with the
-same number; the guard on the agent's answer; and what the overlay reads back (``profile_for``, ``limits_for``, ``portal_for``, ``heading_problems``)."""
+same number; the guard on the agent's answer; and what the rest of the module reads back (``profile_for``, ``limits_for``, ``portal_for``, ``heading_problems``)."""
 import json
 
 import pytest

@@ -54,7 +54,7 @@ class Web:
 
 
 def add_researcher(h):
-    """The overlay's own researcher, as the first owner's install makes it, on the stand-in model."""
+    """The organization's researcher, as the first owner's install makes it, on the stand-in model."""
     m = next(m for m in h.pack.members if m["id"] == BOT)
     h._create_member({"id": f"pack:{h.pack.id}", "kind": "installer"}, {**m, "sponsor": "sophie"})
     h.db.members.set(BOT, {"profile": {"model": "standin", "max_risk": "low", "skills": ["sbir-research"]}})
@@ -63,7 +63,7 @@ def add_researcher(h):
 
 @pytest.fixture
 def team(firm, monkeypatch):   # noqa: F811
-    """The firm with its researcher and an invented web. The space lists the groups the overlay gives a space it makes."""
+    """The firm with its researcher and an invented web. The space lists the groups the module gives a space it makes."""
     monkeypatch.setenv("NOVA_SEARCH_URL", "http://127.0.0.1:9")
     web_access.forget_tools()
     firm.web = Web()

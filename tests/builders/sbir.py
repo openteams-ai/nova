@@ -1,19 +1,22 @@
-"""OpenTeams test data: the overlay installed on its own (its JSON definitions), then what a test organization starts from: the
-SBIR roles given to the policy owners, the agencies, the two private SBIR document spaces, and the invented monthly summary
+"""An organization doing SBIR work, for the tests of the sbir module: a test overlay on document control and the module
+(``ORG``: tests/packs/dunmarrow, an invented instrument maker), installed on its own, then what the work starts from: the
+SBIR groups given to the policy owners, the agencies, the two private SBIR document spaces, and the invented monthly summary
 Word template, released by two different people. It makes no batch: the lead starts the month's. The data is invented, made
 for tests only; the SBIR stand-in (``tests/builders/sbir_standin.py``) is the topic feed the tests collect from, put in place
-by ``stand_in`` (``use_standin``).
+by ``use_standin``.
 
-Call ``build`` through ``snapshot_hub`` (``sbir_org``)."""
+Call ``build`` through ``snapshot_hub`` (``sbir_org``). The tests of an overlay that requires the module build that overlay the
+same way (``pack``)."""
 
 import re
-import types
+from pathlib import Path
 
 from nova.hub import member_ref
 
 from . import sbir_standin
 
-scripts = None  # the overlay's scripts of the hub being built (``build`` and ``use`` set it)
+ORG = Path(__file__).resolve().parents[1] / "packs" / "dunmarrow"   # the invented organization the module's tests run on
+lib = None  # the module's code in the hub being built (``build`` and ``use_standin`` set it)
 
 # (tag, name Word shows, what to write in it, kind)
 SUMMARY_FIELDS = (
@@ -67,8 +70,9 @@ _RUN = re.compile(r'<w:r>(<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t(?: xml:space="
 
 
 
-def _lb():
-    return types.SimpleNamespace(**{k[5:]: v for k, v in vars(scripts).items() if k.startswith("sbir_")})
+def sbir_code(hub):
+    """The sbir module's own code in ``hub``, each file by its name (``config``, ``collect``...)."""
+    return next(m.module for m in hub.pack.modules if m.id == "sbir").lib
 
 
 def _lib(hub):
@@ -77,7 +81,7 @@ def _lib(hub):
 
 
 def candidates(hub, title: str) -> list[dict]:
-    return scripts.sbir_templates.candidates(hub, title)
+    return lib.templates.candidates(hub, title)
 
 
 # ---------------------------------------------------------------------------------------------------- the file
@@ -105,9 +109,9 @@ def _place(n: int, tag: str, alias: str, guidance: str, ppr: str) -> str:
 def template_file(hub, title: str, markdown: str, fields, places) -> bytes:
     """A Word template from ``markdown`` in the house style, each ``⟦tag⟧`` made a fill-in field of the table ``fields`` and each
     ``⟦⟦tag⟧⟧`` on a line of its own a place of the table ``places``, showing its guidance."""
-    lib = _lib(hub)
-    flat = lib.office_flip
-    base = lib.word_write.document(markdown, title=title)
+    dms = _lib(hub)
+    flat = dms.office_flip
+    base = dms.word_write.document(markdown, title=title)
     zf = flat.open_zip(base)
     xml = flat.xml_text(zf, "word/document.xml")
     styles = flat.xml_text(zf, "word/styles.xml")
@@ -136,7 +140,7 @@ def monthly_summary(hub) -> bytes:
 # -------------------------------------------------------------------------------------------- making the template
 def space_of(hub, cfg: dict) -> dict | None:
     """The space the SBIR templates are kept in (``templates_space``), or None when it is not there."""
-    return _lb().pages.templates_space_of(hub, cfg)
+    return lib.pages.templates_space_of(hub, cfg)
 
 
 def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> list[dict]:
@@ -151,7 +155,7 @@ def make_drafts(hub, actor: dict, cfg: dict, keepers: dict | None = None) -> lis
     if not todo:
         return []
     try:
-        space = _lb().pages.ensure_space(hub, actor, cfg, which="templates_space")
+        space = lib.pages.ensure_space(hub, actor, cfg, which="templates_space")
     except ValueError:
         return []
     lead = next((m for m in hub.members("person") if m["id"] == cfg.get("lead") and m.get("status") == "active"), None)
@@ -188,7 +192,7 @@ def make_released(hub, cfg: dict) -> list[dict]:
     those of the organization who reach the SBIR space (hold an SBIR role) and hold ``document-author`` (to keep one) or
     ``document-controller`` (to release one), the lead first; each template has another keeper and another releaser when there
     are two to be had. A template made with nobody to release it is left a draft. Returns what was made, each with ``released``."""
-    people = [m for m in hub.members("person") if m.get("status") == "active" and set(m.get("roles") or []) & set(_lb().config.SBIR_ROLES)]
+    people = [m for m in hub.members("person") if m.get("status") == "active" and set(m.get("roles") or []) & set(lib.config.SBIR_ROLES)]
     order = lambda m: (m["id"] != cfg.get("lead"), "document-controller" not in (m.get("roles") or []), m["id"])   # noqa: E731
     authors = sorted((m for m in people if "document-author" in (m.get("roles") or [])), key=order)
     controllers = sorted((m for m in people if "document-controller" in (m.get("roles") or [])), key=order)
@@ -238,8 +242,8 @@ def ensure_document_space(hub, maker: dict, which: str = "space") -> str:
     settings name for the work ("SBIR Documents" when they name none; each month's folders are made in it when the month's batch is
     opened, ``sbir_pages.month_folders``), ``"templates_space"`` the one the SBIR templates are kept in ("SBIR Templates"). Returns
     the space's ref. Both are private and list the SBIR roles."""
-    cfg = scripts.sbir_config.settings(hub)
-    pages = scripts.sbir_pages
+    cfg = lib.config.settings(hub)
+    pages = lib.pages
     found = (pages.templates_space_of if which == "templates_space" else pages.space_of)(hub, cfg)
     if found is None:
         found = pages.ensure_space(hub, maker, cfg, which=which)
@@ -249,32 +253,32 @@ def ensure_document_space(hub, maker: dict, which: str = "space") -> str:
     return f"DocumentSpace/{found['id']}"
 
 
-def build(hub) -> None:
-    """Install the overlay, then the invented SBIR set-up above, and put the test stand-in in place."""
-    global scripts
+def build(hub, pack=ORG) -> None:
+    """Install the organization (``pack``: an overlay that requires the module), then the invented SBIR set-up above, and put the test
+    stand-in in place."""
+    global lib
     from nova.hub import Invalid
     try:
-        hub.install(str(ORG))
+        hub.install(str(pack))
     except Invalid as exc:
         raise AssertionError(f"{exc}: {exc.problems}") from None
-    scripts = hub.pack.scripts
-    from sbir_people import add_people   # the overlay names no person: the test organization's are invented here
+    lib = sbir_code(hub)
+    from sbir_people import add_people   # an overlay names no person: the tests' are invented there
     add_people(hub)
     make(hub)
     use_standin(hub)
 
 
 def use_standin(hub) -> None:
-    """Put the test SBIR feed in the overlay's scripts, in the place the collector looks for its stand-in."""
-    global scripts
-    scripts = hub.pack.scripts
-    scripts.sbir_standin = sbir_standin
+    """Put the test SBIR feed in the module's code, in the place the collector looks for its stand-in."""
+    global lib
+    lib = sbir_code(hub)
+    lib.standin = sbir_standin
 
 
 def make(hub) -> None:
-    lb = scripts
     try:
-        cfg = lb.sbir_config.settings(hub)
+        cfg = lib.config.settings(hub)
     except ValueError:
         return
     if not hub.record_type("DocumentSpace"):
@@ -292,21 +296,21 @@ def make(hub) -> None:
     if maker is not None:   # the document space each batch and its submissions are kept in (a document controller makes a space)
         ensure_document_space(hub, maker)
         ensure_document_space(hub, maker, "templates_space")   # the private space the SBIR templates are kept in
-    lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space, when it names another: each month's batch goes in it
-    lb.sbir_pages.ensure_space(hub, me, cfg, lead["id"], "templates_space")   # likewise the templates' space
+    lib.pages.ensure_space(hub, me, cfg, lead["id"])   # the organization's SBIR space, when it names another: each month's batch goes in it
+    lib.pages.ensure_space(hub, me, cfg, lead["id"], "templates_space")   # likewise the templates' space
     make_released(hub, cfg)   # the Word template a batch's file is made from, released by two people
 
 
-def sbir_org(monkeypatch):
-    """The shipped OpenTeams overlay (SBIR on dms) with the test organization's invented SBIR set-up (``build``: the
-    agencies, the two SBIR spaces, the released summary template) and the test topic feed, under the one snapshot key
-    ``openteams:org``: every file that wants it calls this, so whichever runs first on a worker builds the same hub (no
-    internet switch in the environment, no tool list kept from an earlier test)."""
+def sbir_org(monkeypatch, pack=ORG):
+    """The test organization with its invented SBIR set-up (``build``: the agencies, the two SBIR spaces, the released summary
+    template) and the test topic feed, under one snapshot key for each ``pack`` (``sbir:org``): every file that wants it calls
+    this, so whichever runs first on a worker builds the same hub (no internet switch in the environment, no tool list kept
+    from an earlier test)."""
     from conftest import snapshot_hub
     from nova import web_access
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
     web_access.forget_tools()
-    h = snapshot_hub("sbir:org", str(ORG), build)
+    h = snapshot_hub("sbir:org" if pack == ORG else f"sbir:org:{Path(pack).name}", str(pack), lambda hub: build(hub, pack))
     use_standin(h)
     return h

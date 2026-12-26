@@ -1,10 +1,11 @@
-"""The SBIR module on an organization that starts empty (``nova init --overlay openteams``, issue #83): installing it
+"""The SBIR module on an organization that starts empty (issue #83): installing it
 makes no people and no SBIR records (no space, agency, template or batch), the monthly run finds its lead from the
 ``sbir-lead`` group (the one person in it; the setting names one of several; with none, or several and none named, the step
 stops, says so and tells the owners), and the first month makes what it needs: both SBIR spaces and a plain batch document.
 The people here are invented by the tests."""
 
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -19,15 +20,19 @@ INSTALLER = {"id": "test", "kind": "installer"}
 LEAD_GROUPS = ["sbir-lead", "document-author", "document-controller"]
 
 
-@pytest.fixture
-def empty(monkeypatch):
-    """The overlay as a new organization has it: installed, and nothing else."""
+def empty_of(monkeypatch, pack=ORG):
+    """The organization as a new one has it: installed, and nothing else."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv(web_access.ENV, "1")
     web_access.forget_tools()
-    h = snapshot_hub("sbir:empty-org", str(ORG), lambda x: x.install(str(ORG)))
+    h = snapshot_hub("sbir:empty-org" if pack == ORG else f"sbir:empty-org:{Path(pack).name}", str(pack), lambda x: x.install(str(pack)))
     h.engine._now = NOON
     return h
+
+
+@pytest.fixture
+def empty(monkeypatch):
+    return empty_of(monkeypatch)
 
 
 def person(h, mid, groups=LEAD_GROUPS):
@@ -49,7 +54,7 @@ def stuck_notice(h):
     return rows[0]
 
 
-def test_installing_the_overlay_makes_no_people_and_no_sbir_records(empty):
+def test_installing_the_organization_makes_no_people_and_no_sbir_records(empty):
     assert empty.members() == []
     for rtype in ("Agency", "SbirBatch", "SbirPackage", "Document", "DocumentSpace", "DocumentFolder"):
         assert empty.records.search(rtype, limit=None) == [], rtype

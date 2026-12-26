@@ -1,6 +1,6 @@
-"""OpenTeams solicitation pages (#162, phase P3): ``SolicitationPage`` is a kind of dms's watched page for an agency's page for one
+"""Solicitation pages (#162, phase P3): ``SolicitationPage`` is a kind of dms's watched page for an agency's page for one
 SBIR solicitation. A change in the page's text gives the SBIR lead the task "The solicitation's page changed: update the template"
-(the overlay's own ``dms-page-changed``), linked to the SBIR submission template; the watcher can only be an SBIR lead or manager;
+(``sbir-page-changed``, in place of document control's ``dms-page-changed``), linked to the SBIR submission template; the watcher can only be an SBIR lead or manager;
 the To draft RFP and To final RFP exits move the stage. The page is a local server on 127.0.0.1, reached only through the test hook;
 the clock is the test's own; no real network is used."""
 import json
@@ -15,7 +15,7 @@ from test_dms_page_watch import PAGE, T0, Site, read, tick  # noqa: F401
 from test_module_workflows import runs
 from test_sbir import ensure_template, firm, ref_of, run_of, space_page  # noqa: F401
 
-WF = "dms-page-changed"
+WF = "sbir-page-changed"
 
 
 @pytest.fixture
@@ -50,7 +50,7 @@ def changed(h, w, site):
     return item_for(h, run_of(h, w, WF, status="running"), "look")
 
 
-def test_the_overlay_names_a_solicitation_page_a_kind_of_watched_page_with_its_stage_and_template_only(firm, site):
+def test_the_module_names_a_solicitation_page_a_kind_of_watched_page_with_its_stage_and_template_only(firm, site):
     h = firm
     w = page(h, site, agency={"reference": ref_of("Agency", h.create_record(h.member("priya"), "Agency", {"name": "Example Agency"}))})
     got = read(h, w)
@@ -75,9 +75,17 @@ def test_a_change_gives_the_lead_the_task_to_update_the_template(firm, site):
     assert len(runs(h, WF, w)) == 1 and "+Topic X: Draft RFP" in read(h, w)["diff"]
 
 
-def test_the_workflow_is_the_overlays_own_version_of_the_dms_one(firm):
+def test_the_workflow_is_the_modules_own_and_runs_in_place_of_the_dms_one_for_a_solicitation_page_alone(firm, site):
+    """Document control's own is in force, untouched: a watched page of another kind starts it, and a solicitation's page starts
+    the module's in its place, once."""
     h = firm
-    assert ("workflow", WF) in {(o["kind"], o["id"]) for o in h.overlay_overrides()}
+    assert h._owner_of("workflow", WF) == "sbir" and h._owner_of("workflow", "dms-page-changed") == "dms" and h.overlay_overrides() == []
+    w = page(h, site)
+    plain = ref_of("WatchedPage", h.create_record(h.member("priya"), "WatchedPage", {"title": "Topic Y page", "address": site.url, "watcher": "priya",
+                                                                                     "about": {"reference": template(h)}}))
+    changed(h, w, site)
+    assert len(runs(h, WF, w)) == 1 and runs(h, "dms-page-changed", w) == []
+    assert len(runs(h, "dms-page-changed", plain)) == 1 and runs(h, WF, plain) == []
 
 
 def test_the_watcher_picker_offers_only_the_sbir_lead_and_managers(firm, site):
@@ -138,9 +146,8 @@ def test_the_leads_may_start_check_now_and_an_sme_may_not(firm, site):
 def test_the_definitions_are_web_editable_json():
     from pathlib import Path
     root = Path(__file__).parent.parent / "modules" / "sbir"
-    for f in (root / "types" / "SolicitationPage.json", root / "workflows" / "dms-page-changed.json", root / "pack.json"):
+    for f in (root / "types" / "SolicitationPage.json", root / "workflows" / "sbir-page-changed.json", root / "module.json"):
         json.loads(f.read_text())
-    assert int(json.loads((root / "pack.json").read_text())["version"]) >= 24   # solicitation pages came in 24
 
 
 def test_the_new_form_lists_a_released_template_to_keep_in_step(firm, site):

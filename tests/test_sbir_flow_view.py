@@ -1,4 +1,4 @@
-"""The overlay's submission workflow on its page, in headless Chrome: the checks tests/test_flow_view_in_browser.py makes
+"""The module's submission workflow on its page, in headless Chrome: the checks tests/test_flow_view_in_browser.py makes
 of an invented workflow of its size, made of the real one, with its own stages and ways out by name."""
 
 import pytest

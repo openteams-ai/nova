@@ -1,10 +1,11 @@
-"""Every action the SBIR module's code give declares its parameters (issue #28), so the workflow editor draws a
-typed form for it and a step is checked against it, and the overlay's own workflows pass that check."""
+"""Every action the SBIR module gives declares its parameters (issue #28), so the workflow editor draws a
+typed form for it and a step is checked against it, and the module's own workflows pass that check."""
 
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
+from builders.sbir import ORG
 from nova import pack as packmod
 
 MODULE = Path(__file__).resolve().parents[1] / "modules" / "sbir"
@@ -32,8 +33,8 @@ EXPECTED = {
 }
 
 
-def test_every_action_of_the_overlay_declares_its_parameters():
-    pack = packmod.load(MODULE)
+def test_every_action_of_the_module_declares_its_parameters():
+    pack = packmod.load(str(ORG))
     own = {a for a in pack.actions if a.startswith("sbir.")}
     assert own == set(EXPECTED)
     for action in sorted(own):
@@ -54,12 +55,12 @@ def _steps(node):
             yield from _steps(v)
 
 
-def test_the_overlay_s_own_workflows_give_only_the_parameters_declared():
-    """Each sbir.* automation of the overlay's workflows: a name the action does not have, one it needs and is
+def test_the_module_s_own_workflows_give_only_the_parameters_declared():
+    """Each sbir.* automation of the module's workflows: a name the action does not have, one it needs and is
     not given, or a literal of the wrong type, is a problem named by its step."""
-    pack = packmod.load(MODULE)
+    pack = packmod.load(str(ORG))
     seen, problems = 0, []
-    for path in sorted(Path(MODULE, "workflows").glob("*.json")):
+    for path in sorted((MODULE / "workflows").glob("*.json")):
         for node in _steps(json.loads(path.read_text())):
             if node["action"].startswith("sbir."):
                 seen += 1

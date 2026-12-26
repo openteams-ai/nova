@@ -1,7 +1,7 @@
 """SBIR templates by agency and phase: accepting a batch makes each topic's submission from the released template for its agency and
 phase (``SbirTemplate``), else the one of the agency it is part of. There is no general fallback: with none, the submission waits in Template missing.
 
-The overlay is the one ``test_sbir`` builds. The batch's two stand-in topics (DEMO-C01-01, DEMO-N02-01) are given the agency,
+The organization is the one ``test_sbir`` builds. The batch's two stand-in topics (DEMO-C01-01, DEMO-N02-01) are given the agency,
 branch and phase each test wants (their rows in the batch, before the lead assigns them)."""
 import pytest
 

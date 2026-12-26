@@ -1,10 +1,10 @@
-"""The SBIR module's SBIR opportunities (its own types, workflows, skills, views and scripts, built on document control): the
+"""The SBIR module (its types, workflows, skills, views and code, built on document control): the
 monthly batch of new SBIR topics (collected by a stand-in or a fake SBIR.gov, or read from an export), the analyst's review written
 as a draft into the batch's own Word document for a person to keep, and the submissions (packages of the released submission template's
 documents) made from the topics assigned in the table of its Word document, when the lead accepts. A submission's own walk, from the
 analyst agent filling its documents to the agency's answer, is in ``test_sbir_submission.py``.
 
-The overlay is installed on its own, then given the company's pages. Priya leads, Ethan and Chloe are SMEs, Daniel is a manager,
+A test organization (tests/packs/dunmarrow) is installed on its own, then given the company's pages. Priya leads, Ethan and Chloe are SMEs, Daniel is a manager,
 Jacob holds nothing of it. The model is a stand-in (STANDINS["sbir-review"], ["sbir-fill"]) and SBIR.gov is
 a fake client: nothing leaves this machine."""
 
@@ -26,7 +26,7 @@ import defs
 from builders import sbir as ob
 from builders.sbir import ORG, sbir_code, sbir_org
 from conftest import item_for, make_doc, quiet, snapshot_hub
-from sbir_people import add_people, install_with_people
+from sbir_people import install_with_people
 from nova import engine as engmod, keep, mcp_client, pack as packmod, remarks, schema, web_access, workflows
 from nova.agents.runner import run_all_local
 from nova.hub import Denied, Invalid, member_ref
@@ -55,15 +55,9 @@ SETTINGS = {"sbir": {"name": "SBIR", "stand_in": True, "programs": ["SBIR", "STT
                      "space": "SBIR Documents"}}
 
 
-def _lib(h):
-    """The overlay's SBIR scripts by their short names (``collect``, ``source``...)."""
-    return SimpleNamespace(**{k[5:]: v for k, v in vars(h.pack.scripts).items() if k.startswith("sbir_")})
-
-
-@pytest.fixture
-def firm(monkeypatch):
-    """OpenTeams on its own. Priya leads (a document controller), Ethan and Chloe are SMEs, Daniel and Sophie are managers, Jacob
-    holds nothing of it. The analyst agent holds the overlay's role and skills and is a web agent. The space holds one ordinary document, and the settings say the stand-in is in."""
+def firm_of(monkeypatch, pack=ORG):
+    """The test organization (or ``pack``, another that requires the module). Priya leads (a document controller), Ethan and Chloe are SMEs, Daniel and Sophie are managers, Jacob
+    holds nothing of it. The analyst agent holds the analyst's group and skills and is a web agent. The space holds one ordinary document, and the settings say the stand-in is in."""
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.setenv(web_access.ENV, "1")
     web_access.forget_tools()
@@ -71,7 +65,7 @@ def firm(monkeypatch):
 
     def build(h):
         try:
-            install_with_people(h)
+            install_with_people(h, pack)
         except Invalid as exc:
             raise AssertionError(f"{exc}: {exc.problems}") from None
         h._create_member(h.member("priya"), {"id": "jacob", "kind": "person", "name": "Jacob Martin", "roles": []})   # holds nothing of it
@@ -80,10 +74,15 @@ def firm(monkeypatch):
         home = h.create_record(h.member("priya"), "DocumentSpace", {"name": COMPANY})   # an open space, with the company's own document
         make_doc(h, h.member("priya"), {"title": HANDBOOK, "words": "How the team works: weekly planning, review before release.",
                                         "keeper": "priya", "owned_by": {"reference": f"DocumentSpace/{home['id']}"}})
-    h = snapshot_hub("sbir:sbir", str(ORG), build)
+    h = snapshot_hub("sbir:firm" if pack == ORG else f"sbir:firm:{Path(pack).name}", str(pack), build)
     ob.use_standin(h)   # the test topic feed, in the place the collector looks for its stand-in
-    h._lib = _lib(h)
+    h._lib = sbir_code(h)
     return h
+
+
+@pytest.fixture
+def firm(monkeypatch):
+    return firm_of(monkeypatch)
 
 
 def settings_with(h, **changes):
@@ -457,12 +456,13 @@ def csv_export(solicitations) -> bytes:
 
 
 # ----------------------------------------------------------------------------------------- the module, without a database
-def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_the_agent_s_drafts_to_a_person():
-    m = packmod.load(str(ORG))
+def test_the_module_loads_with_its_own_sbir_definitions_and_its_workflows_lead_the_agent_s_drafts_to_a_person():
+    org = packmod.load(str(ORG))
+    m = next(x for x in org.modules if x.id == "sbir")
     own = {"sbir-monthly", "sbir-batch", "sbir-submission"}
     assert own <= set(m.workflow_sources) and {"sbir-review", "sbir-fill"} <= set(m.skills)
     assert not {"sbir-proposal", "sbir-withdraw-late"} & set(m.workflow_sources) and "sbir-application" not in m.skills
-    assert "sbir" not in [x.id for x in m.modules] and [x.id for x in m.modules] == ["dms"]
+    assert [x.id for x in org.modules] == ["dms", "sbir"] and m.requires == ["dms"]
     assert {"SbirBatch", "SbirPackage", "SbirTemplate"} <= set(m.type_sources) and "SbirProposal" not in m.type_sources
     assert {"sbir-batches", "sbir-submissions"} <= set(m.view_sources)
     sbir = {a for a in m.actions if a.startswith("sbir.")}
@@ -479,13 +479,13 @@ def test_the_overlay_loads_with_its_own_sbir_definitions_and_its_workflows_lead_
     assert "sbir.collect" in m.ticks and m.ticks["sbir.collect"]["every"] >= 30
     assert {"sbir-batch", "sbir-topic", "sbir-kept-review"} <= set(m.outside_read)
     pack = SimpleNamespace(outside_read={k: "x" for k in ("sbir-batch", "sbir-topic", "sbir-kept-review", "sbir-research-topics")}, outside={}, unread=m.unread,
-                           unread_read=m.unread_read, internet=m.internet)
+                           unread_read=m.unread_read, internet=org.internet)
     life = {"sbir-batch": {"draft", "review", "released", "retiring", "superseded", "discarded"},   # the controlled document's statuses
             "sbir-submission": {"drafting", "review", "approved", "released", "withdrawn"}}       # the package's
     for wid in ("sbir-batch", "sbir-submission"):
         wf = workflows.parse(m.workflow_sources[wid])
         for st in wf.steps:
-            st._resolve = m.step_takers   # who takes each step's work: the overlay's access lists (a step names no role)
+            st._resolve = org.step_takers   # who takes each step's work: the organization's access lists (a step names no role)
         assert web_access.work_problems(wf, frozenset({"sbir-analyst", "sbir-researcher", "sbir-reviewer"}), pack, frozenset(life[wid])) == [], wid
         # a step that reads a stranger's words is outside work whoever holds the role: an agent that is not a web agent is barred
         assert web_access.has_outside_work(wf, frozenset({"sbir-analyst"}), pack)
@@ -499,8 +499,8 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
     assert "sbir-analyst" in lists["documents"]["view"] and "sbir-analyst" not in lists["documents"]["edit"]   # the company's own controlled documents: read only
     assert not [a for a in ("create", "delete", "move") if "sbir-analyst" in lists["documents"][a]]
     assert {r["id"] for r in doc["groups"]} >= {"sbir-lead", "sbir-manager", "sbir-sme", "sbir-analyst"}
-    assert [d["id"] for d in doc["schemes"]] == ["sbir"]
-    space = defs.meaning(MODULE / "types" / "DocumentSpace")
+    assert [d["id"] for d in defs.meaning(MODULE / "module")["schemes"]] == ["sbir"]
+    space = defs.meaning(ROOT / "modules" / "dms" / "types" / "DocumentSpace")
     assert space["members"] == {"field": "people", "restricted": "private", "roles": "reach_roles"}   # no role reaches every space: the SBIR space lists its own
     batch = defs.meaning(MODULE / "types" / "SbirBatch")
     assert batch["extends"] == "Document" and "scheme" not in batch and batch["layout"] == "record"   # a controlled document whose words are its Word file
@@ -508,39 +508,8 @@ def test_the_sbir_class_is_the_agencies_alone_and_the_batches_and_submissions_ar
     assert package["extends"] == "DocumentPackage" and "scheme" not in package                    # a submission is a package of controlled documents
 
 
-def test_the_overlay_gives_the_roles_to_people_and_the_analyst_only_its_own():
-    overlay = defs.meaning(ORG / "pack")
-    assert overlay["base"] == "base" and "contracts" not in " ".join(overlay["requires"]) and overlay["requires"] == ["dms>=85"]
-    members = {m["id"]: m for m in overlay["members"]}
-    agent = members["sbir-analyst"]
-    assert agent["kind"] == "agent" and agent["groups"] == ["sbir-analyst"] and agent["profile"]["model"] == "anthropic/claude-sonnet-5-5"
-    assert agent["profile"]["max_risk"] == "low" and agent["profile"]["thinking"] == "high"
-    assert agent["profile"]["skills"] == ["sbir-review", "sbir-dossier", "sbir-fill", "sbir-improve", "sbir-solicitation"]
-    assert "sbir-analyst" in overlay["internet"]["agents"] and overlay["internet"]["only"]["sbir-analyst"] == ["search", "fetch", "mcp:public-data"]
-    assert overlay["internet"]["comments"]["agents"] == ["sbir-analyst"]
-    assert any("sbir-analyst" in h["agents"] for h in overlay["models"]["hosted"])
-    for m in members.values():
-        if m.get("kind") == "agent":
-            assert not set(m.get("groups") or []) & {"sbir-lead", "sbir-manager", "sbir-sme"}, m["id"]
-    assert overlay["organization"]["sbir"]["stand_in"] is True and "lead" not in overlay["organization"]["sbir"]
-    assert list(members) == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"] and {m["sponsor"] for m in members.values()} == {"first-owner"}   # the overlay names no person: they come from Tapas
-
-
-def test_the_overlay_names_its_groups_and_types_in_the_organization_s_own_words():
-    """The groups are the overlay's own, so their names and descriptions are written where they are defined (``groups``);
-    nothing is set on a module's group (``role_words`` is gone), and the overlay sets no words on a module's type."""
-    pack = packmod.load(str(MODULE), run_code=False)
-    own = {r["id"]: r for r in pack.roles if r["id"].startswith("sbir-")}
-    assert {k: v["name"] for k, v in own.items()} == {
-        "sbir-lead": "SBIR lead", "sbir-manager": "SBIR manager", "sbir-sme": "SBIR subject-matter expert",
-        "sbir-analyst": "SBIR analyst", "sbir-researcher": "SBIR researcher", "sbir-reviewer": "SBIR reviewer"}
-    assert all(v.get("description") for v in own.values())
-    assert not hasattr(pack, "role_words") and pack.type_words == {}   # its own, not a module's words set without replacing them
-    assert not [g for m in pack.modules for g in m.roles if g["id"].startswith("sbir-")]   # none of them is a module's
-
-
-# --------------------------------------------------------------------------------------------- the overlay installs
-def test_the_types_are_the_overlay_s_own_kinds_of_controlled_document_with_their_own_keys(firm):
+# ---------------------------------------------------------------------------------------------- the module installs
+def test_the_types_are_the_module_s_own_kinds_of_controlled_document_with_their_own_keys(firm):
     assert [(firm.record_type(t).key, firm.record_type(t).label) for t in ("SbirBatch", "SbirPackage")] == [
         ("SBIRB", "SBIR batch"), ("SBIR", "SBIR submission")]
     rt = firm.record_type("SbirBatch")
@@ -550,19 +519,19 @@ def test_the_types_are_the_overlay_s_own_kinds_of_controlled_document_with_their
     assert pkg.extends == "DocumentPackage" and pkg.scheme == "documents" and pkg.states() == ["drafting", "review", "approved", "released", "withdrawn"]
     assert firm.is_a("SbirPackage", "Folder") and firm.record_type("SbirProposal") is None
     assert set(firm.tree_types("Document")) >= {"Document", "DocumentFolder", "SbirBatch", "SbirPackage"}
-    assert [o["id"] for o in firm.overlay_overrides()] == ["DocumentSpace", "dms-page-changed"]   # a module's replaced: its space may be private, and a changed page asks the SBIR lead for the template (#162)
+    assert firm.overlay_overrides() == []   # nothing of a module's is replaced: a space may be private as document control has it, and a changed page is asked about by a workflow of the module's own (#162)
     assert firm._lib.config.settings(firm)["name"] == "SBIR"
     firm.db.set_setting("organization_local", {"sbir": {k: v for k, v in SETTINGS["sbir"].items() if k not in ("name", "space")}})
     cfg = firm._lib.config.settings(firm)
-    assert cfg["name"] == "SBIR" and cfg["space"] == "SBIR Documents"   # the overlay's own words when the settings say none
+    assert cfg["name"] == "SBIR" and cfg["space"] == "SBIR Documents"   # the module's own words when the settings say none
 
 
-def test_the_overlay_installs_on_document_control_and_its_workflows_pass_the_core_s_checks(firm):
+def test_the_module_installs_on_document_control_and_its_workflows_pass_the_core_s_checks(firm):
     assert {m.id for m in firm.pack.modules} >= {"dms"} and "wiki" not in {m.id for m in firm.pack.modules} and "contracts" not in {m.id for m in firm.pack.modules}
     assert {"sbir.open-batch", "sbir.load-export", "sbir.keep-review", "sbir.accept-batch", "sbir.fill-document"} <= set(firm.pack.actions)
     assert {"sbir-batch", "sbir-topic", "sbir-kept-review"} <= set(firm.pack.providers) and "sbir.collect" in firm.pack.ticks
     for wid in ("sbir-monthly", "sbir-batch", "sbir-submission"):
-        firm.check_workflow(firm.pack.workflow_sources[wid] if wid in firm.pack.workflow_sources else packmod.load(str(ORG)).workflow_sources[wid])
+        firm.check_workflow(next(m for m in firm.pack.modules if m.id == "sbir").workflow_sources[wid])
     web_roles = firm.web_roles()
     assert "sbir-analyst" in web_roles
     for w in firm.workflows():
@@ -571,13 +540,13 @@ def test_the_overlay_installs_on_document_control_and_its_workflows_pass_the_cor
     assert firm.skill("sbir-review").organization_rules is False and firm.skill("sbir-fill").organization_rules is False
 
 
-def test_the_workflows_are_the_overlay_s_own_and_listed_so(firm):
-    """Not a module's: an overlay's own definition belongs to the organization (no module owns it), and changed through its upgrade."""
+def test_the_workflows_are_the_module_s_own_and_listed_so(firm):
+    """Each belongs to the module (not to the organization, nor to document control), and is changed through the module's upgrade."""
     for kind, ids in (("workflow", ("sbir-monthly", "sbir-batch", "sbir-submission")),
                       ("skill", ("sbir-review", "sbir-fill")),
                       ("view", ("sbir-batches", "sbir-submissions")), ("type", ("SbirBatch", "SbirPackage"))):
         for did in ids:
-            assert firm._owner_of(kind, did) == "", (kind, did, firm._owner_of(kind, did))
+            assert firm._owner_of(kind, did) == "sbir", (kind, did, firm._owner_of(kind, did))
     flows = {w["workflow"].id for w in firm.workflows()}
     assert {"sbir-monthly", "sbir-batch", "sbir-submission"} <= flows and not {"sbir-proposal", "sbir-withdraw-late"} & flows
     assert firm.pack.ticks["sbir.collect"] and firm.workflow("sbir-monthly")[0].id == "sbir-monthly"
@@ -1879,7 +1848,7 @@ def test_the_demo_makes_the_private_sbir_documents_space_and_a_started_batch_is_
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     team = sbir_org(monkeypatch)
     [space] = [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Documents"]
-    assert space["private"] is True and sorted(space["reach_roles"]) == sorted(_lib(team).config.WORK_ROLES)   # the researcher agent's too, for its step about a batch
+    assert space["private"] is True and sorted(space["reach_roles"]) == sorted(sbir_code(team).config.WORK_ROLES)   # the researcher agent's too, for its step about a batch
     assert not [s for s in team.records.search("DocumentSpace", limit=None) if s["name"] == "SBIR Submissions"]
     team.engine.start(team.member("priya"), "sbir-monthly")
     [b] = batches(team)
@@ -2238,7 +2207,7 @@ def test_only_the_batch_s_lead_assigns(firm):
 
 
 # --------------------------------------------------------------------------------------------------------- the demo
-def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_scratch(monkeypatch):
+def test_the_test_organization_makes_no_batch_and_the_lead_starts_the_month_from_scratch(monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     team = sbir_org(monkeypatch)
     assert not batches(team) and not submissions(team)       # nothing seeded: the month is run for real
@@ -2247,10 +2216,10 @@ def test_the_openteams_demo_makes_no_batch_and_the_lead_starts_the_month_from_sc
     assert all(d["template"] and d["status"] == "released" for d in docs)
     spaces = team.records.search("DocumentSpace", limit=None)
     assert sorted(s["name"] for s in spaces) == ["SBIR Documents", "SBIR Templates"]  # the SBIR process alone: its two spaces
-    roles = sorted(_lib(team).config.SBIR_ROLES)   # both private, reached by the SBIR roles alone, and the one the work is in by the web researcher's too (#464)
+    roles = sorted(sbir_code(team).config.SBIR_ROLES)   # both private, reached by the SBIR roles alone, and the one the work is in by the web researcher's too (#464)
     assert all(s["private"] is True for s in spaces) and {s["name"]: sorted(s["reach_roles"]) for s in spaces} == {
         "SBIR Documents": sorted([*roles, "sbir-researcher", "sbir-reviewer"]), "SBIR Templates": roles}
-    lb, priya = _lib(team), team.member("priya")
+    lb, priya = sbir_code(team), team.member("priya")
     team.engine.start(priya, "sbir-monthly")     # as the lead does, from the SBIR space
     [b] = batches(team)
     assert b["period"] == lb.config.month_of(team) and b["keeper"] == "priya" and stop(team, ref_of("SbirBatch", b)) == "pending"
@@ -2282,7 +2251,7 @@ def test_the_set_up_makes_the_space_and_no_batch_and_no_company_material(firm):
 
 
 def test_the_sbir_files_hold_nothing_about_the_people_an_organization_serves():
-    words = " ".join(p.read_text().lower() for p in MODULE.rglob("*") if "sbir" in p.name.lower() and p.suffix in (".json", ".py") and p.is_file())
+    words = " ".join(p.read_text().lower() for p in MODULE.rglob("*") if p.suffix in (".json", ".py") and p.is_file())
     assert words
     for banned in ("patient", "clinic", "diagnos", "hub-erp"):
         assert banned not in words, banned
@@ -2791,7 +2760,7 @@ def doc_reader(h, who="wes"):
 
 
 def month_folders(h, period="2026-12") -> dict:
-    """The month's folders as the overlay remembers them (the ``sbir_months`` setting): ``{month, topics, submissions}``,
+    """The month's folders as the module remembers them (the ``sbir_months`` setting): ``{month, topics, submissions}``,
     each a ``DocumentFolder/<id>``, made when the month's batch is opened."""
     return (h.db.get_setting("sbir_months", {}) or {})[period]
 
@@ -2908,7 +2877,7 @@ def test_an_agent_other_than_the_analyst_cannot_reach_the_private_space(firm):
         with pytest.raises(Denied):
             firm.read_record(other, target)
     assert not [r for r in firm.search_records(other, "Page", limit=None) if r["resourceType"] in ("SbirBatch", "SbirPackage")]
-    with pytest.raises(Denied):   # nor may it be given the analyst's role: only a web agent the overlay lists holds it
+    with pytest.raises(Denied):   # nor may it be given the analyst's role: only a web agent the organization lists holds it
         firm.set_roles(firm.member("sophie"), "other-agent", ["document-author", "sbir-analyst"])
 
 
@@ -3119,55 +3088,36 @@ def test_the_words_on_screen_are_the_video_script_s_and_the_statuses_read_as_the
     assert firm.record_type("SbirBatch").field("keeper")["label"] == "Owner"
 
 
-# ------------------------------------------------------------------------------- change control of the overlay's own work
-def test_a_changed_sbir_workflow_and_script_go_through_the_overlay_s_review_and_upgrade(tmp_path, monkeypatch):
-    """The workflows, types and clock work are the organization's own (no module brings them): a change on disk to a workflow is
-    proposed by the overlay's upgrade, for a second policy owner to approve, and a change to a script is not run until it is
-    reviewed: the copy in force runs on."""
+# ------------------------------------------------------------------------------- change control of the module's own work
+def test_a_changed_sbir_workflow_and_file_of_code_go_through_the_module_s_review_and_upgrade(tmp_path, monkeypatch):
+    """The workflows, types and clock work are the module's: a change on disk is not run until a second policy owner has reviewed
+    it and the module is upgraded, and a changed workflow is then proposed, for the other owner to approve."""
     import shutil
     from nova.hub import Hub
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
     monkeypatch.delenv(web_access.ENV, raising=False)
-    copy = tmp_path / "overlays" / "openteams"
-    shutil.copytree(MODULE, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    mods = tmp_path / "modules"
+    shutil.copytree(packmod.MODULES_DIR, mods, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(packmod, "MODULES_DIR", mods)
     state = tmp_path / "state"
-    hub = Hub(state, pack=str(copy))
-    hub.install(str(copy))
-    add_people(hub)
-    assert hub.pack_problem is None and "sbir.collect" in hub.pack.ticks and [o["id"] for o in hub.overlay_overrides()] == ["DocumentSpace", "dms-page-changed"]
-    assert hub._active_row("workflow", "sbir-monthly") and hub._owner_of("workflow", "sbir-monthly") == ""
-    defs.edit(copy / "workflows" / "sbir-monthly", lambda d: d.update(title="Open each month's SBIR batch"))
-    (copy / "lib" / "tell.py").write_text((copy / "lib" / "tell.py").read_text() + "\n# reviewed change\n")
+    hub = Hub(state, pack=str(ORG))
+    install_with_people(hub)
+    assert hub.pack_problem is None and "sbir.collect" in hub.pack.ticks and hub.overlay_overrides() == []
+    assert hub._active_row("workflow", "sbir-monthly") and hub._owner_of("workflow", "sbir-monthly") == "sbir"
+    defs.edit(mods / "sbir" / "workflows" / "sbir-monthly", lambda d: d.update(title="Open each month's SBIR batch"))
+    tell = mods / "sbir" / "lib" / "tell.py"
+    tell.write_text(tell.read_text() + "\nREVIEWED_CHANGE = True\n")
     again = Hub(state)
-    assert again.pack_problem is None and again.overlay_state()["differs"] and "sbir.tell" in again.pack.actions
-    assert "# reviewed change" not in (again.pack.dir / "lib" / "tell.py").read_text()
-    st = again.overlay_scripts_status()
-    assert st["changed"] and "scripts/sbir_tell.py" in st["files"] and st["running"]
+    assert again.pack_problem is None and "sbir" in again.module_problems and "sbir.tell" not in again.pack.actions   # changed since it was reviewed: not run
     owners = [m["id"] for m in again.members("person") if again.is_policy_owner(m)]
     with pytest.raises(Denied, match="has not been reviewed by another"):
-        again.upgrade_pack(again.member(owners[1]))
-    again.review_pack(again.member(owners[0]))
-    out = again.upgrade_pack(again.member(owners[1]))
+        again.upgrade_module(again.member(owners[1]), "sbir")
+    again.approve_module_code(again.member(owners[0]), "sbir")
+    out = again.upgrade_module(again.member(owners[1]), "sbir")
     assert {(d["kind"], d["id"]) for d in out["proposed"]} == {("workflow", "sbir-monthly")}   # proposed, for the other owner to approve
     after = Hub(state)
-    assert after.pack_problem is None and "sbir.tell" in after.pack.actions
-    assert "# reviewed change" in (after.pack.dir / "lib" / "tell.py").read_text()
-
-
-# ------------------------------------------------------------------------------------ what the shipped overlay is
-def test_the_shipped_overlay_is_document_control_its_sbir_work_and_its_agencies_only():
-    """This organization requires document control (dms) and nothing else, no connector: it is in for the analyst's search
-    of the controlled documents in force."""
-    pack = packmod.load(str(ORG))
-    assert pack.requires == ["dms"] and [m.id for m in pack.modules] == ["dms"] and pack.connectors == [] and pack.connector_settings == {}
-    assert pack.subjects == [] and pack.subject == {}   # its work is about no one kind of thing: Agency is a plain type with a sidebar entry
-    assert "Agency" in pack.organization["shortcuts"]
-    types = {t for part in pack.all_parts() for t in part.type_sources}
-    assert {"Agency", "SbirBatch", "SbirPackage", "DocumentSpace"} <= types and "WikiPage" not in types and "SbirProposal" not in types
-    assert sorted(a["id"] for a in pack.members if a.get("kind") == "agent") == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"]
-    assert pack.internet["agents"] == ["sbir-analyst", "sbir-researcher", "sbir-reviewer"] and [s["id"] for s in pack.internet["mcp"]] == ["public-data"]
-    assert pack.internet["search"]["provider"] == "searxng" and "url" not in pack.internet["search"]   # where it answers is the server's to say
-    assert sorted(f.name for f in (MODULE / "skills").iterdir()) == ["sbir-dossier.json", "sbir-fill.json", "sbir-improve.json", "sbir-research.json", "sbir-review.json", "sbir-reviewer.json", "sbir-solicitation.json", "sbir-template.json"]
+    assert after.pack_problem is None and not after.module_problems and "sbir.tell" in after.pack.actions
+    assert sbir_code(after).tell.REVIEWED_CHANGE is True
 
 
 def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_links_to_its_agency():
@@ -3180,7 +3130,7 @@ def test_the_demo_makes_an_agency_for_each_the_settings_list_and_a_submission_li
     agencies = {a["identifier"]: a for a in h.records.search("Agency", limit=None)}
     assert sorted(agencies) == ["DOE", "NASA", "NSF"] and agencies["DOE"]["name"] == "Department of Energy"
     assert h.key_of(f"Agency/{agencies['DOE']['id']}").startswith("AGY-") and agencies["DOE"]["responsible"] == "priya"
-    lib = _lib(h)
+    lib = sbir_code(h)
     doe = f"Agency/{agencies['DOE']['id']}"
     assert lib.assign.find_agency(h, "Department of Energy") == doe and lib.assign.find_agency(h, " doe ") == doe
     assert lib.assign.find_agency(h, "Some other agency") is None and lib.assign.find_agency(h, "") is None   # blank, never made up
@@ -3279,12 +3229,12 @@ def test_a_submission_carries_its_agency_when_the_topic_names_one_the_organizati
 
 # ---- the sidebar's Views: each thing once
 
-def test_the_sidebar_s_views_are_the_modules_and_the_overlay_s_and_no_generated_view_repeats_one(firm, web):
+def test_the_sidebar_s_views_are_the_modules_and_no_generated_view_repeats_one(firm, web):
     """Rule: a generated view (a list of a type, the outline of a family of pages) is left out of the sidebar where a
     written view the person sees already shows its type, and the outline of a family is never listed (a record page's
     navigator column is it); a left-out view still opens by its address and by its id."""
     from nova.web.server import App
-    assert "dms" in firm.installed_modules()      # the overlay brings document control
+    assert "dms" in firm.installed_modules()      # the organization brings document control
     app = App(firm, dev=False)
     lee = firm.member("priya")
     assert [v.title for v in app._sidebar_views(lee)] == ["Documents", "SBIR batches", "SBIR solicitation profiles", "SBIR submissions", "Watched pages", "Solicitation pages"]
@@ -3448,7 +3398,7 @@ def test_the_monthly_collection_leaves_the_roles_a_document_controller_set_on_th
     assert read(firm, ref)["reach_roles"] == [*SBIR_FOUR, "sbir-researcher", "sbir-reviewer"]
 
 
-def test_a_hub_installed_before_the_space_listed_roles_is_given_them_by_the_overlay_s_upgrade(firm):
+def test_a_hub_installed_before_the_space_listed_roles_is_given_them_by_the_module_s_upgrade(firm):
     ref = ref_of("DocumentSpace", space_page(firm))
     firm.records.update("DocumentSpace", ref.split("/", 1)[1], {k: v for k, v in read(firm, ref).items() if k != "reach_roles"})   # as the old install left it
     ethan = firm.member("ethan")
@@ -3489,7 +3439,7 @@ def test_a_group_that_is_not_there_is_refused_on_a_space_in_words(firm):
         firm.create_record(priya, "DocumentSpace", {"name": "Wizards", "private": True, "reach_roles": ["sbir-wizard"]})
     assert any("there is no group 'sbir-wizard'" in p for p in got.value.problems)
     assert read(firm, ref)["reach_roles"] == SBIR_FOUR
-    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a group the overlay has is fine
+    firm.update_record(priya, ref, {**read(firm, ref), "reach_roles": [*SBIR_FOUR, "director"]})   # a group the organization has is fine
 
 
 # ------------------------------------------------------------------------------------------ the strip shows the workflow

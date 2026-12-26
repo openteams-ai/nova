@@ -5558,6 +5558,7 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
     from nova.connectors import CONNECTORS_DIRS
     from nova.workflows import parse
     types, flows, packs = [], {}, {}  # each type with the workflows read beside it; every workflow shipped, by id; what each declares as OUTSIDE
+    organizations = []  # every overlay read
     unit_tops = (packmod.MODULES_DIR, *CONNECTORS_DIRS)  # a module or a connector: its types load under what it requires (a connector: needs)
 
     def unit(uid):  # a module's or connector's directory and what it requires of the others
@@ -5567,12 +5568,13 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
         sect = doc.get("module") or doc.get("connector") or {}
         return d, [packmod.parse_require(uid, r)[0] for r in (sect.get("requires") or sect.get("needs") or [])]
 
-    for part in sorted([station.OVERLAY, *(d for top in (*packmod.OVERLAYS_DIRS, *unit_tops) if top.is_dir()
+    for part in sorted([station.OVERLAY, station.OVERLAY.parent / "dunmarrow", *(d for top in (*packmod.OVERLAYS_DIRS, *unit_tops) if top.is_dir()
                                             for d in top.iterdir() if d.is_dir())]):
         is_unit = part.parent in unit_tops
         under = {}  # the types of the modules it requires, transitively: a module's kinds load under them
         if not is_unit:
             p = packmod.load(str(part), run_code=False)
+            organizations.append(p)
             type_src, flow_src = p.type_sources, list(p.workflow_sources.values())
             todo = [packmod.parse_require(part.name, r)[0] for r in p.requires]   # an overlay's kinds load under its modules' too
             while todo:
@@ -5607,6 +5609,10 @@ def test_every_shipped_type_fits_its_workflow_and_lists_only_values_a_record_can
         types += [(tid, rt, beside) for tid, rt in loaded.items() if tid in {str(remarks.loads(v)["id"]) for v in type_src.values()}
                   or not (is_unit or under)]
         flows.update(beside)
+    for p in organizations:   # a module gives no lists: who takes the work of its workflows is what an organization that runs it says
+        for wid in {w for m in p.modules for w in m.workflow_sources} & set(flows):
+            for st in flows[wid].steps:
+                st._resolve = st._resolve or p.step_takers
     walked, unreached, parents = 0, {}, {tid: rt for tid, rt, _ in types}
 
     def fixed_by_parent(tid, rt):  # a kind whose states are its parent's, as the kind rules keep them (none of its own)

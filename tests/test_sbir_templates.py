@@ -1,5 +1,5 @@
-"""The openteams overlay's Word template (an invented monthly summary template, built in code, released in the tests' set-up by two different
-people, made as a draft by an overlay upgrade) and the batch's own Word file made from its latest released revision: the fields Nova
+"""The Word template a batch is made from (an invented monthly summary template, built in code, released in the tests' set-up by two different
+people) and the batch's own Word file made from its latest released revision: the fields Nova
 knows filled, the analyst's words in the template's places, and the plain document written as before, said in words, when there is
 no released template. The submission template (the package each accepted topic becomes) is loaded by a person, not made here."""
 import io
@@ -14,7 +14,7 @@ from builders.sbir import sbir_code, sbir_org
 from test_dms_templates import fake  # noqa: F401  (a fake Collabora: dms's own check of a template reads its fields through it)
 from test_sbir import (AGENT, FakeSbir, NOON, accept, assign_topics, batches, company_documents, decide, file_of, history_comments,
                                  kept, note_of, opened, read, ref_of, release, released_submission_template, reviewed, run_of, said_by,
-                                 sbir_gov, signed_meanings, words_of, word)  # noqa: F401  (firm: the overlay on its own)
+                                 sbir_gov, signed_meanings, words_of, word)  # noqa: F401  (firm: the test organization)
 from test_sbir import firm  # noqa: F401
 
 SUMMARY = "SBIR monthly summary template"

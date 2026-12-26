@@ -1,6 +1,6 @@
 """Making a record takes one path (UI 5.7): a type a workflow makes (the SBIR batch and submission, ``made_by``) is started only by that
 workflow, so Start and a folder's "+" never offer it bare; Start lists only what can be started from there, with whole descriptions,
-and is hidden when there is nothing; and the quality manual is never offered an SBIR batch. Built on the SBIR module."""
+and is hidden when there is nothing; and the quality manual is never offered an SBIR batch. Built on the test organization of the SBIR module."""
 import re
 
 import pytest
