@@ -311,7 +311,9 @@
           "title": "Look for the released form of its authority and kind again, and make the documents from it",
           "action": "dms.use-template",
           "params": {
-            "template": "{{record.briefing}}"
+            "template": "{{record.briefing}}",
+            "where": "{{record.owned_by}}",
+            "title": "{{record.title}}"
           },
           "on_fail": "form-missing"
         }
@@ -328,7 +330,9 @@
           "title": "Make the documents from the form the lead chose",
           "action": "dms.use-template",
           "params": {
-            "template": "{{pick.template}}"
+            "template": "{{pick.template}}",
+            "where": "{{record.owned_by}}",
+            "title": "{{record.title}}"
           },
           "on_fail": "form-missing"
         }
