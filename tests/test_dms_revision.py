@@ -322,8 +322,8 @@ def test_a_status_a_directive_withholds_stays_null_to_a_filter_and_a_revising_do
     d, _first, _draft = _released_then_revised(h)
     other = ref(doc(h, "sam", "Visitors", space(h, "Policies"), ("Visitors.pdf", pdf("visitors")), keeper="sam"))
     titles = lambda who, q: sorted(r["title"] for r in _search(h, who, q))
-    demo = "Handling a critical lab result"                          # the one released document the demo has
-    assert titles("liam", {"f.status": "released"}) == [demo, "Sharps"]
+    sop = "Handling a critical lab result"                           # the one released document of the test data
+    assert titles("liam", {"f.status": "released"}) == [sop, "Sharps"]
     assert titles("liam", {"f.status": "draft"}) == ["Visitors"]
     real = vq.Pipeline.masked
 
@@ -331,12 +331,12 @@ def test_a_status_a_directive_withholds_stays_null_to_a_filter_and_a_revising_do
         v = real(self, v, rt, path, subj, rid)
         return {"$cond": [{"$eq": [rid, d]}, None, v]} if path == "status" else v
     monkeypatch.setattr(vq.Pipeline, "masked", masked)
-    assert titles("liam", {"f.status": "released"}) == [demo]      # not released to a filter: it is withheld
+    assert titles("liam", {"f.status": "released"}) == [sop]       # not released to a filter: it is withheld
     assert titles("liam", {"f.status": "none"}) == ["Sharps"]      # nothing there, as the reader is shown
     monkeypatch.setattr(vq.Pipeline, "masked", real)
     # who writes it finds the documents being revised; a reader finds none, and is told nothing
     assert titles("sam", {"f.status": "revising"}) == ["Sharps"]
-    assert titles("sam", {"f.status": "!revising"}) == [demo, "Visitors"]
+    assert titles("sam", {"f.status": "!revising"}) == [sop, "Visitors"]
     assert titles("liam", {"f.status": "revising"}) == []
     lst = listing.parse(h, M(h, "sam"), h.record_type("Document"), {"f.status": "released,being revised"})
     assert lst.chips[0].words == "Released, being revised" and not lst.problems
@@ -532,7 +532,7 @@ def test_a_revision_released_again_under_its_number_with_another_file_keeps_the_
     assert revs[1]["data"]["file"]["blob"] == second and revs[1]["version"] == before["version"]
 
 
-def test_the_demo_procedure_comes_with_its_earlier_revisions_each_with_its_own_file(dms):
+def test_a_procedure_keeps_its_earlier_revisions_each_with_its_own_file(dms):
     h = dms
     sop = next(r for r in h.records.search("Document") if r.get("number") == "SOP-014")
     d = f"Document/{sop['id']}"

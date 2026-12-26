@@ -9,7 +9,7 @@ import pytest
 from conftest import M, make_doc
 from nova.hub import member_ref
 from test_dms_spaces import _folder, _space
-from notes import notes  # noqa: F401 - a fixture: dms and its demo, with a few notes in notebooks
+from notes import notes  # noqa: F401 - a fixture: dms and its test data, with a few notes in notebooks
 from test_web import call, server, token  # noqa: F401 - server is a fixture
 
 
@@ -38,7 +38,7 @@ def test_the_outline_nests_spaces_folders_and_documents_in_one_read_for_each_typ
     hub = dms
     space, other, procedures, nested, doc, top = _tree(hub)
     nodes = {n["ref"]: n for n in hub.outline(M(hub, "rana"), "DocumentSpace")}
-    assert {ref_of(space), ref_of(other)} <= set(nodes)   # and the demo's own
+    assert {ref_of(space), ref_of(other)} <= set(nodes)   # and the test data's own
     q = nodes[ref_of(space)]
     assert [k["ref"] for k in q["kids"]] == [ref_of(procedures), ref_of(top)]   # folders first, then documents
     assert [k["ref"] for k in q["kids"][0]["kids"]] == [ref_of(nested)]

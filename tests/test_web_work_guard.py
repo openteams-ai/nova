@@ -6,7 +6,7 @@ from conftest import M
 
 def test_the_guard_refuses_what_it_cannot_read_and_what_is_not_the_agents_to_write(hub):
     task = hub.db.items.find_one({"kind": "task", "status": "open", "assignee": None, "claimed_by": None})
-    assert task, "the demo has open work for a role"
+    assert task, "the workshop has open work for a role"
     ok = hub.engine.web_work_ok
     assert ok(task["id"], {"id": "ghost", "kind": "agent"}) is False     # a member the hub cannot find
     assert ok("item-that-is-not-there", M(hub, "amara")) is False
@@ -25,13 +25,13 @@ def test_open_work_nobody_holds_is_for_the_role_of_its_step_not_for_a_member_wit
     from nova import web_access
     monkeypatch.setattr(web_access, "work_barred", lambda *a, **kw: None)
     task = hub.db.items.find_one({"kind": "task", "status": "open", "assignee": None, "claimed_by": None})
-    assert task, "the demo has open work for a role"
+    assert task, "the workshop has open work for a role"
     run = hub.db.runs.get(task["run_id"])
     role = hub.workflow(run["workflow_id"], run["version"])[0].step(task["step_id"]).role
     members = hub.members()
     holder = next((m for m in members if role in m["roles"]), None)
     lacking = next((m for m in members if role not in m["roles"]), None)
-    assert holder and lacking, f"the demo has members with and without the role {role!r}"
+    assert holder and lacking, f"the workshop has members with and without the role {role!r}"
     ok = hub.engine.web_work_ok
     assert ok(task["id"], lacking) is False     # open work for a role it does not hold is not its to write
     assert ok(task["id"], holder) is True       # the same work for a member who holds the role is: the role decided

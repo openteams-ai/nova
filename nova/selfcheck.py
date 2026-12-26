@@ -9,7 +9,7 @@ The start script (``scripts/tapas-start.sh``) runs it once Nova answers, and its
 
 Anything worth knowing that is not a failure (a key that is not set, say) follows as ``nova selfcheck: note: ...``.
 
-It only reads: no check writes a record, an access request or a pick, and none sends an ``X-Tapas-*`` header or renders
+It only reads: no check writes a record or an access request, and none sends an ``X-Tapas-*`` header or renders
 a page as anyone. It never writes a secret's value or a record's content: a secret is named and said to be set or missing, and what an error says is scrubbed
 of every secret in the environment and of any password in a URL.
 

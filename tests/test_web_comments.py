@@ -473,7 +473,7 @@ def test_the_runner_answers_a_mention_with_the_two_record_tools_only_and_the_rul
         return call, model
     gateway.backend = spy
     runner = AgentRunner(LocalClient(h, ANALYST), gateway, quiet)
-    assert runner.work_once() >= 1  # (the analyst has other work in the demo: its own steps)
+    assert runner.work_once() >= 1  # (the analyst has other work in the workshop: its own steps)
     after = h.db.live_comments.get(c["id"])
     r = after["replies"][-1]
     assert r["by"] == ANALYST and r["outside"] and r["mentions"] == [] and "still open" in r["body"]

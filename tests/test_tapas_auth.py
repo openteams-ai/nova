@@ -482,7 +482,7 @@ def test_a_hub_is_not_served_in_path_mode_unasked(fresh, hub, monkeypatch, capsy
     assert "NOVA_SHARED_ORIGIN_OK" in capsys.readouterr().err
 
 
-def test_nova_serve_refuses_a_hub_that_is_not_a_demo_in_path_mode(monkeypatch, tmp_path, tapas_runtime):
+def test_nova_serve_refuses_path_mode_unless_the_shared_origin_is_accepted(monkeypatch, tmp_path, tapas_runtime):
     from nova import cli
     monkeypatch.setenv("NOVA_AUTH", "tapas")
     monkeypatch.setenv("NOVA_PUBLIC_URL", "https://apps.example.org/u/o/nova")

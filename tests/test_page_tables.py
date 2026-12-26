@@ -15,14 +15,14 @@ from measure_page import _measure
 # nine columns: with Nova's own fonts the least width the table can take is 832 px, between the page's column (780) and the
 # whole width of the content (876); with fewer columns it fits the column and is not wide at all
 HEAD = ["Topic", "Title", "Agency", "Closes", "Fit", "Recommended", "Assignee", "Proposal", "Branch"]
-ROWS = [["DEMO-C01-01", "Open-source workflow tools for reproducible scientific computing", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-1|ABC-1]]", "Hypersonics"],
-        ["DEMO-C01-02", "Machine learning for noisy sensor data in energy systems", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-2|ABC-2]]", "Hypersonics"],
-        ["DEMO-N02-01", "Research data pipelines on shared cloud infrastructure", "National Science Foundation", "2027-02-08", "strong", "yes", "", "", "Hypersonics"]]
-ADDRESS = ["DEMO-N02-02", "A cell with an address", "Docs", "2027-02-08", "weak", "no", "", "https://example.org/a/very/long/address/that/does/not/break/anywhere/at/all/0123456789/index.html", "Hypersonics"]
+ROWS = [["CALL-C01-01", "Open-source workflow tools for reproducible scientific computing", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-1|ABC-1]]", "Hypersonics"],
+        ["CALL-C01-02", "Machine learning for noisy sensor data in energy systems", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", "[[ABC-2|ABC-2]]", "Hypersonics"],
+        ["CALL-N02-01", "Research data pipelines on shared cloud infrastructure", "National Science Foundation", "2027-02-08", "strong", "yes", "", "", "Hypersonics"]]
+ADDRESS = ["CALL-N02-02", "A cell with an address", "Docs", "2027-02-08", "weak", "no", "", "https://example.org/a/very/long/address/that/does/not/break/anywhere/at/all/0123456789/index.html", "Hypersonics"]
 
 
 def RESOLVE(target):                                    # a page's own links: the words are the title unless the link has its own
-    return f"/records/Document/{target.lower()}", "DEMO-C01-01 Open-source workflow tools for reproducible scientific computing", True
+    return f"/records/Document/{target.lower()}", "CALL-C01-01 Open-source workflow tools for reproducible scientific computing", True
 
 
 def table_md(rows=ROWS, head=HEAD) -> str:
@@ -62,7 +62,7 @@ return {addr, wide: art.classList.contains('wide'), scrolls: box.scrollWidth > b
 
 
 def test_an_alias_link_stays_in_its_cell_and_shows_its_words():
-    html = markup.render("| Topic | Proposal |\n|---|---|\n| DEMO-1 | [[ABC-1|ABC-1]] |", RESOLVE)
+    html = markup.render("| Topic | Proposal |\n|---|---|\n| CALL-1 | [[ABC-1|ABC-1]] |", RESOLVE)
     assert html.count("<td") == 2 and 'data-mention="ABC-1|ABC-1"' in html and ">ABC-1</a>" in html
     assert markup._cells("| a | [[K-1|k one]] | b |") == ["a", "[[K-1|k one]]", "b"]
     assert markup._cells("| a | [[K-1]] | b |") == ["a", "[[K-1]]", "b"]
@@ -107,12 +107,12 @@ def test_in_a_browser_an_address_alone_wider_than_a_cell_breaks_at_the_cells_cap
 
 def test_a_cell_that_is_one_key_id_or_date_stays_on_one_line_and_prose_wraps_as_before():
     md = ("| Topic | Closes | Link | Why |\n|---|---|---|---|\n"
-          "| DEMO-C01-01 | 2027-01-25 | https://topics.example/demo/doe-2027-01/c01-01 | Open-source workflow tools for science |\n"
-          "| [[ABC-1|ABC-1]] | DEMO-DOE-2027-01 | see below | state of the art |")
+          "| CALL-C01-01 | 2027-01-25 | https://topics.example/calls/doe-2027-01/c01-01 | Open-source workflow tools for science |\n"
+          "| [[ABC-1|ABC-1]] | CALL-DOE-2027-01 | see below | state of the art |")
     first, second = markup.render(md, RESOLVE).split("<tr>")[2:]
     assert first.count("<td class='tok'>") == 2 and "<td class='url'>" in first and first.count("<td>") == 1
     assert "<td class='tok'>" in second and second.count("<td class='tok'>") == 2 and second.count("<td>") == 2
-    assert markup.cell_class("DEMO-C01-01") == markup.cell_class("2027-01-25") == "tok"
+    assert markup.cell_class("CALL-C01-01") == markup.cell_class("2027-01-25") == "tok"
     assert markup.cell_class("Open-source workflow tools") == markup.cell_class("Energy") == markup.cell_class("") == ""
     rules = assets.CSS
     assert ".prose td.tok{white-space:nowrap}" in rules and "overflow-wrap:anywhere" in rules.split(".prose td.url{", 1)[1].split("}", 1)[0]
@@ -125,7 +125,7 @@ def test_a_cell_that_is_one_key_id_or_date_stays_on_one_line_and_prose_wraps_as_
 def test_a_table_fields_key_and_date_strings_take_the_tok_class_and_prose_does_not():
     from test_ui_fixes import _rows_table
     _, _, cells = _rows_table([("topic", "string"), ("closes", "string"), ("why", "text"), ("link", "string")],
-                              [{"topic": "DEMO-C01-01", "closes": "2027-01-25", "why": "state-of-the-art tools", "link": "https://a.example/x"}])
+                              [{"topic": "CALL-C01-01", "closes": "2027-01-25", "why": "state-of-the-art tools", "link": "https://a.example/x"}])
     assert "tok" in cells[0][0].split() and "tok" in cells[0][1].split()
     assert "tok" not in cells[0][2].split() and "url" in cells[0][3].split() and "tok" not in cells[0][3].split()
 
@@ -142,8 +142,8 @@ return out;
 
 
 def test_in_a_browser_keys_and_dates_stay_on_one_line_beside_a_long_address_column():
-    url = "https://topics.example/demo/doe-2027-01/c01-01/with/a/long/path/that/goes/on/and/on/0123456789"
-    rows = [[f"DEMO-C0{i}-01", f"Topic {i} with some ordinary words in its title", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", url, "Hypersonics"]
+    url = "https://topics.example/calls/doe-2027-01/c01-01/with/a/long/path/that/goes/on/and/on/0123456789"
+    rows = [[f"CALL-C0{i}-01", f"Topic {i} with some ordinary words in its title", "Department of Energy", "2027-01-25", "strong", "yes", "@ethan", url, "Hypersonics"]
             for i in range(1, 5)]
     got = _measure(page(rows=rows), 1440, LINES)
     assert len(got["tok"]) == 8 and all(lines == 1 for _, lines in got["tok"]), got["tok"]      # no key or date breaks in the middle

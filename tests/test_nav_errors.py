@@ -154,7 +154,7 @@ def test_a_move_the_workflow_does_not_allow_is_refused_with_a_4xx(dms, server):
 def test_the_dev_sign_in_picker_lists_people_and_leaves_agents_and_services_out(dms):
     h = dms
     agents = [m for m in h.members() if m["status"] == "active" and m["kind"] != "person"]
-    assert agents, "the demo has agents"
+    assert agents, "the workshop has agents"
     app = App(h, dev=True)
     code, _, body = app.respond("GET", "/login", {}, b"")
     page = body.decode()

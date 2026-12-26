@@ -16,7 +16,7 @@ from nova.following import following_of
 from nova.hub import Denied, Invalid
 from nova.web.server import App
 from test_core_is_neutral import NEUTRAL, yard  # noqa: F401  (the boatyard, built once)
-from test_dms_training import dms  # noqa: F401  (document control with its demo)
+from test_dms_training import dms  # noqa: F401  (document control with its test data)
 
 
 def as_(who):

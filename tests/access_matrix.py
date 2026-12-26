@@ -39,7 +39,7 @@ def matrix(hub) -> dict[str, list[str]]:
 
 
 def build(overlay: str, then=None):
-    """A hub with ``overlay`` installed, no demo; ``then(hub)`` adds what a case's table was made with (its people)."""
+    """A hub with ``overlay`` installed and no records; ``then(hub)`` adds what a case's table was made with (its people)."""
     from nova.hub import Hub
     h = Hub(None, pack=overlay)
     h.install(overlay)

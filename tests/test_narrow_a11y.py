@@ -6,7 +6,7 @@ preview and who decides."""
 import json
 import re
 
-from notes import notes  # noqa: F401 - a fixture: dms and its demo, with a few notes
+from notes import notes  # noqa: F401 - a fixture: dms and its test data, with a few notes
 from test_web import call, server, token  # noqa: F401 - server is a fixture the notes use
 from chrome_helper import chrome_say, find_chrome as _chrome
 from test_page_editor import _run_in_chrome

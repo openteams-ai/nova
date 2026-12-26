@@ -25,7 +25,7 @@ PHRASE = "maple kettle harbour violet"
 
 @pytest.fixture
 def people(monkeypatch, tmp_path):
-    """A demo workshop whose Jo and Sam are Tapas people (ALICE, BOB), with a kept hash each, one person switched off,
+    """A workshop whose Jo and Sam are Tapas people (ALICE, BOB), with a kept hash each, one person switched off,
     and two of the same name, saved as a seed."""
     monkeypatch.delenv("NOVA_ANCHORS", raising=False)
     monkeypatch.delenv("NOVA_TAPAS_OWNER", raising=False)

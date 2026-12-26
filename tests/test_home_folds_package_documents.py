@@ -7,7 +7,7 @@ from conftest import M, a_document_space
 from nova.following import following_of
 from nova.web.server import App
 from test_work_handoff import as_
-from test_dms_training import dms  # noqa: F401  (document control with its demo)
+from test_dms_training import dms  # noqa: F401  (document control with its test data)
 
 
 def _home(app, who):

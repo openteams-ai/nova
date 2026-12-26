@@ -1344,8 +1344,8 @@ def _said(exc: Exception) -> str:
 
 
 class ModelGateway:
-    """``scripted=True``: every agent answers from the pack's stand-ins, whatever its profile names. For building a
-    past without a model, never for live work."""
+    """``scripted=True``: every agent answers from the pack's stand-ins, whatever its profile names. For tests and
+    a scratch instance, never for live work."""
 
     OFFERED_FOR = 60  # seconds a list of the models offered is kept before the servers are asked again
 
