@@ -25,7 +25,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-from . import remarks, sandbox, schema
+from . import reach, remarks, sandbox, schema
 from .fields import FieldError, check_spec, coerce, normalize
 from .sandbox import check_code
 from .workflows import DefinitionError
@@ -171,6 +171,28 @@ def unsettable(rt) -> dict[str, str]:
     return out
 
 
+def audience_fields(hub, rt) -> dict[str, str]:
+    """The fields that decide who reads a record of ``rt`` (or of a type under it), with why: the one that names the scope it
+    falls under, its owner, and, on a scope, the members, the groups and whether it is limited to them. An action works on
+    a record for the people who read it, so it does not change who they are. (A record an action makes does name them:
+    ``Engine._own_scope_kept``.)"""
+    from .visibility import fields_at
+    out: dict[str, str] = {}
+    for t in hub.family(rt.id):
+        kind = hub.record_type(t)
+        if kind is None:
+            continue
+        said = [(kind.access, "it says whose record this is, which decides who reads it"),
+                ((kind.owner or {}).get("field"), "it is where the record is kept, which decides who reads it")]
+        if m := kind.members:
+            said += [(name, "it decides who is in it, and who reads what is in it") for name in (m.field, m.restricted, m.roles)]
+        for name, why in said:
+            f = kind.field(name) if name else None
+            for g in fields_at(kind, f["path"]) if f else ():
+                out.setdefault(g["name"], why)
+    return out
+
+
 def _const_key(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
@@ -261,7 +283,7 @@ def check_definition(hub, source: str) -> Action:
         raise DefinitionError([f"record: there is no record type {a.record!r}"])
     if rt.abstract:
         problems.append(f"record: {rt.label} is a base type with no records of its own; name a type under it")
-    banned = unsettable(rt)
+    banned, decides = unsettable(rt), audience_fields(hub, rt) if a.set else {}
     for name in a.reads:
         f = rt.field(name)
         if f is None:
@@ -274,6 +296,8 @@ def check_definition(hub, source: str) -> Action:
             problems.append(f"writes.set: {rt.label} has no field {name!r}")
         elif name in banned:
             problems.append(f"writes.set: {name} cannot be set by an action: {banned[name]}")
+        elif name in decides:
+            problems.append(f"writes.set: {name} cannot be set by an action: {decides[name]}")
         elif "*" in f["path"] or any(part.isdigit() for part in f["path"].split(".")):
             problems.append(f"writes.set: {name} is inside a list or table; an action sets whole fields")
     for t in a.create:
@@ -310,7 +334,23 @@ def class_flows(hub, a: Action, rt=None) -> dict:
     refused, listed = _flows(rt, [(f"reads {n}", rt.field_class(f)) for n in a.reads if (f := rt.field(n))],
                              _targets(hub, a, rt))
     return {"refused": [f"reads/writes: it {said}: a value kept in scheme {source} goes only to {source}"
-                        for said, source in refused], "listed": [f"it {said}" for said, _ in listed]}
+                        for said, source in refused],
+            "listed": [f"it {said}" for said, _ in listed] + _out_of_scope(hub, a, rt)}
+
+
+def _out_of_scope(hub, a: Action, rt) -> list[str]:
+    """For the approver: the records it may make where people read them who do not read the record it works on. Which scope a
+    new record is in is known only when it is made; out of a limited one it is then refused (``Engine._own_scope_kept``)."""
+    if not a.create:
+        return []
+    plan = reach.plan_of(hub)
+    open_ones = [t for t in hub.family(rt.id) if t in plan.scoped
+                 and any(plan.scopes[s].restricted for s in plan.falls[t])]
+    if not open_ones:
+        return []
+    label = plan.labels[open_ones[0]]
+    return [f"it may make {schema.a_an(ct.label)} outside the {label} of the record it works on (not where that {label} is "
+            f"limited to its members)" for t in a.create if (ct := hub.record_type(t)) is not None]
 
 
 def param_flows(hub, a: Action, wf, step, rt) -> list[str]:
@@ -377,6 +417,7 @@ class OwnBlock:
 
     def __init__(self, action: Action, version: int):
         self.action, self.version, self.params = action, version, {}
+        self.scope: str | None = None  # the limited scope its run's record was in when the code was given it
         self.id, self.code, self.code_sha256 = action.key, action.code, action.code_sha256
 
 
@@ -439,11 +480,14 @@ def check_writes(hub, a: Action, answer: dict) -> dict:
     sets = answer.get("set") or {}
     if not isinstance(sets, dict):
         raise ValueError("set: a table of field = value")
+    decides = audience_fields(hub, rt) if sets else {}  # a version approved before this was checked declares them still
     out_set = {}
     for name, value in sets.items():
         if name not in a.set:
             raise ValueError(f"the action set {name}, which it did not declare (it declares: "
                              f"{', '.join(a.set) or 'no field'})")
+        if name in decides:
+            raise ValueError(f"the action set {name}, which it may not: {decides[name]}")
         spec = rt.field(name)
         try:
             got = coerce([{**spec, "required": False}], {name: value})[name]

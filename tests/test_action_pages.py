@@ -177,7 +177,7 @@ def test_a_proposal_over_a_version_in_force_shows_its_own_code_hash_writes_and_f
     top, shown = page.split("<h2>Versions</h2>")[0], card(page, 2)
     assert "In force (v1)" in top and f"SHA-256 {sha(first)}" in top and sha(second) not in top
     assert f"SHA-256 {sha(second)}" in shown and sha(first) not in shown
-    assert "creates Task" in shown and "marker = 2" in shown and "access scheme" in shown
+    assert "creates Task" in shown and "marker = 2" in shown and "It moves no data to other readers." in shown
     post(app, hub, "rana", "/actions/tidy-note/2/approve", [])
     event = [e for e in hub.track.list(limit=5000) if e["action"] == "action.approved"
              and e["data"].get("code_sha256") == sha(second)]
@@ -275,3 +275,106 @@ def test_the_skeletons_words_are_what_the_code_is_really_given(hub):
     given = actions.sandbox_input(hub, actions.parse(json.dumps({"id": "a", "title": "A", "record": "Task", "code": PLAIN})),
                                   "Task/x", {}, {}, "2026-01-01", "2026-01-01T00:00:00Z")
     assert set(given) == set(action_pages.INPUT_KEYS) and set(given["record"]) == set(action_pages.RECORD_KEYS)
+
+
+# ------------------------------------------------------------------------------------------ retiring and going back
+BACK, STOP = "Propose going back to this", "Propose stopping it"
+
+
+def in_force(app, hub, **over):
+    """An action proposed by amara on the page and approved by rana."""
+    row = propose(app, hub, **over)
+    hub.approve_action(M(hub, "rana"), row["action_id"], row["version"])
+
+
+def retired(app, hub):
+    in_force(app, hub)
+    hub.retire(M(hub, "amara"), "action", "tidy-note", "not wanted")
+    hub.approve_retirement(M(hub, "rana"), "action", "tidy-note")
+
+
+def version_row(page, version):
+    return page.split(f'<tr id="v{version}">', 1)[1].split("</tr>", 1)[0]
+
+
+def test_a_policy_owner_proposes_going_back_from_the_page_and_another_approves_it(hub, app):
+    in_force(app, hub)
+    in_force(app, hub, title="Another")
+    propose(app, hub, title="A third")
+    page = get(app, hub, "amara", "/actions/tidy-note")[1]
+    assert [BACK in version_row(page, v) for v in (1, 2, 3)] == [True, False, False]   # not in force, not proposed
+    assert BACK not in get(app, hub, "jo", "/actions/tidy-note")[1]                     # jo is no policy owner
+    code, headers, _ = post(app, hub, "amara", "/actions/tidy-note/1/rollback", [])
+    assert code in (302, 303) and headers["Location"] == "/actions/tidy-note#v4"
+    new, first = hub.action_versions("tidy-note")[0], hub.action_versions("tidy-note")[-1]
+    assert (new["status"], new["source"]) == ("proposed", first["source"])
+    assert "/actions/tidy-note/4/approve" not in get(app, hub, "amara", "/actions/tidy-note")[1]
+    assert "/actions/tidy-note/4/approve" in get(app, hub, "rana", "/actions/tidy-note")[1]
+    post(app, hub, "rana", "/actions/tidy-note/4/approve", [])
+    assert hub.action("tidy-note")[1]["version"] == 4
+
+
+def test_going_back_to_a_version_that_no_longer_passes_says_why_on_the_page(hub, app, monkeypatch):
+    from test_own_actions import without_priority
+    in_force(app, hub)
+    in_force(app, hub, title="Another")
+    without_priority(hub, monkeypatch)
+    code, _, body = post(app, hub, "amara", "/actions/tidy-note/1/rollback", [])
+    assert code == 422 and "has no field &#x27;priority&#x27;" in body.decode()
+    assert len(hub.action_versions("tidy-note")) == 2
+
+
+def test_an_action_is_retired_from_its_page_by_two_people_and_found_under_no_longer_used(hub, app):
+    in_force(app, hub)
+    assert "No longer used" not in get(app, hub, "amara", "/actions")[1]
+    page = get(app, hub, "amara", "/actions/tidy-note")[1]
+    assert STOP in page and "No workflow can use it after that" in page and "Records of a retired type" not in page
+    assert "This action was retired" not in page
+    assert STOP not in get(app, hub, "jo", "/actions/tidy-note")[1]                     # jo is no policy owner
+    code, headers, _ = post(app, hub, "amara", "/define/actions/tidy-note/retire", {"reason": "not wanted"})
+    assert code in (302, 303) and headers["Location"] == "/actions/tidy-note"
+    page = get(app, hub, "amara", "/actions/tidy-note")[1]
+    assert "Withdraw the proposal" in page and "Approve and retire" not in page          # who proposed it does not approve
+    assert "Approve and retire" in get(app, hub, "rana", "/actions/tidy-note")[1]
+    code, headers, _ = post(app, hub, "rana", "/define/actions/tidy-note/approve-retire", [])
+    assert code in (302, 303) and headers["Location"] == "/actions"
+    used, unused = get(app, hub, "amara", "/actions")[1].split("<h2>No longer used</h2>")
+    assert "tidy-note" not in used and "No actions in use." in used
+    assert 'href="/actions/tidy-note"' in unused and "Tidy a note" in unused and "own.tidy-note" in unused
+    assert "own.tidy-note" not in {a["id"] for a in app._action_catalog()}               # no workflow is offered it
+    page = get(app, hub, "amara", "/actions/tidy-note")[1]
+    assert "This action was retired" in page and STOP not in page and BACK in version_row(page, 1)
+
+
+def test_a_proposal_to_retire_is_withdrawn_from_the_page(hub, app):
+    in_force(app, hub)
+    post(app, hub, "amara", "/define/actions/tidy-note/retire", {"reason": "not wanted"})
+    code, headers, _ = post(app, hub, "amara", "/define/actions/tidy-note/withdraw-retire", [])
+    assert code in (302, 303) and headers["Location"] == "/actions/tidy-note"
+    assert hub.retire_request("action", "tidy-note") is None and hub.action("tidy-note")[1]["version"] == 1
+    assert STOP in get(app, hub, "amara", "/actions/tidy-note")[1]
+
+
+def test_an_action_a_workflow_uses_shows_that_workflow_and_no_way_to_retire_it(hub, app):
+    from test_own_actions import approved, customer_action, workflow
+    approved(hub, customer_action())
+    out = hub.propose_workflow(M(hub, "jo"), workflow(), "own")
+    assert STOP in get(app, hub, "amara", "/actions/tidy")[1]                            # only proposed: it keeps nothing
+    hub.approve_workflow(M(hub, "rana"), "own-run", out["version"])
+    page = get(app, hub, "amara", "/actions/tidy")[1]
+    part = page.split('id="retire"', 1)[1]
+    assert "It cannot be retired while it is in use" in part and '<a href="/workflows/own-run">Run an own action</a>' in part
+    assert STOP not in page
+    code, _, body = post(app, hub, "amara", "/define/actions/tidy/retire", {"reason": "not wanted"})
+    assert code == 422 and "Run an own action" in body.decode() and hub.retire_request("action", "tidy") is None
+
+
+def test_a_retired_action_whose_text_can_no_longer_be_read_is_listed_and_opens(hub, app, monkeypatch):
+    retired(app, hub)
+    monkeypatch.setattr(actions, "check_code", lambda code, what: ["code: line 1: not allowed any more"])   # a later Nova
+    code, page = get(app, hub, "amara", "/actions")
+    assert code == 200 and 'href="/actions/tidy-note"' in page.split("<h2>No longer used</h2>")[1]
+    code, page = get(app, hub, "amara", "/actions/tidy-note")
+    assert code == 200 and "This action was retired" in page
+    code, _, body = post(app, hub, "amara", "/actions/tidy-note/1/rollback", [])
+    assert code == 422 and "not allowed any more" in body.decode()

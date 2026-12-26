@@ -10,11 +10,14 @@ and only the last one is a security boundary in the strict sense:
 
 * a static check when the code is proposed (``check_code``): it must define ``run``, may import only
   ALLOWED_IMPORTS, may not touch private or dunder attributes, reach modules through other modules, or name builtins
-  like ``open``, ``eval`` or ``getattr``. This is a lint that catches mistakes and the obvious; Python is too dynamic
-  for a static check to be a wall.
-* a Python-level guard in the child: every allowed module is imported, and the input read, before an audit hook is
-  installed. The hook has no state reachable from Python, so once installed it refuses, for good: opening any file,
-  importing anything not already loaded or allowed, compiling or executing new code, the ``os``/``socket``/
+  like ``open``, ``eval`` or ``getattr``; ``type`` is only for asking the class of one value, a class pattern takes a
+  value by its place only from a built-in kind (``case int(n)``), and a class does not answer ``isinstance`` itself. This is a lint that catches mistakes and
+  the obvious; Python is too dynamic for a static check to be a wall.
+* a Python-level guard in the child: the code's builtins hold a ``type`` of one argument, which answers the class of a
+  value and refuses a class, so it never gives out Python's own ``type`` or another metaclass (which build classes,
+  and a class says which attributes a pattern reads). Every allowed module is imported, and the input read, before an
+  audit hook is installed. The hook has no state reachable from Python, so once installed it refuses, for good: opening
+  any file, importing anything not already loaded or allowed, compiling or executing new code, the ``os``/``socket``/
   ``subprocess`` families, frames and tracing, and every other audited event not on a short list of harmless ones.
   Audit hooks are not designed as a sandbox (some C functions raise no event), so this narrows, it does not seal.
 * the OS boundary: the child runs as ``python -I -S`` with an empty environment and an empty temporary directory,
@@ -34,6 +37,7 @@ an external engine block) rather than relying on this process alone. ``os_bounda
 from __future__ import annotations
 
 import ast
+import builtins
 import json
 import os
 import re
@@ -52,8 +56,16 @@ ALLOWED_IMPORTS = ("math", "statistics", "datetime", "decimal", "fractions", "re
                    "collections", "string", "textwrap", "zoneinfo")
 FORBIDDEN_NAMES = {"open", "eval", "exec", "compile", "__import__", "globals", "locals", "vars", "getattr", "setattr",
                    "delattr", "breakpoint", "memoryview", "help", "exit", "quit", "__builtins__"}
-# Attribute or imported names that look things up by string (string.Formatter().get_field("0.sys", ...)).
-FORBIDDEN_ATTRS = {"Formatter", "get_field", "get_value", "vformat", "format_field", "convert_field"}
+# Attribute or imported names that look things up by string (string.Formatter().get_field("0.sys", ...), and
+# functools.wraps(f, assigned=[...]), which copies any attribute it is told the name of).
+FORBIDDEN_ATTRS = {"Formatter", "get_field", "get_value", "vformat", "format_field", "convert_field",
+                   "wraps", "update_wrapper"}
+# What ``isinstance`` and ``issubclass`` ask of a class that answers for itself. It is given the class of what is
+# tested: for a class, Python's own ``type``.
+CLASS_CHECKS = ("__subclasshook__", "__subclasscheck__", "__instancecheck__", "__subclasses__")
+# The built-in kinds a class pattern may take a value from by its place (``case int(n)``): each gives the value itself.
+# Any other class says itself which attributes the places read (``__match_args__``), private ones included.
+VALUE_KINDS = ("int", "str", "float", "bool", "bytes", "bytearray", "list", "tuple", "dict", "set", "frozenset")
 TIMEOUT = 5.0         # seconds of wall-clock time
 CPU_SECONDS = 2
 MEMORY = 512 * 2**20  # bytes of address space
@@ -77,6 +89,24 @@ def _module(name: str):
         return __import__(name)
     except ImportError:
         return None
+
+
+def _own_names(tree: ast.AST) -> dict[str, int]:
+    """Every name the code gives a meaning of its own, with the first line that does, however it does: assigned, defined,
+    a parameter, imported, caught or taken by a pattern."""
+    own: dict[str, int] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            found = None if isinstance(node.ctx, ast.Load) else node.id
+        elif isinstance(node, ast.alias):
+            found = node.asname or node.name
+        elif isinstance(node, ast.arg):
+            found = node.arg
+        else:  # a function, a class, a type parameter, ``except ... as``, ``case ... as`` and ``case {**rest}``
+            found = getattr(node, "name", None) or getattr(node, "rest", None)
+        if isinstance(found, str):
+            own[found] = min(node.lineno, own.get(found, node.lineno))
+    return own
 
 
 def check_code(code: str, what: str = "block") -> list[str]:
@@ -103,12 +133,25 @@ def check_code(code: str, what: str = "block") -> list[str]:
                     problems.append(f"code: line {node.lineno}: `import {a.name}` is not allowed (allowed: {allowed})")
                 else:
                     modules[a.asname or a.name] = mod
+    own = _own_names(tree)
+    problems += [f"code: line {own[n]}: `{n}` is not allowed in {a_what}: a class may not answer `isinstance` or "
+                 f"`issubclass` for itself" for n in CLASS_CHECKS if n in own]
+    classes = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
+    classes |= {n for n in vars(builtins) if n not in own and isinstance(getattr(builtins, n), type)}
+    asked = set()   # each ``type`` that is called as it may be, or already has a problem of its own
     for node in ast.walk(tree):  # a name given as text reaches what an attribute may not (a class's ``__match_args__``)
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.startswith("__"):
             problems.append(f"code: line {node.lineno}: the text {node.value!r} is not allowed (it names a private attribute)")
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "type" \
-                and len(node.args) == 3:
-            problems.append(f"code: line {node.lineno}: `type()` with three arguments builds a class and is not allowed")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "type":
+            if len(node.args) == 3:
+                asked.add(id(node.func))
+                problems.append(f"code: line {node.lineno}: `type()` with three arguments builds a class and is not "
+                                f"allowed; write the class with `class`")
+            elif len(node.args) == 1 and not node.keywords and not isinstance(node.args[0], ast.Starred):
+                asked.add(id(node.func))
+                if isinstance(node.args[0], ast.Name) and node.args[0].id in classes:
+                    problems.append(f"code: line {node.lineno}: `type({node.args[0].id})` asks the class of a class and "
+                                    f"is not allowed; ask it of a value, as in `type(x)`")
     attr_values = set()
     for node in ast.walk(tree):
         line = getattr(node, "lineno", "?")
@@ -126,6 +169,7 @@ def check_code(code: str, what: str = "block") -> list[str]:
             if node.attr.startswith("_"):
                 problems.append(f"code: line {line}: `.{node.attr}`: private and dunder attributes are not allowed")
             elif node.attr in FORBIDDEN_ATTRS:
+                attr_values.add(id(node.value))   # said once: the module before it is not a problem of its own
                 problems.append(f"code: line {line}: `.{node.attr}` is not allowed in {a_what}")
             elif isinstance(node.value, ast.Name) and node.value.id in modules:
                 attr_values.add(id(node.value))
@@ -136,6 +180,10 @@ def check_code(code: str, what: str = "block") -> list[str]:
             for attr in node.kwd_attrs:
                 if attr.startswith("_") or attr in FORBIDDEN_ATTRS:
                     problems.append(f"code: line {line}: `{attr}` is not allowed as a name in a class pattern")
+            named = node.cls.id if isinstance(node.cls, ast.Name) else node.cls.attr
+            if node.patterns and not (isinstance(node.cls, ast.Name) and named in VALUE_KINDS and named not in own):
+                problems.append(f"code: line {line}: `case {named}(...)` takes a value by its place, which only Python's "
+                                f"own {', '.join(VALUE_KINDS)} allow; name the attribute, as in `case {named}(name=x)`")
         elif isinstance(node, (ast.Global, ast.Nonlocal)):
             problems.append(f"code: line {line}: `global` and `nonlocal` are not allowed; return what you compute")
     for node in ast.walk(tree):
@@ -145,6 +193,11 @@ def check_code(code: str, what: str = "block") -> list[str]:
                 problems.append(f"code: line {line}: `{node.id}` is not allowed in {a_what}")
             elif node.id in modules and id(node) not in attr_values:
                 problems.append(f"code: line {line}: a module (`{node.id}`) may only be used as `{node.id}.name`")
+            elif node.id == "type" and id(node) not in asked:
+                problems.append(f"code: line {line}: " + (
+                    "`type` is Python's own name; give yours another, such as `kind`" if "type" in own else
+                    "`type` may only be called, with one value: write `type(x)` where you need a value's class. It may "
+                    "not be given another name, passed on, used as a base class or tested for with `isinstance`"))
     return problems
 
 
@@ -182,7 +235,16 @@ class Plain(Exception):                            # a refusal already in words:
     pass
 
 def main():
-    import decimal
+    import builtins, decimal
+    def kind_of(value, /):                         # the code's `type`: the class of a value, never of a class
+        kind = ().__class__.__class__              # Python's own type, from a literal: nothing here to read or change
+        found = kind(value)                        # (the true class, whatever the value says its __class__ is)
+        if kind.__subclasscheck__(kind, found):
+            raise TypeError("type() answers the class of a value, and it was given a class")
+        return found
+    # no closure, no defaults, and globals of its own that hold one name; no line numbers, for they are not the code's
+    kind_of = type(main)(kind_of.__code__.replace(co_name="type", co_qualname="type", co_linetable=b""),
+                         {"__builtins__": {"TypeError": TypeError}})
     def plain(exc):                                # what stopped the block, in words, by the kind of error
         kind, said = type(exc), str(exc)
         more = (" (%%s)" %% said) if said else ""
@@ -246,7 +308,7 @@ def main():
     lim(resource.RLIMIT_NOFILE, 3)
     log = io.StringIO()
     sys.stdout = sys.stderr = log
-    ns = {"__name__": "block"}
+    ns = {"__name__": "block", "__builtins__": {**vars(builtins), "type": kind_of}}
     sys.addaudithook(hook)
     try:
         if code is None:
