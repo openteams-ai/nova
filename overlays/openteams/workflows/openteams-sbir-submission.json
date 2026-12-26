@@ -281,6 +281,12 @@
               "help": "one line for each tag of the chunk, once each: its tag, a bar, then the value (topic_number | N261-001); leave the value empty (TAG |) for one that cannot be answered, and it is marked {REQUIRES INPUT} for a person to fill"
             },
             {
+              "name": "rows",
+              "label": "More rows of its tables",
+              "type": "list",
+              "help": "one line for each item beyond the rows a table named in tables has: TAG | cell | cell, a cell for each heading, an empty one for a person to fill; none when the rows it has hold every item"
+            },
+            {
               "name": "notes",
               "label": "Notes for the document",
               "type": "list",
@@ -313,6 +319,7 @@
             "(search them for what the chunk asks about). When these give the answer, write it, whatever kind of field it is: a person reviews and signs the whole package.",
             "Leave a tag's value empty only when they do not give it: it is then marked for a person, and notes says why, one line for each question",
             "(TAG, TAG | missing, decision or check | the words). Nova puts each line in the document as a comment at its field.",
+            "When tables names a table that can take more rows, fill the rows it has as fields and give each further item the sources support as a line of rows.",
             "When the form says that the document may be left blank and it is plain that it is not needed, say why in left_blank and answer no field.",
             "Never guess, never write a placeholder, and keep remarks out of the values. Nova writes your answers into the document, and then asks for the next chunk."
           ]
@@ -1051,6 +1058,7 @@
           "unread": true,
           "params": {
             "fields": "{{fill.fields}}",
+            "rows": "{{fill.rows}}",
             "gaps": "{{fill.gaps}}",
             "notes": "{{fill.notes}}",
             "figures": "{{fill.figures}}",

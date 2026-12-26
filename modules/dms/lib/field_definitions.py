@@ -11,7 +11,8 @@ Title                     what the field is called to a person
 What goes in it           what a good answer contains
 Example                   an answer to learn from
 Kind                      short text, narrative, number, date or choice (left blank: any text)
-Limit                     text: ``500`` or ``500 characters`` or ``300 words``; a number: ``0 to 100``, ``at least 0``, ``at most 100``
+Limit                     text: ``500`` or ``500 characters`` or ``300 words``; a number: ``0 to 100``, ``at least 0``, ``at most 100``;
+                          for a field in a table of items, alone or after a semicolon: ``6 rows``, the most rows the table may have
 Choices                   the choices of a choice, divided by ``;``, ``|`` or a new line
 Required                  yes or no (left blank: yes, as every field is without a definition)
 Answered by               agent or person (left blank: agent)
@@ -51,6 +52,7 @@ HEADER_WITHIN = 30   # the header row is among the first rows
 CACHE_SIZE = 32      # files whose definitions are kept
 _NUMBER = r"[+-]?(?:\d+\.?\d*|\.\d+)"
 _COUNT = re.compile(r"(\d+)\s*(characters?|chars?|words?)?", re.I)
+_TABLE_ROWS = re.compile(r"(?:^|[,;])\s*(?:at\s+most\s+)?(\d+)\s*rows?\s*(?=$|[,;])", re.I)
 _RANGE = re.compile(rf"({_NUMBER})\s*(?:to|\.\.|\u2013|\u2014|-)\s*({_NUMBER})", re.I)
 _LEAST = re.compile(rf"(?:at\s+least|min(?:imum)?)\s*({_NUMBER})", re.I)
 _MOST = re.compile(rf"(?:at\s+most|max(?:imum)?)\s*({_NUMBER})", re.I)
@@ -99,7 +101,13 @@ def _header(book, sheet) -> tuple[int, dict[str, int]] | None:
 
 def _limit(kind: str, text: str) -> tuple[dict | None, str]:
     """``(limit, "")`` for a limit's words, or ``(None, why)``: for text ``{"characters": n}`` or ``{"words": n}``, for a number
-    ``{"min": a, "max": b}`` (either may be None)."""
+    ``{"min": a, "max": b}`` (either may be None); of any kind, ``rows`` too when it says how many the field's table may have."""
+    if (m := _TABLE_ROWS.search(text)):
+        if int(m.group(1)) < 1:
+            return None, f"its limit {text!r} leaves its table no row"
+        rest = _TABLE_ROWS.sub("", text).strip(" ,;")
+        limit, why = _limit(kind, rest) if rest else ({}, "")
+        return (None, why) if why else ({**limit, "rows": int(m.group(1))}, "")
     if kind in ("date", "choice"):
         return None, f"a {kind} takes no limit"
     if kind == "number":
@@ -162,7 +170,8 @@ def _row(book, sheet, row: int, cols: dict[str, int]) -> tuple[dict, list[str]]:
 
 def read(data: bytes) -> tuple[dict[str, dict], list[str]]:
     """The definitions in a workbook: ``({tag: definition}, problems)``. A definition is ``{tag, title, what, example, kind
-    ("" when the sheet gives none), limit (None, ``{"characters": n}``, ``{"words": n}`` or ``{"min": a, "max": b}``),
+    ("" when the sheet gives none), limit (None, ``{"characters": n}``, ``{"words": n}`` or ``{"min": a, "max": b}``, with ``rows`` when
+    it says how many rows the field's table may have),
     limit_text, choices, required, by ("agent" or "person"), source, used_in, remark, row}``. Each problem is a sentence naming
     the row and its tag; a row with a problem is left out, and a tag given twice keeps its first row. Nothing is raised for a
     file that is no workbook or has no Tag column: that is a problem too."""

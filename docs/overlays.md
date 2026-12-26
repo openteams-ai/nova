@@ -866,6 +866,7 @@ rely on is this, and no more:
 | `office_flip` | `open_zip`, `xml_text`, `rewrite`, `template_to_document`, `OfficeError` | an Office file's parts, a part rewritten, a template as a document; the refusal, in words |
 | `package_fields` | `document_file`, `file_fields`, `fill_file` | a Document's own file, its fill-in fields, a copy with them filled |
 | | `fill_document`, `fill_package`, `next_to_fill`, `person_left`, `package_documents` | fill a record's documents, what is left, the documents of a package |
+| | `tables_shown`, `sort_rows` | the tables of a document that can take more rows, of those with a field in a chunk; the rows given for them parted into those that can go in and those that are wrong, with why (`fill_document` adds them, as `rows`) |
 | | `counted_documents` | the documents of a package that are not left blank: those it is judged by |
 | | `definitions_of_document`, `definition_of`, `check_limits`, `section_words` | what a template says of its fields, limits and sections |
 | `left_blank` | `is_blank`, `in_package` | whether a document is marked as intentionally left blank; those of a package |

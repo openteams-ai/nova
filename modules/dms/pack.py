@@ -482,6 +482,9 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     the form are read as the template's words;
     ``tags`` are the fields' tags in order; ``digest`` the values filled so far (cut at 12,000 characters): the document being
     filled first, then what the documents say alike, then the others (see :func:`package_digest`);
+    ``tables``, when a field of the chunk is in a table that can take more rows (a list of items, by its shape: ``word_rows.lists``), says
+    which: a line for each, ``<tag>: <column> | <column> (2 rows; at most 18 more)``, the tag being that of the first field in its last
+    row (:func:`package_fields.table_words`);
     ``left`` the fields still to fill in the whole package; for a package whose template defines its fields, ``person_left`` too,
     how many a person answers (they are not in ``form``, and a line under the lines of the form says so). ``found`` is False, and ``form`` says every field is filled, when
     none is left, and False for a record that is not a document package.
@@ -529,6 +532,7 @@ def provide_next_to_fill(engine, run, step, member) -> dict:
     return {"found": True, "package": name, "document": got["document"], "document_key": got["key"],
             "form": "\n".join(lines), **({"figure_tags": takes, "figure_guide": lib.figures.GUIDE} if takes else {}),   # noqa: F821
             "tags": [f["key"] for f in got["fields"]],
+            **({"tables": lib.package_fields.table_words(got["tables"])} if got.get("tables") else {}),   # noqa: F821
             "digest": lib.package_fields.package_digest(   # noqa: F821
                 hub, ref, cap=lib.package_fields.DIGEST_CHARS, current=got["document"]),   # noqa: F821
             "left": got["left"], **({"needed_when": got["needed_when"]} if got.get("needed_when") else {}),
