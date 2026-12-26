@@ -1,5 +1,6 @@
 """What each member of the OpenTeams overlay may do is what it was when its definitions moved from roles and grants to groups
-and access lists (see ``test_access_unchanged.py``; the table is ``openteams_access_before.json``)."""
+and access lists, and when its SBIR work became a module (see ``test_access_unchanged.py``; the table is ``openteams_access_before.json``,
+made before both: the ids in it are read as the overlay's ``hand_over`` says they are called now, and no other way)."""
 
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from sbir_people import add_people
 from test_access_unchanged import NEWER, ROOT, same_as_before
 
 NEWER_HERE = NEWER + (
+    "exit:sbir-page-changed/",   # what exit:dms-page-changed/ is above, for a solicitation's page (its lists: test_openteams_access.py)
     "type:SbirSolicitation:", "type:SbirTemplate:", "exit:sbir-solicitation/",   # #208: the solicitation record and templates by agency
     "exit:sbir-submission/found:", "exit:sbir-submission/missing:", "exit:sbir-submission/check-again:",
     "exit:sbir-submission/use-this:", "exit:sbir-submission/new-template:",
@@ -36,9 +38,21 @@ NEWER_HERE = NEWER + (
 GIVEN_LATER = {"sbir-analyst": ("type:DocumentSpace:view",)}
 
 
+def as_called_now(action: str) -> str:
+    """``exit:openteams-sbir-batch/keep:take`` under the workflow's name now, by the overlay's own ``hand_over``."""
+    given = json.loads((ROOT / "overlays" / "openteams" / "pack.json").read_text())["hand_over"]
+    kind, _, rest = action.partition(":")
+    for old, new in (pair for table in given for pair in table.get("names", {}).items()):
+        if kind in ("exit", "workflow") and rest.startswith(old):
+            return f"{kind}:{new}{rest.removeprefix(old)}"
+    return action
+
+
 def test_what_each_member_may_do_is_what_it_was(tmp_path, monkeypatch):
     monkeypatch.setenv("NOVA_SECRET", "test-secret")
-    before = json.loads((Path(__file__).parent / "openteams_access_before.json").read_text())
+    was = json.loads((Path(__file__).parent / "openteams_access_before.json").read_text())
+    before = {who: sorted(map(as_called_now, actions)) for who, actions in was.items()}
+    assert before != was
     # the table was made with the people the overlay once named: they are test data now
     table = am.case_matrix(ROOT, "openteams", tmp_path, case=("overlays/openteams", None, "modules"), then=add_people)
     for who, actions in GIVEN_LATER.items():   # given on purpose, so it must be there, whole and exact: the allowance cannot go stale
