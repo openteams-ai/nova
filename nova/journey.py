@@ -120,12 +120,14 @@ class JourneyMixin:
         characters left out of the middle of very long thinking.
 
         ``retrievals`` (an agent's work, never for a run withheld from the viewer): what it looked up, call by call, oldest
-        first (``nova/retrievals.py``): ``{"at", "by", "for", "tool" (sources_search, sources_read, web_search, web_fetch),
+        first (``nova/retrievals.py``): ``{"at", "by", "for", "tool" (sources_search, sources_read, web_search, web_fetch,
+        outside_tool),
         "status", "found", "query" (None when the viewer may not read every document that came back: ``query_hidden``),
         "documents": [{"doc", "ref", "key", "title", "file", "version", "where", "cited" (the step's answer cites it, ``[[KEY]]``), "passages": [{"n", "where"}], "placed"
         (false: a call written before places were kept), "href"}], "unseen" (documents they may not read: counted, never
-        named), "outside": {"kind", "query", "url", "href", "at", "version": None} | None}``; each document as it was in the
-        version read."""
+        named), "span": [first, last] (of a read of several passages in one call), "outside": {"kind" (search, fetch, mcp),
+        "query", "url", "href", "read" (whether it brought anything back to read), "start" (the character a page was read from),
+        "server", "tool", "at", "version": None} | None}``; each document as it was in the version read."""
         rtype, _, rid = ref.partition("/")
         rt = self._type(rtype)
         self.require_allowed(viewer, "view", ("type", rtype), f"read {self.records_words(rtype)}")
@@ -217,7 +219,7 @@ class _Journey:
                 self.by_step.setdefault((e["run_id"], sid), []).append(e)
         self.looked = retrievals.read(hub, ids, before, self.lap_of)   # what agents looked up, by (run, step)
         self.lookups = retrievals.Lines(hub, self.viewer, self.who)
-        self.cites = retrievals.cited(hub, self.looked, self.lap_of)   # what each step's answer cites, by (run, step)
+        self.cites = retrievals.cited(hub, self.looked, before, self.lap_of)   # what each step's answer cites, by (run, step)
         self.thoughts: dict = {}
         # thinking and open items are the run's as it is now, so a reader cut at a draft (``before``) is told neither (a
         # thought or an item kept on a step they are told of may be the draft's; the events above are what is theirs)

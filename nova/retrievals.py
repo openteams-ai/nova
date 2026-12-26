@@ -11,7 +11,10 @@ attachment of that version whose blob starts with the key's 16 hex, and no place
 Access is the viewer's, document by document, and is asked of the hub as ever: the record's type, their reach and any
 directive, the fields their data classes show, the hub's file check, and a version that was a draft only when they are
 shown drafts (``Hub.sees_draft``). A document they may not read is counted (``unseen``), never named, and then the query is
-not shown either. An outside page has no version (Nova keeps no copy): it is its query or its address and the date.
+not shown either. A call to the outside (``outside``: a web search, a page asked for, or a tool of an outside MCP server) has no
+version, for Nova keeps no copy of what came back: it is told by its query, its address or its server and tool, and the date. A
+call that brought nothing back is told as that (``status``; a page that held nothing to read, ``read`` false), never as a page
+that was read.
 
 Read by the journey with a few queries and one memo for the whole page; nothing is stored."""
 from __future__ import annotations
@@ -19,33 +22,40 @@ from __future__ import annotations
 import re
 import urllib.parse
 
-from . import schema, visibility
+from . import schema, visibility, web_access
 from .store import ASC
 
 ACTIONS = ["agent.sources", "agent.internet"]
 FIELDS = ["seq", "at", "actor", "actor_kind", "action", "run_id", "data.item", "data.step", "data.tool", "data.person",
           "data.status", "data.query", "data.found", "data.documents", "data.refs", "data.passages", "data.hits",
-          "data.read", "data.ref", "data.kind", "data.url"]
+          "data.read", "data.ref", "data.first", "data.last", "data.kind", "data.url", "data.start", "data.server", "cause"]
+OUTSIDE = ("search", "fetch", "mcp")   # the kinds of ``agent.internet``
 _PAGE = re.compile(r"^pp?\. (\d+)")
 
 
 def read(hub, ids: list[str], before: int | None, lap_of) -> dict:
     """The calls of the runs ``ids``, as ``{(run, step): [event]}`` in the order made (the run as ``lap_of`` names the time
-    round it went; a web call, which keeps its item and not its step, is placed by the item's step). Calls at or after
-    ``before`` (a draft the viewer has no part in) are left out, and a list of the documents is not a look into one."""
+    round it went). A web call keeps its item and not its step, and one item walks the steps of its run, so it is placed by its
+    cause, the event that brought the item to the step it was at then; one with no such cause, by the step the item is at now.
+    Calls at or after ``before`` (a draft the viewer has no part in) are left out, and a list of the documents is not a look into
+    one."""
     if not ids:
         return {}
     evs = hub.db.events.find({"run_id": {"$in": ids}, "action": {"$in": ACTIONS}}, sort=[("seq", ASC)], fields=FIELDS)
     evs = [e for e in evs if (before is None or e["seq"] < before)
-           and (e["action"] == "agent.internet" and (e.get("data") or {}).get("kind") in ("search", "fetch")
+           and (e["action"] == "agent.internet" and (e.get("data") or {}).get("kind") in OUTSIDE
                 or e["action"] == "agent.sources" and (e.get("data") or {}).get("tool") in ("sources_search", "sources_read"))]
+    lost = [e for e in evs if not (e.get("data") or {}).get("step")]
+    causes = {c["seq"]: (c.get("data") or {}).get("step") for c in hub.db.events.find(
+        {"seq": {"$in": sorted({e["cause"] for e in lost if isinstance(e.get("cause"), int)})}, "action": "step.activated"},
+        fields=["seq", "data.step"])} if lost else {}
     items = {i["id"]: i.get("step_id") for i in hub.db.items.find(
-        {"id": {"$in": sorted({e["data"]["item"] for e in evs if (e.get("data") or {}).get("item")})}},
-        fields=["id", "step_id"])} if evs else {}
+        {"id": {"$in": sorted({e["data"]["item"] for e in lost if e["data"].get("item")})}},
+        fields=["id", "step_id"])} if lost else {}
     out: dict = {}
     for e in evs:
         data = e.get("data") or {}
-        step = data.get("step") or items.get(data.get("item"))
+        step = data.get("step") or causes.get(e.get("cause")) or items.get(data.get("item"))
         if isinstance(step, str):
             out.setdefault((lap_of(e["run_id"], seq=e["seq"]), step), []).append(e)
     return out
@@ -55,10 +65,10 @@ _CITE = re.compile(r"\[\[([^\[\]\n|]{1,200})(?:\|[^\[\]\n]{0,200})?\]\]")
 _CITE_SCAN = 200000   # characters of an answer read for citations
 
 
-def cited(hub, looked: dict, lap_of) -> dict:
+def cited(hub, looked: dict, before: int | None, lap_of) -> dict:
     """What the answers of the steps in ``looked`` (``read``'s result) cite, as ``{(run, step): {"KEY", ...}}`` in capitals:
     every ``[[KEY]]`` (or ``[[KEY|words]]``) in the words of what each ``item.completed`` of the step answered, whatever
-    field they are in. Only the steps that looked something up are read."""
+    field they are in. Only the steps that looked something up are read, and no answer given at or after ``before`` (:func:`read`)."""
     runs = sorted({e["run_id"] for evs in looked.values() for e in evs})
     steps = {step for _, step in looked}
     if not runs:
@@ -68,7 +78,7 @@ def cited(hub, looked: dict, lap_of) -> dict:
                               fields=["seq", "run_id", "data.step", "data.output"])
     for e in done:
         data = e.get("data") or {}
-        if data.get("step") not in steps:
+        if data.get("step") not in steps or (before is not None and e["seq"] >= before):
             continue
         words, left = [], _CITE_SCAN
         stack = [data.get("output")]
@@ -96,6 +106,7 @@ class Lines:
         self.revs: dict = {}
         self.cites: dict = {}      # ref -> the names it may be cited by, in capitals
         self.docs: dict = {}       # (doc, ref, version, at if guessed) -> the document as told, or None
+        self.servers = {s["id"]: s.get("title") or s["id"] for s in web_access.config(hub.pack).get("mcp") or []}   # as named now
 
     # ------------------------------------------------------------------ one call
     def lines(self, evs: list[dict], cited: set | None = None) -> list[dict]:
@@ -117,15 +128,18 @@ class Lines:
                 "for": self.who(data["person"]) if data.get("person") else None, "status": data.get("status"),
                 "found": data.get("found"), "query": None, "documents": [], "unseen": 0, "outside": None}
         if e["action"] == "agent.internet":
-            kind = data["kind"]
-            url = str(data.get("url") or "")
-            ok = urllib.parse.urlsplit(url)
-            href = url if ok.scheme in ("http", "https") and ok.hostname and not ok.username and not ok.password else None
-            line.update(tool="web_search" if kind == "search" else "web_fetch", found=None,
+            kind, url, server = data["kind"], str(data.get("url") or ""), str(data.get("server") or "")
+            read = data.get("status") == "ok" and data.get("read") is not False
+            line.update(tool={"search": "web_search", "fetch": "web_fetch"}.get(kind, "outside_tool"), found=None,
                         outside={"kind": kind, "query": str(data.get("query") or "") or None, "url": url or None,
-                                 "href": href, "at": e["at"], "version": None})
+                                 "href": self.outward(url) if data.get("status") == "ok" else None, "read": read,
+                                 "start": data.get("start") or 0, "server": self.servers.get(server, server) or None,
+                                 "tool": (str(data.get("tool") or "") or None) if kind == "mcp" else None,
+                                 "at": e["at"], "version": None})
             return line
         line["tool"] = data.get("tool")
+        if data.get("first") is not None and data.get("last") is not None:   # a read of several passages in one call
+            line["span"] = [data["first"], data["last"]]
         seen, unseen = [], 0
         for doc, passages, guessed in self.entries(data, e["at"]):
             told = self.told(doc, passages, e["at"], guessed)
@@ -138,6 +152,16 @@ class Lines:
         line["query"] = str(data.get("query") or "") or None if not unseen else None
         line["query_hidden"] = bool(unseen and data.get("query"))
         return line
+
+    @staticmethod
+    def outward(url: str) -> str | None:
+        """The address of a page as a link may give it: http or https, with a host, no name or password in it, and whole."""
+        try:
+            got = urllib.parse.urlsplit(url)
+        except ValueError:   # what a model asked for need not be an address
+            return None
+        return url if got.scheme in ("http", "https") and got.hostname and not got.username and not got.password \
+            and len(url) < web_access.URL_KEPT else None
 
     @staticmethod
     def entries(data: dict, at) -> list[tuple]:

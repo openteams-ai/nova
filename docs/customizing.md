@@ -557,8 +557,10 @@ addresses it used) are what it works from in a step that names the web.
 
 Every call is on the track as `agent.internet`: the agent, the step it was made for, the kind
 (`search`, `fetch` or `mcp`), the query, the address (and the `start` of a part), or the server and tool with a digest of the arguments, the status (`ok`,
-`blocked`, `refused`, `failed`) and the bytes that came back. A refused call (a blocked address, a domain not allowed, an
-internet tool it was not given, an address the step had not seen) is written too. The page itself never is.
+`blocked`, `refused`, `failed`, `error`) and the bytes that came back; of a page that held nothing to read (an error page, one
+with no words, a file that is not text) also `read` false. A refused call (a blocked address, a domain not allowed, an
+internet tool it was not given, an address the step had not seen) is written too. The page itself never is. A record's History
+lists these calls under the work they were made for (`docs/workflows.md`, "Looked up").
 
 ## 4. Records, workflows and views
 

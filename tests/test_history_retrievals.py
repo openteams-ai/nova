@@ -5,7 +5,7 @@ from nova import clock  # noqa: F401
 from conftest import quiet  # noqa: F401
 import test_step_sources as ts
 from test_step_sources import AGENT, analyst_item, ask, claimed, events, firm, library  # noqa: F401 - the fixture
-from nova import web_access
+from nova import retrievals, sources, web_access
 
 
 def journey_lines(h, viewer, ref):
@@ -213,7 +213,7 @@ def test_the_history_tab_folds_what_was_looked_up_with_a_link_to_each_document(f
     assert "Looked up (2)" in fold
     text = _html.unescape(re.sub(r"<[^>]+>", " ", fold))
     assert "Searched for “sensor fusion toolkit lidar”" in text and "Past proposal: sensor fusion" in text
-    assert re.search(r"Read .*Past proposal: sensor fusion.*, passage \d+", " ".join(text.split()))
+    assert re.search(r"Read .*Past proposal: sensor fusion.*, passage 1\b", " ".join(text.split()))   # the first, counted from 1
     key = h.key_of(refs["past"])
     assert f'<a href="/records/{refs["past"]}' in fold and key in text
 
@@ -272,11 +272,11 @@ def test_a_web_agents_search_and_fetch_are_outside_pages_in_the_same_list(firm, 
                        ("fetch", {"url": "javascript:alert(1)"})):
         web_access.track(h, agent, h.member("priya"), f"item:{item}", kind, None, "ok", what=what, size=10)
     fold = folded(web, h, "priya", run["record"])
-    assert "Looked up (5)" in fold and fold.count("Outside page") == 3
+    assert "Looked up (5)" in fold and fold.count("Outside search") == 1 and fold.count("Outside page") == 2
     assert "quokka &lt;b&gt;migration&lt;/b&gt;" in fold and "<b>migration" not in fold
     assert ('<a href="https://example.org/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer nofollow">' in fold)
     assert "javascript:alert(1)" in fold and 'href="javascript' not in fold   # shown as words, never a link
-    assert fold.count("no version is kept") == 3
+    assert fold.count("Nova keeps no copy of what came from outside; a page may have changed since.") == 1
 
 
 def test_a_viewer_who_may_not_see_the_step_sees_neither_query_nor_address(firm, web, monkeypatch):
@@ -309,8 +309,10 @@ def test_of_two_documents_retrieved_only_the_one_the_answer_cites_is_marked(firm
     assert {d["ref"] for d in docs} >= {refs["past"], refs["guide"]}
     assert all(d["cited"] == (d["ref"] == refs["past"]) for d in docs)
     fold = folded(web, h, "priya", run["record"])
-    assert fold.count(">cited<") == len([d for d in docs if d["cited"]]) >= 1
-    assert "Proposal guidance</a> <span" not in fold   # the one not cited has no mark after it
+    marked = re.findall(r'>(\S+) [^<]*</a>[^<]*<span class="loz success">cited</span>', fold)   # a small mark, after the place
+    assert marked == [h.key_of(refs["past"])] * len([d for d in docs if d["cited"]]) and marked
+    assert fold.count(">cited<") == len(marked)
+    assert "Proposal guidance</a>" in fold and "Proposal guidance.docx" not in fold   # a file named as its document is not named twice
 
 
 def test_an_answer_that_cites_nothing_marks_nothing(firm):
@@ -322,3 +324,38 @@ def test_an_answer_that_cites_nothing_marks_nothing(firm):
     h.engine.complete(h.member(AGENT), item, {"title": "Sensor fusion", "body": "Nothing here is cited."})
     docs = [d for c in looked(h, "priya", run["record"])["retrievals"] for d in c["documents"]]
     assert docs and not any(d["cited"] for d in docs)
+
+
+def test_an_answer_a_reader_is_not_told_of_yet_marks_nothing_for_them(firm):
+    h = firm
+    refs = library(h)
+    run, item = analyst_item(h)
+    claimed(h, item)
+    ask(h, item, "sensor fusion toolkit lidar")
+    h.engine.complete(h.member(AGENT), item, {"title": "Sensor fusion", "body": f"See [[{h.key_of(refs['past'])}]]."})
+    (done,) = h.db.events.find({"run_id": run["id"], "action": "item.completed"})
+    read = lambda before: retrievals.cited(h, retrievals.read(h, [run["id"]], before, lambda r, seq: r), before, lambda r, seq: r)  # noqa: E731
+    assert read(None) == read(done["seq"] + 1) == {(run["id"], "review"): {h.key_of(refs["past"])}}
+    assert read(done["seq"]) == {}   # the draft the answer is in is not theirs to read, nor what it cites
+
+
+def test_a_read_of_several_passages_and_calls_that_brought_nothing_back_are_told_as_that(firm, web, monkeypatch):
+    h = firm
+    long = ts.write_doc(h, "priya", "Buoy log", "\n\n".join(f"Day {n}: the buoy was " + "steady in a light wind, " * 20 for n in range(12)))
+    ts.release(h, long, "priya", "ethan")
+    refs, run, item, doc = start(h)
+    agent = h.member(AGENT)
+    ask(h, item, "buoy steady light wind")
+    log = next(d["doc"] for d in h.engine.context(agent, item)["sources"]["read"] if d["ref"] == long)
+    h.engine.sources(agent, item, "sources_read", {"ref": log, "part": 1, "count": 2})
+    h.engine.sources(agent, item, "sources_read", {"ref": "Document/none#body", "part": 0})
+    ask(h, item, "marmalade zeppelin tumbleweed")
+    monkeypatch.setattr(sources, "MAX_STEP_CALLS", 6)
+    assert ask(h, item, "one call too many")["refused"]
+    calls = looked(h, "priya", run["record"])["retrievals"]
+    assert calls[3]["span"] == [1, 2] and "span" not in calls[1]
+    text = " ".join(_html.unescape(re.sub(r"<[^>]+>", " ", folded(web, h, "priya", run["record"]))).split())
+    assert re.search(r"Read DOC-\d+ Buoy log( \(from [^)]*\))?, passages 2 to 3 ", text)   # counted from 1
+    assert "Asked for a document that is not among those it may read here" in text
+    assert "Searched for “marmalade zeppelin tumbleweed”: nothing came back" in text
+    assert "Tried to search the documents: Nova refused the call" in text and "one call too many" not in text
