@@ -1901,7 +1901,9 @@ class CatalogMixin:
         return out
 
     def view(self, vid: str, version: int | None = None) -> viewmod.View | None:
-        return self._def_get("view", vid, version) or (defaults.view(self, vid) if version is None else None)
+        found = self._def_get("view", vid, version) or (defaults.view(self, vid) if version is None else None)
+        now = vid if found is not None else self.renamed_definition("view", vid)
+        return found if now == vid else self.view(now, version)
 
     def view_ids(self) -> list[str]:
         """Every view id: the organization's own, then the generated defaults (``nova/defaults.py``) it has not replaced."""
@@ -1960,8 +1962,10 @@ class CatalogMixin:
 
     def skill(self, sid: str, version: int | None = None):
         if version is not None:
-            return self._def_get("skill", sid, version) or self.skills_now().get(sid)
-        return self.skills_now().get(sid)
+            return self._def_get("skill", sid, version) or self.skill(sid)
+        found = self.skills_now().get(sid)
+        now = sid if found is not None else self.renamed_definition("skill", sid)
+        return found if now == sid else self.skill(now)
 
     def skill_version(self, sid: str) -> int | None:
         row = self._def_row("skill", sid)
