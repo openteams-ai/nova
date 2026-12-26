@@ -707,8 +707,8 @@ class Viewer:
     def own_words(self, missing: list[str]) -> str:
         """What is said in place of an own action's error."""
         if not missing:
-            return "it did not go through; why isn't shown, because the version of the action that ran can't be read"
-        return f"it did not go through; why needs access to {', '.join(self.hub._class_label(c) for c in missing)}"
+            return "the reason isn't shown: the version of the action that ran can't be read"
+        return f"you need access to {', '.join(self.hub._class_label(c) for c in missing)} to see why"
 
     def own_kept(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict) -> dict:
         """``data`` (a step's state, or an event's data) without what an own action says of a value the member may not read

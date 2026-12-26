@@ -16,7 +16,7 @@ from nova.visibility import Viewer
 from nova.web.server import App
 
 SECRET = "Zebrafinch"
-ASKS = "needs access to Service record"   # the scheme by its name, as a person reads it
+ASKS = "you need access to Service record to see why"   # the scheme by its name, as a person reads it
 LOOKS = """def run(input):
     given = [*input['record']['fields'].values(), input['params'].get('note'), input['record']['state']]
     why = ' '.join(x for x in given if x)
@@ -101,15 +101,15 @@ def test_who_may_not_read_the_field_sees_that_it_failed_and_nothing_of_the_value
     for path in (f"/api/runs/{run['id']}", f"/api/runs?record={run['record']}",
                  "/api/events", f"/api/events/{seq}/chain", *(["/track", f"/track/{seq}"] if who == "rana" else [])):
         page = get(hub, who, path)
-        assert SECRET not in page and "why needs access to" in page, path
+        assert SECRET not in page and "to see why" in page, path
     st = json.loads(get(hub, who, f"/api/runs/{run['id']}"))["steps"]["weigh"]
-    assert st["state"] == "failed" and st["error"] == f"it did not go through; why {ASKS}"
+    assert st["state"] == "failed" and st["error"] == ASKS
     assert "log" not in st and "traceback" not in st
     was = hub.db.events.find_one({"run_id": run["id"], "action": "step.failed"})["data"]
     assert SECRET in was["error"] and SECRET in was["log"] and SECRET in was["traceback"]      # what is stored is as it was
     assert event(hub, who, run, "step.failed") == {
         "step": "weigh", "action": "own.weigh", "action_version": 1, "code_sha256": was["code_sha256"],
-        "error": f"it did not go through; why {ASKS}", "hidden": "content needs access to: workshop-service"}
+        "error": ASKS, "hidden": "content needs access to: workshop-service"}
 
 
 def test_who_may_read_the_field_sees_all_of_it(hub):
@@ -153,7 +153,7 @@ def test_who_may_not_read_the_record_is_not_told_what_an_action_that_reads_nothi
     assert "cannot take finished" in run["steps"]["weigh"]["error"]
     for path in (f"/runs/{run['id']}", f"/api/runs/{run['id']}"):
         page = get(hub, "kim", path)
-        assert "cannot take finished" not in page and "saw finished" not in page and "why needs access to" in page, path
+        assert "cannot take finished" not in page and "saw finished" not in page and "to see why" in page, path
     assert event(hub, "kim", run, "step.failed")["hidden"] == "content needs access to: workshop-visits"
     assert "cannot take finished" in event(hub, "jo", run, "step.failed")["error"]
 
@@ -173,7 +173,7 @@ def test_the_version_that_ran_says_what_was_read_not_the_one_in_force_now(hub):
     run = failed(hub)
     approved(hub, look_action(reads=[]), author="sam")              # the next version reads nothing of the reason
     assert hub.action("weigh")[1]["version"] == 2
-    assert event(hub, "jo", run, "step.failed")["error"] == f"it did not go through; why {ASKS}"
+    assert event(hub, "jo", run, "step.failed")["error"] == ASKS
     later = go(hub)                                                 # pinned to version 2: it is told only the visit's state
     ev = event(hub, "jo", later, "step.failed")
     assert ev["action_version"] == 2 and "cannot take finished" in ev["error"] and "hidden" not in ev
@@ -195,7 +195,7 @@ def test_a_version_that_cannot_be_read_as_approved_is_withheld_from_everyone(hub
     hub._sealed_ok.clear()
     for who in ("jo", "amara"):
         ev = event(hub, who, run, "step.failed")
-        assert ev["error"].startswith("it did not go through; why isn't shown") and "log" not in ev, who
+        assert ev["error"].startswith("the reason isn't shown") and "log" not in ev, who
         assert ev["hidden"] == "content of an action whose version can't be read"
         assert SECRET not in get(hub, who, f"/api/runs/{run['id']}"), who
 
@@ -228,7 +228,7 @@ def test_a_name_the_type_no_longer_has_counts_as_every_scheme_of_the_type(hub, m
     monkeypatch.setattr(hub, "record_type_for_reading", lambda t: Changed() if t == "Visit" else real(t))
     jo, amara = ([e for e in Viewer(hub, M(hub, w)).events(hub.db.events.find({"run_id": run["id"]}))
                   if e["action"] == "step.failed"][0]["data"] for w in ("jo", "amara"))
-    assert jo["error"] == f"it did not go through; why {ASKS}" and "cannot take AMB" in amara["error"]
+    assert jo["error"] == ASKS and "cannot take AMB" in amara["error"]
 
 
 def test_a_job_and_a_retry_say_nothing_of_the_value_either(hub):
@@ -244,12 +244,12 @@ def test_a_job_and_a_retry_say_nothing_of_the_value_either(hub):
     hub.engine.retry(M(hub, "rana"), run["id"], "weigh", "once more")
     assert SECRET in event(hub, "amara", run, "step.retried")["error"]
     ev = event(hub, "jo", run, "step.retried")
-    assert ev["error"] == f"it did not go through; why {ASKS}" and ev["reason"] == "once more"
+    assert ev["error"] == ASKS and ev["reason"] == "once more"
     job = hub.engine.job_start(run["id"], "weigh")                  # its work is cancelled while it runs: its answer is late
     hub.engine.cancel(M(hub, "rana"), run["id"], "not wanted")
     hub.engine.job_finish(job, *hub.engine.job_call(job))
     assert SECRET in event(hub, "amara", run, "step.late")["error"]
-    assert event(hub, "jo", run, "step.late")["error"] == f"it did not go through; why {ASKS}"
+    assert event(hub, "jo", run, "step.late")["error"] == ASKS
     assert SECRET not in get(hub, "jo", f"/api/runs/{run['id']}")
 
 
@@ -268,7 +268,7 @@ def test_the_history_says_that_it_failed_and_nothing_of_the_value(hub, who):
     ref = failed(hub)["record"]
     line, step = ran_of(hub, who, ref)
     assert line["state"] == step["status"] == "failed"
-    assert line["error"] == step["error"] == f"it did not go through; why {ASKS}"
+    assert line["error"] == step["error"] == ASKS
     assert SECRET not in json.dumps([hub.record_activity(M(hub, who), ref), hub.record_journey(M(hub, who), ref)], default=str)
 
 
@@ -293,7 +293,7 @@ def test_an_action_that_is_a_states_own_work_says_nothing_of_the_value_in_the_hi
     doc["edge"] = [{**edge, "to": "weighing"}, {"id": "out", "from": "weighing", "to": "done", "label": "Weighed"}]
     put_in_force(hub, json.dumps(doc))
     ref = go(hub)["record"]
-    for who, said in (("jo", f"it did not go through; why {ASKS}"), ("amara", f"cannot take {SECRET} cough")):
+    for who, said in (("jo", ASKS), ("amara", f"cannot take {SECRET} cough")):
         (line,) = [x for st in hub.record_journey(M(hub, who), ref)["stages"] for x in st["lines"] if x.get("title") == "Weigh"]
         assert line["status"] == "failed" and said in line["error"], who
 
@@ -362,7 +362,7 @@ def test_the_records_page_shows_the_value_only_to_who_may_read_the_field(hub, pa
     path = path.format(ref=failed(hub)["record"])
     for who in ("jo", "rana"):
         page = page_of(hub, who, path)
-        assert "Stuck: “Weigh” did not go through" in page and f"why {ASKS}" in page and SECRET not in page, who
+        assert "Stuck: “Weigh” did not go through" in page and ASKS in page and SECRET not in page, who
     assert f"cannot take {SECRET} cough" in page_of(hub, "amara", path)
 
 
@@ -372,7 +372,7 @@ def test_a_card_of_open_work_shows_the_value_only_to_who_may_read_the_field(hub)
     customer = hub.records.read(*ref.split("/"))["subject"]["reference"]
     for path in (f"/customers/{customer.split('/')[1]}", f"/records/{customer}"):
         page = page_of(hub, "jo", path)
-        assert "Stopped" in page and f"why {ASKS}" in page and SECRET not in page, path
+        assert "Stopped" in page and ASKS in page and SECRET not in page, path
         assert f"cannot take {SECRET} cough" in page_of(hub, "amara", path), path
 
 
@@ -387,7 +387,7 @@ def test_a_run_whose_workflow_cannot_be_read_says_nothing_of_the_value_to_anyone
     for who in ("jo", "amara"):
         got = json.loads(get(hub, who, f"/api/runs/{run['id']}"))
         st = got["steps"]["weigh"]
-        assert st["state"] == "failed" and st["error"].startswith("it did not go through; why isn't shown"), who
+        assert st["state"] == "failed" and st["error"].startswith("the reason isn't shown"), who
         assert "log" not in st and "traceback" not in st and st["action_version"] == 1 and SECRET not in json.dumps(got), who
 
 
