@@ -434,7 +434,7 @@ def test_what_is_signed_is_composed_by_nova_with_the_listed_flows_and_recorded_o
     ev = [e for e in hub.track.list(limit=5000) if e["action"] == "action.approved"][0]
     meaning = (ev.get("signed") or ev["data"].get("signed") or {}).get("meaning", "")
     assert meaning.startswith(f"I approve version {v} of the Tidy a follow-up's note action") and "sha256" in meaning
-    assert "sets urgency_reason" in meaning and "flows between access schemes" in meaning and meaning.endswith("My note: ok")
+    assert "sets urgency_reason" in meaning and "flows to other readers" in meaning and meaning.endswith("My note: ok")
     assert len(ev["data"]["flows"]) == 1 and "reads priority" in ev["data"]["flows"][0]
     assert ev["data"]["flows"][0] in meaning
 

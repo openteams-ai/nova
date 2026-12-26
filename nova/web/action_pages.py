@@ -304,8 +304,8 @@ class ActionPages:
     def _action_body(self, a) -> str:
         flows = actionsmod.class_flows(self.hub, a)
         said = a.writes_in_words()
-        listed = ("<h3>Data it moves between access schemes</h3><ul>" + "".join(f"<li>{e(x)}</li>" for x in flows["listed"])
-                  + "</ul>") if flows["listed"] else ("<p class='muted'>It moves no data from one access scheme to another.</p>")
+        listed = ("<h3>Data it may move to other readers</h3><ul>" + "".join(f"<li>{e(x)}</li>" for x in flows["listed"])
+                  + "</ul>") if flows["listed"] else ("<p class='muted'>It moves no data to other readers.</p>")
         refused = "".join(f"<div class='error'>{e(x)}</div>" for x in flows["refused"])
         return (f'<div class="section"><h2>What it writes</h2><p>{e(said[:1].upper() + said[1:])}.</p>'
                 f'<p class="muted">Reads: {e(", ".join(a.reads) or "no fields")}. Works on {e(a.record)} records.</p>'
