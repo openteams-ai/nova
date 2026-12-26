@@ -2249,9 +2249,9 @@ class CatalogMixin:
         return notes
 
     def _workflows_broken_by(self, kind: str, did: str, apart=()) -> list[str]:
-        """Active workflows that no longer validate after a change to a skill, record type or block they depend on
+        """Active workflows that no longer validate after a change to a skill, record type, block or own action they depend on
         (a type's change is one to every type under it). ``apart``: the ids of those left out, checked elsewhere."""
-        if kind not in ("skill", "type", "block"):
+        if kind not in ("skill", "type", "block", "action"):
             return []
         problems, kin = [], set(self.family(did)) if kind == "type" else set()
         for w in self.workflows():
@@ -2260,7 +2260,8 @@ class CatalogMixin:
                 continue
             uses = ((kind == "skill" and any(s.skill == did for s in wf.steps)) or
                     (kind == "type" and wf.record in kin) or
-                    (kind == "block" and any(s.block == did for s in wf.steps)))
+                    (kind == "block" and any(s.block == did for s in wf.steps)) or
+                    (kind == "action" and any(s.action == f"own.{did}" for s in wf.steps)))
             if not uses:
                 continue
             try:

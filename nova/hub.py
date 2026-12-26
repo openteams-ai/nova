@@ -1955,6 +1955,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if self.pack:
             self.pack.skills_fn = self.skills_now
             self.pack.actions_fn = self.own_action_keys
+            self.pack.own_params_fn = self.own_action_params
             self.pack.types_fn = self.type_ids
             self.pack.made_fn = self._made_rows
         if hasattr(self.records, "subject_fn"):
@@ -11795,9 +11796,17 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         """The own actions in force, as a workflow step names them (``own.<id>``)."""
         return {actionsmod.PREFIX + aid for aid in self.db.action_versions.distinct("action_id", {"status": "active"})}
 
+    def own_action_params(self, key: str) -> list[dict] | None:
+        """The parameters the own action ``own.<id>`` declares (its version in force), or None when none is in force."""
+        try:
+            return self.action(key[len(actionsmod.PREFIX):])[0].params
+        except NotFound:
+            return None
+
     def _own_action_problems(self, wf: wfmod.Workflow) -> list[str]:
         """A step that names an own action: the action is in force (``Pack.knows_action`` says it is not), it works on the
-        workflow's record type, and the step is not run once per person or on cancel (not in this version)."""
+        workflow's record type, the step is not run once per person or on cancel (not in this version), and what it gives
+        the action does not carry a value out of its access scheme (``actions.param_flows``)."""
         problems = []
         cancel = list(getattr(wf, "on_cancel", None) or [])
         for s in [*wf.steps, *cancel]:
@@ -11816,6 +11825,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about {wf.record}")
             elif not wf.record:
                 problems.append(f"{where}: {s.action} works on {a.record}, and this workflow is about no record")
+            elif (rt := self.record_type(wf.record)) is not None:
+                problems += [f"{where}: {s.action}: {p}" for p in actionsmod.param_flows(self, a, wf, s, rt)]
         return problems
 
     def _block_problems(self, wf: wfmod.Workflow, *, approving: bool) -> list[str]:
@@ -12042,7 +12053,8 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def approve_action(self, actor: dict, aid: str, version: int, meaning: str = "", alone: str = "") -> dict:
         """A different policy owner approves, and signs the version, its code, the writes it declares and the flows
         between schemes it was allowed (``actions.class_flows``). What is signed is composed here, never given: a
-        ``meaning`` the approver gives is added to it as their own note."""
+        ``meaning`` the approver gives is added to it as their own note. Refused when a workflow in force that names the
+        action would no longer pass its check with this version (a new required parameter, a wider write)."""
         row = self._approvable("action", actor, aid, version, alone)
         try:
             a = actionsmod.check_definition(self, row["source"])
@@ -12054,9 +12066,12 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
                 + (f"; and these flows between access schemes: {'; '.join(flows)}" if flows else ""))
         if meaning.strip():
             said += f". My note: {meaning.strip()}"
+        held = self._workflows_broken_by("action", aid)  # what is already wrong with them: not this change's to answer for
         with self.db:
             self._activate("action", actor, aid, version, row, said,
                            extra={"code_sha256": a.code_sha256, "writes": a.declared_writes(), "flows": flows})
+            if broken := [p for p in self._workflows_broken_by("action", aid) if p not in held]:
+                raise Invalid("approving this action would break workflows the organization runs", broken)
         return {"action_id": aid, "version": version}
 
     def withdraw_action(self, actor: dict, aid: str, version: int, reason: str = "") -> None:
