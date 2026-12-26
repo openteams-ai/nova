@@ -7,6 +7,7 @@ import json
 import threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -21,11 +22,11 @@ PAGE = "<html><head><title>Topic X</title></head><body><h1>Topic X: %(stage)s</h
 
 
 class Site:
-    """A page whose stage and date a test switches, and what it answers (``status``)."""
+    """A page whose stage and date a test switches, and what it answers (``status``; ``goes_to``: a redirect to there)."""
 
     def __init__(self):
         self.stage, self.date, self.status, self.hits = "RFI", "2026-01-31", 200, []
-        self.extra = ""
+        self.extra, self.goes_to = "", ""
         site = self
 
         class H(BaseHTTPRequestHandler):
@@ -37,7 +38,9 @@ class Site:
             def do_GET(self):
                 site.hits.append(self.path)
                 body = (PAGE % {"stage": site.stage, "date": site.date}).replace("</body>", site.extra + "</body>").encode()
-                self.send_response(site.status)
+                self.send_response(302 if site.goes_to else site.status)
+                if site.goes_to:
+                    self.send_header("Location", site.goes_to)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -151,16 +154,39 @@ def test_a_change_raises_one_task_for_the_named_watcher_with_the_difference(dms,
     assert "Topic X: Draft RFP" in html and "A change is waiting" in html and "Last read: Wed 9 Dec 2026, 13:00" in html and " UTC" not in html.split("Watched page", 1)[1].split("</section>", 1)[0]   # the organization's time, as Details gives it
 
 
-def test_a_second_change_while_the_task_is_open_starts_no_second_run(dms, site):
+def test_a_second_change_while_the_task_is_open_starts_no_second_run_and_hides_no_change(dms, site):
     w = watch(dms, site)
     baseline(dms, w)
-    site.stage = "Draft RFP"
+    site.date = "2026-03-15"
     tick(dms, T0 + timedelta(days=1))
     site.stage = "Final RFP"
     tick(dms, T0 + timedelta(days=2))
     got = read(dms, w)
-    assert got["changes"] == 2 and "+Topic X: Final RFP" in got["diff"] and "-Topic X: Draft RFP" in got["diff"]
-    assert len(runs(dms, "dms-page-changed", w)) == 1
+    assert got["changes"] == 2 and len(runs(dms, "dms-page-changed", w)) == 1
+    # the watcher has dealt with neither: the difference shows both, from the page as it was before the first
+    assert "-Topic X: RFI" in got["diff"] and "+Topic X: Final RFP" in got["diff"]
+    assert "-Closing date: 2026-01-31." in got["diff"] and "+Closing date: 2026-03-15." in got["diff"]
+    item = task(dms, w)
+    dms.engine.claim(M(dms, "sam"), item["id"])
+    dms.engine.decide(M(dms, "sam"), item["id"], "updated", "")
+    site.stage = "Closed"   # dealt with: the next difference starts from the page as it was then
+    tick(dms, T0 + timedelta(days=3))
+    got = read(dms, w)
+    assert "-Topic X: Final RFP" in got["diff"] and "+Topic X: Closed" in got["diff"]
+    assert "RFI" not in got["diff"] and "-Closing" not in got["diff"] and len(runs(dms, "dms-page-changed", w)) == 2
+
+
+def test_a_page_put_back_as_it_was_while_the_task_is_open_says_so(dms, site):
+    w = watch(dms, site)
+    baseline(dms, w)
+    site.stage = "Draft RFP"
+    tick(dms, T0 + timedelta(days=1))
+    site.stage = "RFI"
+    tick(dms, T0 + timedelta(days=2))
+    got = read(dms, w)
+    assert got["changes"] == 2 and got["diff"] == "The page changed again: its text is as it was before the change."
+    assert got["awaiting"] is True and len(runs(dms, "dms-page-changed", w)) == 1
+    assert got["diff"] in card(dms, w) and "sp-copy" not in card(dms, w)   # nothing to copy
 
 
 def test_no_change_needed_asks_for_a_comment_is_unsigned_and_clears_awaiting(dms, site):
@@ -218,6 +244,42 @@ def test_a_paused_watch_is_not_read_and_check_now_is_refused(dms, site):
     assert site.hits == [] and not read(dms, w).get("checked_at")
     with pytest.raises(Exception, match="paused"):
         dms.engine.start(M(dms, "sam"), "dms-check-page-now", record=w)
+
+
+def test_a_watch_paused_while_its_page_is_read_is_left_as_it_is(dms, site, monkeypatch):
+    w = watch(dms, site)
+    baseline(dms, w)
+    real = dms.read_page
+
+    def pause_midway(address, **kw):
+        got = real(address, **kw)
+        dms.update_record(M(dms, "sam"), w, {**read(dms, w), "paused": True})
+        return got
+    monkeypatch.setattr(dms, "read_page", pause_midway)
+    site.stage = "Draft RFP"
+    tick(dms, T0 + timedelta(days=1))
+    got = read(dms, w)
+    assert len(site.hits) == 2 and got["paused"] is True and got["changes"] == 0 and got["checked_at"].startswith("2026-12-08")
+    assert runs(dms, "dms-page-changed", w) == []
+
+
+def test_a_watch_that_was_put_aside_is_not_read(dms, site):
+    """An organization may give the type a lifecycle that only puts a record aside (``gone``): such a watch is locked."""
+    h = dms
+    doc_ = json.loads((Path(__file__).parent.parent / "modules" / "dms" / "types" / "WatchedPage.json").read_text())
+    doc_["field"].append({"name": "kept", "label": "Kept", "type": "choice", "choices": ["watched", "set-aside"]})
+    doc_["lifecycle"] = {"field": "kept", "initial": "watched", "gone": ["set-aside"],
+                         "transition": [{"from": ["watched"], "to": "set-aside", "label": "Put aside"}]}
+    h.approve(M(h, "amara"), "type", "WatchedPage", h.propose("type", M(h, "rana"), json.dumps(doc_), "may be put aside")["version"])
+    w, other = watch(h, site), watch(h, site, title="Another page")
+    baseline(h, w)
+    h.update_record({"id": "hub", "kind": "automation", "name": "Nova", "status": "active"}, w, {**read(h, w), "kept": "set-aside"})
+    assert h.is_gone(read(h, w))
+    before, hits = read(h, w), len(site.hits)
+    site.stage = "Draft RFP"
+    tick(h, T0 + timedelta(days=1))
+    assert read(h, w) == before and len(site.hits) == hits + 1 and read(h, other)["changes"] == 1
+    assert list(h.db.events.find({"action": "tick.failed"})) == []
 
 
 def test_a_new_address_sets_a_new_baseline_and_raises_no_task(dms, site):
@@ -349,6 +411,105 @@ def test_a_refused_address_is_a_failed_read_too_and_stop_watching_pauses_it(dms,
     assert len(reads(dms)) == hits
 
 
+def failing(h, w, site, at=T0 + timedelta(days=1)):
+    """Three failed reads in a row: the watcher has the task."""
+    site.status = 500
+    for hours in (0, 1, 7):
+        tick(h, at + timedelta(hours=hours))
+    assert read(h, w)["failures"] == 3
+    return task(h, w, "dms-page-unreadable")
+
+
+def test_a_stopped_watch_taken_up_again_that_still_cannot_be_read_gives_a_new_task(dms, site):
+    w = watch(dms, site)
+    baseline(dms, w)
+    item = failing(dms, w, site)
+    dms.engine.claim(M(dms, "sam"), item["id"])
+    dms.engine.decide(M(dms, "sam"), item["id"], "stop", "The page is gone for now")
+    got = card(dms, w)
+    assert "Paused: Nova does not read this page." in got and "Could not be read: the page answered with status 500" in got
+    dms.update_record(M(dms, "sam"), w, {**read(dms, w), "paused": False})
+    at = T0 + timedelta(days=10)
+    for hours in (0, 1, 7):
+        assert len(runs(dms, "dms-page-unreadable", w)) == 1
+        tick(dms, at + timedelta(hours=hours))
+    assert read(dms, w)["failures"] == 3 and len(runs(dms, "dms-page-unreadable", w)) == 2
+    assert task(dms, w, "dms-page-unreadable")["assignee"] == "sam"
+
+
+def test_a_page_read_again_well_takes_back_the_task_nobody_has_begun(dms, site):
+    w = watch(dms, site)
+    baseline(dms, w)
+    item = failing(dms, w, site)
+    site.status = 200
+    tick(dms, T0 + timedelta(days=3))
+    assert read(dms, w)["failures"] == 0 and runs(dms, "dms-page-unreadable", w, "running") == []
+    assert dms.db.items.get(item["id"])["status"] == "cancelled"
+    failing(dms, w, site, T0 + timedelta(days=4))   # a later bout of failures has a task of its own, and only one
+    assert len(runs(dms, "dms-page-unreadable", w, "running")) == 1
+
+
+def test_a_task_its_watcher_has_begun_is_left_to_them_when_the_page_is_read_again(dms, site):
+    w = watch(dms, site)
+    baseline(dms, w)
+    item = failing(dms, w, site)
+    dms.engine.claim(M(dms, "sam"), item["id"])
+    site.status = 200
+    tick(dms, T0 + timedelta(days=3))
+    assert read(dms, w)["failures"] == 0 and dms.db.items.get(item["id"])["status"] == "claimed"
+
+
+@pytest.mark.parametrize("target,word", [("https://10.0.0.5/", "private"), ("https://169.254.169.254/", "metadata"),
+                                         ("http://93.184.216.34/", "only https"), ("https://93.184.216.34:8443/", "port")])
+def test_a_page_that_starts_to_redirect_to_a_refused_place_is_a_failed_read_that_says_why(dms, site, target, word):
+    w = watch(dms, site)
+    baseline(dms, w)
+    before = read(dms, w)
+    site.goes_to = target
+    tick(dms, T0 + timedelta(days=1))
+    got = read(dms, w)
+    assert got["failures"] == 1 and word in got["check_error"] and word in card(dms, w)
+    assert got["fingerprint"] == before["fingerprint"] and got["changes"] == 0 and runs(dms, "dms-page-changed", w) == []
+    assert len(site.hits) == 2 and [e["data"].get("error") for e in reads(dms)] == [None, "Blocked"]
+
+
+def test_a_read_that_breaks_in_a_way_nobody_foresaw_is_counted_waits_its_turn_and_is_told(dms, site, monkeypatch):
+    odd, well = watch(dms, site, address=site.url + "?odd=1"), watch(dms, site, title="Another page")
+    real, asked = internet.fetch, []
+
+    def breaks(url, cfg, **kw):
+        asked.append(url)
+        if "odd" in url:
+            raise RecursionError("deep in the page")
+        return real(url, cfg, **kw)
+    monkeypatch.setattr(internet, "fetch", breaks)
+    tick(dms, T0)
+    got = read(dms, odd)
+    assert got["failures"] == 1 and got["check_error"] == "the page could not be read (RecursionError)"
+    assert read(dms, well)["fingerprint"]   # the others are read
+    assert [e["data"]["error"] for e in dms.db.events.find({"action": "tick.failed"})] == ["RecursionError: deep in the page"]
+    tick(dms, T0 + timedelta(minutes=15))
+    assert asked.count(site.url + "?odd=1") == 1   # not at every pass: after an hour, as any failed read
+    for hours in (1, 7):
+        tick(dms, T0 + timedelta(hours=hours, minutes=30))
+    assert task(dms, odd, "dms-page-unreadable")["assignee"] == "sam"
+
+
+def test_a_page_longer_than_is_read_says_so_on_its_record(dms, site, monkeypatch):
+    monkeypatch.setattr(internet, "MAX_TEXT", 60)
+    site.extra = "<p>" + "word " * 40 + "the old end</p>"
+    w = watch(dms, site)
+    baseline(dms, w)
+    said = "The page is longer than Nova reads: a change past the part it reads is not noticed."
+    assert read(dms, w)["cut"] is True and said in card(dms, w)
+    site.extra = "<p>" + "word " * 40 + "the new end</p>"
+    tick(dms, T0 + timedelta(days=1))
+    assert read(dms, w)["changes"] == 0   # what the card says
+    site.extra = ""
+    tick(dms, T0 + timedelta(days=2))
+    assert read(dms, w)["cut"] is False and said not in card(dms, w)
+
+
 def test_fixed_reads_again_at_once_and_a_page_still_failing_gives_a_new_task(dms, site):
     w = watch(dms, site)
     baseline(dms, w)
@@ -433,5 +594,7 @@ def test_the_change_is_drawn_with_its_line_breaks_kept(dms, site):
     tick(dms, T0 + timedelta(days=1))
     got = card(dms, w)
     assert '<p class="sp-copy">' in got and "+Topic X: Draft RFP\n" in got   # the lines are separated by real new lines
+    assert got.split("<code>", 1)[1].startswith("-Topic X: RFI\n-Closing date: ")   # no headings of a diff file
+    assert got.count("Topic X: Draft RFP") == 2 and "What changed (- as it was, + as it is now):" in got   # drawn once, and in the button
     from nova.web import assets
     assert "white-space:pre-wrap" in assets.PANEL_CSS.split(".sp-copy code", 1)[1].split("}", 1)[0]

@@ -475,16 +475,23 @@ picked), and `paused`. It is a record of its own, so a released document stays l
 - **Nova reads it, not an agent.** The clock's `dms.watch-pages` (every 15 minutes) reads each page that is due through the core's
   `Hub.read_page`: public addresses only, every redirect checked again, scripts, menus and forms left out. A page is due a day after its
   last good read, or when Check now was chosen. At most five are read in one pass, the longest unread first. Each read is on the
-  track as `outside.called`.
+  track as `outside.called`. A watch that is paused, or put aside by a lifecycle an organization gives the type, is not read.
+- **What it refuses.** An address that is not https, on a port other than 443 or 80, or whose host has any address that is not public, at
+  the start and at each of at most five redirects; an answer that takes longer than 20 seconds, or goes silent for 10; one that is
+  not text (a picture, a scanned PDF, a PDF over 2 MB). Each is a failed read, and the record says why.
+- **A long page is read in part.** The first 2 MB of a page and 200,000 characters of its text, or a PDF's first 50 pages. The record
+  then says that a change past the part Nova reads is not noticed.
 - **What "changed" means.** The page's readable text, with its whitespace collapsed (`nova/pagewatch.py`). A changed word or date counts;
   a new tracking tag or a menu does not. The first read, and the first after the address is edited, only sets the baseline.
 - **A change is a task.** `dms-page-changed` gives the watcher a task, due in 7 days and escalated to a document controller, with the
   difference on the record's panel (`dms.page-watch`) and the linked document opening beside it. They revise it under document control
   (Revise, a reason, review, release), then choose **Updated** (signed), or **No change needed** (not signed; the comment is required).
-  A second change while the task is open updates the difference and starts no second task.
+  A second change while the task is open starts no second task; the difference then shows both, from the text the watcher last
+  dealt with.
 - **A page that cannot be read.** Each failed read is counted on the record and tried again after 1 hour, then 6 hours, then each
   day; the third in a row starts `dms-page-unreadable` for the watcher: **Fixed** (read again at once) or **Stop watching** (pauses it,
-  with a comment). A read that works clears the count.
+  with a comment). A read that works clears the count, and takes the task back if nobody has begun it. A stopped watch that is taken up
+  again counts from the start, so its watcher is told again if the page still cannot be read.
 - **Check now** (`dms-check-page-now`) asks for the page to be read at the clock's next pass.
 - **Who may use it.** The record is in the `documents` scheme. The organization says who starts Check now and who takes each exit.
   An organization may replace a workflow by its id to word the task its own way, and may extend `WatchedPage` for its own kinds.
