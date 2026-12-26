@@ -1633,7 +1633,8 @@ def left_out_returned(part: Pack, fresh: Pack, key: str, did: str) -> None:
 
 def left_out_uses(items, left_out: dict) -> list[str]:
     """What still names something left out, in words, among the definitions that stay (``items``: each as ``(kind, id, text,
-    where)``, ``where`` said in the words): a record type that is walked by a workflow left out, a workflow that starts one
+    where)``, ``where`` said in the words): a record type that is walked by a workflow left out, or runs one in place of
+    another (``instead_of``), a workflow that starts one
     (``workflow.start``; one that says ``"optional": true`` is skipped when the workflow is not in force, and is no
     problem), a view that lists one, and a type, workflow or view that names a type left out. Code (a module's actions) is
     not read here: it asks the hub whether a workflow is in force."""
@@ -1645,6 +1646,9 @@ def left_out_uses(items, left_out: dict) -> list[str]:
         wf = doc.get("workflow")
         if kind == "type" and isinstance(wf, dict) and wf.get("id") in flows:
             out.append(f"{at} is walked by the workflow {wf['id']}: leave the type out too, or keep the workflow")
+        if kind == "type" and isinstance(doc.get("instead_of"), dict):   # (one it takes the place of may be left out)
+            out += [f"{at} runs the workflow {new} in place of {old}: leave the type out too, or keep the workflow"
+                    for old, new in doc["instead_of"].items() if new in flows]
         for node in _walk(doc):
             if node.get("action") == "workflow.start" and isinstance(node.get("params"), dict):
                 w = node["params"].get("workflow")

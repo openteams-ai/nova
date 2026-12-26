@@ -8,6 +8,12 @@ answer that becomes a record, an engine calling the API.
     id = "Observation"            # the record type (a module's own: Document, Folder)
     label = "Result"
     plural = "Results"
+    instead_of = { page-changed = "notice-changed" }   # JSON: "instead_of": {"page-changed": "notice-changed"}. For a type under
+                                  #   another whose module's workflow starts on that type's events (an event of a type is one
+                                  #   of the types it extends too, so both would start): the workflow named first is not
+                                  #   started for its records, by an event, a schedule or by hand, and the second, its own, runs
+                                  #   in its place, on the same event of this type (``record.updated:<this type>``). The types
+                                  #   under it keep it. A run already under way goes on (core 1.94; ``_check_instead_of``)
     key = "LAB"                   # its records' keys, counted per type: LAB-1, LAB-2... (one to eight capital letters
                                   #   and digits, starting with a letter). Given when a record is made and never
                                   #   changed; work on the record shows it. None set: taken from the label (Result:
@@ -612,6 +618,9 @@ class RecordType:
     keep: dict | None = None  # {"text", "title", "by": paths}: an agent's answer is kept as one (_check_keep)
     made_by: dict | None = None  # {"workflow", "says"}: only that workflow makes a record of it (``_check_made_by``)
     pattern_field: str | None = None  # the path of the yes/no field that marks a record as a pattern (``_check_pattern_field``)
+    instead_of: dict = field(default_factory=dict)  # {workflow id: the workflow that runs in its place for its records}: what it
+    #   and the types above it say (``_check_instead_of``, ``Hub.runs_instead``)
+    says_instead_of: dict = field(default_factory=dict)  # the part of ``instead_of`` its own text says
     booking: dict = field(default_factory=dict)  # a Booking type's [booking]: see _check_booking
     workflow: dict | None = None  # {"id", "when", "again", "from"}: the workflow a new record of it starts, about it
     #   (_check_workflow); with "from" ("<reference field>.<choice field>") "id" is the default, and each record
@@ -797,7 +806,7 @@ KEYS = {
          "field", "lifecycle", "summary", "signature", "abstract", "extends", "base", "title", "short_title", "screen", "parent",
          "part_of", "owner", "hidden", "slug", "link", "links", "key",
          "navigator", "layout", "consent", "booking", "workflow", "unique", "number", "reverses", "covers",
-         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
+         "package", "period", "closing", "check", "contact", "followers", "change_kind_by", "keep", "made_by", "pattern_field", "instead_of", "adds", "adds_when", "offered_in", "members", "access", "also", "one_file", "dropped_notes"},
     "field": {"name", "path", "type", "label", "required", "help", "target", "rel", "choices", "choices_from", "labels",
               "tones", "max_length", "min",
               "max", "above", "list", "show", "advanced", "with", "fact", "match", "by", "live", "scheme", "pin",
@@ -1884,6 +1893,8 @@ def _parse(doc: dict, source: str, catalog, base_ok: bool, parent: RecordType | 
         problems += _check_made_by(rt, doc["made_by"])
     if doc.get("pattern_field") is not None:
         problems += _check_pattern_field(rt, doc["pattern_field"])
+    if doc.get("instead_of") is not None:
+        problems += _check_instead_of(rt, doc["instead_of"], own.get("instead_of"))
     adds = doc.get("adds")
     if adds is not None and not (isinstance(adds, list) and all(isinstance(x, str) and x for x in adds)):
         problems.append('adds: a list of record type ids, as in "adds": ["Page", "Procedure"]: the kinds its page offers '
@@ -3056,6 +3067,26 @@ def _check_pattern_field(rt: RecordType, raw) -> list[str]:
     return []
 
 
+WORKFLOW_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def _check_instead_of(rt: RecordType, raw, own) -> list[str]:
+    """``instead_of = { <a workflow of a type above it> = <a workflow of its own> }``: for the records of this type and of
+    those under it, the first is not started and the second runs in its place. Sets ``rt.instead_of`` (with what the types
+    above it say) and ``rt.says_instead_of`` (its own text's, ``own``). That the first starts on an event of a type above
+    this one, and the second on the same event of this one, is read where the workflows are (``Hub._instead_of_problems``)."""
+    if not isinstance(raw, dict) or not raw or not all(
+            isinstance(x, str) and WORKFLOW_ID.fullmatch(x) for kv in raw.items() for x in kv):
+        return ['instead_of: a workflow that starts on the events of a type this one extends, and the workflow of its own that '
+                'runs in its place, by their ids, as in "instead_of": {"page-changed": "notice-changed"}']
+    if same := [k for k, v in raw.items() if k == v]:
+        return [f"instead_of: {same[0]!r} cannot run in place of itself"]
+    if own and rt.extends is None:
+        return ["instead_of: this type extends none, so no workflow of another type starts for its records"]
+    rt.instead_of, rt.says_instead_of = dict(raw), dict(own or {})
+    return []
+
+
 def _check_keep(rt: RecordType, raw) -> list[str]:
     """``[keep]``: an agent's answer may be kept as a record of the type (``nova/keep.py``). ``text`` names the
     markdown or text field the answer goes in, ``title`` the string field its first heading goes in, and ``by`` (not
@@ -3495,6 +3526,8 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                 problems.append(f"one_file is {parent.id}'s: a type under it holds one file too, it cannot say otherwise")
             else:
                 out[k] = v
+        elif k == "instead_of" and isinstance(v, dict) and isinstance(pdoc.get(k), dict):
+            out[k] = _instead_of_merged(pdoc[k], v)
         elif k not in ADDED_KEYS and k != "extends":
             out[k] = v
     mine = own.get("owner")  # a type under one with owners names some of them, never others
@@ -3559,6 +3592,19 @@ def _merge(parent: RecordType, own: dict, catalog=None) -> tuple[dict, list[str]
                          if isinstance(sc, dict) and sc.get("id") not in mine and isinstance(sc.get("tab", []), list)
                          else sc for sc in out["screen"]]
     return out, problems
+
+
+def _instead_of_merged(theirs: dict, mine: dict) -> dict:
+    """``instead_of`` of a type under another that says one too: its parent's, with its own. A workflow that both name runs as
+    the type itself says, and what ran in its place for the parent does not start for this type either."""
+    out = dict(theirs)
+    for old, new in mine.items():
+        before = out.get(old)   # what the parent has in its place: it gives way too, wherever it stood in
+        out = {k: new if v in (old, before) else v for k, v in out.items()}
+        out[old] = new
+        if before not in (None, new):
+            out[before] = new
+    return out
 
 
 NARROWS_LIFECYCLE = ("transition", "abandoned")  # what a type under another says of its parent's lifecycle

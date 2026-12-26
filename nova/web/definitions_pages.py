@@ -23,9 +23,10 @@ from ..workflows import DefinitionError
 
 KINDS = {"types": ("type", "Record types", "record type"), "views": ("view", "Views", "view"),
          "skills": ("skill", "Skills", "skill"), "workflows": ("workflow", "Workflows", "workflow"),
-         "blocks": ("block", "Blocks", "block")}
-# The pages of a workflow and of a block are their own (``/workflows``, ``/blocks``); here they are only retired.
-OWN_PAGES = {"workflows": "/workflows", "blocks": "/blocks"}
+         "blocks": ("block", "Blocks", "block"), "actions": ("action", "Actions", "action")}
+# The pages of a workflow, a block and an action are their own (``/workflows``, ``/blocks``, ``/actions``); here they are
+# only retired.
+OWN_PAGES = {"workflows": "/workflows", "blocks": "/blocks", "actions": "/actions"}
 HELP = {
     "type": ('<li><code>"field"</code>: a list of tables with <code>name</code>, <code>label</code>, <code>type</code> '
              '(text, number, date, datetime, choice, member, reference...), <code>required</code>, <code>choices</code>.</li>'
@@ -76,7 +77,7 @@ class DefinitionPages:
           self.post_definition_verb)
         R("GET", r"/define/together/(?P<tid>[\w-]+)", self.page_together)
         R("POST", r"/define/together/(?P<tid>[\w-]+)/(?P<verb>approve|withdraw)", self.post_together)
-        R("POST", r"/define/(?P<kinds>types|views|skills|workflows|blocks)/(?P<did>[\w-]+)/"
+        R("POST", r"/define/(?P<kinds>types|views|skills|workflows|blocks|actions)/(?P<did>[\w-]+)/"
                   r"(?P<verb>retire|approve-retire|withdraw-retire)",
           self.post_definition_retire)
         R("POST", r"/define/not-used/(?P<kind>workflow|type|view)/(?P<did>[\w-]+)/(?P<verb>propose|approve|withdraw)",
@@ -404,7 +405,8 @@ class DefinitionPages:
         for w in hub.workflows():
             wf = w["workflow"]
             try:
-                runs_on = did in hub.engine.start_on(wf) or bool(wf.record and rt is not None and rt.is_a(wf.record))
+                runs_on = (did in hub.engine.start_on(wf) or bool(wf.record and rt is not None and rt.is_a(wf.record))) \
+                    and not hub.runs_instead(rt, wf.id)
             except Exception:  # noqa: BLE001 - a workflow about something since removed: it holds nothing here
                 continue
             if not runs_on:
@@ -429,6 +431,11 @@ class DefinitionPages:
         if rt.extends:
             base = self.hub.record_types().get(rt.extends)
             out.append(f'<p class="muted">It builds on <b>{e(base.label if base else rt.extends)}</b> and has all of its fields.</p>')
+        for old, new in rt.instead_of.items():
+            title = lambda wid: getattr(self.hub._active_workflow(wid), "title", None) or wid
+            if self.hub.runs_instead(rt, old):
+                out.append(f'<p class="muted">\u201c{e(title(new))}\u201d runs for its records in place of '
+                           f'\u201c{e(title(old))}\u201d.</p>')
         out.append(self.type_preview(rt))
         rows = "".join(
             f'<tr><td>{e(str(f.get("label") or schema.default_label(str(f["name"]))))}</td>'
@@ -454,9 +461,9 @@ class DefinitionPages:
         return schema.field_type_words(f)
 
     def retire_section(self, req, kinds: str, did: str, active: bool) -> str:
-        """The Retire part of a definition's page (a type's, a view's, a skill's, and a workflow's or block's own): a
-        proposal waiting for a second policy owner (approve or withdraw it), or, for a policy owner, what keeps it in use
-        now (each with the page that changes it) or the form that proposes retiring it. A retired one says so."""
+        """The Retire part of a definition's page (a type's, a view's, a skill's, and a workflow's, block's or action's
+        own): a proposal waiting for a second policy owner (approve or withdraw it), or, for a policy owner, what keeps it
+        in use now (each with the page that changes it) or the form that proposes retiring it. A retired one says so."""
         kind, _, noun = KINDS[kinds]
         hub, me = self.hub, req["me"]
         owner = me["kind"] == "person" and hub.is_policy_owner(me)
@@ -493,7 +500,9 @@ class DefinitionPages:
                     f'in use:</p><ul>{items}</ul></div>')
         what = {"workflow": "Stop using it. Work already under way finishes on the version it began on; the records "
                             "it walked keep their history. Another policy owner approves it before it stops.",
-                "block": "Stop using it. Another policy owner approves it before it stops."}.get(
+                "block": "Stop using it. Another policy owner approves it before it stops.",
+                "action": "Stop using it. No workflow can use it after that; work already under way finishes with the "
+                          "version it began with. Another policy owner approves it before it stops."}.get(
             kind, "Stop using it. Records of a retired type stay readable, with their history and signatures, but are "
                   "not written. Another policy owner approves it before it stops.")
         return (f'<div class="section" id="retire"><h2>Retire</h2><p class="muted">{e(what)}</p>'
