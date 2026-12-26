@@ -14,8 +14,9 @@
     "requires_core": "1.94",
     "id": "sbir",
     "name": "SBIR proposals",
-    "version": "2",
+    "version": "3",
     "changes": [
+      "3: a submission says whether it will be ready in time (#489). The card Ready in time? on its page, and the page What is still open in each submission, give the days left, the fields still to fill by document and by who must answer, the price against the cap, the pages against their limit, the signatures missing and the score. To show the price, name two cells in the template's cost workbook: total_price and price_cap.",
       "2: the page SBIR topics and submissions (#489): the open topics by closing date with what the review said, and each submission's stage, who has it now and whether it is late. The views of batches and of submissions, and the list of submissions, link to it.",
       "1: the first version (#489). Watched agencies, monthly batches of topics, solicitation profiles, submissions with their templates, research, fill, scores and changes, the watched pages of solicitations, and the settings group SBIR work."
     ],
