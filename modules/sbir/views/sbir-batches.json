@@ -1,0 +1,34 @@
+{
+  "id": "sbir-batches",
+  "title": "SBIR batches",
+  "summary": "The month's batches of new SBIR topics: where each is (a draft while the analyst and the lead work, released and signed by the lead once closed), how many topics it found, and the document in the SBIR space where its topics, summary and review (its Word document) are.",
+  "roles": ["sbir-lead", "sbir-manager", "sbir-sme"],
+  "widget": [
+    {
+      "kind": "board",
+      "title": "Batches by status",
+      "type": "SbirBatch",
+      "group_by": "status",
+      "columns": ["title", "keeper", "topic_count", "parent"],
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 5
+      }
+    },
+    {
+      "kind": "table",
+      "title": "Batch work open",
+      "source": "items",
+      "workflow": "sbir-batch",
+      "status": ["open", "claimed", "waiting"],
+      "grid": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 4
+      }
+    }
+  ]
+}

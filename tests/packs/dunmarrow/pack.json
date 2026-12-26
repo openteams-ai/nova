@@ -1,0 +1,559 @@
+{
+  "remark": [
+    "TEST ONLY, never shipped: an invented company that makes instruments, on document control and the sbir module, for the tests of that module. It gives everything the module asks",
+    "of an organization: the groups it names, who may do what, the three agents with their models and internet access, and organization.sbir. It names no person",
+    "(tests/sbir_people.py makes them), and its topics come from the tests' own feed (stand_in)."
+  ],
+  "version": "1",
+  "base": "base",
+  "requires": ["dms>=88", "sbir>=1"],
+  "leave_out": {
+    "workflows": [
+      "dms-training",
+      "dms-training-ask",
+      "dms-training-due",
+      "dms-read-signed",
+      "dms-periodic-review",
+      "dms-template-fill"
+    ],
+    "types": ["TrainingRecord"],
+    "views": ["dms-training"]
+  },
+  "models": {
+    "hosted": [
+      {
+        "provider": "Anthropic",
+        "region": "outside Canada",
+        "models": ["anthropic/claude-sonnet-5-5"],
+        "agents": ["sbir-analyst"],
+        "files": true
+      },
+      {
+        "provider": "Anthropic",
+        "region": "outside Canada",
+        "models": ["anthropic/claude-sonnet-5-5"],
+        "agents": ["sbir-researcher"]
+      },
+      {
+        "provider": "Anthropic",
+        "region": "outside Canada",
+        "models": ["anthropic/claude-opus-5-5"],
+        "agents": ["sbir-reviewer"],
+        "files": true
+      }
+    ]
+  },
+  "organization": {
+    "id": "dunmarrow",
+    "name": "Dunmarrow Instruments",
+    "escalation_role": "director",
+    "requires_core": "1.94",
+    "timezone": "America/Toronto",
+    "jurisdiction": "",
+    "data_residency": "",
+    "sbir": {
+      "name": "SBIR",
+      "stand_in": true,
+      "api": "https://api.www.sbir.gov/public/api",
+      "agencies": ["DOE", "NSF", "NASA"],
+      "programs": ["SBIR", "STTR"],
+      "keywords": [
+        "open-source",
+        "python",
+        "machine learning",
+        "cloud",
+        "scientific",
+        "sensor",
+        "software",
+        "simulation"
+      ],
+      "max_topics": 30,
+      "space": "SBIR Documents",
+      "templates_space": "SBIR Templates",
+      "topics_folder": "Topics",
+      "submissions_folder": "Submissions",
+      "research_areas": [
+        {
+          "id": "need",
+          "name": "The agency's need, its program and who would use the result",
+          "questions": [
+            "What problem does the agency have, how does it handle it now, and what does that cost it?",
+            "Which program, office or plan does the topic come from, and what has it said or paid for before?",
+            "Who would use the result day to day, and what would they have to change?",
+            "Which words, goals and measures does the agency itself use for success?"
+          ],
+          "words": [
+            "agency",
+            "mission",
+            "program",
+            "office",
+            "customer",
+            "user",
+            "end user",
+            "objective",
+            "problem",
+            "significance",
+            "relevance",
+            "background"
+          ]
+        },
+        {
+          "id": "awards",
+          "name": "Awards made before and now, and who holds them",
+          "questions": [
+            "Which SBIR, STTR and larger awards were made for related work: to whom, by which agency, for how much, in which year and phase?",
+            "What came of them: a Phase II, a product, a paper, or nothing?",
+            "Is anybody being paid to do this now, and how would this proposal differ from their work?"
+          ],
+          "words": [
+            "award",
+            "prior",
+            "previous",
+            "contract",
+            "grant",
+            "phase",
+            "awardee",
+            "related work",
+            "similar",
+            "past"
+          ]
+        },
+        {
+          "id": "state-of-art",
+          "name": "The technical state of the art, with measured results",
+          "questions": [
+            "What is the best measured result today, on what data or under what conditions, and who reported it?",
+            "Which limits do the leading groups themselves name?",
+            "Which benchmarks, data sets or test methods does the field accept?",
+            "How far is the topic's target from what has been shown?"
+          ],
+          "words": [
+            "state of the art",
+            "technical",
+            "research",
+            "performance",
+            "accuracy",
+            "benchmark",
+            "literature",
+            "innovation",
+            "baseline",
+            "technology",
+            "results"
+          ]
+        },
+        {
+          "id": "approach",
+          "name": "Technical approaches: feasibility, risks and what would prove them in this phase",
+          "questions": [
+            "Which approaches could meet the topic, and what has each been shown to do?",
+            "What is most likely to fail in each, and how would one find out early?",
+            "What experiment, prototype or measure in this phase would convince the agency to go on?",
+            "What does the approach need that is hard to get: data, equipment, access, skills?"
+          ],
+          "words": [
+            "approach",
+            "method",
+            "work plan",
+            "task",
+            "feasibility",
+            "risk",
+            "mitigation",
+            "objective",
+            "milestone",
+            "deliverable",
+            "design",
+            "prototype",
+            "test",
+            "experiment",
+            "architecture"
+          ]
+        },
+        {
+          "id": "compliance",
+          "name": "Standards, security, data rights and compliance the work must meet",
+          "questions": [
+            "Which standards, certifications and rules apply to the product, the data and the work itself?",
+            "Which security, export control or human subjects rules could stop or slow the work?",
+            "What rights does the agency take in data and software, and what must be marked or claimed?",
+            "Which eligibility and ownership rules does this solicitation add?"
+          ],
+          "words": [
+            "standard",
+            "security",
+            "compliance",
+            "data rights",
+            "certification",
+            "regulation",
+            "export control",
+            "intellectual property",
+            "eligibility",
+            "human subjects",
+            "privacy",
+            "foreign",
+            "license"
+          ]
+        },
+        {
+          "id": "competition",
+          "name": "Competitors and existing products",
+          "questions": [
+            "Which products or services do part of this today, at what price, and what do their makers say they do?",
+            "Where do users and reviewers say these fall short?",
+            "Who else is likely to propose or to sell to this agency, and what do they have that the company does not?",
+            "Would the agency rather buy something that exists?"
+          ],
+          "words": [
+            "competitor",
+            "competition",
+            "product",
+            "alternative",
+            "vendor",
+            "price",
+            "advantage",
+            "commercial",
+            "existing"
+          ]
+        },
+        {
+          "id": "market",
+          "name": "Transition, market size and commercialization",
+          "questions": [
+            "Who would pay for the result after this award, inside the agency and outside it, and how do they buy?",
+            "How large is that market, counted from the bottom up, and on what evidence?",
+            "Which program of record, partner or funding line could carry it past Phase II?",
+            "What has made similar awards reach the market, or not?"
+          ],
+          "words": [
+            "market",
+            "commercialization",
+            "transition",
+            "customer",
+            "revenue",
+            "sales",
+            "partner",
+            "investment",
+            "phase ii",
+            "phase iii",
+            "business",
+            "dual use"
+          ]
+        },
+        {
+          "id": "cost",
+          "name": "Cost, schedule and staffing benchmarks",
+          "questions": [
+            "What are the award's limits in money and months, and what have similar awards cost?",
+            "What rates, effort and equipment does work like this usually take?",
+            "Which roles and qualifications does the work need, and which must be with the company itself?",
+            "Which share of the work may be subcontracted, and which costs are not allowed?"
+          ],
+          "words": [
+            "cost",
+            "budget",
+            "rate",
+            "labor",
+            "hours",
+            "schedule",
+            "staff",
+            "personnel",
+            "key personnel",
+            "principal investigator",
+            "subcontract",
+            "equipment",
+            "travel",
+            "month",
+            "duration",
+            "indirect",
+            "fee"
+          ]
+        }
+      ]
+    }
+  },
+  "internet": {
+    "agents": ["sbir-analyst", "sbir-researcher", "sbir-reviewer"],
+    "allow_domains": [],
+    "search": {
+      "provider": "searxng"
+    },
+    "mcp": [
+      {
+        "id": "public-data",
+        "title": "Public awards and papers",
+        "transport": "stdio",
+        "command": ["python", "-m", "nova.public_data"],
+        "agents": ["sbir-analyst", "sbir-researcher"],
+        "tools": ["awards_search", "nih_projects_search", "grants_search", "papers_search"]
+      }
+    ],
+    "only": {
+      "sbir-analyst": ["search", "fetch", "mcp:public-data"],
+      "sbir-researcher": ["search", "fetch", "mcp:public-data"]
+    },
+    "comments": {
+      "agents": ["sbir-analyst"]
+    }
+  },
+  "groups": [
+    {
+      "id": "director",
+      "name": "Director",
+      "description": "Owns the company's procedures and approves changes to them."
+    },
+    {
+      "id": "sbir-lead",
+      "people_only": true,
+      "name": "SBIR lead",
+      "description": "Runs the month's review of new topics, picks the ones to pursue and sends each submission to the agency. For people, who hold document-author too."
+    },
+    {
+      "id": "sbir-manager",
+      "people_only": true,
+      "name": "SBIR manager",
+      "description": "Approves a submission for the agency, or sends it back. For people."
+    },
+    {
+      "id": "sbir-sme",
+      "people_only": true,
+      "name": "SBIR subject-matter expert",
+      "description": "Finishes a submission the agent filled and sends it to management. For people, who hold document-author too."
+    },
+    {
+      "id": "sbir-analyst",
+      "agents_only": true,
+      "name": "SBIR analyst",
+      "description": "For the agent that drafts the month's review and fills a submission. It reads the released documents and the web, and writes nothing itself."
+    },
+    {
+      "id": "sbir-researcher",
+      "agents_only": true,
+      "name": "SBIR researcher",
+      "description": "For the agent that looks up on the web the topics worth a closer look. It is given nothing of the company's."
+    },
+    {
+      "id": "sbir-reviewer",
+      "agents_only": true,
+      "name": "SBIR reviewer",
+      "description": "For the agent that scores a filled submission. It reads the released documents, has no web tool, and writes nothing itself."
+    },
+    {
+      "id": "document-controller",
+      "name": "Document controller",
+      "description": "Reviews and approves controlled documents for use."
+    },
+    {
+      "id": "document-author",
+      "name": "Document author",
+      "description": "Writes and revises controlled documents."
+    }
+  ],
+  "access": {
+    "schemes": {
+      "document-spaces": {
+        "view": ["everyone", "sbir-analyst", "sbir-reviewer", "document-controller"],
+        "create": ["document-controller"],
+        "edit": ["document-controller"],
+        "delete": ["document-controller"],
+        "move": ["document-controller"]
+      },
+      "documents": {
+        "view": [
+          "everyone",
+          "sbir-analyst",
+          "sbir-reviewer",
+          "document-controller",
+          "document-author"
+        ],
+        "create": ["document-controller", "document-author"],
+        "edit": ["document-controller", "document-author"],
+        "delete": ["document-controller", "document-author"],
+        "move": ["document-controller", "document-author"]
+      },
+      "sbir": {
+        "view": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "create": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "edit": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "delete": ["sbir-lead", "sbir-manager", "sbir-sme"],
+        "move": ["sbir-lead", "sbir-manager", "sbir-sme"]
+      }
+    },
+    "workflows": {
+      "dms-document-fill": {
+        "start": ["document-author"],
+        "exits": {
+          "fill": ["document-author"]
+        }
+      },
+      "dms-leave-blank": {
+        "start": ["document-author"]
+      },
+      "dms-needed-after-all": {
+        "start": ["document-author"]
+      },
+      "dms-document": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "supersede": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-check-page-now": {
+        "start": ["sbir-lead", "sbir-manager"]
+      },
+      "dms-page-changed": {
+        "exits": {
+          "updated": ["sbir-lead", "sbir-manager"],
+          "no-change": ["sbir-lead", "sbir-manager"]
+        }
+      },
+      "sbir-page-changed": {
+        "exits": {
+          "updated": ["sbir-lead", "sbir-manager"],
+          "stage-draft-rfp": ["sbir-lead", "sbir-manager"],
+          "stage-final-rfp": ["sbir-lead", "sbir-manager"],
+          "no-change": ["sbir-lead", "sbir-manager"]
+        }
+      },
+      "dms-page-unreadable": {
+        "exits": {
+          "fixed": ["sbir-lead", "sbir-manager"],
+          "stop": ["sbir-lead", "sbir-manager"]
+        }
+      },
+      "dms-folder-to-template": {
+        "start": ["document-controller"]
+      },
+      "dms-package": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"]
+        }
+      },
+      "dms-template-definitions": {
+        "start": ["document-author"]
+      },
+      "dms-template": {
+        "exits": {
+          "send": ["document-author"],
+          "approve": ["document-controller"],
+          "return": ["document-controller"],
+          "withdraw": ["document-controller"],
+          "keep": ["document-controller"]
+        }
+      },
+      "dms-use-template": {
+        "start": ["document-author"]
+      },
+      "sbir-batch": {
+        "exits": {
+          "loaded": ["sbir-lead"],
+          "close": ["sbir-lead"],
+          "drafted": ["sbir-analyst"],
+          "keep": ["sbir-lead"],
+          "redraft": ["sbir-lead"],
+          "drop": ["sbir-lead"],
+          "redrafted": ["sbir-analyst"],
+          "researched": ["sbir-researcher"],
+          "keep-again": ["sbir-lead"],
+          "drop-again": ["sbir-lead"],
+          "accept": ["sbir-lead"],
+          "reject-all": ["sbir-lead"]
+        }
+      },
+      "sbir-monthly": {
+        "start": ["sbir-lead"]
+      },
+      "sbir-solicitation": {
+        "exits": {
+          "drafted": ["sbir-analyst"],
+          "approve": ["sbir-lead"],
+          "send-back": ["sbir-lead"]
+        }
+      },
+      "sbir-score-again": {
+        "start": ["sbir-sme"],
+        "exits": {
+          "scored": ["sbir-reviewer"],
+          "verified": ["sbir-reviewer"],
+          "read-it": ["sbir-sme"]
+        }
+      },
+      "sbir-submission": {
+        "exits": {
+          "researched": ["sbir-analyst"],
+          "research-again": ["sbir-sme"],
+          "without-research": ["sbir-sme"],
+          "filled": ["sbir-analyst"],
+          "scored": ["sbir-reviewer"],
+          "verified": ["sbir-reviewer"],
+          "improved": ["sbir-analyst"],
+          "rescored": ["sbir-reviewer"],
+          "to-management": ["sbir-sme"],
+          "withdraw": ["sbir-sme"],
+          "approve": ["sbir-manager"],
+          "send-back": ["sbir-manager"],
+          "withdraw-review": ["sbir-manager"],
+          "approve-release": ["document-controller"],
+          "return": ["document-controller"],
+          "withdraw-control": ["document-controller"],
+          "submitted": ["sbir-lead"],
+          "withdraw-submitted": ["sbir-lead"],
+          "accept": ["sbir-lead"],
+          "reject": ["sbir-lead"],
+          "withdraw-agency": ["sbir-lead"]
+        }
+      }
+    },
+    "organization": {
+      "policy_owner": ["director"],
+      "member_admin": ["director"]
+    }
+  },
+  "members": [
+    {
+      "id": "sbir-analyst",
+      "kind": "agent",
+      "name": "SBIR analyst agent",
+      "title": "Reviews each month's new SBIR topics against what the company has done, and fills the submission for each topic taken",
+      "sponsor": "first-owner",
+      "groups": ["sbir-analyst"],
+      "profile": {
+        "model": "anthropic/claude-sonnet-5-5",
+        "max_risk": "low",
+        "skills": ["sbir-review", "sbir-dossier", "sbir-fill", "sbir-improve", "sbir-solicitation"],
+        "thinking": "high"
+      }
+    },
+    {
+      "id": "sbir-researcher",
+      "kind": "agent",
+      "name": "SBIR researcher agent",
+      "title": "Looks up on the web the solicitation topics worth a closer look, knowing nothing of the company",
+      "sponsor": "first-owner",
+      "groups": ["sbir-researcher"],
+      "profile": {
+        "model": "anthropic/claude-sonnet-5-5",
+        "max_risk": "low",
+        "skills": ["sbir-research"],
+        "thinking": "high"
+      }
+    },
+    {
+      "id": "sbir-reviewer",
+      "kind": "agent",
+      "name": "SBIR reviewer agent",
+      "title": "Scores each filled submission by the agency's own criteria and says how to raise the score",
+      "sponsor": "first-owner",
+      "groups": ["sbir-reviewer"],
+      "profile": {
+        "model": "anthropic/claude-opus-5-5",
+        "max_risk": "low",
+        "skills": ["sbir-reviewer"],
+        "thinking": "high"
+      }
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "remark": [
+    "The agency a solicitation comes from (the Department of Energy, the National Science Foundation, NASA): who the SBIR work is for.",
+    "A plain record type, not a kind of person or thing an organization's work is about (it needs no subjects); an agency",
+    "has its own entry in the sidebar (shortcuts, in module.json) and its pages are the ones every record has.",
+    "name: the agency as the solicitations name it; identifier: the short code the SBIR.gov API is asked for (DOE, NSF, NASA);",
+    "the agencies followed are these records, those not retired (a setting lists them only until there is one); responsible: the member who answers for the relationship (the SBIR lead).",
+    "A proposal links to its agency when the topic's agency matches one of these by name or code, and is left blank when none does."
+  ],
+  "id": "Agency",
+  "key": "AGY",
+  "label": "Agency",
+  "plural": "Agencies",
+  "scheme": "sbir",
+  "title": "{name}",
+  "summary": "The agency a solicitation comes from.",
+  "field": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "string",
+      "required": true,
+      "match": true,
+      "max_length": 120
+    },
+    {
+      "name": "identifier",
+      "label": "Code",
+      "type": "string",
+      "max_length": 20,
+      "help": "the short code the SBIR.gov API is asked for: DOE, NSF, NASA"
+    },
+    {
+      "name": "responsible",
+      "label": "Owner",
+      "type": "member",
+      "help": "the member who answers for the relationship with the agency"
+    },
+    {
+      "remark": "part_of: the agency this one is a branch of (the Navy is part of the Department of Defense). Only an agency with no parent is asked for topics: SBIR.gov lists the Navy's topics under the Department of Defense, as a branch of it",
+      "name": "part_of",
+      "label": "Part of",
+      "type": "reference",
+      "target": ["Agency"],
+      "rel": "part of",
+      "back": "Its parts",
+      "help": "the agency this one is a branch of (the Navy: the Department of Defense); an agency that is part of another is not asked for topics itself"
+    },
+    {
+      "name": "retired",
+      "label": "Retired",
+      "type": "boolean",
+      "help": "no longer asked for topics: the agency stays on record, and the proposals that link to it keep the link"
+    },
+    {
+      "name": "notes",
+      "label": "Notes",
+      "type": "text"
+    }
+  ]
+}

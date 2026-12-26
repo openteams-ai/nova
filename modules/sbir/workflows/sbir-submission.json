@@ -1,0 +1,1629 @@
+{
+  "remark": [
+    "finding: a submission is made with no documents. Its first state looks up the released SbirTemplate for its agency and phase (its parent agency's when the agency has none) and makes its documents from it (sbir.use-template); no general template is used by itself.",
+    "template-missing: with none released, the submission waits for its lead, who makes a new template (a draft the dms-template workflow takes to review and release), chooses Check again once one is released, chooses a released template to use, or withdraws it.",
+    "to-research, researching, dossier-failed: before the first field is filled, the analyst agent researches this one proposal in depth on the web and in the",
+    "company's documents (dossier, in parts over the organization's research areas), and its one edge saves the notes as an internal Word document in the",
+    "submission's own dossier field, never one of the package's documents (sbir.write-dossier, unread: the fill uses it",
+    "with no person's approval in between). With no web for agents on the server the state to-research goes straight to the fill and the submission says so.",
+    "The stops (finding, template-missing, to-research, researching, dossier-failed, filling, next, controller, with-agency, selected, not-selected, withdrawn-after) are not values of a package's status:",
+    "a submission is drafting through filling, next and drafting, in review through review and controller, and released from its release to",
+    "the agency's answer. The lifecycle states are the package's (drafting, review, approved, released, withdrawn). Withdrawn before it is",
+    "released it is the package's own withdrawal (dms.withdraw-package on the edge, before the move: it writes the reason and closes the work open on the package's documents); withdrawn once released, it stays",
+    "released and says so in its result.",
+    "fill: the analyst agent's step is a task given to the SME as a person (people_role), taken by the agent when it can; its one edge writes what it",
+    "filled and marks what it could not (sbir.fill-document, unread: nothing else reads the agent's words but the work that decides on them,",
+    "the SME's). A pass that writes and marks nothing fails to drafting, so the run never loops. next: Nova works out whether a chunk is left",
+    "(dms.package-fields) and goes back to fill, or on to the SME."
+  ],
+  "id": "sbir-submission",
+  "title": "Take an SBIR submission to the agency's answer",
+  "summary": [
+    "A submission is made with no documents: it looks up the released SBIR template of its agency and phase, and waits in Template missing, with its lead, when there is none.",
+    "A submission is the package of documents made from its released template, for one solicitation topic, from picked to the agency's answer.",
+    "The analyst agent first researches this one proposal in depth, on the web and in the company's documents, and Nova saves its notes on the submission,",
+    "marked as checked by no person. It then fills the package's fields a chunk of a document at a time, from the topic, that research, the month's kept review and the company's",
+    "released documents; what it cannot establish it leaves, and each is marked {REQUIRES INPUT} in red for a person. When no field is left to fill, a reviewer agent",
+    "scores the submission by the criteria of the solicitation's approved profile, from its documents alone, and checks its statements against the company's documents; the analyst agent",
+    "makes, once, the suggested changes that are in fields an agent filled and no person changed, and the criteria are scored again. The scores and what is left to do are on the submission,",
+    "as an agent's estimate: they stop nothing and are never sent to the agency, and with no reviewer agent or no criteria the submission goes on and says so.",
+    "The SME finishes the documents and sends the package to management (it is refused while any field is empty, still shows",
+    "guidance, or is marked). A manager approves the submission for the agency (signed) or sends it back with a note; a document controller",
+    "who wrote none of it approves the documents for release (signed) or returns them with a note, which releases every document. The",
+    "SBIR lead then submits it to the agency, with the portal's confirmation, and records the agency's answer, selected for award or",
+    "not selected. It may be withdrawn, with a reason, at any stage: before it is released the package is withdrawn, after, it stays",
+    "released and says it was withdrawn. The agents only fill, score and suggest: their words rest on text a stranger wrote, so they go only into the package's",
+    "documents and onto its page, marked, and a person decides before anything else is moved."
+  ],
+  "record": "SbirPackage",
+  "start": {
+    "to": "finding",
+    "label": "Submission made"
+  },
+  "state": [
+    {
+      "id": "finding",
+      "phase": "Template",
+      "label": "Finding the template",
+      "tone": "waiting",
+      "help": "Nova looks for the released template of the submission's agency and phase (its parent agency's when the agency has none) and makes the submission's documents from it. A template that names no agency and phase is never used by itself.",
+      "work": [
+        {
+          "id": "find",
+          "title": "Make the documents from the released template of its agency and phase",
+          "kind": "automation",
+          "action": "sbir.use-template",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "template-missing",
+      "phase": "Template",
+      "label": "Template missing",
+      "tone": "attention",
+      "help": "No released SBIR template is for this submission's agency and phase.",
+      "work": [
+        {
+          "id": "pick",
+          "title": "Release a template for this agency and phase, or choose one to use",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.lead}}",
+          "skill": "sbir-template",
+          "due": "3d",
+          "escalate_to": "sbir-manager",
+          "instructions": [
+            "No released SBIR template is for this submission's agency and phase (the comment on the submission says which). Make a new template for them (it starts as a copy",
+            "of the template you name, or of the general SBIR submission template), revise it, have it reviewed and released, then choose Check again. Or choose a released",
+            "template and Use this template. Or withdraw the submission, with a reason. A template that is not released is never used."
+          ],
+          "fields": [
+            {
+              "name": "template",
+              "label": "Template to use",
+              "type": "reference",
+              "target": ["Template"],
+              "required": true,
+              "outcomes": ["use-this"],
+              "help": "a released template: the submission's documents are made from it"
+            },
+            {
+              "name": "start_from",
+              "label": "Start from",
+              "type": "reference",
+              "target": ["Template"],
+              "outcomes": ["new-template"],
+              "help": "the template the new one starts as a copy of; empty is the general SBIR submission template, or an empty template when there is none"
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-missing"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-research",
+      "phase": "Research",
+      "label": "Checking for the web",
+      "tone": "waiting",
+      "help": "Nova sees whether this submission can be researched in depth: it needs an agent that may search the web. When it cannot, the submission says so and why, and the analyst agent starts to fill it.",
+      "work": [
+        {
+          "id": "check",
+          "title": "See whether the submission can be researched in depth",
+          "kind": "automation",
+          "action": "sbir.check-dossier",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "researching",
+      "phase": "Research",
+      "label": "Being researched",
+      "tone": "active",
+      "help": "The analyst agent researches this one proposal in depth, an area at a time, on the web and in the company's documents. Nova saves what it wrote on the submission, for the fill, under a note that no person has checked it.",
+      "work": [
+        {
+          "id": "dossier",
+          "title": "Research this submission in depth",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "sbir-dossier",
+          "risk": "low",
+          "internet": ["search", "fetch", "mcp:public-data"],
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.sme}}",
+          "context": ["provider:sbir-research-areas", "unsaved.comment"],
+          "in_parts": {
+            "over": "provider:sbir-research-areas.areas",
+            "key": "section",
+            "notes": [
+              "questions",
+              "summary",
+              "findings",
+              "evidence",
+              "fit",
+              "against",
+              "use",
+              "open",
+              "sources",
+              "pages"
+            ],
+            "calls": 40,
+            "prompts": 5,
+            "chars": 40000,
+            "web_chars": 150000,
+            "max": 12,
+            "settle": "questions"
+          },
+          "due": "12h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "argument",
+              "label": "Strongest argument",
+              "type": "text",
+              "help": "the strongest case for this proposal, in a few sentences. The agent's notes on each area are saved as it wrote them. Leave all four empty to go on without this summary"
+            },
+            {
+              "name": "risks",
+              "label": "Main risks",
+              "type": "text",
+              "help": "what is most likely to lose it, in a few sentences"
+            },
+            {
+              "name": "contradictions",
+              "label": "Where the areas disagree",
+              "type": "text",
+              "help": "where one area says otherwise than another"
+            },
+            {
+              "name": "decisions",
+              "label": "What a person must decide",
+              "type": "text",
+              "help": "what is left for a person to decide or find out"
+            },
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text",
+              "help": "only for a person who goes on in the agent's place: it is said on the submission, and the agent that fills it is shown it. An agent leaves it empty"
+            }
+          ],
+          "instructions": [
+            "Research each area given, one at a time, as your skill says, and keep these parts in your scratchpad, in the section named for the area, each part",
+            "named exactly so: questions, summary, findings, evidence, fit, against, use, open, sources and pages. When every area is worked through, write the",
+            "strongest argument, the main risks, where the areas disagree and what a person must decide. Nova saves all of it on the submission as it was",
+            "written, under a note that no person has checked it, and the documents are filled with it.",
+            "If this work came to a person, the agent could not finish it: choose Go on to the fill with nothing filled in, and the submission goes on with",
+            "whatever the agent kept by then. Or ask the agent again: it finishes what is missing. To have a finished area researched again too, write",
+            "again: and its short name or name in your words to it, as in again: awards, market (or again: all). The short names are in its notes, after dossier:."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dossier-failed",
+      "phase": "Research",
+      "label": "Research not saved",
+      "tone": "attention",
+      "help": "The deep research could not be saved on the submission. Its SME has it tried again, or goes on to the fill without it.",
+      "work": [
+        {
+          "id": "unsaved",
+          "title": "Have the research saved again, or go on without it",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.sme}}",
+          "context": ["dossier"],
+          "fields": [
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text",
+              "help": "what the agent should know: it is shown this whichever way you choose. To have a finished area researched again, write again: and its short name or name, as in again: awards, market, or again: all"
+            }
+          ],
+          "context_note": "The summary the agent wrote is shown here. Its notes on each area are kept with this work, and an area it finished is not researched again.",
+          "due": "1d",
+          "escalate_to": "sbir-manager",
+          "instructions": [
+            "Nova could not save the deep research on this submission. Choose Try again: the agent finishes what is missing and Nova saves it (to have a",
+            "finished area researched again too, write again: and its short name or name in the note, as in again: awards, market, or again: all). Or choose",
+            "Go on without it: the documents are filled without the research, and the submission says that it has none."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "filling",
+      "phase": "Writing",
+      "label": "Being filled",
+      "tone": "active",
+      "work": [
+        {
+          "id": "fill",
+          "title": "Fill the next chunk of the submission's documents",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "sbir-fill",
+          "risk": "low",
+          "internet": ["search", "fetch", "mcp:public-data"],
+          "internet_optional": true,
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.sme}}",
+          "context": [
+            "provider:dms-next-to-fill",
+            "provider:sbir-topic",
+            "provider:sbir-asks",
+            "provider:sbir-kept-review",
+            "provider:sbir-facts",
+            "provider:sbir-dossier",
+            "provider:sbir-dossier-notes",
+            "unsaved.comment"
+          ],
+          "due": "2h",
+          "escalate_to": "sbir-manager",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "fields",
+              "label": "Fields of the chunk",
+              "type": "list",
+              "help": "one line for each tag of the chunk, once each: its tag, a bar, then the value (topic_number | N261-001); leave the value empty (TAG |) for one that cannot be answered, and it is marked {REQUIRES INPUT} for a person to fill"
+            },
+            {
+              "name": "notes",
+              "label": "Notes for the document",
+              "type": "list",
+              "help": "one line for each question about a field: TAG, TAG | missing, decision or check | the words; every tag left empty is in one; each becomes a comment in the document at its first field"
+            },
+            {
+              "name": "gaps",
+              "label": "About the chunk as a whole",
+              "type": "text",
+              "help": "only what concerns the chunk as a whole (a weak fit, an instruction found in outside words); it does not repeat the notes and is usually empty"
+            },
+            {
+              "name": "figures",
+              "label": "Figures of the chunk",
+              "type": "text",
+              "max_length": 1000000,
+              "help": "one JSON object keyed by the tag of each field a figure illustrates (one marked figure: allowed), {kind: dot, chart or svg, source, caption}; empty when there is none"
+            },
+            {
+              "name": "left_blank",
+              "label": "Why the document is left blank",
+              "type": "text",
+              "max_length": 400,
+              "help": "only for a document the form says may be left blank, when it is plain that it is not needed: why, in one or two sentences, in place of any answer; empty otherwise"
+            }
+          ],
+          "instructions": [
+            "Fill the chunk of the submission's documents shown under What this step reads (the form): answer each of its tags, one line each,",
+            "from the topic, the deep research made for this submission, the month's kept review, the digest of what the package already says and the company's own controlled documents",
+            "(search them for what the chunk asks about). When these give the answer, write it, whatever kind of field it is: a person reviews and signs the whole package.",
+            "Leave a tag's value empty only when they do not give it: it is then marked for a person, and notes says why, one line for each question",
+            "(TAG, TAG | missing, decision or check | the words). Nova puts each line in the document as a comment at its field.",
+            "When the form says that the document may be left blank and it is plain that it is not needed, say why in left_blank and answer no field.",
+            "Never guess, never write a placeholder, and keep remarks out of the values. Nova writes your answers into the document, and then asks for the next chunk."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next",
+      "phase": "Writing",
+      "label": "Checking what is left",
+      "tone": "waiting",
+      "help": "Nova looks for the next chunk of the package still to fill: back to the analyst agent when there is one, on to the scoring when there is none.",
+      "work": [
+        {
+          "id": "left",
+          "title": "See whether a chunk is left to fill",
+          "kind": "automation",
+          "action": "dms.package-fields",
+          "params": {
+            "package": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "to-score",
+      "phase": "Agent review",
+      "label": "Checking for a reviewer",
+      "tone": "waiting",
+      "help": "Nova sees whether the filled submission can be scored: it needs an agent in the SBIR reviewer group and a solicitation whose approved profile names its criteria. When something is missing the submission says what, and goes on. A submission that has its score already (one sent back) goes straight on too.",
+      "work": [
+        {
+          "id": "begin",
+          "title": "See whether the submission can be scored, and by what",
+          "kind": "automation",
+          "action": "sbir.start-scoring",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "scoring",
+      "phase": "Agent review",
+      "label": "Being scored",
+      "tone": "active",
+      "help": "The reviewer agent scores the submission by the agency's own criteria, one at a time, from the submission's documents, the topic and what the solicitation asks, and nothing else.",
+      "work": [
+        {
+          "id": "score",
+          "title": "Score the submission by the next criterion",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "sbir-reviewer",
+          "risk": "low",
+          "remark": "No sources, no internet and no scratchpad, and only these two providers: the score is blind to the research, the fill's notes, the company's documents and any other score. A test holds it to that.",
+          "context": ["provider:sbir-scoring-documents", "provider:sbir-scoring-next"],
+          "due": "2h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "score",
+              "label": "Score",
+              "type": "number",
+              "help": "a whole number from 1 to 5, by the levels shown. A person who goes on in the agent's place leaves it empty: the scoring ends there, and the submission says so"
+            },
+            {
+              "name": "why",
+              "label": "Why",
+              "type": "text",
+              "help": "what keeps the score from the next level, in two to four sentences"
+            },
+            {
+              "name": "passages",
+              "label": "Passages it rests on",
+              "type": "list",
+              "help": "one line each: document | heading | the words, copied exactly from the document"
+            },
+            {
+              "name": "suggestions",
+              "label": "Suggestions",
+              "type": "list",
+              "help": "one line each: document | heading or field | wrong or better | level, some or none | agent or person | what to change, and to what"
+            }
+          ],
+          "instructions": [
+            "Score the submission by the one criterion shown, from 1 to 5, as your skill says: from its documents alone, with the passages the score rests on,",
+            "what keeps it from the next level, and what would raise it. You are called again for the next criterion.",
+            "A person who goes on in the agent's place hands this in empty: the submission goes on without the rest of its score, and says so."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next-criterion",
+      "phase": "Agent review",
+      "label": "Checking what is left to score",
+      "tone": "waiting",
+      "help": "Nova looks for the next criterion: back to the reviewer agent when there is one, on to the checks when there is none.",
+      "work": [
+        {
+          "id": "more-criteria",
+          "title": "See what is left to score",
+          "kind": "automation",
+          "action": "sbir.scoring-next",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "checking",
+      "phase": "Agent review",
+      "label": "Being checked",
+      "tone": "active",
+      "help": "The reviewer agent checks the submission's statements against the company documents they cite, the documents against each other, the solicitation's rules, and the documents left blank, one check at a time.",
+      "work": [
+        {
+          "id": "verify",
+          "title": "Make the next check of the submission",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "sbir-reviewer",
+          "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.sme}}",
+          "context": ["provider:sbir-scoring-next", "provider:sbir-dossier"],
+          "due": "2h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "why",
+              "label": "Why",
+              "type": "text",
+              "help": "what was checked and what was found, also when all is well"
+            },
+            {
+              "name": "suggestions",
+              "label": "Suggestions",
+              "type": "list",
+              "help": "one line each: document | heading or field | wrong or better | level, some or none | agent or person | what to change, and to what"
+            }
+          ],
+          "instructions": [
+            "Make the one check shown, as your skill says, and suggest a change for what does not hold. You are called again for the next check.",
+            "A person who goes on in the agent's place hands this in empty: the submission goes on without the rest of its score, and says so."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next-check",
+      "phase": "Agent review",
+      "label": "Checking what is left to check",
+      "tone": "waiting",
+      "help": "Nova looks for the next check. When there is none it works out the total and puts the suggestions in order.",
+      "work": [
+        {
+          "id": "more-checks",
+          "title": "See what is left to check",
+          "kind": "automation",
+          "action": "sbir.scoring-next",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "to-improve",
+      "phase": "Agent review",
+      "label": "Checking what to change",
+      "tone": "waiting",
+      "help": "Nova sees whether a suggestion is one the analyst agent may act on: in a field an agent filled and no person has changed. This is done once.",
+      "work": [
+        {
+          "id": "pick-changes",
+          "title": "See what the analyst agent may change",
+          "kind": "automation",
+          "action": "sbir.pick-changes",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "improving",
+      "phase": "Agent review",
+      "label": "Being improved",
+      "tone": "active",
+      "help": "The analyst agent makes the changes the reviewer suggested that an agent may make, once. The others are left for a person.",
+      "work": [
+        {
+          "id": "improve",
+          "title": "Make the suggested changes an agent may make",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "sbir-improve",
+          "risk": "low",
+          "sources": ["type:Document@in_use"],
+          "sources_for": "{{record.sme}}",
+          "context": [
+            "provider:sbir-changes",
+            "provider:sbir-topic",
+            "provider:sbir-facts",
+            "provider:sbir-dossier"
+          ],
+          "due": "2h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "changes",
+              "label": "Changes",
+              "type": "list",
+              "help": "one line for each field changed: DOCUMENT | TAG | the whole new value of the field"
+            },
+            {
+              "name": "done",
+              "label": "What was done",
+              "type": "list",
+              "help": "one line for each suggestion: its number | done or left | what was changed, or why not. A person who goes on in the agent's place may leave both empty"
+            }
+          ],
+          "instructions": [
+            "Act on the suggestions shown, as your skill says: change the fields given, and only those, and say of each suggestion what was done, or why it was left.",
+            "Nova writes a change only where an agent's words still stand. A person who goes on in the agent's place may hand this in empty: every suggestion is then left open."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "to-rescore",
+      "phase": "Agent review",
+      "label": "Checking for a second score",
+      "tone": "waiting",
+      "help": "When something was changed, the criteria are scored again, to see what the changes did.",
+      "work": [
+        {
+          "id": "begin-again",
+          "title": "See whether to score it again",
+          "kind": "automation",
+          "action": "sbir.start-scoring",
+          "params": {
+            "after_changes": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "rescoring",
+      "phase": "Agent review",
+      "label": "Being scored again",
+      "tone": "active",
+      "help": "The reviewer agent scores each criterion again, as blind as before: it is not shown the first score, or that there was one.",
+      "work": [
+        {
+          "id": "rescore",
+          "title": "Score the submission by the next criterion",
+          "kind": "task",
+          "assign_to": "{{record.sme}}",
+          "skill": "sbir-reviewer",
+          "risk": "low",
+          "context": ["provider:sbir-scoring-documents", "provider:sbir-scoring-next"],
+          "due": "2h",
+          "escalate_to": "sbir-sme",
+          "people_role": "sbir-sme",
+          "fields": [
+            {
+              "name": "score",
+              "label": "Score",
+              "type": "number",
+              "help": "a whole number from 1 to 5, by the levels shown. A person who goes on in the agent's place leaves it empty: the scoring ends there, and the submission says so"
+            },
+            {
+              "name": "why",
+              "label": "Why",
+              "type": "text",
+              "help": "what keeps the score from the next level, in two to four sentences"
+            },
+            {
+              "name": "passages",
+              "label": "Passages it rests on",
+              "type": "list",
+              "help": "one line each: document | heading | the words, copied exactly from the document"
+            }
+          ],
+          "instructions": [
+            "Score the submission by the one criterion shown, from 1 to 5, as your skill says: from its documents alone, with the passages the score rests on and",
+            "what keeps it from the next level. You are called again for the next criterion.",
+            "A person who goes on in the agent's place hands this in empty: the submission goes on without the rest of its score, and says so."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "next-rescore",
+      "phase": "Agent review",
+      "label": "Checking what is left to score again",
+      "tone": "waiting",
+      "help": "Nova looks for the next criterion. When there is none it works out the new total and says what went up and what went down.",
+      "work": [
+        {
+          "id": "more-rescore",
+          "title": "See what is left to score again",
+          "kind": "automation",
+          "action": "sbir.scoring-next",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "leaving",
+      "phase": "Agent review",
+      "label": "Leaving the suggestions",
+      "tone": "waiting",
+      "help": "Nova leaves each suggestion that is still open as a comment at its place in the documents, for the SME.",
+      "work": [
+        {
+          "id": "leave",
+          "title": "Leave the open suggestions in the documents",
+          "kind": "automation",
+          "action": "sbir.leave-suggestions",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "drafting",
+      "label": "With the SME",
+      "tone": "active",
+      "work": [
+        {
+          "remark": [
+            "warn: the checklist of the one task an SME has on a submission: the package's documents and the fields left in them. Each document's fill-in stays on that document's page; the package gives its keeper no task of its own (no_task), so this is the one row.",
+            "context: the agents' steps, so the person it falls to is shown what an agent wrote when saving it failed (a pass that wrote nothing)"
+          ],
+          "id": "finish",
+          "title": "Finish the submission's documents, then send them to management",
+          "kind": "task",
+          "persons_only": true,
+          "assign_to": "{{record.sme}}",
+          "context": ["fill", "score", "verify", "improve", "rescore"],
+          "context_note": "The analyst agent's answers are in the package's documents, marked as filled by it; a field it could not answer is marked {REQUIRES INPUT} in red, and a comment in the document says why. The deep research they were filled with is on the submission's page, under About the deep research: no person has checked it, so check what the documents took from it. The reviewer agent's score, by the agency's criteria, and what would raise it are on the submission's page too, and each open suggestion is a comment at its place: they are an agent's estimate, for you to use or not.",
+          "due": "{{record.close_date}} - 10d",
+          "escalate_to": "sbir-manager",
+          "warn": "dms-package-left",
+          "instructions": [
+            "Finish the submission: read the documents in its package, correct what the analyst agent filled and write every field it left marked",
+            "(each document's page has Fill in its fields; the warning in the dialog that sends it says what is left). It is sent to management only once",
+            "no field is empty, still shows guidance or is marked: you pick the manager. If management or document control sent it back, their note",
+            "is at the top of this task and in the comments on the submission (the latest is the last). Or withdraw the submission, with a reason."
+          ],
+          "fields": [
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw"]
+            },
+            {
+              "name": "comment",
+              "label": "Note",
+              "type": "text",
+              "outcomes": ["to-management"],
+              "remark": "not asked when it is withdrawn: that asks its own why, and one box is enough"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "label": "Management review",
+      "tone": "attention",
+      "work": [
+        {
+          "remark": [
+            "say_why, why_words: the comment is required in the dialog (an asterisk, and the box will not send empty) and says what it is for.",
+            "unsigned: a send-back is not signed; approving it for the agency and a withdrawal are."
+          ],
+          "id": "manage",
+          "title": "Review the submission for management, then approve it or send it back",
+          "kind": "gate",
+          "due": "{{record.close_date}} - 3d",
+          "escalate_to": "sbir-lead",
+          "instructions": [
+            "Read the documents in the submission's package. Approve it for the agency: your decision signs it, and it goes to a document controller who",
+            "approves the documents for release. Or send it back to the SME and say what to change in your comment (shown on the SME's task, and added as a",
+            "comment on the submission): sending it back is not signed, and is kept in the submission's history with your name and your comment. Or withdraw",
+            "the submission and say why in your comment: your decision signs the withdrawal."
+          ],
+          "signer": "person",
+          "meaning": "I approve this submission for the agency",
+          "unsigned": ["send-back"],
+          "meanings": {
+            "withdraw-review": "I withdraw this submission"
+          },
+          "say_why": ["send-back", "withdraw-review"],
+          "warn": "sbir-before-approval"
+        }
+      ]
+    },
+    {
+      "id": "controller",
+      "phase": "Document control",
+      "label": "With document control",
+      "tone": "attention",
+      "help": "Management approved it for the agency: a document controller who wrote none of it approves its documents for release. Inside the submission's review status.",
+      "work": [
+        {
+          "remark": [
+            "not_by: whoever wrote a document in the package never approves it (record.editors reads the package's writers too), nor does the submission's own SME",
+            "(record.sme: who finishes it may not have written a word by hand, as when the agent filled everything) nor the manager who approved it for the agency (manage).",
+            "say_why: a return says why (the comment is required, and is written on the submission as Returned because)."
+          ],
+          "id": "control",
+          "title": "Approve the submission's documents for release",
+          "kind": "gate",
+          "signer": "person",
+          "not_by": ["record.editors", "record.sme", "manage"],
+          "meaning": "I approve these documents for release",
+          "unsigned": ["return"],
+          "meanings": {
+            "withdraw-control": "I withdraw this submission"
+          },
+          "say_why": ["return", "withdraw-control"],
+          "context": ["record:documents"],
+          "warn": "dms-still-to-fill",
+          "due": "3d",
+          "escalate_to": "document-controller",
+          "instructions": [
+            "Read every document in the package: your signature covers each of them, as shown here. Approve them for release, or return the package to",
+            "its SME with what to change (your comment is required and is written on it as the reason). A return is not signed: it is kept in the history,",
+            "with your name and your comment. Or withdraw the submission, and say why in your comment: your decision signs the withdrawal."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approved",
+      "phase": "Document control",
+      "label": "Approved",
+      "tone": "active",
+      "work": [
+        {
+          "remark": "the release is the package's own run writing to its documents: the one write its lock lets through",
+          "id": "release",
+          "title": "Release the documents",
+          "kind": "automation",
+          "action": "dms.release-package",
+          "params": {
+            "package": "{{run.record}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "released",
+      "label": "Released, to submit",
+      "tone": "attention",
+      "work": [
+        {
+          "id": "submit",
+          "title": "Submit it to the agency and write down the confirmation",
+          "kind": "task",
+          "assign_to": "{{record.lead}}",
+          "persons_only": true,
+          "instructions": [
+            "The submission's documents are released; the ones that are intentionally left blank are not part of what is sent. Submit them to the agency on its portal, then say the confirmation the portal gave. Or withdraw the",
+            "submission, with a reason."
+          ],
+          "fields": [
+            {
+              "name": "confirmation",
+              "label": "Agency's confirmation",
+              "type": "string",
+              "required": true,
+              "max_length": 200,
+              "outcomes": ["submitted"],
+              "help": "the confirmation number or note the agency's portal gave"
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-submitted"]
+            }
+          ],
+          "warn": "dms-left-blank"
+        }
+      ]
+    },
+    {
+      "id": "with-agency",
+      "phase": "Agency's answer",
+      "label": "With the agency",
+      "tone": "waiting",
+      "work": [
+        {
+          "id": "answer",
+          "title": "Record the result when the agency tells you",
+          "kind": "task",
+          "assign_to": "{{record.lead}}",
+          "persons_only": true,
+          "instructions": [
+            "The submission is with the agency. When they answer, record it: selected for award or not selected, the day you heard, and what they said.",
+            "Or withdraw the submission, with a reason."
+          ],
+          "fields": [
+            {
+              "name": "result_on",
+              "label": "Answer received on",
+              "type": "date",
+              "required": true,
+              "default": "{{run.today}}",
+              "outcomes": ["accept", "reject"]
+            },
+            {
+              "name": "result_note",
+              "label": "What the agency said",
+              "type": "text",
+              "outcomes": ["accept", "reject"]
+            },
+            {
+              "name": "reason",
+              "label": "Why it is withdrawn",
+              "type": "text",
+              "required": true,
+              "outcomes": ["withdraw-agency"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "selected",
+      "phase": "Agency's answer",
+      "label": "Selected for award",
+      "tone": "done"
+    },
+    {
+      "id": "not-selected",
+      "phase": "Agency's answer",
+      "label": "Not selected",
+      "tone": "done"
+    },
+    {
+      "id": "withdrawn-after",
+      "label": "Withdrawn after it was submitted",
+      "tone": "done"
+    },
+    {
+      "id": "withdrawn",
+      "label": "Withdrawn",
+      "tone": "done"
+    }
+  ],
+  "edge": [
+    {
+      "id": "missing",
+      "label": "No template for its agency and phase",
+      "from": "finding",
+      "to": "template-missing",
+      "when": "find.found == false"
+    },
+    {
+      "id": "found",
+      "label": "Template found",
+      "from": "finding",
+      "to": "to-research",
+      "remark": "Taken when the edge above does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none; it has none so that the strip draws the whole course through the research and the filling."
+    },
+    {
+      "id": "check-again",
+      "label": "Check again",
+      "from": "template-missing",
+      "to": "to-research",
+      "do": [
+        {
+          "id": "recheck",
+          "title": "Look for the released template of its agency and phase again, and make the documents from it",
+          "action": "sbir.use-template",
+          "params": {
+            "strict": true
+          },
+          "on_fail": "template-missing"
+        }
+      ]
+    },
+    {
+      "id": "use-this",
+      "label": "Use this template",
+      "from": "template-missing",
+      "to": "to-research",
+      "do": [
+        {
+          "id": "use-chosen",
+          "title": "Make the documents from the template the lead chose",
+          "action": "sbir.use-template",
+          "params": {
+            "template": "{{pick.template}}"
+          },
+          "on_fail": "template-missing"
+        }
+      ]
+    },
+    {
+      "id": "new-template",
+      "label": "Make a new template",
+      "from": "template-missing",
+      "to": "template-missing",
+      "do": [
+        {
+          "id": "make-template",
+          "title": "Make a draft SBIR template for its agency and phase, kept by the lead, to revise, review and release",
+          "action": "sbir.new-template",
+          "params": {
+            "start_from": "{{pick.start_from}}"
+          },
+          "on_fail": "template-missing"
+        }
+      ]
+    },
+    {
+      "id": "withdraw-missing",
+      "label": "Withdraw the submission",
+      "from": "template-missing",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-missing-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{pick.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-missing-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{pick.reason}}"
+          }
+        },
+        {
+          "id": "withdraw-missing-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "sbir.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "reason": "{{pick.reason}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "not-researched",
+      "label": "No deep research",
+      "from": "to-research",
+      "to": "filling",
+      "when": "check.research == false"
+    },
+    {
+      "id": "to-look-into",
+      "label": "Research it in depth",
+      "from": "to-research",
+      "to": "researching",
+      "remark": "Taken when the edge above does not hold; it has no condition so that the strip draws the whole course through the research."
+    },
+    {
+      "id": "researched",
+      "label": "Go on to the fill",
+      "from": "researching",
+      "to": "next",
+      "do": [
+        {
+          "id": "write-dossier",
+          "title": "Save the deep research on the submission, as the agent wrote it",
+          "action": "sbir.write-dossier",
+          "unread": true,
+          "params": {
+            "argument": "{{dossier.argument}}",
+            "risks": "{{dossier.risks}}",
+            "contradictions": "{{dossier.contradictions}}",
+            "decisions": "{{dossier.decisions}}",
+            "agent": "{{dossier.by_name}}",
+            "by_kind": "{{dossier.by_kind}}",
+            "comment": "{{dossier.comment}}",
+            "outside": "{{dossier.outside}}"
+          },
+          "on_fail": "dossier-failed"
+        }
+      ]
+    },
+    {
+      "id": "research-again",
+      "label": "Try again",
+      "from": "dossier-failed",
+      "to": "researching"
+    },
+    {
+      "id": "without-research",
+      "label": "Go on without it",
+      "from": "dossier-failed",
+      "to": "next",
+      "do": [
+        {
+          "id": "say-without",
+          "title": "Say on the submission that it has no deep research",
+          "action": "sbir.without-dossier"
+        }
+      ]
+    },
+    {
+      "id": "filled",
+      "label": "Filled",
+      "from": "filling",
+      "to": "next",
+      "do": [
+        {
+          "id": "write-fill",
+          "title": "Write the answers into the package's document, marking each field it could not answer",
+          "action": "sbir.fill-document",
+          "unread": true,
+          "params": {
+            "fields": "{{fill.fields}}",
+            "gaps": "{{fill.gaps}}",
+            "notes": "{{fill.notes}}",
+            "figures": "{{fill.figures}}",
+            "left_blank": "{{fill.left_blank}}",
+            "by": "{{fill.by}}",
+            "agent": "{{fill.by_name}}",
+            "by_kind": "{{fill.by_kind}}",
+            "outside": "{{fill.outside}}"
+          },
+          "on_fail": "drafting"
+        }
+      ]
+    },
+    {
+      "id": "more",
+      "label": "Another chunk to fill",
+      "from": "next",
+      "to": "filling",
+      "when": "left.next"
+    },
+    {
+      "id": "done",
+      "label": "Nothing left to fill",
+      "from": "next",
+      "to": "to-score",
+      "remark": "Taken when the edge above, more, does not hold: the way out of an automated state is the first edge, in the order written, whose condition holds, so this one needs none. It has no condition so that the strip, which follows only the edges always offered, draws the whole course through here to the end."
+    },
+    {
+      "id": "to-criteria",
+      "label": "Score it",
+      "from": "to-score",
+      "to": "scoring",
+      "when": "begin.next == 'score'",
+      "remark": "the way past the scoring has no condition: the strip draws the course an organization with no reviewer agent takes, and the scoring's own stages once the submission is in them"
+    },
+    {
+      "id": "only-checks",
+      "label": "Nothing to score by",
+      "from": "to-score",
+      "to": "checking",
+      "when": "begin.next == 'verify'"
+    },
+    {
+      "id": "not-scored",
+      "label": "Not scored",
+      "from": "to-score",
+      "to": "drafting"
+    },
+    {
+      "id": "scored",
+      "label": "Scored",
+      "from": "scoring",
+      "to": "next-criterion",
+      "do": [
+        {
+          "id": "save-score",
+          "title": "Save the score on the submission, as the agent's estimate",
+          "action": "sbir.save-score",
+          "unread": true,
+          "params": {
+            "score": "{{score.score}}",
+            "why": "{{score.why}}",
+            "passages": "{{score.passages}}",
+            "suggestions": "{{score.suggestions}}",
+            "agent": "{{score.by_name}}",
+            "by_kind": "{{score.by_kind}}",
+            "outside": "{{score.outside}}"
+          },
+          "on_fail": "drafting"
+        }
+      ]
+    },
+    {
+      "id": "another-criterion",
+      "label": "Another criterion",
+      "from": "next-criterion",
+      "to": "scoring",
+      "when": "more-criteria.next == 'score'"
+    },
+    {
+      "id": "no-checks",
+      "label": "No check to make",
+      "from": "next-criterion",
+      "to": "to-improve",
+      "when": "more-criteria.next == ''"
+    },
+    {
+      "id": "to-checks",
+      "label": "Every criterion scored",
+      "from": "next-criterion",
+      "to": "checking"
+    },
+    {
+      "id": "verified",
+      "label": "Checked",
+      "from": "checking",
+      "to": "next-check",
+      "do": [
+        {
+          "id": "save-verify",
+          "title": "Save what the check found on the submission, as the agent's estimate",
+          "action": "sbir.save-score",
+          "unread": true,
+          "params": {
+            "why": "{{verify.why}}",
+            "suggestions": "{{verify.suggestions}}",
+            "agent": "{{verify.by_name}}",
+            "by_kind": "{{verify.by_kind}}",
+            "outside": "{{verify.outside}}"
+          },
+          "on_fail": "drafting"
+        }
+      ]
+    },
+    {
+      "id": "another-check",
+      "label": "Another check",
+      "from": "next-check",
+      "to": "checking",
+      "when": "more-checks.next == 'verify'"
+    },
+    {
+      "id": "all-checked",
+      "label": "Every check made",
+      "from": "next-check",
+      "to": "to-improve"
+    },
+    {
+      "id": "to-change",
+      "label": "Make the changes",
+      "from": "to-improve",
+      "to": "improving",
+      "when": "pick-changes.improve == true"
+    },
+    {
+      "id": "nothing-to-change",
+      "label": "Nothing for the agent to change",
+      "from": "to-improve",
+      "to": "leaving"
+    },
+    {
+      "id": "improved",
+      "label": "Changed",
+      "from": "improving",
+      "to": "to-rescore",
+      "do": [
+        {
+          "id": "save-improve",
+          "title": "Write the changes into the documents, only where an agent's words stand, and keep what was done",
+          "action": "sbir.save-changes",
+          "unread": true,
+          "params": {
+            "changes": "{{improve.changes}}",
+            "done": "{{improve.done}}",
+            "agent": "{{improve.by_name}}",
+            "by_kind": "{{improve.by_kind}}",
+            "outside": "{{improve.outside}}"
+          },
+          "on_fail": "drafting"
+        }
+      ]
+    },
+    {
+      "id": "to-criteria-again",
+      "label": "Score it again",
+      "from": "to-rescore",
+      "to": "rescoring",
+      "when": "begin-again.next == 'score'"
+    },
+    {
+      "id": "not-again",
+      "label": "Not scored again",
+      "from": "to-rescore",
+      "to": "leaving"
+    },
+    {
+      "id": "rescored",
+      "label": "Scored again",
+      "from": "rescoring",
+      "to": "next-rescore",
+      "do": [
+        {
+          "id": "save-rescore",
+          "title": "Save the second score beside the first",
+          "action": "sbir.save-score",
+          "unread": true,
+          "params": {
+            "score": "{{rescore.score}}",
+            "why": "{{rescore.why}}",
+            "passages": "{{rescore.passages}}",
+            "agent": "{{rescore.by_name}}",
+            "by_kind": "{{rescore.by_kind}}",
+            "outside": "{{rescore.outside}}"
+          },
+          "on_fail": "drafting"
+        }
+      ]
+    },
+    {
+      "id": "another-again",
+      "label": "Another criterion",
+      "from": "next-rescore",
+      "to": "rescoring",
+      "when": "more-rescore.next == 'score'"
+    },
+    {
+      "id": "all-again",
+      "label": "Every criterion scored again",
+      "from": "next-rescore",
+      "to": "leaving"
+    },
+    {
+      "id": "left-to-sme",
+      "label": "To the SME",
+      "from": "leaving",
+      "to": "drafting"
+    },
+    {
+      "id": "to-management",
+      "label": "Send to management",
+      "from": "drafting",
+      "to": "review"
+    },
+    {
+      "id": "withdraw",
+      "label": "Withdraw the submission",
+      "from": "drafting",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{finish.reason}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{finish.reason}}"
+          }
+        },
+        {
+          "id": "withdraw-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "sbir.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "reason": "{{finish.reason}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve",
+      "label": "Approve it for the agency",
+      "from": "review",
+      "to": "controller",
+      "do": [
+        {
+          "id": "approved-by",
+          "title": "Write down which manager approved it",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "manager": "{{manage.by}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "send-back",
+      "label": "Send back to the SME",
+      "from": "review",
+      "to": "drafting",
+      "do": [
+        {
+          "id": "sent-back-said",
+          "title": "Write the note as a comment on the submission",
+          "action": "record.comment",
+          "params": {
+            "by": "{{manage.by}}",
+            "body": "Sent back to the SME: {{manage.comment}}"
+          }
+        },
+        {
+          "id": "sent-back-why",
+          "title": "Write why it was sent back on the package",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "returned_because": "{{manage.comment}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-review",
+      "label": "Withdraw the submission",
+      "from": "review",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-review-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{manage.comment}}",
+              "manager": "{{manage.by}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-review-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{manage.comment}}"
+          }
+        },
+        {
+          "id": "withdraw-review-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "sbir.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "reason": "{{manage.comment}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "approve-release",
+      "label": "Approve the documents for release",
+      "from": "controller",
+      "to": "approved"
+    },
+    {
+      "id": "return",
+      "label": "Return to the SME",
+      "from": "controller",
+      "to": "drafting",
+      "do": [
+        {
+          "id": "returned-said",
+          "title": "Write the note as a comment on the submission",
+          "action": "record.comment",
+          "params": {
+            "by": "{{control.by}}",
+            "body": "Returned to the SME: {{control.comment}}"
+          }
+        },
+        {
+          "id": "returned-why",
+          "title": "Write why it was returned on the package",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "returned_because": "{{control.comment}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-control",
+      "label": "Withdraw the submission",
+      "from": "controller",
+      "to": "withdrawn",
+      "do": [
+        {
+          "id": "withdraw-control-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{control.comment}}"
+            }
+          }
+        },
+        {
+          "id": "withdraw-control-closed",
+          "title": "Withdraw the package and close the work on its documents",
+          "action": "dms.withdraw-package",
+          "params": {
+            "package": "{{run.record}}",
+            "reason": "{{control.comment}}"
+          }
+        },
+        {
+          "id": "withdraw-control-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "sbir.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "reason": "{{control.comment}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "release-ok",
+      "label": "Release",
+      "from": "approved",
+      "to": "released",
+      "do": [
+        {
+          "id": "clear",
+          "title": "Clear what it was returned for",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "returned_because": ""
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "submitted",
+      "label": "Submitted to the agency",
+      "from": "released",
+      "to": "with-agency",
+      "do": [
+        {
+          "id": "submitted-said",
+          "title": "Write down the portal's confirmation and the day it was submitted",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "confirmation": "{{submit.confirmation}}",
+              "submitted_on": "{{run.today}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-submitted",
+      "label": "Withdraw the submission",
+      "from": "released",
+      "to": "withdrawn-after",
+      "do": [
+        {
+          "id": "withdrawn-submitted-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{submit.reason}}",
+              "result": "withdrawn"
+            }
+          }
+        },
+        {
+          "id": "withdrawn-submitted-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "sbir.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "reason": "{{submit.reason}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "accept",
+      "label": "Selected for award",
+      "from": "with-agency",
+      "to": "selected",
+      "do": [
+        {
+          "id": "accepted-said",
+          "title": "Write down the answer",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "result_on": "{{answer.result_on}}",
+              "result_note": "{{answer.result_note}}",
+              "result": "selected"
+            }
+          }
+        },
+        {
+          "id": "accepted-told",
+          "title": "Tell the lead and managers the answer",
+          "action": "sbir.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "answer": "Selected for award"
+          }
+        }
+      ]
+    },
+    {
+      "id": "reject",
+      "label": "Not selected",
+      "from": "with-agency",
+      "to": "not-selected",
+      "do": [
+        {
+          "id": "rejected-said",
+          "title": "Write down the answer",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "result_on": "{{answer.result_on}}",
+              "result_note": "{{answer.result_note}}",
+              "result": "not-selected"
+            }
+          }
+        },
+        {
+          "id": "rejected-told",
+          "title": "Tell the lead and managers the answer",
+          "action": "sbir.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "answer": "Not selected"
+          }
+        }
+      ]
+    },
+    {
+      "id": "withdraw-agency",
+      "label": "Withdraw the submission",
+      "from": "with-agency",
+      "to": "withdrawn-after",
+      "do": [
+        {
+          "id": "withdrawn-agency-said",
+          "title": "Say why it was withdrawn",
+          "action": "record.update",
+          "params": {
+            "ref": "{{run.record}}",
+            "set": {
+              "withdrawn_reason": "{{answer.reason}}",
+              "result": "withdrawn"
+            }
+          }
+        },
+        {
+          "id": "withdrawn-agency-told",
+          "title": "Tell the lead and managers it was withdrawn",
+          "action": "sbir.tell",
+          "params": {
+            "ref": "{{run.record}}",
+            "managers": true,
+            "reason": "{{answer.reason}}"
+          }
+        }
+      ]
+    }
+  ]
+}

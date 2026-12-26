@@ -17,7 +17,7 @@ requires), then the base organization, then the overlay last.
 
 [Customizing Nova](customizing.md) says which to write: an overlay for your own organization, a module for a capability
 any organization could install. `overlays/openteams` is the example: a
-software company, about a page of JSON and the SBIR scripts. The overlays shipped
+software company, one file of JSON on document control and the `sbir` module. The overlays shipped
 here are examples. A real overlay lives in its client's own repository.
 
 ## An overlay
@@ -483,10 +483,10 @@ An overlay's `scripts/<name>.py` files are code, held to the same review as a mo
 code hash and digest, a script that differs from the one reviewed is not run, and a policy owner reviews it
 (`nova overlay review`) before another upgrades to it (`nova overlay upgrade`). Each runs in name order as a module of its
 own. They may declare the same tables as a module's code file ([A module's code](#a-modules-code-packpy)), under ids that
-start with the overlay's name (`openteams.sync`, `openteams-guard`; a `STANDINS` key that scripts a skill's reading, `research:<skill id>`, as `research:openteams-sbir-review`). `OUTSIDE` and `UNREAD` (what an agent may read unread)
+start with the overlay's name (`acme.sync`, `acme-guard`; a `STANDINS` key that scripts a skill's reading, `research:<skill id>`, as `research:acme-review`). `OUTSIDE` and `UNREAD` (what an agent may read unread)
 may be declared too, but only as literal tables written out in the file, as a module's pack.py does: they are read from the
 bytes that are hashed, without running them, so a review says what they are before any script runs, and an `UNREAD` may name
-only an action the scripts give themselves (`openteams.sbir-*` in `scripts/sbir_hooks.py` is the example).
+only an action the scripts give themselves.
 `ACTION_PARAMS = {"<overlay>.<verb>": [field specs]}` is read the same way (a literal, never run) and declares the parameters of the
 scripts' own actions (`[]` for one that takes none), so the workflow editor draws a typed form for each and a step is checked against it.
 
@@ -2675,7 +2675,7 @@ below and none other). Everything is optional. These module-level names are pick
 | `STANDINS = {"skill-id": fn(ctx) -> {answer, escalate, reason}}` | deterministic answers, so tests need no model (`ModelGateway(hub, scripted=True)`). `"block:<id>"` answers a prompt block, `"research:<skill id>"` scripts what a step that names `internet` searches and reads before it answers (`fn(ctx) -> {text, calls}`), `"mention"` an agent's reply where it is mentioned (`fn(ctx) -> {body}`; `ctx` is what it was given there: `mention`, `record`, `thread`), and `"chat"` the next move of the research loop (`fn(ctx) -> {text, calls: [{name, args}]}`; `ctx` has the `messages`, the `tools` by name and the `system` prompt) |
 | `UPGRADES = {"id": fn(hub, actor) -> dict \| None}` | what a new version does to what an older one left, each once, in batches (`Hub.run_pack_upgrades`). It runs as Nova (the `hub` actor), and may also propose a change to an agent's profile (`hub.propose_agent_profile`): a policy owner approves it as any other, so an upgrade never puts more in an agent's hands by itself |
 
-**An overlay's stored-data upgrades** live in `scripts/upgrades.py` (an overlay has no pack.py): `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, the same functions and rules as the row above, with ids that start with the overlay's name (`openteams-<id>`). The file is code like the rest of `scripts/`: it is in the overlay's code hash and digest, so a changed one is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it (`nova overlay upgrade`). Each upgrade then runs once, when Nova next starts after `nova overlay upgrade` (the ids done are kept, on the track as `organization.upgrade_applied`), as Nova, in batches if it returns `{"more": True}`; it returns None while what it needs is not in force yet, and runs again at the next approval or start. An overlay installed afresh has nothing an older version left, so none of its upgrades run there. Write each to be safe to run again on records it already made.
+**An overlay's stored-data upgrades** live in `scripts/upgrades.py` (an overlay has no pack.py): `UPGRADES = {"<overlay>-<id>": fn(hub, actor)}`, the same functions and rules as the row above, with ids that start with the overlay's name (`acme-<id>`). The file is code like the rest of `scripts/`: it is in the overlay's code hash and digest, so a changed one is not run until a policy owner reviews it (`nova overlay review`) and another upgrades to it (`nova overlay upgrade`). Each upgrade then runs once, when Nova next starts after `nova overlay upgrade` (the ids done are kept, on the track as `organization.upgrade_applied`), as Nova, in batches if it returns `{"more": True}`; it returns None while what it needs is not in force yet, and runs again at the next approval or start. An overlay installed afresh has nothing an older version left, so none of its upgrades run there. Write each to be safe to run again on records it already made.
 
 **`hub.outside(service_id, base=..., read_env=..., write_env=..., actor=...)`** is how module code (an action, a tick, a
 provider) calls an outside service's JSON API with a credential, and nothing else in Nova does. It gives a client with `get(path,
@@ -2713,12 +2713,12 @@ status: never a field's value, a hidden input or a cookie.
 **`OUTSIDE` and `UNREAD` are literal tables.** Write each out as a dict in pack.py (a table built in code is refused):
 
 ```python
-OUTSIDE = {"openteams-sbir-topic": "the title and description of one solicitation topic and its solicitation, written by the agency"}
-UNREAD = {"openteams.sbir-fill-document": {"params": ["fields", "notes", "gaps", "agent", "by_kind", "outside"],
+OUTSIDE = {"sbir-topic": "the title and description of one solicitation topic and its solicitation, written by the agency"}
+UNREAD = {"sbir.fill-document": {"params": ["fields", "notes", "gaps", "agent", "by_kind", "outside"],
           "words": "writes the analyst agent's answers, as it wrote them, into one chunk of the fields of a submission's documents"}}
 ```
 
-(The openteams overlay's, shortened, from its `scripts/sbir_hooks.py`.)
+(The `sbir` module's, shortened, from `modules/sbir/pack.py`.)
 
 Nova reads them with `ast`, without running the file, from the same bytes that are hashed, because the checks on workflows
 and what owners are shown have to hold where the code is not running (a module whose code has not been reviewed, a plan of an

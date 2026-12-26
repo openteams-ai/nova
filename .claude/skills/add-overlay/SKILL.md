@@ -10,7 +10,7 @@ organization (`base/`) and an overlay. There are no packs. An overlay is one org
 `requires`, and its own members, agents, settings, subjects, portal and scripts. A kind of business is a module (document
 control); an organization is the overlay that requires it.
 
-`overlays/openteams` (a software company with its own SBIR work in its types, workflows and scripts; on `dms`) is the shipped example. A client's overlay normally lives in its own repository; `overlays/` in this
+`overlays/openteams` (a software company that runs SBIR proposals: its groups, access lists, agents and settings, on `dms` and `sbir`) is the shipped example. A client's overlay normally lives in its own repository; `overlays/` in this
 repository holds examples only. Read these before writing anything:
 
 - `docs/customizing.md` §2 (overlays), "A kind of another type", §8 (upgrades)
@@ -111,10 +111,10 @@ An overlay says its own words without replacing a module's type:
 ```json
 {
   "types": {
-    "SbirPackage": {
-      "key": "SBIR",
-      "label": "SBIR submission",
-      "plural": "SBIR submissions"
+    "DocumentPackage": {
+      "key": "BID",
+      "label": "Bid",
+      "plural": "Bids"
     },
     "Document": {
       "key": "DOC"
@@ -123,7 +123,7 @@ An overlay says its own words without replacing a module's type:
 }
 ```
 
-Each type takes `key`, `label`, `plural`, `summary` and `number`, nothing else. A `key` gives records SBIR-1, SBIR-2...:
+Each type takes `key`, `label`, `plural`, `summary` and `number`, nothing else. A `key` gives records BID-1, BID-2...:
 one to eight capitals and digits, the first a letter. A `number` is the pattern of the module's number series (for example `DOC-{seq:04}`). The words of a group are the group's own `name` and `description` in the overlay's `groups`.
 
 ### Groups, schemes and access
@@ -160,8 +160,7 @@ reviewed overlay upgrade retires it and keeps runs, records and history (`nova o
 organization already running them keeps its records and its work under way; stop Nova before that upgrade.
 `docs/overlays.md`, "Handing definitions over to a module".
 
-Say keys and number patterns before the first record: a type keeps the key its records were given. `overlays/openteams`
-(SBIR words for its own `SbirBatch` and `SbirPackage`) shows both; `docs/overlays.md`, "An organization's
+Say keys and number patterns before the first record: a type keeps the key its records were given. `docs/overlays.md`, "An organization's
 words for a module's type", has the refusals. Words in a module's workflows and letters are the module's:
 tell the user about them rather than changing the module as part of the overlay, because that reaches every organization and
 takes a version of its own.
@@ -302,7 +301,7 @@ a changed script is not run until a policy owner reviews it (`nova overlay revie
   and checks that the copy differs only where it means to. A later change to the module then fails the test instead of
   passing unnoticed.
 - If the overlay brings types or replaced workflows, add a test like
-  an overlay test (`tests/test_openteams_sbir.py` is one) that walks its own definitions.
+  an overlay test (`tests/test_openteams_settings.py` is one) that walks its own definitions.
 
 ## 10. Verify before calling it done
 

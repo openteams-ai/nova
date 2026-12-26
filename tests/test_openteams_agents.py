@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from builders.openteams import openteams_org
+from builders.sbir import sbir_org
 from conftest import M
 from nova import pack as packmod
 from nova import public_data, web_access
@@ -46,7 +46,7 @@ def test_both_agents_may_search_the_public_awards_and_papers():
 
 @pytest.fixture
 def team(monkeypatch):
-    h = openteams_org(monkeypatch)
+    h = sbir_org(monkeypatch, OVERLAY)
     sophie = M(h, "sophie")
     for mid in (OTHER_WEB, "plain-agent"):   # two more agents, so the analyst is shown beside others that are not let comment
         h._create_member(sophie, {"id": mid, "kind": "agent", "name": mid, "sponsor": "sophie", "roles": [],

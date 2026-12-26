@@ -1,0 +1,412 @@
+{
+  "remark": [
+    "One month's batch of new solicitation topics (SBIR and STTR ones, for instance): a controlled document of the organization's SBIR",
+    "document space, kept in the Topics folder of its month's folder (December 2026 / Topics), whose text is its own Word file, read and",
+    "edited in the office editor. The analyst agent's review is",
+    "written into it as soon as the agent has drafted it, under a note that no person has checked it; the lead keeps it (the note then",
+    "says who kept it), asks for another draft (which replaces it, the first staying in the History) or drops it (the file is then the",
+    "month's topics alone). When the batch closes the month's summary (the month, how many new topics, their programs and what people",
+    "decided) is put in right after the note. The same document holds a table of the month's topics (the workflow writes it with",
+    "sbir.write-table): a row for each topic, the analyst's fit, recommendation and reason once the lead kept its review, an",
+    "Assignee drop-down the lead picks for each topic to pursue (a person in the SME group; each becomes a submission) and, once",
+    "accepted, each submission's key. The topics field is Nova's own copy of what was collected, written by the workflow alone and shown",
+    "nowhere: the analyst, the submissions and the summary read it, the table in the Word document is what people work in, and the",
+    "workflow reads the Assignee drop-downs back into it (sbir.read-assignees) when the lead accepts.",
+    "The batch is made by the monthly workflow (sbir-monthly), filled by the clock's collection (or from an export a person",
+    "attaches), reviewed by the analyst agent and the lead, and released, signed by the lead, when the batch closes: accepted, rejected,",
+    "with no new topics, or closed without topics. It is a draft while the analyst and the lead work, and nothing leaves released.",
+    "Where it is in that work is the step or task that is open (the workflow's stops), not a status: its status is the controlled",
+    "document's, draft or released. Every word a solicitation says in it is written by a stranger: people read it, an agent is only ever",
+    "shown it through this module's provider. Its data class is documents, as every controlled document's, and the SBIR document space is",
+    "private (see DocumentSpace): only the SBIR roles and who the space lists see a batch, in the tree, in a search or by key.",
+    "extends: a kind of Document: its lifecycle, data class and access are the document's; it names its own workflow, over the same states",
+    "owner: a document space, or the document folder it sits in (its parent): the document's owners it keeps",
+    "show: the document's number, revision, training and review fields do nothing here: a batch's words are its Word file",
+    "made_by: only its workflow makes one (sbir-monthly): Start and a folder's + never offer it, so it is never made bare, skipping the workflow and its template",
+    "layout: a record, as any controlled document's: the Word file, with its table of topics, is shown and edited in the office editor while the batch is a draft, and read only once it is released"
+  ],
+  "id": "SbirBatch",
+  "extends": "Document",
+  "owner": ["DocumentSpace", "DocumentFolder"],
+  "key": "SBIRB",
+  "label": "SBIR batch",
+  "plural": "SBIR batches",
+  "order": 50,
+  "layout": "record",
+  "made_by": {
+    "workflow": "sbir-monthly",
+    "says": "the workflow Check for new topics opens each month's batch"
+  },
+  "title": "{title}",
+  "workflow": {
+    "id": "sbir-batch",
+    "when": "record.status == 'draft'"
+  },
+  "lifecycle": {
+    "remark": [
+      "A document's moves a batch never makes, so its page and boards never offer or name them: it is released by its own workflow",
+      "(Release with its package), never sent for review, revised, discarded or proposed for superseding (the check below refuses each",
+      "too). Cancelled work leaves a draft batch a draft."
+    ],
+    "transition": [
+      {
+        "label": "Send for review",
+        "drop": true
+      },
+      {
+        "label": "Revise",
+        "drop": true
+      },
+      {
+        "label": "Discard draft",
+        "drop": true
+      },
+      {
+        "label": "Propose superseding it",
+        "drop": true
+      }
+    ],
+    "abandoned": {
+      "draft": "draft"
+    }
+  },
+  "summary": "A month's new solicitation topics: its Word document holds a table of the topics (who each one is assigned to), the month's summary and the analyst's review.",
+  "signature": [
+    {
+      "remark": "A batch is closed by its lead, never read and understood by anyone: the lead's decision at its close signs \"I close this month's batch\" (its workflow's gates).",
+      "meaning": "I have read and understood this document",
+      "drop": true
+    }
+  ],
+  "check": [
+    {
+      "remark": "code: a released batch is the month's record: it is never revised, sent back or superseded, and a draft one is never discarded",
+      "code": "sbir.final-once-released"
+    }
+  ],
+  "field": [
+    {
+      "name": "parent",
+      "target": ["DocumentFolder"],
+      "help": "the document folder the batch is in (its owner): its month's Topics folder"
+    },
+    {
+      "name": "file",
+      "label": "Topics, summary and review",
+      "attach": false,
+      "help": "the batch's Word document: the month's topics as a table (the analyst's fit, recommendation and reason once its review is kept, an Assignee to choose for each topic to pursue, and each submission's key once the batch is accepted), the analyst agent's review under a note that says who drafted it and who kept it, and, once the batch closes, the month's summary right after that note. Open it to read it, or to edit it and choose who each topic goes to, while the batch is a draft"
+    },
+    {
+      "name": "keeper",
+      "label": "Owner",
+      "roles": ["sbir-lead"],
+      "help": "who keeps the review and assigns the topics (in the table of the Word document): taken from the organization's settings when the batch is made"
+    },
+    {
+      "name": "effective",
+      "label": "Released on",
+      "help": "the day the batch closed"
+    },
+    {
+      "name": "number",
+      "show": false
+    },
+    {
+      "name": "revision",
+      "show": false
+    },
+    {
+      "name": "template",
+      "show": false
+    },
+    {
+      "name": "change_summary",
+      "show": false
+    },
+    {
+      "name": "trainees",
+      "show": false
+    },
+    {
+      "name": "training_days",
+      "show": false
+    },
+    {
+      "name": "review_by",
+      "show": false
+    },
+    {
+      "name": "review_asked",
+      "show": false
+    },
+    {
+      "name": "revise_asked",
+      "show": false
+    },
+    {
+      "name": "returned_because",
+      "show": false
+    },
+    {
+      "name": "obsolete_reason",
+      "show": false
+    },
+    {
+      "name": "discarded_because",
+      "show": false
+    },
+    {
+      "name": "made_from",
+      "show": false
+    },
+    {
+      "name": "made_from_version",
+      "show": false
+    },
+    {
+      "name": "period",
+      "label": "Month",
+      "by": "workflow",
+      "max_length": 7,
+      "help": "the month the batch was opened for (2026-12)"
+    },
+    {
+      "name": "run",
+      "label": "Run in the month",
+      "type": "number",
+      "min": 0,
+      "by": "workflow",
+      "show": false,
+      "help": "0 for the month's first batch, then 1, 2 ... for each further run the same month (December 2026-1)"
+    },
+    {
+      "name": "narrowed_to",
+      "label": "Narrowed to",
+      "type": "string",
+      "by": "workflow",
+      "max_length": 400,
+      "help": "the agencies, programs and words the organization follows, as they were applied when the topics were read: a topic outside them is not in the batch"
+    },
+    {
+      "name": "topic_count",
+      "label": "New topics found",
+      "type": "number",
+      "min": 0,
+      "by": "workflow"
+    },
+    {
+      "name": "programs",
+      "label": "Programs",
+      "type": "string",
+      "by": "workflow",
+      "max_length": 120,
+      "show": "record.programs != null and record.programs != ''",
+      "help": "the programs the topics belong to (SBIR, STTR), written when the batch closes"
+    },
+    {
+      "name": "left_out",
+      "label": "Left out (already in an earlier batch, or over the limit)",
+      "type": "number",
+      "min": 0,
+      "by": "workflow",
+      "help": "topics that matched but were left out: an earlier batch already held them, or the batch was full"
+    },
+    {
+      "remark": "show: Nova's own copy of the month's topics, written by the collection, the kept review and the accepting alone; people read and assign the topics in the table of the batch's Word document",
+      "name": "topics",
+      "label": "New topics",
+      "type": "table",
+      "max_rows": 200,
+      "by": "workflow",
+      "show": false,
+      "help": "what was collected this month, a row for each topic, with the analyst's fit and reason once its review is kept and, once the batch is accepted, who each topic went to and its submission",
+      "column": [
+        {
+          "name": "topic_number",
+          "label": "Topic",
+          "row_key": true,
+          "by": "workflow",
+          "max_length": 60
+        },
+        {
+          "name": "title",
+          "label": "Title",
+          "by": "workflow",
+          "max_length": 300
+        },
+        {
+          "name": "fit",
+          "label": "Fit",
+          "type": "choice",
+          "choices": ["strong", "possible", "weak"],
+          "by": "workflow",
+          "help": "the analyst's assessment of the topic against what the company's controlled documents show it has done, once its review is kept"
+        },
+        {
+          "name": "pursue",
+          "label": "Recommended",
+          "type": "boolean",
+          "by": "workflow",
+          "help": "whether the analyst recommended the topic, once its review is kept"
+        },
+        {
+          "name": "reason",
+          "label": "Why",
+          "type": "text",
+          "by": "workflow"
+        },
+        {
+          "name": "asks",
+          "label": "What it asks for",
+          "type": "text",
+          "by": "workflow",
+          "help": "what the topic asks for, as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "matches",
+          "label": "Past work that matches",
+          "type": "text",
+          "by": "workflow",
+          "help": "the past work of the company that matches the topic, by document key, as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "angle",
+          "label": "The angle",
+          "type": "text",
+          "by": "workflow",
+          "help": "the angle the company could take, as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "missing",
+          "label": "What is missing",
+          "type": "text",
+          "by": "workflow",
+          "help": "what the company's documents or the topic's text do not show, as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "rules_out",
+          "label": "What could rule us out",
+          "type": "text",
+          "by": "workflow",
+          "help": "what the topic itself says could rule a company out (a research partner, a clearance, restricted data), as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "award",
+          "label": "Award and time left",
+          "type": "text",
+          "by": "workflow",
+          "help": "the award's size and the time left, where the topic gives them, as the analyst assessed it, once its review is kept"
+        },
+        {
+          "name": "assignee",
+          "label": "Assignee",
+          "type": "member",
+          "roles": ["sbir-sme"],
+          "help": "who the topic went to when the batch was accepted, as the Word document's Assignee drop-down chose it: a person in the SME group"
+        },
+        {
+          "name": "submission",
+          "label": "Submission",
+          "type": "reference",
+          "target": ["SbirPackage"],
+          "by": "workflow",
+          "help": "the submission made for the topic when the batch was accepted"
+        },
+        {
+          "name": "agency",
+          "label": "Agency",
+          "by": "workflow",
+          "max_length": 80
+        },
+        {
+          "name": "branch",
+          "label": "Branch",
+          "by": "workflow",
+          "max_length": 120
+        },
+        {
+          "name": "program",
+          "label": "Program",
+          "by": "workflow",
+          "max_length": 20
+        },
+        {
+          "name": "phase",
+          "label": "Phase",
+          "by": "workflow",
+          "max_length": 40
+        },
+        {
+          "name": "close_date",
+          "label": "Closes",
+          "type": "date",
+          "by": "workflow"
+        },
+        {
+          "name": "link",
+          "label": "Topic page",
+          "by": "workflow",
+          "max_length": 400,
+          "help": "the address the agency gave for the topic"
+        },
+        {
+          "name": "solicitation_number",
+          "label": "Solicitation",
+          "by": "workflow",
+          "max_length": 80
+        }
+      ]
+    },
+    {
+      "remark": "show: the collector's count: said only once a read has failed",
+      "name": "fetch_failures",
+      "label": "Failed reads in a row",
+      "type": "number",
+      "min": 0,
+      "by": "workflow",
+      "show": "record.fetch_failures != null and record.fetch_failures > 0"
+    },
+    {
+      "name": "fetch_error",
+      "label": "Why the topics were not read",
+      "type": "text",
+      "by": "workflow",
+      "show": true,
+      "help": "said in words when SBIR.gov could not be read three times in a row: attach the month's export instead"
+    },
+    {
+      "name": "export",
+      "label": "The month's export",
+      "type": "attachment",
+      "accept": ["json", "csv"],
+      "help": "when the API does not answer: the file the Download button on SBIR.gov's topic search (www.sbir.gov/topics) gives (a CSV with a topic on each row; JSON in the API's shape also reads). Attach it, then choose Load the export. Attached before the topics are collected, it is read in place of SBIR.gov: the way in for a topic SBIR.gov does not list yet"
+    },
+    {
+      "remark": "show: the collector's own copy, kept on the record for checking the month later; not a thing a reader needs on the page",
+      "name": "snapshot",
+      "label": "What was read",
+      "type": "attachment",
+      "accept": ["json"],
+      "by": "workflow",
+      "show": false,
+      "help": "the solicitations and topics kept, as they were read, so the month can be checked later"
+    },
+    {
+      "remark": "show: the same words are at the end of the batch's Word document, where people read and correct them; this copy says which topic each part is about, for the topic's submission",
+      "name": "research",
+      "label": "What was found on the web",
+      "type": "attachment",
+      "accept": ["json"],
+      "by": "workflow",
+      "show": false,
+      "help": "what the researcher agent found on the web about each topic, as it was written into the Word document, by topic"
+    },
+    {
+      "name": "outcome",
+      "label": "What the batch ended with",
+      "type": "text",
+      "by": "workflow",
+      "show": true
+    }
+  ]
+}

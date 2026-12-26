@@ -52,7 +52,7 @@ restart. What still needs a file, or the command line, is listed after the table
 | Access | `/settings/access` | who may do what, by person and by group, read only. Change a scheme's lists on its record type's **Access** tab, and a workflow's Start and exit lists on the workflow's |
 | Where data goes | `/settings/data-location` | the law the organization works under, the models off the premises each agent may use (stop, replace, files), and what each agent reads the internet with, whether it answers mentions, and the addresses agents with internet access may read |
 | Frames | `/settings/frames` | the context every agent is given, from the organization's Frames registry (below). Shown once Nova has one |
-| Your overlay's own settings | `/settings/declared/<key>` | the groups of settings the overlay declares (openteams: SBIR work: the default lead, the space and the names of a month's folders) |
+| Your overlay's and its modules' own settings | `/settings/declared/<key>` | the groups of settings they declare (the `sbir` module: SBIR work: the default lead, the space and the names of a month's folders) |
 | Connections (MCP) | `/settings/connections` | which MCP servers are switched on, and tokens for clients |
 
 A scheme's lists, a workflow's lists, the organization's lists (policy owner, member admin, break glass), the law, the overlay's own
@@ -103,7 +103,7 @@ Nova's: `overlays/` here holds examples, which you can read and copy:
 
 | Overlay (in `overlays/`) | What it is |
 |---|---|
-| `openteams` | a company that builds and supports open-source software, for now with SBIR opportunities of its own ([docs/openteams-sbir.md](openteams-sbir.md)) and the agencies they come from, its people and its SBIR analyst agent (on hosted Opus, a web agent that only drafts). It runs on document control (`dms`); relationships were left out of it for now |
+| `openteams` | a company that builds and supports open-source software, for now with its SBIR proposals and nothing else: its groups, who may do what, its three SBIR agents and what they look for. It runs on document control (`dms`) and the `sbir` module ([docs/sbir.md](sbir.md)); relationships were left out of it for now |
 
 This is a complete overlay (`northside/pack.json`, in your own repository). `requires` lists the modules this organization
 runs (id and least version), installed first, and `Client` is a type of its own (`northside/types/Client.json`):
@@ -535,7 +535,7 @@ placeholder over the draft. If it fails, it falls to a state for a person only w
 the person who gets it is shown what the agent wrote and can send it by hand. It is listed to the policy owners who approve
 the workflow, and wherever owners approve a module or the overlay: the module's page on the web, `nova module review`,
 `nova module plan` and `nova overlay review` show them before anyone signs, and install and upgrade say them again. The
-openteams example overlay writes each SBIR draft and redraft into the record's own Word file with one (a person then keeps it, asks again or drops it).
+`sbir` module writes each draft and redraft of a month's review into the record's own Word file with one (a person then keeps it, asks again or drops it).
 
 An overlay or module that breaks the rule is refused when it is loaded, saying why: a web agent whose groups write, administer or start a
 workflow, or whose profile has `direct_writes`; work given to it that does not lead its draft to a person; an
@@ -996,7 +996,8 @@ another firm in the same trade is another overlay on the same module.
 Examples to read first:
 
 - `modules/dms` is a capability any organization can install.
-- `overlays/openteams` is a company's overlay over the wiki and its own SBIR types, workflows and scripts.
+- `modules/sbir` is a line of work that builds on another module: SBIR proposals, on document control. It names the groups it needs and brings none.
+- `overlays/openteams` is a company's overlay on both: its groups, access lists, agents and settings, in one `pack.json`.
 - `tests/packs/neutral` is a minimal one (a boatyard) with its own workflows, agents and skills. It is a test
   fixture: an organization with no base organization under it.
 

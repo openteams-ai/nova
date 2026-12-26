@@ -1,13 +1,17 @@
 """No test depends on a client's overlay: only the files that leave the repository with it name it. A test of the core or
-of a module runs on an invented organization (tests/packs), so it stays when the overlay goes."""
+of a module runs on an invented organization (tests/packs), so it stays when the overlay goes. A programme (SBIR) is named by
+the tests of its own module too, and by no other test."""
 import re
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
-NAMED = re.compile(r"openteams|sbir", re.I)
+CLIENT, PROGRAMME = re.compile(r"openteams", re.I), re.compile(r"sbir", re.I)
 
 # the overlay's own tests, helpers and data: they leave with it
-LEAVE_WITH_IT = ("test_openteams*.py", "openteams_*", "builders/openteams.py", "builders/sbir_standin.py")
+LEAVE_WITH_IT = ("test_openteams*.py", "openteams_*")
+
+# the sbir module's own tests, helpers and test organization: they stay, and name the programme but no client
+OF_THE_MODULE = ("test_sbir*.py", "sbir_people.py", "builders/sbir*.py", "packs/dunmarrow/**/*")
 
 # Allowed text, taken out of a line before it is looked at: the repository's address on GitHub, and a folder of the
 # marketing material that a test of the video pipeline loads (marketing/videos/fixtures/).
@@ -21,25 +25,27 @@ def _files(patterns) -> set:
     return {f for pattern in patterns for f in TESTS.glob(pattern)}
 
 
-def named_in(folder: Path, skip: set) -> list:
-    """``file:line`` of every line under ``folder`` that names the overlay, in the files not in ``skip``."""
+def named_in(folder: Path, skip: set, module: set = frozenset()) -> list:
+    """``file:line`` of every line under ``folder`` that names the client or the programme, in the files not in ``skip``; in a file
+    of ``module``, only the client."""
     found = []
     for path in sorted(folder.rglob("*")):
         if not path.is_file() or path in skip or "__pycache__" in path.parts:
             continue
         name = path.relative_to(folder).as_posix()
-        if NAMED.search(name):
+        said = lambda words: CLIENT.search(words) or (path not in module and PROGRAMME.search(words))   # noqa: E731, B023
+        if said(name):
             found.append(name)
         for n, line in enumerate(path.read_bytes().decode("utf-8", "replace").splitlines(), 1):
             for text in ALLOWED_TEXT:
                 line = line.replace(text, "")
-            if NAMED.search(line):
+            if said(line):
                 found.append(f"{name}:{n}")
     return found
 
 
 def test_no_test_that_stays_names_the_client_overlay():
-    found = named_in(TESTS, _files(LEAVE_WITH_IT) | _files(ALLOWED_FILES))
+    found = named_in(TESTS, _files(LEAVE_WITH_IT) | _files(ALLOWED_FILES), _files(OF_THE_MODULE))
     assert not found, "these name a client overlay; use an invented organization of tests/packs:\n" + "\n".join(found)
 
 
@@ -48,3 +54,4 @@ def test_the_check_sees_a_name_in_a_line_and_in_a_file_name_and_lets_the_allowed
     (tmp_path / "sbir_table.json").write_text("{}\n")
     assert named_in(tmp_path, set()) == ["a.py:1", "a.py:3", "sbir_table.json"]
     assert named_in(tmp_path, {tmp_path / "a.py"}) == ["sbir_table.json"]
+    assert named_in(tmp_path, set(), {tmp_path / "a.py", tmp_path / "sbir_table.json"}) == ["a.py:1"]   # the module's own: no client

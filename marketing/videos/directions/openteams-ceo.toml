@@ -20,7 +20,7 @@ ack = ["sarah", "ethan", "chloe", "sophie", "daniel"]
 # dev is left to the build: a rehearsal skips passphrases; the final take must not be in dev mode (D2 of #173)
 
 # The nested strip (DIRECTIONS.md, "A nested strip"): the monthly check, its batch and a submission, each level with its
-# workflow's own state labels (overlays/openteams/workflows), on the happy path.
+# workflow's own state labels (modules/sbir/workflows), on the happy path.
 track = [
   {name = "Monthly check", stages = ["The month began", "Batch opened"]},
   {name = "Batch", stages = ["Collecting topics", "Waiting for the export", "Being reviewed", "Deciding on the draft", "Assigning topics", "Released"]},
@@ -100,7 +100,7 @@ between = "One core. Document control is a module. SBIR is one overlay."
 reveal = [2, 4, 4, 5, 6, 7, 7, 7]     # a row, then its three short words, then the other rows
 between_at = 8
 
-# The whole workflow, every state of its three workflows (overlays/openteams/workflows), before the walk through it.
+# The whole workflow, every state of its three workflows (modules/sbir/workflows), before the walk through it.
 [scene.3.card]
 kind = "workflow"
 title = "SBIR proposals: the whole workflow"
@@ -148,7 +148,7 @@ prep = [
   {click = "Start work", dialog = true, once = true},
   {click = "Check for new topics", dialog = true, once = true},
   {click = "css=dialog[open] button.primary", nav = true, once = true},
-  {goto = "/workflows/openteams-sbir-monthly"},
+  {goto = "/workflows/sbir-monthly"},
 ]
 steps = [
   {at = 1, stage = "The month began", level = "Monthly check"},
@@ -156,7 +156,7 @@ steps = [
   {at = 1, box = 1, on = "row=On schedule"},
   {at = 2, after = true, unbox = "all"},
   {at = 3, lower = ""},   # the prompt fills the page: nothing over it
-  {at = 3, goto = "/define/skills/openteams-sbir-review"},
+  {at = 3, goto = "/define/skills/sbir-review"},
   {at = 3, box = 2, on = "css=main pre", most = 460, place = "below"},
   {at = 4, unbox = "all"},
   {at = 4, box = 3, on = "css=tr#v1"},
@@ -324,7 +324,7 @@ steps = [
 ]
 
 # The template's own workflow (modules/dms/workflows/dms-template.json), and what starts it: the solicitation's watched page
-# (overlays/openteams/workflows/dms-page-changed.json). The next scene walks it on the real pages.
+# (modules/sbir/workflows/sbir-page-changed.json). The next scene walks it on the real pages.
 [scene.10.card]
 kind = "workflow"
 title = "The submission template: its own workflow"
@@ -412,7 +412,7 @@ steps = [
 # Off camera, before Sophie: the change is proposed as Sarah, through the setup server's propose_change (the chat's tool). The
 # Tapas chat is shown as a card, built in three steps; then the live proposed version, and Sophie approves it.
 prep = [
-  {propose = {member = "sarah", kind = "workflow", id = "openteams-sbir-submission", note = "Add a page-limit check by the SBIR lead before the submission goes to management.", patch_json = '{"states": [{"id": "page-check", "label": "Checking page limits", "tone": "attention", "work": [{"id": "check-pages", "title": "Check the page limits", "kind": "gate", "signer": "person", "meaning": "I have checked the documents against the page limits", "unsigned": ["over-limit"], "say_why": ["over-limit"], "instructions": "Read the solicitation page limits and check each document of the package against them before it goes to management."}]}], "edges": {"to-management": {"to": "page-check"}}, "add_edges": [{"id": "pages-ok", "label": "Page limits are met", "from": "page-check", "to": "review"}, {"id": "over-limit", "label": "Over the page limits", "from": "page-check", "to": "drafting"}]}'}},
+  {propose = {member = "sarah", kind = "workflow", id = "sbir-submission", note = "Add a page-limit check by the SBIR lead before the submission goes to management.", patch_json = '{"states": [{"id": "page-check", "label": "Checking page limits", "tone": "attention", "work": [{"id": "check-pages", "title": "Check the page limits", "kind": "gate", "signer": "person", "meaning": "I have checked the documents against the page limits", "unsigned": ["over-limit"], "say_why": ["over-limit"], "instructions": "Read the solicitation page limits and check each document of the package against them before it goes to management."}]}], "edges": {"to-management": {"to": "page-check"}}, "add_edges": [{"id": "pages-ok", "label": "Page limits are met", "from": "page-check", "to": "review"}, {"id": "over-limit", "label": "Over the page limits", "from": "page-check", "to": "drafting"}]}'}},
   {goto = "/"},
   {card = ["The Tapas chat", "Sarah: Add a page-limit check by the SBIR lead before the submission goes to management."]},
 ]
@@ -420,7 +420,7 @@ steps = [
   {at = 1, lower = "Whitepaper: Ops, versioned and approved"},
   {at = 2, card = ["The Tapas chat", "Sarah: Add a page-limit check by the SBIR lead before the submission goes to management.", "Drafted over MCP as a change to the SBIR submission workflow: a proposal, waiting for a second policy owner."]},
   {at = 3, uncard = true},
-  {at = 3, goto = "/workflows/openteams-sbir-submission"},
+  {at = 3, goto = "/workflows/sbir-submission"},
   {at = 3, lower = ""},
   {at = 3, scroll = "css=tr#v2"},
   {at = 3, box = 3, on = "css=.card:has(> h3:text-is('What changes for agents')) > ul", most = 130, place = "below"},
