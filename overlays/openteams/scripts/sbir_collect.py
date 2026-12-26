@@ -2,10 +2,10 @@
 (``from_export``, used by the batch's ``loaded`` edge and its guard), and written on the batch.
 
 The tick is the only place that reaches SBIR.gov, and it runs outside any database transaction (``Engine._module_ticks``):
-a workflow's actions run inside one, so none of them calls out. An outside error never raises out of it: a failed read is
-counted on the batch and tried again at the next tick, and after three in a row the batch says so in words
-(``fetch_error``), which ends its wait and asks the lead for the month's export. What is read so far is kept between ticks
-(the ``sbir_collect`` setting), a page at a time."""
+a workflow's actions run inside one, so none of them calls out. The website's file of topics is asked for first, then the
+public API. An outside error never raises out of it: a try in which neither answered is counted on the batch and made again
+later, and after three in a row the batch says in words what each of the two said (``fetch_error``), which ends its wait and
+asks the lead for the month's export. What is read so far is kept between ticks (the ``sbir_collect`` setting), a page at a time."""
 
 import types
 import json
@@ -110,8 +110,8 @@ def from_export(hub, batch: dict) -> dict:
         raise ValueError("the attached export has a shape Nova cannot read: export JSON or CSV from SBIR.gov again") from None
     if not built["rows"]:
         raise ValueError("The export holds no new topics for the agencies, programs and words the organization follows"
-                         + (f" ({built['left_out']} matched, and an earlier batch has them or this one is full)" if built["left_out"] else "")
-                         + ". Attach another export, or choose Close without topics.")
+                         + (f" ({built['left_out']} matched, and another batch has them already)" if built["left_out"] else "")
+                         + ". Attach another export, or choose Release without topics.")
     return built
 
 
@@ -160,18 +160,23 @@ def snapshot_addresses(hub, batch: dict) -> set:
 
 
 # ---------------------------------------------------------------------------------------------------- the clock's work
-def why(exc) -> str:
-    """A read's failure in words, with nothing the service wrote repeated beyond a few cleaned words."""
+WEBSITE, API = "SBIR.gov's website", "SBIR.gov's public API"     # the two ways in, as a person is told of them
+GET_THE_EXPORT = ("On SBIR.gov's topic search (www.sbir.gov/topics), with the status set to open, choose Download. Attach the file to this "
+                  "batch (the Export field), then choose Load the export.")
+
+
+def why(exc, who: str) -> str:
+    """Why ``who`` (one of the two ways in) was not read, in words, with nothing the service wrote repeated beyond a few cleaned words."""
     from nova import outside
     cf = _lb().config
     if isinstance(exc, outside.RateLimited):
-        return "SBIR.gov is limiting how often Nova may ask"
+        return f"{who} is limiting how often Nova may ask"
     if isinstance(exc, outside.Refused):
         status = getattr(exc, "status", "")
-        return f"SBIR.gov refused the request ({status})" if status else "SBIR.gov refused the request"
+        return f"{who} refused the request ({status})" if status else f"{who} refused the request"
     if isinstance(exc, outside.Blocked):
-        return f"Nova may not reach SBIR.gov: {cf.plain(exc, 160)}"
-    return f"SBIR.gov could not be read: {cf.plain(exc, 160)}"
+        return f"Nova may not reach {who}: {cf.plain(exc, 160)}"
+    return f"{who} could not be read: {cf.plain(exc, 160)}"
 
 
 def too_large(exc) -> bool:
@@ -196,11 +201,18 @@ def _until_of(exc):
     return None
 
 
+def _over(until, instant) -> bool:
+    """Whether a time kept in the cursor (or none) is past."""
+    from datetime import datetime
+    return not until or instant >= datetime.fromisoformat(until)
+
+
 def _failed(hub, batch: dict, state: dict, exc, now) -> dict:
-    """A read that failed. Too big a page: asked again half the size (not a failure, unless it cannot be smaller). A rate limit:
+    """The API's read failed too. Too big a page: asked again half the size (not a failure, unless it cannot be smaller). A rate limit:
     the time the service gave is kept in the cursor and no tick asks before it (not a failure either). Any other failure is
-    counted on the batch and waited out (``BACKOFF``) before the next ask; the third in a row says so in words, which ends the
-    batch's wait. The batch's own three days bound all of it."""
+    counted on the batch and waited out (``BACKOFF``) before the next ask; the third in a row says so in words, what the website
+    said and what the API said, which ends the batch's wait. After a wait the website is asked first again (``csv_asked``): a file
+    that did not come once may well come the next time. The batch's own three days bound all of it."""
     from datetime import timedelta
     cf, ref = _lb().config, f"SbirBatch/{batch['id']}"
     keep = lambda st: _save(hub, {**_load(hub), batch["id"]: st})   # noqa: E731
@@ -212,17 +224,17 @@ def _failed(hub, batch: dict, state: dict, exc, now) -> dict:
     from nova import outside
     if isinstance(exc, outside.RateLimited):
         until = _until_of(exc) or instant + timedelta(minutes=15)
-        keep({**state, "until": until.isoformat()})
+        keep({**state, "until": until.isoformat(), "csv_asked": False})
         return {"batch": ref, "rate_limited_until": until.isoformat()}
     n = int(batch.get("fetch_failures") or 0) + 1
     rec = hub.records.read("SbirBatch", batch["id"])
     change = {"fetch_failures": n}
     if n >= cf.FAILURES:
-        change["fetch_error"] = (f"{why(exc)}. It failed {n} times in a row, so Nova has stopped asking. Attach the month's "
-                                 f"export from SBIR.gov to this batch (the Export field), then choose Load the export.")
+        said = [w for w in (state.get("csv_failed"), why(exc, API)) if w]
+        change["fetch_error"] = f"{'. '.join(said)}. Nova tried {n} times and has stopped asking. {GET_THE_EXPORT}"
         _save(hub, {k: v for k, v in _load(hub).items() if k != batch["id"]})
     else:
-        keep({**state, "until": (instant + timedelta(seconds=BACKOFF[min(n, len(BACKOFF)) - 1])).isoformat()})
+        keep({**state, "until": (instant + timedelta(seconds=BACKOFF[min(n, len(BACKOFF)) - 1])).isoformat(), "csv_asked": False})
     hub.update_record(ACTOR, ref, {**rec, **change})
     return {"batch": ref, "failed": n}
 
@@ -242,9 +254,9 @@ def _attached(hub, batch: dict) -> dict:
 
 
 def _step(hub, cfg: dict, batch: dict, now) -> dict:
-    """One page for one batch: asked, narrowed, kept; the batch is written when every agency has been read. Everything that can
-    fail on what comes back (a reply of the wrong shape included) is inside the one ``try``, so it is counted as any failed read."""
-    from datetime import datetime
+    """One ask for one batch: the website's file, which has every topic, and when it does not come the API's next page, in the same
+    tick; the batch is written when every agency has been read. Everything that can fail on what comes back (a reply of the wrong
+    shape included) is inside a ``try``, so it is counted as any failed read. Between two pages of the API the website is not asked."""
     cf, src = _lb().config, _lb().source
     ref = f"SbirBatch/{batch['id']}"
     agencies = cfg["agencies"] or [""]
@@ -252,14 +264,16 @@ def _step(hub, cfg: dict, batch: dict, now) -> dict:
     state = {**fresh, **(_load(hub).get(batch["id"]) or {})}
     if state.get("agencies") != agencies:   # the organization changed the agencies it follows: read them from the start
         state = fresh
-    if state.get("until") and _instant(hub, now) < datetime.fromisoformat(state["until"]):
+    instant = _instant(hub, now)
+    if not _over(state.get("until"), instant):
         return {"batch": ref, "waiting": state["until"]}
     state.pop("until", None)
-    if not state.get("csv_failed"):   # the website's CSV first: one read has every topic; the API (below) is the second try
+    if not state.get("csv_asked") and _over(state.get("csv_until"), instant):   # never before the time the website itself gave
         try:
             built = build(hub, cfg, batch, src.fetch_export(src.connect_site(hub, cfg, ACTOR), cfg), by_agency=True)
         except Exception as exc:  # noqa: BLE001 - any failure of this route (outside or a file of an odd shape) sends the batch to the API
-            state["csv_failed"] = why(exc)
+            until = _until_of(exc)
+            state.update(csv_asked=True, csv_failed=why(exc, WEBSITE), csv_until=until.isoformat() if until else None)
         else:
             out = write(hub, ACTOR, ref, built)
             _save(hub, {k: v for k, v in _load(hub).items() if k != batch["id"]})
@@ -359,6 +373,5 @@ def act_stop_collecting(engine, run, step, params, actor):
     if batch.get("fetch_error") or batch.get("snapshot"):
         return {"summary": "Nothing more is asked of SBIR.gov for this batch."}
     hub.update_record(actor, ref, {**batch, "fetch_error": (
-        "Nova did not finish reading SBIR.gov within 3 days, so it has stopped asking. Attach the month's export from SBIR.gov "
-        "to this batch (the Export field), then choose Load the export.")})
+        f"Nova did not finish reading SBIR.gov within 3 days, so it has stopped asking. {GET_THE_EXPORT}")})
     return {"summary": "Stopped asking SBIR.gov: the batch waits for an export."}

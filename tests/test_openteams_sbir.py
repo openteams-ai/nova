@@ -407,18 +407,18 @@ class FakeSbir:
 
 class FakeSite:
     """SBIR.gov's website as the hub's outside client sees it (``submit_form``): the topic search's Download button, answered
-    with ``csv`` (bytes recorded in the website's own header style), or refused (a 403) when ``csv`` is None. It records every
-    call."""
+    with ``csv`` (bytes recorded in the website's own header style), or ``fail`` (refused with a 403 unless a test says
+    otherwise) when ``csv`` is None. It records every call."""
 
-    def __init__(self, csv=None):
-        self.csv = csv
+    def __init__(self, csv=None, fail=None):
+        self.csv, self.fail = csv, fail
         self.calls = []
 
     def submit_form(self, page, *, fields=None, button=None, max_bytes=None):
         from nova import outside
         self.calls.append((page, dict(fields or {}), button))
         if self.csv is None:
-            raise outside.Refused(403, "Forbidden")
+            raise self.fail or outside.Refused(403, "Forbidden")
         return 200, {"content-type": "text/csv; charset=utf-8"}, self.csv
 
 
@@ -827,7 +827,7 @@ def test_the_search_asks_for_one_program_only_when_the_organization_follows_exac
     assert src.export_fields({"agencies": [], "programs": ["SBIR", "STTR"]}) == {"status": "Open"}
 
 
-def test_the_website_refusing_sends_the_batch_to_the_api_and_the_csv_is_not_asked_again(firm, monkeypatch):
+def test_the_website_refusing_sends_the_batch_to_the_api_and_the_csv_is_not_asked_between_its_pages(firm, monkeypatch):
     sols = standin_solicitations(firm)
     fake = sbir_gov(firm, monkeypatch, FakeSbir({"DOE": [sols[0], sols[2]]}), agencies=["DOE"])   # the website refuses (no CSV)
     monkeypatch.setattr(firm._lib.config, "PAGE_ROWS", 1)
@@ -839,8 +839,61 @@ def test_the_website_refusing_sends_the_batch_to_the_api_and_the_csv_is_not_aske
     assert len(fake.site.calls) == 1 and [c[0] for c in fake.calls] == ["/solicitations"] and "source" not in out   # the API, in the same tick
     firm._lib.collect.collect(firm, NOON)
     firm._lib.collect.collect(firm, NOON)
-    assert len(fake.site.calls) == 1 and len(fake.calls) == 3                          # the website is not asked again for this batch
+    assert len(fake.site.calls) == 1 and len(fake.calls) == 3                          # the website is not asked between two pages
     assert read(firm, ref)["snapshot"]["blob"] and read(firm, ref)["topics"]
+
+
+def started(h) -> str:
+    """This month's one batch, opened by the lead and waiting for its topics."""
+    h.engine._now = NOON
+    h.engine.start(h.member("priya"), "openteams-sbir-monthly")
+    (b,) = batches(h)
+    return ref_of("SbirBatch", b)
+
+
+def test_a_website_that_failed_once_is_asked_again_after_the_wait_and_its_file_fills_the_batch(firm, monkeypatch):
+    from nova import outside
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(fail=outside.Failed("timed out after 60 s")), agencies=["DOE"])
+    fake.fail = outside.Refused(403, "Forbidden")                     # the API refuses, as it does today
+    ref, collect = started(firm), firm._lib.collect.collect
+    collect(firm, NOON)
+    assert (len(fake.site.calls), len(fake.calls)) == (1, 1) and read(firm, ref)["fetch_failures"] == 1   # one try, both asked
+    fake.site.csv = RECORDED_CSV
+    collect(firm, NOON + timedelta(minutes=4))                        # the wait after a failure holds for the website too
+    assert len(fake.site.calls) == 1
+    out = collect(firm, NOON + timedelta(minutes=6))
+    assert out["source"] == "csv" and (len(fake.site.calls), len(fake.calls)) == (2, 1)
+    got = read(firm, ref)
+    assert got["topic_count"] == 2 and got["fetch_failures"] == 0 and not got.get("fetch_error")
+
+
+def test_a_website_that_says_how_long_to_wait_is_not_asked_before_then(firm, monkeypatch):
+    from nova import clock, outside
+    limit = outside.RateLimited(clock.utc(NOON, firm.engine.zone()) + timedelta(minutes=30))
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(fail=limit), agencies=["DOE"])
+    fake.fail = outside.Failed("down")
+    ref, collect = started(firm), firm._lib.collect.collect
+    collect(firm, NOON)
+    fake.site.csv = RECORDED_CSV
+    collect(firm, NOON + timedelta(minutes=6))                        # the API alone: the website said half an hour
+    assert (len(fake.site.calls), len(fake.calls)) == (1, 2) and read(firm, ref)["fetch_failures"] == 2
+    collect(firm, NOON + timedelta(minutes=37))
+    assert (len(fake.site.calls), len(fake.calls)) == (2, 2) and read(firm, ref)["topic_count"] == 2
+
+
+def test_when_neither_answers_the_lead_is_told_what_each_said_and_how_to_get_the_file(firm, monkeypatch):
+    from nova import outside
+    fake = sbir_gov(firm, monkeypatch, site=FakeSite(b"<html>maintenance</html>"))
+    fake.fail = outside.Refused(403, "Forbidden <b>at the edge</b>")
+    ref = started(firm)
+    for n in range(3):
+        firm._lib.collect.collect(firm, NOON + timedelta(hours=n))
+    assert len(fake.site.calls) == 3
+    assert read(firm, ref)["fetch_error"] == (
+        "SBIR.gov's website could not be read: its Download button did not give a file of topics. SBIR.gov's public API refused the "
+        "request (403). Nova tried 3 times and has stopped asking. On SBIR.gov's topic search (www.sbir.gov/topics), with the status set "
+        "to open, choose Download. Attach the file to this batch (the Export field), then choose Load the export.")
+    assert item_for(firm, run_of(firm, ref, "openteams-sbir-batch"), "load")          # and the lead has the work
 
 
 def test_a_csv_that_is_not_a_topic_export_is_a_failed_route_not_a_batch(firm, monkeypatch):
@@ -1007,7 +1060,9 @@ def test_loading_is_refused_in_words_with_no_export_or_one_that_is_not_one_or_ha
     attach(firm, ref, b"[ not json")
     assert "does not read as JSON" in refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded"))[0]
     attach(firm, ref, json.dumps([{**standin_solicitations(firm)[0], "program": "Other"}]).encode())
-    assert "no new topics" in refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded"))[0]
+    why = refused(lambda: decide(firm, "priya", ref, "openteams-sbir-batch", "load", "loaded"))[0]
+    edges = {e["label"] for e in json.loads((OVERLAY / "workflows" / "openteams-sbir-batch.json").read_text())["edge"]}
+    assert "no new topics" in why and why.endswith("choose Release without topics.") and "Release without topics" in edges   # the choice by its name
     assert read(firm, ref).get("topic_count") is None and run_of(firm, ref, "openteams-sbir-batch")["status"] == "running"   # nothing was written
     decide(firm, "priya", ref, "openteams-sbir-batch", "load", "close", reason="Nothing to read this month.")
     b = read(firm, ref)
