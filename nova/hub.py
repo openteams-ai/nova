@@ -1932,6 +1932,7 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
         if self.pack:
             self.pack.skills_fn = self.skills_now
             self.pack.actions_fn = self.own_action_keys
+            self.pack.own_params_fn = self.own_action_params
             self.pack.types_fn = self.type_ids
             self.pack.made_fn = self._made_rows
         if hasattr(self.records, "subject_fn"):
@@ -11738,6 +11739,13 @@ class Hub(CatalogMixin, CredentialsMixin, OutboxMixin, MovesMixin, ActivityMixin
     def own_action_keys(self) -> set[str]:
         """The own actions in force, as a workflow step names them (``own.<id>``)."""
         return {actionsmod.PREFIX + aid for aid in self.db.action_versions.distinct("action_id", {"status": "active"})}
+
+    def own_action_params(self, key: str) -> list[dict] | None:
+        """The parameters the own action ``own.<id>`` declares (its version in force), or None when none is in force."""
+        try:
+            return self.action(key[len(actionsmod.PREFIX):])[0].params
+        except NotFound:
+            return None
 
     def _own_action_problems(self, wf: wfmod.Workflow) -> list[str]:
         """A step that names an own action: the action is in force (``Pack.knows_action`` says it is not), it works on the

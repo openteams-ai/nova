@@ -158,6 +158,19 @@ def param_literal_problem(spec: dict, value) -> str | None:
     return f"{spec.get('name')} is {want}, not {value!r}"
 
 
+def given_problem(spec: dict, value) -> str | None:
+    """Why the run would refuse a literal ``value`` for an own action's parameter (in words), or None: judged by
+    :func:`coerce`, as the run judges it, so what it would take ("5" for a number) is not refused here. A value that holds
+    ``{{`` is filled in when the step runs, and a choice whose list the run holds is judged there."""
+    if "{{" in str(value) or spec.get("choices_from"):
+        return None
+    try:
+        coerce([spec], {spec["name"]: value})
+    except FieldError as exc:
+        return "; ".join(exc.problems)
+    return None
+
+
 MAX_FROM_RUN = 200  # the fields a task asks from what its run holds (``fields_from``), at most
 
 

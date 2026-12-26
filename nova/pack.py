@@ -145,6 +145,7 @@ class Pack:
     digest: str = ""                 # of every file in the module (a definition by what it says, other files by their bytes): what a second policy owner reviews
     byte_digest: str = ""            # the digest as it was taken before definitions were JSON: every file by its bytes
     actions_fn: object = None        # set by the hub: the ``own.<id>`` actions in force (written in Nova, under change control)
+    own_params_fn: object = None     # set by the hub: an own action's declared parameters (None: it is not in force)
     skills_fn: object = None         # set by the hub: the skills the organization runs now (under change control)
     types_fn: object = None          # set by the hub: the record types the organization has now
     requires: list = field(default_factory=list)  # modules this one builds on (a type of its points at a Document)
@@ -351,6 +352,8 @@ class Pack:
         from .engine import CORE_ACTION_OPEN, CORE_ACTION_PARAMS
         if action in CORE_ACTION_PARAMS:
             return CORE_ACTION_PARAMS[action], action in CORE_ACTION_OPEN
+        if action.startswith("own.") and self.own_params_fn:
+            return self.own_params_fn(action), False
         got = self.action_params.get(action)
         return (got, False) if isinstance(got, list) else (None, False)
 
@@ -358,7 +361,8 @@ class Pack:
         """What a step gives its action that the action's declared parameters refuse: a name it does not have, one it
         needs and is not given, a literal of the wrong type. A value that holds ``{{...}}`` is filled in when the step runs
         and passes. An action that declares nothing is not checked."""
-        from .fields import param_literal_problem
+        from .fields import given_problem, param_literal_problem
+        literal_problem = given_problem if (step.action or "").startswith("own.") else param_literal_problem
         specs, is_open = self.action_param_specs(step.action) if step.action else (None, False)
         if specs is None:
             return []
@@ -371,18 +375,21 @@ class Pack:
                     problems.append(f"{where}: {step.action} has no parameter {k!r} (parameters: "
                                     f"{', '.join(by_name) or 'none'})")
         for sp in specs:
-            if sp.get("required") and sp["name"] not in params:
+            if sp.get("required") and sp["name"] not in params and sp.get("default") is None:
                 problems.append(f"{where}: {step.action} needs its parameter {sp['name']!r}: {sp.get('label') or sp['name']}")
         for k, v in params.items():
-            why = param_literal_problem(by_name[k], v) if k in by_name else None
+            why = literal_problem(by_name[k], v) if k in by_name else None
             if why:
                 problems.append(f"{where}: {step.action}: {why}")
         return problems
 
+    def known_actions(self) -> str:
+        """Every action a step may name, in a list for a message: the core's, the parts' and the own ones in force."""
+        from .engine import CORE_ACTIONS
+        return ", ".join(sorted({*CORE_ACTIONS, *self.actions, *(self.actions_fn() if self.actions_fn else ())}))
+
     def check_workflow(self, wf) -> list[str]:
         """Pack-level checks of a parsed workflow (groups, skills, actions, schemes exist)."""
-        from .engine import CORE_ACTIONS
-
         problems = []
         roles = self.role_ids()
         classes = {dc["id"] for dc in self.all_data_classes()}
@@ -400,8 +407,7 @@ class Pack:
                             f"it)")
         for s in getattr(wf, "on_cancel", None) or []:
             if s.action and not self.knows_action(s.action):
-                known = sorted(set(CORE_ACTIONS) | set(self.actions))
-                problems.append(f"on_cancel {s.id}: there is no action {s.action!r} (actions: {', '.join(known)})")
+                problems.append(f"on_cancel {s.id}: there is no action {s.action!r} (actions: {self.known_actions()})")
             problems += self._param_problems(s, f"on_cancel {s.id}")
         for s in wf.steps:
             for r in (s.escalate_to, s.people_role, *s.reassign_by):
@@ -419,8 +425,7 @@ class Pack:
                         problems.append(f"step {s.id}: field {f['name']}: there is no group {r!r} (groups: "
                                         f"{', '.join(sorted(roles))})")
             if s.action and not self.knows_action(s.action):
-                known = sorted(set(CORE_ACTIONS) | set(self.actions))
-                problems.append(f"step {s.id}: there is no action {s.action!r} (actions: {', '.join(known)})")
+                problems.append(f"step {s.id}: there is no action {s.action!r} (actions: {self.known_actions()})")
             problems += self._param_problems(s, f"step {s.id}")
             for c in s.context:
                 if c.startswith("record:"):

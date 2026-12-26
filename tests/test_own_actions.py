@@ -257,13 +257,14 @@ def a_customer(hub):
     return _customer(hub)
 
 
-def live(hub):
-    """The workflow in force, started by jo on a customer; returns the finished run."""
+def live(hub, params=None):
+    """The workflow in force, started by jo on a customer; returns the finished run. ``params``: what its step gives the
+    action, when that is not what ``customer_action`` takes."""
     from conftest import set_access
     try:
         hub.workflow("own-run")
     except Exception:  # noqa: BLE001
-        out = hub.propose_workflow(M(hub, "jo"), workflow(), "own")
+        out = hub.propose_workflow(M(hub, "jo"), workflow() if params is None else own_step(params), "own")
         hub.approve_workflow(M(hub, "rana"), "own-run", out["version"])
         set_access(hub, "own-run", start=["workshop-front-desk"])
     ref = a_customer(hub)
@@ -524,7 +525,7 @@ def test_created_data_may_not_set_the_lifecycle_or_what_only_nova_writes(hub):
     approved(hub, customer_action(f"def run(input):\n    return {{'create': [{made}]}}\n",
                                   writes={"create": ["PartsOrder"]}, params=[], reads=[], output=[]))
     before = len(hub.records.search("PartsOrder", limit=None))
-    ref, run = live(hub)
+    ref, run = live(hub, {})
     st = run["steps"]["tidy"]
     assert st["state"] == "failed" and "status" in st["error"] and "lifecycle" in st["error"], st
     assert len(hub.records.search("PartsOrder", limit=None)) == before
@@ -534,7 +535,7 @@ def test_a_refusal_from_making_a_record_still_carries_the_version_hash_and_log(h
     made = "{'type': 'Customer', 'data': {}}"          # a customer needs a name: the hub refuses it
     approved(hub, customer_action(f"def run(input):\n    print('making')\n    return {{'create': [{made}]}}\n",
                                   writes={"create": ["Customer"]}, params=[], reads=[], output=[]))
-    ref, run = live(hub)
+    ref, run = live(hub, {})
     failed = [e for e in hub.track.list(limit=5000) if e["action"] == "step.failed" and e["subject"] == "step:tidy"][0]
     assert failed["data"]["action_version"] == 1 and failed["data"]["code_sha256"] and "making" in failed["data"]["log"]
 
@@ -562,7 +563,7 @@ def test_a_parameter_named_ref_does_not_stand_in_for_the_record_update_s(hub):
     approved(hub, customer_action(code, params=[{"name": "by", "type": "member"}, {"name": "ref", "type": "string"}],
                                   output=[]))
     wf = json.loads(workflow())
-    wf["start"]["do"][0]["params"]["ref"] = "somewhere else"
+    wf["start"]["do"][0]["params"] = {"by": "{{run.started_by}}", "ref": "somewhere else"}
     out = hub.propose_workflow(M(hub, "jo"), json.dumps(wf), "own")
     from conftest import set_access
     hub.approve_workflow(M(hub, "rana"), "own-run", out["version"])
@@ -627,3 +628,48 @@ def test_check_reads_only_what_run_returns_as_what_it_writes(hub):
     named = _code("def run(input):", "    out = {'set': {'priority': 'high'}}", "    return out")
     found = problems(hub, action(code=named, reads=[], writes={}, params=[]))
     assert found == ["code: line 2: it sets priority, which is not in writes.set (add it to writes.set)"]
+
+
+# ---------------------------------------------------------- what a workflow step gives an own action (#150): its parameters
+def refused_workflow(hub, source):
+    with pytest.raises(Invalid) as e:
+        hub.propose_workflow(M(hub, "jo"), source, "x")
+    return e.value.problems
+
+
+def own_step(params, record="Customer", **over):
+    """A workflow about ``record`` with one own-action step given ``params``."""
+    doc = json.loads(workflow(record=record, **over))
+    doc["start"]["do"][0]["params"] = params
+    return json.dumps(doc)
+
+
+def test_what_a_step_gives_an_own_action_is_checked_when_the_workflow_is_written(hub):
+    approved(hub, customer_action(params=[
+        {"name": "by", "type": "member", "required": True}, {"name": "note", "type": "string", "max_length": 5},
+        {"name": "times", "type": "number"}, {"name": "how", "type": "choice", "choices": ["soft", "hard"]},
+        {"name": "why", "type": "string", "required": True, "default": "routine"}]))
+    by = {"by": "{{run.started_by}}"}
+    assert refused_workflow(hub, own_step({})) == ["step tidy: own.tidy needs its parameter 'by': By"]   # why has a default
+    assert refused_workflow(hub, own_step({**by, "nite": "x"})) == [
+        "step tidy: own.tidy has no parameter 'nite' (parameters: by, note, times, how, why)"]
+    a_problem(refused_workflow(hub, own_step({**by, "times": "many"})), "Times: 'many' is not a valid number")
+    a_problem(refused_workflow(hub, own_step({**by, "how": "gently"})), "gently is not one of the allowed values")
+    a_problem(refused_workflow(hub, own_step({**by, "note": "too long"})), "Note is longer than 5 characters")
+    a_problem(refused_workflow(hub, own_step({"by": " "})), "By is required")
+    # what the run itself takes is not refused here: a number written as text, and what is filled in when the step runs
+    ok = own_step({**by, "times": "5", "how": "{{run.start_state}}", "note": "{{run.today}} and more"})
+    assert hub.propose_workflow(M(hub, "jo"), ok, "x")["version"] == 1
+
+
+def test_an_action_that_takes_nothing_is_given_nothing(hub):
+    approved(hub, customer_action("def run(input):\n    return {}\n", params=[], reads=[], writes={}, output=[]))
+    assert refused_workflow(hub, own_step({"note": "x"})) == ["step tidy: own.tidy has no parameter 'note' (parameters: none)"]
+
+
+def test_a_name_no_action_has_is_answered_with_the_own_actions_too(hub):
+    approved(hub, customer_action())
+    doc = json.loads(workflow())
+    doc["start"]["do"][0]["action"] = "own.tidi"
+    said = [p for p in refused_workflow(hub, json.dumps(doc)) if "there is no action 'own.tidi'" in p]
+    assert said and "own.tidy" in said[0] and "record.update" in said[0]
