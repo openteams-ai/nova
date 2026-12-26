@@ -1743,7 +1743,8 @@ module's recheck of a record's own moves would leave out the moves a closing wor
 move of the record it advances and nothing else: another record that record's own workflow changes on the way is that workflow's). A step that acts on a record the run that is
 moving it has not finished with (it has not set the next state's work going yet) can wait for that run to settle
 (`Engine.after_advancing`; each such step is made on its own: one that fails is on the track as `trigger.failed` and told to the
-escalation group, and neither stops the others nor the move that settled). A type above the record's own hears its records' events as well.
+escalation group, and neither stops the others nor the move that settled). A type above the record's own hears its records' events as well, unless the record's type says that a workflow of its own runs
+instead (`instead_of`, core 1.94: "A kind's own workflow in place of its parent's" in [overlays.md](overlays.md)).
 
 An event workflow about a record may say `trigger.where` too: it starts only for a record the condition holds for. The
 condition reads `record` and, for a type keyed from another record (`"key": { "from": ... }`), `scope`, that other record as

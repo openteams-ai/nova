@@ -346,11 +346,14 @@ def _move_by_signature(engine, run, ref: str, rec: dict, params: dict) -> dict:
 def act_workflow_start(engine, run, step, params, actor):
     """workflow.start: start ``workflow`` on the run's record (or ``record``) as a child of this run. ``optional``: when that
     workflow is not in force (an organization leaves it out of its modules: ``Pack.left_out``), nothing is started and the
-    step says so, rather than failing."""
-    if params.get("optional") is True and engine.hub._active_workflow(params["workflow"]) is None:
-        return {"started": False, "summary": f"{params['workflow']} is not run in this organization: nothing was started."}
-    named = schema.ref_text(params.get("record"))
-    child = engine.start(actor, params["workflow"], record=schema.record_named(named, "workflow.start", "record")
+    step says so, rather than failing. A record whose type says that a workflow of its own runs instead (``instead_of``) is
+    given that one."""
+    named, wid = schema.ref_text(params.get("record")), params["workflow"]
+    if about := named or run["record"]:
+        wid = engine.hub.runs_instead(engine.hub.record_type(about.split("/", 1)[0]), wid) or wid
+    if params.get("optional") is True and engine.hub._active_workflow(wid) is None:
+        return {"started": False, "summary": f"{wid} is not run in this organization: nothing was started."}
+    child = engine.start(actor, wid, record=schema.record_named(named, "workflow.start", "record")
                          if named else run["record"],
                          inputs=params.get("input") or {}, via_automation=True, parent=run["id"],
                          origin=_origin(step))
@@ -1398,6 +1401,9 @@ class Engine:
             elif not record or not hub.is_a(record.split("/")[0], wf.record):
                 raise Invalid(f"{wf.title} is about {schema.a_an(wf.record)}; say which one")
             at = record or subject
+            if not via_automation and (new := hub.runs_instead(hub.record_type(at.split("/")[0]), wid)):
+                raise Invalid(f"{wf.title} is not for {schema.a_an(hub._label_of(at.split('/')[0]))}: "
+                              f"{hub.workflow(new)[0].title} runs in its place")
             # a run is started only on a record the starter reaches (as ``read_record`` refuses it), and one that is
             # not there is refused the same where it falls under a scope: the call says nothing of which ids exist
             got = hub.records.read(*at.split("/", 1)) if via_automation \
@@ -1599,7 +1605,11 @@ class Engine:
     def start_on(self, wf) -> list[str]:
         """The record types a person starts ``wf`` on: its record's type, or, for a workflow that makes its record
         (``[new_record]``), what such a record is about (its subject reference's targets); each with the types under
-        it that records are made as. None: about nothing."""
+        it that records are made as, less those that have a workflow of their own in its place (``instead_of``). None: about
+        nothing."""
+        return [t for t in self._started_on(wf) if not self.hub.runs_instead(self.hub.record_type(t), wf.id)]
+
+    def _started_on(self, wf) -> list[str]:
         if not wf.record:
             return []
         if wf.new_record:
@@ -6973,18 +6983,34 @@ class Engine:
         except expr.ExprError:
             return False
 
+    def _listening(self, event_type: str, record: str | None) -> list:
+        """The workflows that hear an event from outside: each whose trigger names it. About a record whose type runs a
+        workflow of its own in place of one of them (``instead_of``), that one; and a workflow that stands in for another is
+        only for the records of the type that says so."""
+        flows = {w["workflow"].id: w["workflow"] for w in self.hub.workflows()}
+        rt = self.hub.record_type(record.split("/", 1)[0]) if record and "/" in record else None
+        out = {}
+        for wf in [w for w in flows.values() if w.event == event_type]:
+            if rt is not None:
+                wf = flows.get(self.hub.runs_instead(rt, wf.id), wf)
+                if (wf.event or "").partition(":")[0] != event_type.partition(":")[0]:
+                    continue   # its own is there from the record's start: it walks the record
+                if not rt.is_a(wf.record or "") and self.hub.stands_in_for(wf.id):
+                    continue
+            out[wf.id] = wf
+        return list(out.values())
+
     def emit(self, actor: dict, event_type: str, *, record: str | None = None, data: dict | None = None) -> list[dict]:
-        """An event from outside (a feed, a client portal, a schedule) starts the workflows listening for it,
-        when their ``trigger.when`` holds. The emitter must be a member allowed to start them."""
+        """An event from outside (a feed, a client portal, a schedule) starts the workflows listening for it
+        (``_listening``), when their ``trigger.when`` holds. The emitter must be a member allowed to start them."""
         from .hub import Conflict, Invalid
         if record and "/" in record:  # an event about a record the sender does not reach is refused, as a start is
             self.hub.reached_record(actor, record, f"send an event about this {self.hub._label_of(record.split('/')[0])}")
         seq = self.hub.track.append(actor, "event.received", record or "", data={"type": event_type, **(data or {})})
         started, refused = [], []
         rec = self.hub.records.read(*record.split("/", 1)) if record and "/" in record else None
-        for w in self.hub.workflows():
-            wf = w["workflow"]
-            if self._starts_on(wf, event_type, {"event": data or {}, "record": rec or {}}):
+        for wf in self._listening(event_type, record):
+            if self._starts_on(wf, wf.event, {"event": data or {}, "record": rec or {}}):
                 try:
                     started.append(self.start(actor, wf.id, record=record, inputs=data or {}, cause=seq))
                 except Conflict:
@@ -7035,7 +7061,8 @@ class Engine:
                   event: dict | None = None) -> list[dict]:
         """A record was created, updated, moved through its lifecycle or signed: start the workflows listening for
         ``record.<change>:<Type>`` whose ``trigger.when`` holds: of its own type or any type above it (a change to an
-        individual is a change to a client). The record change is the cause; the workflow was approved to start this
+        individual is a change to a client), but for one its type has a workflow of its own in place of (``instead_of``).
+        The record change is the cause; the workflow was approved to start this
         way, so no starter role is needed. A run never restarts its own workflow. ``event``: what else the event
         carries for ``trigger.when`` and the run (a signature's ``meaning``, ``by`` and ``seq``); every event carries
         ``by`` (who made the change: a member's id), ``by_kind`` (``person``, ``agent``, ``service`` or
@@ -7060,7 +7087,7 @@ class Engine:
         started = []
         for w in self.hub.workflows():
             wf = w["workflow"]
-            if not wf.event or wf.event not in events:
+            if not wf.event or wf.event not in events or self.hub.runs_instead(rt, wf.id):
                 continue
             if str(actor.get("id", "")).startswith(f"workflow:{wf.id}@"):
                 continue
@@ -7325,6 +7352,8 @@ class Engine:
                 for rec in hub.records.search(hub.family(wf.for_each), limit=None):
                     if wf.where and not expr.holds(wf.where, {**self.where_context(rec), "run": {"today": now.date().isoformat()}}):
                         continue
+                    if hub.runs_instead(hub.record_type(rec["resourceType"]), wf.id):
+                        continue   # its type has a workflow of its own in place of this one
                     ref = f"{rec['resourceType']}/{rec['id']}"
                     on = wf.record and hub.is_a(rec["resourceType"], wf.record)
                     try:
