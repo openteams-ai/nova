@@ -357,7 +357,8 @@ class HistoryMixin:
                                      compare=f"/records/{ref}/compare?a={prev['version']}&b={v['version']}" if prev else None, **extra))
                     n += 1
                 if c.get("unread") or c.get("hide"):
-                    named = c.get("hide") or c.get("unread_classes")   # (the classes of what the viewer may not read, whether a write held other fields or not)
+                    # (the schemes of what the viewer may not read, by name, whether the write held other fields or not)
+                    named = " and ".join(b.scheme_name(s) for s in c.get("unread_classes") or ())
                     classes = f" ({named})" if named else ""
                     # (a field its scheme hides is hidden by its scheme, not withheld at a request)
                     out.append(b.row(**base, sub=n, kind="field", change=WITHHELD if kept and b.scheme_hides <= set(kept.get("fields") or ()) else HIDDEN_CHANGE + classes,
@@ -433,7 +434,7 @@ class _Build:
         self.rows: dict = {}  # a member's row, read once
         self.names: dict = {}
         self.runs: dict = {}
-        self.vias: dict = {}
+        self.schemes: dict = {}
         rows = keep.framed_history(hub, viewer, ref, hub.record_history(viewer, ref))  # noted as viewed; an agent: framed
         self.versions = {v["version"]: v for v in rows}
         self.withheld = visibility.withheld(rows[0]["data"]) if rows else None  # (newest first)
@@ -469,6 +470,11 @@ class _Build:
                 continue
             out |= {a["blob"] for a in _files_in(hub.restrictions.apply(viewer, v["data"]) if masked else v["data"])}
         return out
+
+    def scheme_name(self, sid: str) -> str:
+        if sid not in self.schemes:
+            self.schemes[sid] = self.hub._class_label(sid)
+        return self.schemes[sid]
 
     # ------------------------------------------------------------------ who
     @staticmethod

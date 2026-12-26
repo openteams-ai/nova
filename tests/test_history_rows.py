@@ -497,7 +497,7 @@ def test_a_write_of_hidden_fields_among_others_names_the_same_classes_as_one_of_
     hub.update_record(ann(hub), ref, {"code": "4417", "weather": "fair"})   # (a field of its own scheme, saved with a shown one)
     hub.update_record(ann(hub), ref, {"code": "9902"})
     first, later = rows(hub, "vic", ref, hidden=True)
-    assert first["change"] == later["change"] and first["change"].startswith("A field you may not read changed (")
+    assert first["change"] == later["change"] == "A field you may not read changed (Private logbooks)"   # the scheme by its name, not its id
     assert "9902" not in str(rows(hub, "vic", ref)) and "4417" not in str(rows(hub, "vic", ref))
 
 

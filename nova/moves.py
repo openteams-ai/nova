@@ -653,7 +653,7 @@ class MovesMixin:
         signature that made the move, never one given over the version it wrote afterwards), ``edit``
         (``changed``: the labels of the fields changed), ``same`` (saved with no change) and ``signature`` (one that
         moved nothing: ``meaning``). ``placed``: a drag to a place in a manual order (the order's own field is not said changed); ``unread``: it
-        also changed fields the viewer may not read; ``hide``: it changed
+        also changed fields the viewer may not read (``unread_classes``: the schemes they are of); ``hide``: it changed
         only such fields (the data classes they are of, and nothing else is told); ``comment``; ``version``: the version
         the write made; ``converted``: ``(was, now)`` kind labels of a change of kind; a move's ``signed`` also has the
         signature's ``seq``. The one reading of a
@@ -713,8 +713,8 @@ class MovesMixin:
             seen_ = [f for f in changed if top(f) not in gone]
             row = {"seq": e["seq"], "at": v["at"], "actor": v["actor"], "cause": e.get("cause"), "version": v["version"],
                    "unread": len(seen_) < len(changed), "hide": None,
-                   "unread_classes": self._classes_of(rt, [f for f in changed if top(f) in gone]) if len(seen_) < len(changed) else "", "comment": v.get("comment") or None,
-                   "comment_links": v.get("comment_links") or None}
+                   "unread_classes": sorted({f.get("data_class") or rt.data_class for f in changed if top(f) in gone}),
+                   "comment": v.get("comment") or None, "comment_links": v.get("comment_links") or None}
             if e["action"] == "record.converted":  # its kind changed: said first, then any field it changed with it
                 was = self.record_type_for_reading(str((e.get("data") or {}).get("from") or "").split("/", 1)[0])
                 row.update(kind="edit", comment=(e.get("data") or {}).get("comment") or row["comment"], comment_links=None,
