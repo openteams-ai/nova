@@ -132,8 +132,8 @@ def lower_place(v, where: str):
 
 def for_mode(directions: dict, rehearse: bool) -> dict:
     """The directions for one mode: a step with `only = "final"` is played in a final build alone, one with
-    `only = "rehearsal"` in a rehearsal alone (a cut's steps too); the key is dropped. `final_org` is a final build's organization settings and `rehearsal_org` a rehearsal's: each mode
-    gets its own as `final_org` (what the build merges), and a rehearsal without one gets none."""
+    `only = "rehearsal"` in a rehearsal alone (a cut's steps too); the key is dropped. `final_org` is a final
+    build's organization settings and `rehearsal_org` a rehearsal's: each mode gets its own as `final_org` (what the build merges)."""
     want = "rehearsal" if rehearse else "final"
 
     def keep(acts):

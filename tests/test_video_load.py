@@ -342,7 +342,7 @@ def test_a_setup_kept_as_a_seed_gives_the_same_people_documents_and_template(tmp
         cache.keep(first)
         made = holds(first)
         found = seedcache.Cache(tmp_path / "seeds", SETUP, plan, str(station.OVERLAY)).found()
-        assert found and (tmp_path / "seeds").stat().st_mode & 0o077 == 0
+        assert found and cache.dir.stat().st_mode & 0o077 == 0
         second.init(seed=found)
         got = holds(second)
         assert got == made

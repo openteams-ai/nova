@@ -8,8 +8,8 @@ each time: the organization settings, the passphrases, the scenes.
 A seed fits only the setup it was made from. Its folder's name is a hash of all that shapes one: the directions' [org], [[people]],
 theme and [load], every file [load] names, and Nova's and the overlay's own files. Another setup is made anew and kept beside it.
 
-A seed holds what was loaded, so a final build's holds real documents: the folder is refused inside any git repository, and only
-its owner may read it. Pure Python (no browser or product imports), so the product's own tests can read it.
+A seed holds what was loaded, so a final build's holds real documents: a folder inside any git repository is refused, and only
+its owner may read the seed. Pure Python (no browser or product imports), so the product's own tests can read it.
 """
 from __future__ import annotations
 
@@ -46,7 +46,6 @@ class Cache:
             raise SystemExit(f"--seed-cache {folder}: that is inside the git repository {repo}. A seed holds the documents that were "
                              "loaded: keep it outside any repository")
         folder.mkdir(parents=True, exist_ok=True)
-        folder.chmod(0o700)
         self.dir = folder / key(directions, plan, overlay)
 
     def found(self) -> tuple[Path, str] | None:
@@ -57,5 +56,5 @@ class Cache:
     def keep(self, hub) -> None:
         """Save `hub`'s organization (hub.ScratchHub), as it is now, as this setup's seed."""
         shutil.rmtree(self.dir, ignore_errors=True)
-        self.dir.mkdir()
+        self.dir.mkdir(mode=0o700)
         (self.dir / PIN).write_text(hub.save_seed(self.dir / "seed") + "\n")
