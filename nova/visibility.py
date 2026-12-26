@@ -20,6 +20,11 @@ history, chart; the pages, lists, calendar, exports, MCP, the API, an agent's co
 read is left out, never blanked, so nothing says it holds a value. ``guard_write`` refuses a member who sets or
 changes a field they may not write, and keeps its stored value when their write leaves it out. A record's title and
 facts never use such a field, for anyone (titles travel: notices, pickers, the track).
+
+An organization's own action (``own.<id>``) is code that may print or raise any value it was given. So its log, its
+traceback, its error and its parameters are for those who read every scheme it was given a value from
+(``own_action_classes``, worked out when they are shown). That it ran or failed, its version, its code's hash and the names
+of what it wrote are for whoever sees the step.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ import re
 
 from . import acting
 from . import schema
+from .actions import PREFIX as OWN
 from .workflows import TEMPLATE, Step, Workflow
 
 
@@ -408,6 +414,36 @@ def param_reads(wf: Workflow, step: Step, rt) -> tuple[list[tuple[str, str, set[
     return out, unknown
 
 
+def own_action_classes(hub, run: dict, wf: Workflow | None, step: Step | None, version: int | None = None) -> set[str] | None:
+    """The schemes of what an own action was given at ``step`` of ``run``: its record's (the code is always told the record's
+    state), each field's it reads and those of the step's parameters (``param_reads``). ``version``: the action's, else the one
+    the run pinned when it started. A name the record type no longer has counts as every scheme of the type. None when it can't
+    be known (the version, or the workflow's, can't be read as it was approved)."""
+    if wf is None or step is None:
+        return None
+    version = version or own_pins(run).get(step.action)
+    if not version:
+        return None
+    try:
+        a, _ = hub.action(step.action[len(OWN):], version)
+    except Exception:  # noqa: BLE001 - not there, or not as it was approved
+        return None
+    ref = str(run.get("record") or "")
+    rt = hub.record_type_for_reading(ref.split("/", 1)[0] if "/" in ref else a.record)
+    if rt is None:
+        return None
+    fields = [rt.field(n) for n in a.reads]
+    given, unknown = param_reads(wf, step, rt)
+    if unknown or None in fields:
+        return {rt.scheme, *(f["data_class"] for f in rt.classed_fields)}
+    return {rt.scheme, *(rt.field_class(f) for f in fields), *(c for _, _, classes in given for c in classes)}
+
+
+def own_pins(run: dict | None) -> dict[str, int]:
+    """The version of each own action the run's workflow names (``own.<id>``), as pinned when the run started."""
+    return (((run or {}).get("ctx") or {}).get("run") or {}).get("actions") or {}
+
+
 def may_see_item(hub, me: dict, item: dict, run: dict, reach=None) -> bool:
     """Whether a member may see a work item: a notice only whom (or whose role) it is for; a step only who may see
     that step on its run's page; neither past a subject's directive on the record it is about, except for whom the
@@ -471,6 +507,7 @@ class Viewer:
         self._withheld_ref: str | None = None
         self._run_rows: dict[str, dict | None] = {}
         self._run_tainted: dict[str, bool] = {}
+        self._own: dict[tuple, list[str] | None] = {}
         self._reach = None  # one Reach for this page's worth of events, remembering what it was asked
 
     def reach(self):
@@ -641,9 +678,44 @@ class Viewer:
             if shown is None:
                 continue
             # which worker has a job, and the token it answers with, are the hub's own
-            out[sid] = {k: v for k, v in st.items() if k not in ("worker", "job")} if shown == st.get("state") \
-                else {"state": shown}
+            out[sid] = {k: v for k, v in self.own_kept(run, wf, sid, st).items() if k not in ("worker", "job")} \
+                if shown == st.get("state") else {"state": shown}
         return out
+
+    # what an own action's step or event may say that quotes a value it was given
+    OWN_SAID = ("log", "traceback", "error", "params")
+
+    def own_missing(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict) -> list[str] | None:
+        """The schemes that ``data`` (the state of the step ``sid`` of ``run``, or an event about it) holds words of and the
+        member may not read. None when there is nothing to withhold: it holds no such words (``OWN_SAID``), it is no own
+        action's, or they read it all. An empty list when which schemes can't be known: withheld from everyone."""
+        if not any(data.get(k) for k in self.OWN_SAID):
+            return None
+        step = next((s for s in wf.steps if s.id == sid), None) if wf else None
+        name = step.action if step else data.get("action") or data.get("block")
+        if not (str(name).startswith(OWN) if name or step else bool(own_pins(run))):
+            return None
+        version = data.get("action_version") or data.get("block_version")   # (a job's start names it as a block's)
+        key = ((run or {}).get("id"), sid, name, version)
+        if key not in self._own:
+            classes = own_action_classes(self.hub, run or {}, wf, step, version)
+            self._own[key] = [] if classes is None else self.missing(classes) or None
+        return self._own[key]
+
+    def own_words(self, missing: list[str]) -> str:
+        """What is said in place of an own action's error."""
+        if not missing:
+            return "it did not go through; why isn't shown, because the version of the action that ran can't be read"
+        return f"it did not go through; why needs access to {', '.join(self.hub._class_label(c) for c in missing)}"
+
+    def own_kept(self, run: dict | None, wf: Workflow | None, sid: str | None, data: dict) -> dict:
+        """``data`` (a step's state, or an event's data) without what an own action says of a value the member may not read
+        (``own_missing``); its error, in words that quote nothing."""
+        missing = self.own_missing(run, wf, sid, data)
+        if missing is None:
+            return data
+        return {k: self.own_words(missing) if k == "error" else v for k, v in data.items()
+                if k not in self.OWN_SAID or (k == "error" and v)}
 
     def _step_of(self, ev: dict) -> str | None:
         data = ev.get("data") or {}
@@ -713,6 +785,12 @@ class Viewer:
                         if kept_by_reach(self.hub, self.me, self._withheld_ref)
                         else self.hub.restrictions.note(self._withheld_subject))
                 return {**ev, "data": {**keep, "hidden": said.lower()}}
+            run = self.run(ev["run_id"]) if ev.get("run_id") else None
+            missing = self.own_missing(run, wf, sid, data) if run else None
+            if missing is not None:  # what an own action's code said of what it was given
+                said = (f"content needs access to: {', '.join(missing)}" if missing
+                        else "content of an action whose version can't be read")
+                return {**ev, "data": {**self.own_kept(run, wf, sid, data), "hidden": said}}
             return ev
         keep = {k: data[k] for k in ("step", "action", "workflow", "version", "title", "type", "signed", "message",
                                      "channel", "how", "status", "with", "over") if k in data}
