@@ -302,11 +302,33 @@ def class_flows(hub, a: Action, rt=None) -> dict:
     context, read by later steps and its page: in the record's scheme). Reading a value in one scheme and writing outside
     that scheme is refused (and a value kept apart from its record is never put in a record made, whatever its scheme): it would carry the value to people who may not read it. The one flow allowed is a value
     from the record's own scheme into a field the record type keeps in a scheme of its own (a narrower audience): it is
-    listed, recorded on the approval and part of what the approver signs."""
+    listed, recorded on the approval and part of what the approver signs. A value a workflow step passes the action is
+    judged by the same rule (``param_flows``)."""
     rt = rt or hub.record_type(a.record)
     if rt is None:
         return {"refused": [], "listed": []}
-    reads = {n: rt.field_class(f) for n in a.reads if (f := rt.field(n))}
+    refused, listed = _flows(rt, [(f"reads {n}", rt.field_class(f)) for n in a.reads if (f := rt.field(n))],
+                             _targets(hub, a, rt))
+    return {"refused": [f"reads/writes: it {said}: a value kept in scheme {source} goes only to {source}"
+                        for said, source in refused], "listed": [f"it {said}" for said, _ in listed]}
+
+
+def param_flows(hub, a: Action, wf, step, rt) -> list[str]:
+    """What is wrong with what a workflow step passes the action, by the rule for what the action reads itself
+    (``class_flows``): a parameter filled from a value of one scheme, given to an action that would write it outside that
+    scheme. ``rt``: the type of the workflow's record. A value of the record's own scheme that would go into a field kept
+    in a narrower one is allowed, and not said."""
+    from . import visibility
+    reads, unknown = visibility.param_reads(wf, step, rt)
+    problems = [f"{{{{{p}}}}} names no field of {schema.a_an(rt.label)}: name the field the action is to be given"
+                for p in dict.fromkeys(unknown)]
+    refused, _ = _flows(rt, [(f"is given {name} from {{{{{path}}}}}", c) for name, path, classes in reads
+                             for c in sorted(classes)], _targets(hub, a, rt))
+    return problems + [f"it {said}: a value kept in scheme {source} goes only to {source}" for said, source in refused]
+
+
+def _targets(hub, a: Action, rt) -> dict:
+    """Where the action may write, as ``{what: (its scheme, is it a field, is it a record made)}``."""
     targets = {f"set {n}": (rt.field_class(f), True, False) for n in a.set if (f := rt.field(n))}
     for t in a.create:
         ct = hub.record_type(t)
@@ -316,19 +338,23 @@ def class_flows(hub, a: Action, rt=None) -> dict:
         targets["comment"] = (rt.scheme, False, False)
     if a.output:
         targets["output"] = (rt.scheme, False, False)
+    return targets
+
+
+def _flows(rt, sources: list[tuple[str, str]], targets: dict) -> tuple[list, list]:
+    """The flows from each source (``(what it is said as, its scheme)``) to each target: those refused and those listed for
+    the approver, each ``(in words, the source's scheme)``."""
     refused, listed = [], []
-    for name, source in reads.items():
+    for name, source in sources:
         for what, (scheme, is_field, makes) in targets.items():
             # a record made from a value kept apart from its own record is read by all of its scheme, including people
             # who may not read the record the value is kept on: refused even in the value's own scheme
             if scheme == source and not (makes and source != rt.scheme):
                 continue
-            said = f"reads {name} (scheme {source}) and would {what} (scheme {scheme})"
-            if is_field and source == rt.scheme:  # into a field kept apart: a narrower audience than the record's
-                listed.append(f"it {said}")
-            else:
-                refused.append(f"reads/writes: it {said}: a value kept in scheme {source} goes only to {source}")
-    return {"refused": refused, "listed": listed}
+            said = f"{name} (scheme {source}) and would {what} (scheme {scheme})"
+            # into a field kept apart: a narrower audience than the record's
+            (listed if is_field and source == rt.scheme else refused).append((said, source))
+    return refused, listed
 
 
 # ------------------------------------------------------------------------------------------------------ running
