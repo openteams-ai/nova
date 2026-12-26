@@ -243,3 +243,98 @@ def test_a_job_and_a_retry_say_nothing_of_the_value_either(hub):
     assert SECRET in event(hub, "amara", run, "step.late")["error"]
     assert event(hub, "jo", run, "step.late")["error"] == f"it did not go through; why {ASKS}"
     assert SECRET not in get(hub, "jo", f"/api/runs/{run['id']}")
+
+
+# ------------------------------------------------------------------------------------------- the history and the notice
+def ran_of(hub, who, ref):
+    """What the move along the edge ran, as the record's page and its history each tell ``who``: ``(line, step)``."""
+    (move,) = [m for m in hub.record_activity(M(hub, who), ref) if m["edge"] == "ok"]
+    (line,) = move["ran"]
+    steps = [s for stage in hub.record_journey(M(hub, who), ref)["stages"] for m in stage["moves"] for s in m.get("steps") or []]
+    (step,) = [s for s in steps if s["title"] == "Weigh"]
+    return line, step
+
+
+@pytest.mark.parametrize("who", ["jo", "rana"])
+def test_the_history_says_that_it_failed_and_nothing_of_the_value(hub, who):
+    ref = failed(hub)["record"]
+    line, step = ran_of(hub, who, ref)
+    assert line["state"] == step["status"] == "failed"
+    assert line["error"] == step["error"] == f"it did not go through; why {ASKS}"
+    assert SECRET not in json.dumps([hub.record_activity(M(hub, who), ref), hub.record_journey(M(hub, who), ref)], default=str)
+
+
+def test_the_history_says_all_of_it_to_who_may_read_the_field(hub):
+    line, step = ran_of(hub, "amara", failed(hub)["record"])
+    assert line["error"] == step["error"] and f"cannot take {SECRET} cough" in line["error"]
+
+
+def test_the_history_of_an_action_that_read_only_the_records_own_scheme_is_as_it_was(hub):
+    approved(hub, look_action(reads=["setting"]))
+    put_in_force(hub, flow())
+    line, step = ran_of(hub, "jo", go(hub)["record"])
+    assert line["error"] == step["error"] and "cannot take AMB" in line["error"]
+
+
+def test_an_action_that_is_a_states_own_work_says_nothing_of_the_value_in_the_history(hub):
+    approved(hub, look_action())
+    doc = json.loads(flow())
+    (edge,) = doc["edge"]
+    act = {**edge.pop("do")[0], "kind": "automation"}
+    doc["state"].insert(1, {"id": "weighing", "label": "Weighing", "work": [act]})
+    doc["edge"] = [{**edge, "to": "weighing"}, {"id": "out", "from": "weighing", "to": "done", "label": "Weighed"}]
+    put_in_force(hub, json.dumps(doc))
+    ref = go(hub)["record"]
+    for who, said in (("jo", f"it did not go through; why {ASKS}"), ("amara", f"cannot take {SECRET} cough")):
+        (line,) = [x for st in hub.record_journey(M(hub, who), ref)["stages"] for x in st["lines"] if x.get("title") == "Weigh"]
+        assert line["status"] == "failed" and said in line["error"], who
+
+
+def notices(hub, run):
+    """The words of each notice of the run, by whom (or which group) it is for."""
+    return {i.get("assignee") or i.get("role"): i["title"]
+            for i in hub.db.items.find({"run_id": run["id"], "kind": "notice"})}
+
+
+def test_the_notice_of_a_failure_says_where_the_reason_is_and_not_the_value(hub):
+    run = failed(hub)
+    told = notices(hub, run)
+    said = ("Weigh failed: the reason is on the record's page. Waiting on it: Move to Done. Other steps go on. "
+            "The record did not move.")
+    assert told == {   # the group a failure goes to, and jo, who did the work before it
+        "workshop-manager": f"{said} Fix the cause, then try it again from the record's page, where it shows as Stuck.",
+        "jo": f'After your "Look": {said} A policy owner has been told and can try it again.'}
+    assert SECRET not in json.dumps(hub.db.items.find({"run_id": run["id"]}), default=str)
+
+
+def test_the_notice_says_nothing_of_a_value_the_step_gave_it_either(hub):
+    assert all("the reason is on the record's page" in t for t in
+               notices(hub, failed(hub, reads=(), params={"note": "why: {{record.reasonCode}}"})).values())
+
+
+def test_the_notice_of_an_action_that_read_only_the_records_own_scheme_says_why(hub):
+    approved(hub, look_action(reads=["setting"]))
+    put_in_force(hub, flow())
+    told = notices(hub, go(hub))
+    assert set(told) == {"workshop-manager", "jo"} and all("cannot take AMB" in t for t in told.values())
+
+
+def test_the_notice_of_a_core_actions_failure_says_why(hub, monkeypatch):
+    def down(*_a, **_k):
+        raise ValueError("the pager is down")
+    monkeypatch.setitem(engmod.CORE_ACTIONS, "record.comment", down)
+    put_in_force(hub, flow({"by": "jo", "body": "why: {{record.reasonCode}}"}, action="record.comment"))
+    assert all("Weigh failed: the pager is down. " in t for t in notices(hub, go(hub)).values())
+
+
+def test_the_notice_of_an_action_whose_version_cannot_be_read_does_not_quote_it(hub):
+    approved(hub, look_action())
+    put_in_force(hub, flow())
+    run = hub.engine.start(M(hub, "jo"), "own-weigh", record=a_visit(hub))
+    row = hub.db.action_versions.get("weigh@1")
+    hub.db.action_versions.set("weigh@1", {"source": row["source"].replace("saw", "read")})   # changed outside change control
+    hub._sealed_ok.clear()
+    item = hub.db.items.find_one({"run_id": run["id"], "step_id": "look", "status": {"$in": ["open", "claimed"]}})
+    hub.engine.complete(M(hub, "jo"), item["id"], {"found": "nothing"})
+    assert "not as it was approved" in hub.engine.run(run["id"])["steps"]["weigh"]["error"]
+    assert all("the reason is on the record's page" in t for t in notices(hub, run).values())

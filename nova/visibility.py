@@ -717,6 +717,10 @@ class Viewer:
         return {k: self.own_words(missing) if k == "error" else v for k, v in data.items()
                 if k not in self.OWN_SAID or (k == "error" and v)}
 
+    def step_error(self, wf: Workflow | None, run: dict, sid: str) -> str | None:
+        """What went wrong at a step of the run, as the member may know it (``own_kept``)."""
+        return self.own_kept(run, wf, sid, (run.get("steps") or {}).get(sid) or {}).get("error")
+
     def _step_of(self, ev: dict) -> str | None:
         data = ev.get("data") or {}
         if isinstance(data.get("step"), str):

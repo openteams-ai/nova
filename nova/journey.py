@@ -366,7 +366,7 @@ class _Journey:
                     "at": last["at"] if last else None,
                     "ms": (steps.get(sid) or {}).get("ms"),
                     "since": (steps.get(sid) or {}).get("started_at") or (steps.get(sid) or {}).get("queued_at"),
-                    "error": (steps.get(sid) or {}).get("error") if status == "failed" and not withheld and not named else None,
+                    "error": self.view.step_error(wf, run, sid) if status == "failed" and not withheld and not named else None,
                     "said": said_of(output) if status == "done" and not withheld and not named else None,
                     "retried": [{"at": e["at"], "by": self.who(e["actor"], e.get("actor_kind")),
                                  "reason": (e.get("data") or {}).get("reason") or None}
@@ -832,7 +832,7 @@ class _Journey:
             if state == "done":
                 line.update(status="done", done_at=closing["at"] if closing else None)
             elif state == "failed":
-                line.update(status="failed", error=None if withheld else st.get("error"))
+                line.update(status="failed", error=None if withheld else self.view.step_error(wf, run, sid))
             elif state in _GOING:
                 line.update(status=state if running else undone)
                 self.busy = self.busy or running
